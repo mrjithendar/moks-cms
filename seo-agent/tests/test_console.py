@@ -393,7 +393,8 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # and seo_intel_sync_flow (moks-seo-agent#39, "schedule it after seo_ml_flow", seo-agent/README.md).
         # rag_reindex_flow (D-107) neither: Settings → Integrations → Hybrid RAG → Reindex all posts starts it.
         # backup_flow (D-108) neither: when a site backs up is its own choice (jithendar.com crewconfig: website-full-backup).
-        assert len(rows) == 15 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "backup_flow"}
+        # image_generation_flow and video_generation_flow (D-112) neither: a schedule for them carries an admin's own inputs.
+        assert len(rows) == 15 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "backup_flow", "image_generation_flow", "video_generation_flow"}
         runner = Runner()
         now = datetime.now(UTC).replace(hour=6, minute=10, second=5, microsecond=0)
         out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=now)
