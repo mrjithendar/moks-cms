@@ -319,9 +319,9 @@ Off unless both the URL and the token are set; every feature below then says so 
 - The `image` job (pull requests) and `release` (merges into the default branch) build the one `moks-cms` image from
   `../Dockerfile` and smoke-test it as the site (`scripts/smoke-site-image.sh`) and as the agent
   (`scripts/smoke-seo-agent-image.sh`: both ports, the guarded endpoints, a PDF and an embedding). `release` pushes
-  `registry.jithendar.com/jithendar/moks-cms:pr-<n>` and `:latest`. It tells no site and deploys nothing; the
+  `ghcr.io/mrjithendar/moks-cms:pr-<n>` and `:latest`. It tells no site and deploys nothing; the
   `seo-agent:latest` image is no longer built.
 - `.github/workflows/seo-agent-rag-eval.yml` is the manual retrieval evaluation with the production embedding model.
 
-Repository settings: moks-cms's own `HARBOR_USERNAME` and `HARBOR_PASSWORD` (the Harbor robot that pushes to project
-`jithendar`); the agent needs nothing of its own.
+Repository settings: none for the registry (the release pushes to `ghcr.io` with the run's `GITHUB_TOKEN`); the
+agent needs nothing of its own.
