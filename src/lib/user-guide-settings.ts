@@ -249,7 +249,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Cloudflare Turnstile", "Status; without it email sign-in and forms are unavailable."),
       r("Email", "Status; without it password resets are not sent."),
       r("Social sign-in", "Which providers are enabled."),
-      r("Gemini image generation", "Status; configured in Integrations."),
+      r("Image generation (LiteLLM)", "Status; set up in Settings → AI & models → Image & video generation."),
     ],
   },
   {
@@ -321,16 +321,13 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
-    id: "integrations-gemini",
-    area: areaOf("gemini"),
-    title: "Image generation (Google Gemini)",
-    href: settingsHref("gemini"),
+    id: "media-generation",
+    area: areaOf("media-generation"),
+    title: "Image and video generation (LiteLLM)",
+    href: settingsHref("media-generation"),
     rows: [
-      r("API key", "Starts with AIza…; stored encrypted."),
-      r("Image model (Fast)", "Model code from ai.google.dev; the default in the editor."),
-      r("Pro model (optional)", "Higher quality, slower and dearer. Empty offers only Fast."),
-      r("Default image size", "Preselected in the editor. Larger sizes cost more and take longer."),
-      r("Largest size authors may pick", "Caps cost. Default: the larger of the default size and 2K."),
+      r("Images and Video", "What LiteLLM offers this site: the alias asked for (moks-cms-image, moks-cms-video), the model behind it and the controls it takes. Models and keys are added in LiteLLM's Admin UI, never here."),
+      r("Style presets", "The looks offered in the editor and under Media → Generate: name, style and medium, lighting, composition, colours, details and what to leave out. Edit a built-in one, switch one off, or add your own."),
     ],
   },
   {

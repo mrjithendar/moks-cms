@@ -28,7 +28,7 @@ export type EditorContext = {
     storage: boolean;
     mail: boolean;
     turnstile: boolean;
-    gemini: boolean;
+    images: boolean;
     oauth: string[];
     googleVerification: number;
     bingVerification: number;

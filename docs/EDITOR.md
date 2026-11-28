@@ -32,13 +32,14 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 - Images: library picker with search and paging; upload by choosing, dropping or pasting; alt text required;
   caption, alignment (centered/wide/full) and size (small/medium/large) via `:::figure`. Galleries via `:::gallery`.
   Removing an image from a post never deletes the file; Media shows where a file is used and refuses deletion while used.
-- Featured image: choose, upload, **Generate image** (Gemini, see MEDIA.md), focal point; social image optional.
+- Featured image: choose, upload, **Generate image** (in the background, from the article or your words, with
+  alternatives to choose from; [MEDIA_GENERATION.md](MEDIA_GENERATION.md)), focal point; social image optional.
 - In the article: the toolbar's **✨🖼** / **✨🎬** buttons and the `/generate` slash commands create an image or a short
   video for the selected text (or the section the cursor is in; the prompt is prefilled from it and editable). Images go
   through the usual alt text / caption step; videos insert `::video{… loop="true"}` (muted, autoplaying, repeating:
   GIF-style, controls kept) or a normal player; when an admin has switched on more than one video destination
   (R2, Cloudflare Stream, Mux, Bunny Stream) the dialog asks where to save it, and external ones insert `::embed`. Both are disabled with the reason as a tooltip until configured
-  (MEDIA.md → *Generate image*, *Generate video*).
+  ([MEDIA_GENERATION.md](MEDIA_GENERATION.md)).
 - **Members only** (sidebar → Access): signed-out readers get the first part of the article and a prompt to sign in or
   create an account; any signed-in reader gets all of it. How much is public: the site default (Admin → Advanced
   settings → Members-only articles, `MEMBERS_PREVIEW_PERCENT`, 30 when unset) or the post's own "Public preview (%)"

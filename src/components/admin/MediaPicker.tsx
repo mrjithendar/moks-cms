@@ -24,7 +24,7 @@ export function MediaPicker({
   onSelect: (item: MediaItem) => void;
   context?: string;
   title?: string;
-  /** Offer "Generate image" (Gemini); `enabled` false shows the button disabled with `reason` as its tooltip. */
+  /** Offer "Generate image"; `enabled` false shows the button disabled with `reason` as its tooltip. */
   generate?: { enabled: boolean; reason?: string; onClick: () => void };
 }) {
   const [items, setItems] = useState<MediaItem[] | null>(null);

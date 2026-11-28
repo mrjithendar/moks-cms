@@ -127,7 +127,7 @@ export function ProfileStudio({ writing, image, jobs, clusters }: { writing: Pro
           ) : (
             <>
               <div className="grid gap-4 sm:grid-cols-3">
-                <Field label="Provider"><Select value={String(draft.provider ?? "template")} onChange={(e) => setDraft({ ...draft, provider: e.target.value })}><option value="template">Template (free)</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field>
+                <Field label="Provider"><Select value={draft.provider === "gemini" || draft.provider === "openai" ? "litellm" : String(draft.provider ?? "template")} onChange={(e) => setDraft({ ...draft, provider: e.target.value })}><option value="template">Template (free)</option><option value="litellm">Image model (LiteLLM)</option></Select></Field>
                 <Field label="Variants"><Input type="number" min={1} max={4} value={Number(draft.variants ?? 2)} onChange={(e) => setDraft({ ...draft, variants: Number(e.target.value) })} /></Field>
                 <label className="flex min-h-11 items-center gap-2 self-end text-sm"><input type="checkbox" checked={Boolean(draft.template_fallback ?? true)} onChange={(e) => setDraft({ ...draft, template_fallback: e.target.checked })} /> Template fallback</label>
               </div>

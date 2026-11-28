@@ -57,7 +57,7 @@ class Diversity(BaseModel):
 class ImageOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True
-    provider: Literal["template", "gemini", "openai"] | None = None  # None = the image profile's provider
+    provider: Literal["template", "litellm", "gemini", "openai"] | None = None  # None = the image profile's provider
     variants: int | None = Field(default=None, ge=1, le=4)
 
 
@@ -208,7 +208,7 @@ class NewsSettings(BaseModel):
     image_daily_usd: float = 1.0
     image_monthly_usd: float = 10.0
     max_drafts_per_day: int = 10
-    image_provider: Literal["template", "gemini", "openai"] = "template"
+    image_provider: Literal["template", "litellm", "gemini", "openai"] = "template"
     # LiteLLM aliases (D-110). Empty: the service's own, LITELLM_MODEL for the writer and the vision check (it needs a
     # model that reads images), LITELLM_MODEL_FAST for the fast calls. Which provider and model answer is set in LiteLLM.
     writer_model: str = ""
@@ -230,7 +230,7 @@ class NewsSettings(BaseModel):
     draft_concurrency: int = 2
     max_items_per_source: int = 50
     quality: Quality = Field(default_factory=Quality)
-    image_prices: dict[str, float] = Field(default_factory=lambda: {"template": 0.0, "gemini": 0.04, "openai": 0.04})
+    image_prices: dict[str, float] = Field(default_factory=lambda: {"template": 0.0, "litellm": 0.04, "gemini": 0.04, "openai": 0.04})
     paywalled_hosts: list[str] = Field(default_factory=list)  # never fetched (enforced by the web app's fetcher too)
     primary_source_hosts: list[str] = Field(default_factory=list)  # extra hosts the Researcher may fetch
 
@@ -263,7 +263,7 @@ def load_news_settings(row: dict[str, Any] | None, env: dict[str, str] | None = 
     switch = data.pop("enabled", None)
     data.pop("env_enabled", None), data.pop("env_forced_off", None), data.pop("desk_enabled", None)  # never from the row
     provider = e.get("NEWS_IMAGE_PROVIDER", "").strip().lower()
-    if provider in ("template", "gemini", "openai"):
+    if provider in ("template", "litellm", "gemini", "openai"):
         data["image_provider"] = provider
     try:
         s = NewsSettings.model_validate(data)

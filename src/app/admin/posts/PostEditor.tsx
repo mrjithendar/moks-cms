@@ -334,7 +334,7 @@ export function PostEditor({
             {isLive && committed.slug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
           </div>
 
-          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, title: v.title, summary: v.description }} />
+          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
         </div>
 
         <aside id="post-settings" aria-label="Post settings"
@@ -376,7 +376,7 @@ export function PostEditor({
           )}
 
           <Panel title="Featured image" open>
-            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, title: v.title, summary: v.description }} />
+            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
           </Panel>
 
           <Panel title="Excerpt" open>

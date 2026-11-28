@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 Trigger = Literal["cron", "manual", "approval", "flow", "mcp"]
@@ -261,3 +261,50 @@ class ContentIdeasState(RunState):
     ideas: list[dict[str, Any]] = Field(default_factory=list)
     crew: dict[str, Any] = Field(default_factory=dict)
     result: dict[str, Any] = Field(default_factory=dict)
+
+
+class MediaInput(_In):
+    """image_generation_flow and video_generation_flow (D-112). Started by the admin's Generate page: `job_id` (the web
+    app recorded the request). From the console, a schedule or a flow step: the request itself."""
+
+    job_id: str | None = Field(default=None, pattern=UUID)
+    prompt: str | None = Field(default=None, max_length=4000)
+    title: str | None = Field(default=None, max_length=120)
+    purpose: str | None = Field(default=None, max_length=40, pattern=r"^[a-z][a-z0-9-]*$")
+    preset: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    size: str | None = Field(default=None, max_length=20, pattern=r"^(auto|\d{2,5}x\d{2,5})$")
+    count: int | None = Field(default=None, ge=1, le=4)
+    seconds: str | None = Field(default=None, max_length=4, pattern=r"^\d{1,3}$")
+    post_id: str | None = Field(default=None, pattern=UUID)
+    source: Literal["prompt", "title", "summary", "content"] | None = None
+    review: bool | None = None
+
+    @model_validator(mode="after")
+    def something_to_make(self) -> MediaInput:
+        if not self.job_id and not self.post_id and len((self.prompt or "").strip()) < 10:
+            raise ValueError("give a job_id, an article (post_id) or a prompt of at least 10 characters")
+        return self
+
+
+class MediaState(RunState):
+    job_id: str | None = None
+    request: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    # The input fields (CrewAI sets them on the state); folded into `request`.
+    prompt: str | None = None
+    title: str | None = None
+    purpose: str | None = None
+    preset: str | None = None
+    size: str | None = None
+    count: int | None = None
+    seconds: str | None = None
+    post_id: str | None = None
+    source: str | None = None
+    review: bool | None = None
+
+    @model_validator(mode="after")
+    def collect(self) -> MediaState:
+        given = {k: getattr(self, k) for k in ("prompt", "title", "purpose", "preset", "size", "count", "seconds", "post_id", "source", "review") if getattr(self, k) is not None}
+        if given:
+            self.request = {**self.request, **given}
+        return self

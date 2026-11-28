@@ -4,7 +4,8 @@ import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { lastBackups } from "./backup/service";
 import { moderationCounts } from "./comments";
-import { activeProviders, resolveGeminiImageConfig } from "./integrations";
+import { activeProviders } from "./integrations";
+import { imageAlias } from "./media-gen/options";
 import { emailSummary } from "./mail";
 import { postCounts } from "./posts";
 import { securityOverview } from "./security";
@@ -80,14 +81,14 @@ export async function dashboardData(user: { id: string; role: string }) {
         storageReady(),
         emailSummary(),
         activeProviders(),
-        resolveGeminiImageConfig(),
+        imageAlias(),
         turnstileKeys(),
       ])
     : null;
 
   let site = null;
   if (adminOnly) {
-    const [usersRaw, [unread], activity, security, [lastBackup], storage, email, providers, gemini, turnstile] = adminOnly;
+    const [usersRaw, [unread], activity, security, [lastBackup], storage, email, providers, imageModel, turnstile] = adminOnly;
     const users = rowsOf<{ total: number; week: number; admins: number; authors: number; banned: number }>(usersRaw)[0];
     site = {
       users: { total: Number(users?.total ?? 0), week: Number(users?.week ?? 0), admins: Number(users?.admins ?? 0), authors: Number(users?.authors ?? 0), banned: Number(users?.banned ?? 0) },
@@ -99,7 +100,7 @@ export async function dashboardData(user: { id: string; role: string }) {
         { label: "Email", ok: email.active !== "disabled" || email.envFallback, detail: email.envFallback ? "SMTP (deployment)" : email.active === "disabled" ? "Disabled" : email.active.toUpperCase(), href: "/admin/settings/email?section=email" },
         { label: "Turnstile", ok: Boolean(turnstile.siteKey && turnstile.secret), detail: turnstile.production ? "Production keys" : "Test keys", href: "/admin/settings/access?section=turnstile" },
         { label: "Social sign-in", ok: providers.length > 0, detail: providers.length ? providers.map((x) => (x === "github" ? "GitHub" : "Google")).join(", ") : "Off", href: "/admin/settings/access?section=social" },
-        { label: "Image generation", ok: Boolean(gemini), detail: gemini ? gemini.model : "Off", href: "/admin/settings/ai?section=gemini" },
+        { label: "Image generation", ok: Boolean(imageModel), detail: imageModel ? `LiteLLM: ${imageModel}` : "Off", href: "/admin/settings/ai?section=media-generation" },
         {
           label: "Backups",
           ok: lastBackup?.status === "completed",

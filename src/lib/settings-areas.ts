@@ -92,9 +92,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "llm", label: "LiteLLM", category: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"] },
   { id: "ai", label: "AI & drafts", category: "ai", description: "AI drafting, models and quality gates for content flows, and AI visibility.", keywords: ["drafts", "claude", "writer model", "quality"], module: AGENT },
   { id: "ml", label: "ML & retrieval", category: "ai", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
-  { id: "gemini", label: "Image generation", category: "ai", description: "The Google Gemini key and models behind “Generate image”.", keywords: ["gemini", "images", "cover image", "ai images", "api key"] },
-  { id: "image-limits", label: "Image limits", category: "ai", description: "How many images authors and the site may generate.", keywords: ["quota", "rate limit", "images"] },
-  { id: "video-generation", label: "Video generation", category: "ai", description: "The video model (Veo), clip length and limits.", keywords: ["veo", "video", "quota"] },
+  { id: "media-generation", label: "Image & video generation", category: "ai", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
+  { id: "media-limits", label: "Generation limits", category: "ai", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
 
   { id: "seo-agent", label: "Connection", category: "agent", description: "Where the SEO agent is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "status", "connections"] },
   { id: "agent-limits", label: "Agent limits", category: "agent", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits"], module: AGENT },
@@ -126,7 +125,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 const BY_ID = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
 const CATEGORY_BY_ID = new Map(SETTINGS_CATEGORIES.map((c) => [c.id, c]));
 
-export const settingsSection = (id: string): SettingsSectionDef | undefined => BY_ID.get(id);
+/** Section ids renamed with D-112 (image and video generation went to LiteLLM): old links open the new section. */
+const RENAMED_SECTIONS: Record<string, string> = { gemini: "media-generation", "image-limits": "media-limits", "video-generation": "media-limits" };
+
+export const settingsSection = (id: string): SettingsSectionDef | undefined => BY_ID.get(RENAMED_SECTIONS[id] ?? id);
 export const settingsCategory = (id: string): SettingsCategory | undefined => CATEGORY_BY_ID.get(id as SettingsCategoryId);
 
 /** The address of a category: `/admin/settings/access`. */
@@ -181,10 +183,10 @@ export const OLD_ADDRESSES: Record<string, Record<string, string>> = {
     verification: "verification",
     analytics: "analytics",
     "search-console": "search-console",
-    gemini: "gemini",
-    "gemini-title": "gemini",
-    "image-limits": "image-limits",
-    "video-generation": "video-generation",
+    gemini: "media-generation",
+    "gemini-title": "media-generation",
+    "image-limits": "media-limits",
+    "video-generation": "media-limits",
     rag: "rag",
     "seo-agent": "seo-agent",
   },

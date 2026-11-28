@@ -1,20 +1,21 @@
-# Media: Cloudflare R2, responsive delivery, AI images
+# Media: Cloudflare R2 and responsive delivery
 
-Status: implemented 2026-10-29. Live R2 and Gemini checks **require manual configuration** (see the end).
+Status: implemented 2026-10-29. Live R2 checks **require manual configuration** (see the end). AI images and video:
+[MEDIA_GENERATION.md](MEDIA_GENERATION.md).
 
 ## Architecture
 
 ```
  editor (browser) ──server action (≤10 MB images)──▶ site pod ──S3 API──▶ R2 bucket
         │                                              ▲   │              jithendar/www/media/{type}/{yyyy}/{mm}/{id}.{ext}
-        └──presigned PUT (video/audio/PDF, ≤200 MB)────┼───┼────────────▶ jithendar/www/tmp/generated/… (AI drafts, 1 day)
+        └──presigned PUT (video/audio/PDF, ≤200 MB)────┼───┼────────────▶ jithendar/www/tmp/generated/… (AI results before they are kept, 1 day)
                                                        │   │
- reader ──/media/{id}/{name}──▶ site pod ──stream──────┘   └──Gemini Interactions API (Generate image)
+ reader ──/media/{id}/{name}──▶ site pod ──stream──────┘   └──LiteLLM media API (Generate, MEDIA_GENERATION.md)
         ──/_next/image?url=/media/…&w=…──▶ next/image (sharp) → AVIF/WebP, disk-cached
         ──(video/audio/PDF, when R2_PUBLIC_BASE_URL is set)──301──▶ public R2 domain (Cloudflare CDN, range requests)
 ```
 
-No new service: storage, validation, image optimisation and Gemini calls run in the existing Next.js app.
+No new service: storage, validation, image optimisation and the generation calls to LiteLLM run in the existing Next.js app.
 A separate image service was not needed — `next/image` already resizes in the pods and is bounded (below).
 
 | Concern | Where |
@@ -24,8 +25,7 @@ A separate image service was not needed — `next/image` already resizes in the 
 | Validation, uploads, media records | `src/lib/media.ts` |
 | Delivery (`/media/{id}/{name}`) | `src/app/media/[id]/[name]/route.ts` |
 | S3 → R2 migration | `src/lib/media-migration.ts`, Admin → Settings → Media & storage → Move media to R2, `GET /api/admin/media-migration` (manifest) |
-| Gemini client | `src/lib/gemini.ts` |
-| Generation workflow, limits, cleanup | `src/lib/image-generation.ts`, `POST /api/admin/images/generate`, `GET /api/admin/images/generations/{id}` |
+| AI generation | `src/lib/media-gen/` ([MEDIA_GENERATION.md](MEDIA_GENERATION.md)) |
 | Editor UI | `src/components/admin/{CoverImagePicker,GenerateImageDialog,MediaPicker,Dialog}.tsx`, `src/app/admin/media/MediaUploader.tsx` |
 | Schema | `src/db/migrations/0004_r2_media.sql` (`media` columns, `image_generation` table) |
 
@@ -84,54 +84,16 @@ Components: `CoverImage` (cards, 16:9 crop around the author's focal point, `siz
 Fixed aspect-ratio frames (no layout shift), lazy iframes, sandboxed embeds, download fallbacks. Tables
 are wrapped in a focusable horizontal scroll region; code blocks scroll inside themselves.
 
-## Generate image (Gemini)
+## Generate image and video
 
-- API: `POST https://generativelanguage.googleapis.com/v1beta/interactions` with `x-goog-api-key`, body
-  `{ model, input, response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio, image_size }, store: false }`;
-  image read from `steps[].content[]` blocks of `type: "image"` (base64 `data`). Checked against Google's
-  published OpenAPI description on 2026-10-29. Plain `fetch` (no SDK dependency) so cancellation aborts the request.
-- Key and model: **Admin → Settings → AI & models → Image generation** (key sealed in the database; saving verifies it with a free
-  `GET v1beta/models/{model}` request, nothing is generated). `GEMINI_API_KEY`/`GEMINI_IMAGE_MODEL`/`GEMINI_IMAGE_SIZE`
-  remain a fallback until the admin entry is saved. Nothing is hard-coded. On 2026-10-29 Google's models page listed
-  `gemini-3.1-flash-image` (Nano Banana 2) and `gemini-nano-banana-2.1` as stable image models.
-- Limits (env): `GEMINI_IMAGE_USER_HOURLY_LIMIT` (10), `GEMINI_IMAGE_USER_CONCURRENCY` (1), `GEMINI_IMAGE_DAILY_LIMIT`
-  (50, whole site), `GEMINI_IMAGE_TIMEOUT_MS` (90 000). Counted in Postgres, so they hold across replicas.
-- Errors → clear messages: content-policy refusal, quota/429, timeout, cancel, unsupported option, bad key,
-  unknown model, outage, no image, invalid image. Refusal detection is heuristic (Google does not document
-  a refusal field for this API): `status: failed` errors or text mentioning safety/policy.
-- Returned bytes are validated (allowed raster type, decodable, ≤10 MB, ≤12 000 px) before anything is stored.
-- Privacy: prompts are never stored or logged — only SHA-256, length, model, ratio, size, latency, outcome.
-- Lifecycle: result → `tmp/generated` (private, no-store preview) → **Use as cover** copies it to
-  `media/images/…`, creates the media row and puts it in the editor (the post changes only when saved;
-  nothing is published). **Discard**/close deletes it; unaccepted results are deleted after 1 hour by the
-  app and after 1 day by the R2 lifecycle rule (backstop).
+Background jobs through LiteLLM, by the SEO agent's Visual crew (D-112): see [MEDIA_GENERATION.md](MEDIA_GENERATION.md).
+The direct Gemini and Veo integrations are gone.
 
-## Generate video (Veo through the Gemini API)
+## Video destinations
 
-**Requires manual configuration**: off until a video model is set in **Admin → Settings → AI & models → Video generation**
-(`GEMINI_VIDEO_MODEL`, a Veo model code from ai.google.dev). It uses the Gemini key from Integrations and needs R2.
-Not yet exercised against the real API (no key in development): request and response shapes follow Google's Veo guide
-as read on 2026-11-12, and the tests use canned responses. Generate one clip after configuring it.
-
-- API: `POST {base}/models/{model}:predictLongRunning` with `{ instances: [{ prompt }], parameters: { aspectRatio } }`
-  (`resolution` / `durationSeconds` only when `GEMINI_VIDEO_RESOLUTION` / `GEMINI_VIDEO_SECONDS` are set) → operation
-  name; `GET {base}/{operation}` until `done`; the clip is downloaded from
-  `response.generateVideoResponse.generatedSamples[0].video.uri` with the key in `x-goog-api-key`. The key is only sent
-  to the API host or another `*.googleapis.com` host.
-- A clip takes minutes, so nothing waits in memory: `POST /api/admin/videos/generate` returns the generation id
-  (row in `image_generation`, `kind = 'video'`), the dialog polls `GET …/generations/{id}/status` every 8 s, and the
-  poll that finds the operation done downloads the clip, checks it is an MP4 and stores it under `tmp/generated`
-  (one replica only: the row is claimed as `finalizing`). A poll that cannot reach Google keeps waiting; after
-  `GEMINI_VIDEO_TIMEOUT_MS` (10 min) the generation is closed as timed out.
-- Limits: `GEMINI_VIDEO_USER_HOURLY_LIMIT` (3), `GEMINI_VIDEO_DAILY_LIMIT` (10, whole site), one running video per
-  author. Counted separately from images. A cancelled video still counts: Google's operation cannot be cancelled and
-  is billed.
-- Lifecycle as for images: private preview (`GET /api/admin/videos/generations/{id}`, Range supported) → **Insert
-  video** copies it to `media/videos/…`, creates the media row (description required) and inserts `::video`;
-  **Discard**/close deletes it; unaccepted clips expire after 1 hour.
 - **Destinations** (`src/lib/video-destinations.ts`; Admin → Settings → Media & storage → Video destinations). An admin switches
-  each one on or off; the dialog's "Save the video to" list shows only those that are on and fully filled in (with one,
-  there is nothing to choose; with none, Generate video is disabled). **Requires manual configuration**, and none of
+  each one on or off; the video dialog's "Play it from" list shows only those that are on and fully filled in (with only the media
+  library, there is nothing to choose). **Requires manual configuration**, and none of
   the three services has been exercised with real credentials: the tests use canned responses.
 
   | Destination | Needs | What happens on Insert | In the article |
@@ -148,12 +110,8 @@ as read on 2026-11-12, and the tests use canned responses. Generate one clip aft
   embed" block. The library copy stays (delete it later if you do not want both) with the player address noted in its
   description. Private files are not sent anywhere.
 
-  Generated videos sent to a service are **not** in Admin → Media: they live in that service's account (the id is kept in
-  `image_generation.external_id` and the audit log) and are deleted there. The services encode after upload, so the
-  player can show "processing" for a minute. A silent loop adds `autoplay`, `loop` and `muted` to the player address
-  (each player's own options; check them once per service). Readers' browsers then load a third-party player.
-- `::video{src="/media/…" loop="true"}` plays muted, by itself and repeating (GIF-style). The controls stay so a reader
-  can pause it. A real `.gif` file is not produced: an MP4 loop is a fraction of the size.
+  A generated clip is in the media library first; choosing a service on Insert sends it on from there
+  (`lib/video-publish.ts`), as for an upload.
 
 ## Media library (Admin → Media)
 
@@ -202,7 +160,7 @@ deployment still overrides the admin setting.
 5. **Public domain** (optional, recommended for video): bucket → Settings → Custom domains → e.g. `media.jithendar.com`.
 6. **Secret**: `scripts/set-media-config.sh mk4` (prompts; values never echoed), then
    `kubectl -n jithendar rollout restart deployment/jithendar-com` — or deploy normally.
-7. **Verify**: Admin → System status shows "Media storage (Cloudflare R2): ok" and "Image generation (Gemini)".
+7. **Verify**: Admin → System status shows "Media storage (Cloudflare R2): ok" and "Image generation (LiteLLM)".
    Upload an image and a short MP4 in Admin → Media; generate a cover in a draft post.
 
 ## Migrating existing S3 media
@@ -223,8 +181,8 @@ adds columns and a table, so the previous image starts and serves S3 rows (uploa
 `s3-legacy` by the column default). Files uploaded to R2 after the upgrade are not readable by the old image
 until you roll forward again.
 
-## Live checks still required (not run here: no R2 bucket or Gemini key in this environment)
+## Live checks still required (not run here: no R2 bucket in this environment)
 
 - Real R2 upload/HEAD/GET/copy/delete, presigned PUT from a browser with the CORS policy, Range playback of a video.
-- A real Gemini generation with the chosen model (and its supported aspect ratios / image sizes).
+- A real generation through the LiteLLM aliases (MEDIA_GENERATION.md).
 - `/_next/image` for an uploaded `/media/…` image in the cluster.

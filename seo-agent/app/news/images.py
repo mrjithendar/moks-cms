@@ -1,11 +1,10 @@
 """Cover images (docs/news/IMAGES.md).
 
-Providers (NEWS_IMAGE_PROVIDER / the image profile; none but `template` works without explicit configuration):
+Providers (NEWS_IMAGE_PROVIDER / the image profile; `template` needs no configuration):
 - template (default, free): a generated cover in the site's colours (category tone), a deterministic geometric
   illustration per topic and the headline. Pillow, no network. Always available as the fallback.
-- gemini: the web app's existing Gemini image integration (Admin → Integrations, its own key and limits) through the
-  callback API; the agent never holds that key.
-- openai: the OpenAI Images API called from the agent (needs OPENAI_API_KEY in the seo-agent Secret and an egress rule).
+- litellm: the site's image model behind LiteLLM (moks-cms-image), called by the web app (D-112). "gemini" and
+  "openai", the direct providers before it, mean litellm now.
 Local Stable Diffusion is not offered: on CPU-only Minikube one 1024² image takes minutes and several GiB of RAM.
 
 Pipeline: brief → N variants → vision safety check (no faces, logos/trademarks, text gibberish) → best match to the
@@ -150,10 +149,11 @@ class TemplateProvider:
         return [Generated(render_template(brief, (1600, 900), self.palette), "image/png", "template", "template-v1", "", None, False, 0.0)]
 
 
-class GeminiProvider:
-    """Through the web app's existing Gemini integration (callback POST /news/images/generate)."""
+class LiteLlmProvider:
+    """The site's image model behind LiteLLM, through the web app (callback POST /news/images/generate): the agent never
+    holds a media key. Stored profiles naming the former "gemini" or "openai" providers use it too."""
 
-    name = "gemini"
+    name = "litellm"
 
     def __init__(self, web: Any, price_usd: float):
         self.web = web
@@ -162,37 +162,11 @@ class GeminiProvider:
     async def generate(self, brief: Brief, prompt: str, negative: str, n: int) -> list[Generated]:
         out = []
         for i in range(n):
-            r = await self.web.news_generate_image({"prompt": f"{prompt}\nAvoid: {negative}", "aspectRatio": "16:9", "variant": i + 1})
+            r = await self.web.news_generate_image({"prompt": f"{prompt}\nAvoid: {negative}"[:2000], "aspectRatio": "16:9", "variant": i + 1})
             if r.get("error"):
                 raise ImageError(str(r["error"])[:200])
-            out.append(Generated(base64.b64decode(r["data"]), r.get("mimeType", "image/png"), "gemini", str(r.get("model", "gemini")), prompt, None, True, self.price))
+            out.append(Generated(base64.b64decode(r["data"]), r.get("mimeType", "image/png"), "litellm", str(r.get("model", "moks-cms-image")), prompt, None, True, self.price))
         return out
-
-
-class OpenAIProvider:
-    """OpenAI Images API (POST /v1/images/generations, b64_json output). Configured only with OPENAI_API_KEY."""
-
-    name = "openai"
-    URL = "https://api.openai.com/v1/images/generations"
-
-    def __init__(self, api_key: str, model: str, price_usd: float, client: Any = None):
-        if not api_key:
-            raise ImageError("OPENAI_API_KEY is not set for the seo-agent")
-        self.key, self.model, self.price, self.client = api_key, model, price_usd, client
-
-    async def generate(self, brief: Brief, prompt: str, negative: str, n: int) -> list[Generated]:
-        import httpx
-
-        client = self.client or httpx.AsyncClient(timeout=120)
-        try:
-            r = await client.post(self.URL, headers={"Authorization": f"Bearer {self.key}"}, json={"model": self.model, "prompt": f"{prompt} Avoid: {negative}.", "n": n, "size": "1536x1024"})
-        finally:
-            if self.client is None:
-                await client.aclose()
-        if r.status_code >= 400:
-            raise ImageError(f"OpenAI images {r.status_code}")
-        data = r.json().get("data") or []
-        return [Generated(base64.b64decode(d["b64_json"]), "image/png", "openai", self.model, prompt, None, True, self.price) for d in data if d.get("b64_json")]
 
 
 # --- optimisation ---------------------------------------------------------------------------------------------------

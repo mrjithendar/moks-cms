@@ -308,14 +308,14 @@ def test_the_status_route_and_the_removed_budget_and_provider_routes() -> None:
 
 
 def test_no_provider_client_remains_in_the_agent() -> None:
-    """Every chat model call goes through LiteLLM: no provider SDK or provider chat endpoint anywhere in app/. Image
-    generation (app/news/images.py: Gemini and OpenAI image APIs) is the one documented exception (D-110)."""
+    """Every model call goes through LiteLLM, images and video included (D-112): no provider SDK or provider endpoint
+    anywhere in app/."""
     import pathlib
     import re
 
     root = pathlib.Path(__file__).resolve().parents[1] / "app"
-    banned = re.compile(r"api\.anthropic\.com|api\.openai\.com/v1/(chat|responses|completions)|generativelanguage\.googleapis\.com|^\s*(import|from)\s+(anthropic|openai|google\.genai|google\.generativeai)\b|AsyncAnthropic|bedrock-runtime|api\.perplexity\.ai", re.M)
-    hits = [f"{p.relative_to(root)}: {m.group(0)}" for p in root.rglob("*.py") if p.name != "images.py" or p.parent.name != "news" for m in [banned.search(p.read_text())] if m]
+    banned = re.compile(r"api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com|^\s*(import|from)\s+(anthropic|openai|google\.genai|google\.generativeai)\b|AsyncAnthropic|bedrock-runtime|api\.perplexity\.ai", re.M)
+    hits = [f"{p.relative_to(root)}: {m.group(0)}" for p in root.rglob("*.py") for m in [banned.search(p.read_text())] if m]
     assert hits == []
     import importlib.util
 

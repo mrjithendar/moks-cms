@@ -101,7 +101,7 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     const without = visibleCategories({ seoAgent: false });
     expect(without.map((c) => c.id)).not.toContain("assistants");
     // LiteLLM's section is the web app's own (D-110): shown with or without the agent.
-    expect(without.find((c) => c.id === "ai")!.sections.map((s) => s.id)).toEqual(["llm", "gemini", "image-limits", "video-generation"]);
+    expect(without.find((c) => c.id === "ai")!.sections.map((s) => s.id)).toEqual(["llm", "media-generation", "media-limits"]);
     expect(without.find((c) => c.id === "agent")!.sections.map((s) => s.id)).toEqual(["seo-agent"]); // where it is set up
     expect(without.find((c) => c.id === "seo")!.sections.map((s) => s.id)).toEqual(["verification", "search-console"]);
     expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
@@ -202,7 +202,7 @@ describe("old addresses", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
     expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/access?section=social");
     expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/integrations?section=rag&q=kubernetes+ingress");
-    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/ai?section=gemini");
+    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/ai?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");
     expect(movedTo("/admin/invoices/settings", {})).toBe("/admin/settings/payments?section=invoices");

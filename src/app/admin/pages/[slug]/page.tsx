@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { actorOf } from "@/lib/admin";
-import { imageGenerationStatus } from "@/lib/image-generation";
+import { generationOptions } from "@/lib/media-gen/options";
 import { getAutosave } from "@/lib/revisions";
 import { requireRole } from "@/lib/session";
 import { bundledPages, pageRowToForm } from "@/lib/site-pages";
@@ -16,7 +16,7 @@ export default async function EditPage({ params }: { params: Promise<{ slug: str
   const db = await getDb();
   const [row] = await db.select().from(schema.page).where(eq(schema.page.slug, slug));
   if (!row || row.deletedAt) notFound();
-  const [autosave, bundled, imageGeneration] = await Promise.all([getAutosave(actorOf(user), "page", slug), bundledPages(), imageGenerationStatus()]);
+  const [autosave, bundled, imageGeneration] = await Promise.all([getAutosave(actorOf(user), "page", slug), bundledPages(), generationOptions()]);
   const initial = pageRowToForm(row);
   const draft = bundled.get(slug);
   return (

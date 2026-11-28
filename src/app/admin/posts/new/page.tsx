@@ -1,5 +1,5 @@
 import { getCategories } from "@/lib/categories";
-import { imageGenerationStatus } from "@/lib/image-generation";
+import { generationOptions } from "@/lib/media-gen/options";
 import { rowToForm } from "@/lib/post-form";
 import { requireRole } from "@/lib/session";
 import { PostEditor } from "../PostEditor";
@@ -8,7 +8,7 @@ export const metadata = { title: "New post" };
 
 export default async function NewPostPage() {
   const user = await requireRole("admin", "author");
-  const [categories, imageGeneration] = await Promise.all([getCategories(), imageGenerationStatus()]);
+  const [categories, imageGeneration] = await Promise.all([getCategories(), generationOptions()]);
   return (
     <PostEditor
       id={null}

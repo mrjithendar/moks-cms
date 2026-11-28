@@ -1,32 +1,34 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { acceptGeneratedVideo, discardGeneratedVideo } from "@/app/admin/_actions/shared";
-import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import { useState } from "react";
+import { saveGeneratedAlt, sendUploadedVideo } from "@/app/admin/_actions/shared";
+import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui/form";
 import { Dialog } from "./Dialog";
+import { isActive, mediaApi, useCapabilities, useJob, type OutputView } from "./media-gen/client";
+import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "./media-gen/GenerationForm";
+import { JobProgress } from "./media-gen/JobProgress";
+import { JobResults } from "./media-gen/JobResults";
 
-export type GenerateVideoOptions = { enabled: boolean; reason?: string; aspectRatios: readonly string[]; model?: string; destinations?: { id: string; label: string }[] };
+export type GenerateVideoOptions = { enabled: boolean; reason?: string; destinations?: { id: string; label: string }[] };
 /** `embed`: `src` is an external player (::embed, playback options already in the address); otherwise a /media/… file (::video). */
 export type InsertedVideo = { src: string; ratio: string; caption: string; loop: boolean; embed: boolean; title: string };
 
-type Phase = { name: "compose" } | { name: "generating"; id: string | null } | { name: "preview"; id: string; previewUrl: string; model: string };
-type Progress = { status?: "running" | "succeeded" | "failed"; previewUrl?: string; model?: string; error?: string };
-
-const POLL_MS = 8_000;
-
 export function defaultVideoPrompt(title: string, hint: string): string {
-  const parts = [
-    `A short, looping explanatory animation for a technology article titled "${title.trim() || "Untitled"}".`,
-    hint.trim() ? `It illustrates: ${hint.trim()}` : "",
-    "Clean, modern motion-graphics style with smooth, simple movement. No text, letters, logos, watermarks or people.",
-  ];
+  const parts = [`A short, looping explanatory animation for a technology article titled "${title.trim() || "Untitled"}".`, hint.trim() ? `It illustrates: ${hint.trim()}` : ""];
   return parts.filter(Boolean).join(" ");
 }
 
+const ratioOfSize = (o: OutputView, size: unknown) => {
+  const m = /^(\d+)x(\d+)$/.exec(String(size ?? ""));
+  const w = o.width ?? (m ? Number(m[1]) : 16);
+  const h = o.height ?? (m ? Number(m[2]) : 9);
+  return h > w ? "9:16" : "16:9";
+};
+
 /**
- * Generate a short video clip (Veo through the Gemini API), preview it, then Insert / Regenerate / Discard.
- * A clip takes a few minutes: the request returns at once and this dialog polls until it is ready. Nothing is
- * added to the media library or the post until the author inserts it; closing the dialog discards it.
+ * Generate a short video clip in the background, then Insert it. A clip takes a few minutes: the job keeps running if
+ * the dialog is closed, and the finished clip is in the media library. When an admin switched on a streaming service,
+ * the clip can be sent there and its player inserted instead.
  */
 export function GenerateVideoDialog({
   open,
@@ -36,6 +38,7 @@ export function GenerateVideoDialog({
   hint,
   context,
   options,
+  postId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,194 +48,137 @@ export function GenerateVideoDialog({
   hint: string;
   context: string;
   options: GenerateVideoOptions;
+  postId?: string | null;
 }) {
-  const [prompt, setPrompt] = useState("");
-  const [ratio, setRatio] = useState(options.aspectRatios[0] ?? "16:9");
-  const [phase, setPhase] = useState<Phase>({ name: "compose" });
-  const [description, setDescription] = useState("");
+  const start = (): FormValues => initialValues({ kind: "video", purpose: "clip", prompt: defaultVideoPrompt(title, hint), review: false });
+  const [values, setValues] = useState<FormValues>(start);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [description, setDescription] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
   const [loop, setLoop] = useState(true);
   const destinations = options.destinations ?? [];
-  const [destination, setDestination] = useState(destinations[0]?.id ?? "");
+  const [destination, setDestination] = useState(destinations[0]?.id ?? "r2");
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  /** The generation this dialog is waiting for or previewing; discarded when the dialog closes. */
-  const pendingId = useRef<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Bumped whenever the current wait is abandoned, so a late poll result is ignored. */
-  const run = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const { caps, error: capsError } = useCapabilities(open);
+  const { job, error: jobError, refresh } = useJob(open ? jobId : null);
 
-  // Each time the dialog opens, start from the article's current title and the text being illustrated.
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setPrompt(defaultVideoPrompt(title, hint));
-      setPhase({ name: "compose" });
-      setError(null);
-      setDescription("");
+      setValues(start());
+      setJobId(null);
+      setDescription(null);
       setCaption("");
       setLoop(true);
+      setError(null);
     }
   }
 
-  function stopWaiting() {
-    run.current += 1;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  }
-
-  // Leaving the dialog never keeps an unaccepted result or a generation nobody is waiting for.
-  useEffect(() => {
-    if (open) return;
-    run.current += 1;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (pendingId.current) void discardGeneratedVideo(pendingId.current);
-    pendingId.current = null;
-  }, [open]);
-  // Unmounted while waiting (the author left the editor): stop polling.
-  useEffect(() => {
-    const runs = run;
-    const timers = timer;
-    return () => {
-      runs.current += 1;
-      if (timers.current) clearTimeout(timers.current);
-    };
-  }, []);
-
-  function poll(id: string, token: number) {
-    timer.current = setTimeout(async () => {
-      let body: Progress = {};
-      try {
-        const res = await fetch(`/api/admin/videos/generations/${id}/status`, { cache: "no-store" });
-        body = (await res.json().catch(() => ({}))) as Progress;
-        if (!res.ok && !body.error) body = { status: res.status >= 500 ? "running" : "failed", error: "The video could not be checked." };
-      } catch {
-        body = { status: "running" }; // a dropped connection: keep waiting
-      }
-      if (token !== run.current) return;
-      if (body.status === "succeeded" && body.previewUrl) {
-        setPhase({ name: "preview", id, previewUrl: body.previewUrl, model: body.model ?? "" });
-      } else if (body.status === "running") {
-        poll(id, token);
-      } else {
-        pendingId.current = null;
-        setPhase({ name: "compose" });
-        setError(body.error ?? "Video generation failed.");
-      }
-    }, POLL_MS);
-  }
+  const clip = job?.outputs.find((o) => o.status === "accepted" && o.src) ?? null;
+  const text = description ?? String(clip?.metadata?.alt ?? "");
 
   async function generate() {
-    if (phase.name === "generating") return; // already running: no duplicate requests
-    stopWaiting();
-    if (pendingId.current) {
-      void discardGeneratedVideo(pendingId.current);
-      pendingId.current = null;
-    }
+    if (!caps || busy) return;
+    setBusy(true);
     setError(null);
-    setPhase({ name: "generating", id: null });
-    const token = run.current;
     try {
-      const res = await fetch("/api/admin/videos/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspectRatio: ratio }) });
-      const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-      if (!res.ok || !body.id) throw new Error(body.error ?? "Video generation failed.");
-      if (token !== run.current) {
-        void discardGeneratedVideo(body.id); // the dialog was closed or cancelled while the request was starting
-        return;
-      }
-      pendingId.current = body.id;
-      setPhase({ name: "generating", id: body.id });
-      poll(body.id, token);
+      const r = await mediaApi<{ job: { id: string } }>("/jobs", "POST", requestBody(values, caps, { postId, context }));
+      setJobId(r.job.id);
+      setDescription(null);
     } catch (e) {
-      if (token !== run.current) return;
-      setPhase({ name: "compose" });
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function cancel() {
-    stopWaiting();
-    if (pendingId.current) await discardGeneratedVideo(pendingId.current);
-    pendingId.current = null;
-    setPhase({ name: "compose" });
-  }
-
-  async function accept(id: string) {
-    setSaving(true);
+  async function insert() {
+    if (!clip?.src || !clip.mediaId) return;
+    setBusy(true);
     setError(null);
-    const r = await acceptGeneratedVideo(id, description, context, destination, loop);
-    setSaving(false);
-    if (!r.ok) {
-      setError(r.error);
+    const saved = await saveGeneratedAlt(clip.mediaId, text.trim());
+    if (!saved.ok) {
+      setBusy(false);
+      setError(saved.error);
       return;
     }
-    pendingId.current = null;
-    onInsert({ src: r.src, ratio: r.aspectRatio, caption: caption.trim(), loop, embed: r.embed, title: description.trim() });
+    let src = clip.src;
+    let embed = false;
+    if (destination !== "r2") {
+      const sent = await sendUploadedVideo(clip.mediaId, destination);
+      if (!sent.ok) {
+        setBusy(false);
+        setError(sent.error);
+        return;
+      }
+      src = sent.src;
+      embed = true;
+    }
+    setBusy(false);
+    onInsert({ src, ratio: ratioOfSize(clip, job?.request.size), caption: caption.trim(), loop, embed, title: text.trim() });
   }
 
-  const generating = phase.name === "generating";
-  const footer =
-    phase.name === "preview" ? (
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" onClick={cancel} disabled={saving}>
-          Discard
-        </Button>
-        <Button type="button" variant="secondary" onClick={generate} disabled={saving}>
-          Regenerate
-        </Button>
-        <Button type="button" onClick={() => accept(phase.id)} disabled={saving || !description.trim()}>
-          {saving ? "Sending…" : "Insert video"}
-        </Button>
-      </div>
-    ) : (
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        {generating ? (
-          <Button type="button" variant="secondary" onClick={cancel}>
-            Cancel
+  const done = job && !isActive(job.status);
+  const footer = (
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+      <Button type="button" variant="ghost" onClick={onClose}>
+        Close
+      </Button>
+      {jobId && done ? (
+        <>
+          <Button type="button" variant="secondary" onClick={() => setJobId(null)} disabled={busy}>
+            Change the request
           </Button>
-        ) : (
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Close
+          {clip && (
+            <Button type="button" className="col-span-2" onClick={insert} disabled={busy || !text.trim()}>
+              {busy ? "Saving…" : "Insert video"}
+            </Button>
+          )}
+        </>
+      ) : (
+        !jobId && (
+          <Button type="button" onClick={generate} disabled={busy || !canSubmit(values, caps, false)}>
+            {busy ? "Starting…" : "Generate"}
           </Button>
-        )}
-        <Button type="button" onClick={generate} disabled={generating || prompt.trim().length < 10}>
-          {generating ? "Generating…" : "Generate"}
-        </Button>
-      </div>
-    );
-
-  // Only destinations an admin switched on are listed; with a single one there is nothing to choose.
-  const destinationField = destinations.length > 1 && (
-    <Field label="Save the video to" htmlFor="gen-video-destination" hint="This site plays the file directly. A streaming service encodes it first, so its player can show “processing” for a minute after you insert it.">
-      <Select id="gen-video-destination" value={destination} onChange={(e) => setDestination(e.target.value)} disabled={saving}>
-        {destinations.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.label}
-          </option>
-        ))}
-      </Select>
-    </Field>
+        )
+      )}
+    </div>
   );
 
   return (
     <Dialog open={open} onClose={onClose} title="Generate a video" size="md" footer={footer}>
       <div className="space-y-5">
-        {error && <Alert>{error}</Alert>}
-        {phase.name === "preview" ? (
+        {(error || capsError || jobError) && <Alert>{error ?? capsError ?? jobError}</Alert>}
+        {!jobId && !caps && !capsError && (
+          <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
+            <Spinner /> Asking LiteLLM what the video model offers…
+          </p>
+        )}
+        {!jobId && caps && !caps.video.enabled && <Alert tone="info">{caps.video.reason}</Alert>}
+        {!jobId && caps?.video.enabled && <GenerationForm values={values} onChange={setValues} caps={caps} disabled={busy} idPrefix="dlg-vid" fixedPurpose compact />}
+        {jobId && job && <JobProgress job={job} onChanged={refresh} />}
+        {job && <JobResults job={job} selected={clip?.id ?? null} onSelect={() => undefined} />}
+        {clip && done && (
           <>
-            <figure className="overflow-hidden rounded-xl border border-line bg-surface-muted">
-              <video src={phase.previewUrl} controls muted loop playsInline preload="metadata" className="h-auto max-h-[50dvh] w-full" />
-              <figcaption className="px-3 py-2 text-xs text-fg-subtle">{phase.model} · not saved yet</figcaption>
-            </figure>
             <Field label="Description" htmlFor="gen-video-description" hint="What the video shows, for the media library and for readers who cannot play it. Required.">
-              <Input id="gen-video-description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} required data-autofocus />
+              <Input id="gen-video-description" value={text} onChange={(e) => setDescription(e.target.value)} maxLength={300} required />
             </Field>
             <Field label="Caption (optional)" htmlFor="gen-video-caption">
               <Input id="gen-video-caption" value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={300} />
             </Field>
-            {destinationField}
+            {destinations.length > 1 && (
+              <Field label="Play it from" htmlFor="gen-video-destination" hint="This site plays the file directly. A streaming service encodes it first, so its player can show “processing” for a minute after you insert it.">
+                <Select id="gen-video-destination" value={destination} onChange={(e) => setDestination(e.target.value)} disabled={busy}>
+                  {destinations.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
             <label className="flex items-start gap-3 text-sm">
               <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} className="mt-1 h-4 w-4" />
               <span>
@@ -240,30 +186,6 @@ export function GenerateVideoDialog({
                 <span className="block text-fg-subtle">Starts by itself, muted, and repeats. Untick for a normal player with controls and sound.</span>
               </span>
             </label>
-          </>
-        ) : (
-          <>
-            <Field label="Prompt" htmlFor="gen-video-prompt" hint="Prefilled from the title and the text you selected. Describe the subject and the movement; avoid asking for text in the video.">
-              <Textarea id="gen-video-prompt" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={2000} disabled={generating} data-autofocus />
-            </Field>
-            <Field label="Aspect ratio" htmlFor="gen-video-ratio" hint={options.model}>
-              <Select id="gen-video-ratio" value={ratio} onChange={(e) => setRatio(e.target.value)} disabled={generating}>
-                {options.aspectRatios.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {destinationField}
-            {generating ? (
-              <p role="status" className="flex items-center gap-3 text-sm text-fg-muted">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" aria-hidden="true" />
-                Generating… a video usually takes a few minutes. Keep this dialog open.
-              </p>
-            ) : (
-              <p className="text-xs text-fg-subtle">A video costs much more than an image and counts against the site&apos;s video limits.</p>
-            )}
           </>
         )}
       </div>

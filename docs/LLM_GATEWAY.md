@@ -55,7 +55,8 @@ Removed (D-110):
 - `SEO_LLM_MONTHLY_BUDGET_USD`, `SEO_LLM_PRICES_JSON` and `ASK_BLOG_DAILY_BUDGET_USD`;
 - `LITELLM_MODEL_DEFAULT`, renamed `LITELLM_MODEL`.
 
-`GEMINI_API_KEY` and `OPENAI_API_KEY` stay only for image and video generation (below).
+Since D-112 `GEMINI_API_KEY` and `OPENAI_API_KEY` are unused too: images and video go through LiteLLM
+([MEDIA_GENERATION.md](MEDIA_GENERATION.md)).
 
 ## Models: aliases
 
@@ -144,17 +145,15 @@ Settings → AI & models → LiteLLM, read only:
 The admin's health checks have a "LiteLLM (LLM gateway)" line (group SEO & AI): not configured, down, degraded when an
 alias is missing for the key, or ok with the latency.
 
+## Images and video
+
+Through LiteLLM since D-112 ([MEDIA_GENERATION.md](MEDIA_GENERATION.md)): the web app calls `/images/generations`,
+`/images/edits` and `/videos` with the aliases `moks-cms-image` and `moks-cms-video` (key `LITELLM_MEDIA_API_KEY`, or
+`LITELLM_API_KEY`); the news desk's covers use the same image alias.
+
 ## Not through LiteLLM
 
-These are not chat-model calls. They stay as they are (D-110), each behind its own settings and caps:
-
-- **Image generation**: Gemini (`src/lib/gemini.ts`, `GEMINI_API_KEY` or the key saved under Settings → AI & models →
-  Image generation), and the news desk's OpenAI image provider (`seo-agent/app/news/images.py`, `OPENAI_API_KEY` in
-  `seo-agent-env`).
-- **Video generation**: Veo (`src/lib/video-generation.ts`).
 - **Embeddings**: bge-m3 through Ollama in namespace `rag`, and the ONNX models.
-
-Moving images to LiteLLM's `/images/generations` is possible later; it is not part of D-110.
 
 ## Turning it on (jithendar.com)
 

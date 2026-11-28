@@ -12,7 +12,7 @@ const failure = (error: unknown): MediaActionResult => {
   throw error;
 };
 
-export async function saveMediaDetailsAction(id: string, details: { alt: string; title: string; caption: string; description: string }): Promise<MediaActionResult> {
+export async function saveMediaDetailsAction(id: string, details: { alt: string; title: string; caption: string; description: string; tags?: string }): Promise<MediaActionResult> {
   const actor = await staffActor();
   try {
     await updateMediaDetails(actor, id, details);

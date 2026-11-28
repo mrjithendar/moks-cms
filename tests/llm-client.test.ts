@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
@@ -292,10 +292,11 @@ describe("the web app's model calls go through the client", () => {
 
 describe("no direct model-provider calls in the web app (D-110)", () => {
   const root = path.resolve(import.meta.dirname, "..");
-  it("only image and video generation still talk to a provider, and no provider SDK is a dependency", () => {
-    const hits = execFileSync("git", ["grep", "-lE", String.raw`api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com|api\.perplexity\.ai|bedrock-runtime|@anthropic-ai/sdk|new Anthropic\(|ollama`, "--", "src"], { cwd: root, encoding: "utf8" }).trim().split("\n").filter(Boolean).sort();
-    // Image generation (Gemini), its key check, and video generation (Veo): not chat-model calls (docs/LLM_GATEWAY.md).
-    expect(hits).toEqual(["src/lib/gemini.ts", "src/lib/integrations.ts", "src/lib/video-generation.ts"]);
+  it("nothing talks to a provider, images and video included (D-112), and no provider SDK is a dependency", () => {
+    // git grep exits 1 when nothing matches, which is what this expects.
+    const hits = spawnSync("git", ["grep", "-lE", String.raw`api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com|api\.perplexity\.ai|bedrock-runtime|@anthropic-ai/sdk|new Anthropic\(|ollama`, "--", "src"], { cwd: root, encoding: "utf8" });
+    expect(hits.stdout.trim()).toBe("");
+    expect(hits.status).toBe(1);
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { dependencies: Record<string, string>; devDependencies?: Record<string, string> };
     const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
     expect(deps.filter((d) => /anthropic|openai|bedrock-runtime|google\/genai|generative-ai|ollama/.test(d))).toEqual([]);

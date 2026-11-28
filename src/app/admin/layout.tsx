@@ -45,6 +45,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/pages", label: "Pages", section: "Content" },
     { href: "/admin/pages/new", label: "New page", section: "Content" },
     { href: "/admin/media", label: "Media", section: "Content" },
+    { href: "/admin/media/generate", label: "Generate media", section: "Content" },
     { href: "/admin/categories", label: "Categories", section: "Content" },
     { href: "/admin/tags", label: "Tags", section: "Content" },
     { href: "/admin/practice", label: "Python practice", section: "Content" },

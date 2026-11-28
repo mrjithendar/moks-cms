@@ -151,25 +151,6 @@ describe("integrations", () => {
     expect(await activeProviders()).toEqual(["google", "github"]);
   });
 
-  it("checks the Gemini key with a free metadata request and prefers the admin key", async () => {
-    vi.stubEnv("GEMINI_API_KEY", "env-key");
-    vi.stubEnv("GEMINI_IMAGE_MODEL", "env-model");
-    const { resolveGeminiImageConfig, saveGemini, geminiSummary } = await import("@/lib/integrations");
-    expect(await resolveGeminiImageConfig()).toMatchObject({ apiKey: "env-key", model: "env-model" });
-    const calls: string[] = [];
-    const ok = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      calls.push(`${String(url)} ${new Headers(init?.headers).get("x-goog-api-key")}`);
-      return new Response("{}", { status: 200 });
-    });
-    expect(await saveGemini(admin, { enabled: true, apiKey: "AIza-admin-key", model: "gemini-3.1-flash-image", imageSize: "2K" }, ok as unknown as typeof fetch)).toEqual({ verified: true });
-    expect(calls).toEqual(["https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image AIza-admin-key"]);
-    expect(await resolveGeminiImageConfig()).toMatchObject({ apiKey: "AIza-admin-key", model: "gemini-3.1-flash-image", imageSize: "2K" });
-    expect(await geminiSummary()).toMatchObject({ source: "admin", keyHint: "…-key", lastError: null });
-    const denied = vi.fn(async () => new Response("{}", { status: 403 }));
-    expect(await saveGemini(admin, { enabled: true, apiKey: "", model: "gemini-3.1-flash-image", imageSize: "1K" }, denied as unknown as typeof fetch)).toMatchObject({ verified: false, error: expect.stringMatching(/rejected/) });
-    await saveGemini(admin, { enabled: false, apiKey: "", model: "gemini-3.1-flash-image", imageSize: "1K" });
-    expect(await resolveGeminiImageConfig()).toBeNull();
-  });
 });
 
 describe("R2 backups", () => {

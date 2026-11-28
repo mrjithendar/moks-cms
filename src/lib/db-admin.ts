@@ -128,8 +128,8 @@ export async function runMaintenance(actor: Actor, task: string): Promise<string
       break;
     case "purge-media-temp": {
       const { purgeStaleUploads } = await import("./media");
-      const { expireGenerations } = await import("./image-generation");
-      message = `${await purgeStaleUploads()} abandoned upload(s) and ${await expireGenerations()} unaccepted generated image(s) deleted.`;
+      const { expireGenerations } = await import("./media-gen/usage");
+      message = `${await purgeStaleUploads()} abandoned upload(s) and ${await expireGenerations()} leftover generated file(s) deleted.`;
       break;
     }
     case "vacuum":

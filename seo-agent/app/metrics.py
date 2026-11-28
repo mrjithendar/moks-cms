@@ -34,8 +34,10 @@ FLOWS = {
     "seo_intel_sync_flow",
     "rag_reindex_flow",
     "backup_flow",
+    "image_generation_flow",
+    "video_generation_flow",
 }
-CREWS = {"optimization", "editorial", "report", "news", "promotion"}
+CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual"}
 PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", "classify", "ml_label", "news.crew", "news.classify", "news.vision", "news.style", "news.playground", "other"}
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
@@ -115,7 +117,7 @@ NEWS_SOURCE_TYPES = {"rss", "atom", "json_api", "github_releases", "sitemap", "h
 NEWS_DECISIONS = {"selected", "rejected"}
 NEWS_DRAFT_STATUSES = {"ready_for_review", "failed_quality", "incomplete", "paused_budget", "dry_run", "failed", "duplicate"}
 NEWS_GATES = {"source_similarity", "grounding", "quotes", "value", "style", "seo", "duplicate", "web_validation"}
-NEWS_IMAGE_PROVIDERS = {"template", "gemini", "openai"}
+NEWS_IMAGE_PROVIDERS = {"template", "litellm", "gemini", "openai"}
 NEWS_COST_KINDS = {"llm", "image"}
 NEWS_MODELS = {"classifier", "ranker"}
 

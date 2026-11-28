@@ -33,7 +33,7 @@ from .config import Job, JobConfig, NewsSettings
 from .crew import NewsDeskCrew
 from .dedupe import Deduper, Sig, minhash_of
 from .feeds import FeedError, parse_feed
-from .images import Brief, GeminiProvider, ImageError, OpenAIProvider, TemplateProvider, build_prompt, clamp_alt, cover_variants
+from .images import Brief, ImageError, LiteLlmProvider, TemplateProvider, build_prompt, clamp_alt, cover_variants
 from .monitoring import NEWS_MODEL_HOLDOUT_AUC, NEWS_MODEL_MACRO_F1, NEWS_TOPIC_ASSIGNMENTS
 from .quality import SourceDoc, run_gates
 from .runlog import RunRecorder
@@ -762,14 +762,9 @@ async def _draft_body(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list
 
 
 def provider_for(d: DeskDeps, name: str) -> Any:
-    import os
-
+    """Every image provider but the template is the site's image model behind LiteLLM (D-112)."""
     prices = d.news.image_prices
-    if name == "gemini":
-        return GeminiProvider(d.web, prices.get("gemini", 0.04))
-    if name == "openai":
-        return OpenAIProvider(os.environ.get("OPENAI_API_KEY", ""), os.environ.get("NEWS_OPENAI_IMAGE_MODEL", "gpt-image-1"), prices.get("openai", 0.04))
-    return TemplateProvider()
+    return LiteLlmProvider(d.web, prices.get(name, prices.get("litellm", prices.get("gemini", 0.04))))
 
 
 async def vision(d: DeskDeps, llm: Any, image: bytes, media_type: str, brief_text: str, title: str) -> ImageVerdict:
