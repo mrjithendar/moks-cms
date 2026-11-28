@@ -139,8 +139,8 @@ export const BLOCKS: BlockDef[] = [
   { id: "hr", label: "Divider", keywords: "separator line rule", run: (e) => e.chain().focus().setHorizontalRule().run() },
   { id: "table", label: "Table", keywords: "grid", run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: "image", label: "Image", keywords: "picture photo figure caption", run: (_e, ui) => ui.pickImage() },
-  { id: "generate-image", label: "Generate image (AI)", keywords: "generate ai gemini illustration picture diagram create", run: (_e, ui) => ui.generateImage() },
-  { id: "generate-video", label: "Generate video or GIF-style loop (AI)", keywords: "generate ai veo video gif animation clip loop create", run: (_e, ui) => ui.generateVideo() },
+  { id: "generate-image", label: "Generate image (AI)", keywords: "generate ai illustration picture diagram create", run: (_e, ui) => ui.generateImage() },
+  { id: "generate-video", label: "Generate video or GIF-style loop (AI)", keywords: "generate ai video gif animation clip loop create", run: (_e, ui) => ui.generateVideo() },
   {
     id: "gallery",
     label: "Gallery",
@@ -369,7 +369,7 @@ export function BlockEditor({
   onChange: (markdown: string) => void;
   mediaContext: string;
   placeholder?: string;
-  /** "Generate image" (toolbar, slash command and image picker; Gemini) and, when configured, "Generate video" (Veo). */
+  /** "Generate image" (toolbar, slash command and image picker) and "Generate video": background jobs through LiteLLM. */
   generate?: GenerateOptions & { title: string; summary: string };
 }) {
   const check = useMemo(() => fidelity(value), []); // eslint-disable-line react-hooks/exhaustive-deps -- checked once, on open
@@ -673,7 +673,7 @@ export function BlockEditor({
       )}
       {generate?.video && (
         <GenerateVideoDialog open={generating?.kind === "video"} onClose={() => setGenerating(null)} title={generate.title} hint={generating?.hint ?? ""} context={mediaContext}
-          options={generate.video} onInsert={(v) => { setGenerating(null); insertVideo(v); }} />
+          options={generate.video} postId={generate.postId} onInsert={(v) => { setGenerating(null); insertVideo(v); }} />
       )}
       {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={closeImageDialog} onInsert={confirmImage} />}
 

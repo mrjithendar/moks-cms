@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { getCategories } from "@/lib/categories";
 import { getAuthors, getPages, getPublishedContent } from "@/lib/content";
 import { indexNowKey } from "@/lib/indexnow-key";
-import { activeProviders, resolveGeminiImageConfig } from "@/lib/integrations";
+import { activeProviders } from "@/lib/integrations";
+import { imageAlias } from "@/lib/media-gen/options";
 import { mailConfigured } from "@/lib/mail";
 import { requireRole } from "@/lib/session";
 import { getDraft, getPublishedConfig } from "@/lib/site-config/store";
@@ -54,7 +55,7 @@ export default async function AppearancePage({ searchParams }: { searchParams: P
       storage,
       mail,
       turnstile: Boolean(turnstile.siteKey && turnstile.secret),
-      gemini: Boolean(await resolveGeminiImageConfig()),
+      images: Boolean(await imageAlias()),
       oauth: await activeProviders(),
       googleVerification: i.verification.google.length,
       bingVerification: i.verification.bing.length,

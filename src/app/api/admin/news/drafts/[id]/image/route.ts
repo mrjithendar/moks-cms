@@ -9,7 +9,7 @@ import { newsArticleForDraft } from "@/lib/news/service";
 
 export const dynamic = "force-dynamic";
 const body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("regenerate"), prompt: z.string().max(400).default(""), provider: z.enum(["gemini", "openai"]).nullable().default(null) }),
+  z.object({ action: z.literal("regenerate"), prompt: z.string().max(400).default(""), provider: z.enum(["litellm"]).nullable().default(null) }),
   z.object({ action: z.literal("template") }),
   z.object({ action: z.literal("choose"), imageId: z.string().regex(UUID) }),
 ]);

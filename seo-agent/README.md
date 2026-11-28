@@ -89,9 +89,10 @@ no price table and no budget of its own.
   LiteLLM), images as data URLs, structured output as `response_format` `json_schema` validated here with one repair,
   retries on timeouts, connection errors and 408/409/429/5xx (twice, with backoff). Errors carry LiteLLM's message and
   code, never the key or the prompt.
-- **Not through LiteLLM**: embeddings (ONNX in the image, or Ollama/bge-m3: `EMBEDDINGS_PROVIDER`, `OLLAMA_URL`) and
-  the content flows' cover images (`app/news/images.py`: OpenAI's image API with `OPENAI_API_KEY`, or Gemini through
-  the web app's image generation; with their own image caps). Those are not chat model calls.
+- **Images and video** (D-112): the content flows' covers and the Generate jobs use the web app's LiteLLM image and
+  video aliases; the agent holds no media key. The Visual crew (`app/crews/visual.py`) and `image_generation_flow` /
+  `video_generation_flow` (`app/flows/media.py`) are described in moks-cms docs/MEDIA_GENERATION.md.
+- **Not through LiteLLM**: embeddings (ONNX in the image, or Ollama/bge-m3: `EMBEDDINGS_PROVIDER`, `OLLAMA_URL`).
 - **Gone (D-110)**: `ANTHROPIC_API_KEY`, `SEO_DRAFT_MODEL`, `SEO_CLASSIFY_MODEL`, `LITELLM_MODEL_DEFAULT`,
   `ASK_BLOG_DAILY_BUDGET_USD`, `SEO_LLM_MONTHLY_BUDGET_USD`, `SEO_LLM_PRICES_JSON`; the routes `/budget`,
   `/llm-budget*`, `/llm-budgets`, `/llm-providers*`, `/llm-models`; the tables the agent created for them

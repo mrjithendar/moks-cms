@@ -85,6 +85,16 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/site-reports\/([^/]+)\/analysis$/, async (m, b) => (await import("../reports/callbacks")).siteReportAnalysis(m[1]!, b)],
   ["POST", /^\/site-reports\/([^/]+)\/pdf$/, async (m, b) => (await import("../reports/callbacks")).siteReportPdf(m[1]!, b)],
   ["POST", /^\/site-reports\/([^/]+)\/notify$/, async (m) => (await import("../reports/callbacks")).siteReportNotify(m[1]!)],
+  // Image and video generation (D-112, lib/media-gen/callbacks.ts): the Visual crew writes the prompt and judges the
+  // results; this server calls LiteLLM's media API, checks and stores the files. The agent never holds a media key.
+  ["POST", /^\/media-gen\/jobs$/, async (_m, b) => (await import("../media-gen/callbacks")).mediaCreateJob(b)],
+  ["GET", /^\/media-gen\/jobs\/([^/]+)$/, async (m, _b, q) => (await import("../media-gen/callbacks")).mediaJobForAgent(m[1]!, q.get("runId"))],
+  ["POST", /^\/media-gen\/jobs\/([^/]+)\/progress$/, async (m, b) => (await import("../media-gen/callbacks")).mediaProgress(m[1]!, b)],
+  ["POST", /^\/media-gen\/jobs\/([^/]+)\/generate$/, async (m, b) => (await import("../media-gen/callbacks")).mediaGenerate(m[1]!, b)],
+  ["POST", /^\/media-gen\/jobs\/([^/]+)\/poll$/, async (m, b) => (await import("../media-gen/callbacks")).mediaPoll(m[1]!, b)],
+  ["GET", /^\/media-gen\/outputs\/([^/]+)\/data$/, async (m, _b, q) => (await import("../media-gen/callbacks")).mediaOutputData(m[1]!, q)],
+  ["POST", /^\/media-gen\/jobs\/([^/]+)\/complete$/, async (m, b) => (await import("../media-gen/callbacks")).mediaComplete(m[1]!, b)],
+  ["POST", /^\/media-gen\/jobs\/([^/]+)\/fail$/, async (m, b) => (await import("../media-gen/callbacks")).mediaFail(m[1]!, b)],
   ["POST", /^\/ask-gaps\/cluster$/, () => v4.clusterGaps()],
   // v3
   ["POST", /^\/articles\/([^/]+)\/context$/, (m, b) => cb.articleContext(m[1]!, b)],

@@ -458,7 +458,7 @@ export function SeoPanel({ ctx }: { ctx: Ctx }) {
         <StatusRow ok={s.turnstile} label="Cloudflare Turnstile" detail={s.turnstile ? "Configured (sign-in and contact form)." : "Not configured: email sign-in and forms are unavailable."} />
         <StatusRow ok={s.mail} label="Email" detail={s.mail ? "Configured." : "Not configured: password resets are not sent."} />
         <StatusRow ok={s.oauth.length > 0} label="Social sign-in" detail={s.oauth.length ? `Enabled: ${s.oauth.join(", ")}.` : "No provider configured (docs/AUTH.md)."} />
-        <StatusRow ok={s.gemini} label="Gemini image generation" detail={s.gemini ? "Configured." : "Not configured."} />
+        <StatusRow ok={s.images} label="Image generation (LiteLLM)" detail={s.images ? "Configured." : "Not configured."} />
       </Panel>
     </>
   );

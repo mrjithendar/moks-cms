@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type { InvoiceItem, InvoiceSeller } from "../lib/invoice-math";
 
@@ -520,6 +521,8 @@ export const media = pgTable(
     title: text("title").notNull().default(""),
     caption: text("caption").notNull().default(""),
     description: text("description").notNull().default(""),
+    /** Keywords for the library's search (the Visual crew's metadata agent writes them for generated images; editable). */
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
     uploadedBy: text("uploaded_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -527,8 +530,9 @@ export const media = pgTable(
 );
 
 /**
- * AI image generations (Gemini). Prompts are not stored: only their SHA-256 and length.
- * An unaccepted result lives under jithendar/www/tmp/generated/ until accepted, discarded or expired.
+ * Each generated image or video (lib/media-gen, D-112; Gemini before it). A result lives under the private tmp prefix
+ * until its job keeps it (copied into the media library, `media_id`) or drops it (rejected by the reviewer, discarded,
+ * expired). Since D-112 the prompt that made it is stored (`prompt`); rows from before hold only its SHA-256 and length.
  */
 export const imageGeneration = pgTable(
   "image_generation",
@@ -559,10 +563,85 @@ export const imageGeneration = pgTable(
     destination: text("destination"),
     externalId: text("external_id"),
     mediaId: uuid("media_id").references(() => media.id, { onDelete: "set null" }),
+    /** D-112: the job this result belongs to, which generation attempt and which of that attempt's images. */
+    jobId: uuid("job_id").references((): AnyPgColumn => mediaGenerationJob.id, { onDelete: "cascade" }),
+    attempt: integer("attempt"),
+    variant: integer("variant"),
+    prompt: text("prompt"),
+    /** The Visual crew reviewer's verdict on this result (matches the brief, issues, score). */
+    review: jsonb("review").$type<Record<string, unknown>>(),
+    /** What the job wrote for it: filename, title, alt, caption, description, tags; and the generation parameters. */
+    details: jsonb("details").$type<Record<string, unknown>>(),
     createdAt: ts("created_at").notNull().defaultNow(),
     completedAt: ts("completed_at"),
   },
-  (t) => [index("image_generation_user_created_idx").on(t.userId, t.createdAt), index("image_generation_status_idx").on(t.status, t.createdAt)],
+  (t) => [
+    index("image_generation_user_created_idx").on(t.userId, t.createdAt),
+    index("image_generation_status_idx").on(t.status, t.createdAt),
+    index("image_generation_job_idx").on(t.jobId, t.attempt, t.variant),
+    index("image_generation_media_idx").on(t.mediaId),
+  ],
+);
+
+/**
+ * One image or video generation request (lib/media-gen/jobs.ts, D-112), run in the background by the SEO agent's
+ * image_generation_flow / video_generation_flow (the Visual crew), or by this app's job queue without the agent.
+ * pending → queued → running → reviewing → completed | failed | cancelled.
+ */
+export const mediaGenerationJob = pgTable(
+  "media_generation_job",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("pending"),
+    purpose: text("purpose").notNull().default("custom"),
+    preset: text("preset"),
+    title: text("title").notNull().default(""),
+    /** What the person (or the flow's inputs) asked for, as written. */
+    prompt: text("prompt").notNull(),
+    /** The prompt sent to the model (the crew's, or the composed one), after the last attempt. */
+    finalPrompt: text("final_prompt"),
+    brief: jsonb("brief").$type<Record<string, unknown>>(),
+    /** The validated parameters (size, count, quality, reference, controls...). Never a secret. */
+    request: jsonb("request").$type<Record<string, unknown>>().notNull().default({}),
+    postId: uuid("post_id").references(() => post.id, { onDelete: "set null" }),
+    /** What the brief starts from: prompt | title | summary | content (of postId). */
+    source: text("source").notNull().default("prompt"),
+    /** crew: the SEO agent's flow; direct: this app's job queue, the prompt as written. */
+    mode: text("mode").notNull().default("crew"),
+    flow: text("flow"),
+    runId: text("run_id"),
+    triggeredBy: text("triggered_by").notNull().default("manual"),
+    step: text("step"),
+    progress: integer("progress").notNull().default(0),
+    message: text("message"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(1),
+    /** How many times the job was handed to a runner (1 + restarts after a runner went away). */
+    dispatches: integer("dispatches").notNull().default(0),
+    requestedCount: integer("requested_count").notNull().default(1),
+    outputCount: integer("output_count").notNull().default(0),
+    /** { alias, model }: what LiteLLM was asked for and what it said is behind it. */
+    backend: jsonb("backend").$type<Record<string, unknown>>(),
+    /** { requests, images, seconds, costUsd }: backend requests and what LiteLLM said they cost, when it said. */
+    usage: jsonb("usage").$type<Record<string, unknown>>().notNull().default({}),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    dedupeKey: text("dedupe_key"),
+    retryOf: uuid("retry_of"),
+    heartbeatAt: ts("heartbeat_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    startedAt: ts("started_at"),
+    completedAt: ts("completed_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("media_generation_job_active_dedupe").on(t.dedupeKey).where(sql`status in ('pending', 'queued', 'running', 'reviewing') and dedupe_key is not null`),
+    index("media_generation_job_user_created_idx").on(t.userId, t.createdAt),
+    index("media_generation_job_status_idx").on(t.status, t.updatedAt),
+    index("media_generation_job_post_idx").on(t.postId, t.createdAt),
+  ],
 );
 
 /**

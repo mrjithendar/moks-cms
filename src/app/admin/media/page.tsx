@@ -54,7 +54,7 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
   const where: SQL | undefined = and(
     eq(m.status, "ready"),
     kind ? eq(m.kind, kind) : undefined,
-    like ? or(ilike(m.filename, like), ilike(m.alt, like), ilike(m.title, like), ilike(m.caption, like)) : undefined,
+    like ? or(ilike(m.filename, like), ilike(m.alt, like), ilike(m.title, like), ilike(m.caption, like), sql`${m.tags}::text ilike ${like}`) : undefined,
     missingAlt ? and(eq(m.kind, "images"), eq(m.alt, "")) : undefined,
     monthStart ? and(gte(m.createdAt, monthStart), lt(m.createdAt, sql`${monthStart} + interval '1 month'`)) : undefined,
   );
@@ -105,6 +105,7 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
     title: x.title,
     caption: x.caption,
     description: x.description,
+    tags: x.tags,
     width: x.width,
     height: x.height,
     size: size(x.sizeBytes),
@@ -129,7 +130,7 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
         title="Media library"
         description={
           <>
-            {totals?.files ?? 0} file(s) · {size(Number(totals?.bytes ?? 0))} in media storage. Links (<code className="text-xs">/media/…</code>) never change, even if the storage does.
+            <Link href="/admin/media/generate" className="link">✨ Generate images and video</Link> · {totals?.files ?? 0} file(s) · {size(Number(totals?.bytes ?? 0))} in media storage. Links (<code className="text-xs">/media/…</code>) never change, even if the storage does.
           </>
         }
       />

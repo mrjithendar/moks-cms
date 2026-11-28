@@ -47,7 +47,7 @@ export function CoverImagePicker({
   // Always available, with or without a current image: a new result replaces the cover once accepted.
   const generateButton = generate && (
     <div className="space-y-1">
-      <Button type="button" variant={value ? "secondary" : "primary"} className="w-full" onClick={() => setGenerating(true)} disabled={!generate.enabled} title={generate.enabled ? "Create an image with Gemini" : generate.reason}>
+      <Button type="button" variant={value ? "secondary" : "primary"} className="w-full" onClick={() => setGenerating(true)} disabled={!generate.enabled} title={generate.enabled ? "Create images with AI" : generate.reason}>
         ✨ {value ? "Generate a new image" : "Generate image"}
       </Button>
       {!generate.enabled && generate.reason && <p className="text-xs text-fg-subtle">{generate.reason}</p>}

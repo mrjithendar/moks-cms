@@ -8,6 +8,7 @@ import { publishDuePosts } from "./posts";
  * - publishing: scheduled posts whose time has come go live. On its own loop, so a long job (a crawl, a report, a
  *   model call) can never hold a scheduled post back;
  * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync), the practice sweeps, scheduled SEO drafts and the daily clean-up;
+ * - media generation (every 10 s, D-112): image and video jobs (dispatch, restart, the direct runner);
  * - backups (every 15 s, D-108): the built-in backup schedule and the backup jobs (backups, verifications, restores),
  *   one at a time, on their own loop so a backup of many minutes never holds the other jobs back. While a restore
  *   runs, the other two loops wait.
@@ -35,7 +36,7 @@ export async function workerTick(now = new Date()) {
   const { reportEmailHandler } = await import("./reports/email");
   // Hybrid RAG (moks-rag, D-104): published posts indexed in, and unpublished ones removed from, cms_content.
   const { RAG_JOB_KIND, ragSyncHandler } = await import("./rag/sync");
-  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler() }, now, 10, { excludeKinds: ["backup"] });
+  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler() }, now, 10, { excludeKinds: ["backup", "media_generation"] });
   if (jobs.done || jobs.retried || jobs.failed) log.info("jobs processed", jobs);
   await practiceTick(now);
   await seoDraftTick(now);
@@ -106,6 +107,19 @@ async function practiceTick(now: Date) {
   }
 }
 
+/**
+ * Image and video generation (D-112): hand waiting jobs to their runner, restart what stopped reporting, and run the
+ * direct ones. On its own loop, so a slow image never holds the other jobs back.
+ */
+export async function mediaTick(now = new Date()) {
+  if (await restoring()) return;
+  const { mediaJobsWatchdog } = await import("./media-gen/jobs");
+  const watch = await mediaJobsWatchdog(now.getTime());
+  if (watch.restarted || watch.failed) log.info("media generation jobs", watch);
+  const { mediaJobHandler } = await import("./media-gen/direct");
+  await runDueJobs({ media_generation: mediaJobHandler() }, now, 3, { kinds: ["media_generation"] });
+}
+
 /** A loop that runs `work` now and every `everyMs`, never twice at once (a tick that is still running is skipped). */
 function loop(name: string, everyMs: number, work: () => Promise<void>): NodeJS.Timeout {
   let running = false;
@@ -127,9 +141,10 @@ function loop(name: string, everyMs: number, work: () => Promise<void>): NodeJS.
 }
 
 export function startWorker() {
-  const g = globalThis as unknown as { __workerTimer?: NodeJS.Timeout; __publishTimer?: NodeJS.Timeout; __backupTimer?: NodeJS.Timeout };
+  const g = globalThis as unknown as { __workerTimer?: NodeJS.Timeout; __publishTimer?: NodeJS.Timeout; __backupTimer?: NodeJS.Timeout; __mediaTimer?: NodeJS.Timeout };
   if (g.__workerTimer) return;
   g.__publishTimer = loop("publish", 30_000, () => publishTick());
   g.__workerTimer = loop("worker", 30_000, () => workerTick());
   g.__backupTimer = loop("backups", 15_000, async () => (await import("./backup/service")).backupWorkerTick());
+  g.__mediaTimer = loop("media_generation", 10_000, () => mediaTick());
 }

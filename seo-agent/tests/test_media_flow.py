@@ -1,0 +1,279 @@
+"""image_generation_flow and video_generation_flow (D-112): the Visual crew writes the prompt and judges the results; the
+web app holds the job, calls LiteLLM's media API and stores the files.
+
+Stand-ins: MediaWeb below answers the /media-gen/ callbacks as moks-cms/src/lib/media-gen/callbacks.ts does, and
+FakeLlm answers the crew's text calls (purpose "crew") and the reviewer's and librarian's vision calls.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from app.crews import config as crew_config
+from app.crews.visual import PromptPlan, final_prompt, needs_art_director
+from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
+from app.llm_gateway import GatewayError, LlmNotConfigured
+from app.main import memory_container
+from app.webapp import WebAppError
+from tests.conftest import FakeWebApp, settings
+
+JOB = "5b0f4c1e-6a2d-4c35-9a3e-1f2b3c4d5e6f"
+JPEG = base64.b64encode(b"\xff\xd8\xff\xe0 fake jpeg").decode()
+BRIEF = json.dumps({"subject": "Three nodes passing work", "composition": "centred", "must_include": ["three nodes"], "avoid": ["clutter"]})
+PLAN = json.dumps({"prompt": "Three isometric server nodes passing glowing blocks to each other on a dark grid.", "avoid": ["people"]})
+GOOD = {"accept": True, "safe": True, "score": 0.9}
+BAD = {"accept": False, "safe": True, "score": 0.3, "issues": ["only two nodes"], "missing": ["third node"], "advice": "Show exactly three nodes."}
+META = {"filename": "three-nodes-passing-work", "title": "Three nodes sharing work", "alt": "Three blue server blocks passing glowing cubes", "caption": "Work moving between nodes.", "description": "An isometric illustration.", "tags": ["kubernetes", "scheduling"]}
+
+
+def job(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": JOB, "kind": "image", "status": "queued", "prompt": "Nodes sharing work", "source": "summary", "title": "Featured image: How nodes share work",
+        "purpose": {"id": "featured", "label": "Featured image", "guidance": "One clear subject."},
+        "preset": {"id": "isometric", "label": "Isometric architecture", "clauses": ["Style: isometric 3D."], "avoid": "perspective distortion"},
+        "controls": {"avoid": "purple"}, "size": "1536x1024", "transparent": False, "seconds": None, "reference": False, "count": 2, "review": True,
+        "attempts": 0, "maxAttempts": 2, "article": {"title": "How nodes share work", "summary": "Scheduling across nodes."}, "backend": {"alias": "moks-cms-image", "model": "openai/gpt-image-1"}, "videoTimeoutS": 600,
+    }
+    base.update(over)
+    return base
+
+
+@dataclass
+class MediaWeb(FakeWebApp):
+    job_row: dict[str, Any] = field(default_factory=job)
+    generate_error: Exception | None = None
+    cancel_at: str | None = None  # the callback that finds the job cancelled
+    calls: list[tuple[str, Any]] = field(default_factory=list)
+    made: int = 0
+    polls: int = 0
+
+    def _note(self, name: str, body: Any) -> None:
+        self.calls.append((name, body))
+        if self.cancel_at == name:
+            raise WebAppError(409, "The job was cancelled.", "cancelled")
+
+    async def media_create(self, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("create", body)
+        return {"jobId": JOB}
+
+    async def media_job(self, job_id: str, run_id: str) -> dict[str, Any]:
+        self._note("job", (job_id, run_id))
+        return self.job_row
+
+    async def media_progress(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("progress", body)
+        return {"status": "running"}
+
+    async def media_generate(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("generate", body)
+        if self.generate_error:
+            raise self.generate_error
+        n = 1 if self.job_row["kind"] == "video" else self.job_row["count"]
+        status = "running" if self.job_row["kind"] == "video" else "succeeded"
+        outputs = []
+        for _ in range(n):
+            self.made += 1
+            outputs.append({"id": str(uuid.UUID(int=self.made)), "status": status})
+        return {"outputs": outputs, "reused": False}
+
+    async def media_poll(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("poll", body)
+        self.polls += 1
+        return {"outputs": [{"id": str(uuid.UUID(int=1)), "status": "succeeded" if self.polls > 1 else "running"}]}
+
+    async def media_output(self, output_id: str, job_id: str, run_id: str) -> dict[str, Any]:
+        self._note("output", output_id)
+        return {"contentType": "image/jpeg", "data": JPEG, "width": 96, "height": 64}
+
+    async def media_complete(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("complete", body)
+        return {"status": "completed", "media": [{"outputId": o["id"], "src": f"/media/{o['id']}/x.png"} for o in body["outputs"] if o["keep"]]}
+
+    async def media_fail(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._note("fail", body)
+        return {"status": "failed"}
+
+    def of(self, name: str) -> list[Any]:
+        return [b for n, b in self.calls if n == name]
+
+
+def queue(llm: Any, *, attempts: int = 1, reviews: list[dict[str, Any]] | None = None, metadata: int = 0) -> None:
+    from app.crews.visual import ImageMeta, ImageReview
+
+    for _ in range(attempts):
+        llm.queue("crew", BRIEF, PLAN)
+    llm.queue("crew.visual.review", *[ImageReview.model_validate(r) for r in reviews or []])
+    llm.queue("crew.visual.metadata", *[ImageMeta.model_validate(META) for _ in range(metadata)])
+
+
+async def run(web: MediaWeb, llm: Any, flow: str = "image_generation_flow", inputs: dict[str, Any] | None = None, trigger: str = "manual") -> dict[str, Any]:
+    c = memory_container(settings(), llm=llm, web=web)
+
+    async def no_sleep(_s: float) -> None:
+        return None
+
+    c.runner.deps.sleep = no_sleep
+    r = await c.runner.kickoff(flow, inputs if inputs is not None else {"job_id": JOB}, triggered_by=trigger)
+    return await c.runner.wait(r["run_id"], 60)
+
+
+def test_registered_schedulable_manual_never_mcp_and_strict_inputs() -> None:
+    for name in ("image_generation_flow", "video_generation_flow"):
+        assert name in SPECS and name in CRON_FLOWS and name not in MCP_KICKOFF_ALLOWLIST
+        check_kickoff(name, "manual")
+        check_kickoff(name, "flow")
+        with pytest.raises(Exception):  # noqa: B017
+            check_kickoff(name, "mcp")
+        assert "Visual crew" in FLOW_INFO[name]["description"]
+    model = SPECS["image_generation_flow"].input_model
+    assert model.model_validate({"job_id": JOB}).model_dump(exclude_none=True) == {"job_id": JOB}
+    model.model_validate({"prompt": "A calm picture of three nodes", "count": 2})
+    for bad in ({}, {"prompt": "short"}, {"job_id": "x"}, {"prompt": "A calm picture of three nodes", "model": "gpt-image-1"}, {"prompt": "A calm picture of three nodes", "count": 9}):
+        with pytest.raises(Exception):  # noqa: B017 - pydantic's ValidationError
+            model.model_validate(bad)
+    # One run per job, and per identical request.
+    target = SPECS["image_generation_flow"].target
+    assert target({"job_id": JOB}) == f"job:{JOB}"
+    assert target({"prompt": "a"}) == target({"prompt": "a"}) != target({"prompt": "b"})
+
+
+def test_the_visual_crew_is_in_the_catalogue_and_editable() -> None:
+    crew = crew_config.registry()["visual"]
+    assert [a.key for a in crew.agents] == ["art_director", "prompt_engineer", "reviewer", "librarian"]
+    assert [t.key for t in crew.tasks] == ["brief", "prompt", "review", "metadata"]
+    crew_config.validate(crew, {"agents": {"reviewer": {"backstory": "Strict."}}, "tasks": {"brief": {"instructions": "Plan one {kind}."}}})
+
+
+def test_prompt_composition_and_when_a_brief_is_needed() -> None:
+    p = final_prompt(PromptPlan(prompt="Three   nodes.", avoid=["people", "People"]), job())
+    assert p == "Three nodes. Avoid: people, perspective distortion, purple, text, letters, watermarks, logos."
+    assert needs_art_director(job())
+    assert not needs_art_director({"purpose": {"id": "custom"}, "article": None})
+
+
+async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
+    web = MediaWeb()
+    queue(llm, reviews=[GOOD, BAD], metadata=1)
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert r["outputs"]["outcome"] == "done" and r["outputs"]["result"]["kept"] == 1 and r["outputs"]["result"]["attempts"] == 1
+
+    [generated] = web.of("generate")
+    assert generated["attempt"] == 1 and generated["runId"] == r["run_id"]
+    assert generated["prompt"].startswith("Three isometric server nodes") and "Avoid: people, perspective distortion, purple" in generated["prompt"]
+    [done] = web.of("complete")
+    kept = [o for o in done["outputs"] if o["keep"]]
+    assert len(kept) == 1 and kept[0]["metadata"]["alt"] == META["alt"] and kept[0]["review"]["accept"] is True
+    assert [o["review"]["issues"] for o in done["outputs"] if not o["keep"]] == [["only two nodes", "missing: third node"]]
+    assert done["brief"]["subject"] == "Three nodes passing work"
+    assert web.of("fail") == []
+
+    # Every model call went through this service's LLM: the crew's text calls and the two vision kinds, on the alias.
+    purposes = [c.purpose for c in llm.calls]
+    assert purposes == ["crew", "crew", "crew.visual.review", "crew.visual.review", "crew.visual.metadata"]
+    assert {c.model for c in llm.calls} == {settings().llm_model}  # LITELLM_MODEL
+    assert all(c.images and c.images[0][0] == "image/jpeg" for c in llm.calls[2:])
+    assert "How nodes share work" in llm.calls[0].user
+    # The alt text is written from the image: the metadata call never sees the generation prompt.
+    assert "glowing blocks" not in llm.calls[-1].user
+
+
+async def test_nothing_accepted_retries_with_the_reviewers_advice_then_keeps_the_closest(llm: Any) -> None:
+    web = MediaWeb(job_row=job(count=1, maxAttempts=2))
+    queue(llm, attempts=2, reviews=[BAD, {**BAD, "score": 0.5}], metadata=1)
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert [g["attempt"] for g in web.of("generate")] == [1, 2]
+    assert "Show exactly three nodes." in llm.calls[3].user  # the second brief sees the review
+    [done] = web.of("complete")
+    assert [o["keep"] for o in done["outputs"]] == [False, True]  # the better score
+    assert "did not accept" in done["note"]
+    assert "did not accept" in r["outputs"]["result"]["note"]
+
+
+async def test_unsafe_images_are_never_kept(llm: Any) -> None:
+    web = MediaWeb(job_row=job(count=1, maxAttempts=1))
+    queue(llm, reviews=[{**BAD, "safe": False, "issues": ["a brand logo"]}])
+    r = await run(web, llm)
+    assert r["status"] == "failed"
+    assert web.of("complete") == []
+    [failure] = web.of("fail")
+    assert "unsafe" in failure["message"]
+
+
+async def test_no_review_keeps_everything(llm: Any) -> None:
+    web = MediaWeb(job_row=job(review=False))
+    queue(llm, metadata=2)
+    r = await run(web, llm)
+    assert r["status"] == "succeeded" and r["outputs"]["result"]["kept"] == 2
+    assert [c.purpose for c in llm.calls] == ["crew", "crew", "crew.visual.metadata", "crew.visual.metadata"]
+
+
+async def test_a_backend_failure_is_reported_to_the_job(llm: Any) -> None:
+    web = MediaWeb(generate_error=WebAppError(402, "LiteLLM refused the request: the budget is used up.", "budget"))
+    queue(llm)
+    r = await run(web, llm)
+    assert r["status"] == "failed"
+    [failure] = web.of("fail")
+    assert failure["code"] == "budget" and failure["runId"] == r["run_id"]
+
+
+async def test_a_cancelled_job_stops_the_run_without_writing(llm: Any) -> None:
+    web = MediaWeb(cancel_at="generate")
+    queue(llm)
+    r = await run(web, llm)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "cancelled", r
+    assert web.of("complete") == [] and web.of("fail") == []
+
+
+async def test_a_run_started_from_a_schedule_records_its_own_job(llm: Any) -> None:
+    web = MediaWeb(job_row=job(count=1, review=False, article=None, purpose={"id": "custom", "label": "Custom"}))
+    llm.queue("crew", PLAN)  # a plain custom request: no art director
+    from app.crews.visual import ImageMeta
+
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm, inputs={"prompt": "A calm picture of three nodes", "count": 1, "post_id": None}, trigger="cron")
+    assert r["status"] == "succeeded", r
+    [created] = web.of("create")
+    assert created["flow"] == "image_generation_flow" and created["triggeredBy"] == "cron"
+    assert created["inputs"] == {"prompt": "A calm picture of three nodes", "count": 1}
+    assert [c.purpose for c in llm.calls] == ["crew", "crew.visual.metadata"]
+
+
+async def test_video_is_polled_and_gets_no_invented_alt_text(llm: Any) -> None:
+    web = MediaWeb(job_row=job(kind="video", count=1, review=False, maxAttempts=1))
+    queue(llm)
+    r = await run(web, llm, flow="video_generation_flow")
+    assert r["status"] == "succeeded", r
+    assert len(web.of("poll")) == 2 and web.of("output") == []
+    [done] = web.of("complete")
+    assert "alt" not in done["outputs"][0]["metadata"]
+    assert [c.purpose for c in llm.calls] == ["crew", "crew"]
+
+
+async def test_without_litellm_the_flow_says_so(llm: Any) -> None:
+    web = MediaWeb()
+    llm.queue("crew", LlmNotConfigured(), LlmNotConfigured(), LlmNotConfigured())
+    r = await run(web, llm)
+    assert r["status"] == "failed"
+    [failure] = web.of("fail")
+    assert "LITELLM_BASE_URL" in failure["message"]
+    assert web.of("generate") == []  # the image model is never asked without a prompt
+
+
+async def test_a_model_that_cannot_see_leaves_the_check_to_the_person(llm: Any) -> None:
+    web = MediaWeb(job_row=job(count=1, maxAttempts=1))
+    llm.queue("crew", BRIEF, PLAN)
+    llm.queue("crew.visual.review", GatewayError("this model does not support images", 400))
+    llm.queue("crew.visual.metadata", GatewayError("this model does not support images", 400))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    [done] = web.of("complete")
+    assert done["outputs"][0]["keep"] and done["outputs"][0]["review"]["checked"] is False
+    assert "alt" not in done["outputs"][0]["metadata"]  # nothing looked at it: no alt text is invented

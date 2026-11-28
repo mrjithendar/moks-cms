@@ -75,7 +75,7 @@ class NewsIngestInput(_In):
 class NewsImageInput(_In):
     article_id: str = Field(pattern=UUID)
     prompt_tweak: str = Field(default="", max_length=400)
-    provider: Literal["template", "gemini", "openai"] | None = None
+    provider: Literal["template", "litellm", "gemini", "openai"] | None = None
     actor: str | None = Field(default=None, max_length=200)
 
 

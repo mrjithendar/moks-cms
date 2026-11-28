@@ -6,8 +6,7 @@ import { emailSummary } from "./mail";
 import { getRedis } from "./redis";
 import { cacheBusStatus, type BusStatus } from "./cache-bus";
 import { indexNowKey } from "./indexnow-key";
-import { resolveGeminiImageConfig } from "./integrations";
-import { generationUsage } from "./image-generation";
+import { generationUsage } from "./media-gen/usage";
 import { checkStorage } from "./storage";
 import { turnstileKeys } from "./turnstile";
 
@@ -124,14 +123,16 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
         detail: `${r?.scheduled ?? 0} scheduled${overdue ? `, ${overdue} overdue (worker not running?)` : ""} · IndexNow ${(await indexNowKey()) ? "on" : "off"}: last 7 days ${jobs.done ?? 0} sent, ${jobs.queued ?? 0} queued, ${jobs.failed ?? 0} failed`,
       };
     }),
-    timed("Image generation (Gemini)", { group: "Integrations", href: "/admin/settings/ai?section=gemini" }, async () => {
-      const c = await resolveGeminiImageConfig();
-      if (!c) return { status: "not configured", detail: "add a Gemini API key in Admin → Integrations to enable “Generate image”" };
+    timed("Image generation (LiteLLM)", { group: "Integrations", href: "/admin/settings/ai?section=media-generation" }, async () => {
+      const { mediaCapabilities } = await import("./media-gen/capabilities");
+      const caps = await mediaCapabilities();
+      if (!caps.image.alias) return { status: "not configured", detail: caps.image.reason ?? "LiteLLM is not configured" };
+      if (!caps.image.enabled) return { status: "degraded", detail: caps.image.reason ?? "the image model is not available" };
+      // No live generation: every image costs money. Failed jobs of the last day show here instead.
       const usage = await generationUsage();
       const total = Object.values(usage).reduce((a, b) => a + b, 0);
-      const failed = (usage.failed ?? 0) + (usage.cancelled ?? 0);
-      // No live call: every request to the model costs money. Failures in the last day show here instead.
-      return { status: total > 2 && failed / total > 0.5 ? "degraded" : "ok", detail: `${c.model} · ${c.imageSize} · last 24 h: ${total} request(s), ${usage.accepted ?? 0} accepted, ${failed} failed/cancelled` };
+      const failed = usage.failed ?? 0;
+      return { status: total > 2 && failed / total > 0.5 ? "degraded" : "ok", detail: `${caps.image.alias}${caps.image.model ? ` → ${caps.image.model}` : ""} · video ${caps.video.enabled ? "on" : "off"} · last 24 h: ${total} job(s), ${usage.completed ?? 0} completed, ${failed} failed` };
     }),
     timed("Email", { group: "Integrations", href: "/admin/settings/email?section=email" }, async () => {
       // Status from saved settings only: a live check would send an email.

@@ -3,10 +3,11 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
-import { generateImage, ImageGenError } from "../gemini";
-import { resolveGeminiImageConfig } from "../integrations";
+import { mediaCapabilities, mediaLimits } from "../media-gen/capabilities";
+import { nearestSize } from "../media-gen/catalog";
+import { generateImages, mediaGateway, MediaGenError } from "../media-gen/litellm";
 import { log } from "../log";
-import { storeUpload } from "../media";
+import { inspectImage, storeUpload } from "../media";
 import { createPost, type Actor } from "../posts";
 import { CallbackError, saveDraft, validateNewArticle } from "../seo-agent/callbacks";
 import { docsAllowlist } from "../seo-agent/config";
@@ -265,15 +266,22 @@ export async function newsStoreMedia(body: unknown) {
   return { mediaId: hero.id, src: hero.src, variants: out };
 }
 
+/** A 16:9 cover for the news desk, from the site's image model behind LiteLLM (D-112); the agent never holds the key. */
 export async function newsGenerateImage(body: unknown) {
   const b = parse(z.object({ prompt: z.string().min(10).max(2000), aspectRatio: z.literal("16:9"), variant: z.number().int().min(1).max(4) }), body);
-  const config = await resolveGeminiImageConfig();
-  if (!config) return { error: "Gemini image generation is not configured (Admin → Integrations)." };
+  const env = await (await import("../runtime-settings")).effectiveEnv();
+  const gw = mediaGateway(env);
+  const caps = await mediaCapabilities({ env, storage: true });
+  if (!gw || !caps.image.enabled || !caps.image.controls) return { error: caps.image.reason ?? "Image generation is not configured." };
   try {
-    const r = await generateImage(config, { prompt: b.prompt, aspectRatio: b.aspectRatio, model: config.model, imageSize: config.imageSize });
-    return { data: r.bytes.toString("base64"), mimeType: r.mimeType, model: config.model };
+    const size = nearestSize(caps.image.controls.sizes, 16 / 9);
+    const r = await generateImages(gw, { prompt: b.prompt, n: 1, size, timeoutMs: mediaLimits(env).imageTimeoutMs });
+    const bytes = r.images[0]!.bytes;
+    const check = inspectImage(bytes);
+    if (!check.ok) return { error: "The model returned data that is not a valid image." };
+    return { data: bytes.toString("base64"), mimeType: check.contentType, model: caps.image.model ?? gw.imageModel };
   } catch (e) {
-    return { error: e instanceof ImageGenError ? e.message : "Image generation failed." };
+    return { error: e instanceof MediaGenError ? e.message : "Image generation failed." };
   }
 }
 

@@ -9,7 +9,8 @@ export const FEATURES = ["credibility", "source_count", "burst", "recency", "top
 export const AGENT_KEYS = ["researcher", "analyst", "writer", "fact_checker", "seo_editor", "art_director"] as const;
 export const SOURCE_TYPES = ["rss", "atom", "json_api", "github_releases", "sitemap", "html_allowlisted"] as const;
 export const REJECT_CATEGORIES = ["off_topic", "low_value", "duplicate", "inaccurate", "style", "other"] as const;
-export const IMAGE_PROVIDERS = ["template", "gemini", "openai"] as const;
+/** "litellm": the site's image model behind LiteLLM (D-112). "gemini" and "openai" are values stored before it: the agent treats them as "litellm". */
+export const IMAGE_PROVIDERS = ["template", "litellm", "gemini", "openai"] as const;
 /** What a content flow writes (crew-jobs plan PR 3; a crew job until 2026-11-23): news is one kind of content. seo-agent/app/news/config.py. */
 export const OUTPUTS = ["news", "article"] as const;
 /** Where a content flow's candidates come from: the content sources (News Desk crew) and/or the content ideas (Editorial crew). */
@@ -186,7 +187,7 @@ export const newsSettingsSchema = z
     draft_concurrency: z.number().int().min(1).max(4).default(2),
     max_items_per_source: z.number().int().min(5).max(200).default(50),
     quality: qualitySchema.default(qualitySchema.parse({})),
-    image_prices: z.partialRecord(z.enum(IMAGE_PROVIDERS), z.number().min(0).max(5)).default({ template: 0, gemini: 0.04, openai: 0.04 }),
+    image_prices: z.partialRecord(z.enum(IMAGE_PROVIDERS), z.number().min(0).max(5)).default({ template: 0, gemini: 0.04, openai: 0.04, litellm: 0.04 }),
     paywalled_hosts: z.array(z.string().max(200)).max(200).default([]),
     primary_source_hosts: z.array(z.string().max(200)).max(200).default([]),
   })

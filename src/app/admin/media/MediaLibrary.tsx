@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Dialog } from "@/components/admin/Dialog";
+import { GeneratedInfo } from "@/components/admin/media-gen/GeneratedInfo";
 import { Alert, Button, buttonClass, Field, Input, Textarea } from "@/components/ui/form";
 import type { MediaUse } from "@/lib/media";
 import { bulkDeleteMediaAction, deleteMediaAction, mediaUsedInAction, saveMediaDetailsAction } from "./actions";
@@ -20,6 +21,7 @@ export type LibraryItem = {
   title: string;
   caption: string;
   description: string;
+  tags: string[];
   width: number | null;
   height: number | null;
   size: string;
@@ -31,7 +33,7 @@ export type LibraryItem = {
   snippet: string;
 };
 
-type Limits = { alt: number; title: number; caption: number; description: number };
+type Limits = { alt: number; title: number; caption: number; description: number; tags: number };
 
 const ICON: Record<string, string> = { videos: "🎬", audio: "🎧", documents: "📄" };
 const when = (iso: string) => <LocalTime iso={iso} />;
@@ -269,12 +271,12 @@ function AttachmentDetails({
   hasPrev: boolean;
   hasNext: boolean;
 }) {
-  const [values, setValues] = useState({ alt: item.alt, title: item.title, caption: item.caption, description: item.description });
+  const [values, setValues] = useState({ alt: item.alt, title: item.title, caption: item.caption, description: item.description, tags: item.tags.join(", ") });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [uses, setUses] = useState<MediaUse[] | null>(null);
   const [pending, start] = useTransition();
-  const dirty = values.alt !== item.alt || values.title !== item.title || values.caption !== item.caption || values.description !== item.description;
+  const dirty = values.alt !== item.alt || values.title !== item.title || values.caption !== item.caption || values.description !== item.description || values.tags !== item.tags.join(", ");
 
   useEffect(() => {
     let live = true;
@@ -358,6 +360,7 @@ function AttachmentDetails({
             <CopyButton text={item.src} label="Copy URL" />
             <CopyButton text={item.snippet} label="Copy Markdown" />
             <a href={item.src} target="_blank" rel="noopener" className={buttonClass("ghost", "sm")}>Open file ↗</a>
+            <a href={item.src} download={item.filename} className={buttonClass("ghost", "sm")}>Download</a>
           </div>
         </div>
         <div className="space-y-4">
@@ -374,6 +377,10 @@ function AttachmentDetails({
           <Field label="Description" htmlFor="d-desc" optional hint="Internal notes: source, licence, credit.">
             <Textarea id="d-desc" rows={3} maxLength={limits.description} value={values.description} onChange={set("description")} />
           </Field>
+          <Field label="Tags" htmlFor="d-tags" optional hint="Comma separated; the library's search finds them.">
+            <Input id="d-tags" maxLength={limits.tags} value={values.tags} onChange={set("tags")} />
+          </Field>
+          {(item.kind === "images" || item.kind === "videos") && <GeneratedInfo mediaId={item.id} />}
           <div>
             <p className="text-sm font-medium text-fg">Used in</p>
             {uses === null ? (

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { actorOf } from "@/lib/admin";
 import { getCategories } from "@/lib/categories";
-import { imageGenerationStatus } from "@/lib/image-generation";
+import { generationOptions } from "@/lib/media-gen/options";
 import { rowToForm } from "@/lib/post-form";
 import { getPostRow, PostError } from "@/lib/posts";
 import { getAutosave } from "@/lib/revisions";
@@ -28,7 +28,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
   const db = await getDb();
   const [categories, imageGeneration, autosave, [author], notes] = await Promise.all([
     getCategories(),
-    imageGenerationStatus(),
+    generationOptions(),
     getAutosave(actor, "post", id),
     db.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, row.authorId)),
     row.status === "published" ? null : crewNotesForPost(id),

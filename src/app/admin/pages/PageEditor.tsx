@@ -34,7 +34,7 @@ export function PageEditor({
   version: initialVersion = 1,
   autosaved = null,
   bundled = null,
-  imageGeneration = { enabled: false, aspectRatios: [] },
+  imageGeneration = { enabled: false },
 }: {
   originalSlug: string | null;
   initial: PageFormValue;

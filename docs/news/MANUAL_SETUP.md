@@ -37,12 +37,9 @@ dry run, inspect the candidates, enable.
 ## 5. Image providers (optional)
 
 - **Template**: nothing to do (default).
-- **Gemini**: configure Admin → Settings → AI & models → Image generation (the same integration the editor uses). Set the
-  content flow's or profile's provider to `gemini` and Settings → image price. Covers are stored in the media library (R2 needed).
-- **OpenAI**: add `OPENAI_API_KEY` to Secret `seo-agent-env`
-  (`kubectl -n jithendar patch secret seo-agent-env -p '{"stringData":{"OPENAI_API_KEY":"…"}}'`), optionally
-  `NEWS_OPENAI_IMAGE_MODEL`, restart seo-agent. The agent's NetworkPolicy already allows 443 to public IPs (core
-  NetworkPolicy cannot restrict by domain; an Istio egress gateway would be needed for that).
+- **Image model**: add `moks-cms-image` in LiteLLM ([MEDIA_GENERATION.md](../MEDIA_GENERATION.md)), set the content
+  flow's or profile's provider to "Image model (LiteLLM)" and Settings → image price. Covers are stored in the media
+  library (R2 needed).
 - `NEWS_IMAGE_PROVIDER` (ConfigMap) overrides Settings for every content flow without a provider override.
 
 ## 6. Google News sitemap and feed

@@ -14,7 +14,7 @@ describe("the Settings area's sections", () => {
   it("a save comes back to the section it was made in", () => {
     const back: [file: string, section: string][] = [
       ["social.tsx", "social"],
-      ["gemini.tsx", "gemini"],
+      ["media-generation.tsx", "media-generation"],
       ["indexnow.tsx", "indexnow"],
       ["rag.tsx", "rag"],
       ["storage.tsx", "media-storage"],
@@ -28,7 +28,7 @@ describe("the Settings area's sections", () => {
   });
 
   it("each section starts with the same heading (name, what it does, its state)", () => {
-    for (const f of ["social.tsx", "gemini.tsx", "indexnow.tsx", "storage.tsx", "email.tsx", "invoices.tsx", "practice.tsx", "promotion.tsx", "backups.tsx", "agent-extras.tsx", "seo-agent.tsx", "general.tsx"]) {
+    for (const f of ["social.tsx", "media-generation.tsx", "indexnow.tsx", "storage.tsx", "email.tsx", "invoices.tsx", "practice.tsx", "promotion.tsx", "backups.tsx", "agent-extras.tsx", "seo-agent.tsx", "general.tsx"]) {
       expect(read(`src/app/admin/settings/sections/${f}`), f).toContain("<SectionHeading");
     }
     expect(read("src/components/admin/RuntimeSettings.tsx")).toContain('layout === "section"');

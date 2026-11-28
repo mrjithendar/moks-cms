@@ -2,11 +2,11 @@ import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automat
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
 import BackupsSection from "./backups";
 import { EmailProviderSection, EmailTestSection } from "./email";
-import GeminiSection from "./gemini";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
 import LiteLlmSection from "./litellm";
 import InvoicesSection from "./invoices";
+import MediaGenerationSection from "./media-generation";
 import PracticeSection from "./practice";
 import PromotionSection from "./promotion";
 import RagSection from "./rag";
@@ -49,9 +49,8 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   calcom: { render: CalcomSection },
 
   llm: { render: LiteLlmSection },
-  gemini: { render: GeminiSection },
-  "image-limits": { render: runtimeSection("image-limits") },
-  "video-generation": { render: runtimeSection("video-generation") },
+  "media-generation": { render: MediaGenerationSection },
+  "media-limits": { render: runtimeSection("media-limits") },
 
   "seo-agent": { render: SeoAgentSection },
   "content-fetching": { render: ContentFetchingSection },

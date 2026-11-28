@@ -23,9 +23,11 @@ log = logging.getLogger("seo_agent.webapp")
 # Housekeeping reads (cached settings), and rag_reindex_flow's per-post sync (the flow writes its own line for each
 # post, with what came back): no line of their own in a run's log.
 # backup_flow polls its backup every 15 s and says itself what changed: no line per poll either.
-QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/backups/runs/")
+QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/backups/runs/", "/media-gen/")
 # One post's sync waits for rag-api to embed it (30 s to minutes); the web app's own fetch gives up after 5 minutes.
 RAG_SYNC_TIMEOUT_S = 330.0
+# media_generate waits for the image model: up to four requests of 280 s each.
+MEDIA_TIMEOUT_S = 1200.0
 
 
 class WebAppError(Exception):
@@ -104,6 +106,15 @@ class WebApp(Protocol):
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]: ...
     async def backup_run(self, backup_id: str) -> dict[str, Any]: ...
     async def backup_notify(self, backup_id: str, flow_run_id: str | None) -> dict[str, Any]: ...
+    # Image and video generation (moks-cms/src/lib/media-gen/callbacks.ts, D-112)
+    async def media_create(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def media_job(self, job_id: str, run_id: str) -> dict[str, Any]: ...
+    async def media_progress(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def media_generate(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def media_poll(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def media_output(self, output_id: str, job_id: str, run_id: str) -> dict[str, Any]: ...
+    async def media_complete(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def media_fail(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
 
 
 class HttpWebApp:
@@ -354,6 +365,33 @@ class HttpWebApp:
         if flow_run_id:
             body["flowRunId"] = flow_run_id
         return dict(await self._req("POST", "/backups/notify", json=body))
+
+    async def media_create(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A run started without a job (console, schedule, flow step) records it from its inputs: {jobId}."""
+        return dict(await self._req("POST", "/media-gen/jobs", json=body))
+
+    async def media_job(self, job_id: str, run_id: str) -> dict[str, Any]:
+        return dict(await self._req("GET", f"/media-gen/jobs/{job_id}", params={"runId": run_id}))
+
+    async def media_progress(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return dict(await self._req("POST", f"/media-gen/jobs/{job_id}/progress", json=body))
+
+    async def media_generate(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The web app calls LiteLLM's image (or video) model now: up to a few minutes for several large images."""
+        return dict(await self._req("POST", f"/media-gen/jobs/{job_id}/generate", json=body, timeout=MEDIA_TIMEOUT_S))
+
+    async def media_poll(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return dict(await self._req("POST", f"/media-gen/jobs/{job_id}/poll", json=body, timeout=180))
+
+    async def media_output(self, output_id: str, job_id: str, run_id: str) -> dict[str, Any]:
+        """One result as a downscaled JPEG: {contentType, data (base64), width, height}."""
+        return dict(await self._req("GET", f"/media-gen/outputs/{output_id}/data", params={"jobId": job_id, "runId": run_id}, timeout=60))
+
+    async def media_complete(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return dict(await self._req("POST", f"/media-gen/jobs/{job_id}/complete", json=body, timeout=180))
+
+    async def media_fail(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return dict(await self._req("POST", f"/media-gen/jobs/{job_id}/fail", json=body))
 
     async def news_notify(self, body: dict[str, Any]) -> dict[str, Any]:
         return await self._req("POST", "/news/notify", json=body)

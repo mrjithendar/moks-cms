@@ -50,8 +50,7 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
         kind: "select",
         options: [
           { value: "template", label: "Template (free)" },
-          { value: "gemini", label: "Gemini (Admin → Integrations)" },
-          { value: "openai", label: "OpenAI (OPENAI_API_KEY for the seo-agent)" },
+          { value: "litellm", label: "Image model (LiteLLM)" },
         ],
       },
       { key: "writer_model", label: "Writer model (LiteLLM alias)", kind: "text", hint: "Empty: the agent's LITELLM_MODEL (cms-claude-sonnet-latest)" },

@@ -82,6 +82,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/promotion", { group: "posts" }],
 
   ["/admin/media", { group: "media", title: "Library" }],
+  ["/admin/media/generate", { group: "media", title: "Generate" }],
 
   ["/admin/pages", { group: "pages", title: "All pages" }],
   ["/admin/pages/new", { group: "pages", title: "Add new page" }],

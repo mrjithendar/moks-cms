@@ -23,6 +23,8 @@ const F = (name: string, label: string, group: FlowGroup, rerun: Rerun, descript
 
 export const FLOWS: FlowInfo[] = [
   F("new_article_flow", "New article", "Content", "review", "The Editorial crew researches, writes, reviews and edits a new article from a calendar item; the draft waits for review."),
+  F("image_generation_flow", "Image generation", "Content", "yes", "The Visual crew plans an image, writes the model prompt, generates it through LiteLLM, reviews it, writes its title, alt text and tags, and saves it to the media library (Media → Generate)."),
+  F("video_generation_flow", "Video generation", "Content", "yes", "The Visual crew writes the prompt for a short clip, has it generated through LiteLLM and saves it to the media library."),
   F("optimize_article_flow", "Optimize article", "Content", "review", "The Optimization crew turns recommendations into a change set for a published article; the draft waits for review."),
   F("publish_flow", "Publish", "Content", "approval", "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it. Starts only from an approval."),
   F("weekly_recommendations_flow", "Weekly recommendations", "Content", "yes", "Picks this week's articles to improve and starts an Optimize article run for each."),
@@ -87,6 +89,8 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
   "backup_flow",
   "promotion_flow",
   "content_ideas_flow",
+  "image_generation_flow",
+  "video_generation_flow",
   "news_dispatch_flow",
   "news_train_flow",
   "news_style_review_flow",

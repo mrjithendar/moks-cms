@@ -1,13 +1,13 @@
 // Responsive audit (local development tool, not part of CI).
 // Visits every route at 320–1920 px and reports page-level horizontal overflow and small touch targets,
 // then exercises the admin menu, media picker and Generate image dialog on phone/tablet widths
-// (the generate API is intercepted, so no Gemini or R2 access is needed).
+// (the media generation API is intercepted, so no LiteLLM or R2 access is needed).
 //
 //   npm i --no-save playwright-core            # uses your installed Google Chrome (CHROME_PATH to override)
 //   AUDIT_TOKEN=<ADMIN_BOOTSTRAP_TOKEN> AUDIT_EMAIL=you@example.com AUDIT_PASSWORD='…' \
 //     node scripts/responsive-check.mjs http://localhost:3000 ./responsive-out [routeFilter]
 //
-// The server must run with GEMINI_API_KEY/GEMINI_IMAGE_MODEL and R2_* set (placeholders are fine) so the
+// The server must run with LITELLM_BASE_URL/LITELLM_API_KEY and R2_* set (placeholders are fine) so the
 // Generate image button is enabled. On a fresh database the script completes /setup with these credentials.
 import fs from "node:fs";
 import { chromium } from "playwright-core";
@@ -127,11 +127,21 @@ for (const route of routes) {
 // --- Interactive checks on phones and tablets: admin menu, media picker, Generate image dialog ---------
 const interactive = [];
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-await page.route("**/api/admin/images/generate", async (route) => {
+const CAPS = {
+  image: { enabled: true, alias: "moks-cms-image", model: "local-test-model", controls: { sizes: ["1536x1024", "1024x1024"], aspects: [{ size: "1536x1024", label: "3:2" }, { size: "1024x1024", label: "1:1" }], maxCount: 4, perRequest: 4, quality: [], outputFormat: [], background: false, reference: false } },
+  video: { enabled: false, alias: "moks-cms-video", model: null, controls: null, reason: "off" },
+  purposes: [{ id: "featured", label: "Featured image", kinds: ["image"], aspect: 1.78, description: "The cover.", guidance: "" }],
+  presets: [], limits: { maxAttempts: 1 }, litellmUi: null,
+};
+const OUTPUT = { id: "00000000-0000-4000-8000-000000000002", kind: "image", attempt: 1, variant: 1, status: "accepted", src: "/media/00000000-0000-4000-8000-000000000003/cover.png", previewUrl: null, mediaId: "00000000-0000-4000-8000-000000000003", width: 1600, height: 900, sizeBytes: 1000, contentType: "image/png", prompt: "p", review: null, metadata: null, error: null };
+const JOB = { id: "00000000-0000-4000-8000-000000000001", kind: "image", status: "completed", title: "Featured image", prompt: "p", finalPrompt: "p", brief: null, purpose: "featured", preset: null, request: {}, postId: null, source: "prompt", mode: "crew", flow: "image_generation_flow", runId: null, step: null, progress: 100, message: null, attempts: 1, maxAttempts: 1, requestedCount: 1, outputCount: 1, backend: null, usage: {}, errorMessage: null, createdAt: new Date().toISOString(), durationMs: 1000, outputs: [OUTPUT] };
+await page.route("**/api/admin/media-gen/capabilities", (route) => route.fulfill({ json: CAPS }));
+await page.route("**/api/admin/media-gen/jobs", async (route) => {
   await new Promise((r) => setTimeout(r, 400));
-  await route.fulfill({ json: { id: "00000000-0000-4000-8000-000000000001", previewUrl: "/api/admin/images/generations/00000000-0000-4000-8000-000000000001", width: 1600, height: 900, model: "local-test-model", expiresAt: new Date().toISOString() } });
+  await route.fulfill({ status: 202, json: { job: { id: JOB.id }, existing: false } });
 });
-await page.route("**/api/admin/images/generations/**", (route) => route.fulfill({ body: PNG, contentType: "image/png" }));
+await page.route("**/api/admin/media-gen/jobs/*", (route) => route.fulfill({ json: JOB }));
+await page.route("**/media/00000000-0000-4000-8000-000000000003/**", (route) => route.fulfill({ body: PNG, contentType: "image/png" }));
 const inViewport = () => page.evaluate(() => {
   const d = document.querySelector('[role="dialog"]');
   if (!d) return { open: false };
@@ -158,18 +168,17 @@ for (const width of [320, 375, 390, 768]) {
   await page.getByRole("button", { name: /Generate image/ }).first().click();
   let v = await inViewport();
   interactive.push({ width, check: "generate dialog: compose fits, focus inside", ok: v.open && v.fits && v.focusInside && !v.overflow, v });
-  const prompt = await page.inputValue("#gen-prompt");
+  const prompt = await page.inputValue("#dlg-img-prompt");
   interactive.push({ width, check: "prompt prefilled from title", ok: prompt.includes("Scaling Kubernetes ingress") });
   await page.screenshot({ path: `${OUT}/ix_generate_compose_${width}.png` });
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  const busy = await page.getByRole("button", { name: /Generating/ }).isDisabled().catch(() => false);
+  const busy = await page.getByRole("button", { name: /Starting/ }).isDisabled().catch(() => false);
   interactive.push({ width, check: "generate button disabled while running (no duplicates)", ok: busy });
   await page.getByRole("button", { name: "Use as cover" }).waitFor({ timeout: 15000 });
   v = await inViewport();
   const acceptDisabled = await page.getByRole("button", { name: "Use as cover" }).isDisabled();
   interactive.push({ width, check: "generate dialog: preview fits, actions reachable, accept needs alt text", ok: v.fits && v.buttons.every((b) => b.ok) && acceptDisabled && !v.overflow, v });
   await page.screenshot({ path: `${OUT}/ix_generate_preview_${width}.png` });
-  await page.getByRole("button", { name: "Discard" }).click();
   await page.keyboard.press("Escape");
   interactive.push({ width, check: "Escape closes the dialog", ok: !(await inViewport()).open });
   // Media picker

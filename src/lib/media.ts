@@ -331,10 +331,15 @@ export async function mediaUsage(ids: string[]): Promise<Map<string, number>> {
   return out;
 }
 
-export const MEDIA_DETAIL_LIMITS = { alt: 300, title: 200, caption: 500, description: 2000 } as const;
+export const MEDIA_DETAIL_LIMITS = { alt: 300, title: 200, caption: 500, description: 2000, tags: 400 } as const;
+
+/** "a, b, c" → up to 15 lower-case tags of at most 40 characters. */
+export function parseTags(v: string): string[] {
+  return [...new Set(v.split(",").map((t) => t.trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 15);
+}
 
 /** Attachment details (alt text, title, caption, description), as in WordPress's media library. */
-export async function updateMediaDetails(actor: Actor, id: string, raw: { alt?: unknown; title?: unknown; caption?: unknown; description?: unknown }) {
+export async function updateMediaDetails(actor: Actor, id: string, raw: { alt?: unknown; title?: unknown; caption?: unknown; description?: unknown; tags?: unknown }) {
   if (actor.role !== "admin" && actor.role !== "author") throw new PostError("Not allowed.", 403);
   const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
   const values = {
@@ -347,7 +352,8 @@ export async function updateMediaDetails(actor: Actor, id: string, raw: { alt?: 
   const [row] = await db.select({ kind: schema.media.kind }).from(schema.media).where(eq(schema.media.id, id));
   if (!row) throw new PostError("File not found.", 404);
   if (row.kind === "images" && !values.alt) throw new PostError("Images need alt text: describe what the image shows for people using screen readers.", 400);
-  await db.update(schema.media).set(values).where(eq(schema.media.id, id));
+  const tags = typeof raw.tags === "string" ? parseTags(raw.tags.slice(0, MEDIA_DETAIL_LIMITS.tags)) : undefined;
+  await db.update(schema.media).set({ ...values, ...(tags ? { tags } : {}) }).where(eq(schema.media.id, id));
   await audit(actor, "media.details", id, { fields: Object.keys(values).filter((k) => values[k as keyof typeof values]) });
 }
 
