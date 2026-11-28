@@ -13,11 +13,11 @@
 
 | Piece | Where |
 |---|---|
-| Image | `registry.jithendar.com/jithendar/moks-cms` in Harbor (arm64; every release is `:pr-<number>`, `:latest` names the newest; last 10 builds kept; CI pushes as robot `robot$jithendar+jithendar-com`, secrets `HARBOR_USERNAME`/`HARBOR_PASSWORD`) |
+| Image | `ghcr.io/mrjithendar/moks-cms` on GitHub's container registry (public; arm64; every release is `:pr-<number>`, `:latest` names the newest; nothing is deleted automatically; CI pushes with the run's `GITHUB_TOKEN`) |
 | Pipeline | `.github/workflows/ci-jithendar-com.yml`: `check` on pull requests; when a pull request that changes the image is merged into `master`, `release` pushes `moks-cms:pr-<number>` and `:latest` and runs `scripts/ci-rollout.py`, which sets every Deployment that uses the image to `:pr-<number>` and waits |
 | Deploy | Automatic when a pull request is merged into `master` (never on a direct push): the image workflows roll the Deployments out on the new tag, `deploy-kubernetes.yml` applies `kubernetes/`. Run that workflow by hand to re-apply everything and restart the site |
 | Manifests | `kubernetes/` at the repository root, one file per component (see `kubernetes/README.md`); they name `moks-cms:latest`, which only a first apply uses: a workload that exists keeps the image it runs (`scripts/keep-live-images.py`) |
-| Image pulls | Secret `jithendar/harbor-pull` (read-only robot `robot$k8s-pull`, never expires), written by the tools repository's `deploy/minikube/harbor/registry.py pull-secrets` |
+| Image pulls | No pull secret: the package is public |
 | TLS | The Istio gateway's wildcard certificate (`jithendar.com`, `*.jithendar.com`, DNS-01), in the miniKube repo (`deploy/minikube/istio/edge`). `kubernetes/45-`, `50-` and `55-` are Traefik's certificate and TLSStore, kept only until Traefik is uninstalled (`kubernetes/README.md`, "Leaving Traefik"). |
 
 ## Data services (shared, in the miniKube repo)
@@ -140,8 +140,8 @@ consequences, accepted with that decision:
 - Unchanged limits: namespace `jithendar` only; nothing is deleted; no Secrets; no pods created directly; nothing
   cluster-wide except patching the Namespace object `jithendar` itself.
 
-What `./deploy.sh` did that the workflow does not: check first that the Secrets `jithendar-com-env`,
-`postgres-db-credentials` and `harbor-pull` exist (CI cannot read Secrets). A missing one now shows as a rollout
+What `./deploy.sh` did that the workflow does not: check first that the Secrets `jithendar-com-env`
+and `postgres-db-credentials` exist (CI cannot read Secrets). A missing one now shows as a rollout
 that does not become ready, and the job fails with the pod list.
 
 One-time setup, **and again after this change**: `scripts/setup-ci-applier.sh` (applies `kubernetes/85-ci-applier.yaml`
@@ -161,7 +161,7 @@ The script checks health (and version), homepage, about, RSS, both sitemaps, rob
 
 ## Rollback
 
-Fastest: `kubectl -n jithendar set image deploy/jithendar-com web=registry.jithendar.com/jithendar/moks-cms:pr-<last good number>` (the container is called `web`; `python3 scripts/ci-rollout.py registry.jithendar.com/jithendar/moks-cms pr-<last good number>` does the same for every Deployment that runs the image and waits) (every release keeps its `pr-<number>` tag). It stays there until the next release: applying `kubernetes/`, by a merge or a manual run of the deploy workflow, does not change the image. `kubectl -n jithendar rollout undo deploy/jithendar-com` also works now that each release has its own tag. Or revert the bad change in a pull request and merge it: CI builds it and rolls it out as a new `pr-<number>`. A failed rollout leaves the old pods serving, so a broken image never takes the site down by itself.
+Fastest: `kubectl -n jithendar set image deploy/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<last good number>` (the container is called `web`; `python3 scripts/ci-rollout.py ghcr.io/mrjithendar/moks-cms pr-<last good number>` does the same for every Deployment that runs the image and waits) (every release keeps its `pr-<number>` tag). It stays there until the next release: applying `kubernetes/`, by a merge or a manual run of the deploy workflow, does not change the image. `kubectl -n jithendar rollout undo deploy/jithendar-com` also works now that each release has its own tag. Or revert the bad change in a pull request and merge it: CI builds it and rolls it out as a new `pr-<number>`. A failed rollout leaves the old pods serving, so a broken image never takes the site down by itself.
 
 ## Limits
 
@@ -174,7 +174,7 @@ The image workflows sign in as ServiceAccount `github-ci-deployer` (`kubernetes/
 start another image, or the site's image with another command, next to the database credentials.
 
 `kubernetes/81-ci-deployer-admission.yaml` is a ValidatingAdmissionPolicy (`ci-deployer-rollouts`) that describes what a
-release actually changes: container images, from `registry.jithendar.com/jithendar/` only, and the `restartedAt`
+release actually changes: container images, from `ghcr.io/mrjithendar/` only, and the `restartedAt`
 annotation of `kubectl rollout restart`. Everything else in the pod template has to stay as it is.
 
 - It is **not applied by CI** (admission policies never are). A cluster admin applies it once:

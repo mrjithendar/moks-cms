@@ -397,7 +397,7 @@ shows `pagePairs: unsupported` if the property can't provide it.
   days and every feature falls back to its rule.
 - Retrieval: `RAG_MODE=vector` (already the default), `RAG_MAX_PER_ARTICLE=0` for v4's undiversified list,
   `ASK_BLOG_MIN_SCORE=0.15` for v4's floor, then `rollout restart deploy/jithendar-com`.
-- Code: `kubectl -n jithendar set image deploy/jithendar-com web=registry.jithendar.com/jithendar/moks-cms:pr-<earlier number> seo-agent=registry.jithendar.com/jithendar/moks-cms:pr-<earlier number>`
+- Code: `kubectl -n jithendar set image deploy/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<earlier number> seo-agent=ghcr.io/mrjithendar/moks-cms:pr-<earlier number>`
   (every release keeps its tag; since D-105 the site and the agent are one image, two containers), or revert the merge.
 
 ## 37. Promotion: Reddit API app and the promotion CronJobs

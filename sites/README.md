@@ -49,7 +49,7 @@ SITE_DIR=../jithendar.com npm run dev                # a site repository checked
    rename `content/authors/your-name.mdx` to the slug in `primaryAuthor`.
 3. Ship `content/`, `public/images/`, `site.json` and `config/` in a content image (jithendar.com's
    `Dockerfile.content`) whose init container copies them to `/app/content`, `/app/public/images` and `/app/site`, next
-   to `registry.jithendar.com/jithendar/moks-cms:pr-<number>`. The CMS reads them at server start.
+   to `ghcr.io/mrjithendar/moks-cms:pr-<number>`. The CMS reads them at server start.
 4. Check the content with the CMS image that will serve it: start it with the folders mounted and an embedded
    database (`-e APP_ENV=development -e PGLITE_DIR=/tmp/pglite`) and request the pages. An invalid article answers 500
    (jithendar.com's `scripts/check-content.sh`).

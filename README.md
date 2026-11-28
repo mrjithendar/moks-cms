@@ -24,7 +24,7 @@ history (D-105). Its design docs are in [docs/seo/](docs/seo/) (start with [FLOW
 | `Dockerfile` | The one image, for CI and local builds: the web app's standalone build and the SEO agent (virtualenv and ONNX models) on Debian |
 | [`sites/`](sites/README.md) | The template for a new site's repository (`_template/`) |
 | `scripts/` | The app's scripts (`use-site.mjs`, seeds, `push-post.ts`) and CI's: `smoke-site-image.sh`, `smoke-seo-agent-image.sh`, `image-size.sh`, `build-alerts.py` |
-| `.github/workflows/` | CI: checks pull requests; when one is merged, tests and pushes the image to Harbor (`registry.jithendar.com/jithendar`) |
+| `.github/workflows/` | CI: checks pull requests; when one is merged, tests and pushes the image to GitHub's container registry (`ghcr.io/mrjithendar`) |
 
 Standing rules for agents: [AGENTS.md](AGENTS.md). Content guide: [docs/CONTENT_MODEL.md](docs/CONTENT_MODEL.md).
 
@@ -71,7 +71,7 @@ ISR writes to `.next/cache` at runtime. Phase 6 must mount that path as writable
 ## Images
 
 Merge a pull request into `master`. CI (`.github/workflows/ci-moks-cms.yml`) pushes
-`registry.jithendar.com/jithendar/moks-cms` as `:pr-<number>` and `:latest` (`Dockerfile`), after smoke tests of the
+`ghcr.io/mrjithendar/moks-cms` as `:pr-<number>` and `:latest` (`Dockerfile`), after smoke tests of the
 image as the site and as the SEO agent. The image holds no site of its own beyond the test fixture's files as
 defaults. A site's Deployment mounts its own `site/` (site.json, config/), `content/` and `public/images/` over
 `/app/site`, `/app/content` and `/app/public/images`. The app reads them at run time, so a site never builds the CMS.
@@ -93,7 +93,7 @@ choice). Before merging a change to one of those files, run the agent's tests wi
 
 1. Create a repository from [`sites/_template/`](sites/README.md): `site.json`, `config/`, `content/`, `public/images/`.
 2. Ship those files in a content image whose init container copies them into the pod, and run
-   `registry.jithendar.com/jithendar/moks-cms:pr-<number>` next to it.
+   `ghcr.io/mrjithendar/moks-cms:pr-<number>` next to it.
 3. Deploy it the way `moks-tech/jithendar.com` does (its `kubernetes/`, workflows and `README.md`).
 
 ## License
