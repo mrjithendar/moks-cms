@@ -293,10 +293,45 @@ async def test_report_number_mismatch_fails_the_report(llm, web) -> None:
 
 async def test_orphaned_runs_are_failed_on_startup_and_their_draft_marked(llm, web) -> None:
     c = container(llm, web, FakeOptimizationCrew())
+    web.drafts[DRAFT] = {"status": "generating"}  # what the web app reserves before a drafting run
     await c.store.create({"run_id": "r-1", "flow_name": "optimize_article_flow", "target_id": DRAFT, "draft_id": DRAFT, "status": "running", "inputs": OPT, "triggered_by": "manual"})
     assert await c.runner.recover() == []  # younger than ORPHAN_GRACE_S: may be another agent's kickoff (test_several_agents)
     assert await c.runner.recover(grace_s=0) == ["r-1"]
     assert c.store.rows["r-1"]["status"] == "failed" and web.drafts[DRAFT]["status"] == "generation_failed"
+
+
+async def test_a_run_that_fails_releases_its_draft_but_never_a_saved_one(llm, web) -> None:
+    class Broken(FakeOptimizationCrew):
+        async def run(self, context: Any, **kw: Any) -> Any:
+            raise RuntimeError("the gateway is gone")
+
+    c = container(llm, web, Broken())
+    web.drafts[DRAFT] = {"status": "generating"}
+    got = await run(c, "optimize_article_flow", OPT)
+    assert got["status"] == "failed" and web.drafts[DRAFT]["status"] == "generation_failed"
+    web.drafts[DRAFT] = {"status": "ready_for_review"}  # a draft the owner can review is never flipped
+    await c.runner._draft_failed("optimize_article_flow", DRAFT, "x")
+    assert web.drafts[DRAFT]["status"] == "ready_for_review"
+
+
+async def test_a_run_waits_for_a_busy_database_before_taking_its_lock(llm, web) -> None:
+    import psycopg
+
+    c = container(llm, web, FakeOptimizationCrew())
+    real, tries, waits = c.runner.locks.acquire, [], []
+
+    async def busy(key: str) -> Any:
+        tries.append(key)
+        if len(tries) < 3:
+            raise psycopg.errors.ProtocolViolation("query_wait_timeout")
+        return await real(key)
+
+    async def no_sleep(s: float) -> None:
+        waits.append(s)
+
+    c.runner.locks.acquire, c.runner.deps.sleep = busy, no_sleep
+    got = await run(c, "optimize_article_flow", OPT)
+    assert got["status"] == "succeeded" and len(tries) == 3 and waits[:2] == [2.0, 5.0]
 
 
 async def test_no_sqlite_or_crewai_memory_is_created(llm, web, tmp_path, monkeypatch) -> None:

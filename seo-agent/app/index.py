@@ -25,6 +25,7 @@ from . import metrics
 from .embeddings import MODEL_MAX_TOKENS, SPECIAL_TOKENS, Embeddings, chunk_markdown, embed_input, question_identifiers, token_counter
 from .retrieval import Candidate, RetrievalConfig, diversify, fuse
 
+SWAP_CHECK_S = 60.0
 log = logging.getLogger("seo_agent.index")
 
 LIVE_TABLE = "seo_article_chunks"
@@ -235,6 +236,7 @@ class PgVectorIndex:
         # Build-then-swap after an embeddings dimension change: reindex writes NEXT_TABLE, the next complete
         # (non-`only`) reindex swaps it in. Until then search returns nothing (query vectors no longer fit the live table).
         self.rebuilding = False
+        self._looked = 0.0  # when a rebuilding index last looked whether the new table had been swapped in
 
     @property
     def write_table(self) -> str:
@@ -247,6 +249,15 @@ class PgVectorIndex:
         )
         row = await cur.fetchone()
         return row["t"] if row else None
+
+    async def _look_for_swap(self) -> None:
+        """The full reindex that swaps the new table in runs in another process (a run pod): look again, without
+        changing anything, so search comes back without a restart."""
+        self._looked = time.monotonic()
+        try:
+            await self.ensure_schema(prepare=False)
+        except Exception:
+            log.warning("could not look whether the rebuilt index is in place", exc_info=True)
 
     async def ensure_schema(self, *, prepare: bool = True) -> bool:
         """Creates or adjusts the index tables for the embeddings model in use. `prepare=False` (a run pod, D-114) only
@@ -381,6 +392,8 @@ class PgVectorIndex:
         """Hybrid (or vector) retrieval: candidate lists from Postgres, fusion in app/retrieval.py. `min_score` is a
         cosine pre-filter on every candidate (Ask the Blog's ASK_BLOG_MIN_SCORE). `rerank=False` for callers that
         want the nearest passages by cosine, not the best answers (the news desk's duplicate check)."""
+        if self.rebuilding and time.monotonic() - self._looked >= SWAP_CHECK_S:
+            await self._look_for_swap()
         if not self.available or self.rebuilding or not query.strip():
             return []
         cfg = self.config

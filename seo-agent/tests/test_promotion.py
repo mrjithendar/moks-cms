@@ -12,6 +12,7 @@ from app.crews.promotion import (
     AGENTS,
     EXCERPT_CUT,
     EXCERPT_RULE,
+    RESHARE_RULE,
     ContentIdea,
     ContentIdeas,
     ContentIdeasResult,
@@ -99,6 +100,29 @@ async def test_promotion_flow_skips_the_model_when_nothing_scores_high_enough(ll
     r = await run(container(llm, web, crew), "promotion_flow", {}, "cron")
     assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "no_drafts_needed"
     assert crew.drafted == [] and web.promo_drafts == {}
+
+
+async def test_a_crew_that_does_not_finish_fails_the_run(llm, web) -> None:
+    class Stops(FakePromotionCrew):
+        async def draft_posts(self, article: dict[str, Any]) -> PromoPostsResult:
+            return PromoPostsResult([], "incomplete", "the copywriter's output did not match the schema", 10, 0.001)
+
+        async def ideas(self, signals: dict[str, Any]) -> ContentIdeasResult:
+            return ContentIdeasResult([], "incomplete", "output cut off", 10, 0.001)
+
+    web.promo_articles = [PROMO_ARTICLE]
+    r = await run(container(llm, web, Stops()), "promotion_flow", {"article_id": ARTICLE})
+    assert r["status"] == "failed" and r["outputs"]["outcome"] == "failed" and "did not match the schema" in r["error"]
+    web.promo_signals = dict(SIGNALS)
+    r = await run(container(llm, web, Stops()), "content_ideas_flow", {})
+    assert r["status"] == "failed" and "output cut off" in r["error"]
+
+
+async def test_a_reshare_tells_the_copywriter_to_find_a_new_angle(llm: FakeLlm, web: FakeWebApp) -> None:
+    llm.queue("crew", 'Thought: I now know the final answer\nFinal Answer: {"posts": [{"channel": "linkedin", "body": "Again, differently."}]}')
+    channels = [{**CHANNELS[0], "reshare": "Reshare: last shared 2026-08-01."}]
+    await PromotionCrew(settings(), llm, web, MemoryRetriever()).draft_posts({**PROMO_ARTICLE, "channels": channels})
+    assert RESHARE_RULE in llm.calls[0].user and '"reshare_of_an_earlier_post"' in llm.calls[0].user
 
 
 async def test_promotion_flow_does_nothing_when_switched_off(llm, web) -> None:

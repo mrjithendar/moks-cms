@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import psycopg
 from pydantic import BaseModel
 
 from .logs import _RECORD_ATTRS, RUN_ONLY
@@ -113,6 +114,7 @@ class PgHistorySink:
         self.pool = pool
         self._ok: bool | None = None
         self._checked = 0.0
+        self.unsure = False  # the last check could not be made: not the same as "the tables are not there"
 
     async def available(self) -> bool:
         if self._ok is not None and time.monotonic() - self._checked < RECHECK_S:
@@ -128,7 +130,9 @@ class PgHistorySink:
                 ok = int((await cur.fetchone())["n"]) == 3
         except Exception as e:
             log.warning("run history check failed", extra={"event": "run_history_check_failed", "error": type(e).__name__})
-            ok = False
+            self.unsure, self._checked = True, 0.0  # not cached: the next call checks again
+            return bool(self._ok)
+        self.unsure = False
         if ok != self._ok:
             log.info("run history " + ("on" if ok else "off: tables missing (moks-cms migration 0036) or not granted (scripts/db-role.sql)"), extra={"event": "run_history_available", "available": ok})
         self._ok = ok
@@ -374,12 +378,22 @@ class RunHistory:
             return 0
         try:
             if not await self._available():
+                if getattr(self.sink, "unsure", False):
+                    self._requeue(batch)
                 return 0
             await self.sink.write_logs(batch)
+        except psycopg.OperationalError as e:  # the connection, not the lines: try them again
+            log.warning("run history: log lines not written yet", extra={"event": "run_history_write_failed", "what": "logs", "count": len(batch), "error": type(e).__name__})
+            self._requeue(batch)
+            return 0
         except Exception as e:
             log.warning("run history: log lines not written", extra={"event": "run_history_write_failed", "what": "logs", "count": len(batch), "error": type(e).__name__})
             return 0
         return len(batch)
+
+    def _requeue(self, batch: list[dict[str, Any]]) -> None:
+        with self._lock:
+            self._queue.extendleft(reversed(batch[: max(0, MAX_QUEUE - len(self._queue))]))
 
     async def run_forever(self, every_s: float = FLUSH_EVERY_S) -> None:
         """Background task (started in app.main.startup, outside any run): writes the queued lines."""
@@ -395,8 +409,9 @@ class RunHistory:
             pass
 
     async def _available(self) -> bool:
-        self.enabled = await self.sink.available()
-        return self.enabled
+        ok = await self.sink.available()
+        self.enabled = ok or getattr(self.sink, "unsure", False)  # keep queueing while the answer is unknown
+        return ok
 
     # model calls ---------------------------------------------------------------------------------------------------------
 

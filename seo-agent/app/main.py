@@ -169,8 +169,10 @@ class Container:
 
     async def reindex(self, article_ids: list[str] | None = None, full: bool = False, force: bool = False) -> dict[str, int]:
         async with self.reindex_lock:
-            if not getattr(self.index, "available", False) or not hasattr(self.index, "reindex"):
+            if not hasattr(self.index, "reindex"):
                 return {"articles": 0, "embedded": 0, "unchanged": 0, "deleted": 0}
+            if not getattr(self.index, "available", False):  # zeros would read as "nothing to do" on a succeeded run
+                raise RuntimeError(f"the article index is unavailable: {getattr(self.index, 'reason', '') or 'unknown reason'}")
             articles = await self.deps.web.published_articles()
             return await self.index.reindex(articles, full=full, only=set(article_ids) if article_ids else None, force=force)
 
@@ -224,9 +226,10 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     from .embeddings import make_embeddings
 
     kw = {"autocommit": True, "row_factory": dict_row, "prepare_threshold": None}  # PgBouncer (session mode) in front
-    pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=pool_max, open=False, kwargs=kw)
+    # check=: a connection the server or pooler closed while it sat idle is replaced instead of failing the next run.
+    pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=pool_max, open=False, kwargs=kw, check=AsyncConnectionPool.check_connection)
     await pool.open(wait=True, timeout=30)
-    sync_pool = ConnectionPool(settings.database_url, min_size=1, max_size=sync_pool_max, open=True, kwargs=kw)  # CrewAI persistence
+    sync_pool = ConnectionPool(settings.database_url, min_size=1, max_size=sync_pool_max, open=True, kwargs=kw, check=ConnectionPool.check_connection)  # CrewAI persistence
     # Values an admin saved win over the environment (app/admin_settings). Read before anything below is built, so
     # components that copy a value at start-up (timeouts) get the saved one. The connection itself always comes
     # from the environment: none of its settings can be saved from the admin.

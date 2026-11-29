@@ -182,7 +182,7 @@ export async function reopenForReshare(articleId: string, now = new Date()): Pro
   const before = new Date(now.getTime() - RESHARE_AFTER_DAYS * 86_400_000).toISOString();
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
-      update seo_promo_opportunities set status = 'open', draft_title = null, draft_body = null, draft_flags = '[]'::jsonb,
+      update seo_promo_opportunities set status = 'open', draft_title = null, draft_body = null, draft_flags = '[]'::jsonb, edited_by = null,
         draft_notes = 'Reshare: last shared ' || coalesce(to_char(posted_at, 'YYYY-MM-DD'), 'earlier') || '. Use a new angle: a lesson, a number or a follow-up question, not the first post again.',
         updated_at = now()
       where article_id = ${articleId} and status = 'posted' and (posted_at is null or posted_at < ${before})

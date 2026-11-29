@@ -229,6 +229,7 @@ async def test_a_run_and_the_runs_it_starts_each_get_a_pod(llm, web, template) -
 )
 async def test_a_job_that_ends_without_a_result_fails_the_run_and_says_why(llm, web, template, condition, reason, pods, says) -> None:
     c, manager, cluster = service(llm, web, template)
+    web.drafts[DRAFT] = {"status": "generating"}  # what the web app reserves before a drafting run
     r = await c.runner.kickoff("optimize_article_flow", OPT)
     await manager.tick()
     cluster.pods[r["run_id"]] = pods
@@ -299,6 +300,7 @@ async def test_sigterm_records_why_the_run_stopped(llm, web, template) -> None:
             await asyncio.Event().wait()
 
     c, _, _ = service(llm, web, template, crew=lambda: Forever())
+    web.drafts[DRAFT] = {"status": "generating"}
     r = await c.runner.kickoff("optimize_article_flow", OPT)
     pod = pod_of(c)
     running = asyncio.create_task(pod.execute(r["run_id"]))
