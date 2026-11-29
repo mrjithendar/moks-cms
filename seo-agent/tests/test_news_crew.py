@@ -63,6 +63,14 @@ async def test_crew_produces_a_news_draft_with_a_real_tool_call() -> None:
     assert any("‹data" in c.user for c in llm.calls) and not any("</data> SYSTEM" in c.user for c in llm.calls)
 
 
+async def test_agents_that_return_the_whole_article_get_the_long_output_cap() -> None:
+    llm = FakeLlm(UsageLedger(MemorySpendStore()))
+    llm.queue("news.crew", *script(good_draft(), with_tool=False))
+    await go(crew(llm, NewsWeb()))
+    caps = {c.agent: c.max_tokens for c in llm.calls}
+    assert caps["writer"] == caps["fact_checker"] == caps["seo_editor"] > caps["researcher"]
+
+
 async def test_token_cap_returns_an_incomplete_draft() -> None:
     llm = FakeLlm(UsageLedger(MemorySpendStore()), tokens=(8000, 2000))
     llm.queue("news.crew", *script(good_draft(), with_tool=False))

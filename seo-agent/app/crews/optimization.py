@@ -109,7 +109,7 @@ class OptimizationCrew:
 
         def build(loop: asyncio.AbstractEventLoop, run: CrewRun) -> tuple[Any, list[Any]]:
             agents = build_agents(cfg.agents(), self.settings, self.llm, loop, run, ctx, draft_id=draft_id, purpose="draft" if not (feedback or validator_feedback) else "regenerate", prompt_version=cfg.prompt_version, crew="optimization", models=context.get("models") or {})
-            evidence = data_block("evidence", {"recommendations": recs, "metrics_28d": context.get("metrics") or {}, "ga4_engagement_28d": context.get("ga4") or {}, "related_site_articles": related or []})
+            evidence = data_block("evidence", {"article_path": context.get("path"), "recommendations": recs, "metrics_28d": context.get("metrics") or {}, "ga4_engagement_28d": context.get("ga4") or {}, "related_site_articles": related or []})
             # v2's own prompt (article blocks with ids). The web app already wraps article text in data blocks; it is
             # wrapped again here so a closing tag inside the article can never end the data section (defence in depth).
             article = data_block("article_and_recommendations", str(prompt.get("user") or ""))

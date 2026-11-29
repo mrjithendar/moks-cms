@@ -44,13 +44,18 @@ class PublishFlow(SeoFlow[PublishState]):
                 # Defence in depth: the runner already refuses this; a flow must never publish on any other trigger.
                 raise PermissionError("publish_flow runs only from a human approval")
             unknown = sorted(set(s.edits) - set(s.accepted_change_ids))
-            if not s.accepted_change_ids or unknown:
+            if unknown:
                 s.outcome = "publish_failed"
-                s.errors.append("no accepted changes" if not s.accepted_change_ids else f"edits for changes that are not accepted: {', '.join(unknown[:5])}")
+                s.errors.append(f"edits for changes that are not accepted: {', '.join(unknown[:5])}")
                 log.warning(f"Not publishing: {s.errors[-1]}", extra={"event": "publish_refused"})
                 return
             d = await self.retry(lambda: self.deps.web.draft_summary(s.draft_id))
             s.article_id = d.get("articleId")
+            if not s.accepted_change_ids and d.get("kind") != "new_article":  # a new article has no change list
+                s.outcome = "publish_failed"
+                s.errors.append("no accepted changes")
+                log.warning(f"Not publishing: {s.errors[-1]}", extra={"event": "publish_refused"})
+                return
             log.info(
                 f"Approved by a person: {count(len(s.accepted_change_ids), 'accepted change')}" + (f", {len(s.edits)} edited by the reviewer" if s.edits else "") + f", draft {s.draft_id} ({d.get('kind') or 'optimize'}) for article {s.article_id}",
                 extra={"event": "publish_approved", "changes": len(s.accepted_change_ids), "edits": len(s.edits)},

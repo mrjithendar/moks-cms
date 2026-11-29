@@ -201,11 +201,28 @@ def _slugify(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:80] or "draft"
 
 
+# Headings the reviewer puts above its wrapper. Any other heading before a fence is the article's own.
+_PREAMBLE_HEADING_RE = re.compile(r"^#{1,6}\s*(?:corrected|notes?|changes?|summary|review)\b", re.I)
+_LEAD_RE = re.compile(r"^(?:here|below|the corrected|corrected)\b[^\n]*:$", re.I)
+
+
+def _is_wrapper(before: str) -> bool:
+    """Whether the text before a ```mdx fence is the reviewer's preamble, so that the fence wraps the whole article.
+    Otherwise the fence is a code example inside it, and reading it as the wrapper threw the rest of the article away."""
+    lead = before.strip()
+    if not lead:
+        return True
+    headings = [ln for ln in lead.splitlines() if re.match(r"#{1,6}\s", ln)]
+    if any(not _PREAMBLE_HEADING_RE.match(h) for h in headings):
+        return False
+    return re.match(r"#{1,6}\s*corrected\b", lead, re.I) is not None or _LEAD_RE.match(lead) is not None
+
+
 def _unwrap_mdx(body: str) -> str:
     """Drop a reviewer preamble and an outer ```mdx wrapper. Inner code blocks come in pairs of fence lines, so with an
     odd count after the opening the last bare ``` closes the wrapper; with an even count the wrapper was cut off."""
     o = _OPEN_FENCE_RE.search(body)
-    if not o:
+    if not o or not _is_wrapper(body[: o.start()]):
         return _PREAMBLE_RE.sub("", body).strip()
     lines = body[o.end() :].strip("\n").split("\n")
     fences = [i for i, ln in enumerate(lines) if ln.strip().startswith("```")]

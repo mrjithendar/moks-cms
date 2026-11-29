@@ -49,10 +49,12 @@ async def decide(runner: FlowRunner, web: Any, draft_id: str, decision: str, *, 
     """
     draft_id = check_uuid(draft_id, "draft id")
     if decision == "approve":
-        if not approval_id or not accepted_change_ids:
+        accepted = accepted_change_ids or []
+        # A new article is approved as a whole: it has no change list (the web app's publish re-checks the approval).
+        if not approval_id or (not accepted and (await web.draft_summary(draft_id)).get("kind") != "new_article"):
             raise RunError(400, "approve needs the approval_id and accepted_change_ids the web app recorded")
         await runner.cancel_for_draft(draft_id, DRAFTING_FLOWS)
-        return await runner.kickoff("publish_flow", {"draft_id": draft_id, "approval_id": approval_id, "accepted_change_ids": accepted_change_ids, "edits": edits or {}, "actor": actor}, triggered_by="approval", actor=actor)
+        return await runner.kickoff("publish_flow", {"draft_id": draft_id, "approval_id": approval_id, "accepted_change_ids": accepted, "edits": edits or {}, "actor": actor}, triggered_by="approval", actor=actor)
     if decision == "reject":
         cancelled = await runner.cancel_for_draft(draft_id, DRAFTING_FLOWS)
         r = await web.reject_draft(draft_id, feedback, actor or "admin")

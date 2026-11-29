@@ -38,8 +38,33 @@ PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 SECRETISH = re.compile(r"\b(sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,}|ya29\.[\w-]+|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 
 
+# What redact() replaces: an address that could reach a person. Other text with an "@" stays as written, so a model can
+# quote it back exactly: action and module versions (checkout@v4.2.2), git@host:repo, user@10.0.0.5, systemd units
+# (getty@tty1.service) and the reserved example domains. Same pattern as ADDRESS in src/lib/seo-intel/llm.ts.
+ADDRESS = re.compile(
+    r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@"
+    r"(?!(?:[A-Za-z0-9-]+\.)*example(?:\.(?:com|org|net))?(?![A-Za-z0-9-]|\.[A-Za-z0-9]))"
+    r"(?:[A-Za-z0-9-]+\.)+"
+    r"(?!(?:service|socket|timer|target|mount|slice|scope)(?![A-Za-z]))[A-Za-z]{2,}"
+    r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9]|:[A-Za-z0-9_~./])",
+    re.ASCII,
+)
+
+
 def redact(text: str) -> str:
-    return EMAIL.sub("[email]", SECRETISH.sub("[redacted]", text))
+    return ADDRESS.sub("[email]", SECRETISH.sub("[redacted]", text))
+
+
+def _redacted(value: Any) -> Any:
+    """`value` with every string redacted, before it is written as JSON: redacting the JSON text instead let a match run
+    over an escaped newline and join two lines of a code block."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {_redacted(k): _redacted(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redacted(v) for v in value]
+    return value
 
 
 def safe_queries(queries: list[str]) -> list[str]:
@@ -50,7 +75,7 @@ def data_block(name: str, content: Any) -> str:
     """Same as dataBlock() in moks-cms/src/lib/seo-intel/llm.ts: untrusted content, closing tags neutralised."""
     import json
 
-    text = redact(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, indent=1))
+    text = redact(content) if isinstance(content, str) else json.dumps(_redacted(content), ensure_ascii=False, indent=1)
     safe = re.sub(r"[^a-z0-9_-]", "", name, flags=re.I)
     return f'<data name="{safe}">\n{re.sub(r"</?data\b", "‹data", text, flags=re.I)}\n</data>'
 

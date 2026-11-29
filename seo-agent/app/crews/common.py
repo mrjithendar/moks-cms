@@ -62,6 +62,8 @@ UNTRUSTED = (
 
 DEFAULT_MAX_TOKENS = 4096
 LONG_OUTPUT_AGENTS = frozenset({"writer", "reviewer", "editor"})  # agents that re-emit an article body / change set
+# The same for one crew only: the news fact-checker returns the corrected body, its SEO editor the final draft with it.
+LONG_OUTPUT_CREW_AGENTS = frozenset({("news", "fact_checker"), ("news", "seo_editor")})
 
 
 def long_output_tokens(settings: Settings) -> int:
@@ -181,6 +183,41 @@ def _messages_to_prompt(messages: Any) -> tuple[str, str]:
     return "\n\n".join(system), "\n\n".join(user)
 
 
+def _turns(messages: Any) -> list[tuple[str, str]]:
+    """CrewAI's conversation as alternating user and assistant turns, ending on a user turn; [] for a single question.
+
+    CrewAI appends a tool's real result to the assistant message that asked for it. Sent like that (or flattened into one
+    message) the model reads the result as its own claim and rejects it, so it goes back as the user's turn."""
+    if isinstance(messages, str):
+        return []
+    turns: list[tuple[str, str]] = []
+
+    def add(role: str, text: str) -> None:
+        if not text.strip():
+            return
+        if turns and turns[-1][0] == role:
+            turns[-1] = (role, f"{turns[-1][1]}\n\n{text}")
+        else:
+            turns.append((role, text))
+
+    for m in messages:
+        role = m.get("role", "user") if isinstance(m, dict) else "user"
+        content = m.get("content", "") if isinstance(m, dict) else str(m)
+        if isinstance(content, list):
+            content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+        content = str(content or "")
+        if role == "assistant":
+            asked, found, result = content.partition("\nObservation:")
+            add("assistant", asked.rstrip())
+            if found:
+                add("user", f"Observation:{result}")
+        elif role != "system":
+            add("user", content)
+    if turns and turns[-1][0] == "assistant":
+        add("user", "Continue.")
+    return turns if len(turns) > 1 else []
+
+
 _LLM_CLASS: type | None = None
 _TOOL_CLASS: type | None = None
 
@@ -201,16 +238,21 @@ def llm_class() -> type:
         _purpose: str = PrivateAttr(default="crew")
         _prompt_version: str = PrivateAttr(default="crew")
         _agent: str | None = PrivateAttr(default=None)
+        _uses_tools: bool = PrivateAttr(default=False)
 
-        def bind(self, llm: Llm, loop: asyncio.AbstractEventLoop, run: CrewRun, draft_id: str | None, purpose: str, prompt_version: str, agent: str | None = None) -> ClaudeCrewLLM:
+        def bind(self, llm: Llm, loop: asyncio.AbstractEventLoop, run: CrewRun, draft_id: str | None, purpose: str, prompt_version: str, agent: str | None = None, uses_tools: bool = False) -> ClaudeCrewLLM:
             self._llm, self._loop, self._run, self._draft_id, self._purpose, self._prompt_version, self._agent = llm, loop, run, draft_id, purpose, prompt_version, agent
+            self._uses_tools = uses_tools
             return self
 
         def call(self, messages: Any, tools: Any = None, callbacks: Any = None, available_functions: Any = None, from_task: Any = None, from_agent: Any = None, response_model: Any = None) -> Any:
             run: CrewRun = self._run
             run.check()  # cancelled, failed or over the token cap: no call is sent
             system, user = _messages_to_prompt(messages)
-            spec = CallSpec(model=self.model, purpose=self._purpose, prompt_version=self._prompt_version, cached_system=[UNTRUSTED, system], user=user, max_tokens=int(self.max_tokens or DEFAULT_MAX_TOKENS), draft_id=self._draft_id, run_id=run.run_id, agent=self._agent)
+            # A tool agent must stop where the tool's result belongs, or it writes one itself and no tool runs. An agent
+            # without tools gets no stop: "Observation:" can be a line of the article it writes.
+            stop = list(self.stop_sequences or []) if self._uses_tools else []
+            spec = CallSpec(model=self.model, purpose=self._purpose, prompt_version=self._prompt_version, cached_system=[UNTRUSTED, system], user=user, max_tokens=int(self.max_tokens or DEFAULT_MAX_TOKENS), draft_id=self._draft_id, run_id=run.run_id, agent=self._agent, turns=_turns(messages), stop=stop)
             # The crew span lives on the event loop's context; this worker thread re-attaches it so the agent span nests.
             token = otel_context.attach(run.otel_ctx) if run.otel_ctx is not None else None
             try:
@@ -234,7 +276,7 @@ def llm_class() -> type:
             run.add(usage)
             if run.cancelled:  # cancelled while the call was in flight: do not hand the answer back to the crew
                 raise CrewCancelled("crew run cancelled")
-            return text
+            return self._apply_stop_words(text) if stop else text  # for a model that ignored the stop sequences
 
         def supports_function_calling(self) -> bool:
             return False  # ReAct text protocol: works with any model and with the deterministic test model
@@ -340,8 +382,9 @@ def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: async
         # Per-agent model: a per-run override (brief.models), then the crew configuration's (crews/config.py), then
         # SEO_CREW_MODELS "<crew>.<agent>", then the crew default.
         model = (models or {}).get(d.key) or d.model or settings.crew_models.get(f"{crew}.{d.key}") or default_model or settings.llm_model
-        max_tokens = d.max_tokens or (long_output_tokens(settings) if d.key in LONG_OUTPUT_AGENTS else DEFAULT_MAX_TOKENS)
-        agent_llm = LLMClass(model=model, max_tokens=max_tokens).bind(llm, loop, run, draft_id, purpose, prompt_version, agent=d.key)
+        long_output = d.key in LONG_OUTPUT_AGENTS or (crew, d.key) in LONG_OUTPUT_CREW_AGENTS
+        max_tokens = d.max_tokens or (long_output_tokens(settings) if long_output else DEFAULT_MAX_TOKENS)
+        agent_llm = LLMClass(model=model, max_tokens=max_tokens).bind(llm, loop, run, draft_id, purpose, prompt_version, agent=d.key, uses_tools=bool(specs))
         chosen = agent_skills.select(run.skills, crew, d.key, run.tags)
         if chosen:
             run.skills_used[d.key] = [s.ref for s in chosen]

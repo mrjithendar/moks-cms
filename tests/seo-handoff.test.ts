@@ -43,6 +43,12 @@ describe("cleanCrewBody", () => {
     expect(cleanCrewBody(raw)).toBe("Intro.\n\n```bash\nls\n```\n\n## Command reference");
   });
 
+  it("does not read a markdown example as the reviewer's wrapper", () => {
+    const body = "Intro.\n\n## Pull request template\n\nPut this in the repository:\n\n```markdown\n## What changed\n```\n\n## Verify\n\nOpen a pull request.";
+    expect(cleanCrewBody(body)).toBe(body);
+    expect(cleanCrewBody("Here is the corrected article:\n\n```mdx\n## A\n\nText.\n```")).toBe("## A\n\nText.");
+  });
+
   it("drops a bare 'Corrected' heading", () => {
     expect(cleanCrewBody("## Corrected body\n\n## A\n\nText.")).toBe("## A\n\nText.");
   });
