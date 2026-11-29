@@ -243,7 +243,7 @@ class PgRunStore:
     async def isolated_active(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """select run_id::text as run_id, flow_name, target_id, draft_id, status, triggered_by, parent_run_id::text as parent_run_id,
+                """select run_id::text as run_id, flow_name, run_number, target_id, draft_id, status, triggered_by, parent_run_id::text as parent_run_id,
                           extract(epoch from now() - started_at)::float8 as age_s, extract(epoch from now() - updated_at)::float8 as idle_s
                      from seo_flow_runs where executor = 'kubernetes' and status in ('queued', 'running') order by started_at"""
             )
@@ -294,6 +294,8 @@ class MemoryRunStore:
         now = datetime.now(UTC)
         r = {"tokens": 0, "cost_usd": 0.0, "started_at": now, "updated_at": now, "finished_at": None, "current_step": None, "error": None, "outputs": None, "state_json": None, **_jsonable(row)}
         r["started_at"] = now
+        if r.get("run_number") is None:  # as the database does (moks-cms migration 0036): #N per flow
+            r["run_number"] = 1 + max((x.get("run_number") or 0 for x in self.rows.values() if x["flow_name"] == r["flow_name"]), default=0)
         self.rows[row["run_id"]] = r
         return r
 

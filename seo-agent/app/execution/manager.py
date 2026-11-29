@@ -24,7 +24,7 @@ from typing import Any
 from .. import metrics
 from ..config import Settings
 from ..runs import BUILD, TERMINAL, FlowRunner
-from .jobs import RUN_LABEL, TemplateError, build_job, config_env, job_name, job_state, load_template, run_id_of, selector, why_failed
+from .jobs import RUN_LABEL, TemplateError, build_job, config_env, job_state, load_template, run_id_of, selector, why_failed
 from .kube import Kube, KubeError
 
 log = logging.getLogger("seo_agent.execution")
@@ -121,13 +121,15 @@ class ExecutionManager:
                 continue
             run_id, flow = str(row["run_id"]), str(row["flow_name"])
             try:
-                await self._create(run_id, flow)
+                await self._create(run_id, flow, row.get("run_number"))
             except TemplateError as e:
                 await self.runner.fail_lost(run_id, f"no pod could be made: {e}")
                 continue
             except KubeError as e:
                 if e.status == 409:
-                    pass  # it has its Job already (another pass, or this one before a restart)
+                    # A Job of this name exists: this run's (another pass, or one before a restart). One left over from
+                    # a number used before (a restored database) is removed below, and the run gets its own next pass.
+                    pass
                 elif e.transient:
                     log.warning("Kubernetes did not take the run's pod yet", extra={"event": "flow_pod_wait", "run_id": run_id, "flow": flow, "error": e.message})
                     return
@@ -137,12 +139,13 @@ class ExecutionManager:
             if root:
                 busy += 1
 
-    async def _create(self, run_id: str, flow: str) -> None:
+    async def _create(self, run_id: str, flow: str, run_number: int | None) -> None:
         s = self.settings
         job = build_job(
             load_template(s.flow_job_template),
             run_id=run_id,
             flow=flow,
+            run_number=run_number,
             namespace=s.flow_runs_namespace,
             env=config_env(s.flow_env_dir),
             # The run has its own limit (SEO_FLOW_TIMEOUT_SECONDS); this one also covers waiting for a node and the start.
@@ -151,7 +154,8 @@ class ExecutionManager:
             build=BUILD,
         )
         await self.kube.create_job(s.flow_runs_namespace, job)
-        log.info(f"Asked Kubernetes for a pod (Job {job_name(run_id)})", extra={"event": "flow_pod_requested", "run_id": run_id, "flow": flow, "job": job_name(run_id)})
+        name = job["metadata"]["name"]
+        log.info(f"Asked Kubernetes for a pod (Job {name})", extra={"event": "flow_pod_requested", "run_id": run_id, "flow": flow, "job": name})
 
     async def _remove(self, jobs: dict[str, dict[str, Any]]) -> None:
         for run_id, job in jobs.items():
