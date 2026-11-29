@@ -67,6 +67,16 @@ GROUP = Group(
             max=86_400,
         ),
         Field(
+            "FLOW_MAX_CONCURRENT",
+            "flow_max_concurrent",
+            "Flow pods at once",
+            "With isolated execution: the most flow runs that may each have a pod at once; the rest wait queued. Runs another flow starts are not counted. 0 = no limit.",
+            "integer",
+            unit="runs",
+            min=0,
+            max=200,
+        ),
+        Field(
             "SEO_LLM_TIMEOUT_SECONDS",
             "llm_timeout_s",
             "Model request time limit",

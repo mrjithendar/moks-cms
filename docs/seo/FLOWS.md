@@ -9,6 +9,11 @@ onto the same service functions and the same kickoff, never a second orchestrato
 Related: [CREWS.md](CREWS.md) · [MCP.md](MCP.md) · [RAG.md](RAG.md) · [COSTS.md](COSTS.md) ·
 [MANUAL_SETUP.md](MANUAL_SETUP.md#v4-crewai-flows-mcp-report-pdfs) · [DECISIONS.md](DECISIONS.md) D-54 onward.
 
+## Where a run executes (D-114)
+
+In the agent service (`FLOW_EXECUTION=local`, the default) or in a Kubernetes pod of its own (`kubernetes`):
+[EXECUTION.md](EXECUTION.md). Everything below is the same either way.
+
 ## Flows and crews in the admin (D-100)
 
 Every flow and crew of the agent is also a row of the admin's catalogue (moks-cms `crewai_flows` / `crewai_crews`,

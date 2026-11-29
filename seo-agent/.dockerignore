@@ -1,0 +1,10 @@
+# Build context of seo-agent/Dockerfile: only pyproject.toml, uv.lock and app/ are copied.
+.venv
+tests
+scripts
+*.md
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache

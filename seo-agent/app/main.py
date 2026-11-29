@@ -5,7 +5,8 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
 
     GET  /flows                         every flow: input JSON Schema, schedulable, crews (CrewAI console)
     POST /flows/{flow_name}/validate    {inputs} → {inputs} as the flow would get them, or 422
-    POST /flows/{flow_name}/kickoff     {inputs, triggered_by: cron|manual, actor?} → {run_id}
+    POST /flows/{flow_name}/kickoff     {inputs, triggered_by: cron|manual, actor?} → {run_id}; header Idempotency-Key:
+                                        the same key again returns the run it started
     POST /schedules/dispatch            start every schedule and content flow that is due (one CronJob, every minute; app/schedules.py, app/news/dispatch.py)
     GET  /crews                         each crew's editable configuration as the code defines it (app/crews/config.py)
     POST /crews/{crew}/validate         {config} → {config} as it would be stored (only what differs), or 422
@@ -50,13 +51,15 @@ from .admin_settings.store import effective as effective_settings
 from .ask import AskService, MemoryAskLog, PgAskLog
 from .ask_runtime import PgAskRuntime, StaticAskRuntime
 from .chunk_browser import BrowseError, ChunkBrowser
-from .config import Settings, load_settings
+from .config import Settings, load_secret_files, load_settings
 from .crews import config as crew_config
 from .crews.editorial import EditorialCrew
 from .crews.optimization import OptimizationCrew
 from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
 from .embeddings import HashEmbeddings
+from .execution.kube import Kube, KubeError
+from .execution.manager import ExecutionManager
 from .flows import CRON_FLOWS, SPECS, check_kickoff
 from .flows import catalogue as flow_catalogue
 from .flows.base import Deps
@@ -161,6 +164,8 @@ class Container:
     clock: Callable[[], Any] | None = None  # tests: the dispatcher's "now"
     admin_settings: Any = field(default_factory=MemorySettingsStore)  # values saved from the admin (app/admin_settings)
     gateway: Gateway = field(default_factory=Gateway)  # LiteLLM, the only model gateway (app/llm_gateway.py, D-110)
+    execution: ExecutionManager | None = None  # isolated execution only (D-114, app/execution/manager.py)
+    execution_problem: str | None = None
 
     async def reindex(self, article_ids: list[str] | None = None, full: bool = False, force: bool = False) -> dict[str, int]:
         async with self.reindex_lock:
@@ -212,23 +217,24 @@ def _rag(deps: Deps, client: RagClient | None, docs: Any) -> None:
     deps.extra.setdefault("rag_docs", docs)
 
 
-async def build_container(settings: Settings) -> Container:
+async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_max: int = 2, prepare_schema: bool = True) -> Container:
     from psycopg.rows import dict_row
     from psycopg_pool import AsyncConnectionPool, ConnectionPool
 
     from .embeddings import make_embeddings
 
     kw = {"autocommit": True, "row_factory": dict_row, "prepare_threshold": None}  # PgBouncer (session mode) in front
-    pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=6, open=False, kwargs=kw)
+    pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=pool_max, open=False, kwargs=kw)
     await pool.open(wait=True, timeout=30)
-    sync_pool = ConnectionPool(settings.database_url, min_size=1, max_size=2, open=True, kwargs=kw)  # CrewAI persistence
+    sync_pool = ConnectionPool(settings.database_url, min_size=1, max_size=sync_pool_max, open=True, kwargs=kw)  # CrewAI persistence
     # Values an admin saved win over the environment (app/admin_settings). Read before anything below is built, so
     # components that copy a value at start-up (timeouts) get the saved one. The connection itself always comes
     # from the environment: none of its settings can be saved from the admin.
     admin_settings = PgSettingsStore(pool)
     settings_note: str | None = None
     try:
-        await admin_settings.ensure_schema()
+        if prepare_schema:  # the service; a run pod only reads
+            await admin_settings.ensure_schema()
         settings = effective_settings(await admin_settings.load(fresh=True))
     except Exception as e:  # the role cannot create the table, or the database is down: the deployment's values
         settings_note = f"admin settings table not available: {type(e).__name__}"
@@ -254,7 +260,7 @@ async def build_container(settings: Settings) -> Container:
         if reranker.load_error:
             reasons.append(f"reranker not loaded: {reranker.load_error}")
     try:
-        await index.ensure_schema()
+        await index.ensure_schema(prepare=prepare_schema)
         if not index.available:
             reasons.append(index.reason)
     except Exception as e:
@@ -267,6 +273,7 @@ async def build_container(settings: Settings) -> Container:
     _rag(deps, RagClient.from_settings(settings), PgRagDocStore(pool))
     runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff)
     runner.switches = FlowSwitches(web)
+    runner.isolated = settings.flow_execution == "kubernetes"  # D-114: this service only records runs
     deps.runner = runner
     # The admin's Ask the Blog settings (web app → `setting` row "ask_blog") apply on top of the environment's switch.
     ask = AskService(AskPipeline(deps), index, PgAskLog(pool), settings.ask_enabled, settings.ask_cache_ttl_s, runtime=PgAskRuntime(pool))
@@ -294,6 +301,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     _rag(deps, None, MemoryRagDocStore())
     runner = FlowRunner(SPECS, store, MemoryLocks(), lambda: MemoryFlowPersistence().bind(store), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff)
     runner.switches = FlowSwitches(web)
+    runner.isolated = settings.flow_execution == "kubernetes"
     deps.runner = runner
     ledger = getattr(llm, "ledger", None) or UsageLedger(MemorySpendStore())
     ask = AskService(AskPipeline(deps), retriever, MemoryAskLog(), settings.ask_enabled, settings.ask_cache_ttl_s, runtime=StaticAskRuntime())
@@ -413,6 +421,8 @@ async def startup(c: Container) -> None:
     except Exception as e:  # e.g. the web app's migration 0016 not applied yet: start, report on /readyz
         c.reasons.append(f"run recovery failed: {type(e).__name__} (is migration 0016 applied?)")
         log.warning("run recovery failed", extra={"event": "recover_failed"})
+    if c.runner.isolated:
+        await _start_execution(c)
     c.ready = True
     c.bg.append(asyncio.create_task(_gauges(c)))
     c.bg.append(asyncio.create_task(_settings_refresh(c)))
@@ -424,6 +434,25 @@ async def startup(c: Container) -> None:
     if c.history is not None:  # started here, outside any run, so the writer's own log lines never enter a run's log
         install_run_log(c.history)
         c.bg.append(asyncio.create_task(c.history.run_forever()))
+
+
+async def _start_execution(c: Container) -> None:
+    """Isolated execution (D-114): the manager that makes a pod per run. Without it runs stay queued, never run here."""
+    s = c.settings
+    try:
+        if not s.flow_runs_namespace or not s.flow_job_template:
+            raise KubeError(0, "FLOW_RUNS_NAMESPACE and FLOW_JOB_TEMPLATE are required")
+        if c.pool is not None:
+            await c.store.isolated_active()  # fails until the web app's migration 0048 is applied
+        kube = Kube.in_cluster()
+    except Exception as e:
+        c.execution_problem = f"isolated execution is not working, runs stay queued: {type(e).__name__}: {str(e)[:300]}"
+        log.error(c.execution_problem, extra={"event": "execution_unavailable"})
+        return
+    c.execution = ExecutionManager(c.runner, kube, s)
+    c.runner.wake = c.execution.wake
+    c.bg.append(asyncio.create_task(c.execution.run_forever()))
+    log.info("flow runs execute in their own pods", extra={"event": "execution_kubernetes", "namespace": s.flow_runs_namespace})
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -494,7 +523,8 @@ def create_app(container: Container | None = None) -> FastAPI:
                     await conn.execute("select 1")
         except Exception:
             return JSONResponse({"status": "db_unavailable"}, status_code=503)
-        return JSONResponse({"status": "ready", "vector": getattr(c.index, "available", False), "notes": c.reasons})
+        execution = c.execution_problem or (c.execution.problem if c.execution is not None else None)
+        return JSONResponse({"status": "ready", "vector": getattr(c.index, "available", False), "execution": c.settings.flow_execution, "notes": [*c.reasons, *([execution] if execution else [])]})
 
     @app.get("/metrics")
     async def metrics_ep() -> PlainTextResponse:
@@ -603,7 +633,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.post("/flows/{flow_name}/kickoff", dependencies=[Depends(auth)])
     async def kickoff(flow_name: str, body: Kickoff, request: Request) -> JSONResponse:
-        r = await ctr(request).runner.kickoff(flow_name, body.inputs, triggered_by=body.triggered_by, actor=body.actor, correlation_id=request.headers.get("x-correlation-id"))
+        r = await ctr(request).runner.kickoff(flow_name, body.inputs, triggered_by=body.triggered_by, actor=body.actor, correlation_id=request.headers.get("x-correlation-id"), idempotency_key=request.headers.get("idempotency-key"))
         return JSONResponse(r, status_code=200 if r.get("existing") else 202)
 
     @app.get("/flows/runs", dependencies=[Depends(auth)])
@@ -773,6 +803,7 @@ async def _close_history(c: Container) -> None:
 
 
 def run() -> None:
+    load_secret_files()
     configure_logging()
     asyncio.run(serve())
 

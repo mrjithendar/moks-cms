@@ -115,6 +115,25 @@ updates:
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
+  # The runner image (execution manager and run pods, D-114): Ubuntu LTS and uv, pinned by digest in
+  # seo-agent/Dockerfile. A newer build of the same Ubuntu release arrives as a digest update; the next LTS is a new
+  # tag that a person moves to (ignored here).
+  - package-ecosystem: docker
+    directory: /seo-agent
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/New_York
+    commit-message:
+      prefix: "deps(runner)"
+    labels:
+      - dependencies
+      - docker
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   # Actions in .github/workflows (pinned by commit SHA; Dependabot updates the SHA and the comment)
   - package-ecosystem: github-actions
     directory: /

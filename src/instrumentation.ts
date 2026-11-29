@@ -56,26 +56,35 @@ export async function register() {
   const { syncBundledPosts } = await import("./lib/bundled-posts");
   await syncBundledPosts().catch((err) => log.warn("bundled post import failed", { err }));
 
-  // Site backups (D-108) run on the worker's own backup loop (lib/scheduler.ts), schedule included.
+  // What this process does (WEB_ROLE, lib/web-role.ts): pages, the background work, or (the default) both.
+  const { webRole, runsBackgroundWork, servesReaders } = await import("./lib/web-role");
+  const role = webRole();
+  if (role !== "all") log.info("web role", { event: "web_role", role });
 
-  // Scheduled publishing and the job queue (IndexNow submissions with retries).
-  const { startWorker } = await import("./lib/scheduler");
-  startWorker();
+  if (runsBackgroundWork(role)) {
+    // Site backups (D-108) run on the worker's own backup loop (lib/scheduler.ts), schedule included.
 
-  // SEO v4: cluster-internal callback API for the seo-agent's CrewAI Flows (when SEO_AGENT_CALLBACK_TOKEN is set; off with SEO_ORCHESTRATOR=legacy).
-  const { startCallbackServer } = await import("./lib/seo-agent/internal-server");
-  const cbPort = await startCallbackServer().catch((err) => {
-    log.warn("seo agent callback listener unavailable", { err });
-    return null;
-  });
-  if (cbPort) log.info("seo agent callbacks listening", { event: "seo_agent_callbacks_listening", port: cbPort });
+    // Scheduled publishing and the job queue (IndexNow submissions with retries).
+    const { startWorker } = await import("./lib/scheduler");
+    startWorker();
 
-  // Warm the caches so the first visitor gets a fast page, not a cold one.
-  const { warmCaches } = await import("./lib/warm");
-  void warmCaches().catch((err) => log.warn("cache warm-up failed", { err }));
-  // …and render every public page into the ISR page cache once this pod is serving (lib/warm.ts).
-  const { startPageWarmup } = await import("./lib/warm");
-  void startPageWarmup().catch((err) => log.warn("page warm-up failed", { err }));
+    // SEO v4: cluster-internal callback API for the seo-agent's CrewAI Flows (when SEO_AGENT_CALLBACK_TOKEN is set; off with SEO_ORCHESTRATOR=legacy).
+    const { startCallbackServer } = await import("./lib/seo-agent/internal-server");
+    const cbPort = await startCallbackServer().catch((err) => {
+      log.warn("seo agent callback listener unavailable", { err });
+      return null;
+    });
+    if (cbPort) log.info("seo agent callbacks listening", { event: "seo_agent_callbacks_listening", port: cbPort });
+  }
+
+  if (servesReaders(role)) {
+    // Warm the caches so the first visitor gets a fast page, not a cold one.
+    const { warmCaches } = await import("./lib/warm");
+    void warmCaches().catch((err) => log.warn("cache warm-up failed", { err }));
+    // …and render every public page into the ISR page cache once this pod is serving (lib/warm.ts).
+    const { startPageWarmup } = await import("./lib/warm");
+    void startPageWarmup().catch((err) => log.warn("page warm-up failed", { err }));
+  }
 }
 
 /**

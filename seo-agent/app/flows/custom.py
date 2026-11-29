@@ -56,7 +56,7 @@ from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..redaction import metadata
-from ..runs import INSTANCE_ONLY, TERMINAL, RunError
+from ..runs import INSTANCE_ONLY, TERMINAL, RunError, record_definition
 from ..state import RunState, _In
 from .base import SeoFlow, StepRecord
 
@@ -334,6 +334,7 @@ async def resolve_crew(key: str, rows: dict[str, dict[str, Any]], web: Any) -> t
     """The spec a crew step runs: (spec, version, source). A spec crew from the web app, else a crew defined in code."""
     row = rows.get(key)
     if row is not None:
+        record_definition("crews", {"source": "spec", "version": row.get("version")}, name=key)
         return validate_crew(row.get("spec")), row.get("version"), "spec"
     from ..crews import config as crew_config
 
@@ -373,6 +374,7 @@ class CustomFlow(SeoFlow[CustomFlowState]):
             raise SpecError(s.errors[-1:])
         spec = validate_flow(row.get("spec"), set(crews))
         s.flow_version = int(row["version"]) if isinstance(row.get("version"), int) else None
+        record_definition("custom_flow", {"key": spec.key, "version": s.flow_version})
         plan = "; ".join(f"{step_id(st, i)} {_what(st)}" for i, st in enumerate(spec.steps, 1))
         log.info(
             f"Flow {spec.key}" + (f" v{s.flow_version}" if s.flow_version else " (unsaved draft)") + f": {count(len(spec.steps), 'step')}: {plan}"
