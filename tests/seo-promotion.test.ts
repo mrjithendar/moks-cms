@@ -194,7 +194,10 @@ describe("promotion store (database)", () => {
     expect(a.channels.every((c) => c.score >= min && c.link.includes(`utm_source=${c.channel}`) && c.guidance.length > 0)).toBe(true);
     expect(rows.filter((x) => Number(x.score) >= min).map((x) => x.channel).sort()).toEqual(a.channels.map((c) => c.channel).sort());
     expect(a.channels.find((c) => c.channel === "reddit")?.threads).toEqual([{ community: "kubernetes", title: "Kubernetes ingress TLS certificate stays pending", url: THREAD }]);
-    // Scheduled runs pick only articles without opportunities.
+    // Nothing was drafted yet (the model call failed or the run stopped): a scheduled run picks the article again.
+    expect((await store.refreshOpportunities({}, NOW)).articles.map((x) => x.articleId)).toEqual([articleId]);
+    // Once a post is drafted it is not picked by the schedule again.
+    await store.saveDrafts(articleId, { posts: [{ channel: a.channels[0]!.channel, body: "A post." }] });
     expect((await store.refreshOpportunities({}, NOW)).articles).toEqual([]);
   });
 

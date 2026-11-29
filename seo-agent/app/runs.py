@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import psycopg
 from crewai.flow.persistence.base import FlowPersistence
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
@@ -61,6 +62,7 @@ ORPHAN_GRACE_S = 30.0
 ORPHAN_STALE_MARGIN_S = 300.0
 ORPHAN_ERROR = "interrupted by a restart; rerun to start again"
 # Business outcomes that make the run itself "failed" (the draft records the reason; alerts count these).
+LOCK_RETRY_S = (2.0, 5.0, 15.0, 30.0)  # waits between tries for a run's lock while the database is busy
 FAILED_OUTCOMES = {"generation_failed", "publish_failed", "verify_failed", "report_mismatch", "failed"}
 # The flow run the current task belongs to (set by FlowRunner._drive and SeoFlow.step). Crews copy it into
 # CallSpec.run_id so every model call can be attributed to its run.
@@ -644,6 +646,7 @@ class FlowRunner:
         run = await self.store.get(run_id) or {}
         if run.get("status") in ACTIVE:
             await self._finish(run_id, run.get("flow_name", "other"), "cancelled", None, error="cancelled")
+            await self._draft_failed(str(run.get("flow_name")), run.get("draft_id"), "The run was cancelled; regenerate to try again.")
         self.wake()  # isolated: its pod is removed (it also notices the row itself within WATCH_EVERY_S)
         return {"run_id": run_id, "status": "cancelled"}
 
@@ -741,12 +744,25 @@ class FlowRunner:
         return [str(r["run_id"]) for r in rows]
 
     async def _draft_failed(self, flow: str, draft_id: Any, why: str) -> None:
-        """A drafting run that ended without saying so: its draft shows "regenerate" in the review queue."""
+        """A drafting run that ended without saying so: its draft shows "regenerate" in the review queue. Only a draft
+        still "generating" is changed: one the run saved before it failed stays as it is."""
         if flow in ("optimize_article_flow", "new_article_flow") and draft_id:
             try:
-                await self.deps.web.set_draft_status(str(draft_id), "generation_failed", why)
+                if (await self.deps.web.draft_summary(str(draft_id))).get("status") == "generating":
+                    await self.deps.web.set_draft_status(str(draft_id), "generation_failed", why)
             except Exception:  # noqa: S110 - best effort; the run row already says what happened
                 pass
+
+    async def _acquire_lock(self, key: str) -> Any | None:
+        """The run's lock. When many runs start at once the database pooler refuses some connections for a while
+        (query_wait_timeout): that is "not started yet", so try again before failing the run."""
+        for wait_s in LOCK_RETRY_S:
+            try:
+                return await self.locks.acquire(key)
+            except psycopg.Error as e:
+                log.warning("the database did not answer; trying again", extra={"event": "flow_lock_retry", "error": type(e).__name__, "wait_s": wait_s})
+                await self.deps.sleep(wait_s)
+        return await self.locks.acquire(key)
 
     async def fail_lost(self, run_id: str, error: str) -> bool:
         """The execution manager: a run whose pod ended (or never started) without recording an end."""
@@ -810,7 +826,7 @@ class FlowRunner:
         flow = None
         started = time.monotonic()
         try:
-            handle = await self.locks.acquire(self.lock_key(spec.name, spec.target(inputs)))
+            handle = await self._acquire_lock(self.lock_key(spec.name, spec.target(inputs)))
             if handle is None:
                 if claim:  # a pod: if another pod has this very run, its row is not ours to write
                     await self.deps.sleep(2.0)
@@ -844,13 +860,16 @@ class FlowRunner:
                 await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was stopped; regenerate to try again.")
             else:
                 await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled")
+                await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was cancelled; regenerate to try again.")
             raise
         except TimeoutError:
             # wait_for cancelled the flow task first (same path as above inside the step), then raised TimeoutError here.
             await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=f"flow wall-clock limit {self.timeout_s:.0f}s reached")
+            await self._draft_failed(spec.name, spec.draft_of(inputs), "The run took too long; regenerate to try again.")
         except Exception as e:  # a step raised: the run is failed; a rerun starts from the beginning
             log.exception("flow run failed", extra={"event": "flow_failed", "flow": spec.name})
             await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=f"{type(e).__name__}: {str(e)[:500]}")
+            await self._draft_failed(spec.name, spec.draft_of(inputs), "The run failed; regenerate to try again.")
         finally:
             if handle is not None:
                 await self.locks.release(handle)

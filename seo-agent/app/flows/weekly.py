@@ -75,6 +75,10 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
                 if isinstance(r, BaseException):
                     log.warning(f"Article {it['articleId']}: could not run optimize_article_flow: {type(r).__name__}: {str(r)[:200]}", extra={"event": "weekly_child_failed", "article_id": it["articleId"]})
                     self.state.errors.append(f"{it['draftId']}: {type(r).__name__}")
+                    try:  # the draft was reserved before the run was started: without a run it would stay "generating"
+                        await self.deps.web.set_draft_status(str(it["draftId"]), "generation_failed", "The drafting run could not be started; regenerate to try again.")
+                    except Exception:  # noqa: S110 - best effort; the failure is recorded on this run
+                        pass
                     children.append({"article_id": it["articleId"], "draft_id": it["draftId"], "status": "failed"})
                 else:
                     children.append(r)

@@ -71,6 +71,11 @@ EXCERPT_RULE = (
     f"The excerpt is only the article's opening. Where it ends with {EXCERPT_CUT}, the article says more than you see: "
     "never present a list, a count or a total from the excerpt as complete."
 )
+# Added when the web app reopened a posted channel ("reshare" on the channel; the note itself stays data).
+RESHARE_RULE = (
+    "A channel with reshare_of_an_earlier_post was posted before: write it from a new angle (a lesson, a detail or a "
+    "follow-up question from the article), not as a first announcement."
+)
 POSTS_CONTRACT = 'Return one JSON object: {"posts": [{"channel": "...", "title": "..." or null, "body": "...", "notes": "..."}]} and nothing else.'
 IDEAS_TASK = (
     "Propose up to {limit} ideas for new articles on this site (DevOps, cloud, Kubernetes, platform and AI engineering), chosen because they would be easy to promote: people are already searching for or discussing the subject.\n"
@@ -228,9 +233,10 @@ class PromotionCrew:
         def build(loop: asyncio.AbstractEventLoop, run: CrewRun) -> tuple[Any, list[Any]]:
             agents = self._agents(cfg, "copywriter", loop, run, ctx)
             a = data_block("article", {k: article.get(k) for k in ("title", "url", "description", "excerpt", "topQueries")})
-            ch = data_block("channels", [{"channel": c.get("channel"), "name": c.get("label"), "guidance": c.get("guidance"), "max_chars": c.get("maxChars"), "has_title": c.get("hasTitle"), "link_in_text": c.get("linkInBody"), "link": c.get("link"), "threads": [t.get("title") for t in (c.get("threads") or [])][:5]} for c in channels])
+            ch = data_block("channels", [{"channel": c.get("channel"), "name": c.get("label"), "guidance": c.get("guidance"), "max_chars": c.get("maxChars"), "has_title": c.get("hasTitle"), "link_in_text": c.get("linkInBody"), "link": c.get("link"), "threads": [t.get("title") for t in (c.get("threads") or [])][:5], **({"reshare_of_an_earlier_post": c["reshare"]} if c.get("reshare") else {})} for c in channels])
+            reshare = f"\n{RESHARE_RULE}" if any(c.get("reshare") for c in channels) else ""
             task = Task(
-                description=f"{cfg.instructions('posts')}\n{EXCERPT_RULE}\n{POSTS_CONTRACT}\n\n{a}\n\n{ch}",
+                description=f"{cfg.instructions('posts')}\n{EXCERPT_RULE}{reshare}\n{POSTS_CONTRACT}\n\n{a}\n\n{ch}",
                 expected_output=cfg.expected_output("posts"),
                 agent=agents["copywriter"],
                 output_pydantic=PromoPosts,

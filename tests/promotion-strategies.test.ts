@@ -89,5 +89,10 @@ describe("promotion strategies", () => {
       expect.objectContaining({ channel: "x", status: "dismissed" }),
     ]);
     expect(await reopenForReshare(ids["shared-recently"]!, NOW)).toBe(0); // shared 20 days ago
+    // A post the owner had edited is drafted again too, and the copywriter is told it is a reshare.
+    expect(rowsOf<{ edited_by: string | null }>(await db.execute(sql`select edited_by from seo_promo_opportunities where article_id = ${ids.evergreen} and channel = 'linkedin'`))[0]!.edited_by).toBeNull();
+    const { refreshOpportunities } = await import("@/lib/seo-intel/promotion/store");
+    const target = (await refreshOpportunities({ articleId: ids.evergreen! }, NOW)).articles[0]!.channels.find((c) => c.channel === "linkedin");
+    if (target) expect(target.reshare).toMatch(/^Reshare: last shared/);
   });
 });

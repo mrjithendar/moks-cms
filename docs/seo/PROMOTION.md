@@ -138,7 +138,7 @@ free, read-only access at a few requests per day.
 
 | Flow | Trigger | Ends at |
 |---|---|---|
-| `promotion_flow` | CronJob `seo-flow-promotion`, daily 07:40 UTC (newest published articles without opportunities, `articlesPerRun` at a time); "Find opportunities"; "Re-score and draft posts" (one article) | drafts awaiting you (`drafts_ready`), or `no_drafts_needed`, `disabled`, `paused_budget` |
+| `promotion_flow` | CronJob `seo-flow-promotion`, daily 07:40 UTC (newest published articles without opportunities, or with only undrafted ones, `articlesPerRun` at a time); "Find opportunities"; "Re-score and draft posts" (one article) | drafts awaiting you (`drafts_ready`), or `no_drafts_needed`, `disabled`, `paused_budget` |
 | `content_ideas_flow` | CronJob `seo-flow-content-ideas`, Tuesdays 05:20 UTC; "Suggest content ideas" | ideas awaiting you (`ideas_ready`), or `no_ideas`, `no_signals`, `disabled`, `paused_budget` |
 
 Both are ordinary CrewAI flows in `moks-seo-agent` (run records in `seo_flow_runs`, shown in Data sync; one active

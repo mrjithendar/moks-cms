@@ -113,7 +113,9 @@ class PromotionFlow(SeoFlow[PromotionState]):
                 r = await self.retry(partial(self.deps.web.promo_save_drafts, aid, posts, s.id))
                 saved += int(r.get("saved") or 0)
             s.result = {"articles": len(s.articles), "drafted": saved, "reddit": s.reddit.get("status")}
-            s.outcome = s.outcome or ("drafts_ready" if saved else "no_drafts")
+            # Nothing drafted because the crew did not finish is a failure, not a quiet week.
+            failed = bool(s.errors) and not any(s.drafts.values())
+            s.outcome = s.outcome or ("drafts_ready" if saved else "failed" if failed else "no_drafts")
             if s.drafts:
                 log.info(f"Saved {count(saved, 'post draft')} for the owner to review and post (nothing is posted automatically)", extra={"event": "promotion_saved", "saved": saved})
 
@@ -182,7 +184,8 @@ class ContentIdeasFlow(SeoFlow[ContentIdeasState]):
                 "signals": {"topics": len(gsc.get("topics") or []), "queries": len(gsc.get("queries") or []), "threads": len(s.signals.get("reddit") or [])},
                 "reddit": s.reddit.get("status"),
             }
-            s.outcome = s.outcome or ("ideas_ready" if s.result["saved"] else "no_ideas")
+            failed = not s.ideas and (s.crew or {}).get("status", "completed") != "completed"
+            s.outcome = s.outcome or ("ideas_ready" if s.result["saved"] else "failed" if failed else "no_ideas")
             if s.ideas:
                 sk = s.result["skipped"]
                 log.info(

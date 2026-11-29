@@ -95,13 +95,14 @@ async function topQueries(db: Db, pageUrl: string, limit = 8): Promise<string[]>
 
 type ArticleRow = { id: string; title: string; description: string; body: string; category: string; tags: unknown; content_type: string; published_at: unknown; path: string; clicks28d: number | null };
 
-export type DraftTarget = { channel: ChannelId; label: string; score: number; link: string; guidance: string; maxChars: number; hasTitle: boolean; linkInBody: boolean; threads: { community: string; title: string; url: string }[] };
+export type DraftTarget = { channel: ChannelId; label: string; score: number; link: string; guidance: string; maxChars: number; hasTitle: boolean; linkInBody: boolean; threads: { community: string; title: string; url: string }[]; reshare?: string };
 export type ArticleContext = { articleId: string; title: string; path: string; url: string; description: string; excerpt: string; topQueries: string[]; channels: DraftTarget[] };
 
 /**
  * Score every enabled channel for the target articles and upsert the rows; returns what the Promotion Crew needs to
  * draft posts. With an article id: that article (published only), re-scored, drafts regenerated unless a person edited
- * them. Without: the newest published articles that have no opportunities yet (settings.articlesPerRun).
+ * them. Without: the newest published articles that have no opportunities yet, or only open ones (their drafting
+ * failed or stopped before saving), with one still worth drafting (settings.articlesPerRun).
  */
 export async function refreshOpportunities(opts: { articleId?: string; limit?: number } = {}, now = new Date()): Promise<{ enabled: boolean; articles: ArticleContext[] }> {
   const s = await getPromotionSettings();
@@ -110,7 +111,12 @@ export async function refreshOpportunities(opts: { articleId?: string; limit?: n
   const db = await getDb();
   const origin = siteOrigin();
   const limit = Math.min(10, Math.max(1, opts.limit ?? s.articlesPerRun));
-  const scope = opts.articleId ? sql`p.id = ${opts.articleId}` : sql`not exists (select 1 from seo_promo_opportunities o where o.article_id = p.id)`;
+  // Rows are written before the model is called, so "has rows" alone would drop an article whose drafting failed.
+  const scope = opts.articleId
+    ? sql`p.id = ${opts.articleId}`
+    : sql`(not exists (select 1 from seo_promo_opportunities o where o.article_id = p.id)
+        or (exists (select 1 from seo_promo_opportunities o where o.article_id = p.id and o.status = 'open' and o.score >= ${s.minScore})
+          and not exists (select 1 from seo_promo_opportunities o where o.article_id = p.id and o.status <> 'open')))`;
   const rows = rowsOf<ArticleRow>(
     await db.execute(sql`
       select p.id, p.title, p.description, p.body, p.category, p.tags, p.content_type, p.published_at, '/' || p.collection || '/' || p.slug as path,
@@ -132,18 +138,20 @@ export async function refreshOpportunities(opts: { articleId?: string; limit?: n
       const c = CHANNELS[sc.channel];
       const link = promoLink(origin, r.path, sc.channel, s);
       const evidence = { words: facts.words, clicks28d: Math.round(facts.clicks28d), threads: sc.channel === "reddit" ? matched : [] };
-      const [row] = rowsOf<{ status: string; edited_by: string | null }>(
+      const [row] = rowsOf<{ status: string; edited_by: string | null; draft_notes: string | null }>(
         await db.execute(sql`
           insert into seo_promo_opportunities (article_id, channel, score, reasons, evidence, link)
           values (${r.id}::uuid, ${sc.channel}, ${sc.score}, ${JSON.stringify(sc.reasons)}::jsonb, ${JSON.stringify(evidence)}::jsonb, ${link})
           on conflict (article_id, channel) do update set score = excluded.score, reasons = excluded.reasons, evidence = excluded.evidence, link = excluded.link, updated_at = now()
-          returning status, edited_by`),
+          returning status, edited_by, draft_notes`),
       );
       // Draft only what scores high enough and no person has touched: open rows, and (for a re-run on one article)
       // machine drafts nobody edited. Posted and dismissed rows are never redrafted.
       const draftable = row && (row.status === "open" || (opts.articleId !== undefined && row.status === "drafted" && !row.edited_by));
       if (draftable && sc.score >= s.minScore) {
-        targets.push({ channel: sc.channel, label: c.label, score: sc.score, link, guidance: c.guidance, maxChars: c.maxChars, hasTitle: c.hasTitle, linkInBody: c.linkInBody, threads: sc.channel === "reddit" ? matched.map((t) => ({ community: t.community, title: t.title, url: t.url })) : [] });
+        // reopenForReshare leaves "Reshare: …" on the open row: the copywriter has to know, or it writes the first post again.
+        const reshare = row.status === "open" && row.draft_notes?.startsWith("Reshare:") ? row.draft_notes : undefined;
+        targets.push({ channel: sc.channel, label: c.label, score: sc.score, link, guidance: c.guidance, maxChars: c.maxChars, hasTitle: c.hasTitle, linkInBody: c.linkInBody, threads: sc.channel === "reddit" ? matched.map((t) => ({ community: t.community, title: t.title, url: t.url })) : [], ...(reshare ? { reshare } : {}) });
       }
     }
     out.push({ articleId: r.id, title: r.title, path: r.path, url: `${origin.origin}${r.path}`, description: r.description, excerpt: excerptOf(r.body), topQueries: await topQueries(db, `${origin.origin}${r.path}`), channels: targets });

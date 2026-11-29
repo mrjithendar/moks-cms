@@ -390,6 +390,8 @@ async def run_rag_eval(store: MlStore, retriever: Any) -> dict[str, Any]:
 
     if not getattr(retriever, "available", False):
         return {"skipped": "vector index unavailable"}
+    if getattr(retriever, "rebuilding", False):  # search returns nothing now: zeros would be recorded as the live result
+        return {"skipped": "the index is being rebuilt for a new embeddings model: run a full reindex"}
     if not EVAL_PATH.exists():  # an image built without app/data: the other models are still trained
         return {"skipped": f"evaluation set not found ({EVAL_PATH.name})"}
     res = await evaluate("live", lambda q, k: retriever.search(q, k), load_eval_set())
