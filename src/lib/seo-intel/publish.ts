@@ -422,7 +422,7 @@ async function publishNewArticle(db: Db, draftId: string, actor: Actor, now: Dat
   const slugFree = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from post where collection = ${d.collection} and slug = ${doc.slug_suggestion} and id <> ${d.article_id}`))[0]?.n === 0;
   const { newsPublishPatch, onNewsPublished } = await import("../news/publishing");
   // News desk drafts also carry their reviewed category, tags, sources and cover (docs/news/DECISIONS.md N-06).
-  const patch: Record<string, unknown> = { ...(await newsPublishPatch(db, doc)), title: doc.title, description: doc.meta_description, seoDescription: doc.meta_description, body: doc.body_mdx, status: "published", publishedAt: toIsoOffset(now) };
+  const patch: Record<string, unknown> = { ...(await newsPublishPatch(db, doc, d.article.collection)), title: doc.title, description: doc.meta_description, seoDescription: doc.meta_description, body: doc.body_mdx, status: "published", publishedAt: toIsoOffset(now) };
   if (slugFree && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(doc.slug_suggestion)) patch.slug = doc.slug_suggestion;
   let row;
   try {

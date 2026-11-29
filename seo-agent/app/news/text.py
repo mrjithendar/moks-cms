@@ -206,3 +206,9 @@ def top_terms(text: str, n: int = 8) -> list[str]:
     stop = _STOP["en"] | {"will", "has", "have", "was", "were", "its", "their", "which", "also", "more", "than", "into", "about", "your", "our", "not", "but", "all", "how"}
     c = Counter(w for w in words(text) if len(w) > 2 and w not in stop and not w.isdigit())
     return [w for w, _ in c.most_common(n)]
+
+
+def cut_marked(text: str, limit: int) -> str:
+    """`text` for a model, at most `limit` characters of it, saying so when there is more: an unmarked cut reads as the
+    whole text, and half a list as the whole list."""
+    return text if len(text) <= limit else f"{text[:limit]} [cut: {len(text) - limit} more characters are not shown]"
