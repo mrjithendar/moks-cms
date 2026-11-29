@@ -106,6 +106,12 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
   if (item.draft === "published") throw new CalendarError("This item is already published. Improve published articles from the review queue.", 409);
   if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
   if (!item.postId || !["ready", "scheduled"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to improve yet.", 409);
+  // The crew reads the first CURRENT_DRAFT_CHARS only and its revision replaces the whole body (handoff.ts): the rest
+  // of a longer draft would be lost. Checked before the post is unscheduled.
+  const [size] = rowsOf<{ n: number }>(await (await getDb()).execute(sql`select length(body)::int as n from post where id = ${item.postId}`));
+  const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
+  if (Number(size?.n ?? 0) > CURRENT_DRAFT_CHARS)
+    throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the crew can read, so Improve would drop the rest. Edit it by hand.`, 409);
   const unscheduled = await holdScheduledPost(calendarId, actor, "Unscheduled while the draft is improved. Review it, then press Schedule again.");
   const asked = instructions?.trim().slice(0, 1500);
   const feedback = asked ? `${IMPROVE_FEEDBACK}\nThe editor also asks: ${asked}` : IMPROVE_FEEDBACK;

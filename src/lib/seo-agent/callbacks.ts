@@ -411,7 +411,7 @@ export async function planArticleLinks(articleId: string, body: unknown) {
 }
 
 /** The most of a current draft handed to the crew to improve (≈ 15k tokens). */
-const CURRENT_DRAFT_CHARS = 60_000;
+export const CURRENT_DRAFT_CHARS = 60_000;
 
 /**
  * GET /calendar/{id}/brief — the content-gap idea the crew writes up (and its CMS draft post). When that post already
