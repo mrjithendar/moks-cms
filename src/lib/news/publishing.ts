@@ -21,10 +21,11 @@ type NewsDoc = {
 const MEDIA = /^\/media\/[0-9a-f-]{36}\/[^/?#]+$/i;
 
 /** Extra post fields for the publish patch when the draft is a news desk draft (empty otherwise). */
-export async function newsPublishPatch(db: Db, doc: unknown): Promise<Record<string, unknown>> {
+export async function newsPublishPatch(db: Db, doc: unknown, collection: string): Promise<Record<string, unknown>> {
   const n = (doc as NewsDoc | null)?.news;
   if (!n) return {};
-  const patch: Record<string, unknown> = { contentType: "news" };
+  // Only the news collection allows the type "news": a content flow can write articles for the blog, which keep theirs.
+  const patch: Record<string, unknown> = collection === "news" ? { contentType: "news" } : {};
   const cat = n.categories?.[0];
   if (cat) {
     const [ok] = rowsOf<{ slug: string }>(await db.execute(sql`select slug from category where slug = ${cat}`));

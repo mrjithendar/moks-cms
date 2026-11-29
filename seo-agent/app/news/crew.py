@@ -23,7 +23,7 @@ from ..crews.config import CrewDef, TaskDef
 from ..crews.skills import news_tags
 from ..tools import data_block
 from .schemas import FactFlag, FactSheet, ImageBrief, NewsDraft
-from .text import normalize_url
+from .text import cut_marked, normalize_url
 from .tools import NewsToolContext
 
 PROMPT_VERSION = "news-crew-v1"
@@ -98,6 +98,12 @@ class NewsCrewResult:
     cost_usd: float
     tool_calls: list[tuple[str, str]]
     fetched: dict[str, str] = field(default_factory=dict)
+    # The crew broke (a model call failed, or the final answer could not be read): `draft.body_mdx` is then another
+    # agent's raw text, not an article. A stop at a token or time limit is not this: its partial draft is kept.
+    broken: str | None = None
+
+
+CREW_ITEMS = 12  # source items a crew is given
 
 
 def _slugify(s: str) -> str:
@@ -130,7 +136,8 @@ class NewsDeskCrew:
             agents = build_agents(cfg.agents(), settings, self.llm, loop, run, ctx, draft_id=None, purpose="news.crew", prompt_version=cfg.prompt_version, crew="news", models=models or {}, default_model=default_model)
             story = data_block("story", {k: brief.get(k) for k in ("mode", "output", "title", "cluster_id", "topics", "suggested_categories", "suggested_tags", "length_words", "today", "digest_stories")})
             article = brief.get("output") == "article"
-            sources = data_block("sources", [{"id": str(i["id"]), "url": i["url"], "title": i["title"], "publisher": i.get("source_name"), "published_at": str(i.get("published_at") or ""), "excerpt": str(i.get("clean_text") or i.get("excerpt") or "")[:3000]} for i in items[:12]])
+            # cluster_id: in a digest the writer has to know which source belongs to which story.
+            sources = data_block("sources", [{"id": str(i["id"]), **({"cluster_id": str(i["cluster_id"])} if i.get("cluster_id") else {}), "url": i["url"], "title": i["title"], "publisher": i.get("source_name"), "published_at": str(i.get("published_at") or ""), "excerpt": cut_marked(str(i.get("clean_text") or i.get("excerpt") or ""), 3000)} for i in items[:CREW_ITEMS]])
             profile = data_block("writing_profile", {k: writing_profile.get(k) for k in ("system_style", "structure_template", "tone", "audience", "banned_phrases", "required_sections")})
             fb = f"\n\nThe previous attempt failed these checks; fix them:\n{feedback}" if feedback else ""
 
@@ -159,7 +166,16 @@ class NewsDeskCrew:
         facts = self._facts(o.tasks[0], ctx)
         draft = self._draft(o.tasks, brief, o.status, o.reason)
         draft = self._check_sources(draft, items, ctx.fetched)
-        return NewsCrewResult(draft=draft, facts=facts, status="incomplete" if draft.incomplete else "completed", tokens=o.tokens, cost_usd=o.cost_usd, tool_calls=o.tool_calls, fetched=dict(ctx.fetched))
+        broke = o.status == "completed" or str(o.reason or "").startswith(("crew error", "model answer rejected"))
+        broken = draft.incomplete_reason if broke and self._final(o.tasks[4]) is None else None
+        return NewsCrewResult(draft=draft, facts=facts, status="incomplete" if draft.incomplete else "completed", tokens=o.tokens, cost_usd=o.cost_usd, tool_calls=o.tool_calls, fetched=dict(ctx.fetched), broken=broken)
+
+    @staticmethod
+    def _final(task: Any) -> NewsDraft | None:
+        """The SEO editor's draft, when its answer could be read."""
+        out = getattr(task, "output", None)
+        final = getattr(out, "pydantic", None) if out is not None else None
+        return final if isinstance(final, NewsDraft) else _json_in(task_raw(task), NewsDraft)
 
     @staticmethod
     def _facts(task: Any, ctx: NewsToolContext) -> FactSheet:
@@ -171,10 +187,7 @@ class NewsDeskCrew:
 
     @staticmethod
     def _draft(tasks: list[Any], brief: dict[str, Any], status: str, reason: str | None) -> NewsDraft:
-        seo_out = getattr(tasks[4], "output", None)
-        final = getattr(seo_out, "pydantic", None) if seo_out is not None else None
-        if not isinstance(final, NewsDraft):
-            final = _json_in(task_raw(tasks[4]), NewsDraft)
+        final = NewsDeskCrew._final(tasks[4])
         art_out = getattr(tasks[5], "output", None)
         img = getattr(art_out, "pydantic", None) if art_out is not None else None
         if not isinstance(img, ImageBrief):

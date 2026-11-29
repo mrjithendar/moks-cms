@@ -13,6 +13,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -24,7 +25,10 @@ from .text import CVE, GAZETTEER, VERSION, flesch_reading_ease, host_of, ngrams,
 Embed = Callable[[list[str]], Awaitable[list[list[float]]]]
 
 ANALYSIS_HEADINGS = re.compile(r"^(why it matters|what it means|impact|who('s| is) affected|what to do|what you should do|action items?|migration|how to (upgrade|migrate|respond)|recommendations?|our take|analysis)\b", re.I)
-QUOTE = re.compile(r"[“\"]([^”\"\n]{12,600})[”\"]")
+# Marks are matched in pairs whatever the length: asking for 12 characters in the pattern paired the closing mark of one
+# short quoted term with the opening mark of the next.
+QUOTE = re.compile(r"[“\"]([^”\"\n]{1,600})[”\"]")
+MIN_QUOTE_CHARS = 12
 ATTRIBUTION = re.compile(r"\b(said|says|wrote|writes|according to|noted|notes|stated|states|announced|explained|told|warned|in a (blog )?post|in (its|the) (advisory|release notes|announcement|changelog))\b", re.I)
 MONTHS = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 DATE = re.compile(rf"\b{MONTHS}\.? \d{{1,2}}(?:, \d{{4}})?\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b|\b\d{{1,2}} {MONTHS} \d{{4}}\b")
@@ -71,6 +75,7 @@ class SourceDoc:
     title: str
     publisher: str
     text: str
+    published_at: str = ""
 
 
 # --- helpers --------------------------------------------------------------------------------------------------------
@@ -115,7 +120,7 @@ def sections(md: str) -> list[tuple[str, str]]:
 
 
 def without_quotes(text: str) -> str:
-    return QUOTE.sub(" ", text)
+    return QUOTE.sub(lambda m: " " if len(m.group(1)) >= MIN_QUOTE_CHARS else m.group(0), text)
 
 
 def _norm(s: str) -> str:
@@ -207,6 +212,15 @@ def critical_tokens(sentence: str) -> set[str]:
     return out
 
 
+def _date_forms(published_at: str) -> str:
+    """The ways an article may write a publication date: 2026-11-09, November 9, 2026, 9 November 2026."""
+    try:
+        d = date.fromisoformat(published_at[:10])
+    except ValueError:
+        return ""
+    return f"{d.isoformat()} {d:%B} {d.day}, {d.year} {d.day} {d:%B} {d.year}"
+
+
 def _supported(token: str, corpus: str, corpus_digits: str) -> bool:
     t = token.lower()
     # Whole-token match: "10" must not be supported by "2010", nor "1.2" by "1.2.3" or "v11.2".
@@ -259,7 +273,8 @@ def gate_grounding(draft: NewsDraft, sources: list[SourceDoc], facts: FactSheet)
     text count (and they are source text anyway); a claim whose snippet is not found is reported as unverified."""
     g = Gate("grounding")
     unverified = [c for c in facts.claims if not snippet_in_sources(c.snippet, sources)]
-    corpus = "\n".join(s.title + " " + s.text for s in sources).lower()
+    # The writer is given each source's publication date, so a date it takes from there is grounded.
+    corpus = "\n".join(f"{s.title} {s.text} {_date_forms(s.published_at)}" for s in sources).lower()
     corpus = re.sub(r"\s+", " ", corpus)
     corpus_digits = re.sub(r"(?<=\d),(?=\d{3})", "", corpus)
     for c in unverified[:10]:
@@ -297,6 +312,8 @@ def gate_quotes(draft: NewsDraft, sources: list[SourceDoc], q: Quality) -> Gate:
     per_source: dict[str, int] = {}
     body = strip_code(draft.body_mdx)
     for m in QUOTE.finditer(body):
+        if len(m.group(1)) < MIN_QUOTE_CHARS:
+            continue
         quote = m.group(1).strip()
         n = len(words(quote))
         if n < 4:

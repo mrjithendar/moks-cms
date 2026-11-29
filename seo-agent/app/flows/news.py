@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -164,6 +166,9 @@ class NewsPlaygroundState(NewsState):
 # --- base -----------------------------------------------------------------------------------------------------------
 
 
+INGEST_WAIT_S = 5.0  # between looks while another run ingests
+
+
 class NewsHelpers:
     """Shared by every news flow (a mixin: CrewAI reads each flow's state type from its SeoFlow[State] parameter).
     Uses `self.state` and `self.deps` from SeoFlow."""
@@ -171,6 +176,21 @@ class NewsHelpers:
     if TYPE_CHECKING:
         state: Any
         deps: Any
+
+    @asynccontextmanager
+    async def _ingest_turn(self, d: nd.DeskDeps) -> AsyncIterator[None]:
+        """One ingest at a time, across run pods too (two at once clustered the same items twice). Waits its turn."""
+        local: asyncio.Lock = d.extra.setdefault("news_ingest_lock", asyncio.Lock())
+        async with local:
+            locks, handle = getattr(self.deps.runner, "locks", None), None
+            if locks is not None:
+                while (handle := await locks.acquire("news_ingest")) is None:
+                    await self.deps.sleep(INGEST_WAIT_S)
+            try:
+                yield
+            finally:
+                if handle is not None and locks is not None:
+                    await locks.release(handle)
 
     async def desk(self) -> nd.DeskDeps:
         x = self.deps.extra
@@ -240,8 +260,7 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
                 ing: dict[str, Any] = {"new": 0}
                 selected: list[Any] = []
                 if "sources" in job.config.intake:
-                    ingest_lock: asyncio.Lock = d.extra.setdefault("news_ingest_lock", asyncio.Lock())
-                    async with ingest_lock:  # ingestion is shared: one at a time; a source fetched within its interval is skipped
+                    async with self._ingest_turn(d):  # ingestion is shared: one at a time; a source fetched within its interval is skipped
                         # Ingest's Claude topic fallback is shared work: capped by the global news budget, booked to this run.
                         ing_d = nd.with_news_llm(d, [rec.run_id], job=None, dry_run=s.dry_run, enabled=s.llm and not s.dry_run)
                         ing = await nd.ingest(ing_d, rec, source_ids=job.config.source_ids, llm_ok=s.llm and not s.dry_run)
@@ -274,6 +293,9 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
                 await self.close_run(d, rec, "paused_budget", e.detail, job, started)
                 s.outcome = "paused_budget"
                 s.errors.append(e.detail)
+            except asyncio.CancelledError:  # cancelled or past the time limit: the news run must not stay "running"
+                await self.close_run(d, rec, "failed", "the run was cancelled or took too long", job, started)
+                raise
             except Exception as e:
                 s.errors.append(f"{type(e).__name__}: {str(e)[:300]}")
                 await self.close_run(d, rec, "failed", s.errors[-1], job, started)
@@ -468,8 +490,7 @@ class NewsIngestFlow(NewsHelpers, SeoFlow[NewsIngestState]):
             d = await self.desk()
             rec, _ = await self.open_run(d, kind="ingest", job=None, trigger="manual", actor=s.actor)
             try:
-                lock: asyncio.Lock = d.extra.setdefault("news_ingest_lock", asyncio.Lock())
-                async with lock:
+                async with self._ingest_turn(d):
                     ing_d = nd.with_news_llm(d, [rec.run_id], job=None, enabled=d.news.enabled)  # global news caps
                     r = await nd.ingest(ing_d, rec, source_ids=list(s.source_ids) or None, force=s.force, llm_ok=d.news.enabled)
                 s.result = {"new": r["new"], "clusters": len(r["clusters"])}

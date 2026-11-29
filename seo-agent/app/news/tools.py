@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..tools import ToolContext, ToolError, ToolSpec, check_docs_url, data_block, html_to_text
-from .text import host_of
+from .text import cut_marked, host_of
 
 # What each News Desk tool tells the model it does (data, so GET /config-catalogue can list them without a run).
 NEWS_TOOL_DESCRIPTIONS: dict[str, str] = {
@@ -29,6 +29,9 @@ NEWS_TOOL_DESCRIPTIONS: dict[str, str] = {
     "image_profile": "The job's image profile: style prompt, negative prompt, palette, safety rules. Input: anything.",
     "gsc_queries_for_topic": "Search Console queries (28 days, aggregated) containing the topic words. Input: a topic.",
 }
+
+
+PAGE_CHARS = 12_000  # of an item or a primary source page, as one tool result
 
 
 class NewsToolContext(ToolContext):
@@ -59,7 +62,7 @@ class NewsToolContext(ToolContext):
         i = self.items.get(item_id.strip().strip('"'))
         if not i:
             return data_block("not_found", {"id": item_id[:60], "known_ids": list(self.items)[:20]})
-        return data_block("news_item", {"id": str(i["id"]), "url": i["url"], "title": i["title"], "publisher": i.get("source_name"), "published_at": str(i.get("published_at") or ""), "text": str(i.get("clean_text") or i.get("excerpt") or "")[:12_000]})
+        return data_block("news_item", {"id": str(i["id"]), "url": i["url"], "title": i["title"], "publisher": i.get("source_name"), "published_at": str(i.get("published_at") or ""), "text": cut_marked(str(i.get("clean_text") or i.get("excerpt") or ""), PAGE_CHARS)})
 
     async def fetch_allowlisted(self, url: str) -> str:
         self.calls.append(("fetch_allowlisted", url))
@@ -70,11 +73,12 @@ class NewsToolContext(ToolContext):
         r = await self.web.news_fetch({"url": clean, "purpose": "primary_source"})
         if r.get("error") or int(r.get("status", 0)) != 200:
             return data_block("fetch_failed", {"url": clean, "status": r.get("status"), "reason": r.get("error")})
-        text = html_to_text(str(r.get("body", "")))
+        whole = html_to_text(str(r.get("body", "")), limit=1_000_000)
+        text = whole[:PAGE_CHARS]
         self.fetched[clean] = text
         if self.on_fetch:
             self.on_fetch(clean, str(r.get("title", "")), host_of(clean))
-        return data_block("primary_source", {"url": r.get("finalUrl", clean), "title": r.get("title", ""), "text": text})
+        return data_block("primary_source", {"url": r.get("finalUrl", clean), "title": r.get("title", ""), "text": cut_marked(whole, PAGE_CHARS)})
 
     async def fact_sheet(self, _input: str) -> str:
         self.calls.append(("fact_sheet", ""))

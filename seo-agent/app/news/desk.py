@@ -25,12 +25,13 @@ import numpy as np
 
 from .. import metrics
 from ..calibration import calibration_for, effective_paragraph_cosine
-from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm
+from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm, Refused
+from ..llm_gateway import GatewayError
 from . import classifier as clf
 from .budget import NewsBudget, NewsLlm, period_starts
 from .cluster import Clusterer, ClusterState, Member
 from .config import Job, JobConfig, NewsSettings
-from .crew import NewsDeskCrew
+from .crew import CREW_ITEMS, NewsDeskCrew
 from .dedupe import Deduper, Sig, minhash_of
 from .feeds import FeedError, parse_feed
 from .images import Brief, ImageError, LiteLlmProvider, TemplateProvider, build_prompt, clamp_alt, cover_variants
@@ -108,7 +109,7 @@ async def fetch_sources(d: DeskDeps, rec: RunRecorder, sources: list[dict[str, A
             if r.get("error"):
                 raise FeedError(str(r["error"]))
             raw = parse_feed(stype, str(r.get("body") or ""), s["url"])
-        except FeedError as e:
+        except (FeedError, ValueError) as e:  # ValueError: a malformed link must not stop every other source
             metrics.NEWS_SOURCE_ERRORS.labels(source_type=label).inc()
             rec.count("source_errors")
             rec.log("warning", f"source {s['name']} failed: {str(e)[:200]}", source_id=str(s["id"]), outcome="source_error")
@@ -401,7 +402,7 @@ async def classify_and_novelty(d: DeskDeps, rec: RunRecorder, cluster_ids: list[
                     rows[cid]["topics"] = [{"slug": s, "p": d.news.claude_topic_p, "method": "claude"} for s in tl]
                     assigned[cid] = "claude"
                     rec.count("classified_claude")
-        except (BudgetExceeded, InvalidOutput) as e:
+        except (BudgetExceeded, InvalidOutput, Refused, GatewayError) as e:
             rec.log("warning", f"classifier fallback to Claude skipped: {str(e)[:200]}; keeping the model's best guess")
     for m in assigned.values():
         NEWS_TOPIC_ASSIGNMENTS.labels(method=m).inc()
@@ -651,16 +652,26 @@ async def draft_story(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list
         return DraftOutcome(None, "duplicate", str(e))
     try:
         return await _draft_body(d, rec, job, cluster_ids, article_id, primary, wp, ip, mode=mode, dry_run=dry_run, llm_enabled=llm_enabled, parent_run_id=parent_run_id, score=score, feedback=feedback)
-    except Exception as e:
+    except BaseException as e:  # BaseException: a cancelled run or one past its time limit as well
         # A crash must not leave the story "drafting" (that would block retries via the one-active-draft index).
         await d.store.update_article(article_id, status="failed", quality={"error": f"{type(e).__name__}: {str(e)[:300]}"})
         raise
 
 
+def _shared(cluster_ids: list[str], items_by: dict[str, list[dict[str, Any]]], limit: int = 16) -> list[dict[str, Any]]:
+    """Up to `limit` items, taken in turn from each story: one story with many items must not leave a digest's later
+    stories without a source (the crew is given the first CREW_ITEMS)."""
+    queues = [list(items_by.get(cid, [])) for cid in cluster_ids]
+    out: list[dict[str, Any]] = []
+    for turn in range(max((len(q) for q in queues), default=0)):
+        out += [{**q[turn], "cluster_id": cid} for cid, q in zip(cluster_ids, queues, strict=True) if turn < len(q)]
+    return out[:limit]
+
+
 async def _draft_body(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list[str], article_id: str, primary: str | None, wp: dict[str, Any], ip: dict[str, Any], *, mode: str, dry_run: bool, llm_enabled: bool, parent_run_id: str | None, score: float | None, feedback: str | None) -> DraftOutcome:
     now = d.clock()
     items_by = await d.store.items_by_cluster(cluster_ids)
-    items = [i for cid in cluster_ids for i in items_by.get(cid, []) if not i.get("duplicate_of")][:16] or [i for cid in cluster_ids for i in items_by.get(cid, [])][:16]
+    items = _shared(cluster_ids, {cid: [i for i in items_by.get(cid, []) if not i.get("duplicate_of")] for cid in cluster_ids}) or _shared(cluster_ids, items_by)
     clusters = [c for c in [await d.store.get_cluster(cid) for cid in cluster_ids] if c]
     topics = await load_topics(d)
     by_slug = {t.slug: t for t in topics}
@@ -697,7 +708,14 @@ async def _draft_body(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list
         o["output"] = 1
         o["detail"] = {"crew": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls)}
     draft: NewsDraft = r.draft.model_copy(update={"categories": r.draft.categories or cats, "tags": r.draft.tags or tags})
-    sources = [SourceDoc(i["url"], i["title"], str(i.get("source_name") or host_of(i["url"])), str(i.get("clean_text") or i.get("excerpt") or "")) for i in items]
+    if r.broken:
+        # Nothing to review: do not save another agent's raw text as the article or close the story. A failed story is
+        # selected again by a later run.
+        await d.store.update_article(article_id, status="failed", quality={"error": r.broken[:300]}, generated_doc=draft.to_document({"job_id": job.id, "article_id": article_id}), tokens=llm.tokens, cost_usd=round(llm.cost_usd, 6))
+        metrics.NEWS_DRAFTS.labels(status="failed").inc()
+        rec.log("warning", f"no draft: {r.broken[:300]}", outcome="failed")
+        return DraftOutcome(article_id, "failed", r.broken[:300], cost_usd=llm.cost_usd, tokens=llm.tokens)
+    sources = [SourceDoc(i["url"], i["title"], str(i.get("source_name") or host_of(i["url"])), str(i.get("clean_text") or i.get("excerpt") or ""), published_at=str(i.get("published_at") or "")) for i in items]
     sources += [SourceDoc(u, "", host_of(u), t) for u, t in r.fetched.items()]
     report_dict: dict[str, Any] = {}
     if not draft.incomplete:
@@ -750,8 +768,10 @@ async def _draft_body(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list
             return DraftOutcome(article_id, "failed_quality", "; ".join(saved["errors"][:3]), cost_usd=llm.cost_usd, tokens=llm.tokens, quality=q2)
         status = "incomplete" if draft.incomplete else "ready_for_review"
         await d.store.update_article(article_id, status=status if status == "ready_for_review" else "incomplete", draft_id=saved.get("draftId"), post_id=saved.get("postId"), generated_doc=document, **common)
+        written = {str(i.get("cluster_id")) for i in items[:CREW_ITEMS]}  # only stories the crew was given
         for c in clusters:
-            await d.store.save_cluster({**c, "id": str(c["id"]), "status": "drafted"})
+            if str(c["id"]) in written:
+                await d.store.save_cluster({**c, "id": str(c["id"]), "status": "drafted"})
         o["output"] = 1
         metrics.NEWS_DRAFTS.labels(status=status).inc()
         rec.log("info", f"draft ready for review: {draft.title}", draft_id=saved.get("draftId"), outcome=status)
@@ -837,7 +857,7 @@ async def make_cover(d: DeskDeps, rec: RunRecorder, budget: NewsBudget, article_
         decorative = fv.decorative
         if not ok:
             rec.log("warning", f"alt text length {len(alt)} outside 80–125; the reviewer should edit it")
-    except (BudgetExceeded, InvalidOutput) as e:
+    except Exception as e:  # the draft is written and paid for: a vision call that fails costs the alt text only
         alt = clamp_alt(f"Abstract {label.lower()} illustration in {b.tone or 'blue'} tones with connected nodes for the article {draft.title}")[0]
         rec.log("warning", f"alt text fallback (vision unavailable: {str(e)[:120]}); review it")
     out: dict[str, Any] = {"imageId": iid, "provider": g.provider, "aiGenerated": g.ai_generated, "alt": alt, "decorative": decorative, "width": variants["hero"][1], "height": variants["hero"][2], "variants": {}}
