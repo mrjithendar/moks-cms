@@ -1,7 +1,9 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { actorOf } from "@/lib/admin";
-import { cancelOperation, deleteBackup, requestBackup, requestRestore, requestVerify } from "@/lib/backup/service";
+import { startManualBackup } from "@/lib/backup/manual";
+import { cancelOperation, deleteBackup, requestRestore, requestVerify } from "@/lib/backup/service";
 import { DEMO_READ_ONLY_MESSAGE } from "@/lib/demo";
 import { flash } from "@/lib/flash";
 import { PostError } from "@/lib/posts";
@@ -20,8 +22,11 @@ export async function createBackupAction(form: FormData) {
   await flash("/admin/backups", async () => {
     const actor = await backupAdmin();
     const type = form.get("type") === "database" ? "database" : "full";
-    await requestBackup(type, "manual", { actor, label: actor.label });
-    return `${type === "full" ? "Full site" : "Database"} backup queued. It runs in the background and starts within 15 seconds; this page shows its progress.`;
+    const r = await startManualBackup(type, actor);
+    // The flow's run page follows the backup line by line and refreshes itself while the run is live.
+    if (r.via === "crewai") redirect(`/admin/crewai/runs/${r.runId}`);
+    const without = r.flowProblem ? ` without CrewAI (the Website backup flow did not start: ${r.flowProblem.replace(/\.$/, "")})` : "";
+    return `${type === "full" ? "Full site" : "Database"} backup queued${without}. It runs in the background and starts within 15 seconds; this page shows its progress.`;
   });
 }
 

@@ -3,13 +3,14 @@ import { LocalTime } from "@/components/LocalTime";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
-import { Alert, Button, Select } from "@/components/ui/form";
+import { Alert, Select } from "@/components/ui/form";
 import { TYPE_LABEL, formatBytes, type Component } from "@/lib/backup/format";
 import { backupOverview, describeRun, listBackups, recentOperations, type BackupItem } from "@/lib/backup/service";
 import { requireRole } from "@/lib/session";
 import { settingsHref } from "@/lib/settings-areas";
 import { cancelOperationAction, createBackupAction, deleteBackupAction, verifyBackupAction } from "./actions";
 import { BackupActivity } from "./BackupActivity";
+import { BackUpButton } from "./BackUpButton";
 import { operationView } from "./view";
 import { ConfirmSubmit } from "./ConfirmSubmit";
 
@@ -54,7 +55,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
                 <option value="database">Database only</option>
               </Select>
             </div>
-            <Button type="submit" disabled={!ready || Boolean(active) || me.demo}>Back up now</Button>
+            <BackUpButton disabled={!ready || Boolean(active) || me.demo} />
           </form>
         }
       />
