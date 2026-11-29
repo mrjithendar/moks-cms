@@ -15,13 +15,23 @@ import type { Role } from "../auth";
  * News desk drafts are not handed off (they have their own desk).
  */
 
+/** Whether the text before a ```mdx fence is the reviewer's preamble, so the fence wraps the whole article. Otherwise
+ * the fence is a code example inside it. Same rule as _is_wrapper in seo-agent/app/crews/editorial.py. */
+function isWrapper(before: string): boolean {
+  const lead = before.trim();
+  if (!lead) return true;
+  const headings = lead.split("\n").filter((l) => /^#{1,6}\s/.test(l));
+  if (headings.some((h) => !/^#{1,6}\s*(?:corrected|notes?|changes?|summary|review)\b/i.test(h))) return false;
+  return /^#{1,6}\s*corrected\b/i.test(lead) || /^(?:here|below|the corrected|corrected)\b[^\n]*:$/i.test(lead);
+}
+
 /** The reviewer sometimes wraps the article: "## Corrected MDX body", notes, a ```mdx fence, then its notes after. */
 export function cleanCrewBody(raw: string): string {
   // A trailing notes section the parser did not split off.
   const text = (raw ?? "").trim().replace(/\n#{1,6}\s*needs[_ ]fact[_ ]check[\s\S]*$/i, "").trim();
   const lines = text.split("\n");
   const open = lines.findIndex((l) => /^```(?:mdx|markdown|md)\s*$/i.test(l.trim()));
-  if (open === -1) return text.replace(/^#{1,6}\s*corrected\b[^\n]*\n+/i, "").trim();
+  if (open === -1 || !isWrapper(lines.slice(0, open).join("\n"))) return text.replace(/^#{1,6}\s*corrected\b[^\n]*\n+/i, "").trim();
   // Inner code blocks come in pairs of fence lines: with an odd count the last bare ``` closes the wrapper; with an
   // even count the wrapper was cut off (e.g. the crew hit its token cap) and everything after the opening is body.
   let inner = lines.slice(open + 1);

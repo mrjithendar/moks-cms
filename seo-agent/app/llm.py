@@ -177,6 +177,10 @@ class CallSpec:
     # News desk: images for a vision check (media type, bytes), sent before the text. Alt text is written by a model
     # looking at the final image, never from the generation prompt (docs/news/IMAGES.md).
     images: list[tuple[str, bytes]] = field(default_factory=list)
+    # A crew agent's conversation, (role "user" | "assistant", text) ending on a user turn. When set, the gateway sends
+    # these instead of `user`, which stays the flattened text (run history, estimates, the test model).
+    turns: list[tuple[str, str]] = field(default_factory=list)
+    stop: list[str] = field(default_factory=list)  # the model stops before any of these (a tool agent's "\nObservation:")
 
     @property
     def input_chars(self) -> int:

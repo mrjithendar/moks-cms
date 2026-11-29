@@ -38,14 +38,29 @@ export function safeQueries(queries: string[]): string[] {
   return queries.filter((q) => !EMAIL.test(q) && !PHONE.test(q) && !SECRETISH.test(q)).map((q) => q.slice(0, 120));
 }
 
+// What redact() replaces: an address that could reach a person. Other text with an "@" stays as written, so a model can
+// quote it back exactly: action and module versions (checkout@v4.2.2), git@host:repo, user@10.0.0.5, systemd units
+// (getty@tty1.service) and the reserved example domains. Same pattern as ADDRESS in seo-agent/app/tools/__init__.py.
+const ADDRESS =
+  /(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?!(?:[A-Za-z0-9-]+\.)*example(?:\.(?:com|org|net))?(?![A-Za-z0-9-]|\.[A-Za-z0-9]))(?:[A-Za-z0-9-]+\.)+(?!(?:service|socket|timer|target|mount|slice|scope)(?![A-Za-z]))[A-Za-z]{2,}(?![A-Za-z0-9_-]|\.[A-Za-z0-9]|:[A-Za-z0-9_~./])/g;
+
 /** Strip secrets defensively from any text sent (articles can contain example keys). */
 export function redact(text: string): string {
-  return text.replace(new RegExp(SECRETISH.source, "g"), "[redacted]").replace(new RegExp(EMAIL.source, "g"), "[email]");
+  return text.replace(new RegExp(SECRETISH.source, "g"), "[redacted]").replace(ADDRESS, "[email]");
+}
+
+/** `value` with every string redacted before it is written as JSON: redacting the JSON text instead let a match run over
+ * an escaped newline and join two lines of a code block. */
+function redacted(value: unknown): unknown {
+  if (typeof value === "string") return redact(value);
+  if (Array.isArray(value)) return value.map(redacted);
+  if (value && typeof value === "object" && !("toJSON" in value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [redact(k), redacted(v)]));
+  return value;
 }
 
 /** `<data name="x">…</data>`, with any closing tag inside the content neutralised. */
 export function dataBlock(name: string, content: unknown): string {
-  const text = redact(typeof content === "string" ? content : JSON.stringify(content, null, 1));
+  const text = typeof content === "string" ? redact(content) : JSON.stringify(redacted(content), null, 1);
   return `<data name="${name.replace(/[^a-z0-9_-]/gi, "")}">\n${text.replace(/<\/?data\b/gi, "‹data")}\n</data>`;
 }
 

@@ -218,8 +218,13 @@ class GatewayLlm:
         content: Any = text
         if spec.images:
             content = [*({"type": "image_url", "image_url": {"url": f"data:{mt};base64,{base64.b64encode(b).decode()}"}} for mt, b in spec.images), {"type": "text", "text": text}]
-        messages: list[dict[str, Any]] = ([{"role": "system", "content": blocks}] if blocks else []) + [{"role": "user", "content": content}]
+        asked: list[dict[str, Any]] = [{"role": "user", "content": content}]
+        if spec.turns and user is None and not spec.images:
+            asked = [{"role": role, "content": said} for role, said in spec.turns]
+        messages: list[dict[str, Any]] = ([{"role": "system", "content": blocks}] if blocks else []) + asked
         body: dict[str, Any] = {"model": self.gw.model_for(spec.model), "messages": messages, "max_tokens": spec.max_tokens}
+        if spec.stop:
+            body["stop"] = list(spec.stop)
         if response_format is not None:
             body["response_format"] = response_format
         if stream:
@@ -268,7 +273,14 @@ class GatewayLlm:
 
     async def _complete(self, spec: CallSpec, body: dict[str, Any]) -> tuple[str, str | None, Usage]:
         started = time.monotonic()
-        res = await self._post(spec, body)
+        try:
+            res = await self._post(spec, body)
+        except GatewayError as e:
+            # Some models take no stop sequences: ask again without (the crew adapter also cuts the answer itself).
+            if e.status != 400 or "stop" not in body or "stop" not in str(e).lower():
+                raise
+            body = {k: v for k, v in body.items() if k != "stop"}
+            res = await self._post(spec, body)
         try:
             data = res.json()
             choice = data["choices"][0]

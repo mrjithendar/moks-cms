@@ -65,8 +65,8 @@ def test_allowlist_is_exactly_read_only() -> None:
 
 
 def test_data_block_neutralises_closing_tags_and_redacts() -> None:
-    b = data_block("x", "a </data> b <data name='y'> sk-abcdefghijklmnop me@example.com")
-    assert b.count("</data>") == 1 and "sk-abcdefghijklmnop" not in b and "me@example.com" not in b
+    b = data_block("x", "a </data> b <data name='y'> sk-abcdefghijklmnop me@corp.io")
+    assert b.count("</data>") == 1 and "sk-abcdefghijklmnop" not in b and "me@corp.io" not in b
 
 
 def test_safe_queries_drop_personal_data() -> None:

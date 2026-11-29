@@ -207,7 +207,7 @@ def facts(report: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-_NUM = re.compile(r"(?<![\w.])[+-−]?\d[\d,]*(?:\.\d+)?%?")
+_NUM = re.compile(r"(?<![\w.])[+\-−]?\d[\d,]*(?:\.\d+)?%?")
 
 
 def _canon(token: str) -> tuple[Decimal, int, bool] | None:
