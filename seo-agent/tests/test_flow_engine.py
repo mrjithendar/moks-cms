@@ -159,6 +159,15 @@ async def test_a_failing_step_is_retried_and_each_attempt_is_recorded(crews: Cre
     assert "model overloaded" in step["detail"]["attempts"][0]["error"]
 
 
+async def test_the_runs_totals_include_what_every_crew_step_spent(crews: Crews) -> None:
+    # 10 tokens and $0.0001 per crew run (Outcome): an incomplete attempt spent its tokens too.
+    crews.script = [Outcome("half", status="incomplete")]
+    c, _ = container(flow(crew_step("first", retry={"attempts": 1, "delay_seconds": 0}), crew_step("second")))
+    fr = await go(c)
+    assert fr["status"] == "succeeded" and len(crews.calls) == 3
+    assert fr["tokens"] == 30 and fr["cost_usd"] == pytest.approx(0.0003)
+
+
 async def test_stop_fails_the_flow_and_continue_carries_on_without_the_steps_that_need_it(crews: Crews) -> None:
     crews.script = [RuntimeError("boom")]
     c, _ = container(flow(crew_step("first")))

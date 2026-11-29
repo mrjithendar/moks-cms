@@ -113,6 +113,27 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   the crews), `tests/agent-skills.test.ts` (web app: defaults, edit/disable/reset/delete rules, validation, routes, the
   callback, the ML intent in the calendar brief).
 
+## Prompt review before a crew (D-116)
+
+Off until **Prompt review model** (Settings → AI & models → AI & drafts → Crew prompt review, or
+`CREW_PROMPT_REVIEW_MODEL`) names a LiteLLM alias. Then `run_crew` (`app/crews/common.py`) makes one call to it before
+any built-in or custom crew starts (`app/crews/prompt_review.py`):
+
+- **Reads** each task's instructions and expected output, and the agent's role. Data blocks are replaced by their name,
+  so article text, search data and sources never reach the reviewer. Text outside a block (a custom crew's inputs filled
+  into its instructions, an owner's or validator's feedback) is read as the agent reads it.
+- **Writes** notes per task, appended after the task under a line that says they are advice and the task, its rules and
+  its output format win. Nothing in the task is rewritten. At most 2,000 characters per task.
+- **Costs** one call per crew run (a flow that runs two crews pays twice): purpose `crew.prompt_review`
+  (`news.crew.prompt_review` from a content flow), agent `prompt_reviewer`, counted in the run's tokens, cost and
+  `CREW_MAX_TOKENS_PER_RUN`, on LiteLLM's budgets. The notes are in the run's log (never in Loki), the call in its
+  transcripts.
+- **Fails open:** an unknown alias, an unusable answer or no answer within `SEO_LLM_TIMEOUT_SECONDS` logs a warning and
+  the crew runs as written. A budget refusal stops the run, as for any call. It is outside `CREW_TIMEOUT_SECONDS`.
+- **Not reviewed:** model calls made outside a crew (Ask the Blog, classifiers, the vision check).
+- A Test run includes the review when it is on. The usage `prompt_version` of the agents' calls does not change with it;
+  whether a run was reviewed shows in its log and calls.
+
 ## Tools (read-only allowlist)
 
 `ALLOWED_TOOLS = {read_article, vector_search, gsc_queries_for_topic, gsc_queries_for_page, style_guide, fetch_allowlisted_docs}`.
