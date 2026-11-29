@@ -134,8 +134,9 @@ one first. `SEO_AGENT_TOKEN` (web → agent) and `SEO_AGENT_CALLBACK_TOKEN` (age
 Rotate by running the script again and restarting both Deployments.
 
 ## 15. Image and manifests
-1. Merge a pull request in `moks-tech/moks-seo-agent` → its CI (`ci.yml`) builds and pushes
-   `registry.jithendar.com/jithendar/seo-agent:latest` (the Deployment and the flow-trigger CronJobs both run `:latest`).
+1. Merge a pull request in this repository that changes the image → CI (`ci-moks-cms.yml`) builds and pushes
+   `ghcr.io/mrjithendar/moks-cms:latest`, which holds the web app and the agent (D-105). The Deployment and the
+   flow-trigger CronJobs both run `:latest`.
 2. Apply the site group as usual (the `deploy to kubernetes` workflow, on merge): it adds the `jithendar-com-internal` Service (callback port 9465, not
    routed by the VirtualService) and the NetworkPolicy rules. It's harmless before step 5.
 3. Apply the agent group (a person, once; CI only renders it):
@@ -216,7 +217,7 @@ Everything below is off or inert until a person does it. Order matters: §20 →
 needed. Status of each item: PROGRESS.md "v4".
 
 ## 20. Migration 0016 and the image
-1. Merge → CI builds `registry.jithendar.com/jithendar/seo-agent:latest` and the site image. Migration
+1. Merge → CI builds `ghcr.io/mrjithendar/moks-cms:latest` (the site and the agent, D-105). Migration
    `0016_seo_v4.sql` (flow runs, review notes, MCP OAuth tables; additive) runs when the site starts.
 2. Apply the site group (the `deploy to kubernetes` workflow, on merge): it renames `seo-agent-reindex` to `seo-agent-trigger` in the `istio-sidecars`
    NetworkPolicy (the trigger pods' sidecars need istiod and DNS). CI applies that NetworkPolicy too.
