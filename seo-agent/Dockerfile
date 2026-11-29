@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+# moks-cms-runner (D-114, docs/seo/EXECUTION.md): the SEO agent without the web app, on Ubuntu LTS. The same image is
+#   the execution manager (the agent service)   python -m app.main
+#   each flow run's pod                         python -m app.runner      (default)
+#   the schedule dispatcher                     python -m app.trigger dispatch
+# No web server, no Node. Build context is this folder:  docker build -t moks-cms-runner seo-agent
+#
+# Pinned by digest for reproducible builds. Updates arrive as pull requests from Dependabot (.github/dependabot.yml,
+# docker, /seo-agent): a newer build of the same Ubuntu release changes the digest; a newer LTS (28.04) is a new tag that
+# a person moves to after CI's smoke test passes. Python is uv's own build at an exact version (Ubuntu's own Python is
+# newer than this service supports: pyproject.toml requires 3.13); bump PYTHON_VERSION by hand.
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS base
+# libgomp1: OpenMP, which the LightGBM wheel links against. ca-certificates: every HTTPS call.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
+
+# --- Python, the locked dependencies and the models -------------------------------------------------------------------
+FROM base AS build
+ARG PYTHON_VERSION=3.13.17
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON_PREFERENCE=only-managed
+RUN uv python install --no-bin "$PYTHON_VERSION"
+WORKDIR /srv
+COPY pyproject.toml uv.lock ./
+# Exactly the locked versions, production dependencies only.
+RUN uv sync --frozen --no-dev --no-install-project --python "$PYTHON_VERSION"
+# The Chroma server parts of chromadb, which crewai pins and this service only imports: the same removal, for the same
+# advisories, as the moks-cms image (../Dockerfile, docs/seo/DECISIONS.md D-53).
+RUN sp="$(echo /srv/.venv/lib/python3.*/site-packages)" \
+ && rm -rf "$sp/chromadb_rust_bindings" "$sp/chromadb/server" "$sp/chromadb/cli" "$sp/chromadb/app.py" \
+           "$sp/chromadb/auth/basic_authn" "$sp/chromadb/auth/simple_rbac_authz" /srv/.venv/bin/chroma \
+ && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import crewai, chromadb.config" \
+ && ! /srv/.venv/bin/python -c "import chromadb.server" 2>/dev/null
+
+# The same models at the same revisions and checksums as ../Dockerfile (seo-agent/tests/test_runner_image.py keeps the
+# two in step): nothing is downloaded when a pod starts.
+ARG MODEL_REPO=BAAI/bge-small-en-v1.5
+ARG MODEL_REV=5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+ARG MODEL_SHA256=828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35
+ARG TOKENIZER_SHA256=d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66
+RUN mkdir -p /models/bge-small-en-v1.5 \
+ && /srv/.venv/bin/python -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/onnx/model.onnx', '/models/bge-small-en-v1.5/model.onnx'); u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/tokenizer.json', '/models/bge-small-en-v1.5/tokenizer.json')" \
+ && echo "${MODEL_SHA256}  /models/bge-small-en-v1.5/model.onnx" | sha256sum -c - \
+ && echo "${TOKENIZER_SHA256}  /models/bge-small-en-v1.5/tokenizer.json" | sha256sum -c -
+ARG RERANKER_REPO=cross-encoder/ms-marco-MiniLM-L6-v2
+ARG RERANKER_REV=233902d25c440f23af6f7d6e94d2946bac0bee0a
+ARG RERANKER_FILE=onnx/model_qint8_arm64.onnx
+ARG RERANKER_SHA256=3573b6b9593cb2f75987a31815d409ca3dd8808629118fd20451bb1a5d90cec7
+RUN mkdir -p /models/ms-marco-MiniLM-L6-v2 \
+ && /srv/.venv/bin/python -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/${RERANKER_FILE}', '/models/ms-marco-MiniLM-L6-v2/model.onnx'); u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/tokenizer.json', '/models/ms-marco-MiniLM-L6-v2/tokenizer.json')" \
+ && echo "${RERANKER_SHA256}  /models/ms-marco-MiniLM-L6-v2/model.onnx" | sha256sum -c - \
+ && echo "${TOKENIZER_SHA256}  /models/ms-marco-MiniLM-L6-v2/tokenizer.json" | sha256sum -c -
+
+# --- The image --------------------------------------------------------------------------------------------------------
+FROM base AS runtime
+RUN groupadd --gid 10001 runner && useradd --uid 10001 --gid runner --no-create-home --home-dir /tmp --shell /usr/sbin/nologin runner
+COPY --from=build /opt/python /opt/python
+COPY --from=build /srv/.venv /srv/.venv
+COPY --from=build /models /models
+COPY app /srv/app
+WORKDIR /srv
+# A missing shared library fails the build here, not a run.
+RUN /srv/.venv/bin/python -c "import onnxruntime, lightgbm, sklearn, crewai; print('python ok')"
+ARG GIT_SHA=dev
+# Writable state only under /tmp (an emptyDir in the pod; the root filesystem is read-only). Thread limits: without them
+# OpenMP/OpenBLAS and the tokenizers start one thread per core of the node. No CrewAI telemetry. No secrets here.
+ENV APP_ENV=production GIT_SHA=$GIT_SHA PATH=/srv/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    HOME=/tmp XDG_DATA_HOME=/tmp XDG_CACHE_HOME=/tmp \
+    EMBEDDINGS_MODEL_DIR=/models/bge-small-en-v1.5 RAG_RERANKER_DIR=/models/ms-marco-MiniLM-L6-v2 \
+    TOKENIZERS_PARALLELISM=false RAYON_NUM_THREADS=1 OMP_NUM_THREADS=2 MALLOC_ARENA_MAX=2 \
+    CREWAI_DISABLE_TELEMETRY=true CREWAI_DISABLE_TRACKING=true CREWAI_TRACING_ENABLED=false CREWAI_DISABLE_VERSION_CHECK=true \
+    CREWAI_STORAGE_DIR=/tmp/crewai
+USER 10001:10001
+# 8080 the agent's internal API · 8090 its MCP edge (the service only; a run pod listens on nothing)
+EXPOSE 8080 8090
+# Python itself is process 1, so SIGTERM from Kubernetes reaches it (app/runner.py records why the run stopped).
+CMD ["python", "-m", "app.runner"]

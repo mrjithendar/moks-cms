@@ -26,7 +26,8 @@ import { dropCandidates, jobOutputs, keepOutputs, type Decision, type JobRow, ty
  * Reliability: the flow runs in the agent of the pod that started it. Each callback is a heartbeat; the watchdog
  * (every worker tick, every replica) hands a job whose runner stopped reporting to a runner again (up to
  * MAX_DISPATCHES times), and fails it after that. A job waiting for an agent that is down is dispatched again until
- * PENDING_GIVE_UP. One active job per identical request (dedupe_key): a double click gets the running job.
+ * PENDING_GIVE_UP. One active job per identical request (dedupe_key): a double click gets the running job. A run still
+ * waiting for its own pod (D-114) has not stopped reporting: its job's clock starts when the pod does.
  */
 
 export const ACTIVE = ["pending", "queued", "running", "reviewing"] as const;
@@ -339,6 +340,11 @@ export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (jo
     }
     await (deps.dispatch ?? dispatch)(j).then(() => out.dispatched++).catch(() => undefined);
   }
+  // Isolated execution (D-114, docs/seo/EXECUTION.md): a queued run is waiting for a pod slot or a node, not silent.
+  await db.execute(sql`
+    update media_generation_job set heartbeat_at = ${new Date(now).toISOString()}::timestamptz
+    where status in ('queued', 'running', 'reviewing')
+      and run_id in (select run_id::text from seo_flow_runs where executor = 'kubernetes' and status = 'queued')`);
   const stale = await db
     .select()
     .from(schema.mediaGenerationJob)

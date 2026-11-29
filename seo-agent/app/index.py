@@ -248,7 +248,9 @@ class PgVectorIndex:
         row = await cur.fetchone()
         return row["t"] if row else None
 
-    async def ensure_schema(self) -> bool:
+    async def ensure_schema(self, *, prepare: bool = True) -> bool:
+        """Creates or adjusts the index tables for the embeddings model in use. `prepare=False` (a run pod, D-114) only
+        looks: many pods start at once, and even "add column if not exists" locks the table readers search."""
         async with self.pool.connection() as c:
             cur = await c.execute("select extversion from pg_extension where extname = 'vector'")
             row = await cur.fetchone()
@@ -259,6 +261,13 @@ class PgVectorIndex:
             want = f"vector({self.emb.dim})"
             existing = await self._vector_type(c, LIVE_TABLE)
             self.rebuilding = bool(existing and existing != want)
+            if not prepare:
+                self.available = await self._vector_type(c, self.write_table) == want
+                if not self.available:
+                    self.reason = "the index table for this embeddings model is not prepared yet: restart the agent service"
+                else:
+                    self.reason = "rebuilding for a new embeddings dimension" if self.rebuilding else "ok"
+                return self.available
             if self.rebuilding:
                 # Never drop the live table here: a failed or reverted provider change keeps it. Ask the Blog answers
                 # with the fallback until the full reindex below has filled the new table and swapped it in.

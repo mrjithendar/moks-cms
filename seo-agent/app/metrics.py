@@ -4,6 +4,9 @@ fixed sets, never from article ids, questions, URLs or client ids (the *_label h
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 REGISTRY = CollectorRegistry(auto_describe=True)
@@ -172,3 +175,75 @@ def tool_label(tool: str) -> str:
     from .tools import ALL_TOOLS
 
     return tool if tool in ALL_TOOLS else "other"
+
+
+# --- Isolated execution (D-114): a run pod's metrics, carried to the long-lived manager -------------------------------
+# A run pod is gone before Prometheus could scrape it. It saves what it counted on its run row (app/runner.py) and the
+# execution manager adds that to its own metrics (app/execution/manager.py), which Prometheus scrapes as before.
+_CARRIED = ("counter", "gauge", "histogram")
+
+
+def _collectors() -> dict[str, Any]:
+    collectors: list[Any] = list(REGISTRY._collector_to_names)
+    return {c._name: c for c in collectors if getattr(c, "_type", None) in _CARRIED}
+
+
+def snapshot() -> dict[str, Any]:
+    """Every sample now: {name: {"type", "rows": {labels as JSON: value | [bucket counts, sum]}}}."""
+    out: dict[str, Any] = {}
+    for name, c in _collectors().items():
+        children = list(c._metrics.items()) if c._labelnames else [((), c)]
+        rows: dict[str, Any] = {}
+        for labels, child in children:
+            key = json.dumps(list(labels))
+            rows[key] = [[b.get() for b in child._buckets], child._sum.get()] if c._type == "histogram" else child._value.get()
+        out[name] = {"type": c._type, "rows": rows}
+    return out
+
+
+def changes(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """What happened between two snapshots: counter and histogram increases, and gauges that were set."""
+    out: dict[str, Any] = {}
+    for name, metric in after.items():
+        old = (before.get(name) or {}).get("rows") or {}
+        rows: dict[str, Any] = {}
+        for key, value in metric["rows"].items():
+            if metric["type"] == "counter":
+                grew = value - old.get(key, 0.0)
+                if grew > 0:
+                    rows[key] = grew
+            elif metric["type"] == "gauge":
+                if key not in old or old[key] != value:
+                    rows[key] = value
+            else:
+                buckets, total = value
+                had, had_total = old.get(key) or [[0.0] * len(buckets), 0.0]
+                grew = [b - h for b, h in zip(buckets, had, strict=True)]
+                if any(grew):
+                    rows[key] = [grew, total - had_total]
+        if rows:
+            out[name] = {"type": metric["type"], "rows": rows}
+    return out
+
+
+def apply(delta: dict[str, Any]) -> None:
+    """Adds a run pod's changes to this process's metrics. A metric or label set this release does not have is skipped."""
+    mine = _collectors()
+    for name, metric in delta.items():
+        c = mine.get(name)
+        if c is None or c._type != metric.get("type"):
+            continue
+        for key, value in (metric.get("rows") or {}).items():
+            labels = json.loads(key)
+            if len(labels) != len(c._labelnames):
+                continue
+            child = c.labels(*labels) if labels else c
+            if c._type == "counter":
+                child.inc(value)
+            elif c._type == "gauge":
+                child.set(value)
+            elif len(value[0]) == len(child._buckets):
+                for bucket, n in zip(child._buckets, value[0], strict=True):
+                    if n:
+                        bucket.inc(n)
+                child._sum.inc(value[1])

@@ -20,6 +20,10 @@
 - A run ended by another agent (cancelled from a request that reached another pod, or swept) is stopped here within
   WATCH_EVERY_S: each agent checks the rows of the runs it executes and cancels the ones that ended elsewhere,
   without writing over the status the other agent recorded.
+- Isolated execution (D-114, docs/seo/EXECUTION.md; FlowRunner.isolated): nothing runs in the process that takes a
+  kickoff. It only records the run (queued, executor "kubernetes"); the execution manager (app/execution/) creates one
+  Kubernetes Job per run, and the Job's pod (app/runner.py) claims the row (queued → running) and runs it. The manager,
+  not the lock sweep, decides when such a run is lost: its Job says so.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from collections.abc import Callable
@@ -60,6 +65,22 @@ FAILED_OUTCOMES = {"generation_failed", "publish_failed", "verify_failed", "repo
 # The flow run the current task belongs to (set by FlowRunner._drive and SeoFlow.step). Crews copy it into
 # CallSpec.run_id so every model call can be attributed to its run.
 CURRENT_RUN_ID: ContextVar[str | None] = ContextVar("seo_flow_run_id", default=None)
+# `executor` of a run that a pod of its own runs; None/absent: the process that recorded it runs it.
+ISOLATED = "kubernetes"
+BUILD = os.environ.get("GIT_SHA", "dev")
+# What the run being executed in a run pod is made of (the release, crew and flow versions), saved as its `definition`.
+RUN_DEFINITION: ContextVar[dict[str, Any] | None] = ContextVar("seo_flow_run_definition", default=None)
+
+
+def record_definition(key: str, value: Any, name: str | None = None) -> None:
+    """Notes a version this run uses (no-op outside a run pod). The dict is shared with the run's step tasks."""
+    d = RUN_DEFINITION.get()
+    if d is None:
+        return
+    if name is None:
+        d[key] = value
+    else:
+        d.setdefault(key, {})[name] = value
 
 
 def _jsonable(v: Any) -> Any:
@@ -84,8 +105,9 @@ class RunError(Exception):
 
 # --- Store --------------------------------------------------------------------------------------------------------
 
-_COLS = ("flow_name", "target_id", "draft_id", "status", "current_step", "state_json", "inputs", "outputs", "error", "tokens", "cost_usd", "started_at", "finished_at", "triggered_by", "correlation_id", "actor")
-_JSON = ("state_json", "inputs", "outputs")
+# The last five came with web migration 0048 (isolated execution); a run that needs none of them never names them.
+_COLS = ("flow_name", "target_id", "draft_id", "status", "current_step", "state_json", "inputs", "outputs", "error", "tokens", "cost_usd", "started_at", "finished_at", "triggered_by", "correlation_id", "actor", "executor", "parent_run_id", "idempotency_key", "definition", "pod_metrics")
+_JSON = ("state_json", "inputs", "outputs", "definition", "pod_metrics")
 
 
 class RunStore(Protocol):
@@ -98,6 +120,13 @@ class RunStore(Protocol):
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None: ...
     async def statuses(self, run_ids: list[str]) -> dict[str, str]: ...
     async def recent_kickoffs(self, actor: str, since_s: int) -> int: ...
+    # Isolated execution (app/execution/).
+    async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None: ...
+    async def claim(self, run_id: str) -> bool: ...
+    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None: ...
+    async def isolated_active(self) -> list[dict[str, Any]]: ...
+    async def runs_with_pod_metrics(self) -> list[str]: ...
+    async def take_pod_metrics(self, run_id: str) -> dict[str, Any] | None: ...
 
 
 class PgRunStore:
@@ -120,11 +149,16 @@ class PgRunStore:
             got = await cur.fetchone()
             if got:
                 return dict(got)
-            cur = await c.execute(
-                "select * from seo_flow_runs where flow_name = %s and target_id = %s and status in ('queued', 'running') order by started_at desc limit 1",
-                (row["flow_name"], row["target_id"]),
-            )
-            existing = await cur.fetchone()
+            existing = None
+            if row.get("idempotency_key"):
+                cur = await c.execute("select * from seo_flow_runs where flow_name = %s and idempotency_key = %s", (row["flow_name"], row["idempotency_key"]))
+                existing = await cur.fetchone()
+            if not existing:
+                cur = await c.execute(
+                    "select * from seo_flow_runs where flow_name = %s and target_id = %s and status in ('queued', 'running') order by started_at desc limit 1",
+                    (row["flow_name"], row["target_id"]),
+                )
+                existing = await cur.fetchone()
         raise RunConflict(dict(existing) if existing else {"flow_name": row["flow_name"], "target_id": row["target_id"]})
 
     async def update(self, run_id: str, **fields: Any) -> None:
@@ -169,7 +203,8 @@ class PgRunStore:
         the agents' own clocks never matter."""
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """select run_id, flow_name, target_id, draft_id, status, extract(epoch from now() - started_at)::float8 as age_s
+                """select run_id, flow_name, target_id, draft_id, status, extract(epoch from now() - started_at)::float8 as age_s,
+                          to_jsonb(seo_flow_runs) ->> 'executor' as executor
                      from seo_flow_runs where status in ('queued', 'running') and started_at < now() - make_interval(secs => %s)
                      order by started_at""",
                 (older_than_s,),
@@ -178,14 +213,58 @@ class PgRunStore:
 
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None:
         """Marks one orphaned run failed. None when it is no longer queued/running (it ended, or another agent swept it)."""
+        return await self.fail_active(run_id, ORPHAN_ERROR)
+
+    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None:
         async with self.pool.connection() as c:
             cur = await c.execute(
                 """update seo_flow_runs set status = 'failed', error = %s, finished_at = now(), updated_at = now()
                      where run_id = %s and status in ('queued', 'running') returning *""",
-                (ORPHAN_ERROR, run_id),
+                (error, run_id),
             )
             got = await cur.fetchone()
             return dict(got) if got else None
+
+    async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None:
+        async with self.pool.connection() as c:
+            cur = await c.execute("select * from seo_flow_runs where flow_name = %s and idempotency_key = %s", (flow, key))
+            got = await cur.fetchone()
+            return dict(got) if got else None
+
+    async def claim(self, run_id: str) -> bool:
+        """queued → running, once: the run pod's claim. False when it was cancelled or claimed already."""
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                "update seo_flow_runs set status = 'running', updated_at = now() where run_id = %s and status = 'queued' returning run_id",
+                (run_id,),
+            )
+            return bool(await cur.fetchone())
+
+    async def isolated_active(self) -> list[dict[str, Any]]:
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                """select run_id::text as run_id, flow_name, target_id, draft_id, status, triggered_by, parent_run_id::text as parent_run_id,
+                          extract(epoch from now() - started_at)::float8 as age_s, extract(epoch from now() - updated_at)::float8 as idle_s
+                     from seo_flow_runs where executor = 'kubernetes' and status in ('queued', 'running') order by started_at"""
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def runs_with_pod_metrics(self) -> list[str]:
+        async with self.pool.connection() as c:
+            cur = await c.execute("select run_id::text as run_id from seo_flow_runs where pod_metrics is not null limit 100")
+            return [str(r["run_id"]) for r in await cur.fetchall()]
+
+    async def take_pod_metrics(self, run_id: str) -> dict[str, Any] | None:
+        """Reads and clears in one statement, so one manager counts each run once."""
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                """update seo_flow_runs t set pod_metrics = null
+                     from (select run_id, pod_metrics from seo_flow_runs where run_id::text = %s and pod_metrics is not null for update) old
+                    where t.run_id = old.run_id returning old.pod_metrics as pod_metrics""",
+                (run_id,),
+            )
+            got = await cur.fetchone()
+            return dict(got["pod_metrics"]) if got else None
 
     async def statuses(self, run_ids: list[str]) -> dict[str, str]:
         if not run_ids:
@@ -205,6 +284,10 @@ class MemoryRunStore:
     rows: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     async def create(self, row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("idempotency_key"):
+            same = await self.by_idempotency_key(row["flow_name"], row["idempotency_key"])
+            if same:
+                raise RunConflict(same)
         for r in self.rows.values():
             if r["flow_name"] == row["flow_name"] and r["target_id"] == row["target_id"] and r["status"] in ACTIVE:
                 raise RunConflict(r)
@@ -242,11 +325,38 @@ class MemoryRunStore:
         return out
 
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None:
+        return await self.fail_active(run_id, ORPHAN_ERROR)
+
+    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None:
         r = self.rows.get(run_id)
         if r is None or r["status"] not in ACTIVE:
             return None
-        r.update(status="failed", error=ORPHAN_ERROR, finished_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+        r.update(status="failed", error=error, finished_at=datetime.now(UTC), updated_at=datetime.now(UTC))
         return r
+
+    async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None:
+        return next((r for r in self.rows.values() if r["flow_name"] == flow and r.get("idempotency_key") == key), None)
+
+    async def claim(self, run_id: str) -> bool:
+        r = self.rows.get(run_id)
+        if r is None or r["status"] != "queued":
+            return False
+        r.update(status="running", updated_at=datetime.now(UTC))
+        return True
+
+    async def isolated_active(self) -> list[dict[str, Any]]:
+        now = datetime.now(UTC)
+        rows = sorted((r for r in self.rows.values() if r.get("executor") == ISOLATED and r["status"] in ACTIVE), key=lambda r: r["started_at"])
+        return [{**r, "age_s": (now - r["started_at"]).total_seconds(), "idle_s": (now - r["updated_at"]).total_seconds()} for r in rows]
+
+    async def runs_with_pod_metrics(self) -> list[str]:
+        return [rid for rid, r in self.rows.items() if r.get("pod_metrics") is not None]
+
+    async def take_pod_metrics(self, run_id: str) -> dict[str, Any] | None:
+        r = self.rows.get(run_id)
+        if r is None:
+            return None
+        return r.pop("pod_metrics", None)
 
     async def statuses(self, run_ids: list[str]) -> dict[str, str]:
         return {rid: str(self.rows[rid]["status"]) for rid in run_ids if rid in self.rows}
@@ -421,6 +531,10 @@ class FlowRunner:
         self._ended_elsewhere: dict[str, str] = {}
         # Flows switched off in the admin (app/flows/switches.py FlowSwitches); None: nothing is checked.
         self.switches: Any = None
+        # Isolated execution (module docstring): kickoff only records the run; `wake` tells the execution manager.
+        self.isolated = False
+        self.wake: Callable[[], None] = lambda: None
+        self._stop_reason: dict[str, str] = {}
 
     @staticmethod
     def lock_key(flow: str, target_id: str) -> str:
@@ -428,7 +542,7 @@ class FlowRunner:
         test a row's lock from the row alone."""
         return f"{flow}:{target_id[:200]}"
 
-    async def kickoff(self, name: str, inputs: dict[str, Any] | None = None, *, triggered_by: str = "manual", actor: str | None = None, correlation_id: str | None = None) -> dict[str, Any]:
+    async def kickoff(self, name: str, inputs: dict[str, Any] | None = None, *, triggered_by: str = "manual", actor: str | None = None, correlation_id: str | None = None, idempotency_key: str | None = None) -> dict[str, Any]:
         spec = self.specs.get(name)
         if spec is None:
             raise RunError(404, f"unknown flow {name}")
@@ -440,6 +554,11 @@ class FlowRunner:
             clean = spec.input_model.model_validate(inputs or {}).model_dump(exclude_none=True)
         except ValueError as e:
             raise RunError(422, f"invalid inputs for {name}: {str(e)[:300]}") from e
+        key = (idempotency_key or "").strip()[:200] or None
+        if key:
+            same = await self.store.by_idempotency_key(name, key)
+            if same:  # the same request again: its run, finished or not
+                return {"run_id": str(same.get("run_id", "")), "status": same.get("status"), "existing": True}
         run_id = str(uuid.uuid4())
         row = {
             "run_id": run_id,
@@ -452,14 +571,60 @@ class FlowRunner:
             "correlation_id": correlation_id or run_id,
             "actor": (actor or None) and str(actor)[:200],
         }
+        if key:
+            row["idempotency_key"] = key
+        if self.isolated:
+            row["executor"] = ISOLATED
+            parent = CURRENT_RUN_ID.get()
+            if parent and triggered_by == "flow":
+                row["parent_run_id"] = parent  # a child: it does not wait for a pod slot (its parent waits for it)
         try:
             await self.store.create(row)
         except RunConflict as c:
             return {"run_id": str(c.existing.get("run_id", "")), "status": c.existing.get("status", "running"), "existing": True}
-        t = asyncio.create_task(self._drive(spec, run_id, clean, triggered_by), name=f"flow:{name}:{run_id}")
+        if self.isolated:
+            log.info(f"Queued {name}: a pod of its own will run it", extra={"event": "flow_queued", "flow": name, "run_id": run_id, "triggered_by": triggered_by})
+            self.wake()
+        else:
+            self._start(spec, run_id, clean, triggered_by)
+        return {"run_id": run_id, "status": "queued", "existing": False}
+
+    def _start(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False) -> asyncio.Task[None]:
+        t = asyncio.create_task(self._drive(spec, run_id, inputs, triggered_by, claim=claim), name=f"flow:{spec.name}:{run_id}")
         self.tasks[run_id] = t
         t.add_done_callback(lambda _t: self._forget(run_id))
-        return {"run_id": run_id, "status": "queued", "existing": False}
+        return t
+
+    async def execute(self, run_id: str) -> str | None:
+        """Runs one recorded run in this process: a run pod's whole work (app/runner.py). Returns the status it ended
+        with, or None when it was not waiting to run (unknown, cancelled or claimed already): then nothing is touched."""
+        row = await self.store.get(run_id)
+        if not row or row.get("status") != "queued":
+            return None
+        name = str(row["flow_name"])
+        spec = self.specs.get(name)
+        if spec is None:
+            await self._finish(run_id, name, "failed", None, error=f"this release has no flow named {name}")
+            return "failed"
+        task = self._start(spec, run_id, dict(row.get("inputs") or {}), str(row.get("triggered_by") or "manual"), claim=True)
+        await asyncio.wait([task])
+        error = None if task.cancelled() else task.exception()
+        if error is not None:
+            raise error  # recording the run's end failed: the pod fails and the manager records it
+        after = await self.store.get(run_id) or {}
+        return None if after.get("status") == "queued" else str(after.get("status"))
+
+    async def stop(self, run_id: str, reason: str) -> None:
+        """This process is being ended (SIGTERM): stop the run and record why, unless it has an end already."""
+        task = self.tasks.get(run_id)
+        if task is None or task.done():
+            return
+        row = await self.store.get(run_id) or {}
+        if row.get("status") in TERMINAL:
+            self._ended_elsewhere[run_id] = str(row["status"])
+        else:
+            self._stop_reason[run_id] = reason
+        task.cancel()
 
     async def cancel(self, run_id: str) -> dict[str, Any]:
         run = await self.store.get(run_id)
@@ -477,6 +642,7 @@ class FlowRunner:
         run = await self.store.get(run_id) or {}
         if run.get("status") in ACTIVE:
             await self._finish(run_id, run.get("flow_name", "other"), "cancelled", None, error="cancelled")
+        self.wake()  # isolated: its pod is removed (it also notices the row itself within WATCH_EVERY_S)
         return {"run_id": run_id, "status": "cancelled"}
 
     async def cancel_for_draft(self, draft_id: str, flows: tuple[str, ...]) -> list[str]:
@@ -491,6 +657,7 @@ class FlowRunner:
         self.tasks.pop(run_id, None)
         self._finishing.discard(run_id)
         self._ended_elsewhere.pop(run_id, None)
+        self._stop_reason.pop(run_id, None)
 
     async def wait(self, run_id: str, limit_s: float | None = None) -> dict[str, Any]:
         t = self.tasks.get(run_id)
@@ -550,8 +717,8 @@ class FlowRunner:
         rows: list[dict[str, Any]] = []
         for cand in await self.store.active_runs(grace_s):
             run_id = str(cand["run_id"])
-            if run_id in self.tasks:
-                continue
+            if run_id in self.tasks or cand.get("executor") == ISOLATED:
+                continue  # a pod's run: the execution manager watches its Job
             handle = None
             if float(cand.get("age_s") or 0) <= self.timeout_s + ORPHAN_STALE_MARGIN_S:
                 handle = await self.locks.acquire(self.lock_key(str(cand["flow_name"]), str(cand["target_id"] or "")))
@@ -566,20 +733,40 @@ class FlowRunner:
                 rows.append(row)
         for r in rows:
             metrics.FLOW_RUNS.labels(flow=metrics.flow_label(r["flow_name"]), status="failed").inc()
-            if r["flow_name"] in ("optimize_article_flow", "new_article_flow") and r.get("draft_id"):
-                try:
-                    await self.deps.web.set_draft_status(str(r["draft_id"]), "generation_failed", "Interrupted by a restart; regenerate to try again.")
-                except Exception:  # noqa: S110 - best effort; the run row already says what happened
-                    pass
+            await self._draft_failed(r["flow_name"], r.get("draft_id"), "Interrupted by a restart; regenerate to try again.")
         if rows:
             log.info("orphaned flow runs failed", extra={"event": "flow_runs_swept", "count": len(rows)})
         return [str(r["run_id"]) for r in rows]
+
+    async def _draft_failed(self, flow: str, draft_id: Any, why: str) -> None:
+        """A drafting run that ended without saying so: its draft shows "regenerate" in the review queue."""
+        if flow in ("optimize_article_flow", "new_article_flow") and draft_id:
+            try:
+                await self.deps.web.set_draft_status(str(draft_id), "generation_failed", why)
+            except Exception:  # noqa: S110 - best effort; the run row already says what happened
+                pass
+
+    async def fail_lost(self, run_id: str, error: str) -> bool:
+        """The execution manager: a run whose pod ended (or never started) without recording an end."""
+        row = await self.store.fail_active(run_id, error)
+        if row is None:
+            return False
+        metrics.FLOW_RUNS.labels(flow=metrics.flow_label(row["flow_name"]), status="failed").inc()
+        await self._draft_failed(row["flow_name"], row.get("draft_id"), "The run did not finish; regenerate to try again.")
+        history = getattr(self.deps, "history", None)
+        if history is not None:
+            await history.run_finished(run_id, "failed")
+        log.warning(f"Finished: failed. {error}", extra={"event": "flow_finished", "flow": row["flow_name"], "run_id": run_id, "status": "failed", "error": error[:300]})
+        return True
 
     async def _finish(self, run_id: str, flow: str, status: str, state: Any, error: str | None = None) -> None:
         if run_id in self.tasks:
             self._finishing.add(run_id)  # recording its end here: not "ended elsewhere" while the row turns terminal
         st = _state_dict(state) if state is not None else None
         fields: dict[str, Any] = {"status": status, "finished_at": datetime.now(UTC), "error": error}
+        definition = RUN_DEFINITION.get()
+        if definition is not None:
+            fields["definition"] = definition
         if st is not None:
             fields.update(state_json=st, outputs={k: st.get(k) for k in _OUTPUT_KEYS if st.get(k) not in (None, [], {}, "")}, tokens=int(st.get("tokens") or 0), cost_usd=float(st.get("cost_usd") or 0))
         await self.store.update(run_id, **fields)
@@ -602,10 +789,11 @@ class FlowRunner:
         if history is not None:  # steps left open end with the run; its last log lines are written now
             await history.run_finished(run_id, status)
 
-    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str) -> None:
+    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False) -> None:
         # This task belongs to this run from its first line: a child run started by another flow's step would otherwise
         # carry the parent's run id here (the task copies the caller's context) and log "started" into the parent's log.
         CURRENT_RUN_ID.set(run_id)
+        RUN_DEFINITION.set({"build": BUILD, "flow": spec.name} if claim else None)
         # One root span per run (flow.<name>): its steps, crews, model calls, tool calls and web app calls nest under it.
         with tracing.span(f"flow.{spec.name}", {"flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "target_id": spec.target(inputs)}):
             given = narrate.facts(inputs, skip=("id", "triggered_by", "trigger"), limit=6)
@@ -613,18 +801,25 @@ class FlowRunner:
                 f"Started {spec.name} ({TRIGGER_WORDS.get(triggered_by, triggered_by)})" + (f" with {given}" if given else ""),
                 extra={"event": "flow_started", "flow": spec.name, "run_id": run_id, "triggered_by": triggered_by},
             )
-            await self._drive_run(spec, run_id, inputs, triggered_by)
+            await self._drive_run(spec, run_id, inputs, triggered_by, claim)
 
-    async def _drive_run(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str) -> None:
+    async def _drive_run(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, claim: bool) -> None:
         handle = None
         flow = None
         started = time.monotonic()
         try:
             handle = await self.locks.acquire(self.lock_key(spec.name, spec.target(inputs)))
             if handle is None:
+                if claim:  # a pod: if another pod has this very run, its row is not ours to write
+                    await self.deps.sleep(2.0)
+                    if (await self.store.get(run_id) or {}).get("status") != "queued":
+                        return
                 await self._finish(run_id, spec.name, "cancelled", None, error="another run for this flow and target holds the lock")
                 return
-            await self.store.update(run_id, status="running")
+            if not claim:
+                await self.store.update(run_id, status="running")
+            elif not await self.store.claim(run_id):
+                return  # cancelled (or claimed) since it was read
             CURRENT_RUN_ID.set(run_id)  # this task's context only; CrewAI's step tasks inherit it
             flow = spec.factory(self.deps, self.persistence())
             await asyncio.wait_for(flow.kickoff_async(inputs={**inputs, "id": run_id, "triggered_by": triggered_by}), self.timeout_s)
@@ -641,7 +836,12 @@ class FlowRunner:
                 if history is not None:
                     await history.run_finished(run_id, ended)
                 raise
-            await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled")
+            why = self._stop_reason.get(run_id)
+            if why:  # the pod is being ended, nobody cancelled the run
+                await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=why)
+                await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was stopped; regenerate to try again.")
+            else:
+                await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled")
             raise
         except TimeoutError:
             # wait_for cancelled the flow task first (same path as above inside the step), then raised TimeoutError here.
@@ -681,6 +881,10 @@ def view(r: dict[str, Any], *, with_state: bool = False) -> dict[str, Any]:
         "started_at": iso(r.get("started_at")),
         "finished_at": iso(r.get("finished_at")),
     }
+    if r.get("executor"):  # isolated execution: where it ran and what it was made of
+        out["executor"] = r["executor"]
+        out["parent_run_id"] = str(r["parent_run_id"]) if r.get("parent_run_id") else None
+        out["definition"] = r.get("definition")
     if with_state:
         out["state"] = r.get("state_json") or {}
     return out

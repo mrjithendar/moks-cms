@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { schema, setDbForTests, type Db } from "@/db";
@@ -412,6 +412,20 @@ describe("the SEO agent's flow (callbacks)", () => {
     await db.update(schema.mediaGenerationJob).set({ heartbeatAt: old, dispatches: 3 }).where(eq(schema.mediaGenerationJob.id, id));
     expect(await jobs.mediaJobsWatchdog(Date.now(), { dispatch: async () => undefined })).toMatchObject({ failed: 1 });
     expect(await jobRow(id)).toMatchObject({ status: "failed", errorCode: "stalled" });
+  });
+
+  it("does not restart a run that is still waiting for its own pod", async () => {
+    const id = await crewJob();
+    const runId = "0f8fad5b-d9cb-469f-a165-70867728950f";
+    const old = new Date(Date.now() - 3_600_000);
+    await db.update(schema.mediaGenerationJob).set({ status: "queued", runId, heartbeatAt: old, dispatches: 1 }).where(eq(schema.mediaGenerationJob.id, id));
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, executor, triggered_by) values (${runId}, 'image_generation_flow', ${id}, 'queued', 'kubernetes', 'manual')`);
+    expect(await jobs.mediaJobsWatchdog(Date.now(), { dispatch: async () => undefined })).toMatchObject({ restarted: 0, failed: 0 });
+    expect(await jobRow(id)).toMatchObject({ status: "queued", runId });
+    // Once the run is no longer waiting, silence counts again.
+    await db.execute(sql`update seo_flow_runs set status = 'failed' where run_id = ${runId}`);
+    await db.update(schema.mediaGenerationJob).set({ heartbeatAt: old }).where(eq(schema.mediaGenerationJob.id, id));
+    expect(await jobs.mediaJobsWatchdog(Date.now(), { dispatch: async () => undefined })).toMatchObject({ restarted: 1 });
   });
 
   it("gives up on a job no agent takes", async () => {

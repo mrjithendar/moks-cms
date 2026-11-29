@@ -1,13 +1,15 @@
 """seo-agent settings, from environment variables only (docs/seo/AGENTS.md lists them all).
 
 Secrets (LITELLM_API_KEY, LITELLM_ASK_API_KEY, SEO_AGENT_TOKEN, SEO_AGENT_CALLBACK_TOKEN, DATABASE_URL, SEO_AGENT_DATABASE_URL) come from
-Kubernetes Secrets and are never logged, returned by an endpoint or put into a prompt.
+Kubernetes Secrets and are never logged, returned by an endpoint or put into a prompt. A run pod gets them as files
+(SEO_AGENT_SECRETS_DIR, load_secret_files) rather than in its pod spec's environment.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 
 # Third-party telemetry off before crewai is imported anywhere (crewai_core 1.15.30 reads these at import/first use).
@@ -72,6 +74,25 @@ DEFAULT_DOCS_ALLOWLIST = (
     "docs.kernel.org",
     "www.gnu.org",
 )
+
+
+SECRETS_DIR_ENV = "SEO_AGENT_SECRETS_DIR"
+
+
+def load_secret_files(env: MutableMapping[str, str] | None = None) -> list[str]:
+    """A mounted Secret as settings: every file in SEO_AGENT_SECRETS_DIR named like an environment variable, unless that
+    variable is set already. Values go into this process's own environment only. Returns the names taken."""
+    env = os.environ if env is None else env
+    directory = env.get(SECRETS_DIR_ENV, "")
+    taken: list[str] = []
+    if directory and os.path.isdir(directory):
+        for name in sorted(os.listdir(directory)):
+            path = os.path.join(directory, name)
+            if re.fullmatch(r"[A-Z][A-Z0-9_]{0,99}", name) and os.path.isfile(path) and not env.get(name):
+                with open(path, encoding="utf-8") as f:
+                    env[name] = f.read().strip()
+                taken.append(name)
+    return taken
 
 
 def _bool(name: str, default: bool, env: Mapping[str, str] | None = None) -> bool:
@@ -175,6 +196,17 @@ class Settings:
     # Flows that may NOT be started over MCP although the code's allowlist has them. It only narrows the allowlist.
     mcp_kickoffs_off: tuple[str, ...] = ()
     flow_timeout_s: int = 1800  # wall clock per flow run (crews have their own, shorter limit)
+    # Where flow runs execute (D-114, docs/seo/EXECUTION.md): "local" = in the process that takes the kickoff;
+    # "kubernetes" = one Job, so one pod, per run, made by the execution manager (app/execution/).
+    flow_execution: str = "local"
+    flow_runs_namespace: str = ""
+    flow_job_template: str = ""  # the Job file with the deployment's pod spec (container "flow")
+    flow_env_dir: str = ""  # the agent's ConfigMap mounted as files, passed on to each run pod
+    # Runs that may have a pod at once, not counting runs started by another run. 0 = no limit.
+    flow_max_concurrent: int = 0
+    flow_pod_start_s: int = 600  # added to the flow's own limit for the Job's deadline: waiting for a node and starting
+    flow_job_keep_s: int = 30  # a finished Job and its pod are removed this long after they end
+    flow_job_ttl_s: int = 600  # Kubernetes removes a finished Job after this if the manager did not
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
     # The shared moks-rag service (app/moks_rag.py): off unless both the URL and the token are set. The agent writes
@@ -332,6 +364,14 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         mcp_public_tools_off=_names(env.get("MCP_PUBLIC_TOOLS_OFF", "")),
         mcp_kickoffs_off=_names(env.get("MCP_KICKOFFS_OFF", "")),
         flow_timeout_s=max(60, _int("SEO_FLOW_TIMEOUT_SECONDS", Settings.flow_timeout_s, env)),
+        flow_execution=_execution(env.get("FLOW_EXECUTION", "")),
+        flow_runs_namespace=env.get("FLOW_RUNS_NAMESPACE", "").strip(),
+        flow_job_template=env.get("FLOW_JOB_TEMPLATE", "").strip(),
+        flow_env_dir=env.get("FLOW_ENV_DIR", "").strip(),
+        flow_max_concurrent=_int("FLOW_MAX_CONCURRENT", 0, env),
+        flow_pod_start_s=max(60, _int("FLOW_POD_START_SECONDS", Settings.flow_pod_start_s, env)),
+        flow_job_keep_s=_int("FLOW_JOB_KEEP_SECONDS", Settings.flow_job_keep_s, env),
+        flow_job_ttl_s=max(60, _int("FLOW_JOB_TTL_SECONDS", Settings.flow_job_ttl_s, env)),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),
         rag_bearer_token=env.get("RAG_BEARER_TOKEN", "").strip(),
@@ -341,6 +381,14 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         rag_query_timeout_s=max(2.0, min(120.0, _float("RAG_QUERY_TIMEOUT_SECONDS", Settings.rag_query_timeout_s, env))),
         rag_cannibalization_min_similarity=_optional_score(env.get("RAG_CANNIBALIZATION_MIN_SIMILARITY", "")),
     )
+
+
+def _execution(raw: str) -> str:
+    """local or kubernetes. Anything else is refused at start: a typo must not quietly run flows in the service."""
+    v = raw.strip().lower() or "local"
+    if v not in ("local", "kubernetes"):
+        raise ValueError(f"FLOW_EXECUTION is local or kubernetes, not {v!r}")
+    return v
 
 
 def _collection(raw: str, default: str) -> str:

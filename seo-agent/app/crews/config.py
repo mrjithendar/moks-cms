@@ -36,6 +36,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..runs import record_definition
 from .common import AgentDef
 
 log = logging.getLogger("seo_agent.crews")
@@ -351,7 +352,14 @@ async def active_versions(web: Any, timeout_s: float = FETCH_TIMEOUT_S) -> dict[
 
 
 async def load(crew: str, web: Any) -> Effective:
-    """The configuration for one run of `crew`: a test run's override, else the active version, else the code."""
+    """The configuration for one run of `crew`: a test run's override, else the active version, else the code. Which one
+    is noted in the run's definition (app/runs.py)."""
+    eff = await _load(crew, web)
+    record_definition("crews", {"source": eff.source, "version": eff.version, "prompt_version": eff.prompt_version}, name=crew)
+    return eff
+
+
+async def _load(crew: str, web: Any) -> Effective:
     c = registry()[crew]
     override = CREW_OVERRIDE.get()
     if override is not None and crew in override:
