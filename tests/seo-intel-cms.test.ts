@@ -301,6 +301,12 @@ describe("editorial calendar", () => {
     expect((await calendarBrief(id)).currentDraft).toBe(written);
     const [d] = rowsOf<{ base_snapshot: { body: string }; status: string }>(await db.execute(sql`select base_snapshot, status from seo_drafts where id = ${r.draftId}`));
     expect(d).toMatchObject({ status: "generating", base_snapshot: { body: written } });
+
+    // A draft longer than the crew can read is refused: the revision would replace the whole post and lose the rest.
+    await db.execute(sql`update seo_drafts set status = 'superseded' where calendar_id = ${id}`);
+    await db.execute(sql`update post set body = ${"A long paragraph. ".repeat(4000)} where id = ${g.postId}`);
+    await expect(improveCalendarDraft(id, admin, null, crewai)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("longer than the 60,000 characters") });
+    expect(kicked).toHaveLength(2);
   });
 
   it("edits the details and brief in place, merging the brief and validating input", async () => {
