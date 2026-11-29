@@ -1,6 +1,6 @@
 """backup_flow (D-108): a complete backup of the site, made by the web app, followed and reported here.
 
-    start  (POST /backups/start: the web app queues a full site backup, exactly as Admin → Backups → Back up now does)
+    start  (POST /backups/start: the web app queues a full site or database backup on its own job queue)
     → wait (GET /backups/runs/{id} every 15 s until it is completed, failed or cancelled; one line per phase)
     → report (archive, size, what it holds, its validation, where it is stored, retention; emailed when set up)
 
@@ -9,7 +9,7 @@ exports the database from one snapshot, collects every file of the bucket, write
 the zip to storage and reads it back to verify it before it counts. Its job queue runs one backup operation at a time
 across all replicas, retries transient storage failures and aborts the upload of an interrupted attempt. This flow is
 the orchestration, the monitoring and the report; AI & SEO → Schedules starts it (jithendar.com: website-full-backup,
-daily at 02:00 Asia/Kolkata), and Run starts it by hand.
+daily at 02:00 Asia/Kolkata), and by hand Admin → Backups → Back up now (D-115) or Run.
 
 What ends the run:
 - another backup operation is waiting or running: skipped (outcome "skipped"), never a second backup at once;

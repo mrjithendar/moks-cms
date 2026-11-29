@@ -97,7 +97,16 @@ Backups are never under `public/` or any URL of the site. Download is the admin 
 ## Making a backup
 
 - **By hand:** Admin → Backups → Full site or Database only → Back up now. The backup is queued and starts within 15
-  seconds. The page shows its phase and progress, and Cancel stops it at its next step.
+  seconds. The page shows its phase and progress, and Cancel stops it at its next step. What the click does depends on
+  the site (D-115, `lib/backup/manual.ts`):
+  - **With the SEO agent** it starts the CrewAI flow `backup_flow` (the one the schedule runs, under your name) and
+    opens the run's page, which follows the backup line by line. Admin → Backups shows the progress bar, and its Cancel
+    is what stops the backup: Cancel on the run's page stops only the flow that follows it. The flow emails its report
+    to the SEO report recipients when email is set up. If the flow is still running from an earlier backup, nothing new
+    is started and the page says so.
+  - **If the agent does not start the flow** (unreachable, the flow switched off, an error), the backup is queued
+    directly and the page says why. A backup is never refused because CrewAI is down.
+  - **Without the SEO agent** the backup is queued directly.
 - **On a schedule:** see Scheduling below.
 - **Before every restore:** a database backup (type `prerestore`) is made first, automatically.
 
@@ -221,7 +230,8 @@ another replica takes it.
 `seo-agent/app/flows/backup.py`; label "Website backup". It has no crew and calls no model: the web app's backup service
 does all the work, and the flow only orchestrates, monitors and reports.
 
-1. **start:** `POST /internal/seo-agent/backups/start` queues the same backup as Back up now.
+1. **start:** `POST /internal/seo-agent/backups/start` queues the backup. A run a person started (Back up now, or Run
+   in AI & SEO) is recorded as a manual backup under their name; a scheduled one as the flow's.
 2. **wait:** `GET /backups/runs/{id}` every 15 s, with one log line per phase. The run fails as stalled if a running
    backup stops reporting for 10 minutes (its heartbeat comes every 30 s), or if it does not start within 30 minutes.
 3. **report:** the result holds the status, time, archive, size, location, database, media and validation status,

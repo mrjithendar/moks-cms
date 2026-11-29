@@ -33,8 +33,9 @@ import { verifyArchive } from "./verify";
  * (its lock runs out and another replica takes it over); a backup that was cut off starts again, a restore that was cut
  * off is marked failed and never restarted on its own (its transaction rolled back).
  *
- * Who asks: an admin (Admin → Backups), the built-in schedule (Settings → System → Backups), the CrewAI flow
- * backup_flow (callbacks.ts, D-108; scheduled with AI & SEO → Schedules), and a restore (its safety backup).
+ * Who asks: an admin (Admin → Backups, through the CrewAI flow on a site with the SEO agent: manual.ts, D-115), the
+ * built-in schedule (Settings → System → Backups), the CrewAI flow backup_flow (callbacks.ts, D-108; scheduled with
+ * AI & SEO → Schedules), and a restore (its safety backup).
  */
 
 export const BACKUP_JOB = "backup";
@@ -113,6 +114,17 @@ export async function requestBackup(type: "full" | "database", trigger: "manual"
   if (by.actor) await audit(by.actor, "backup.request", run.id, { type, trigger });
   log.info("backup requested", { operation: "backup", runId: run.id, type, trigger });
   return run;
+}
+
+/**
+ * What requestBackup would refuse at once (a destination that is off, another operation holding the queue), asked before
+ * a flow is started for a backup (manual.ts), so the admin hears it on the page rather than in a failed run.
+ */
+export async function assertBackupCanStart(actor?: Actor): Promise<void> {
+  admin(actor);
+  await destinationOn();
+  const busy = await activeOperation();
+  if (busy) throw new BackupBusy(busy);
 }
 
 function checkName(name: string) {

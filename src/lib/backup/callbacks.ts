@@ -80,10 +80,20 @@ export function backupView(r: BackupRun) {
   };
 }
 
+/** The admin who started a flow run by hand (Back up now, or Run in AI & SEO); null for a scheduled run. */
+async function startedBy(flowRunId: string | undefined): Promise<string | null> {
+  if (!flowRunId) return null;
+  const db = await getDb();
+  const [r] = rowsOf<{ actor: string | null }>(await db.execute(sql`select actor from seo_flow_runs where run_id = ${flowRunId}::uuid and triggered_by = 'manual'`).catch(() => []));
+  return r?.actor ?? null;
+}
+
 export async function backupStartCallback(body: unknown) {
   const b = parse(z.object({ type: z.enum(["full", "database"]).default("full"), flowRunId: z.string().regex(UUID).optional() }), body);
   try {
-    const run = await requestBackup(b.type, "flow", { label: "CrewAI flow backup_flow", ref: b.flowRunId });
+    // A person's run is a manual backup in the history, under their name; it does not count as a scheduled one.
+    const person = await startedBy(b.flowRunId);
+    const run = await requestBackup(b.type, person ? "manual" : "flow", { label: person ? `${person} · CrewAI flow backup_flow` : "CrewAI flow backup_flow", ref: b.flowRunId });
     return { started: true as const, backup: backupView(run) };
   } catch (error) {
     if (error instanceof BackupBusy) return { started: false as const, reason: "busy" as const, active: error.active ? backupView(error.active) : null };
