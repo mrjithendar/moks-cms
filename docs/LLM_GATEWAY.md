@@ -68,6 +68,7 @@ LiteLLM does not have fails with "Invalid model name". The names moks-cms asks f
 |---|---|---|
 | `cms-claude-sonnet-latest` | Claude Sonnet | drafts, crews, content flow writers |
 | `ops-claude-haiku-latest` | Claude Haiku | intents, enrichment, Ask the Blog, the tutor, content flow classification |
+| the alias you name in **Prompt review model** (no default) | an OpenAI model, or any other | the optional review before every crew (D-116); add it to the agent key's models too |
 | `moks-cms-quality` | Claude Opus | what jithendar.com's `SEO_CREW_MODELS` gives the editorial writer and reviewer, and every stored Opus id (migration 0045) |
 | `moks-cms-visibility-claude` and the other AI visibility aliases | below | AI visibility, only for the assistants switched on |
 
