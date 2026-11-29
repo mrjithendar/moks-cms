@@ -487,6 +487,8 @@ class CustomFlow(SeoFlow[CustomFlowState]):
                 extra={"event": "custom_crew_started", "step_id": sid, "crew": step.crew, RUN_ONLY: {"inputs": {k: v[:1000] for k, v in inputs.items()}}},
             )
             o = await run_custom_crew(cspec, inputs, settings=self.deps.settings, llm=self.deps.llm, web=self.deps.web, retriever=self.deps.retriever, version=version)
+            # The run's own totals, whatever the crew's status (an incomplete crew spent tokens too).
+            s.add_cost(float(getattr(o, "cost_usd", 0) or 0), int(getattr(o, "tokens", 0) or 0))
             text = str(getattr(o, "output", "") or "")[:MAX_VALUE]
             rec.detail.update({"tokens": getattr(o, "tokens", 0), "cost_usd": round(float(getattr(o, "cost_usd", 0) or 0), 6), "crew_status": getattr(o, "status", None), "output": metadata(text)})
             if getattr(o, "status", "completed") not in ("completed",):

@@ -148,6 +148,8 @@ class Settings:
     # Per-agent max_iter overrides, "<crew>.<agent>" → turns (1–20), e.g. {"editorial.researcher": 10}; others use
     # crew_max_iter.
     crew_max_iters: dict[str, int] = field(default_factory=dict)
+    # The LiteLLM alias that reviews a crew's tasks before it starts (app/crews/prompt_review.py, D-116). Empty: no review.
+    crew_prompt_review_model: str = ""
     # Per-request timeout of a LiteLLM call. A 16k-token article body on a larger model can take minutes.
     llm_timeout_s: float = 120.0
     fanout_concurrency: int = 2
@@ -326,6 +328,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         crew_max_rpm=max(1, _int("CREW_MAX_RPM", Settings.crew_max_rpm, env)),
         crew_models=_models(env.get("SEO_CREW_MODELS", "")),
         crew_max_iters=_max_iters(env.get("SEO_CREW_MAX_ITERS", "")),
+        crew_prompt_review_model=_alias(env.get("CREW_PROMPT_REVIEW_MODEL", "")),
         llm_timeout_s=max(30.0, min(900.0, _float("SEO_LLM_TIMEOUT_SECONDS", Settings.llm_timeout_s, env))),
         fanout_concurrency=max(1, _int("SEO_AGENT_FANOUT_CONCURRENCY", Settings.fanout_concurrency, env)),
         weekly_max_articles=_int("SEO_AGENT_WEEKLY_MAX_ARTICLES", Settings.weekly_max_articles, env),

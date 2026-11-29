@@ -20,6 +20,8 @@
 - Skills (D-96, crews/skills.py): `run_crew` reads the enabled agent skills from the web app and `build_agents` gives
   each agent the ones matching it and the run's tags, as activated CrewAI skills in its system prompt. The skills each
   agent got are on CrewOutcome.skills, the crew span (crew.skills) and the crew_finished log line.
+- Prompt review (D-116, crews/prompt_review.py): when CREW_PROMPT_REVIEW_MODEL names an alias, `run_crew` first
+  has it add notes to the tasks; the call counts toward the run's tokens and cost.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from ..runs import CURRENT_RUN_ID
 from ..tools import ToolContext, ToolSpec, build_tools, data_block
 from ..tracing import annotate as tracing_annotate
 from ..tracing import emit_span, span
+from . import prompt_review
 from . import skills as agent_skills
 
 log = logging.getLogger("seo_agent.crews")
@@ -101,6 +104,7 @@ class CrewRun:
     run_id: str | None = None
     crew: str = "crew"
     otel_ctx: Any = None
+    llm: Llm | None = None  # the model client build_agents was given (the prompt review calls it too)
     lock: threading.Lock = field(default_factory=threading.Lock)
     inflight: set[concurrent.futures.Future[Any]] = field(default_factory=set)
     # Agent skills (D-96, crews/skills.py): the enabled skills read for this run, the run's tags, and what each agent got.
@@ -328,6 +332,7 @@ def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: async
     from crewai import Agent
 
     LLMClass, ToolClass = llm_class(), tool_class()
+    run.llm = llm
     out: dict[str, Any] = {}
     for d in defs:
         specs = build_tools(d.tools, tools_ctx)  # refuses anything outside the allowlist
@@ -476,7 +481,8 @@ class _TaskWatch:
 
 
 async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRun], tuple[Any, list[Any]]], settings: Settings, tools_ctx: ToolContext, *, tags: Iterable[str] = ()) -> CrewOutcome:
-    """Kick off a crew in a worker thread with the token cap and the wall-clock limit. Never raises for a limit:
+    """Kick off a crew in a worker thread with the token cap and the wall-clock limit, after the optional prompt review
+    (D-116; bounded by one model request's time limit, not part of the wall clock). Never raises for a limit:
     returns status=incomplete with the reason. BudgetExceeded is re-raised as CrewBudgetExceeded (with the tokens and
     cost spent so far; the flow pauses the run). A cancelled flow task (CancelledError) cancels the run and re-raises.
     Observability: span crew.<name> with the result, one span per task (_TaskWatch) and tool call, a crew_finished log
@@ -520,10 +526,10 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
 
     with span(f"crew.{name}", {"crew": name, "run_id": run.run_id or ""}):
         run.otel_ctx = otel_context.get_current()
-        watch.start()
-        fut = loop.run_in_executor(None, crew.kickoff)
         try:
-            output = await asyncio.wait_for(fut, timeout=settings.crew_timeout_s)
+            await prompt_review.review_tasks(name, list(tasks), settings, run, rule=UNTRUSTED, max_tokens=long_output_tokens(settings))
+            watch.start()
+            output = await asyncio.wait_for(loop.run_in_executor(None, crew.kickoff), timeout=settings.crew_timeout_s)
         except TimeoutError:
             run.cancel()
             status, reason = "incomplete", f"wall-clock limit {settings.crew_timeout_s}s reached"
