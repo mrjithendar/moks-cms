@@ -21,8 +21,9 @@ custom flows all take the same path. There is no second way to run one.
 ## A run, start to end
 
 1. A kickoff records a row in `seo_flow_runs`: `queued`, `executor = kubernetes`. Nothing else happens in that process.
-2. The manager (`app/execution/manager.py`) creates the Job `flow-<run id>` from the deployment's template. The name is
-   the run's, so a run can never get two Jobs.
+2. The manager (`app/execution/manager.py`) creates the Job `<flow>-<run number>` from the deployment's template: run
+   #12 of `backup_flow` is Job `backup-flow-12`, its pod `backup-flow-12-xxxxx`. Run numbers are per flow and come from
+   the database, so a run can never get two Jobs.
 3. The pod (`app/runner.py`) claims the row (`queued → running`, once) and takes the flow + target advisory lock.
 4. It loads the definition as it is now (custom flow and crew versions from the web app), runs the flow, and writes
    steps, log lines, model calls, state and result to the database as the run goes.

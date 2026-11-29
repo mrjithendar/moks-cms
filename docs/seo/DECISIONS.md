@@ -1325,6 +1325,8 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   work and the agent's callbacks can move to a worker pod (`WEB_ROLE`). Guide: [EXECUTION.md](EXECUTION.md).
 - **The database is the queue.** A kickoff inserts a row; only the manager talks to Kubernetes. Run pods have no
   Kubernetes rights, so a flow that starts flows only records them.
+- **Names** (owner request 2026-11-29): Job `<flow>-<run number>` (`backup-flow-12`), the number the admin shows.
+  Kubernetes names take no underscore.
 - **Not KEDA ScaledJob** (installed on mk4): the brief asks for a manager that tracks the Job lifecycle, and lost pods,
   cancels and reasons need one either way. **Not Jobs created by the web app**: the internet-facing process would hold
   Kubernetes rights.

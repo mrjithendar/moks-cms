@@ -23,6 +23,8 @@ RUN_LABEL = "seo-agent/run-id"
 FLOW_LABEL = "seo-agent/flow"
 CONTAINER = "flow"
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,99}")
+# A Job name may have 63 characters, and its pod's adds "-xxxxx": this long, the pod's name still fits in 63.
+NAME_MAX = 57
 
 
 class TemplateError(Exception):
@@ -33,9 +35,15 @@ def selector() -> str:
     return f"{MANAGED_BY}={MANAGER}"
 
 
-def job_name(run_id: str) -> str:
-    """One name per run, so asking for it twice can never make a second Job (the API answers 409)."""
-    return f"flow-{run_id}"
+def job_name(flow: str, run_number: int | None, run_id: str) -> str:
+    """<flow>-<run number>, so a pod says which run it is: run #12 of backup_flow is Job backup-flow-12 (Kubernetes names
+    take no underscore). The database numbers each flow's runs (migration 0036), so one run has one name, and asking for
+    it twice can never make a second Job (the API answers 409). A run without a number is named after its id."""
+    if not run_number:
+        return f"flow-{run_id}"
+    number = f"-{run_number}"
+    name = re.sub(r"[^a-z0-9-]", "-", flow.lower())[: NAME_MAX - len(number)].strip("-")
+    return f"{name or 'flow'}{number}"
 
 
 def load_template(path: str) -> dict[str, Any]:
@@ -62,13 +70,13 @@ def config_env(directory: str) -> dict[str, str]:
     return out
 
 
-def build_job(template: dict[str, Any], *, run_id: str, flow: str, namespace: str, env: dict[str, str], deadline_s: int, ttl_s: int, build: str) -> dict[str, Any]:
+def build_job(template: dict[str, Any], *, run_id: str, flow: str, run_number: int | None = None, namespace: str, env: dict[str, str], deadline_s: int, ttl_s: int, build: str) -> dict[str, Any]:
     job = copy.deepcopy(template)
     labels = {MANAGED_BY: MANAGER, RUN_LABEL: run_id, FLOW_LABEL: flow}
     job["apiVersion"], job["kind"] = "batch/v1", "Job"
     meta = job.setdefault("metadata", {})
     meta.pop("generateName", None)
-    meta.update({"name": job_name(run_id), "namespace": namespace, "labels": {**(meta.get("labels") or {}), **labels}})
+    meta.update({"name": job_name(flow, run_number, run_id), "namespace": namespace, "labels": {**(meta.get("labels") or {}), **labels}})
     spec = job["spec"]
     spec.update({"parallelism": 1, "completions": 1, "backoffLimit": 0, "activeDeadlineSeconds": deadline_s, "ttlSecondsAfterFinished": ttl_s})
     pod = spec["template"]

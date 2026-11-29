@@ -1,12 +1,13 @@
 """Isolated execution (D-114, app/execution/, app/runner.py): the service only records runs, a fake cluster stands in for
 the Kubernetes API, and each "pod" is a separate run manager that shares nothing but the run table and the advisory
-locks, as a real pod does. The last test runs the store's SQL on PostgreSQL with migration 0048."""
+locks, as a real pod does. The last test runs the store's SQL on PostgreSQL with migrations 0036 and 0048."""
 
 from __future__ import annotations
 
 import asyncio
 import copy
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,7 +19,7 @@ import yaml
 
 from app import metrics
 from app.config import load_secret_files, load_settings
-from app.execution.jobs import CONTAINER, MANAGER, RUN_LABEL, TemplateError, build_job, config_env, load_template
+from app.execution.jobs import CONTAINER, MANAGER, NAME_MAX, RUN_LABEL, TemplateError, build_job, config_env, job_name, load_template
 from app.execution.kube import Kube, KubeError
 from app.execution.manager import GONE_ERROR, STOP_GRACE_S, ExecutionManager
 from app.main import memory_container
@@ -70,7 +71,7 @@ class FakeCluster:
         self.end(run_id, "Complete")
 
     def end(self, run_id: str, condition: str, reason: str = "", at: datetime | None = None) -> None:
-        job = self.jobs.get(f"flow-{run_id}")
+        job = next((j for j in self.jobs.values() if j["metadata"]["labels"][RUN_LABEL] == run_id), None)
         if job is not None:
             when = (at or datetime.now(UTC)).isoformat()
             job["status"] = {"conditions": [{"type": condition, "status": "True", "reason": reason, "lastTransitionTime": when}], "completionTime": when}
@@ -139,7 +140,7 @@ async def test_a_run_gets_one_job_however_often_the_manager_looks(llm, web, temp
     r = await c.runner.kickoff("optimize_article_flow", OPT)
     for _ in range(3):
         await manager.tick()
-    assert [j["metadata"]["name"] for j in cluster.created] == [f"flow-{r['run_id']}"]
+    assert [j["metadata"]["name"] for j in cluster.created] == ["optimize-article-flow-1"]  # <flow>-<run number>
     job = cluster.created[0]
     assert job["spec"]["activeDeadlineSeconds"] == 1000 and job["spec"]["backoffLimit"] == 0
     env = {e["name"]: e.get("value") for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
@@ -159,7 +160,7 @@ async def test_a_pod_runs_the_flow_records_it_and_is_removed(llm, web, template)
     assert cluster.deleted == []  # kept a moment so its last log lines are collected
     manager.now = lambda: datetime.now(UTC) + timedelta(seconds=31)
     await manager.tick()
-    assert cluster.deleted == [f"flow-{r['run_id']}"] and cluster.jobs == {}
+    assert cluster.deleted == ["optimize-article-flow-1"] and cluster.jobs == {}
 
 
 async def execute_in(c: Any, run_id: str) -> None:
@@ -188,18 +189,18 @@ async def test_a_second_pod_of_a_run_does_nothing(llm, web, template) -> None:
 async def test_the_limit_holds_back_runs_people_start_but_never_child_runs(llm, web, template) -> None:
     c, manager, cluster = service(llm, web, template, flow_max_concurrent=1)
     first = await c.runner.kickoff("gsc_sync_flow")
-    second = await c.runner.kickoff("ga4_sync_flow")
+    await c.runner.kickoff("ga4_sync_flow")
     await manager.tick()
     await manager.tick()
-    assert [j["metadata"]["name"] for j in cluster.created] == [f"flow-{first['run_id']}"]
+    assert [j["metadata"]["name"] for j in cluster.created] == ["gsc-sync-flow-1"]
     child = str(uuid.uuid4())
     await c.store.create({"run_id": child, "flow_name": "tech_audit_flow", "target_id": "site", "status": "queued", "inputs": {}, "triggered_by": "flow", "executor": ISOLATED, "parent_run_id": first["run_id"]})
     await manager.tick()
-    assert [j["metadata"]["name"] for j in cluster.created][1:] == [f"flow-{child}"]
+    assert [j["metadata"]["name"] for j in cluster.created][1:] == ["tech-audit-flow-1"]
     await c.store.update(first["run_id"], status="succeeded", finished_at=datetime.now(UTC))
     cluster.end(first["run_id"], "Complete")
     await manager.tick()
-    assert cluster.created[-1]["metadata"]["name"] == f"flow-{second['run_id']}"
+    assert cluster.created[-1]["metadata"]["name"] == "ga4-sync-flow-1"
 
 
 async def test_a_run_and_the_runs_it_starts_each_get_a_pod(llm, web, template) -> None:
@@ -289,7 +290,7 @@ async def test_a_cancelled_run_stops_in_its_pod_and_a_stuck_pod_is_deleted(llm, 
     assert await running == "cancelled" and row(c, r["run_id"])["error"] == "cancelled"
     manager.now = lambda: datetime.now(UTC) + timedelta(seconds=STOP_GRACE_S + 1)
     await manager.tick()  # still "active" to Kubernetes: deleted
-    assert cluster.deleted == [f"flow-{r['run_id']}"]
+    assert cluster.deleted == ["optimize-article-flow-1"]
 
 
 async def test_sigterm_records_why_the_run_stopped(llm, web, template) -> None:
@@ -340,6 +341,31 @@ async def test_the_same_idempotency_key_never_starts_a_second_run(llm, web, temp
     await c.store.update(first["run_id"], status="succeeded")
     assert await c.runner.kickoff("gsc_sync_flow", idempotency_key="form-1") == {"run_id": first["run_id"], "status": "succeeded", "existing": True}
     assert (await c.runner.kickoff("gsc_sync_flow", idempotency_key="form-2"))["run_id"] != first["run_id"]
+
+
+DNS_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
+
+
+def test_a_pod_is_named_after_its_flow_and_run_number(llm, web, template) -> None:
+    run_id = "0" * 36
+    assert job_name("backup_flow", 12, run_id) == "backup-flow-12"
+    assert job_name("backup_flow", None, run_id) == f"flow-{run_id}"  # no number: the run's id
+    longest = "a" + "b" * 39 + "_flow"  # the longest name a custom flow may have (migration 0041)
+    assert len(job_name(longest, 2**31 - 1, run_id)) <= NAME_MAX
+    assert job_name("ab_c_flow", 1, run_id) != job_name("a_bc_flow", 1, run_id)
+    c, _, _ = service(llm, web, template)
+    names = [job_name(flow, 1, run_id) for flow in c.runner.specs]
+    assert len(set(names)) == len(names) and all(DNS_LABEL.fullmatch(n) and len(n) <= NAME_MAX for n in names)
+
+
+async def test_the_next_run_of_a_flow_gets_the_next_number(llm, web, template) -> None:
+    c, manager, cluster = service(llm, web, template)
+    first = await c.runner.kickoff("gsc_sync_flow")
+    await manager.tick()
+    await c.store.update(first["run_id"], status="succeeded", finished_at=datetime.now(UTC))
+    await c.runner.kickoff("gsc_sync_flow")
+    await manager.tick()
+    assert [j["metadata"]["name"] for j in cluster.created] == ["gsc-sync-flow-1", "gsc-sync-flow-2"]
 
 
 def test_the_job_fixes_what_matters_whatever_the_template_says(tmp_path: Path) -> None:
@@ -421,8 +447,10 @@ async def test_the_pod_columns_on_postgres(pool) -> None:  # noqa: F811
     from app.runs import PgRunStore, RunConflict
 
     async with pool.connection() as conn:
-        for statement in www("src/db/migrations/0048_flow_run_pods.sql").read_text().split("--> statement-breakpoint"):
-            await conn.execute(statement)
+        # 0036 numbers the runs (its trigger names the schema it is installed in; here that is the test's own).
+        for migration in ("0036_flow_run_history", "0048_flow_run_pods"):
+            for statement in www(f"src/db/migrations/{migration}.sql").read_text().replace(" SET search_path = public", "").split("--> statement-breakpoint"):
+                await conn.execute(statement)
     store = PgRunStore(pool)
     run_id, parent = str(uuid.uuid4()), str(uuid.uuid4())
     new = {"run_id": run_id, "flow_name": "gsc_sync_flow", "target_id": "site", "status": "queued", "inputs": {"a": 1}, "triggered_by": "flow", "executor": ISOLATED, "parent_run_id": parent, "idempotency_key": "k1"}
@@ -433,6 +461,7 @@ async def test_the_pod_columns_on_postgres(pool) -> None:  # noqa: F811
     assert str((await store.by_idempotency_key("gsc_sync_flow", "k1"))["run_id"]) == run_id
     [active] = await store.isolated_active()
     assert active["run_id"] == run_id and active["parent_run_id"] == parent and active["age_s"] >= 0 and active["idle_s"] >= 0
+    assert active["run_number"] == 1  # what the pod is named after
     assert (await store.active_runs(0))[0]["executor"] == ISOLATED
     assert await store.claim(run_id) is True and await store.claim(run_id) is False
     await store.update(run_id, definition={"build": "abc"}, pod_metrics={"seo_flow_runs": {"type": "counter", "rows": {}}})
