@@ -10,6 +10,8 @@ from typing import Any
 
 from app.crews.promotion import (
     AGENTS,
+    EXCERPT_CUT,
+    EXCERPT_RULE,
     ContentIdea,
     ContentIdeas,
     ContentIdeasResult,
@@ -222,6 +224,16 @@ async def test_promotion_crew_writes_posts_with_the_deterministic_model(llm: Fak
     assert r.status == "completed" and [p["channel"] for p in r.posts] == ["linkedin", "reddit"]
     assert LINK in r.posts[1]["body"] and r.tokens > 0
     assert llm.calls[0].agent == "copywriter" and web.calls == []  # no tool call, no web app call
+
+
+async def test_the_copywriter_is_told_what_a_cut_excerpt_means(llm: FakeLlm, web: FakeWebApp) -> None:
+    llm.queue("crew", 'Thought: I now know the final answer\nFinal Answer: {"posts": [{"channel": "linkedin", "body": "Short."}]}')
+    article = {**PROMO_ARTICLE, "excerpt": f"Install cert-manager. {EXCERPT_CUT}"}
+    await PromotionCrew(settings(), llm, web, MemoryRetriever()).draft_posts(article)
+    prompt = llm.calls[0].user
+    assert EXCERPT_CUT == "[the article continues]"  # the web app writes the same mark
+    assert EXCERPT_RULE in prompt and prompt.index(EXCERPT_RULE) < prompt.index('<data name="article">')
+    assert f"Install cert-manager. {EXCERPT_CUT}" in prompt
 
 
 async def test_promotion_crew_proposes_ideas_with_the_deterministic_model(llm: FakeLlm, web: FakeWebApp) -> None:

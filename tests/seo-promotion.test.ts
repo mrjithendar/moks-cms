@@ -29,6 +29,37 @@ const env = { ...process.env };
 const facts = (over: Partial<Parameters<typeof scoreChannels>[0]> = {}) => ({ title: "Ingress and TLS on Kubernetes", contentType: "tutorial", category: "kubernetes", tags: ["kubernetes"], words: 900, publishedAt: "2026-11-05T00:00:00Z", clicks28d: 0, ...over });
 const thread = (title: string, url = THREAD, score = 120) => ({ community: "kubernetes", title, url, score, comments: 30 });
 
+describe("the copywriter's article excerpt (pure)", () => {
+  const { excerptOf, EXCERPT_CUT } = store;
+
+  it("leaves a short article whole and unmarked, as plain text", () => {
+    const body = "## Setup\n\n> **Note:** see [the docs](https://example.com) and the _second_ part.\n\n```bash\nkubectl get pods\n```\n\n<Figure name=\"x\" />\n\n* one\n* two";
+    expect(excerptOf(body)).toBe("Setup Note: see the docs and the second part. - one - two");
+  });
+
+  it("keeps inline code and names with underscores as written", () => {
+    expect(excerptOf("Edit `tests/rag_eval.yaml`, then set `<name>` to `a_b*c`. The max_tokens field stays, as do *.md files.")).toBe(
+      "Edit tests/rag_eval.yaml, then set <name> to a_b*c. The max_tokens field stays, as do *.md files.",
+    );
+  });
+
+  it("cuts a long article after a whole sentence and says so, never inside a list", () => {
+    const intro = "The set measures retrieval on its own. ".repeat(4);
+    const list = "The set has two parts:\n\n1. The first 55 questions: 14 concept, 12 how-to, 11 exact-term, 10 troubleshooting, and 8 no-answer questions.";
+    const out = excerptOf(`${intro}\n\n${list}`, intro.length + 80);
+    expect(out).toBe(`${intro.trim()} ${EXCERPT_CUT}`);
+    expect(out).not.toContain("55");
+  });
+
+  it("falls back to a whole word when there is no sentence to end on", () => {
+    const out = excerptOf("alpha bravo charlie delta echo foxtrot golf hotel ".repeat(10), 100);
+    const text = out.slice(0, -EXCERPT_CUT.length - 1);
+    expect(out.endsWith(` ${EXCERPT_CUT}`)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(100);
+    expect("alpha bravo charlie delta echo foxtrot golf hotel".split(" ")).toContain(text.split(" ").at(-1));
+  });
+});
+
 describe("channels: score, links and draft checks (pure)", () => {
   it("matches threads that share at least two subject words with the article", () => {
     const threads = [thread("Kubernetes ingress TLS certificate stays pending"), thread("Terraform state locking with S3", "https://www.reddit.com/r/Terraform/comments/zzz/x/")];
