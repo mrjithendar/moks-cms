@@ -30,7 +30,7 @@ from . import config as crew_config
 from .common import AgentDef, CrewRun, build_agents, make_crew, run_crew
 from .config import CrewDef, Effective, TaskDef
 
-PROMPT_VERSION = "seo-promotion-crew-v1"
+PROMPT_VERSION = "seo-promotion-crew-v2"
 OUTPUT_TOKENS = 6000  # one JSON object with up to eight short posts, or up to fifteen ideas
 
 AGENTS = [
@@ -63,6 +63,13 @@ POSTS_TASK = (
     "- threads (Reddit) are recent discussion titles for context only: do not quote them or mention any user.\n"
     "- title is null where has_title is false.\n"
     "- notes is one short sentence for the author: what to check before posting (for example the community's self-promotion rule) or where it fits best."
+)
+# The web app cuts a long article's excerpt and ends it with this mark (src/lib/seo-intel/promotion/store.ts EXCERPT_CUT).
+EXCERPT_CUT = "[the article continues]"
+# Code-only, like the contract: it is about how the article block is built, so editing the crew's instructions keeps it.
+EXCERPT_RULE = (
+    f"The excerpt is only the article's opening. Where it ends with {EXCERPT_CUT}, the article says more than you see: "
+    "never present a list, a count or a total from the excerpt as complete."
 )
 POSTS_CONTRACT = 'Return one JSON object: {"posts": [{"channel": "...", "title": "..." or null, "body": "...", "notes": "..."}]} and nothing else.'
 IDEAS_TASK = (
@@ -223,7 +230,7 @@ class PromotionCrew:
             a = data_block("article", {k: article.get(k) for k in ("title", "url", "description", "excerpt", "topQueries")})
             ch = data_block("channels", [{"channel": c.get("channel"), "name": c.get("label"), "guidance": c.get("guidance"), "max_chars": c.get("maxChars"), "has_title": c.get("hasTitle"), "link_in_text": c.get("linkInBody"), "link": c.get("link"), "threads": [t.get("title") for t in (c.get("threads") or [])][:5]} for c in channels])
             task = Task(
-                description=f"{cfg.instructions('posts')}\n{POSTS_CONTRACT}\n\n{a}\n\n{ch}",
+                description=f"{cfg.instructions('posts')}\n{EXCERPT_RULE}\n{POSTS_CONTRACT}\n\n{a}\n\n{ch}",
                 expected_output=cfg.expected_output("posts"),
                 agent=agents["copywriter"],
                 output_pydantic=PromoPosts,

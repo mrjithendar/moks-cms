@@ -36,17 +36,42 @@ const asJson = <T>(v: unknown, fallback: T): T => {
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v.startsWith("{") ? v.slice(1, -1).split(",").map((t) => t.replace(/^"|"$/g, "")).filter(Boolean) : []);
 const iso = (v: unknown): string | null => (v ? new Date(String(v)).toISOString() : null);
 const words = (body: string) => (body.replace(/```[\s\S]*?```/g, " ").match(/[A-Za-z0-9][A-Za-z0-9'’-]*/g) ?? []).length;
-/** Plain-text opening of an article for the copywriter: no code blocks, no MDX/HTML tags, no images. */
-export const excerptOf = (body: string, max = 1800) =>
-  body
+/** Ends an excerpt that stops before the article does. The copywriter's rules name it (seo-agent crews/promotion.py). */
+export const EXCERPT_CUT = "[the article continues]";
+
+/** Where to cut `text` so it holds at most `max` characters: after a whole sentence, else after a whole word. */
+function cutPoint(text: string, max: number): number {
+  const head = text.slice(0, max + 1);
+  // A sentence ends at . ! or ? when the next word does not start in lower case; "1." of a numbered list is no end.
+  const ends = [...head.matchAll(/(?<!(?:^| )\d{1,2})[.!?]["”’')\]]?(?= (?![a-z]))/g)];
+  const last = ends.at(-1);
+  const sentence = last ? last.index + last[0].length : 0;
+  if (sentence >= max / 2) return sentence; // a long table or list may have no sentence to end on
+  const word = head.lastIndexOf(" ");
+  return word > 0 ? word : max;
+}
+
+/** Plain-text opening of an article for the copywriter: no code blocks, no MDX/HTML tags, no images. Inline code keeps
+ * its characters (`rag_eval.yaml`, `<name>`). A longer article is cut between sentences and says so: an unmarked cut
+ * inside a list was read as the whole list. */
+export const excerptOf = (body: string, max = 1800): string => {
+  const code: string[] = [];
+  const text = body
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`\n]+)`/g, (_, c: string) => `\u0000${code.push(c) - 1}\u0000`)
     .replace(/<[^>]+>/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_`]/g, "")
+    .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|(?:>[ \t]?)+)/gm, "")
+    .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(?<![\w*])([*_])(?=\S)([^\n]*?\S)\1(?![\w*])/g, "$2")
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)] ?? "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+    .trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, cutPoint(text, max)).trimEnd()} ${EXCERPT_CUT}`;
+};
 
 // --- Signals ------------------------------------------------------------------------------------------------------
 

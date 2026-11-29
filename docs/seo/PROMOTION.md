@@ -77,7 +77,9 @@ subject words with the article's title and tags.
 ## Drafts and their checks
 
 The copywriter writes one post per channel from the article's title, description, opening text and top Search Console
-queries. It is told to use only what the article says, write in the first person, follow the channel's guidance and use
+queries. The opening text is plain text of at most 1,800 characters: a longer article is cut after a whole sentence and
+marked `[the article continues]`, and the copywriter is told never to present a list, count or total from it as
+complete. It is also told to use only what the article says, write in the first person, follow the channel's guidance and use
 the tagged link exactly. The web app then checks every draft (and every edit you save) and shows the result as "Check:"
 lines; they never block you:
 
