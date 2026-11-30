@@ -1,5 +1,5 @@
 {
-  "image": "ghcr.io/mrjithendar/moks-cms:latest (linux/arm64, the release build in ci-moks-cms.yml from Dockerfile: the web app and the SEO agent, D-105; with the test fixture site's files as defaults)",
+  "image": "ghcr.io/mrjithendar/moks-cms:latest (each architecture's build, linux/arm64 and linux/amd64, checked separately against this one baseline: the release build in ci-moks-cms.yml from Dockerfile: the web app and the SEO agent, D-105; with the test fixture site's files as defaults)",
   "uncompressed_bytes": null,
   "compressed_bytes": null,
   "measured": null,
