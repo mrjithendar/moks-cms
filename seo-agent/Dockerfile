@@ -11,9 +11,24 @@
 # newer than this service supports: pyproject.toml requires 3.13); bump PYTHON_VERSION by hand.
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS base
 # libgomp1: OpenMP, which the LightGBM wheel links against. ca-certificates: every HTTPS call.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates libgomp1 \
- && rm -rf /var/lib/apt/lists/*
+# The official archive first (archive.ubuntu.com and security.ubuntu.com, for amd64 and arm64 alike since 26.04). When
+# `apt-get update` fails in any way, every source moves to the next mirror: Canonical's mirror in Azure (where GitHub's
+# hosted runners are), then kernel.org's. On 2026-11-30 both official hosts timed out for hours and every release
+# failed here while the mirrors answered. Safe: the index files must be signed with the Ubuntu archive key (Signed-By in
+# ubuntu.sources), so a mirror can only serve packages the archive signed.
+RUN set -eu; \
+    ok=; \
+    for mirror in "" http://azure.archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/; do \
+      if [ -n "$mirror" ]; then \
+        echo "apt: the Ubuntu archive did not answer; trying $mirror" >&2; \
+        rm -rf /var/lib/apt/lists/*; \
+        sed -i -E "s#^URIs: .*#URIs: $mirror#" /etc/apt/sources.list.d/ubuntu.sources; \
+      fi; \
+      if apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=20 --error-on=any; then ok=1; break; fi; \
+    done; \
+    [ -n "$ok" ] || { echo "apt: neither the Ubuntu archive nor a mirror answered" >&2; exit 1; }; \
+    apt-get install -y --no-install-recommends -o Acquire::Retries=3 ca-certificates libgomp1; \
+    rm -rf /var/lib/apt/lists/*
 
 FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 

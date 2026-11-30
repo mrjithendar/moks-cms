@@ -30,3 +30,12 @@ def test_the_bases_are_pinned_by_digest_and_the_image_runs_as_nobody_special() -
 
 def test_the_python_version_is_the_one_the_service_supports() -> None:
     assert _args(www("seo-agent/Dockerfile").read_text())["PYTHON_VERSION"].startswith("3.13.")
+
+
+def test_apt_falls_back_to_a_mirror_when_the_ubuntu_archive_does_not_answer() -> None:
+    # 2026-11-30: archive.ubuntu.com and security.ubuntu.com timed out for hours and every release failed at this step.
+    text = www("seo-agent/Dockerfile").read_text()
+    base = text.split(" AS base\n", 1)[1].split("\nFROM ", 1)[0]
+    assert "--error-on=any" in base  # a failed index download must count as a failure, or there is nothing to fall back on
+    assert base.index('for mirror in ""') < base.index("http://azure.archive.ubuntu.com/ubuntu/") < base.index("http://mirrors.edge.kernel.org/ubuntu/")
+    assert "/etc/apt/sources.list.d/ubuntu.sources" in base  # Signed-By stays: only the URIs change
