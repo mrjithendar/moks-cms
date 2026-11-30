@@ -13,7 +13,7 @@
 
 | Piece | Where |
 |---|---|
-| Image | `ghcr.io/mrjithendar/moks-cms` on GitHub's container registry (public; arm64; every release is `:pr-<number>`, `:latest` names the newest; nothing is deleted automatically; CI pushes with the run's `GITHUB_TOKEN`) |
+| Image | `ghcr.io/mrjithendar/moks-cms` on GitHub's container registry (public; linux/arm64 and linux/amd64 under the same tag, a node pulls its own; every release is `:pr-<number>`, `:latest` names the newest; nothing is deleted automatically; CI pushes with the run's `GITHUB_TOKEN`) |
 | Pipeline | `.github/workflows/ci-jithendar-com.yml`: `check` on pull requests; when a pull request that changes the image is merged into `master`, `release` pushes `moks-cms:pr-<number>` and `:latest` and runs `scripts/ci-rollout.py`, which sets every Deployment that uses the image to `:pr-<number>` and waits |
 | Deploy | Automatic when a pull request is merged into `master` (never on a direct push): the image workflows roll the Deployments out on the new tag, `deploy-kubernetes.yml` applies `kubernetes/`. Run that workflow by hand to re-apply everything and restart the site |
 | Manifests | `kubernetes/` at the repository root, one file per component (see `kubernetes/README.md`); they name `moks-cms:latest`, which only a first apply uses: a workload that exists keeps the image it runs (`scripts/keep-live-images.py`) |
@@ -90,7 +90,7 @@ access log's `ip` field shows the decision: after a deploy, check that it is you
 
 ## Release
 
-Merge a pull request into `master`. CI's `release` job builds `linux/arm64` with `GIT_SHA` baked in, pushes `moks-cms:pr-<number>` and `:latest`, sets `deploy/jithendar-com` (and any other Deployment that runs this image) to `:pr-<number>` and waits for the rollout. Nothing else to do. `kubectl -n jithendar get deploy -o wide` shows which release is live. A pod that restarts later gets the same image again, whatever has been pushed since.
+Merge a pull request into `master`. CI's `release` jobs build `linux/arm64` and `linux/amd64` (one native runner each) with `GIT_SHA` baked in, and `publish` joins them under `moks-cms:pr-<number>` and `:latest`; sets `deploy/jithendar-com` (and any other Deployment that runs this image) to `:pr-<number>` and waits for the rollout. Nothing else to do. `kubectl -n jithendar get deploy -o wide` shows which release is live. A pod that restarts later gets the same image again, whatever has been pushed since.
 
 **Lint and tests on a release.** They run on the pull request, one stage at a time: `check`, then `test` in two
 shards, then the `image` build (at most two runner pods at once; the mk4 workers are small, see the top of

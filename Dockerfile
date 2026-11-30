@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # The moks-cms image, the only one this repository builds (D-105): the web app AND the SEO agent (seo-agent/), one
-# Dockerfile for CI (ci-moks-cms.yml builds, smoke-tests and pushes it) and local builds alike. Built for linux/arm64
-# (mk4 nodes) or the machine's own platform. Run from the repository root, after `npm run site -- --copy`.
+# Dockerfile for CI (ci-moks-cms.yml builds, smoke-tests and pushes it) and local builds alike. CI builds it for
+# linux/arm64 (mk4 nodes) and linux/amd64 (Contabo k3s nodes), each natively, and publishes both under one tag; a local
+# build is for the machine's own platform. Run from the repository root, after `npm run site -- --copy`.
 #
 # One image, one Deployment: each site pod runs it as two containers (jithendar.com kubernetes/30-jithendar-com.yaml):
 #   container web        (default)  node server.js                    the site, port 3000
@@ -77,6 +78,9 @@ RUN mkdir -p /models/bge-small-en-v1.5 \
 # repository publishes (23 MB, 18 MB compressed). Its fp32 export would add 83 MB compressed, more than the image-size
 # gate allows (D-68), for the same Recall@3 on the eval set (MRR 0.907 vs 0.899, seo-agent/app/reranker.py). Its
 # tokenizer.json is bge-small's byte for byte (the same BERT vocabulary), checked against the same sha256.
+# The same file on amd64: "arm64" names the export's quantization recipe, not a CPU the file needs; ONNX Runtime
+# runs it on either. Its latency and accuracy were measured on arm64 only: measure on amd64 nodes before switching
+# the reranker on there.
 ARG RERANKER_REPO=cross-encoder/ms-marco-MiniLM-L6-v2
 ARG RERANKER_REV=233902d25c440f23af6f7d6e94d2946bac0bee0a
 ARG RERANKER_FILE=onnx/model_qint8_arm64.onnx
