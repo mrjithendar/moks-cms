@@ -22,6 +22,8 @@ export type FormValues = {
   reference: { id: string; src: string } | null;
   mode: "crew" | "direct";
   review: boolean;
+  /** "Improve my prompt with AI": false sends the prompt as written, still through the Visual crew's flow. */
+  enhance: boolean;
   composition: string;
   lighting: string;
   camera: string;
@@ -46,6 +48,7 @@ export function initialValues(over: Partial<FormValues> = {}): FormValues {
     reference: null,
     mode: "crew",
     review: true,
+    enhance: true,
     composition: "",
     lighting: "",
     camera: "",
@@ -78,6 +81,7 @@ export function requestBody(v: FormValues, caps: MediaCapabilities, extra: { pos
     referenceMediaId: c.reference && v.reference ? v.reference.id : undefined,
     mode: v.mode,
     review: v.review,
+    enhance: v.enhance,
     composition: v.composition || undefined,
     lighting: v.lighting || undefined,
     camera: v.camera || undefined,
@@ -130,7 +134,7 @@ export function GenerationForm({
   const size = controls?.sizes.includes(values.size) ? values.size : controls ? nearestSize(controls.sizes, purpose?.aspect ?? 16 / 9) : "";
   const id = (s: string) => `${idPrefix}-${s}`;
   const fromArticle = Boolean(article) && values.source !== "prompt";
-  const enhance = values.mode === "crew";
+  const enhance = values.enhance;
 
   return (
     <div className="space-y-4">
@@ -142,16 +146,17 @@ export function GenerationForm({
             <span className="font-medium">Improve my prompt with AI</span>
             <span className="block text-fg-subtle">
               {enhance
-                ? "On: the Visual crew plans the picture from your request (and the article), writes the prompt for the image model, and writes the title, alt text and tags from the finished image."
-                : "Off: the image model gets the prompt below exactly as written, plus the style and the options you choose. No brief, no review; you write the alt text."}
+                ? "On: the Visual crew plans the picture from your request (and the article) and writes the prompt for the image model."
+                : "Off: the image model gets the prompt below exactly as written, plus the style and the options you choose."}{" "}
+              Either way it runs as a CrewAI flow (in the CrewAI console), and the title, alt text and tags are written from the finished image.
             </span>
           </span>
         </label>
-        {enhance && values.kind === "image" && (
+        {values.mode === "crew" && values.kind === "image" && (
           <label className="flex min-h-11 items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1 h-4 w-4" checked={values.review} disabled={disabled} onChange={(e) => set("review", e.target.checked)} />
             <span>
-              <span className="font-medium">Check each image against the brief</span>
+              <span className="font-medium">{enhance ? "Check each image against the brief" : "Check each image against your prompt"}</span>
               <span className="block text-fg-subtle">A reviewer looks for missing elements and artefacts; turned-down images are not kept{caps.limits.maxAttempts > 1 ? " and are generated again" : ""}.</span>
             </span>
           </label>

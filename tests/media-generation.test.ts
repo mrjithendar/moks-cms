@@ -305,6 +305,26 @@ describe("the SEO agent's flow (callbacks)", () => {
     expect(JSON.stringify(j)).not.toContain(KEY);
   });
 
+  // 2026-12-01: "Improve my prompt with AI" off. Still the crew's flow (CrewAI console, review, alt text from the image),
+  // but the agent gets the prompt as written: the person's words, their own style choice and options, never the purpose's
+  // default look.
+  it("sends a prompt as written through the crew's flow when Improve my prompt with AI is off", async () => {
+    const postId = await post();
+    const words = "An image for the article “How nodes share work”. Three nodes on a desk.";
+    const id = await crewJob({ postId, source: "prompt", prompt: words, purpose: "featured", enhance: false, avoid: "purple" });
+    const row = (await db.select().from(schema.mediaGenerationJob).where(eq(schema.mediaGenerationJob.id, id)))[0]!;
+    expect(row).toMatchObject({ mode: "crew", flow: "image_generation_flow", request: expect.objectContaining({ enhance: false }) });
+    const j = await callbacks.mediaJobForAgent(id, "run-1");
+    expect(j).toMatchObject({ enhance: false, prompt: words });
+    expect(j.asWritten).toBe(`${words} Avoid: purple.`);
+    expect(j.asWritten).not.toContain("Style:"); // not the Featured image's default look (Labelled diagram)
+    await db.delete(schema.mediaGenerationJob);
+    const own = await callbacks.mediaJobForAgent(await crewJob({ postId, source: "prompt", prompt: words, purpose: "featured", enhance: false, preset: "isometric" }), "run-1");
+    expect(own.asWritten).toContain("Style: isometric 3D illustration, 30-degree axonometric view."); // a look the person chose is kept
+    await db.delete(schema.mediaGenerationJob);
+    expect((await callbacks.mediaJobForAgent(await crewJob({ postId, source: "summary", prompt: "", purpose: "featured" }), "run-1")).asWritten).toBeNull();
+  });
+
   // 2026-12-01: covers are labelled diagrams of what the article describes (the owner's drawn figures), not abstract shapes.
   it("gives a labelled look the article's text, whatever the source, so its labels can be copied from it", async () => {
     const postId = await post();

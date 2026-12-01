@@ -30,6 +30,7 @@ function valuesFrom(job: JobView): FormValues {
     seconds: String(r.seconds ?? ""),
     mode: job.mode,
     review: r.review !== false,
+    enhance: r.enhance !== false,
     composition: c.composition ?? "",
     lighting: c.lighting ?? "",
     camera: c.camera ?? "",

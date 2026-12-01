@@ -66,6 +66,12 @@ export const jobInput = z.object({
   mode: z.enum(["crew", "direct"]).default("crew"),
   /** The quality review (crew only). */
   review: z.boolean().default(true),
+  /**
+   * "Improve my prompt with AI" (crew only; owner request 2026-12-01: the crew's rewrites made "comedy" images). false:
+   * the same flow runs (logged in the CrewAI console, reviewed, alt text written from the image) but skips the brief and
+   * the prompt writing, and the model gets the person's prompt as written with their own style and options.
+   */
+  enhance: z.boolean().default(true),
   composition: control,
   lighting: control,
   camera: control,
@@ -150,6 +156,7 @@ function validate(input: JobInput, caps: MediaCapabilities, article: { title: st
     seconds: input.seconds,
     referenceMediaId: input.referenceMediaId,
     review: input.review,
+    enhance: input.enhance,
     controls: Object.fromEntries((["composition", "lighting", "camera", "setting", "palette", "avoid"] as const).filter((k) => input[k]).map((k) => [k, input[k]])),
     context: input.context,
   };
@@ -422,6 +429,7 @@ export async function retryJob(actor: Actor, id: string, deps: JobDeps = {}): Pr
       source: job.source,
       mode: job.mode,
       review: r.review !== false,
+      enhance: r.enhance !== false,
       context: r.context,
       ...controls,
     },

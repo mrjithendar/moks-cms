@@ -1,8 +1,8 @@
 /**
  * "Improve my prompt with AI" in the image dialogs (owner request 2026-12-01: the crew's rewrites made "comedy" images,
- * so the person decides each time). On: the Visual crew plans the picture from the article and writes the model's prompt
- * (mode `crew`). Off: the image model gets the prompt box as written (mode `direct`, D-112), so the box must then hold
- * everything: for an article, its title and summary, which the person can edit. Pure, so it is tested without a DOM.
+ * so the person decides each time). On: the Visual crew plans the picture from the article and writes the model's prompt.
+ * Off (`enhance: false`): the same CrewAI flow runs, but the model gets the prompt box as written, so the box must then
+ * hold everything: for an article, its title and summary, which the person can edit. Pure, so it is tested without a DOM.
  */
 import type { FormValues } from "./GenerationForm";
 
@@ -20,13 +20,13 @@ export function articleWords(article: ArticleRef): string {
  */
 export function withEnhancement(v: FormValues, on: boolean, article?: ArticleRef | null): FormValues {
   if (on) {
-    if (!article || v.mode === "crew") return { ...v, mode: "crew" };
+    if (!article || v.enhance) return { ...v, enhance: true };
     const words = articleWords(article);
-    if (!v.prompt.startsWith(words)) return { ...v, mode: "crew" };
-    return { ...v, mode: "crew", source: "summary", prompt: v.prompt.slice(words.length).trim() };
+    if (!v.prompt.startsWith(words)) return { ...v, enhance: true };
+    return { ...v, enhance: true, source: "summary", prompt: v.prompt.slice(words.length).trim() };
   }
-  if (!article || v.source === "prompt") return { ...v, mode: "direct" };
-  return { ...v, mode: "direct", source: "prompt", prompt: [articleWords(article), v.prompt.trim()].filter(Boolean).join(" ") };
+  if (!article || v.source === "prompt") return { ...v, enhance: false };
+  return { ...v, enhance: false, source: "prompt", prompt: [articleWords(article), v.prompt.trim()].filter(Boolean).join(" ") };
 }
 
 /** The person's last choice, in this browser only (a convenience: anything unreadable means "on", the default). */

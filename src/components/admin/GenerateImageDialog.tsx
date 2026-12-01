@@ -76,7 +76,7 @@ export function GenerateImageDialog({
     );
   const [values, setValues] = useState<FormValues>(start);
   const change = (v: FormValues) => {
-    if (v.mode !== values.mode) rememberEnhancement(v.mode === "crew");
+    if (v.enhance !== values.enhance) rememberEnhancement(v.enhance);
     setValues(v);
   };
   const [jobId, setJobId] = useState<string | null>(null);
