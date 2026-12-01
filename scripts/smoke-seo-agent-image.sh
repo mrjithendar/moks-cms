@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Start the moks-cms image as the SEO agent (D-105: the same image runs the site and the agent), the way the site's pod
-# runs its seo-agent container (workingDir /srv, `python -m app.main`, user 10001, read-only root, /tmp writable),
+# Start an image as the SEO agent, the way a site's seo-agent Deployment runs it (workingDir /srv, `python -m app.main`,
+# user 10001, read-only root, /tmp writable),
 # against a database without the web app's tables, and check that it answers on both ports (internal API 8080, MCP edge
 # 8090), keeps its guarded endpoints closed, and can render a PDF and embed text with the bundled ONNX model. Never push
-# an image that fails this. ci-moks-cms.yml runs it next to scripts/smoke-site-image.sh.
+# an image that fails this. Run for the crews image (moks-cms-runner) by scripts/smoke-runner-image.sh; until D-117
+# (2026-12-01) the website image carried the agent too and was checked with it.
 #
 #   scripts/smoke-seo-agent-image.sh <image> <database url>
 #

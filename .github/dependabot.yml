@@ -1,5 +1,6 @@
 # Dependabot version updates. Pull requests run ci-moks-cms.yml (lint, typecheck, test, the SEO agent's checks, build,
-# image). Merging to master pushes a new moks-cms image (the web app and the SEO agent in one image); sites run :latest.
+# image). Merging to master pushes the image whose code changed (D-117): moks-cms (the web app) and/or moks-cms-runner
+# (the SEO agent); sites run :latest.
 #
 # Minor and patch updates are grouped to keep the PR count down; majors arrive one PR each.
 # Security updates are not grouped and are not held back by the cooldown.

@@ -135,8 +135,8 @@ Rotate by running the script again and restarting both Deployments.
 
 ## 15. Image and manifests
 1. Merge a pull request in this repository that changes the image → CI (`ci-moks-cms.yml`) builds and pushes
-   `ghcr.io/mrjithendar/moks-cms:latest`, which holds the web app and the agent (D-105). The Deployment and the
-   flow-trigger CronJobs both run `:latest`.
+   `ghcr.io/mrjithendar/moks-cms:latest` (the web app) and, when the agent changed, `moks-cms-runner:latest` (the agent,
+   D-114, D-117). The site runs the first; the agent's Deployment and the dispatcher CronJob the second.
 2. Apply the site group as usual (the `deploy to kubernetes` workflow, on merge): it adds the `jithendar-com-internal` Service (callback port 9465, not
    routed by the VirtualService) and the NetworkPolicy rules. It's harmless before step 5.
 3. Apply the agent group (a person, once; CI only renders it):
@@ -217,7 +217,7 @@ Everything below is off or inert until a person does it. Order matters: §20 →
 needed. Status of each item: PROGRESS.md "v4".
 
 ## 20. Migration 0016 and the image
-1. Merge → CI builds `ghcr.io/mrjithendar/moks-cms:latest` (the site and the agent, D-105). Migration
+1. Merge → CI builds `ghcr.io/mrjithendar/moks-cms:latest` (the site; the agent is `moks-cms-runner`, D-117). Migration
    `0016_seo_v4.sql` (flow runs, review notes, MCP OAuth tables; additive) runs when the site starts.
 2. Apply the site group (the `deploy to kubernetes` workflow, on merge): it renames `seo-agent-reindex` to `seo-agent-trigger` in the `istio-sidecars`
    NetworkPolicy (the trigger pods' sidecars need istiod and DNS). CI applies that NetworkPolicy too.
@@ -398,8 +398,10 @@ shows `pagePairs: unsupported` if the property can't provide it.
   days and every feature falls back to its rule.
 - Retrieval: `RAG_MODE=vector` (already the default), `RAG_MAX_PER_ARTICLE=0` for v4's undiversified list,
   `ASK_BLOG_MIN_SCORE=0.15` for v4's floor, then `rollout restart deploy/jithendar-com`.
-- Code: `kubectl -n jithendar set image deploy/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<earlier number> seo-agent=ghcr.io/mrjithendar/moks-cms:pr-<earlier number>`
-  (every release keeps its tag; since D-105 the site and the agent are one image, two containers), or revert the merge.
+- Code: `kubectl -n jithendar set image deploy/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<earlier number>` and
+  `kubectl -n jithendar set image deploy/seo-agent seo-agent=ghcr.io/mrjithendar/moks-cms-runner:pr-<earlier number>`
+  (each release keeps its tag, but only for the image it built, D-117: use the last tag that exists for that image),
+  or revert the merge.
 
 ## 37. Promotion: Reddit API app and the promotion CronJobs
 
