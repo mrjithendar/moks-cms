@@ -609,10 +609,12 @@ export const quality: Builder = async (ctx) => {
 
 export const rag: Builder = async (ctx) => {
   const p = empty();
-  const chunks = await q(ctx, sql`select count(*)::int as chunks, count(distinct article_id)::int as articles, count(distinct model)::int as models, max(updated_at)::text as updated, string_agg(distinct model, ', ') as model_names from seo_article_chunks`).catch(() => null);
-  p.rows.chunks = chunks ? int(chunks[0]?.chunks) : null;
-  if (chunks) p.kpis.push(kpi(ctx, "Articles indexed", int(chunks[0]?.articles), null, "int"), kpi(ctx, "Chunks indexed", int(chunks[0]?.chunks), null, "int"));
-  if (chunks && int(chunks[0]?.models) > 1) p.findings.push({ severity: "medium", title: `The article index mixes ${int(chunks[0]?.models)} embedding models`, detail: `Models: ${String(chunks[0]?.model_names ?? "")}. Vectors of different models are not comparable.`, impact: "Retrieval for Ask the Blog and the crews misses or misranks articles until everything is re-embedded (Reindex).", evidence: [p.kpis[1]!.id], confirmed: true, owner: "reindex_flow" });
+  // The article index is moks-rag's cms_content (D-119): this site writes it with background sync jobs, so the report
+  // counts those. How many posts and chunks the collection holds is on /admin/article-index, read from rag-api.
+  const sync = await q(ctx, sql`select count(*) filter (where status = 'done')::int as done, count(*) filter (where status = 'failed')::int as failed from job where kind = 'rag_sync' and ${inRange("created_at", ctx.cur)}`).catch(() => null);
+  p.rows.rag_sync = sync ? int(sync[0]?.done) + int(sync[0]?.failed) : null;
+  if (sync) p.kpis.push(kpi(ctx, "Posts synced to the article index", int(sync[0]?.done), null, "int"), kpi(ctx, "Article index syncs failed", int(sync[0]?.failed), null, "int", "down"));
+  if (sync && int(sync[0]?.failed) > 0) p.findings.push({ severity: "medium", title: `${int(sync[0]?.failed)} article index ${int(sync[0]?.failed) === 1 ? "sync" : "syncs"} failed`, detail: "A post's sync to the shared Hybrid RAG service gave up after its retries.", impact: "Ask the Blog and the agents' search answer from the post's previous version, or do not find it, until it is synced again (Settings → Integrations → Hybrid RAG → Reindex all posts).", evidence: [p.kpis[p.kpis.length - 1]!.id], confirmed: true, owner: "rag_reindex_flow" });
   const ask = async (b: { from: string; to: string }) => (await q(ctx, sql`select count(*)::int as n, count(*) filter (where outcome = 'answered')::int as answered, count(*) filter (where cached)::int as cached, coalesce(sum(cost_usd), 0)::float8 as cost, count(*) filter (where feedback > 0)::int as up, count(*) filter (where feedback < 0)::int as down from seo_ask_log where ${inRange("at", b)}`).catch(() => [null]))[0];
   const [a, ap] = await Promise.all([ask(ctx.cur), ask(ctx.prev)]);
   p.rows.ask = a ? int(a.n) : null;

@@ -92,6 +92,9 @@ class RagChunk:
     score: float
     text: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Cosine similarity of the chunk's dense vector to the query (rag-api 0.2.0): comparable across queries, unlike
+    # `score`. None from a rag-api that does not send it.
+    dense_score: float | None = None
 
 
 @dataclass
@@ -170,8 +173,10 @@ class RagClient:
             raise ValueError("doc_id is required: letters, digits and : _ . - only, at most 300")
         return await self._request("delete", "DELETE", f"/documents/{_quote(doc_id)}", collection=target, doc_id=doc_id, params={"collection": target})
 
-    async def query(self, collection: str, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None) -> list[RagChunk]:
-        """Hybrid (dense + sparse, RRF) search of one collection. Sources only: rag-api's own answer is never asked for."""
+    async def query(self, collection: str, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None, min_dense_score: float | None = None) -> list[RagChunk]:
+        """Hybrid (dense + sparse, RRF) search of one collection. Sources only: rag-api's own answer is never asked for.
+        `min_dense_score` is rag-api's cosine floor for this search; None leaves it to rag-api (its default, or its
+        min_dense_score model when one is active)."""
         if collection not in (self.seo_collection, self.cms_collection):
             raise RagWriteRefused("query", collection, (self.seo_collection, self.cms_collection))
         q = " ".join(query.split())[:MAX_QUERY_CHARS]
@@ -180,14 +185,26 @@ class RagClient:
         body: dict[str, Any] = {"collection": collection, "query": q, "top_k": max(1, min(MAX_TOP_K, int(top_k))), "include_answer": False}
         if filters:
             body["filters"] = filters
+        if min_dense_score is not None:
+            body["min_dense_score"] = max(-1.0, min(1.0, float(min_dense_score)))
         data = await self._request("query", "POST", "/query", collection=collection, json=body, wait_s=self.query_timeout_s)
         return [_chunk(s) for s in (data.get("sources") or []) if isinstance(s, dict)]
 
     async def query_seo(self, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None) -> list[RagChunk]:
         return await self.query(self.seo_collection, query, top_k=top_k, filters=filters)
 
-    async def query_cms(self, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None) -> list[RagChunk]:
-        return await self.query(self.cms_collection, query, top_k=top_k, filters=filters)
+    async def query_cms(self, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None, min_dense_score: float | None = None) -> list[RagChunk]:
+        return await self.query(self.cms_collection, query, top_k=top_k, filters=filters, min_dense_score=min_dense_score)
+
+    async def list_documents(self, collection: str, *, filters: dict[str, str | int | float | bool] | None = None) -> list[str]:
+        """Every doc_id a collection holds (POST /documents/list), or those whose metadata matches every filter."""
+        if collection not in (self.seo_collection, self.cms_collection):
+            raise RagWriteRefused("list", collection, (self.seo_collection, self.cms_collection))
+        body: dict[str, Any] = {"collection": collection}
+        if filters:
+            body["filters"] = filters
+        data = await self._request("list", "POST", "/documents/list", collection=collection, json=body, wait_s=self.query_timeout_s)
+        return [str(d) for d in (data.get("doc_ids") or []) if isinstance(d, str)]
 
     # --- transport -------------------------------------------------------------------------------------------------
 
@@ -281,7 +298,11 @@ def _chunk(s: dict[str, Any]) -> RagChunk:
         score = float(s.get("score") or 0.0)
     except (TypeError, ValueError):
         score = 0.0
-    return RagChunk(id=str(s.get("id") or ""), doc_id=str(s.get("doc_id") or ""), score=score, text=str(s.get("text") or ""), metadata=dict(meta) if isinstance(meta, dict) else {})
+    try:
+        dense = None if s.get("dense_score") is None else float(s["dense_score"])
+    except (TypeError, ValueError):
+        dense = None
+    return RagChunk(id=str(s.get("id") or ""), doc_id=str(s.get("doc_id") or ""), score=score, text=str(s.get("text") or ""), metadata=dict(meta) if isinstance(meta, dict) else {}, dense_score=dense)
 
 
 def _detail(r: httpx.Response) -> str:

@@ -2,7 +2,9 @@
 
 Published posts are kept in the shared Hybrid RAG service, **moks-rag** (repository `mrjithendar/moks-rag`, namespace
 `rag`): rag-api chunks each post, embeds it with bge-m3 (dense) and BM25 (sparse) and stores it in Qdrant, collection
-`cms_content`. Open WebUI's `moks-cms` model and any caller of `POST /query` can then search the site's content by
+`cms_content`. Since D-119 this collection is **the** article index: Ask the Blog, the public MCP search and the SEO
+agent's crews read it (`docs/seo/RAG.md` "The article index"), so a post that is not synced is not found by them.
+Open WebUI's `moks-cms` model and any caller of `POST /query` can also search the site's content by
 meaning. Decision: D-104 in `docs/seo/DECISIONS.md`. Code: `src/lib/rag/client.ts` (HTTP), `src/lib/rag/sync.ts`.
 
 ## Configuration

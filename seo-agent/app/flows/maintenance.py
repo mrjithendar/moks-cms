@@ -1,6 +1,6 @@
 """Smaller flows: internal_linking_flow, reindex_flow, ask_gaps_flow.
 
-internal_linking_flow: vector candidates (pgvector similarity 0.65 + Jaccard overlap of shared Search Console queries
+internal_linking_flow: vector candidates (article-index similarity 0.65 + Jaccard overlap of shared Search Console queries
 0.35) → the web app's deterministic v2 planner, which enforces every hard limit in code (≤ 3 new links per article per
 draft, ≤ 1 internal link per 250 words, one link per target, nothing in headings/code/captions/first sentence, ≥ 100
 words between new links, ≤ 5 new inbound per target per weekly run, anchors from existing text and varied, never a
@@ -118,10 +118,14 @@ class ReindexFlow(SeoFlow[ReindexState]):
                 raise RuntimeError("reindex is not configured")
             st = self.state
             scope = f"{count(len(st.article_ids), 'article')}" if st.article_ids else "every published article"
-            how = "full rebuild (every chunk embedded again)" if st.full else "incremental (only articles whose content changed)"
-            log.info(f"Indexing {scope}: {how}" + (", forced" if st.force else ""), extra={"event": "reindex_started", "full": st.full, "force": st.force})
+            # The index is moks-rag's cms_content and the web app writes it (app/rag_index.py, D-119): this hands the
+            # posts to the web app's sync jobs. rag-api embeds only what changed, so `full` and `force` change nothing.
+            log.info(
+                f"Asking the web app to sync {scope} to the article index (moks-rag); its background jobs send them, and rag-api embeds only what changed",
+                extra={"event": "reindex_started", "full": st.full, "force": st.force},
+            )
             st.result = await self.deps.reindex(st.article_ids, st.full, st.force)
-            log.info(f"Article index updated: {facts(st.result) or 'done'}", extra={"event": "reindex_result", **log_fields({k: v for k, v in st.result.items() if isinstance(v, int)}, "reindex")})
+            log.info(f"Handed to the web app's sync jobs: {facts(st.result) or 'nothing'}", extra={"event": "reindex_result", **log_fields({k: v for k, v in st.result.items() if isinstance(v, int)}, "reindex")})
             st.outcome = "done"
 
 

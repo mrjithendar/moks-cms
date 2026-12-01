@@ -1,7 +1,7 @@
 # seo-agent
 
 The SEO agent of moks-cms. It's written in Python and runs CrewAI Flows and Crews as the only job engine. It also hosts
-the MCP servers, pgvector retrieval, Ask the Blog and report PDFs. It reads and writes the web app's PostgreSQL
+the MCP servers, retrieval from the shared moks-rag article index (D-119), Ask the Blog and report PDFs. It reads and writes the web app's PostgreSQL
 database and calls the web app's internal callback API.
 
 **Part of moks-cms since 2026-11-26 (D-105).** It lived in its own repository, mrjithendar/moks-seo-agent, from
@@ -240,12 +240,11 @@ the repository's file). Its timings on macOS say nothing about mk4 (PyTorch uses
 
 ## Browsing the article index
 
-The web app's **AI & SEO → Article index** page (`/admin/article-index`) reads the pgvector index through this service's
-internal API, read-only (`app/chunk_browser.py`, D-103): `GET /chunks` (tables, rows, articles, models, vector type,
-size, index method), `GET /chunks/articles` (each article's chunk count, filter by title or slug), `GET /chunks/rows`
-(one article's chunks, filter by text) and `GET /chunks/rows/{id}` (one chunk in full, its first vector values and its
-five nearest chunks). `table=rebuild` shows `seo_article_chunks_next` while a rebuild after an embeddings model change
-runs. Nothing writes: a hand-edited chunk would no longer match its vector, and the next reindex rewrites it anyway.
+The article index is the shared moks-rag service's `cms_content` collection (D-119, `app/rag_index.py`; docs/seo/RAG.md
+"The article index"). The web app's **AI & SEO → Article index** page (`/admin/article-index`) asks this service
+`GET /article-index`: whether it can reach the collection and how many posts it holds. The chunk browser
+(`app/chunk_browser.py`, `GET /chunks*`) went with the pgvector index; chunks and vectors are browsed in moks-rag's
+Qdrant dashboard.
 
 LanceDB is not used. The copy of the index on R2 and the `/admin/lancedb` browser were removed on 2026-11-26 (D-103),
 and `pyproject.toml` overrides CrewAI's requirement on LanceDB away again (D-47).
@@ -253,8 +252,9 @@ and `pyproject.toml` overrides CrewAI's requirement on LanceDB away again (D-47)
 ## The shared knowledge base (moks-rag)
 
 [moks-rag](https://github.com/mrjithendar/moks-rag) runs a hybrid (dense + sparse, RRF) search service, rag-api, in
-namespace `rag`. The agent owns one collection there, `seo_intel`, and reads moks-cms's `cms_content`. The agent's own
-pgvector index (Ask the Blog, the crews' `vector_search`) is unchanged.
+namespace `rag`. The agent owns one collection there, `seo_intel`, and reads moks-cms's `cms_content`. Since D-119
+`cms_content` is also the article index itself: Ask the Blog, the MCP search and the crews' `vector_search` read it
+through `app/rag_index.py`, and the agent's own pgvector index is gone.
 
 | Variable | Default | |
 |---|---|---|

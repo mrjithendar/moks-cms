@@ -10,7 +10,7 @@ lives in its own repository and deploys the CMS image with its own manifests. [j
 the first site, is [`moks-tech/jithendar.com`](https://github.com/moks-tech/jithendar.com). It lived here as
 `sites/jithendar.com/` until 2026-11-16, and this repository was itself called `jithendar.com` until 2026-11-14.
 
-The SEO agent (Python: CrewAI Flows and Crews, MCP servers, pgvector, Ask the Blog, report PDFs) is
+The SEO agent (Python: CrewAI Flows and Crews, MCP servers, retrieval from moks-rag, Ask the Blog, report PDFs) is
 [`seo-agent/`](seo-agent/README.md), with its own `pyproject.toml`, tests and scripts. It was `services/seo-agent/` here
 until 2026-11-18, then its own repository (mrjithendar/moks-seo-agent) until 2026-11-26, when it came back with its
 history (D-105). Its design docs are in [docs/seo/](docs/seo/) (start with [FLOWS.md](docs/seo/FLOWS.md) and

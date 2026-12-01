@@ -50,7 +50,6 @@ from .admin_settings.store import apply_live as apply_live_settings
 from .admin_settings.store import effective as effective_settings
 from .ask import AskService, MemoryAskLog, PgAskLog
 from .ask_runtime import PgAskRuntime, StaticAskRuntime
-from .chunk_browser import BrowseError, ChunkBrowser
 from .config import Settings, load_secret_files, load_settings
 from .crews import config as crew_config
 from .crews.editorial import EditorialCrew
@@ -64,12 +63,13 @@ from .flows import CRON_FLOWS, SPECS, check_kickoff
 from .flows import catalogue as flow_catalogue
 from .flows.base import Deps
 from .flows.switches import FlowSwitches
-from .index import MemoryRetriever, PgVectorIndex
+from .index import MemoryRetriever
 from .llm import MemorySpendStore, PgSpendStore, UsageLedger
 from .llm_gateway import Gateway, GatewayLlm, gateway_status, list_aliases
 from .logs import configure_logging
 from .moks_rag import RagClient, RagError, RagWriteRefused
 from .news.store import MemoryNewsStore, PgNewsStore
+from .rag_index import MoksRagIndex
 from .reranker import RerankGate
 from .run_history import MemoryHistorySink, PgHistorySink, RecordingLlm, RunHistory
 from .run_history import install as install_run_log
@@ -170,11 +170,11 @@ class Container:
     async def reindex(self, article_ids: list[str] | None = None, full: bool = False, force: bool = False) -> dict[str, int]:
         async with self.reindex_lock:
             if not hasattr(self.index, "reindex"):
-                return {"articles": 0, "embedded": 0, "unchanged": 0, "deleted": 0}
+                return {"articles": 0, "queued": 0, "to_index": 0, "to_remove": 0}
             if not getattr(self.index, "available", False):  # zeros would read as "nothing to do" on a succeeded run
                 raise RuntimeError(f"the article index is unavailable: {getattr(self.index, 'reason', '') or 'unknown reason'}")
-            articles = await self.deps.web.published_articles()
-            return await self.index.reindex(articles, full=full, only=set(article_ids) if article_ids else None, force=force)
+            # The web app writes the index (moks-rag's cms_content): this asks it to sync the posts again (app/rag_index.py).
+            return await self.index.reindex(article_ids, full=full, force=force)
 
 
 def _crews(deps: Deps) -> None:
@@ -256,24 +256,24 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
         log.warning("llm gateway: LiteLLM is not configured; every model call will fail", extra={"event": "llm_gateway_not_configured"})
     # The reranker's gate holds the shared Settings object, so its switch and limits apply live (app/reranker.py).
     reranker = RerankGate(settings)
-    index = PgVectorIndex(pool, make_embeddings(settings), reranker=reranker)
+    # The article index is moks-rag's cms_content (app/rag_index.py, D-119). The embeddings model below is still this
+    # service's own, for the news desk and the SEO-side ML, which compare their own vectors with each other.
+    embeddings = make_embeddings(settings)
+    rag = RagClient.from_settings(settings)
+    index = MoksRagIndex(rag, web, reranker=reranker)
     reasons: list[str] = [settings_note] if settings_note else []
     if reranker.enabled:  # load it now rather than on the first question; a failed load leaves search as it is
         await reranker.load()
         if reranker.load_error:
             reasons.append(f"reranker not loaded: {reranker.load_error}")
-    try:
-        await index.ensure_schema(prepare=prepare_schema)
-        if not index.available:
-            reasons.append(index.reason)
-    except Exception as e:
-        reasons.append(f"vector index: {type(e).__name__}")
+    if not index.available:
+        reasons.append(f"article index: {index.reason}")
     store = PgRunStore(pool)
     deps = Deps(settings=settings, llm=llm, web=web, retriever=index, store=store, history=history)
     _crews(deps)
-    _news(deps, PgNewsStore(pool), index.emb)
-    _ml(deps, PgMlStore(pool), index.emb)
-    _rag(deps, RagClient.from_settings(settings), PgRagDocStore(pool))
+    _news(deps, PgNewsStore(pool), embeddings)
+    _ml(deps, PgMlStore(pool), embeddings)
+    _rag(deps, rag, PgRagDocStore(pool))
     runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff)
     runner.switches = FlowSwitches(web)
     runner.isolated = settings.flow_execution == "kubernetes"  # D-114: this service only records runs
@@ -409,7 +409,7 @@ async def _alias_refresh(c: Container) -> None:
 
 
 async def startup(c: Container) -> None:
-    mode = getattr(getattr(c.index, "config", None), "mode", "vector")
+    mode = getattr(getattr(c.index, "config", None), "mode", "hybrid")
     for m in metrics.RAG_MODES:
         metrics.RAG_RETRIEVAL_MODE.labels(mode=m).set(1 if m == mode else 0)
     rag_docs = c.deps.extra.get("rag_docs")
@@ -496,10 +496,6 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.exception_handler(RunError)
     async def run_error(_r: Request, e: RunError) -> JSONResponse:
-        return JSONResponse({"error": str(e)}, status_code=e.status)
-
-    @app.exception_handler(BrowseError)
-    async def browse_error(_r: Request, e: BrowseError) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=e.status)
 
     @app.exception_handler(ContentError)
@@ -669,27 +665,14 @@ def create_app(container: Container | None = None) -> FastAPI:
             return StreamingResponse(c.ask.stream(body.question, body.ip_hash, history, body.context_slug), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
         return await c.ask.ask(body.question, body.ip_hash, history=history, context_slug=body.context_slug)
 
-    # --- The article index in pgvector, read-only, for /admin/article-index (app/chunk_browser.py). ---
+    # --- The article index: moks-rag's cms_content (app/rag_index.py), for /admin/article-index. ---
 
-    def chunks(request: Request) -> ChunkBrowser:
-        c = ctr(request)
-        return ChunkBrowser(c.pool, c.index)
-
-    @app.get("/chunks", dependencies=[Depends(auth)])
-    async def chunks_overview(request: Request) -> dict[str, Any]:
-        return await chunks(request).overview()
-
-    @app.get("/chunks/articles", dependencies=[Depends(auth)])
-    async def chunks_articles(request: Request, table: str = "live", q: str | None = None, offset: int = 0, limit: int = 25) -> dict[str, Any]:
-        return await chunks(request).articles(table, q, offset, limit)
-
-    @app.get("/chunks/rows", dependencies=[Depends(auth)])
-    async def chunks_rows(request: Request, table: str = "live", article_id: str | None = None, q: str | None = None, offset: int = 0, limit: int = 25) -> dict[str, Any]:
-        return await chunks(request).rows(table, article_id, q, offset, limit)
-
-    @app.get("/chunks/rows/{chunk_id}", dependencies=[Depends(auth)])
-    async def chunks_row(chunk_id: int, request: Request, table: str = "live") -> dict[str, Any]:
-        return await chunks(request).row(chunk_id, table)
+    @app.get("/article-index", dependencies=[Depends(auth)])
+    async def article_index(request: Request) -> dict[str, Any]:
+        index = ctr(request).index
+        if not hasattr(index, "overview"):
+            return {"backend": "memory", "available": bool(getattr(index, "available", False)), "reason": "", "collection": None, "url": None, "documents": None, "error": None}
+        return dict(await index.overview())
 
     # --- The shared moks-rag service (app/moks_rag.py): seo_intel documents and drafting help from cms_content. ---
 

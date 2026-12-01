@@ -63,7 +63,7 @@ flowchart LR
     end
   end
   kong["Kong (/mcp/*)"] --> mcp
-  pg[("PostgreSQL\nseo_flow_runs · drafts · usage ·\nseo_article_chunks (pgvector) ·\nMCP tokens (hashes)")]
+  pg[("PostgreSQL\nseo_flow_runs · drafts · usage ·\narticle index: moks-rag cms_content (Qdrant, D-119) ·\nMCP tokens (hashes)")]
   r2[("Cloudflare R2\nreport PDFs")]
   claude["Anthropic API"]
   cron -- "kickoff (service token)" --> api

@@ -9,7 +9,8 @@ app's runtime options, app/ask_runtime.py) and a knob has one place.
   count is copied into the model's ONNX Runtime session when the model loads: restart. RAG_RERANKER_DIR (the model's
   folder) is not here: the image sets it, and an admin should not point the service at another path.
 
-The default score floor is calibrated per embeddings model (app/calibration.py). A value saved here replaces it.
+The default score floor is the one calibrated for the article index's model (moks-rag's bge-m3, app/calibration.py). A
+value saved here replaces it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ GROUP = Group(
             "ASK_BLOG_MIN_SCORE",
             "ask_min_score",
             "Lowest similarity",
-            "A passage less similar than this is not used. Empty uses the value calibrated for the embeddings model. Too high and questions go unanswered; too low and answers cite unrelated passages.",
+            "A passage less similar than this is not used. Empty uses the value calibrated for the article index's embeddings model (moks-rag, bge-m3). Too high and questions go unanswered; too low and answers cite unrelated passages.",
             "number",
             min=0,
             max=0.95,

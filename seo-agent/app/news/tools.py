@@ -4,7 +4,7 @@
 - fetch_allowlisted: one https page on the story's allowlist (the cluster's source hosts + configured primary-source and
   documentation domains), fetched by the web app's SSRF-safe fetcher (robots.txt honoured, no paywalled hosts). Every
   page fetched becomes a citable source; anything else cited is flagged.
-- vector_search_site: this site's own articles (pgvector), for "related" and internal links.
+- vector_search_site: this site's own articles (the article index, moks-rag), for "related" and internal links.
 - fact_sheet: the Researcher's claims (after the research task finishes).
 - writing_profile / image_profile: the job's versioned profiles.
 - gsc_queries_for_topic: aggregated Search Console queries (personal-data-looking queries removed).

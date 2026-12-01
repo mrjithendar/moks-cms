@@ -161,7 +161,7 @@ class OllamaEmbeddings:
 
     Requests carry BATCH texts: on mk4's CPU service bge-m3 embeds about 0.7 chunks a second, so one article's 40 new
     chunks in a single request would outlast any sensible timeout. Every answer is checked for the expected number and
-    size of vectors, because the pgvector column type and the news desk's stored vectors depend on the size."""
+    size of vectors, because the news desk's stored vectors depend on the size."""
 
     BATCH = 8
     # A dropped connection or a 5xx (the pod restarting, the mesh reconnecting) is retried after 2 s, then 8 s. A timeout

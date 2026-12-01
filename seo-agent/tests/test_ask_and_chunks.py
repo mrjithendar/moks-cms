@@ -214,29 +214,12 @@ def test_cited_numbers_accepts_common_citation_styles() -> None:
     assert cited_numbers("No citations here.", 6) == []
 
 
-def test_reindex_guard_thresholds() -> None:
-    from app.index import GUARD_MIN_INDEXED, refuse_reindex
-
-    assert refuse_reindex(0, 3) and refuse_reindex(0, 1)  # an empty list is always refused
-    assert not refuse_reindex(0, 0)  # first ever reindex
-    assert not refuse_reindex(1, 4)  # small site: unpublishing most articles is ordinary editing
-    assert refuse_reindex(GUARD_MIN_INDEXED // 2 - 1, GUARD_MIN_INDEXED)
-    assert not refuse_reindex(GUARD_MIN_INDEXED // 2, GUARD_MIN_INDEXED)
-
-
 async def test_retrieval_embeds_the_question_as_asked_not_normalised(llm: FakeLlm, web: FakeWebApp) -> None:
     r = MemoryRetriever(hits())
     c = memory_container(settings(), llm=llm, web=web, retriever=r)
     llm.queue("ask_grade", Relevance(relevant=False, reason="no"))
     await c.ask.ask("Why does  kubectl -n jithendar get svc/seo-agent:8080 fail?")
     assert r.queries == ["Why does kubectl -n jithendar get svc/seo-agent:8080 fail?"]
-
-
-def test_title_is_part_of_the_stored_hash() -> None:
-    from app.index import _embed_hash
-
-    assert _embed_hash("Old title", "h") != _embed_hash("New title", "h")
-    assert _embed_hash("Same", "h") == _embed_hash("Same", "h")
 
 
 # --- Admin settings (web app → `setting` row "ask_blog", app/ask_runtime.py) ---------------------------------------
