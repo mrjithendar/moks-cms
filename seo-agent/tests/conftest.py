@@ -170,7 +170,9 @@ class FakeWebApp:
         return {"status": 404, "error": "not found"}
 
     async def weekly_candidates(self, limit: int) -> dict[str, Any]:
-        return {"items": self.weekly_items[:limit], "fresh": True}
+        # Shaped like the web app's weeklyCandidates (src/lib/seo-agent/callbacks.ts): `created` is also a LogRecord
+        # attribute, which failed the 2026-11-30 run when it was logged as a field.
+        return {"items": self.weekly_items[:limit], "fresh": True, "recommendations": {"created": 2, "refreshed": 1}}
 
     async def plan_links(self, article_id: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
         self.links_planned.append((article_id, candidates))

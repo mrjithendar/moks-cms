@@ -24,7 +24,7 @@ from crewai.flow import persist, start
 from pydantic import Field, model_validator
 
 from ..crews import config as crew_config
-from ..crews.report import check_numbers, facts
+from ..crews.report import check_numbers, facts, names
 from ..llm import BudgetExceeded
 from ..news import desk as nd
 from ..runs import INSTANCE_ONLY
@@ -136,7 +136,7 @@ class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
             fact_list = facts(numbers)
             r = await d.report_crew().run(numbers, fact_list)
             self.state.add_cost(r.cost_usd, r.tokens)
-            return {"status": r.status, "reason": r.reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "narrative": r.narrative, "check": check_numbers(r.narrative, fact_list) if r.narrative else None}
+            return {"status": r.status, "reason": r.reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "narrative": r.narrative, "check": check_numbers(r.narrative, fact_list, names(numbers)) if r.narrative else None}
         if crew == "editorial":
             brief = st.get("brief") or {}
             if not brief:

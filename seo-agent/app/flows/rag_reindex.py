@@ -39,7 +39,7 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import PrivateAttr
 
-from ..logs import RUN_ONLY
+from ..logs import RUN_ONLY, log_fields
 from ..narrate import count, seconds
 from ..runs import INSTANCE_ONLY
 from ..state import RagReindexState
@@ -245,7 +245,7 @@ class RagReindexFlow(SeoFlow[RagReindexState]):
                 summary += f"; slowest: {r['slowest_post']} ({seconds(float(r.get('slowest_s') or 0))})"
             took = time.monotonic() - self._started if self._started else 0.0
             summary += f"; {seconds(took)} in all"
-            log.info(summary, extra={"event": "rag_reindex_done", **{k: v for k, v in r.items() if isinstance(v, int)}, "seconds": round(took, 1)})
+            log.info(summary, extra={"event": "rag_reindex_done", **log_fields({k: v for k, v in r.items() if isinstance(v, int)}, "reindex"), "seconds": round(took, 1)})
             rec.detail.update(indexed=g("indexed"), unchanged=g("unchanged"), removed=g("removed"), refused=refused)
             if refused:
                 s.outcome = "some_refused"
