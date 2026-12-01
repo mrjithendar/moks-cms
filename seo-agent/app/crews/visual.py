@@ -46,7 +46,7 @@ from .promotion import parse_output
 
 log = logging.getLogger("seo_agent.crews.visual")
 
-PROMPT_VERSION = "visual-crew-v3"
+PROMPT_VERSION = "visual-crew-v4"
 
 AGENTS = [
     AgentDef(
@@ -124,22 +124,25 @@ METADATA_CONTRACT = 'Return JSON matching ImageMeta: filename, title, alt, capti
 # A look with labels (code, not editable: after each task's own text). The words must be the article's, never invented.
 LABELS_BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "labels": ["..."], "must_include": ["..."], "avoid": ["..."]} and nothing else.'
 LABELS_BRIEF = (
-    "This look is a labelled diagram: the image shows the system, parts or steps the article describes, with short labels and no other words.\n"
+    "This look has labels: the image shows the system, parts or steps the article describes, with short labels and no other words.\n"
     "- labels: 4 to 10, each 1 to 4 words copied exactly from the article block (the names of the tools, services, components, steps or places it describes), spelled and capitalised as the article writes them. A label the article does not contain is dropped.\n"
     "- In composition, say where each label sits: on which box, band or arrow. No title, sentence, number, code or any other text.\n"
     "- Do not put text, letters or labels under avoid. Logos, brand marks and real people stay out."
 )
 LABELS_PROMPT = (
-    "The brief is a labelled diagram: write every label from the brief's labels in double quotes, exactly as written there, and say where it sits "
+    "This look has labels: write every label from the brief's labels in double quotes, exactly as written there, and say where it sits "
     "(which box, band or arrow). Ask for large, clean sans-serif lettering and no other words, numbers or titles. Do not put text, letters or labels under avoid."
 )
 # A look without labels (every look but Labelled diagram) has no words at all: its brief has no labels field (VisualBrief),
 # and both tasks are told so, after their editable text. 2026-12-01 run #13: an Editorial brief planned four labels while
 # the prompt still ended "Avoid: … text, letters", and Gemini got both.
 NO_WORDS = "This look has no words: plan and describe no labels, captions, titles, signs or any other text in the image."
-# Code-enforced, whatever the editable text says (run #13's prompt was 2,800 characters against "at most 1500"): a longer
-# prompt, or one that asks for text in a look without words, goes back to the prompt writer once (`tidy`), then is cut.
-PROMPT_MAX = 900
+# Code-enforced, whatever the editable text says (the instructions ask for 900): a prompt that asks for text in a look
+# without words goes back to the prompt writer once (`tidy`), then is cut; one only longer than PROMPT_MAX is cut at a
+# sentence without a call (run #14: the rewrite of a 1,023-character prompt ran into its token limit, cost $0.022 and
+# 15 s, and the cut that followed lost the palette sentence; a hard limit above the instruction keeps such prompts whole).
+PROMPT_MAX = 1200
+TIDY_MAX_TOKENS = 800
 _ASKS_FOR_TEXT = re.compile(r"\blabel(?:l?ed|s)?\b|\bcaptions?\b|[\"“][^\"”\n]{1,40}[\"”]", re.I)
 TIDY_TASK = (
     "Rewrite this {kind} prompt so that {problems}. Keep its subject, layout, viewpoint, light and colours; plain sentences; "
@@ -268,7 +271,8 @@ def final_prompt(plan: PromptPlan, job: dict[str, Any]) -> str:
     controls = job.get("controls") or {}
     words = labelled(job)
     always = LABELLED_AVOID if words else ["text", "letters", "watermarks", "logos"]
-    avoid = [str(a).strip() for a in [*short_avoid(plan.avoid), *str(preset.get("avoid") or "").split(","), *str(controls.get("avoid") or "").split(","), *always]]
+    crew = [a for a in short_avoid(plan.avoid) if words or not _COVERED.search(a)]
+    avoid = [str(a).strip() for a in [*crew, *str(preset.get("avoid") or "").split(","), *str(controls.get("avoid") or "").split(","), *always]]
     if words:
         avoid = [a for a in avoid if a in always or not (_TEXT_BAN.match(a) and not _TEXT_BAN_KEEP.search(a))]
     unique = ", ".join(dict.fromkeys(a.lower() for a in avoid if a))
@@ -285,6 +289,24 @@ def short_avoid(items: list[str]) -> list[str]:
         if item and len(item) <= 40 and item.lower() not in (o.lower() for o in out):
             out.append(item)
     return out[:6]
+
+
+# Covered by the fixed avoid list of a look without words (text, letters, watermarks, logos): the crew's own item is
+# dropped instead of saying it twice (run #14: "any text or letters, …, text, letters").
+_COVERED = re.compile(r"\b(?:text|letters?|lettering|logos?|watermarks?)\b", re.I)
+
+# The reviewer's checks of what a reader notices first, in either mode (run #15: a crowded scene with "THE ML PLATFORM"
+# twice). Code, after the editable task text.
+QUALITY_REVIEW = (
+    "Also set accept: false when the scene is crowded (too many things to read as a small thumbnail), when any word in it "
+    "is hard to read or misspelled, or when the same title or word appears twice. Say which in issues."
+)
+# "Improve my prompt with AI" off: there is no brief, and the purpose's and look's rules are not the person's request (run
+# #15 was turned down for not being "a simpler labelled diagram", a look the person had not chosen).
+AS_WRITTEN_REVIEW = (
+    "There is no brief: the person wrote the prompt in the prompt_used block, and the image model got it as written. Judge "
+    "the image only against that prompt and the checks here, not against any purpose or style rules."
+)
 
 
 def prompt_problems(prompt: str, words: bool) -> list[str]:
@@ -316,7 +338,7 @@ def cut_prompt(prompt: str, words: bool) -> str:
 def labels_review(labels: list[str]) -> str:
     """The reviewer's rule for a labelled image: these words and no others, each spelled exactly."""
     return (
-        f"This image is a labelled diagram. The only words allowed are these labels: {json.dumps(labels, ensure_ascii=False)}.\n"
+        f"This image has labels. The only words allowed are these labels: {json.dumps(labels, ensure_ascii=False)}.\n"
         "- Read every word in the image. accept: false if a label is missing or misspelled, or if any other word, letter or number appears.\n"
         "- Put each wrong or extra word in issues, as you read it, and each missing label in missing."
     )
@@ -395,9 +417,14 @@ class VisualCrew:
     async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool) -> tuple[PromptPlan, float, int]:
         """A prompt too long, or asking for text in a look without words, goes back to the prompt writer once (a plain
         model call as that agent); if the rewrite still fails, cut_prompt. Never fails the run."""
-        problems = prompt_problems(" ".join(plan.prompt.split()), words)
+        text = " ".join(plan.prompt.split())
+        problems = prompt_problems(text, words)
         if not problems:
             return plan, 0.0, 0
+        if words or not _ASKS_FOR_TEXT.search(text):  # only too long: a sentence cut keeps it whole up to PROMPT_MAX
+            cut = cut_prompt(plan.prompt, words)
+            log.info(f"Prompt cut at a sentence ({'; '.join(problems)}): {len(text):,} → {len(cut):,} characters", extra={"event": "visual_prompt_cut"})
+            return PromptPlan(prompt=cut, avoid=plan.avoid), 0.0, 0
         a = next(x for x in cfg.agents(("prompt_engineer",)))
         spec = CallSpec(
             model=a.model or self.settings.crew_models.get("visual.prompt_engineer") or default_alias(self.settings),
@@ -405,7 +432,7 @@ class VisualCrew:
             prompt_version=cfg.prompt_version,
             cached_system=[UNTRUSTED, f"You are {a.role}. {a.backstory}\nYour goal: {a.goal}"],
             user=f"{TIDY_TASK.format(kind=kind, problems=' and '.join(problems))}\n{PROMPT_CONTRACT}\n\n{data_block('prompt', plan.prompt)}",
-            max_tokens=a.max_tokens or 2000,
+            max_tokens=TIDY_MAX_TOKENS,
             run_id=CURRENT_RUN_ID.get(),
             agent="prompt_engineer",
         )
@@ -446,9 +473,16 @@ class VisualCrew:
         return value, usage.cost_usd(), usage.total_tokens
 
     async def review(self, job: dict[str, Any], cfg: Effective, brief: dict[str, Any] | None, prompt: str, media_type: str, data: bytes) -> tuple[ImageReview | None, float, int]:
-        blocks = "\n\n".join([data_block("brief", brief or {"request": job.get("prompt")}), data_block("purpose", job.get("purpose") or {}), data_block("prompt_used", prompt[:1500])])
+        if job.get("enhance") is False:
+            blocks = data_block("prompt_used", prompt[:4000])
+            rules = [AS_WRITTEN_REVIEW, QUALITY_REVIEW]
+        else:
+            blocks = "\n\n".join([data_block("brief", brief or {"request": job.get("prompt")}), data_block("purpose", job.get("purpose") or {}), data_block("prompt_used", prompt[:1500])])
+            rules = [QUALITY_REVIEW]
         labels = [str(x) for x in (brief or {}).get("labels") or []] if labelled(job) else []
-        contract = f"{REVIEW_CONTRACT}\n{labels_review(labels)}" if labels else REVIEW_CONTRACT
+        if labels:
+            rules.append(labels_review(labels))
+        contract = "\n".join([REVIEW_CONTRACT, *rules])
         return await self._look(cfg, "reviewer", "review", contract, ImageReview, blocks, (media_type, data))
 
     async def describe(self, job: dict[str, Any], cfg: Effective, media_type: str, data: bytes) -> tuple[ImageMeta | None, float, int]:

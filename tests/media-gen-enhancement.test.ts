@@ -1,7 +1,7 @@
 // "Improve my prompt with AI" in the image dialogs (owner request 2026-12-01). Off must mean the image model gets the
 // prompt box as written, so for an article the box has to hold the article's words; on again gives the article back.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { articleWords, rememberEnhancement, rememberedEnhancement, withEnhancement } from "@/components/admin/media-gen/enhancement";
+import { articleWords, rememberEnhancement, rememberedEnhancement, sectionHeadings, withEnhancement } from "@/components/admin/media-gen/enhancement";
 import type { FormValues } from "@/components/admin/media-gen/GenerationForm";
 
 const ARTICLE = { title: "Building a Contabo k3s Cluster", summary: "Terraform, Ansible and one GitHub Actions workflow." };
@@ -53,5 +53,22 @@ describe("the remembered choice", () => {
     vi.stubGlobal("window", { localStorage: { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } } });
     expect(rememberedEnhancement()).toBe(true);
     expect(() => rememberEnhancement(false)).not.toThrow();
+  });
+});
+
+// Run #16, the cover the owner liked, named stages the image model guessed (that article had no summary): with the prompt
+// used as written, the article's own section headings go into it.
+describe("the article's sections", () => {
+  it("are its ## headings as plain words, at most 6, without FAQ, Conclusion and the like", () => {
+    const md = ["# Title", "Intro.", "## Why **MLOps** matters", "### A detail", "## [Model training](/x) and `evaluation` ##", "## FAQ", "## Deployment", "## deployment", "## Conclusion", "## Monitoring", "## Guardrails", "## Scaling inference", "## Cost"].join("\n");
+    expect(sectionHeadings(md)).toEqual(["Why MLOps matters", "Model training and evaluation", "Deployment", "Monitoring", "Guardrails", "Scaling inference"]);
+    expect(sectionHeadings(null)).toEqual([]);
+    expect(sectionHeadings(`## ${"x".repeat(80)}`)[0]).toHaveLength(60);
+  });
+
+  it("go into the words sent as written", () => {
+    expect(articleWords({ title: "LLMOps & MLOps", summary: "", sections: ["Model training", "Deployment"] })).toBe("An image for the article “LLMOps & MLOps”. Its sections: Model training; Deployment.");
+    const off = withEnhancement(cover(), false, { ...ARTICLE, sections: ["Terraform", "Ansible"] });
+    expect(off.prompt).toBe(`${WORDS} Its sections: Terraform; Ansible.`);
   });
 });

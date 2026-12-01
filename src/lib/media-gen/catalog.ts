@@ -8,8 +8,9 @@
  * avoid), not a string of keywords: the prompt engineer works its fields into the prompt, and without the crew
  * composePrompt() writes them as clauses after the request.
  *
- * One look has words: "Labelled diagram" (labels: true), the default for an article's cover since 2026-12-01, when the
- * owner asked for covers like the article's own drawn diagrams instead of abstract shapes. With it the crew reads the
+ * Two looks have words (labels: true): "Explainer", the default for an article's cover since 2026-12-01 (written from the
+ * cover the owner liked best, image generation #16: labelled pipelines, a few people at screens, soft pastels), and
+ * "Labelled diagram" (boxes and arrows, for covers like the article's own drawn diagrams). With it the crew reads the
  * article's text, plans 4–10 short labels copied from it, and the reviewer reads every word in the image (a missing,
  * misspelled or extra word sends it back). Only code sets `labels`: an admin's own preset never has words.
  *
@@ -32,7 +33,7 @@ export type Purpose = {
 };
 
 export const PURPOSES: Purpose[] = [
-  { id: "featured", label: "Featured image", kinds: ["image"], aspect: 16 / 9, preset: "labelled-diagram", description: "The cover of an article: at the top of the post, in listings and in link previews.", guidance: "Show what the article is actually about, at a glance and even as a small thumbnail: with the labelled diagram look, the system or steps the article describes, labelled with the article's own names. Leave a calm margin. No text other than a look's labels." },
+  { id: "featured", label: "Featured image", kinds: ["image"], aspect: 16 / 9, preset: "explainer", description: "The cover of an article: at the top of the post, in listings and in link previews.", guidance: "Show what the article is actually about, at a glance and even as a small thumbnail. Leave a calm margin. Words only where the look has labels, and then the article's own names." },
   { id: "illustration", label: "Article illustration", kinds: ["image"], aspect: 3 / 2, preset: "flat-illustration", description: "An image inside the article that explains one idea or section.", guidance: "Explain the one idea of the section visually, simply enough to grasp in two seconds. No text or labels." },
   { id: "architecture", label: "Technical architecture illustration", kinds: ["image"], aspect: 16 / 9, preset: "isometric", description: "Systems, services and how they connect, as an illustration (not an exact diagram).", guidance: "Components as distinct objects connected by clear flows; consistent iconography; no text, labels, logos or vendor marks (models garble text and logos are trademarks). Say in the alt text that it is an illustration, not a reference diagram." },
   { id: "diagram", label: "Kubernetes and cloud diagram", kinds: ["image"], aspect: 16 / 9, preset: "technical", description: "Clusters, nodes, pods, networks and cloud services, drawn as a clean conceptual picture.", guidance: "Containers, nodes and networks as simple geometric shapes with arrows; no readable text, product logos or official icons. For an exact diagram with labels, use a diagram tool instead." },
@@ -73,6 +74,20 @@ export const BUILTIN_PRESETS: Preset[] = [
   P("cinematic", "Cinematic", "A still from a film.", "cinematic film still, anamorphic look", "dramatic low-key lighting with a rim light", "wide shot, strong leading lines, subject off-centre", "teal and amber colour grade", "atmospheric haze, high dynamic range"),
   P("minimalist", "Minimalist", "One subject, lots of space.", "minimalist composition, simple forms", "even, soft light", "single subject, generous negative space, centred or on a third", "two or three muted colours", "clean edges, no clutter", "busy background, many objects"),
   P("editorial", "Editorial", "A magazine cover illustration for an article.", "modern editorial illustration, conceptual and metaphorical", "soft studio light", "one strong central metaphor, calm background with room around the subject", "harmonious brand-friendly palette with one accent colour", "refined shapes, subtle texture"),
+  {
+    ...P(
+      "explainer",
+      "Explainer",
+      "A clear illustrated explainer of how the article's system works: labelled pipelines of stages, like a good magazine infographic.",
+      "flat vector explainer illustration with clean outlines and soft gradients: a central machine or platform with one or two pipelines flowing left to right, each stage a short label on a band",
+      "soft, even light with a gentle glow from a window",
+      "one or two left-to-right pipelines across the middle, a few small people at screens or control panels, generous margins, not crowded",
+      "soft teal, lavender and pale blue on a light background, one warm accent",
+      "large, clearly spelled labels, each used once; simple charts and icons on the screens; no title or heading",
+      "crowded scenes, a title or heading, the same word twice, tiny text, gibberish lettering, logos, photorealism",
+    ),
+    labels: true,
+  },
   {
     ...P(
       "labelled-diagram",

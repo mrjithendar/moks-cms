@@ -182,7 +182,7 @@ def test_a_labelled_look_keeps_its_labels_and_only_the_articles_words() -> None:
     p = final_prompt(PromptPlan(prompt='Boxes "Terraform" and "Ansible".', avoid=["Any readable text, letters or numbers", "text", "people", "words other than the labels"]), lj)
     assert p == 'Boxes "Terraform" and "Ansible". Avoid: people, words other than the labels, logos, small text, gibberish lettering, any words other than the quoted labels, misspelled or invented words, watermarks.'
     # Without labels nothing changes.
-    assert final_prompt(PromptPlan(prompt="Nodes.", avoid=["text"]), job()).endswith("Avoid: text, perspective distortion, purple, letters, watermarks, logos.")
+    assert final_prompt(PromptPlan(prompt="Nodes.", avoid=["text"]), job()).endswith("Avoid: perspective distortion, purple, text, letters, watermarks, logos.")
 
 
 async def test_a_labelled_cover_plans_checks_and_reviews_the_articles_labels(llm: Any) -> None:
@@ -198,7 +198,7 @@ async def test_a_labelled_cover_plans_checks_and_reviews_the_articles_labels(llm
     assert r["status"] == "succeeded", r
 
     brief_call, prompt_call, review_call = llm.calls[0], llm.calls[1], llm.calls[2]
-    assert "This look is a labelled diagram" in brief_call.user and '"labels": ["..."]' in brief_call.user
+    assert "This look has labels" in brief_call.user and '"labels": ["..."]' in brief_call.user
     assert ARTICLE_TEXT in brief_call.user  # the labels come from the article's text
     assert "write every label from the brief's labels in double quotes" in prompt_call.user
     # The reviewer checks exactly the labels found in the article; the invented one is gone everywhere it is kept.
@@ -223,7 +223,9 @@ async def test_improve_my_prompt_off_runs_the_flow_with_the_prompt_as_written(ll
     assert r["status"] == "succeeded", r
     assert [g["prompt"] for g in web.of("generate")] == [written, written]  # a turned-down image is made again, not re-planned
     assert [c.purpose for c in llm.calls] == ["crew.visual.review", "crew.visual.review", "crew.visual.metadata"]  # no brief, no prompt writing
-    assert "Nodes sharing work" in llm.calls[0].user  # the reviewer compares with the person's request
+    review_call = llm.calls[0]
+    assert written in review_call.user and "There is no brief" in review_call.user  # judged against the prompt as written
+    assert '<data name="purpose"' not in review_call.user and "crowded" in review_call.user  # no purpose rules (run #15); the quality checks
     [done] = web.of("complete")
     assert done["finalPrompt"] == written and done["brief"] == {}
     assert [o["keep"] for o in done["outputs"]] == [False, True] and done["outputs"][1]["metadata"]["alt"] == META["alt"]
@@ -259,7 +261,7 @@ def test_prompt_problems_and_the_last_resort_cut() -> None:
     labelled_ask = 'A wall with a tunnel labelled "SSH tunnel". A cluster of nodes. Soft light.'
     assert prompt_problems(labelled_ask, words=False) == ["it asks for no labels, captions or other text: this look has no words"]
     assert prompt_problems(labelled_ask, words=True) == []
-    assert prompt_problems("x " * 600, words=False)[0].startswith(f"it is at most {PROMPT_MAX} characters")
+    assert prompt_problems("x " * 700, words=False)[0].startswith(f"it is at most {PROMPT_MAX} characters")
     assert cut_prompt(labelled_ask, words=False) == "A cluster of nodes. Soft light."
     long = " ".join(f"Sentence number {i} describes one more thing." for i in range(60))
     cut = cut_prompt(long, words=False)
@@ -280,28 +282,51 @@ async def test_a_look_without_words_gets_no_labels_and_a_short_clean_prompt(llm:
     brief_call, prompt_call, tidy_call = llm.calls[0], llm.calls[1], llm.calls[2]
     assert "This look has no words" in brief_call.user and '"labels"' not in brief_call.user.split("Return one JSON object", 1)[1].split("\n", 1)[0]
     assert "This look has no words" in prompt_call.user
-    assert tidy_call.purpose == "crew.visual.tidy" and "at most 900 characters" in tidy_call.user and "no labels" in tidy_call.user
+    assert tidy_call.purpose == "crew.visual.tidy" and "no labels" in tidy_call.user and tidy_call.max_tokens == 800
     [generated] = web.of("generate")
     assert generated["prompt"].startswith("A runner sends work through a narrow amber tunnel") and '"GitHub Actions"' not in generated["prompt"]
-    assert generated["prompt"].endswith("Avoid: text, perspective distortion, purple, letters, watermarks, logos.")  # the crew's own "text" kept once
+    assert generated["prompt"].endswith("Avoid: perspective distortion, purple, text, letters, watermarks, logos.")  # the crew's "text" is the fixed list's
     [done] = web.of("complete")
     assert "labels" not in done["brief"] and len(done["brief"]["must_include"]) == 4
     assert done["brief"]["avoid"] == ["Real people, faces, or hands", "Transparent background"]
     _ = ImageReview  # no review in this job
 
 
-async def test_a_rewrite_that_still_fails_is_cut_and_the_run_goes_on(llm: Any) -> None:
+async def test_a_prompt_that_is_only_too_long_is_cut_at_a_sentence_without_a_call(llm: Any) -> None:
+    """Run #14: the rewrite of a 1,023-character prompt hit its token limit ($0.022, 15 s) and the cut lost the palette."""
     from app.crews.visual import ImageMeta
 
     web = MediaWeb(job_row=job(count=1, review=False))
+    fits = "A runner sends work through a tunnel to a walled cluster. " * 8 + "Palette: navy and amber."  # 489 characters
     long = " ".join(f"Element {i} sits on the left in soft light." for i in range(50))
-    llm.queue("crew", BRIEF, json.dumps({"prompt": long, "avoid": []}))
-    llm.queue("crew.visual.tidy", PromptPlan(prompt=long, avoid=[]))  # still too long
+    llm.queue("crew", BRIEF, json.dumps({"prompt": fits, "avoid": []}), BRIEF, json.dumps({"prompt": long, "avoid": []}))
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META), ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert web.of("generate")[0]["prompt"].startswith(fits)  # under the limit: untouched, palette kept
+    web2 = MediaWeb(job_row=job(count=1, review=False))
+    r = await run(web2, llm)
+    sent = web2.of("generate")[0]["prompt"].split(" Avoid: ")[0]
+    assert len(sent) <= PROMPT_MAX and sent.endswith(".")
+    assert "crew.visual.tidy" not in [c.purpose for c in llm.calls]
+
+
+async def test_a_rewrite_that_still_asks_for_text_is_cut_and_the_run_goes_on(llm: Any) -> None:
+    from app.crews.visual import ImageMeta
+
+    web = MediaWeb(job_row=job(count=1, review=False))
+    asks = 'A gate labelled "SSH tunnel". A cluster of nodes behind it. Soft light, navy and amber.'
+    llm.queue("crew", BRIEF, json.dumps({"prompt": asks, "avoid": []}))
+    llm.queue("crew.visual.tidy", PromptPlan(prompt=asks, avoid=[]))  # still asks for text
     llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
     r = await run(web, llm)
     assert r["status"] == "succeeded", r
-    sent = web.of("generate")[0]["prompt"].split(" Avoid: ")[0]
-    assert len(sent) <= PROMPT_MAX and sent.endswith(".")
+    assert web.of("generate")[0]["prompt"].split(" Avoid: ")[0] == "A cluster of nodes behind it. Soft light, navy and amber."
+
+
+def test_the_crews_avoid_list_does_not_repeat_the_fixed_one() -> None:
+    p = final_prompt(PromptPlan(prompt="Three nodes.", avoid=["Any text or letters", "Logos", "clutter"]), job())
+    assert p.endswith("Avoid: clutter, perspective distortion, purple, text, letters, watermarks, logos.")
 
 
 async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
