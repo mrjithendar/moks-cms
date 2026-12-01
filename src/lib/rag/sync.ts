@@ -55,6 +55,11 @@ async function currentEnv(): Promise<Record<string, string | undefined>> {
   return effectiveEnv();
 }
 
+/** rag-api's connection as configured now (Settings → Integrations → Hybrid RAG over the environment); null = off. */
+export async function currentRagConfig(): Promise<RagConfig | null> {
+  return ragConfig(await currentEnv());
+}
+
 type PostRow = typeof schema.post.$inferSelect;
 
 /** Why readers cannot see this post, so the collection must not hold it: null when they can (it is indexed). */

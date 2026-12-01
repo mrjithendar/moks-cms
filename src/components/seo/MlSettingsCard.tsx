@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
+import { MlModelRows } from "@/components/seo/MlModelRows";
 import { ModelOverride } from "@/components/seo/ModelOverride";
 import { fmtWhen } from "@/components/seo/ui";
 import { listProposals, modelsView } from "@/lib/seo-intel/ml-admin";
@@ -27,18 +28,19 @@ export function MlSettingsCard({ data }: { data: Awaited<ReturnType<typeof loadM
         <Link href="/admin/models" className="text-sm underline">Metrics, versions and labelling →</Link>
       </div>
       {!data.migrated && <p className="mt-2 text-sm text-fg-muted">Migration 0019 is not applied yet: every feature uses its rule.</p>}
-      <ul className="mt-3 divide-y divide-line">
-        {data.models.map((m) => (
-          <li key={m.kind} className="grid gap-1 py-2 text-sm lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto] lg:items-center lg:gap-3">
-            <span className="font-medium text-fg">{m.title}</span>
-            <span className="text-fg-muted">
+      <MlModelRows
+        rows={data.models.map((m) => ({
+          key: m.kind,
+          title: m.title,
+          uses: (
+            <>
               Uses <strong>{m.decision.label}</strong> · {m.decision.reason}
               {m.pendingLabels > 0 && <> · <Link className="underline" href={`/admin/models/labels?task=${m.kind === "intent" ? "intent_check" : "cluster"}`}>{m.pendingLabels} labels waiting</Link></>}
-            </span>
-            {m.kind === "priority" ? <span className="text-xs text-fg-subtle">proposals only</span> : <ModelOverride kind={m.kind} value={m.decision.override} />}
-          </li>
-        ))}
-      </ul>
+            </>
+          ),
+          control: m.kind === "priority" ? <span className="text-xs text-fg-subtle">proposals only</span> : <ModelOverride kind={m.kind} value={m.decision.override} />,
+        }))}
+      />
       <div className="mt-4 border-t border-line pt-3 text-sm text-fg-muted">
         <p>
           <strong className="text-fg">Retrieval</strong> (Ask the Blog, MCP search, crews): mode and diversification are seo-agent settings (<code>RAG_MODE</code>, <code>RAG_MAX_PER_ARTICLE</code>, <code>ASK_BLOG_MIN_SCORE</code> in the <code>seo-agent-config</code> ConfigMap; defaults vector, 3, 0.66 from the eval set).{" "}

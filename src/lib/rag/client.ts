@@ -1,6 +1,7 @@
 /**
  * HTTP client for the shared Hybrid RAG service, moks-rag's rag-api (namespace rag, mrjithendar/moks-rag):
- * POST /ingest, DELETE /documents/{doc_id}?collection=…, POST /query. Every request carries
+ * POST /ingest, DELETE /documents/{doc_id}?collection=…, POST /query, and its models (moks-rag docs/ML.md): GET
+ * /ml/models, PUT /ml/models/{kind}, POST /ml/run (the token's access rule needs "ml"). Every request carries
  * `Authorization: Bearer <RAG_BEARER_TOKEN>` and `X-Service-Name` (rag-api logs each call under that name).
  *
  * Queries and deletes: each attempt has its own 10-second timeout. A timeout, a network error, HTTP 408/429 or any
@@ -65,7 +66,7 @@ async function detailOf(res: Response): Promise<string> {
   }
 }
 
-async function call<T>(cfg: RagConfig, method: "POST" | "DELETE", path: string, body: unknown, opts: RagClientOpts): Promise<T> {
+async function call<T>(cfg: RagConfig, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, opts: RagClientOpts): Promise<T> {
   const doFetch = opts.fetchImpl ?? fetch;
   const timeoutMs = opts.timeoutMs === undefined ? RAG_TIMEOUT_MS : opts.timeoutMs;
   const retries = opts.retries ?? RETRIES;
@@ -116,4 +117,71 @@ export function deleteDocument(cfg: RagConfig, docId: string, opts: RagClientOpt
 /** Hybrid (dense + sparse, RRF) retrieval only: include_answer is false, so no LLM is called and nothing is spent. */
 export function queryCollection(cfg: RagConfig, q: { query: string; topK: number; filters?: Record<string, RagFilterValue> }, opts: RagClientOpts = {}): Promise<QueryResult> {
   return call<QueryResult>(cfg, "POST", "/query", { collection: cfg.collection, query: q.query, top_k: q.topK, filters: q.filters, include_answer: false }, opts);
+}
+
+/** moks-rag's model registry (GET /ml/models): per model kind and collection, what searches use and why. */
+export type RagMlOverride = "auto" | "rule" | "model";
+export type RagMlDecision = { mode: "model" | "rule"; label: string; version: string | null; reason: string; override: RagMlOverride };
+export type RagMlVersion = {
+  version: string;
+  trained_at: string;
+  n_samples: number;
+  metrics: Record<string, unknown>;
+  rule_metrics: Record<string, unknown>;
+  beats_rule: boolean;
+  active: boolean;
+  status: string;
+  eval_set: string | null;
+  notes: string | null;
+};
+export type RagMlModel = {
+  kind: string;
+  title: string;
+  rule: string;
+  /** A collection, or "*" for a model of every collection (the router). */
+  collection: string;
+  decision: RagMlDecision;
+  override_by: string | null;
+  override_at: string | null;
+  latest: RagMlVersion | null;
+  history: RagMlVersion[];
+};
+export type RagMlRun = {
+  id: number;
+  requested_at: string;
+  requested_by: string;
+  /** Empty = every kind. */
+  kinds: string[];
+  status: "requested" | "running" | "finished" | "failed";
+  started_at: string | null;
+  finished_at: string | null;
+  runner: string | null;
+  error: string | null;
+};
+export type RagMlModels = {
+  models: RagMlModel[];
+  unknown_kinds: string[];
+  database: boolean;
+  refreshed_at: string | null;
+  error: string | null;
+  stale_after_days: number;
+  runs?: RagMlRun[];
+};
+
+/** The model registry and the latest training runs. */
+export function mlModels(cfg: RagConfig, opts: RagClientOpts = {}): Promise<RagMlModels> {
+  return call<RagMlModels>(cfg, "GET", "/ml/models", undefined, opts);
+}
+
+/** What one model kind uses, live, for one collection or "*": auto (its activation rule), the rule, or the model. */
+export function setMlOverride(cfg: RagConfig, kind: string, override: RagMlOverride, collection: string, opts: RagClientOpts = {}): Promise<RagMlModels> {
+  return call<RagMlModels>(cfg, "PUT", `/ml/models/${encodeURIComponent(kind)}`, { override, collection }, opts);
+}
+
+/**
+ * Ask for a training run now (empty `kinds` = every kind). rag-api records it; its CronJob rag-ml-requests runs it
+ * within a minute. While one waits, rag-api returns that one (`queued: false`), so trying again is safe.
+ */
+export function requestMlRun(cfg: RagConfig, kinds: string[], opts: RagClientOpts = {}): Promise<{ run: RagMlRun; queued: boolean }> {
+  return call<{ run: RagMlRun; queued: boolean }>(cfg, "POST", "/ml/run", { kinds }, opts);
 }
