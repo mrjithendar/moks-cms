@@ -1,0 +1,57 @@
+// "Improve my prompt with AI" in the image dialogs (owner request 2026-12-01). Off must mean the image model gets the
+// prompt box as written, so for an article the box has to hold the article's words; on again gives the article back.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { articleWords, rememberEnhancement, rememberedEnhancement, withEnhancement } from "@/components/admin/media-gen/enhancement";
+import type { FormValues } from "@/components/admin/media-gen/GenerationForm";
+
+const ARTICLE = { title: "Building a Contabo k3s Cluster", summary: "Terraform, Ansible and one GitHub Actions workflow." };
+const WORDS = "An image for the article “Building a Contabo k3s Cluster”. Terraform, Ansible and one GitHub Actions workflow.";
+// The dialog's starting values for a cover (GenerationForm's initialValues; the component module itself needs Next.js).
+function initialValues(over: Partial<FormValues> = {}): FormValues {
+  return { kind: "image", purpose: "featured", preset: "", source: "prompt", prompt: "", size: "", count: 1, quality: "", outputFormat: "", transparent: false, seconds: "", reference: null, mode: "crew", review: true, composition: "", lighting: "", camera: "", setting: "", palette: "", avoid: "", ...over };
+}
+const cover = () => initialValues({ purpose: "featured", source: "summary", prompt: "", count: 2 });
+
+describe("withEnhancement", () => {
+  it("off: the prompt box holds the article's words, and is sent as the whole prompt", () => {
+    const off = withEnhancement(cover(), false, ARTICLE);
+    expect(off).toMatchObject({ mode: "direct", source: "prompt", prompt: WORDS });
+    expect(articleWords({ title: "  ", summary: null })).toBe("An image for the article “Untitled”.");
+  });
+
+  it("off keeps what the person had added, after the article's words", () => {
+    expect(withEnhancement({ ...cover(), prompt: "Dark background." }, false, ARTICLE).prompt).toBe(`${WORDS} Dark background.`);
+  });
+
+  it("on again: the article is the starting point again and the addition stays an addition", () => {
+    const back = withEnhancement({ ...withEnhancement(cover(), false, ARTICLE), prompt: `${WORDS} Dark background.` }, true, ARTICLE);
+    expect(back).toMatchObject({ mode: "crew", source: "summary", prompt: "Dark background." });
+    // A prompt the person rewrote is theirs: it stays, as their own description.
+    const rewritten = withEnhancement({ ...withEnhancement(cover(), false, ARTICLE), prompt: "Four servers in a row." }, true, ARTICLE);
+    expect(rewritten).toMatchObject({ mode: "crew", source: "prompt", prompt: "Four servers in a row." });
+  });
+
+  it("without an article, or with the person's own description, only the mode changes", () => {
+    const own = initialValues({ source: "prompt", prompt: "A lighthouse at dusk." });
+    expect(withEnhancement(own, false, ARTICLE)).toEqual({ ...own, mode: "direct" });
+    expect(withEnhancement(own, false, null)).toEqual({ ...own, mode: "direct" });
+    expect(withEnhancement({ ...own, mode: "direct" }, true, null)).toEqual(own);
+  });
+});
+
+describe("the remembered choice", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is kept in this browser, and is on when nothing (or nothing readable) is stored", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } });
+    expect(rememberedEnhancement()).toBe(true);
+    rememberEnhancement(false);
+    expect(rememberedEnhancement()).toBe(false);
+    rememberEnhancement(true);
+    expect(rememberedEnhancement()).toBe(true);
+    vi.stubGlobal("window", { localStorage: { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } } });
+    expect(rememberedEnhancement()).toBe(true);
+    expect(() => rememberEnhancement(false)).not.toThrow();
+  });
+});

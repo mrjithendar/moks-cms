@@ -6,6 +6,7 @@ import { Alert, Button, Field, Input, Spinner } from "@/components/ui/form";
 import type { FeaturedImage } from "@/db/schema";
 import { Dialog } from "./Dialog";
 import { mediaApi, useCapabilities, useJob, isActive, type OutputView } from "./media-gen/client";
+import { rememberEnhancement, rememberedEnhancement, withEnhancement } from "./media-gen/enhancement";
 import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "./media-gen/GenerationForm";
 import { JobProgress } from "./media-gen/JobProgress";
 import { JobResults } from "./media-gen/JobResults";
@@ -60,14 +61,24 @@ export function GenerateImageDialog({
   hint?: string;
 }) {
   const fromArticle = hint === undefined && Boolean(options.postId);
+  const article = options.postId ? { title, summary } : null;
+  // "Improve my prompt with AI" starts as the person last left it in this browser (on by default).
   const start = (): FormValues =>
-    initialValues({
-      purpose: hint === undefined ? "featured" : "illustration",
-      source: fromArticle ? "summary" : "prompt",
-      prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary)) : inlinePrompt(title, hint),
-      count: 2,
-    });
+    withEnhancement(
+      initialValues({
+        purpose: hint === undefined ? "featured" : "illustration",
+        source: fromArticle ? "summary" : "prompt",
+        prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary)) : inlinePrompt(title, hint),
+        count: 2,
+      }),
+      rememberedEnhancement(),
+      article,
+    );
   const [values, setValues] = useState<FormValues>(start);
+  const change = (v: FormValues) => {
+    if (v.mode !== values.mode) rememberEnhancement(v.mode === "crew");
+    setValues(v);
+  };
   const [jobId, setJobId] = useState<string | null>(null);
   const [choice, setChoice] = useState<{ id: string; alt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +176,7 @@ export function GenerateImageDialog({
         )}
         {!jobId && caps && !caps.image.enabled && <Alert tone="info">{caps.image.reason}</Alert>}
         {!jobId && caps?.image.enabled && (
-          <GenerationForm values={values} onChange={setValues} caps={caps} article={options.postId ? { title } : null} disabled={busy} idPrefix="dlg-img" fixedPurpose={false} compact />
+          <GenerationForm values={values} onChange={change} caps={caps} article={article} disabled={busy} idPrefix="dlg-img" fixedPurpose={false} compact />
         )}
         {jobId && job && <JobProgress job={job} onChanged={refresh} />}
         {running && !job && (

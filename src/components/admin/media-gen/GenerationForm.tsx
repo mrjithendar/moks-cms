@@ -5,6 +5,7 @@ import { MediaPicker } from "@/components/admin/MediaPicker";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { nearestSize, PURPOSES } from "@/lib/media-gen/catalog";
 import type { MediaCapabilities } from "./client";
+import { withEnhancement, type ArticleRef } from "./enhancement";
 
 export type FormValues = {
   kind: "image" | "video";
@@ -108,8 +109,9 @@ export function GenerationForm({
   values: FormValues;
   onChange: (v: FormValues) => void;
   caps: MediaCapabilities;
-  /** When generating for a saved article: offers the article as the starting point. */
-  article?: { title: string } | null;
+  /** When generating for a saved article: offers the article as the starting point (its summary fills the prompt when
+   * the prompt is used as written). */
+  article?: ArticleRef | null;
   disabled?: boolean;
   idPrefix?: string;
   /** Hide the type selector (the editor dialogs have their own context). */
@@ -128,9 +130,33 @@ export function GenerationForm({
   const size = controls?.sizes.includes(values.size) ? values.size : controls ? nearestSize(controls.sizes, purpose?.aspect ?? 16 / 9) : "";
   const id = (s: string) => `${idPrefix}-${s}`;
   const fromArticle = Boolean(article) && values.source !== "prompt";
+  const enhance = values.mode === "crew";
 
   return (
     <div className="space-y-4">
+      {/* Prompt enhancement first: it decides what the prompt box below means (owner request 2026-12-01). */}
+      <div className="space-y-1 rounded-xl border border-line px-4 py-3">
+        <label className="flex min-h-11 items-start gap-3 text-sm">
+          <input type="checkbox" role="switch" aria-checked={enhance} className="mt-1 h-4 w-4" checked={enhance} disabled={disabled} onChange={(e) => onChange(withEnhancement(values, e.target.checked, article))} />
+          <span>
+            <span className="font-medium">Improve my prompt with AI</span>
+            <span className="block text-fg-subtle">
+              {enhance
+                ? "On: the Visual crew plans the picture from your request (and the article), writes the prompt for the image model, and writes the title, alt text and tags from the finished image."
+                : "Off: the image model gets the prompt below exactly as written, plus the style and the options you choose. No brief, no review; you write the alt text."}
+            </span>
+          </span>
+        </label>
+        {enhance && values.kind === "image" && (
+          <label className="flex min-h-11 items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-1 h-4 w-4" checked={values.review} disabled={disabled} onChange={(e) => set("review", e.target.checked)} />
+            <span>
+              <span className="font-medium">Check each image against the brief</span>
+              <span className="block text-fg-subtle">A reviewer looks for missing elements and artefacts; turned-down images are not kept{caps.limits.maxAttempts > 1 ? " and are generated again" : ""}.</span>
+            </span>
+          </label>
+        )}
+      </div>
       {!fixedPurpose && (
         <Field label="What is it for?" htmlFor={id("purpose")} hint={purpose?.description}>
           <Select id={id("purpose")} value={purpose?.id ?? "custom"} disabled={disabled} onChange={(e) => onChange({ ...values, purpose: e.target.value, size: "" })}>
@@ -142,7 +168,7 @@ export function GenerationForm({
           </Select>
         </Field>
       )}
-      {article && (
+      {article && enhance && (
         <Field label="Start from" htmlFor={id("source")} hint={values.source === "prompt" ? undefined : "The last saved version of the article is used."}>
           <Select id={id("source")} value={values.source} disabled={disabled} onChange={(e) => set("source", e.target.value as FormValues["source"])}>
             {(Object.keys(SOURCE_LABEL) as (keyof typeof SOURCE_LABEL)[]).map((s) => (
@@ -154,9 +180,15 @@ export function GenerationForm({
         </Field>
       )}
       <Field
-        label={fromArticle ? "Anything to add? (optional)" : "Prompt"}
+        label={fromArticle ? "Anything to add? (optional)" : enhance ? "Prompt" : "Prompt, sent as written"}
         htmlFor={id("prompt")}
-        hint={fromArticle ? "The subject comes from the article; add a mood, a subject to include or leave out." : "Describe the subject and what it should feel like. Image models cannot write reliable text."}
+        hint={
+          fromArticle
+            ? "The subject comes from the article; add a mood, a subject to include or leave out."
+            : enhance
+              ? "Describe the subject and what it should feel like. Image models cannot write reliable text."
+              : "Exactly what the image model gets (plus the style and options you choose). Edit it freely."
+        }
       >
         <Textarea id={id("prompt")} rows={compact ? 4 : 6} value={values.prompt} maxLength={4000} disabled={disabled} onChange={(e) => set("prompt", e.target.value)} data-autofocus />
       </Field>
@@ -276,24 +308,6 @@ export function GenerationForm({
           ))}
         </div>
       </details>
-      <div className="space-y-1">
-        <label className="flex min-h-11 items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1 h-4 w-4" checked={values.mode === "crew"} disabled={disabled} onChange={(e) => set("mode", e.target.checked ? "crew" : "direct")} />
-          <span>
-            <span className="font-medium">Let the Visual crew write the prompt</span>
-            <span className="block text-fg-subtle">It plans the image from your request, writes the model prompt, and writes the title, alt text and tags from the finished image. Untick to send your words as written.</span>
-          </span>
-        </label>
-        {values.mode === "crew" && values.kind === "image" && (
-          <label className="flex min-h-11 items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-1 h-4 w-4" checked={values.review} disabled={disabled} onChange={(e) => set("review", e.target.checked)} />
-            <span>
-              <span className="font-medium">Check each image against the brief</span>
-              <span className="block text-fg-subtle">A reviewer looks for missing elements and artefacts; turned-down images are not kept{caps.limits.maxAttempts > 1 ? " and are generated again" : ""}.</span>
-            </span>
-          </label>
-        )}
-      </div>
       {kc.model && <p className="text-xs text-fg-subtle">Model: {kc.alias} → {kc.model} (set in LiteLLM)</p>}
     </div>
   );
