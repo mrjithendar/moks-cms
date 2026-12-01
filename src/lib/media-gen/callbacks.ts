@@ -5,7 +5,7 @@ import { log } from "../log";
 import { PostError } from "../posts";
 import { CallbackError } from "../seo-agent/callbacks";
 import { mediaCapabilities, mediaLimits } from "./capabilities";
-import { presetClauses, purposeById } from "./catalog";
+import { composePrompt, presetClauses, purposeById } from "./catalog";
 import { MediaGenError } from "./litellm";
 import { completeJob, createJob, finish, jobForRun, jobInput, plainText, reportProgress, SupersededError } from "./jobs";
 import { generateImageCandidates, jobOutputs, pollVideoCandidates, reviewCopy, startVideoCandidate } from "./service";
@@ -54,7 +54,13 @@ export async function mediaJobForAgent(jobId: string, run: string | null) {
     const caps = await mediaCapabilities({ env, storage: true });
     const purpose = purposeById(j.purpose);
     const preset = j.preset ? (caps.presets.find((x) => x.id === j.preset) ?? null) : purpose.preset ? (caps.presets.find((x) => x.id === purpose.preset) ?? null) : null;
-    const req = j.request as { size?: string; review?: boolean; controls?: Record<string, string>; background?: string; referenceMediaId?: string; seconds?: string };
+    const req = j.request as { size?: string; review?: boolean; enhance?: boolean; controls?: Record<string, string>; background?: string; referenceMediaId?: string; seconds?: string };
+    const enhance = req.enhance !== false;
+    // Without "Improve my prompt with AI": the person's words with their own style choice and options, the text the
+    // runner without the agent sends too (composePrompt), never the purpose's default look.
+    const own = j.preset ? (caps.presets.find((x) => x.id === j.preset) ?? null) : null;
+    const c = req.controls ?? {};
+    const asWritten = enhance ? null : composePrompt({ prompt: j.prompt, preset: own, composition: c.composition, lighting: c.lighting, camera: c.camera, background: c.setting, palette: c.palette, avoid: c.avoid });
     const article = p
       ? {
           title: p.title,
@@ -82,6 +88,8 @@ export async function mediaJobForAgent(jobId: string, run: string | null) {
       reference: Boolean(req.referenceMediaId),
       count: j.requestedCount,
       review: req.review !== false && j.kind === "image",
+      enhance,
+      asWritten,
       attempts: j.attempts,
       maxAttempts: j.maxAttempts,
       article,

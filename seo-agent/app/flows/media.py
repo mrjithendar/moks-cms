@@ -2,7 +2,9 @@
 
     prepare  (GET the job the web app recorded; a run started without one, from the console, a schedule or another
               flow, records it from its own inputs)
-    → prompt   (Visual crew: brief, when it helps, and the model prompt; text models through LiteLLM)
+    → prompt   (Visual crew: brief, when it helps, and the model prompt; text models through LiteLLM. With "Improve my
+               prompt with AI" off, `enhance: false`, the person's prompt as written instead (the web app's `asWritten`:
+               their words, style choice and options), and no text model is called here)
     → generate (POST: the web app asks LiteLLM's image/video model, checks the files and holds them; a video is polled)
     → review   (the reviewer looks at each image; none accepted and attempts left: back to prompt with its advice)
     → metadata (the librarian looks at each kept image: filename, title, alt text, caption, description, tags)
@@ -127,7 +129,8 @@ class _MediaFlow(SeoFlow[MediaState]):
         self._job = await self._web(self.deps.web.media_job, s.job_id, s.id)
         if self._job.get("kind") != self.KIND:
             raise ValueError(f"job {s.job_id} is a {self._job.get('kind')} job")
-        await self._progress(status="running", step="prompt", progress=10, message="Planning the brief" if self.KIND == "image" else "Writing the prompt")
+        written = self._job.get("enhance") is False
+        await self._progress(status="running", step="prompt", progress=10, message="Your prompt, as written" if written else "Planning the brief" if self.KIND == "image" else "Writing the prompt")
 
     async def _run(self) -> None:
         if self.state.outcome is not None:
@@ -146,15 +149,25 @@ class _MediaFlow(SeoFlow[MediaState]):
         brief: dict[str, Any] | None = None
         prompt = ""
         accepted: list[str] = []
+        # "Improve my prompt with AI" off (owner request 2026-12-01): the brief and the prompt writing are skipped, and
+        # every attempt sends the same words (a turned-down image is generated again, not re-planned).
+        as_written = " ".join(str(job.get("asWritten") or "").split())[:4000] if job.get("enhance") is False else ""
+        if job.get("enhance") is False and not as_written:
+            raise RuntimeError("The prompt is empty: write one, or turn on Improve my prompt with AI.")
         while True:
             async with self.step("prompt") as rec:
-                plan = await crew.plan(job, cfg, feedback)
-                s.add_cost(plan.cost_usd, plan.tokens)
-                if not plan.prompt:
-                    raise RuntimeError(f"The Visual crew did not write a usable prompt: {plan.reason}")
-                brief, prompt = plan.brief, plan.prompt
-                rec.detail.update(attempt=attempt, brief=bool(brief))
-                log.info(f"Prompt (attempt {attempt} of {max_attempts}): {prompt[:300]}", extra={"event": "media_prompt", "attempt": attempt})
+                if as_written:
+                    brief, prompt = None, as_written
+                    rec.detail.update(attempt=attempt, brief=False, as_written=True)
+                    log.info(f"Prompt as written (attempt {attempt} of {max_attempts}; Improve my prompt with AI is off): {prompt[:300]}", extra={"event": "media_prompt", "attempt": attempt, "as_written": True})
+                else:
+                    plan = await crew.plan(job, cfg, feedback)
+                    s.add_cost(plan.cost_usd, plan.tokens)
+                    if not plan.prompt:
+                        raise RuntimeError(f"The Visual crew did not write a usable prompt: {plan.reason}")
+                    brief, prompt = plan.brief, plan.prompt
+                    rec.detail.update(attempt=attempt, brief=bool(brief))
+                    log.info(f"Prompt (attempt {attempt} of {max_attempts}): {prompt[:300]}", extra={"event": "media_prompt", "attempt": attempt})
                 await self._progress(step="generate", progress=30, brief=brief or {}, finalPrompt=prompt, attempt=attempt)
 
             async with self.step("generate") as rec:
@@ -175,7 +188,7 @@ class _MediaFlow(SeoFlow[MediaState]):
                 break
 
             async with self.step("review") as rec:
-                await self._progress(status="reviewing", step="review", progress=70, message="Checking the images against the brief")
+                await self._progress(status="reviewing", step="review", progress=70, message="Checking the images against the brief" if brief else "Checking the images against your prompt")
                 accepted, feedback = await self._review(crew, cfg, job, brief, prompt, ids, candidates)
                 rec.detail.update(accepted=len(accepted), reviewed=len(ids))
                 log.info(f"Review: {len(accepted)} of {len(ids)} accepted" + (f" ({feedback.get('advice') or '; '.join(feedback.get('issues') or [])})"[:300] if feedback and not accepted else ""), extra={"event": "media_review", "attempt": attempt, "accepted": len(accepted)})

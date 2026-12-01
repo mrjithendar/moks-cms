@@ -30,6 +30,7 @@ function valuesFrom(job: JobView): FormValues {
     seconds: String(r.seconds ?? ""),
     mode: job.mode,
     review: r.review !== false,
+    enhance: r.enhance !== false,
     composition: c.composition ?? "",
     lighting: c.lighting ?? "",
     camera: c.camera ?? "",
@@ -47,7 +48,7 @@ const TABS = [
 export function Workspace({ posts, initialJobId, initialPostId, reuse, initialTab }: { posts: Post[]; initialJobId: string | null; initialPostId: string | null; reuse: JobView | null; initialTab: "create" | "history" }) {
   const { caps, error: capsError, reload } = useCapabilities(true);
   const [tab, setTab] = useState<"create" | "history">(initialTab);
-  const [values, setValues] = useState<FormValues>(() => (reuse ? valuesFrom(reuse) : initialValues({ source: initialPostId ? "summary" : "prompt", count: 2 })));
+  const [values, setValues] = useState<FormValues>(() => (reuse ? valuesFrom(reuse) : initialValues({ source: initialPostId ? "summary" : "prompt" })));
   const [postId, setPostId] = useState<string>(initialPostId ?? "");
   const [jobId, setJobId] = useState<string | null>(initialJobId);
   const [selected, setSelected] = useState<string | null>(null);

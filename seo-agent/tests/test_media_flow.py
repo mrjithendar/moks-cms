@@ -210,6 +210,34 @@ async def test_a_labelled_cover_plans_checks_and_reviews_the_articles_labels(llm
     assert ", text," not in generated["prompt"] and "letters" not in generated["prompt"]
 
 
+async def test_improve_my_prompt_off_runs_the_flow_with_the_prompt_as_written(llm: Any) -> None:
+    """2026-12-01: the crew's rewrites made "comedy" images. Off, the run is still this flow (logged, reviewed, described)
+    but no text model writes a brief or a prompt: every attempt sends the person's words as the web app composed them."""
+    from app.crews.visual import ImageMeta, ImageReview
+
+    written = "Four servers in a row on a white desk. Avoid: purple."
+    web = MediaWeb(job_row=job(enhance=False, asWritten=f"  {written} ", count=1, maxAttempts=2))
+    llm.queue("crew.visual.review", ImageReview.model_validate(BAD), ImageReview.model_validate(GOOD))
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert [g["prompt"] for g in web.of("generate")] == [written, written]  # a turned-down image is made again, not re-planned
+    assert [c.purpose for c in llm.calls] == ["crew.visual.review", "crew.visual.review", "crew.visual.metadata"]  # no brief, no prompt writing
+    assert "Nodes sharing work" in llm.calls[0].user  # the reviewer compares with the person's request
+    [done] = web.of("complete")
+    assert done["finalPrompt"] == written and done["brief"] == {}
+    assert [o["keep"] for o in done["outputs"]] == [False, True] and done["outputs"][1]["metadata"]["alt"] == META["alt"]
+    assert web.of("progress")[0]["message"] == "Your prompt, as written"
+
+
+async def test_improve_my_prompt_off_with_nothing_to_send_fails_and_says_why(llm: Any) -> None:
+    web = MediaWeb(job_row=job(enhance=False, asWritten="   "))
+    r = await run(web, llm)
+    assert r["status"] == "failed" and llm.calls == []
+    [failed] = web.of("fail")
+    assert "Improve my prompt with AI" in failed["message"] and web.of("generate") == []
+
+
 async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
     web = MediaWeb()
     queue(llm, reviews=[GOOD, BAD], metadata=1)
