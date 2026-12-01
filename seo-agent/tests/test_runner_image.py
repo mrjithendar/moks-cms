@@ -1,5 +1,5 @@
-"""seo-agent/Dockerfile, the Ubuntu image of the execution manager and the run pods (D-114): the parts that must not
-drift from the moks-cms Dockerfile, and the rules the pods rely on."""
+"""seo-agent/Dockerfile, the crews image (moks-cms-runner): the execution manager, the run pods and the dispatcher
+(D-114). Since D-117 it is the only image with the agent: the website image (the root Dockerfile) has none."""
 
 from __future__ import annotations
 
@@ -7,16 +7,19 @@ import re
 
 from tests.moks_cms import www
 
-PINS = ("MODEL_REPO", "MODEL_REV", "MODEL_SHA256", "TOKENIZER_SHA256", "RERANKER_REPO", "RERANKER_REV", "RERANKER_FILE", "RERANKER_SHA256")
-
 
 def _args(text: str) -> dict[str, str]:
     return dict(re.findall(r"^ARG ([A-Z0-9_]+)=(\S+)$", text, re.M))
 
 
-def test_both_images_carry_the_same_models() -> None:
-    web, runner = _args(www("Dockerfile").read_text()), _args(www("seo-agent/Dockerfile").read_text())
-    assert {p: runner[p] for p in PINS} == {p: web[p] for p in PINS}
+def test_the_website_image_carries_no_agent() -> None:
+    """D-117: the website image (root Dockerfile, moks-cms) is the web app only, and leaves seo-agent/ out of its build
+    context, so a crews change never rebuilds it."""
+    web = www("Dockerfile").read_text()
+    code = "\n".join(line for line in web.splitlines() if not line.lstrip().startswith("#"))
+    assert "seo-agent" not in code and "/srv" not in code and "/models" not in code
+    assert [line.split()[1] for line in web.splitlines() if line.startswith("FROM ")] == ["node:26-trixie-slim"] * 3
+    assert "seo-agent" in [line.strip() for line in www(".dockerignore").read_text().splitlines()]
 
 
 def test_the_bases_are_pinned_by_digest_and_the_image_runs_as_nobody_special() -> None:

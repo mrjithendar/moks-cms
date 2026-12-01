@@ -12,10 +12,9 @@ Dockerfile
 .env*
 !.env.example
 *.md
-# The SEO agent: only seo-agent/pyproject.toml, uv.lock and app/ go into the image (Dockerfile stage agent-build)
-seo-agent/.venv
-seo-agent/tests
-seo-agent/scripts
+# The crews (the SEO agent) are their own image, built from seo-agent/ as its own context (D-117): nothing of seo-agent/
+# goes into the website build, so a crews change never touches it or its cache.
+seo-agent
 **/__pycache__
 **/.pytest_cache
 **/.mypy_cache

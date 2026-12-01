@@ -1,8 +1,9 @@
 # moks-cms
 
 A CMS for MDX publications, built with Next.js, MDX, PostgreSQL, Cloudflare R2 and Kubernetes, with its SEO agent. This
-repository holds the software only. It tests the code, builds the one image (the web app and the SEO agent) and pushes
-it to the registry. It deploys nothing.
+repository holds the software only. It tests the code, builds two images, the website (`moks-cms`) and the crews
+(`moks-cms-runner`, the SEO agent), each only when its own code changed (D-117), and pushes them to the registry. It
+deploys nothing.
 
 The image serves any site. It reads the site's `site.json`, `config/`, articles and images at run time. Each website
 lives in its own repository and deploys the CMS image with its own manifests. [jithendar.com](https://jithendar.com),
@@ -13,17 +14,17 @@ The SEO agent (Python: CrewAI Flows and Crews, MCP servers, pgvector, Ask the Bl
 [`seo-agent/`](seo-agent/README.md), with its own `pyproject.toml`, tests and scripts. It was `services/seo-agent/` here
 until 2026-11-18, then its own repository (mrjithendar/moks-seo-agent) until 2026-11-26, when it came back with its
 history (D-105). Its design docs are in [docs/seo/](docs/seo/) (start with [FLOWS.md](docs/seo/FLOWS.md) and
-[MCP.md](docs/seo/MCP.md)). The image is the same for both: a site's pod runs it as two containers, the site
-(`node server.js`) and the agent (`python -m app.main` in `/srv`).
+[MCP.md](docs/seo/MCP.md)). It has its own image, `moks-cms-runner` (`seo-agent/Dockerfile`): a site runs it as the
+agent's Deployment, one pod per flow run and the dispatcher CronJob ([EXECUTION.md](docs/seo/EXECUTION.md)).
 
 | Path | Contents |
 |---|---|
 | `src/`, `tests/`, `e2e/`, `public/` | The Next.js app: source, unit and end-to-end tests, the test fixture site (`tests/fixtures/site`) |
 | [`seo-agent/`](seo-agent/README.md) | The SEO agent (Python, uv): `app/`, `tests/` (pytest, including contract tests against this app), `scripts/` |
 | [`docs/`](docs/) | Design and operations docs (content model, media, SEO, news desk, cache bus) |
-| `Dockerfile` | The one image, for CI and local builds: the web app's standalone build and the SEO agent (virtualenv and ONNX models) on Debian |
+| `Dockerfile` | The website image (`moks-cms`), for CI and local builds: the web app's standalone build on Debian (node:26-trixie-slim). The crews image is `seo-agent/Dockerfile` |
 | [`sites/`](sites/README.md) | The template for a new site's repository (`_template/`) |
-| `scripts/` | The app's scripts (`use-site.mjs`, seeds, `push-post.ts`) and CI's: `smoke-site-image.sh`, `smoke-seo-agent-image.sh`, `image-size.sh`, `build-alerts.py` |
+| `scripts/` | The app's scripts (`use-site.mjs`, seeds, `push-post.ts`) and CI's: `smoke-site-image.sh`, `smoke-runner-image.sh`, `smoke-seo-agent-image.sh`, `image-size.sh`, `changed-images.mjs`, `published-sha.sh`, `build-alerts.py` |
 | `.github/workflows/` | CI: checks pull requests; when one is merged, tests and pushes the image to GitHub's container registry (`ghcr.io/mrjithendar`) |
 
 Standing rules for agents: [AGENTS.md](AGENTS.md). Content guide: [docs/CONTENT_MODEL.md](docs/CONTENT_MODEL.md).
@@ -71,12 +72,13 @@ ISR writes to `.next/cache` at runtime. Phase 6 must mount that path as writable
 ## Images
 
 Merge a pull request into `master`. CI (`.github/workflows/ci-moks-cms.yml`) pushes
-`ghcr.io/mrjithendar/moks-cms` as `:pr-<number>` and `:latest` (`Dockerfile`), after smoke tests of the
-image as the site and as the SEO agent. The image holds no site of its own beyond the test fixture's files as
+`ghcr.io/mrjithendar/moks-cms` as `:pr-<number>` and `:latest` (`Dockerfile`), after a smoke test of the
+image as the site. The image holds no site of its own beyond the test fixture's files as
 defaults. A site's Deployment mounts its own `site/` (site.json, config/), `content/` and `public/images/` over
 `/app/site`, `/app/content` and `/app/public/images`. The app reads them at run time, so a site never builds the CMS.
-The same image runs the SEO agent (a second container: workingDir `/srv`, command `python -m app.main`); there is no
-separate `seo-agent` image any more.
+The SEO agent is the other image, `ghcr.io/mrjithendar/moks-cms-runner` (`seo-agent/Dockerfile`), released with the
+same tags when its own code changed (D-117); a release builds only the image whose files changed since its `:latest`,
+and its summary says what a site must restart (everything, website or crews).
 
 Lint and the tests run on the pull request. A release skips them only if the pull request's last commit passed them
 there. Otherwise they run again on the merge commit while the image builds, and nothing is pushed until they pass. A

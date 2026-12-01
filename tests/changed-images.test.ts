@@ -1,0 +1,38 @@
+// scripts/changed-images.mjs (D-117): which release image a change touches. A wrong answer either releases an image for
+// nothing or, worse, leaves a changed one unreleased, so every class of path is pinned here.
+import { spawnSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+
+function images(...paths: string[]): { website: boolean; crews: boolean } {
+  const r = spawnSync(process.execPath, ["scripts/changed-images.mjs"], { input: paths.join("\n") + "\n", encoding: "utf8" });
+  expect(r.status, r.stderr).toBe(0);
+  const out = Object.fromEntries(r.stdout.trim().split("\n").map((line) => line.split("=")));
+  return { website: out.website === "true", crews: out.crews === "true" };
+}
+
+describe("changed-images", () => {
+  it("sends the web app, its Dockerfile and its build context to the website image", () => {
+    for (const p of ["src/app/page.tsx", "Dockerfile", ".dockerignore", "package-lock.json", "public/favicon.ico", "tests/fixtures/site/site.json", "scripts/smoke-site-image.sh", "image-size-baseline.json", "migrations/0050_x.sql"]) {
+      expect(images(p), p).toEqual({ website: true, crews: false });
+    }
+  });
+
+  it("sends the agent and its smoke scripts to the crews image", () => {
+    for (const p of ["seo-agent/app/main.py", "seo-agent/Dockerfile", "seo-agent/uv.lock", "seo-agent/pyproject.toml", "seo-agent/.dockerignore", "scripts/smoke-runner-image.sh", "scripts/smoke-seo-agent-image.sh"]) {
+      expect(images(p), p).toEqual({ website: false, crews: true });
+    }
+  });
+
+  it("releases nothing for docs, the agent's tests and scripts, or other workflows", () => {
+    for (const p of ["docs/seo/EXECUTION.md", "README.md", "seo-agent/README.md", "LICENSE", "sites/example.com/site.json", ".claude/skills/x.md", "seo-agent/tests/test_x.py", "seo-agent/scripts/eval.py", ".github/workflows/ci-repo.yml", ".github/dependabot.yml", "scripts/check-conflict-copies.sh", "scripts/build-alerts.py"]) {
+      expect(images(p), p).toEqual({ website: false, crews: false });
+    }
+  });
+
+  it("rebuilds both when the build itself changes, and adds up a mixed change", () => {
+    expect(images(".github/workflows/ci-moks-cms.yml")).toEqual({ website: true, crews: true });
+    expect(images("docs/a.md", "seo-agent/app/x.py")).toEqual({ website: false, crews: true });
+    expect(images("src/lib/x.ts", "seo-agent/app/x.py")).toEqual({ website: true, crews: true });
+    expect(images()).toEqual({ website: false, crews: false });
+  });
+});

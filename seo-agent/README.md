@@ -7,9 +7,10 @@ database and calls the web app's internal callback API.
 **Part of moks-cms since 2026-11-26 (D-105).** It lived in its own repository, mrjithendar/moks-seo-agent, from
 2026-11-18 (split out of `services/seo-agent`) until it was merged back here with its history. So `moks-seo-agent#N` in
 docs and old commit messages refers to that repository's pull requests, and `moks-tech/moks-cms#N` in its old commit
-messages to this repository's. There is one image, `moks-cms`, built from the repository's one `Dockerfile`: the web app
-and this agent. A site's pod runs it as two containers: the site (`node server.js`) and the agent
-(`python -m app.main` in `/srv`).
+messages to this repository's. Its image is `moks-cms-runner`, built from `seo-agent/Dockerfile` (D-114) only when this
+folder's code changed (D-117); the website image (`moks-cms`, the root `Dockerfile`) has no copy of the agent. A site
+runs it as the agent's Deployment (`python -m app.main` in `/srv`), one pod per flow run (`python -m app.runner`) and the
+dispatcher CronJob ([EXECUTION.md](../docs/seo/EXECUTION.md)).
 
 | Path | What |
 |---|---|
@@ -40,7 +41,7 @@ The Postgres tests need `SEO_AGENT_TEST_DATABASE_URL` (pgvector, PostgreSQL 18) 
 
 ## Several agents at once
 
-Since D-105 every site pod has an agent container, so there are as many agents as the site has pods (KEDA scales them).
+A site may run more than one agent (from D-105 to D-114 every site pod had one, and KEDA scaled them).
 A flow run executes in the agent that started it; the run's Postgres advisory lock says that agent is alive.
 `app/runs.py` makes this safe: each agent sweeps, at start-up and every minute, only the queued/running runs whose lock
 nobody holds (or that are older than the flow wall-clock limit plus 5 minutes), never rows younger than 30 seconds,
@@ -316,11 +317,11 @@ Off unless both the URL and the token are set; every feature below then says so 
 
 - moks-cms's `.github/workflows/ci-moks-cms.yml` runs the agent's checks as the job `seo-agent` on every pull request:
   ruff, mypy, pytest with a pgvector PostgreSQL (with the contract tests), the RAG eval smoke and pip-audit.
-- The `image` job (pull requests) and `release` (merges into the default branch) build the one `moks-cms` image from
-  `../Dockerfile` and smoke-test it as the site (`scripts/smoke-site-image.sh`) and as the agent
-  (`scripts/smoke-seo-agent-image.sh`: both ports, the guarded endpoints, a PDF and an embedding). `release` pushes
-  `ghcr.io/mrjithendar/moks-cms:pr-<n>` and `:latest`. It tells no site and deploys nothing; the
-  `seo-agent:latest` image is no longer built.
+- The `image` job (pull requests) and `release` (merges into the default branch) build this folder's image,
+  `moks-cms-runner`, from `Dockerfile` when its code changed (D-117; `../scripts/changed-images.mjs`) and smoke-test it
+  as the agent (`scripts/smoke-runner-image.sh`, which runs `scripts/smoke-seo-agent-image.sh`: both ports, the guarded
+  endpoints, a PDF and an embedding). `release` pushes `ghcr.io/mrjithendar/moks-cms-runner:pr-<n>`, `:sha-<commit>`
+  and `:latest`. It tells no site and deploys nothing.
 - `.github/workflows/seo-agent-rag-eval.yml` is the manual retrieval evaluation with the production embedding model.
 
 Repository settings: none for the registry (the release pushes to `ghcr.io` with the run's `GITHUB_TOKEN`); the

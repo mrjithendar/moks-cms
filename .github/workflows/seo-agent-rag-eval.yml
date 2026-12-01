@@ -2,7 +2,7 @@ name: SEO agent RAG eval (manual)
 
 # The SEO agent's real retrieval evaluation (docs/seo/RAG.md "Evaluation"): the eval set in seo-agent/app/data/rag_eval.yaml
 # against the blog's MDX files (seo-agent/tests/fixtures/rag_corpus), with the production embedding model
-# (bge-small-en-v1.5 ONNX at the image's pinned revision and checksums, read from the repository's Dockerfile) and
+# (bge-small-en-v1.5 ONNX at the image's pinned revision and checksums, read from seo-agent/Dockerfile, the crews image) and
 # Postgres full-text search (pgvector service; the vector list is exact cosine in numpy). Run it after changing the
 # chunker, retrieval or the eval set. The reports are written to the job summary; commit the ones worth keeping under
 # docs/seo/rag-eval/.
@@ -48,25 +48,25 @@ jobs:
         run: pip install --quiet "uv==0.13.5"
       - name: Install locked dependencies
         run: uv sync --frozen --python python3.13
-      - name: Fetch the embedding model (same revision and checksums as the Dockerfile)
+      - name: Fetch the embedding model (same revision and checksums as seo-agent/Dockerfile)
         run: |
           set -euo pipefail
-          rev="$(sed -n 's/^ARG MODEL_REV=//p' ../Dockerfile)"
-          msha="$(sed -n 's/^ARG MODEL_SHA256=//p' ../Dockerfile)"
-          tsha="$(sed -n 's/^ARG TOKENIZER_SHA256=//p' ../Dockerfile)"
+          rev="$(sed -n 's/^ARG MODEL_REV=//p' Dockerfile)"
+          msha="$(sed -n 's/^ARG MODEL_SHA256=//p' Dockerfile)"
+          tsha="$(sed -n 's/^ARG TOKENIZER_SHA256=//p' Dockerfile)"
           mkdir -p "$RUNNER_TEMP/bge"
           curl -fsSL -o "$RUNNER_TEMP/bge/model.onnx" "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/$rev/onnx/model.onnx"
           curl -fsSL -o "$RUNNER_TEMP/bge/tokenizer.json" "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/$rev/tokenizer.json"
           echo "$msha  $RUNNER_TEMP/bge/model.onnx" | sha256sum -c -
           echo "$tsha  $RUNNER_TEMP/bge/tokenizer.json" | sha256sum -c -
-      - name: Fetch the reranker model (same revision and checksums as the Dockerfile; used by the *-rerank configs)
+      - name: Fetch the reranker model (same revision and checksums as seo-agent/Dockerfile; used by the *-rerank configs)
         run: |
           set -euo pipefail
-          repo="$(sed -n 's/^ARG RERANKER_REPO=//p' ../Dockerfile)"
-          rev="$(sed -n 's/^ARG RERANKER_REV=//p' ../Dockerfile)"
-          file="$(sed -n 's/^ARG RERANKER_FILE=//p' ../Dockerfile)"
-          msha="$(sed -n 's/^ARG RERANKER_SHA256=//p' ../Dockerfile)"
-          tsha="$(sed -n 's/^ARG TOKENIZER_SHA256=//p' ../Dockerfile)"
+          repo="$(sed -n 's/^ARG RERANKER_REPO=//p' Dockerfile)"
+          rev="$(sed -n 's/^ARG RERANKER_REV=//p' Dockerfile)"
+          file="$(sed -n 's/^ARG RERANKER_FILE=//p' Dockerfile)"
+          msha="$(sed -n 's/^ARG RERANKER_SHA256=//p' Dockerfile)"
+          tsha="$(sed -n 's/^ARG TOKENIZER_SHA256=//p' Dockerfile)"
           mkdir -p "$RUNNER_TEMP/reranker"
           curl -fsSL -o "$RUNNER_TEMP/reranker/model.onnx" "https://huggingface.co/$repo/resolve/$rev/$file"
           curl -fsSL -o "$RUNNER_TEMP/reranker/tokenizer.json" "https://huggingface.co/$repo/resolve/$rev/tokenizer.json"

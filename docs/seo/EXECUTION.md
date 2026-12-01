@@ -118,7 +118,8 @@ until it works. They are never executed in the service instead.
 
 `seo-agent/Dockerfile`: Ubuntu 26.04 LTS and uv pinned by digest, Python 3.13 by exact version, the locked production
 dependencies, the two baked models, user 10001, no web server. CI builds and smoke-tests it on every pull request
-(`scripts/smoke-runner-image.sh`) and releases `ghcr.io/mrjithendar/moks-cms-runner` with the web image's tags.
+(`scripts/smoke-runner-image.sh`) and releases `ghcr.io/mrjithendar/moks-cms-runner` when its code changed (D-117:
+since then it is the only image with the agent, in `local` and `kubernetes` mode alike; the website image has none).
 Dependabot proposes new digests; a new LTS or Python version is changed by hand.
 
 ## Turning it off
