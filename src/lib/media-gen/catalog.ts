@@ -177,9 +177,22 @@ export type Composition = {
 export function composePrompt(c: Composition): string {
   const own = [c.composition && `Composition: ${c.composition}.`, c.camera && `Camera: ${c.camera}.`, c.lighting && `Lighting: ${c.lighting}.`, c.background && `Background: ${c.background}.`, c.palette && `Colour palette: ${c.palette}.`].filter(Boolean) as string[];
   const preset = presetClauses(c.preset).filter((clause) => !own.some((o) => o.split(":")[0] === clause.split(":")[0]));
-  const avoid = [c.avoid?.trim(), c.preset?.avoid?.trim()].filter(Boolean).join(", ");
-  return [c.prompt.trim(), ...own, ...preset, avoid && `Avoid: ${avoid}.`].filter(Boolean).join(" ").slice(0, 3_800);
+  const listed = [c.avoid?.trim(), c.preset?.avoid?.trim()].filter(Boolean).join(", ");
+  const avoid = [listed, ...ALWAYS_AVOID.filter(([, said]) => !said.test(listed)).map(([words]) => words)].filter(Boolean).join(", ");
+  return [c.prompt.trim(), ...own, ...preset, `Avoid: ${avoid}.`].join(" ").slice(0, 3_800);
 }
+
+/**
+ * Always avoided, whatever the preset: the reviewer turns an image with a logo down as unsafe and nothing is kept
+ * (seo-agent/app/crews/visual.py REVIEW_TASK), and the crew's own prompts always avoid logos. Without this, a preset
+ * that does not list logos (Infographic, Editorial…) let the model draw the Docker whale for an article about
+ * container images (image generation #24, 2026-12-01).
+ */
+const ALWAYS_AVOID: [string, RegExp][] = [
+  ["logos", /\blogos?\b/i],
+  ["brand marks", /\bbrand marks?\b/i],
+  ["mascots", /\bmascots?\b/i],
+];
 
 /** "1536x1024" → 1.5; null for "auto" or anything else. */
 export function ratioOf(size: string): number | null {
