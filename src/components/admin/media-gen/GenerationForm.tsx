@@ -220,7 +220,7 @@ export function GenerationForm({
           </Field>
         )}
         {img && img.maxCount > 1 && (
-          <Field label="Number of images" htmlFor={id("count")} hint="Alternatives to choose from.">
+          <Field label="Number of images" htmlFor={id("count")} hint="One by default; more gives you alternatives to choose from (each one costs).">
             <Select id={id("count")} value={String(values.count)} disabled={disabled} onChange={(e) => set("count", Number(e.target.value))}>
               {Array.from({ length: img.maxCount }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>

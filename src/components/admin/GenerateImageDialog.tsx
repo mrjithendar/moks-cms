@@ -69,7 +69,7 @@ export function GenerateImageDialog({
         purpose: hint === undefined ? "featured" : "illustration",
         source: fromArticle ? "summary" : "prompt",
         prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary)) : inlinePrompt(title, hint),
-        count: 2,
+        // One image unless the person asks for more ("Number of images"; owner request 2026-12-01).
       }),
       rememberedEnhancement(),
       article,
