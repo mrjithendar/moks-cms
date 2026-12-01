@@ -158,7 +158,11 @@ describe("what the workspace offers", () => {
     expect(text).toContain("Lighting: dusk.");
     expect(text).not.toContain(preset.lighting);
     expect(text).toContain("isometric 3D illustration");
-    expect(text).toMatch(/Avoid: clutter, perspective distortion/);
+    expect(text).toMatch(/Avoid: clutter, perspective distortion, text, logos, brand marks, mascots\.$/); // logos listed once
+    // Whatever the preset: the reviewer turns a logo down as unsafe (image generation #24, the Docker whale).
+    const infographic = mergePresets(null).find((p) => p.id === "infographic")!;
+    expect(composePrompt({ prompt: "Container images.", preset: infographic })).toMatch(/Avoid: readable text, numbers, gibberish lettering, logos, brand marks, mascots\.$/);
+    expect(composePrompt({ prompt: "Container images." })).toBe("Container images. Avoid: logos, brand marks, mascots.");
     expect(nearestSize(["1024x1024", "1536x1024", "1024x1536"], 16 / 9)).toBe("1536x1024");
   });
 });
@@ -316,7 +320,7 @@ describe("the SEO agent's flow (callbacks)", () => {
     expect(row).toMatchObject({ mode: "crew", flow: "image_generation_flow", request: expect.objectContaining({ enhance: false }) });
     const j = await callbacks.mediaJobForAgent(id, "run-1");
     expect(j).toMatchObject({ enhance: false, prompt: words });
-    expect(j.asWritten).toBe(`${words} Avoid: purple.`);
+    expect(j.asWritten).toBe(`${words} Avoid: purple, logos, brand marks, mascots.`);
     expect(j.asWritten).not.toContain("Style:"); // not the Featured image's default look (Labelled diagram)
     await db.delete(schema.mediaGenerationJob);
     const own = await callbacks.mediaJobForAgent(await crewJob({ postId, source: "prompt", prompt: words, purpose: "featured", enhance: false, preset: "isometric" }), "run-1");
