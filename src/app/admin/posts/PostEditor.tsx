@@ -11,6 +11,7 @@ import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import type { Source } from "@/db/schema";
 import { isoToIstInput, istInputToIso } from "@/lib/ist";
 import type { PostFormValue } from "@/lib/post-form";
@@ -376,7 +377,7 @@ export function PostEditor({
           )}
 
           <Panel title="Featured image" open>
-            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
+            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, sections: sectionHeadings(v.body) }} />
           </Panel>
 
           <Panel title="Excerpt" open>

@@ -6,11 +6,36 @@
  */
 import type { FormValues } from "./GenerationForm";
 
-export type ArticleRef = { title: string; summary?: string | null };
+export type ArticleRef = { title: string; summary?: string | null; sections?: string[] | null };
 
-/** The words an article starts from when the prompt is used as written. */
+/** The words an article starts from when the prompt is used as written: its title, summary and section headings, so
+ * the image model names what the article covers instead of guessing (run #16's stage names were the model's own: that
+ * article had no summary). */
 export function articleWords(article: ArticleRef): string {
-  return [`An image for the article “${article.title.trim() || "Untitled"}”.`, (article.summary ?? "").trim()].filter(Boolean).join(" ");
+  const sections = (article.sections ?? []).filter(Boolean);
+  return [
+    `An image for the article “${article.title.trim() || "Untitled"}”.`,
+    (article.summary ?? "").trim(),
+    sections.length ? `Its sections: ${sections.join("; ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const NOT_A_TOPIC = /^(faq|frequently asked questions|conclusion|summary|tl;?dr|references|sources|further reading|next steps|wrapping up)$/i;
+
+/** The article's section headings (## in its Markdown), as plain words: at most 6, each at most 60 characters, without
+ * the ones that name no topic (FAQ, Conclusion, References…). */
+export function sectionHeadings(markdown: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const line of (markdown ?? "").split("\n")) {
+    const m = /^##\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!m) continue;
+    const text = m[1]!.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (text && !NOT_A_TOPIC.test(text) && !out.some((o) => o.toLowerCase() === text.toLowerCase())) out.push(text);
+    if (out.length === 6) break;
+  }
+  return out;
 }
 
 /**

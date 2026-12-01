@@ -6,6 +6,7 @@ import { Alert, Button, Field, Input, Spinner } from "@/components/ui/form";
 import type { FeaturedImage } from "@/db/schema";
 import { Dialog } from "./Dialog";
 import { mediaApi, useCapabilities, useJob, isActive, type OutputView } from "./media-gen/client";
+import { purposeById } from "@/lib/media-gen/catalog";
 import { rememberEnhancement, rememberedEnhancement, withEnhancement } from "./media-gen/enhancement";
 import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "./media-gen/GenerationForm";
 import { JobProgress } from "./media-gen/JobProgress";
@@ -16,6 +17,8 @@ export type GenerateOptions = {
   reason?: string;
   /** The saved post or page being edited: generation can then start from the article. */
   postId?: string | null;
+  /** The article's section headings (sectionHeadings): in the prompt when it is used as written. */
+  sections?: string[];
   /** "Generate video" (GenerateVideoDialog); absent on surfaces that only take images. */
   video?: { enabled: boolean; reason?: string; destinations?: { id: string; label: string }[] };
 };
@@ -61,12 +64,14 @@ export function GenerateImageDialog({
   hint?: string;
 }) {
   const fromArticle = hint === undefined && Boolean(options.postId);
-  const article = options.postId ? { title, summary } : null;
+  const article = options.postId ? { title, summary, sections: options.sections } : null;
   // "Improve my prompt with AI" starts as the person last left it in this browser (on by default).
   const start = (): FormValues =>
     withEnhancement(
       initialValues({
         purpose: hint === undefined ? "featured" : "illustration",
+        // The purpose's look is chosen visibly, so it also applies when the prompt is used as written (Explainer for covers).
+        preset: purposeById(hint === undefined ? "featured" : "illustration").preset ?? "",
         source: fromArticle ? "summary" : "prompt",
         prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary)) : inlinePrompt(title, hint),
         // One image unless the person asks for more ("Number of images"; owner request 2026-12-01).

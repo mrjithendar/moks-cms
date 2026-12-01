@@ -301,7 +301,7 @@ describe("the SEO agent's flow (callbacks)", () => {
     const postId = await post();
     const id = await crewJob({ postId, source: "content", prompt: "", purpose: "featured" });
     const j = await callbacks.mediaJobForAgent(id, "run-1");
-    expect(j).toMatchObject({ kind: "image", purpose: { id: "featured" }, preset: { id: "labelled-diagram", labels: true }, review: true, count: 2, article: { title: "How nodes share work", content: expect.stringContaining("The scheduler places pods.") }, backend: { alias: "moks-cms-image" } });
+    expect(j).toMatchObject({ kind: "image", purpose: { id: "featured" }, preset: { id: "explainer", labels: true }, review: true, count: 2, article: { title: "How nodes share work", content: expect.stringContaining("The scheduler places pods.") }, backend: { alias: "moks-cms-image" } });
     expect(JSON.stringify(j)).not.toContain(KEY);
   });
 
@@ -329,7 +329,7 @@ describe("the SEO agent's flow (callbacks)", () => {
   it("gives a labelled look the article's text, whatever the source, so its labels can be copied from it", async () => {
     const postId = await post();
     const cover = await callbacks.mediaJobForAgent(await crewJob({ postId, source: "summary", prompt: "", purpose: "featured" }), "run-1");
-    expect(cover.preset).toMatchObject({ id: "labelled-diagram", labels: true });
+    expect(cover.preset).toMatchObject({ id: "explainer", labels: true });
     expect(cover.article).toMatchObject({ summary: "Scheduling across three nodes.", content: expect.stringContaining("The scheduler places pods.") });
     // Another look keeps the source's rule: no text from a summary request, and no labels.
     await db.delete(schema.mediaGenerationJob);
