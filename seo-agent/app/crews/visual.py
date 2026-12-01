@@ -16,11 +16,19 @@ model still come from this crew's configuration. Alt text is written from the im
 
 No agent has a tool: none can fetch, publish or write anywhere. The image model is not called here: the web app calls
 LiteLLM's media API (moks-cms/src/lib/media-gen) when the flow asks.
+
+A look with labels (preset `labels`, the web app's "Labelled diagram", an article cover's default since 2026-12-01)
+lifts the no-text rule for its labels only. The rules for it are code, after each task's editable text: the art director
+lists 4–10 labels copied from the article, a label the article does not contain is dropped (`checked_labels`), the
+prompt quotes each one, and the reviewer reads every word (a missing, misspelled or extra word is not accepted).
 """
 
 from __future__ import annotations
 
 import base64
+import json
+import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,14 +44,16 @@ from .common import UNTRUSTED, AgentDef, CrewRun, build_agents, make_crew, run_c
 from .config import CrewDef, Effective, TaskDef
 from .promotion import parse_output
 
-PROMPT_VERSION = "visual-crew-v1"
+log = logging.getLogger("seo_agent.crews.visual")
+
+PROMPT_VERSION = "visual-crew-v2"
 
 AGENTS = [
     AgentDef(
         "art_director",
         "Image brief agent",
         "Understand what the image is for and plan it: subject, audience, style, shape, composition and constraints.",
-        "You art-direct images for an engineering publication. You plan from what the person asked and what the article actually says, choose one clear subject, and never plan text, logos, brand marks or real people.",
+        "You art-direct images for an engineering publication. You plan from what the person asked and what the article actually says, choose one clear subject, and never plan logos, brand marks or real people. You plan no text, except the labels of a look that has them, copied from the article.",
         [],
         2000,
     ),
@@ -51,7 +61,7 @@ AGENTS = [
         "prompt_engineer",
         "Prompt engineering agent",
         "Turn the brief into one precise generation prompt for the image or video model, and list what it must avoid.",
-        "You write prompts for image and video models. You describe concrete visual things (subject, setting, composition, camera, lighting, colours, medium) in plain sentences, and you never ask for readable text.",
+        "You write prompts for image and video models. You describe concrete visual things (subject, setting, composition, camera, lighting, colours, medium) in plain sentences, and you never ask for readable text other than the labels a brief lists.",
         [],
         2000,
     ),
@@ -78,7 +88,7 @@ BRIEF_TASK = (
     "Plan one {kind} for the request in the request block (and the article in the article block, when there is one).\n"
     "- The purpose block says what it is for and its rules; the preset block describes the chosen look; the controls are the person's own choices and win over the preset.\n"
     "- One clear subject that a reader understands at a glance; say how it is composed for the given size.\n"
-    "- List what must be visible and what must not appear. No readable text, logos, trademarks or real people.\n"
+    "- List what must be visible and what must not appear. No logos, trademarks or real people, and no readable text unless the look has labels (then only those).\n"
     "- When revising (a review block is present), change the plan so the reviewer's problems cannot recur."
 )
 BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "must_include": ["..."], "avoid": ["..."]} and nothing else.'
@@ -108,6 +118,23 @@ METADATA_TASK = (
 )
 METADATA_CONTRACT = 'Return JSON matching ImageMeta: filename, title, alt, caption, description, tags.'
 
+# A look with labels (code, not editable: after each task's own text). The words must be the article's, never invented.
+LABELS_BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "labels": ["..."], "must_include": ["..."], "avoid": ["..."]} and nothing else.'
+LABELS_BRIEF = (
+    "This look is a labelled diagram: the image shows the system, parts or steps the article describes, with short labels and no other words.\n"
+    "- labels: 4 to 10, each 1 to 4 words copied exactly from the article block (the names of the tools, services, components, steps or places it describes), spelled and capitalised as the article writes them. A label the article does not contain is dropped.\n"
+    "- In composition, say where each label sits: on which box, band or arrow. No title, sentence, number, code or any other text.\n"
+    "- Do not put text, letters or labels under avoid. Logos, brand marks and real people stay out."
+)
+LABELS_PROMPT = (
+    "The brief is a labelled diagram: write every label from the brief's labels in double quotes, exactly as written there, and say where it sits "
+    "(which box, band or arrow). Ask for large, clean sans-serif lettering and no other words, numbers or titles. Do not put text, letters or labels under avoid."
+)
+# An avoid item that bans all text would contradict the labels: dropped for a labelled look (a qualified one stays).
+_TEXT_BAN = re.compile(r"^(?:any|all|no)?\s*(?:readable|visible|legible)?\s*(?:text|letters|lettering|labels?|words|typography|captions?)\b", re.I)
+_TEXT_BAN_KEEP = re.compile(r"gibberish|misspel|garbled|other than|except|extra|long|small|tiny", re.I)
+LABELLED_AVOID = ["any words other than the quoted labels", "misspelled or invented words", "watermarks", "logos"]
+
 CREW = CrewDef(
     crew="visual",
     label="Visual crew",
@@ -136,6 +163,7 @@ class VisualBrief(_Out):
     composition: str = ""
     lighting: str = ""
     palette: str = ""
+    labels: list[str] = Field(default_factory=list)
     must_include: list[str] = Field(default_factory=list)
     avoid: list[str] = Field(default_factory=list)
 
@@ -178,19 +206,60 @@ def default_alias(settings: Settings) -> str:
     return settings.llm_model
 
 
+def labelled(job: dict[str, Any]) -> bool:
+    """The chosen look has labels (the web app's preset `labels`, e.g. Labelled diagram)."""
+    return bool((job.get("preset") or {}).get("labels"))
+
+
 def needs_art_director(job: dict[str, Any]) -> bool:
-    """A custom request with no article and no second attempt: the person has said what they want."""
-    return bool(job.get("article")) or str((job.get("purpose") or {}).get("id") or "custom") != "custom"
+    """A custom request with no article and no second attempt: the person has said what they want. A labelled look
+    always gets a brief: its labels are planned there."""
+    return bool(job.get("article")) or labelled(job) or str((job.get("purpose") or {}).get("id") or "custom") != "custom"
+
+
+def _squash(text: str) -> str:
+    return " ".join(re.sub(r"[“”\"'‘’`]", " ", text).lower().split())
+
+
+def checked_labels(labels: list[str], job: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """(kept, dropped): a label is kept only if the article (title, summary, text) or the request contains it, ignoring
+    case, quotes and spacing. At most 10, each at most 40 characters, no duplicates."""
+    article = job.get("article") or {}
+    source = _squash(" ".join(str(article.get(k) or "") for k in ("title", "summary", "content")) + " " + str(job.get("prompt") or ""))
+    kept: list[str] = []
+    dropped: list[str] = []
+    for raw in labels:
+        label = " ".join(str(raw).split()).strip(" .,:;\"'“”")
+        if not label or label.lower() in (k.lower() for k in kept):
+            continue
+        if len(label) <= 40 and _squash(label) and _squash(label) in source and len(kept) < 10:
+            kept.append(label)
+        else:
+            dropped.append(label)
+    return kept, dropped
 
 
 def final_prompt(plan: PromptPlan, job: dict[str, Any]) -> str:
-    """The prompt sent to the model: the crew's, plus everything to avoid (the media API has no negative prompt)."""
+    """The prompt sent to the model: the crew's, plus everything to avoid (the media API has no negative prompt). A
+    labelled look keeps its quoted labels: nothing that bans all text is added, only words other than the labels."""
     preset = job.get("preset") or {}
     controls = job.get("controls") or {}
-    always = ["text", "letters", "watermarks", "logos"]
+    words = labelled(job)
+    always = LABELLED_AVOID if words else ["text", "letters", "watermarks", "logos"]
     avoid = [str(a).strip() for a in [*plan.avoid, *str(preset.get("avoid") or "").split(","), *str(controls.get("avoid") or "").split(","), *always]]
+    if words:
+        avoid = [a for a in avoid if a in always or not (_TEXT_BAN.match(a) and not _TEXT_BAN_KEEP.search(a))]
     unique = ", ".join(dict.fromkeys(a.lower() for a in avoid if a))
     return f"{' '.join(plan.prompt.split())[:3200]} Avoid: {unique}."[:4000]
+
+
+def labels_review(labels: list[str]) -> str:
+    """The reviewer's rule for a labelled image: these words and no others, each spelled exactly."""
+    return (
+        f"This image is a labelled diagram. The only words allowed are these labels: {json.dumps(labels, ensure_ascii=False)}.\n"
+        "- Read every word in the image. accept: false if a label is missing or misspelled, or if any other word, letter or number appears.\n"
+        "- Put each wrong or extra word in issues, as you read it, and each missing label in missing."
+    )
 
 
 def request_blocks(job: dict[str, Any], review: dict[str, Any] | None = None) -> str:
@@ -220,6 +289,7 @@ class VisualCrew:
         from crewai import Task
 
         kind = "video" if job.get("kind") == "video" else "image"
+        words = kind == "image" and labelled(job)
         with_brief = needs_art_director(job) or review is not None
         ctx = ToolContext(self.web, self.retriever, self.settings.docs_allowlist)
         blocks = request_blocks(job, review)
@@ -230,10 +300,11 @@ class VisualCrew:
             agents = build_agents(cfg.agents(keys), self.settings, self.llm, loop, run, ctx, draft_id=None, purpose="crew", prompt_version=cfg.prompt_version, crew="visual", default_model=default_alias(self.settings))
             tasks: list[Any] = []
             if with_brief:
-                tasks.append(Task(description=f"{cfg.instructions('brief', kind=kind)}\n{BRIEF_CONTRACT}\n\n{blocks}", expected_output=cfg.expected_output("brief"), agent=agents["art_director"], output_pydantic=VisualBrief))
+                contract = f"{LABELS_BRIEF_CONTRACT}\n{LABELS_BRIEF}" if words else BRIEF_CONTRACT
+                tasks.append(Task(description=f"{cfg.instructions('brief', kind=kind)}\n{contract}\n\n{blocks}", expected_output=cfg.expected_output("brief"), agent=agents["art_director"], output_pydantic=VisualBrief))
             tasks.append(
                 Task(
-                    description=f"{cfg.instructions('prompt', kind=kind)}\n{PROMPT_CONTRACT}" + ("" if with_brief else f"\n\n{blocks}"),
+                    description=f"{cfg.instructions('prompt', kind=kind)}\n{PROMPT_CONTRACT}" + (f"\n{LABELS_PROMPT}" if words else "") + ("" if with_brief else f"\n\n{blocks}"),
                     expected_output=cfg.expected_output("prompt"),
                     agent=agents["prompt_engineer"],
                     context=list(tasks) or None,
@@ -247,6 +318,12 @@ class VisualCrew:
         plan = parse_output(o.output, PromptPlan)
         brief = parse_output(getattr(tasks_made[0], "output", None), VisualBrief) if with_brief and tasks_made else None
         status, reason = o.status, o.reason
+        if words and brief is not None:
+            brief.labels, dropped = checked_labels(brief.labels, job)
+            if dropped:
+                log.warning(f"Labels not found in the article, left out: {', '.join(dropped)[:300]}", extra={"event": "visual_labels_dropped", "dropped": len(dropped), "kept": len(brief.labels)})
+            if brief.labels:
+                log.info(f"Labels from the article: {', '.join(brief.labels)[:300]}", extra={"event": "visual_labels", "kept": len(brief.labels)})
         if plan is None or len(plan.prompt.strip()) < 10:
             return PlanResult(brief.model_dump() if brief else None, "", "incomplete", reason or "the prompt engineer's output did not match the schema", o.tokens, o.cost_usd)
         return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens, o.cost_usd)
@@ -276,7 +353,9 @@ class VisualCrew:
 
     async def review(self, job: dict[str, Any], cfg: Effective, brief: dict[str, Any] | None, prompt: str, media_type: str, data: bytes) -> tuple[ImageReview | None, float, int]:
         blocks = "\n\n".join([data_block("brief", brief or {"request": job.get("prompt")}), data_block("purpose", job.get("purpose") or {}), data_block("prompt_used", prompt[:1500])])
-        return await self._look(cfg, "reviewer", "review", REVIEW_CONTRACT, ImageReview, blocks, (media_type, data))
+        labels = [str(x) for x in (brief or {}).get("labels") or []] if labelled(job) else []
+        contract = f"{REVIEW_CONTRACT}\n{labels_review(labels)}" if labels else REVIEW_CONTRACT
+        return await self._look(cfg, "reviewer", "review", contract, ImageReview, blocks, (media_type, data))
 
     async def describe(self, job: dict[str, Any], cfg: Effective, media_type: str, data: bytes) -> tuple[ImageMeta | None, float, int]:
         article = job.get("article") or {}
