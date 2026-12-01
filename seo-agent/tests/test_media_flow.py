@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from app.crews import config as crew_config
-from app.crews.visual import PromptPlan, final_prompt, needs_art_director
+from app.crews.visual import PromptPlan, checked_labels, final_prompt, labelled, needs_art_director
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
 from app.llm_gateway import GatewayError, LlmNotConfigured
 from app.main import memory_container
@@ -155,6 +155,59 @@ def test_prompt_composition_and_when_a_brief_is_needed() -> None:
     assert p == "Three nodes. Avoid: people, perspective distortion, purple, text, letters, watermarks, logos."
     assert needs_art_director(job())
     assert not needs_art_director({"purpose": {"id": "custom"}, "article": None})
+
+
+# The Labelled diagram look (web app preset labels: true), an article cover's default since 2026-12-01.
+ARTICLE_TEXT = "Terraform creates the servers and Cloudflare DNS. Ansible installs k3s and HAProxy on the workers. The Istio gateway ends TLS."
+
+
+def labelled_job(**over: Any) -> dict[str, Any]:
+    return job(
+        preset={"id": "labelled-diagram", "label": "Labelled diagram", "clauses": ["Style: clean flat technical diagram."], "avoid": "logos, small text, gibberish lettering", "labels": True},
+        article={"title": "Building a Contabo k3s Cluster", "summary": "One GitHub Actions workflow.", "content": ARTICLE_TEXT},
+        controls={},
+        **over,
+    )
+
+
+def test_a_labelled_look_keeps_its_labels_and_only_the_articles_words() -> None:
+    lj = labelled_job()
+    assert labelled(lj) and not labelled(job())
+    assert needs_art_director({"purpose": {"id": "custom"}, "article": None, "preset": {"labels": True}})  # labels are planned in the brief
+    # Words the article does not contain are dropped; case, quotes and spacing do not matter; no duplicates.
+    kept, dropped = checked_labels(["Terraform", "“Ansible”", "github  actions", "terraform", "Kubernetes control plane", "Load balancer", "Istio gateway"], lj)
+    assert kept == ["Terraform", "Ansible", "github actions", "Istio gateway"] and dropped == ["Kubernetes control plane", "Load balancer"]
+    assert checked_labels([f"Label {i}" for i in range(12)], {"prompt": " ".join(f"Label {i}" for i in range(12))})[0] == [f"Label {i}" for i in range(10)]
+    # Nothing that bans all text is added or kept; a qualified ban stays.
+    p = final_prompt(PromptPlan(prompt='Boxes "Terraform" and "Ansible".', avoid=["Any readable text, letters or numbers", "text", "people", "words other than the labels"]), lj)
+    assert p == 'Boxes "Terraform" and "Ansible". Avoid: people, words other than the labels, logos, small text, gibberish lettering, any words other than the quoted labels, misspelled or invented words, watermarks.'
+    # Without labels nothing changes.
+    assert final_prompt(PromptPlan(prompt="Nodes.", avoid=["text"]), job()).endswith("Avoid: text, perspective distortion, purple, letters, watermarks, logos.")
+
+
+async def test_a_labelled_cover_plans_checks_and_reviews_the_articles_labels(llm: Any) -> None:
+    from app.crews.visual import ImageMeta, ImageReview
+
+    web = MediaWeb(job_row=labelled_job(count=1))
+    brief = json.dumps({"subject": "How the cluster is built", "composition": "three bands", "labels": ["Terraform", "Ansible", "HAProxy", "Istio gateway", "Load balancer"], "avoid": ["any readable text"]})
+    plan = json.dumps({"prompt": 'A flat diagram: a box "Terraform" leads to "Ansible", then "HAProxy" and "Istio gateway".', "avoid": ["text", "people"]})
+    llm.queue("crew", brief, plan)
+    llm.queue("crew.visual.review", ImageReview.model_validate(GOOD))
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+
+    brief_call, prompt_call, review_call = llm.calls[0], llm.calls[1], llm.calls[2]
+    assert "This look is a labelled diagram" in brief_call.user and '"labels": ["..."]' in brief_call.user
+    assert ARTICLE_TEXT in brief_call.user  # the labels come from the article's text
+    assert "write every label from the brief's labels in double quotes" in prompt_call.user
+    # The reviewer checks exactly the labels found in the article; the invented one is gone everywhere it is kept.
+    assert 'The only words allowed are these labels: ["Terraform", "Ansible", "HAProxy", "Istio gateway"]' in review_call.user
+    [done] = web.of("complete")
+    assert done["brief"]["labels"] == ["Terraform", "Ansible", "HAProxy", "Istio gateway"]
+    [generated] = web.of("generate")
+    assert '"Terraform"' in generated["prompt"] and "Avoid: people, logos, small text, gibberish lettering, any words other than the quoted labels" in generated["prompt"]
+    assert ", text," not in generated["prompt"] and "letters" not in generated["prompt"]
 
 
 async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:

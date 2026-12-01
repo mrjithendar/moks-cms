@@ -59,7 +59,8 @@ export async function mediaJobForAgent(jobId: string, run: string | null) {
       ? {
           title: p.title,
           summary: j.source === "title" ? null : p.description,
-          content: j.source === "content" ? plainText(p.body ?? "", 8_000) : null,
+          // A labelled look copies its labels from the article, so it always gets the text, whatever the source says.
+          content: j.source === "content" || preset?.labels ? plainText(p.body ?? "", 8_000) : null,
           category: p.category,
           tags: p.tags,
         }
@@ -73,7 +74,7 @@ export async function mediaJobForAgent(jobId: string, run: string | null) {
       source: j.source,
       title: j.title,
       purpose: { id: purpose.id, label: purpose.label, guidance: purpose.guidance },
-      preset: preset ? { id: preset.id, label: preset.label, clauses: presetClauses(preset), avoid: preset.avoid } : null,
+      preset: preset ? { id: preset.id, label: preset.label, clauses: presetClauses(preset), avoid: preset.avoid, labels: preset.labels === true } : null,
       controls: req.controls ?? {},
       size: req.size ?? null,
       transparent: req.background === "transparent",

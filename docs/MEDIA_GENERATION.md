@@ -102,6 +102,10 @@ Reference images use `/v1/images/edits`: say in the prompt whether you want a va
 style. **Not offered**: masked inpainting and outpainting (no mask editor here).
 
 Image models cannot write reliable text. Diagrams and infographics come out as shapes and icons; add labels afterwards.
+The exception is the **Labelled diagram** look, the default for an article's cover (2026-12-01): the Visual crew reads
+the article, plans 4–10 short labels copied from it (a label the article does not contain is dropped), writes each one in
+quotes in the prompt, and the reviewer reads every word in the image: a missing, misspelled or extra word sends it back
+for another attempt. For a reference diagram that must be exact, draw it in a diagram tool.
 
 ## Storage
 

@@ -8,6 +8,11 @@
  * avoid), not a string of keywords: the prompt engineer works its fields into the prompt, and without the crew
  * composePrompt() writes them as clauses after the request.
  *
+ * One look has words: "Labelled diagram" (labels: true), the default for an article's cover since 2026-12-01, when the
+ * owner asked for covers like the article's own drawn diagrams instead of abstract shapes. With it the crew reads the
+ * article's text, plans 4–10 short labels copied from it, and the reviewer reads every word in the image (a missing,
+ * misspelled or extra word sends it back). Only code sets `labels`: an admin's own preset never has words.
+ *
  * Admins edit the presets in Settings → AI & models → Image & video generation (setting `media_gen_presets`): change
  * any field of a built-in one, switch one off, or add their own. The code's list is the default.
  */
@@ -27,7 +32,7 @@ export type Purpose = {
 };
 
 export const PURPOSES: Purpose[] = [
-  { id: "featured", label: "Featured image", kinds: ["image"], aspect: 16 / 9, preset: "editorial", description: "The cover of an article: at the top of the post, in listings and in link previews.", guidance: "A single clear subject that says what the article is about at a glance, even as a small thumbnail. Leave calm space; no text in the image." },
+  { id: "featured", label: "Featured image", kinds: ["image"], aspect: 16 / 9, preset: "labelled-diagram", description: "The cover of an article: at the top of the post, in listings and in link previews.", guidance: "Show what the article is actually about, at a glance and even as a small thumbnail: with the labelled diagram look, the system or steps the article describes, labelled with the article's own names. Leave a calm margin. No text other than a look's labels." },
   { id: "illustration", label: "Article illustration", kinds: ["image"], aspect: 3 / 2, preset: "flat-illustration", description: "An image inside the article that explains one idea or section.", guidance: "Explain the one idea of the section visually, simply enough to grasp in two seconds. No text or labels." },
   { id: "architecture", label: "Technical architecture illustration", kinds: ["image"], aspect: 16 / 9, preset: "isometric", description: "Systems, services and how they connect, as an illustration (not an exact diagram).", guidance: "Components as distinct objects connected by clear flows; consistent iconography; no text, labels, logos or vendor marks (models garble text and logos are trademarks). Say in the alt text that it is an illustration, not a reference diagram." },
   { id: "diagram", label: "Kubernetes and cloud diagram", kinds: ["image"], aspect: 16 / 9, preset: "technical", description: "Clusters, nodes, pods, networks and cloud services, drawn as a clean conceptual picture.", guidance: "Containers, nodes and networks as simple geometric shapes with arrows; no readable text, product logos or official icons. For an exact diagram with labels, use a diagram tool instead." },
@@ -57,6 +62,8 @@ export type Preset = {
   enabled: boolean;
   /** true for the code's presets (an admin's edit keeps it builtin; Reset goes back to the code). */
   builtin: boolean;
+  /** The look has short labels copied from the article (the crew plans them, the reviewer checks every word). Code only. */
+  labels?: boolean;
 };
 
 const P = (id: string, label: string, description: string, style: string, lighting: string, composition: string, palette: string, details: string, avoid = ""): Preset => ({ id, label, description, style, lighting, composition, palette, details, avoid, enabled: true, builtin: true });
@@ -66,6 +73,20 @@ export const BUILTIN_PRESETS: Preset[] = [
   P("cinematic", "Cinematic", "A still from a film.", "cinematic film still, anamorphic look", "dramatic low-key lighting with a rim light", "wide shot, strong leading lines, subject off-centre", "teal and amber colour grade", "atmospheric haze, high dynamic range"),
   P("minimalist", "Minimalist", "One subject, lots of space.", "minimalist composition, simple forms", "even, soft light", "single subject, generous negative space, centred or on a third", "two or three muted colours", "clean edges, no clutter", "busy background, many objects"),
   P("editorial", "Editorial", "A magazine cover illustration for an article.", "modern editorial illustration, conceptual and metaphorical", "soft studio light", "one strong central metaphor, calm background with room around the subject", "harmonious brand-friendly palette with one accent colour", "refined shapes, subtle texture"),
+  {
+    ...P(
+      "labelled-diagram",
+      "Labelled diagram",
+      "A clean diagram of what the article describes, with short labels from the article, like a drawn figure.",
+      "clean flat technical diagram, like a figure drawn in a diagram tool: rounded rectangles grouped into a few bands or lanes, joined by arrows",
+      "flat, no lighting effects or shadows",
+      "a clear left-to-right or top-to-bottom flow, three or four groups, generous spacing and margins, readable as a thumbnail",
+      "white or off-white background, navy and slate boxes, one accent colour for the main path",
+      "short labels in a large, clean sans-serif, spelled exactly; consistent box and arrow weight",
+      "logos, product icons, long sentences, small text, gibberish lettering, 3D, photorealism",
+    ),
+    labels: true,
+  },
   P("technical", "Technical illustration", "Clear, precise, explanatory.", "clean technical illustration, precise lines, consistent icon style", "flat, even light", "orderly layout, clear flow from left to right, components grouped", "cool blues and greys with one accent colour", "crisp vector-like edges, no ornament", "readable text, labels, logos, official product icons"),
   P("isometric", "Isometric architecture", "Systems drawn in isometric 3D.", "isometric 3D illustration, 30-degree axonometric view", "soft global illumination, gentle shadows", "components arranged on a grid, connected by glowing paths", "cool palette, dark background with luminous accents", "clean geometry, consistent scale", "perspective distortion, text, logos"),
   P("3d-render", "3D render", "A clean modern 3D render.", "high-quality 3D render, soft materials, subtle subsurface scattering", "studio lighting, large softbox, soft shadows", "centred subject on a seamless backdrop", "pastel or neutral palette", "smooth surfaces, fine bevels"),
