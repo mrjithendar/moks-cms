@@ -1,7 +1,9 @@
 # Ask the Blog and retrieval (SEO v3, updated for v4)
 
 A public assistant that answers **only from this site's articles**, with a citation for every statement, plus the
-pgvector index the agents also use for related articles and internal links. It's **off until an admin turns it on**
+article index the agents also use for related articles and internal links. Since D-119 that index is the shared
+moks-rag service's `cms_content` collection (Qdrant), not the agent's own pgvector table: see "The article index
+(D-119)" below. It's **off until an admin turns it on**
 (Admin → Automation & AI → Ask the Blog; see "Admin settings" below).
 
 ## Admin settings (D-89)
@@ -172,6 +174,63 @@ job clusters them with the same token-set clustering as Search Console queries. 
 opportunities → Content gaps → "Asked on site"**, with their own source label, separate from GSC numbers. Questions
 that look like they contain personal data are never shown. "Send to editorial calendar" creates an idea that the
 crew can then draft.
+
+## The article index (D-119)
+
+One index of the published posts, in one place: the shared **moks-rag** service (`mrjithendar/moks-rag`, namespace
+`rag`), collection `cms_content` in Qdrant, embedded with bge-m3 (dense) and BM25 (sparse). Until D-119 the agent
+also kept its own copy in PostgreSQL (`seo_article_chunks`, pgvector) and Ask the Blog searched that copy; every post
+was chunked and embedded twice, and moks-rag's evaluation and models tuned a search no reader used.
+
+| | |
+|---|---|
+| Who writes it | The web app, never the agent: publishing, updating or unpublishing a post queues a `rag_sync` job (`docs/RAG.md`, `src/lib/rag/sync.ts`). |
+| Who reads it | `seo-agent/app/rag_index.py` `MoksRagIndex`, the agent's only `Retriever`: Ask the Blog, the public MCP `search_articles`, the crews' `vector_search`, the news desk's "already on the site" check, related articles (`optimize_article_flow`, `seo_ml_flow`) and `internal_linking_flow`. |
+| Search | `POST /query` on rag-api (`include_answer: false`, `filters: {status: "published"}`, `min_dense_score` = the caller's floor), up to `RAG_CANDIDATES` (20, at most 50) passages. rag-api's order is kept; then one hit per passage, at most `RAG_MAX_PER_ARTICLE` (3) per article, and this service's reranker when it is on. |
+| `Hit.score` | rag-api's `dense_score`: bge-m3 cosine, comparable across questions. `Hit.fused` is rag-api's rank-fusion score. |
+| Section links | rag-api stores a passage's heading path, not its anchor. The anchor is the github-slugger id of the innermost heading; a heading that repeats in one article gets the first one's anchor. |
+| Similar articles | The article's title and h1–h3 headings searched against every other article, each scored by its best passage's cosine (the pgvector index compared the article's mean chunk vector; rag-api returns no vectors). |
+| Cache key | `version()` = the collection's doc_ids (`POST /documents/list`) and a counter this process bumps when it asks for a reindex. rag-api does not say when a stored post's text changed, so an **edited** post's cached answers live until `ASK_BLOG_CACHE_TTL_SECONDS` (15 minutes) at most. |
+| Reindex | `reindex_flow` (and the publish flow's reindex step) asks the web app to queue the posts' sync jobs again (`POST /rag/posts/queue`). `rag_reindex_flow` (Settings → Integrations → Hybrid RAG → Reindex all posts) sends every post and reports on each. rag-api embeds only what changed, so `full` and `force` change nothing. |
+| Without moks-rag | No `RAG_API_URL` or `RAG_BEARER_TOKEN` in the agent's deployment: the index is unavailable, Ask the Blog answers with the fallback and the flows skip related articles, as they did without pgvector. `/ready` says so in `notes`. |
+| Admin page | `/admin/article-index`: posts in the collection as the agent sees it (`GET /article-index`) and the web app's sync jobs. Chunks and vectors are browsed in moks-rag's Qdrant dashboard. |
+
+**The floor.** `ASK_BLOG_MIN_SCORE` now reads bge-m3 cosines whatever `EMBEDDINGS_PROVIDER` the agent uses for its
+own vectors, so its default is `app/calibration.py` `BGE_M3.ask_min_score` (0.52). That value is still the interim
+one (bge-small's 0.66 mapped onto bge-m3's spread), not a floor calibrated on the eval set: calibrate it from
+moks-rag's weekly `rag-eval` report (its no-answer questions' `dense_score`) and save it under Settings → Retrieval. **A
+floor saved in the admin while the index was bge-small's (0.66) must be cleared or lowered, or most questions fall
+back.**
+
+**What still uses the agent's own embeddings model** (`EMBEDDINGS_PROVIDER`): the news desk (clustering, duplicates)
+and the SEO-side ML, which compare their own vectors with each other. The news desk's "update candidate" check
+compares the article index's cosine with a fixed 0.86 that was set on bge-small; on bge-m3 cosines it fires less
+often. Open, see D-119.
+
+**Depends on.** Ask the Blog now needs rag-api and its bge-m3 to answer (one query embedding per question, on CPU).
+The moks-rag client retries a failed search (3 attempts, `RAG_QUERY_TIMEOUT_SECONDS` each); when rag-api stays down
+the question gets the "unavailable" answer.
+
+### Removing the old table
+
+The service no longer creates, writes or reads `seo_article_chunks` (or `seo_article_chunks_next`). Nothing drops it:
+it stays, unused, so that the previous image can be rolled back to and still answer. Once the new index has served
+Ask the Blog for as long as you want a rollback to be possible, a person drops it:
+
+```sql
+drop table if exists seo_article_chunks_next;
+drop table if exists seo_article_chunks;
+```
+
+The `vector` extension stays: the news desk's tables use it. `scripts/db-role.sql` still names the two tables (the
+role owns them until they are dropped).
+
+**Sections below that describe the old index.** "Chunking", "Embeddings", "Index and reindexing", "Retrieval (v5)"
+and the 2026-11-10 results describe the agent's own chunker, embeddings and pgvector table. The chunker, the
+embeddings providers and the fusion code remain for the offline evaluation harness (`scripts/rag_eval.py`,
+`app/rag_eval.py`), the news desk and the ML; they no longer decide what Ask the Blog retrieves. The live retrieval
+evaluation (`seo_ml_flow` → `rag_eval`) now measures moks-rag through `MoksRagIndex`; section-anchor hits follow the
+anchor rule above.
 
 ## Chunking (v5: token budget)
 

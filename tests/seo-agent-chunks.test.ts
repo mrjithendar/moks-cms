@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { AgentError, chunkArticles, chunkOverview, chunkRow, chunkRows } = await import("@/lib/seo-agent/client");
+const { AgentError, articleIndexOverview } = await import("@/lib/seo-agent/client");
 const { GUIDE } = await import("@/lib/user-guide");
 
 const env = { SEO_AGENT_URL: "http://agent:8080/", SEO_AGENT_TOKEN: "t".repeat(40) };
@@ -19,37 +19,26 @@ function fake(status = 200, body: unknown = {}) {
 
 const path = (c: { url: string }) => c.url.replace("http://agent:8080", "");
 
-describe("Article index client (/admin/article-index → seo-agent app/chunk_browser.py, D-103)", () => {
-  it("reads with the bearer token and GET only", async () => {
-    const f = fake(200, { available: true, tables: [] });
-    await chunkOverview(f.deps);
-    await chunkArticles({}, f.deps);
-    await chunkRows({}, f.deps);
-    await chunkRow(7, "live", f.deps);
-    expect(f.calls.map((c) => [c.init.method, path(c)])).toEqual([
-      ["GET", "/chunks"],
-      ["GET", "/chunks/articles"],
-      ["GET", "/chunks/rows"],
-      ["GET", "/chunks/rows/7?table=live"],
-    ]);
-    for (const c of f.calls) expect((c.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${"t".repeat(40)}`);
-  });
-
-  it("sends the table, filters and paging in the agent's names, encoded", async () => {
-    const f = fake(200, { items: [] });
-    await chunkArticles({ table: "rebuild", q: "cert-manager & TLS", offset: 25, limit: 25 }, f.deps);
-    await chunkRows({ articleId: "6f9619ff-8b86-d011-b42d-00c04fc964ff", q: "100%", offset: 0, limit: 25 }, f.deps);
-    expect(f.calls.map(path)).toEqual([
-      "/chunks/articles?table=rebuild&q=cert-manager+%26+TLS&offset=25&limit=25",
-      "/chunks/rows?article_id=6f9619ff-8b86-d011-b42d-00c04fc964ff&q=100%25&offset=0&limit=25",
-    ]);
+describe("Article index client (/admin/article-index → seo-agent app/rag_index.py, D-119)", () => {
+  it("reads the overview with the bearer token and GET only", async () => {
+    const body = { backend: "moks-rag", available: true, reason: "", collection: "cms_content", url: "http://rag-api.rag.svc.cluster.local:8000", documents: 41, error: null };
+    const f = fake(200, body);
+    expect(await articleIndexOverview(f.deps)).toEqual(body);
+    expect(f.calls.map((c) => [c.init.method, path(c)])).toEqual([["GET", "/article-index"]]);
+    expect((f.calls[0]!.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${"t".repeat(40)}`);
   });
 
   it("surfaces the agent's refusal with its status", async () => {
-    const f = fake(404, { error: "no rebuild is running" });
-    const err = await chunkRows({ table: "rebuild" }, f.deps).catch((e: unknown) => e);
+    const f = fake(503, { error: "starting" });
+    const err = await articleIndexOverview(f.deps).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AgentError);
-    expect(err).toMatchObject({ status: 404, message: "no rebuild is running" });
+    expect(err).toMatchObject({ status: 503 });
+  });
+
+  it("no longer browses the agent's pgvector table", () => {
+    const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+    expect(read("src/lib/seo-agent/client.ts")).not.toContain("/chunks");
+    expect(read("src/app/admin/article-index/page.tsx")).not.toContain("chunkRows");
   });
 });
 

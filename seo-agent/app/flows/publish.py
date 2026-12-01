@@ -168,8 +168,8 @@ class PublishFlow(SeoFlow[PublishState]):
                 log.info("Article index not updated here (no reindex configured, or no article)", extra={"event": "reindex_skipped"})
                 return
             try:
-                s.reindex = await self.deps.reindex([s.article_id], False)  # incremental: only changed chunks
-                log.info(f"Article index updated for the changed article: {facts(s.reindex) or 'done'}", extra={"event": "reindex_result"})
+                s.reindex = await self.deps.reindex([s.article_id], False)  # the web app syncs the post to moks-rag again
+                log.info(f"Article index: the changed article was handed to the web app's sync jobs: {facts(s.reindex) or 'done'}", extra={"event": "reindex_result"})
             except Exception as e:  # the page is live and submitted; a stale index is not a publish failure
                 s.errors.append(f"reindex: {type(e).__name__}")
                 log.warning(f"Article index not updated ({type(e).__name__}); the page is live, the next reindex catches up", extra={"event": "reindex_failed"})

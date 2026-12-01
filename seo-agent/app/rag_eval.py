@@ -38,10 +38,32 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from .embeddings import Chunk, chunk_markdown, chunk_markdown_v4, embed_input, extract_identifiers, question_identifiers, token_counter
-from .index import HYBRID_DDL, TEXT_QUERY_CTE, Hit, ranked_hits
+from .index import Hit, ranked_hits
 from .retrieval import Bm25, Candidate, MemoryRow, RetrievalConfig, candidates_from_lists, fuse, text_terms
 
 K = 6
+
+# The scratch table's full-text columns (PgEval below). Until D-119 this was the production DDL of the agent's own
+# pgvector index; the live index is now moks-rag's cms_content (app/rag_index.py) and this harness measures the
+# local chunker and fusion only.
+HYBRID_DDL = (
+    "alter table seo_article_chunks add column if not exists title text not null default ''",
+    "alter table seo_article_chunks add column if not exists part integer not null default 0",
+    "alter table seo_article_chunks add column if not exists parts integer not null default 1",
+    "alter table seo_article_chunks add column if not exists embed_text text",
+    "alter table seo_article_chunks add column if not exists identifiers text[] not null default '{}'",
+    """alter table seo_article_chunks add column if not exists tsv tsvector generated always as (
+         setweight(to_tsvector('english'::regconfig, coalesce(title, '')), 'A')
+         || setweight(to_tsvector('english'::regconfig, coalesce(heading_path, '')), 'B')
+         || to_tsvector('english'::regconfig, coalesce(content, ''))) stored""",
+    "create index if not exists seo_article_chunks_tsv_idx on seo_article_chunks using gin (tsv)",
+    "create index if not exists seo_article_chunks_identifiers_idx on seo_article_chunks using gin (identifiers)",
+)
+
+# Full-text candidates: the question's lexemes OR-ed (plainto_tsquery ANDs them, which almost never matches a whole
+# natural-language question), ranked by ts_rank with length normalisation.
+TEXT_QUERY_CTE = "with tq as (select nullif(replace(plainto_tsquery('english'::regconfig, %(q)s)::text, ' & ', ' | '), '')::tsquery as q)"
+
 # The question set ships with the app (app/data): the weekly seo_ml_flow runs it against the live index in the pod,
 # where tests/ is not in the image (.dockerignore). It was tests/fixtures/rag_eval.yaml until 2026-11-22.
 EVAL_PATH = Path(__file__).resolve().parent / "data" / "rag_eval.yaml"
@@ -207,7 +229,7 @@ class LocalIndex:
     chunks: list[tuple[dict[str, Any], Chunk]] = field(default_factory=list)
     bm25: Bm25 | None = None
     table: str = ""
-    reranker: Any = None  # app/reranker.py RerankGate, as PgVectorIndex takes it
+    reranker: Any = None  # app/reranker.py RerankGate, as MoksRagIndex takes it
 
     async def build(self, articles: list[dict[str, Any]]) -> dict[str, Any]:
         counter = token_counter(self.embeddings)
@@ -287,7 +309,7 @@ class LocalIndex:
 
 def similar_overlap(a: LocalIndex, b: LocalIndex, k: int = 5) -> float:
     """Internal-linking check: mean Jaccard overlap of each article's top-k most similar articles (mean chunk
-    embedding vs the other articles' best chunk, like PgVectorIndex.similar_articles) under two indexes."""
+    embedding vs the other articles' best chunk, like the former pgvector index's similar_articles) under two indexes."""
 
     def top(ix: LocalIndex) -> dict[str, set[str]]:
         means = ix.article_vectors()

@@ -97,7 +97,7 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 | RAG_RERANKER_MAX_CONCURRENT | Reranks at once; beyond it a search skips reranking (per pod) | 0 = none (clamp 0-64) | searches | Retrieval "Reranks at once" | admin > env > default | live | `config.py:299`; `reranker.py:156-158` | not set |
 | RAG_RERANKER_THREADS | ONNX threads per rerank | 2 (clamp 1-16) | threads | Retrieval "Reranker CPU threads" | admin > env > default | restart | `config.py:296`; `reranker.py:131` | not set |
 | RAG_RERANKER_DIR | Reranker model folder | "" (image: /models/ms-marco-MiniLM-L6-v2) | path | none (deliberately, `groups/retrieval.py:9-10`) | env | restart | `config.py:295`; `reranker.py:109` | image `Dockerfile:120` |
-| RAG_MODE | Local pgvector retrieval: vector only or hybrid (RRF with full text) | vector (`retrieval.py:63`) | enum | none | env | restart (index built once, `index.py:228`) | `retrieval.py:50-52` | CM "vector" |
+| RAG_MODE | No effect since D-119 (the article index is moks-rag's, always hybrid); read by the offline evaluation only. Was: local pgvector retrieval, vector only or hybrid | vector (`retrieval.py:63`) | enum | none | env | restart (index built once, `index.py:228`) | `retrieval.py:50-52` | CM "vector" |
 | RAG_CANDIDATES | Candidates per list | 20 (clamp 5-100) | chunks | none | env | restart | `retrieval.py:53` | not set |
 | RAG_RRF_K | RRF constant | 60 (clamp 1-1000) | — | none | env | restart | `retrieval.py:54` | not set |
 | RAG_IDENTIFIER_BOOST | Boost per exact identifier match | 1/61 (clamp 0-1) | score | none | env | restart | `retrieval.py:55` | not set |
@@ -110,7 +110,7 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 
 | Name/key | What | Default | Unit | Admin path | Precedence | Live/restart | Read by | jithendar.com |
 |---|---|---|---|---|---|---|---|---|
-| EMBEDDINGS_PROVIDER | onnx, ollama, api or hash | onnx | enum | none (deliberately, `groups/embeddings.py:3-7`) | env | restart; a model change builds seo_article_chunks_next | `config.py:257`; `embeddings.py:244-254` | CM "ollama" |
+| EMBEDDINGS_PROVIDER | onnx, ollama, api or hash | onnx | enum | none (deliberately, `groups/embeddings.py:3-7`) | env | restart; the article index is moks-rag's since D-119, so this model is the news desk's and the ML's only | `config.py:257`; `embeddings.py:244-254` | CM "ollama" |
 | EMBEDDINGS_MODEL_DIR | ONNX model folder | /models/bge-small-en-v1.5 | path | none | env | restart | `config.py:258`; `embeddings.py:247` | image `Dockerfile:120` (= default) |
 | OLLAMA_URL | Ollama base URL | "" | URL | S → ML & retrieval → Embeddings "Ollama address" | admin > env > default | restart | `config.py:283`; `embeddings.py:249` | CM http://bge-m3.rag.svc.cluster.local:11434 |
 | OLLAMA_EMBED_MODEL | Ollama model name:tag | nomic-embed-text | name | none (deliberately) | env | restart | `config.py:259`; `embeddings.py:249` | CM bge-m3:567m |

@@ -167,7 +167,7 @@ class Settings:
     ask_top_k: int = 6
     # Cosine pre-filter for retrieved chunks, calibrated per embeddings model on the eval set = the highest floor that
     # loses no expected answer (RAG.md "Score calibration"). load_settings takes the model's value from
-    # app/calibration.py unless ASK_BLOG_MIN_SCORE is set; 0.66 is bge-small's.
+    # app/calibration.py unless ASK_BLOG_MIN_SCORE is set. The index is moks-rag's (bge-m3): load_settings uses that model's 0.52.
     ask_min_score: float = 0.66
     ask_retention_days: int = 30
     # The cross-encoder reranker (app/reranker.py): off until switched on; RAG_RERANKER_DIR is set by the image.
@@ -302,14 +302,16 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """`env` defaults to the process environment. The admin settings store (app/admin_settings) passes the
     environment with the admin's saved values laid over it, so a saved value wins over the deployment's and every
     clamp below applies to both."""
-    from .calibration import calibration_for
+    from .calibration import BGE_M3
 
     env = os.environ if env is None else env
     docs = tuple(h.strip().lower() for h in env.get("SEO_AGENT_DOCS_ALLOWLIST", "").split(",") if h.strip())
     provider = env.get("EMBEDDINGS_PROVIDER", "onnx").strip().lower() or "onnx"
     model_dir = env.get("EMBEDDINGS_MODEL_DIR", Settings.embeddings_model_dir)
     ollama_model = env.get("OLLAMA_EMBED_MODEL", Settings.ollama_model)
-    floor = calibration_for(embeddings_model_name(provider, model_dir, ollama_model)).ask_min_score
+    # Ask the Blog's floor reads the article index's cosine, and the index is moks-rag's (bge-m3, app/rag_index.py):
+    # the default follows that model, whatever EMBEDDINGS_PROVIDER this service uses for its own vectors.
+    floor = BGE_M3.ask_min_score
     return Settings(
         # Its own, narrower database role when one is configured (scripts/db-role.sql); otherwise the web app's.
         database_url=env.get("SEO_AGENT_DATABASE_URL", "").strip() or env.get("DATABASE_URL", ""),

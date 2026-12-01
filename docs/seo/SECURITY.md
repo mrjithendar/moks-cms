@@ -38,7 +38,7 @@ have all of that.
 | insert into `audit_log` | read, change or delete audit entries |
 | update `last_used_at` of an MCP grant | create, widen or un-revoke a grant |
 | write its own working tables (`news_*` runs and items, flow runs, LLM usage, ML outputs, ask log) | write posts, pages, users, settings, media or comments |
-| create and own its search index (`seo_article_chunks`) | touch any other table's structure |
+| own its former search index (`seo_article_chunks`, unused since D-119, until a person drops it) | touch any other table's structure |
 
 Nothing changes until all three steps are done. The Deployment reads `SEO_AGENT_DATABASE_URL` from an **optional**
 Secret and falls back to `DATABASE_URL` while that Secret does not exist.

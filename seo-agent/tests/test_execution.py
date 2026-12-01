@@ -475,17 +475,3 @@ async def test_the_pod_columns_on_postgres(pool) -> None:  # noqa: F811
     assert await store.fail_active(run_id, "again") is None and await store.isolated_active() == []
 
 
-@pytest.mark.postgres
-async def test_a_run_pod_looks_at_the_index_and_changes_nothing(pool) -> None:  # noqa: F811
-    from app.embeddings import HashEmbeddings
-    from app.index import PgVectorIndex
-
-    async with pool.connection() as conn:
-        if not await (await conn.execute("select 1 from pg_extension where extname = 'vector'")).fetchone():
-            pytest.skip("no pgvector")
-    index = PgVectorIndex(pool, HashEmbeddings())
-    assert await index.ensure_schema(prepare=False) is False and "restart the agent service" in index.reason
-    async with pool.connection() as conn:
-        assert (await (await conn.execute("select to_regclass('seo_article_chunks') as t")).fetchone())["t"] is None
-    assert await index.ensure_schema() is True  # the service prepares it
-    assert await PgVectorIndex(pool, HashEmbeddings()).ensure_schema(prepare=False) is True

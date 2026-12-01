@@ -67,7 +67,7 @@ RAG_EVAL_RECALL3 = Gauge("seo_rag_eval_recall_at_3", "Recall@3 of the latest ret
 RAG_MODES = {"vector", "hybrid"}
 # The shared moks-rag service (app/moks_rag.py). `op` ∈ MOKS_RAG_OPS, `outcome` ∈ MOKS_RAG_OUTCOMES: one count per
 # request (after its retries), not per attempt.
-MOKS_RAG_OPS = {"ingest", "delete", "query"}
+MOKS_RAG_OPS = {"ingest", "delete", "query", "list"}
 MOKS_RAG_OUTCOMES = {"ok", "error", "refused"}
 MOKS_RAG_REQUESTS = Counter("seo_moks_rag_requests_total", "Requests to the shared moks-rag service, by operation and outcome (refused = a write outside the agent's own collection, never sent).", ["op", "outcome"], registry=REGISTRY)
 MOKS_RAG_SECONDS = Histogram("seo_moks_rag_request_seconds", "Time of one moks-rag request, retries included.", ["op"], buckets=_BUCKETS, registry=REGISTRY)

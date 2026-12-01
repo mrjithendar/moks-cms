@@ -1,7 +1,7 @@
 """3.5 Related articles from content similarity and reader paths (docs/seo/ML.md "Related articles").
 
 score(a, b) = weighted sum of components in [0, 1]:
-  similarity     PgVectorIndex.similar_articles (mean chunk embedding of a vs b's best chunk)
+  similarity     MoksRagIndex.similar_articles (a's title and headings vs b's best passage, bge-m3 cosine)
   covisit        GA4 landing page → page path views in the same sessions (seo_ga4_page_pairs, aggregate, 28 days),
                  symmetric, cosine-normalised: (v(a→b) + v(b→a)) / sqrt(total(a) · total(b)), total = views on every pair
                  the article is part of

@@ -56,14 +56,16 @@ def test_paragraph_cutoff_default_follows_the_model_but_an_admin_value_wins() ->
     assert cal.effective_paragraph_cosine(0.9, BGE_M3) == 0.9
 
 
-def test_ask_floor_follows_the_model_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ask_floor_follows_the_article_index_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The floor reads the article index's cosine, and the index is moks-rag's bge-m3 (app/rag_index.py, D-119):
+    this service's own embeddings model no longer decides it."""
     for k in ("EMBEDDINGS_PROVIDER", "OLLAMA_EMBED_MODEL", "EMBEDDINGS_MODEL_DIR", "ASK_BLOG_MIN_SCORE"):
         monkeypatch.delenv(k, raising=False)
-    assert load_settings().ask_min_score == cal.BGE_SMALL.ask_min_score  # onnx bge-small, the image default
+    assert load_settings().ask_min_score == cal.BGE_M3.ask_min_score  # onnx bge-small for the agent's own vectors
     monkeypatch.setenv("EMBEDDINGS_PROVIDER", "ollama")
     monkeypatch.setenv("OLLAMA_EMBED_MODEL", "bge-m3:567m")
     s = load_settings()
-    assert s.ask_min_score == cal.CALIBRATIONS["bge-m3"].ask_min_score
+    assert s.ask_min_score == cal.BGE_M3.ask_min_score
     assert s.ollama_embed_dim == 0 and s.embeddings_timeout_s == 300.0
     monkeypatch.setenv("ASK_BLOG_MIN_SCORE", "0.5")
     monkeypatch.setenv("EMBEDDINGS_TIMEOUT_SECONDS", "5")

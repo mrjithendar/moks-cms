@@ -65,7 +65,7 @@ def check_slug(slug: str) -> str:
 
 
 async def search(retriever: Any, query: str, *, limit: int = 6, topic: str | None = None) -> list[dict[str, Any]]:
-    """pgvector search → title, URL with section anchor, snippet. Used by the crews' vector_search tool too."""
+    """Article index search (moks-rag cms_content) → title, URL with section anchor, snippet. Used by the crews' vector_search tool too."""
     q = (query or "").strip()[:500]
     if len(q) < 2:
         raise ContentError("query is too short")
