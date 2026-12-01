@@ -107,3 +107,24 @@ returns the best chunk of each post, best first, and throws `RagError` when the 
 caller can fall back to the keyword search. Admin → Settings → Integrations → Hybrid RAG → Test search uses it. The public
 `/search` page still uses its keyword index (`/search-index.json`); putting semantic search there needs a public
 route with rate limits (like `/api/ask`) and is not part of this change.
+
+## Models
+
+moks-rag trains models that each take over one step of a search from its rule, only while they beat it on held-out
+data: a cosine floor, the dense/sparse fusion weights, a router for searches that name no collection, and a ranker
+learned from feedback (moks-rag `docs/ML.md`). rag-api decides what is used; moks-cms shows it and can change it in
+**Settings → AI & models → ML & retrieval**, the **moks-rag models** card (D-118):
+
+- Per model kind and collection (`every collection` for the router): what searches use now (`model v2`, `rule`,
+  `rule (stale model)`, …) and why, and **Use**: auto (the activation rule), force the rule, force the model. Saved in
+  rag-api at once (`PUT /api/admin/rag/models/{kind}` → rag-api `PUT /ml/models/{kind}`), audit-logged as
+  `rag.ml.override`.
+- The latest training runs (weekly, and those asked for here) and **Run training now** (`POST
+  /api/admin/rag/models/run` → rag-api `POST /ml/run`, audit `rag.ml.run`, 6 an hour per admin). rag-api only records
+  the request; its CronJob `rag-ml-requests` starts it within a minute. While one waits, asking again returns it.
+
+The card reads rag-api live (`GET /ml/models`, one try, 10 seconds at most) with the Hybrid RAG token above. That
+token's access rule in rag-api needs `"ml"` (moks-rag `deploy/k8s/rag-api/rag-api.yaml`, service `moks-cms`): without
+it the card says so and the routes answer 502. Hybrid RAG off: the card says so and the routes answer 503. The card is
+in the ML & retrieval section, which is listed only while the SEO agent is set up.
+

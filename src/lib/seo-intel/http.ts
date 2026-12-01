@@ -57,8 +57,11 @@ export type SeoCtx = {
   audit: (action: string, target?: string, detail?: Record<string, unknown>) => Promise<void>;
 };
 
-/** `maxBody`: the largest JSON body a mutation takes, in bytes (default 200 000; a configuration bundle needs more). */
-type Opts = { mutating?: boolean; rate?: { max: number; windowSeconds: number }; maxBody?: number };
+/**
+ * `maxBody`: the largest JSON body a mutation takes, in bytes (default 200 000; a configuration bundle needs more).
+ * `auditPrefix`: what audit actions start with (default "seo"; moks-rag's model routes use "rag").
+ */
+type Opts = { mutating?: boolean; rate?: { max: number; windowSeconds: number }; maxBody?: number; auditPrefix?: string };
 
 /** Defaults: reads 120/min, mutations 30/min per admin and route. */
 export function seoRoute<P = Record<string, string>>(name: string, opts: Opts, fn: (req: Request, ctx: SeoCtx, params: P) => Promise<Response>) {
@@ -92,7 +95,7 @@ export function seoRoute<P = Record<string, string>>(name: string, opts: Opts, f
         actor,
         body,
         query: new URL(req.url).searchParams,
-        audit: (action, target, detail) => audit(actor, `seo.${action}`, target, detail),
+        audit: (action, target, detail) => audit(actor, `${opts.auditPrefix ?? "seo"}.${action}`, target, detail),
       };
       const params = ((await routeCtx?.params) ?? {}) as P;
       return await fn(req, ctx, params);
