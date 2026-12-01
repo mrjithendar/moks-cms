@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from app.crews import config as crew_config
-from app.crews.visual import PromptPlan, checked_labels, final_prompt, labelled, needs_art_director
+from app.crews.visual import PROMPT_MAX, PromptPlan, checked_labels, cut_prompt, final_prompt, labelled, needs_art_director, prompt_problems, short_avoid
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
 from app.llm_gateway import GatewayError, LlmNotConfigured
 from app.main import memory_container
@@ -236,6 +236,72 @@ async def test_improve_my_prompt_off_with_nothing_to_send_fails_and_says_why(llm
     assert r["status"] == "failed" and llm.calls == []
     [failed] = web.of("fail")
     assert "Improve my prompt with AI" in failed["message"] and web.of("generate") == []
+
+
+# 2026-12-01, run #13 (Editorial, "Improve my prompt with AI" on): the brief planned four labels, the prompt asked for
+# them and then ended "Avoid: … text, letters", 1,512 characters of prompt and ~1,300 of avoid naming the octocat.
+RUN13_AVOID = [
+    "Logos, brand marks, trademarks, or the GitHub, Kubernetes or k3s logos and mascots (e.g. the octocat)",
+    "Real people, faces, or hands",
+    "Generic padlock-and-shield stock clichés as the only content",
+    "Transparent background",
+]
+
+
+def test_the_crews_avoid_list_is_a_few_plain_words() -> None:
+    assert short_avoid([*RUN13_AVOID, "real people, faces, or hands", "clutter (busy scenes)", "a", "b", "c", "d"]) == [
+        "Real people, faces, or hands", "Transparent background", "clutter", "a", "b", "c"]
+    p = final_prompt(PromptPlan(prompt="Three nodes.", avoid=RUN13_AVOID), job())
+    assert "octocat" not in p and "padlock" not in p and p.endswith("Avoid: real people, faces, or hands, transparent background, perspective distortion, purple, text, letters, watermarks, logos.")
+
+
+def test_prompt_problems_and_the_last_resort_cut() -> None:
+    labelled_ask = 'A wall with a tunnel labelled "SSH tunnel". A cluster of nodes. Soft light.'
+    assert prompt_problems(labelled_ask, words=False) == ["it asks for no labels, captions or other text: this look has no words"]
+    assert prompt_problems(labelled_ask, words=True) == []
+    assert prompt_problems("x " * 600, words=False)[0].startswith(f"it is at most {PROMPT_MAX} characters")
+    assert cut_prompt(labelled_ask, words=False) == "A cluster of nodes. Soft light."
+    long = " ".join(f"Sentence number {i} describes one more thing." for i in range(60))
+    cut = cut_prompt(long, words=False)
+    assert len(cut) <= PROMPT_MAX and cut.endswith(".") and prompt_problems(cut, False) == []
+
+
+async def test_a_look_without_words_gets_no_labels_and_a_short_clean_prompt(llm: Any) -> None:
+    from app.crews.visual import ImageMeta, ImageReview
+
+    web = MediaWeb(job_row=job(count=1, review=False))  # isometric: a look without labels
+    brief = json.dumps({"subject": "CI reaches a locked cluster", "labels": ["GitHub Actions", "SSH tunnel"], "must_include": ["a", "b", "c", "d", "e", "f"], "avoid": RUN13_AVOID})
+    plan = json.dumps({"prompt": 'A runner labelled "GitHub Actions" sends work through a narrow tunnel to a cluster. ' + "Soft light, navy and amber. " * 40, "avoid": ["text"]})
+    llm.queue("crew", brief, plan)
+    llm.queue("crew.visual.tidy", PromptPlan(prompt="A runner sends work through a narrow amber tunnel into a walled cluster of nodes. Soft light, navy and amber.", avoid=[]))
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    brief_call, prompt_call, tidy_call = llm.calls[0], llm.calls[1], llm.calls[2]
+    assert "This look has no words" in brief_call.user and '"labels"' not in brief_call.user.split("Return one JSON object", 1)[1].split("\n", 1)[0]
+    assert "This look has no words" in prompt_call.user
+    assert tidy_call.purpose == "crew.visual.tidy" and "at most 900 characters" in tidy_call.user and "no labels" in tidy_call.user
+    [generated] = web.of("generate")
+    assert generated["prompt"].startswith("A runner sends work through a narrow amber tunnel") and '"GitHub Actions"' not in generated["prompt"]
+    assert generated["prompt"].endswith("Avoid: text, perspective distortion, purple, letters, watermarks, logos.")  # the crew's own "text" kept once
+    [done] = web.of("complete")
+    assert "labels" not in done["brief"] and len(done["brief"]["must_include"]) == 4
+    assert done["brief"]["avoid"] == ["Real people, faces, or hands", "Transparent background"]
+    _ = ImageReview  # no review in this job
+
+
+async def test_a_rewrite_that_still_fails_is_cut_and_the_run_goes_on(llm: Any) -> None:
+    from app.crews.visual import ImageMeta
+
+    web = MediaWeb(job_row=job(count=1, review=False))
+    long = " ".join(f"Element {i} sits on the left in soft light." for i in range(50))
+    llm.queue("crew", BRIEF, json.dumps({"prompt": long, "avoid": []}))
+    llm.queue("crew.visual.tidy", PromptPlan(prompt=long, avoid=[]))  # still too long
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    sent = web.of("generate")[0]["prompt"].split(" Avoid: ")[0]
+    assert len(sent) <= PROMPT_MAX and sent.endswith(".")
 
 
 async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:

@@ -46,7 +46,7 @@ from .promotion import parse_output
 
 log = logging.getLogger("seo_agent.crews.visual")
 
-PROMPT_VERSION = "visual-crew-v2"
+PROMPT_VERSION = "visual-crew-v3"
 
 AGENTS = [
     AgentDef(
@@ -87,17 +87,20 @@ ROLES = {a.key: {"role": a.role, "tools": a.tools} for a in AGENTS}
 BRIEF_TASK = (
     "Plan one {kind} for the request in the request block (and the article in the article block, when there is one).\n"
     "- The purpose block says what it is for and its rules; the preset block describes the chosen look; the controls are the person's own choices and win over the preset.\n"
-    "- One clear subject that a reader understands at a glance; say how it is composed for the given size.\n"
-    "- List what must be visible and what must not appear. No logos, trademarks or real people, and no readable text unless the look has labels (then only those).\n"
+    "- One scene a reader understands at a glance, with at most 4 main elements; say how it is composed for the given size.\n"
+    "- Show what the article actually describes (its systems, steps, places). Use at most one metaphor, and only when the look asks for one; never combine several.\n"
+    "- must_include: at most 4 short items. avoid: at most 6 items of 1 to 4 plain words; never name a brand, logo, mascot or character there (write \"logos\").\n"
+    "- No logos, trademarks or real people, and no readable text unless the look has labels (then only those).\n"
     "- When revising (a review block is present), change the plan so the reviewer's problems cannot recur."
 )
 BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "must_include": ["..."], "avoid": ["..."]} and nothing else.'
 PROMPT_TASK = (
     "Write the generation prompt for the {kind} model from the brief (or, without a brief, from the request).\n"
-    "- One paragraph of plain, concrete description: subject, setting, composition, camera or viewpoint, lighting, colour palette, medium and finish. For a video, also the single camera move and what moves.\n"
+    "- One short paragraph of plain, literal description: the subject and its few elements, where they sit, the viewpoint, light, colours and medium. For a video, also the single camera move and what moves.\n"
+    "- Describe only what the brief holds: no new objects, symbols or metaphors.\n"
     "- Keep the person's own words and choices; work the preset's fields in naturally, not as a list of keywords.\n"
-    "- The model has no negative prompt of its own: put the things to avoid in `avoid`, and they are added for you.\n"
-    "- At most 1500 characters."
+    "- The model has no negative prompt of its own: put the things to avoid in `avoid` (a few plain words each), and they are added for you. Never mention them in the prompt.\n"
+    "- At most 900 characters."
 )
 PROMPT_CONTRACT = 'Return one JSON object: {"prompt": "...", "avoid": ["..."]} and nothing else.'
 REVIEW_TASK = (
@@ -130,6 +133,18 @@ LABELS_PROMPT = (
     "The brief is a labelled diagram: write every label from the brief's labels in double quotes, exactly as written there, and say where it sits "
     "(which box, band or arrow). Ask for large, clean sans-serif lettering and no other words, numbers or titles. Do not put text, letters or labels under avoid."
 )
+# A look without labels (every look but Labelled diagram) has no words at all: its brief has no labels field (VisualBrief),
+# and both tasks are told so, after their editable text. 2026-12-01 run #13: an Editorial brief planned four labels while
+# the prompt still ended "Avoid: … text, letters", and Gemini got both.
+NO_WORDS = "This look has no words: plan and describe no labels, captions, titles, signs or any other text in the image."
+# Code-enforced, whatever the editable text says (run #13's prompt was 2,800 characters against "at most 1500"): a longer
+# prompt, or one that asks for text in a look without words, goes back to the prompt writer once (`tidy`), then is cut.
+PROMPT_MAX = 900
+_ASKS_FOR_TEXT = re.compile(r"\blabel(?:l?ed|s)?\b|\bcaptions?\b|[\"“][^\"”\n]{1,40}[\"”]", re.I)
+TIDY_TASK = (
+    "Rewrite this {kind} prompt so that {problems}. Keep its subject, layout, viewpoint, light and colours; plain sentences; "
+    "add nothing new and mention nothing to avoid."
+)
 # An avoid item that bans all text would contradict the labels: dropped for a labelled look (a qualified one stays).
 _TEXT_BAN = re.compile(r"^(?:any|all|no)?\s*(?:readable|visible|legible)?\s*(?:text|letters|lettering|labels?|words|typography|captions?)\b", re.I)
 _TEXT_BAN_KEEP = re.compile(r"gibberish|misspel|garbled|other than|except|extra|long|small|tiny", re.I)
@@ -157,15 +172,22 @@ class _Out(BaseModel):
 
 
 class VisualBrief(_Out):
+    """A look without words: no labels field, so the art director is not invited to plan any (run #13)."""
+
     subject: str = ""
     audience: str = ""
     style: str = ""
     composition: str = ""
     lighting: str = ""
     palette: str = ""
-    labels: list[str] = Field(default_factory=list)
     must_include: list[str] = Field(default_factory=list)
     avoid: list[str] = Field(default_factory=list)
+
+
+class LabelledBrief(VisualBrief):
+    """A look with labels (Labelled diagram): the labels, checked against the article (checked_labels)."""
+
+    labels: list[str] = Field(default_factory=list)
 
 
 class PromptPlan(_Out):
@@ -246,11 +268,49 @@ def final_prompt(plan: PromptPlan, job: dict[str, Any]) -> str:
     controls = job.get("controls") or {}
     words = labelled(job)
     always = LABELLED_AVOID if words else ["text", "letters", "watermarks", "logos"]
-    avoid = [str(a).strip() for a in [*plan.avoid, *str(preset.get("avoid") or "").split(","), *str(controls.get("avoid") or "").split(","), *always]]
+    avoid = [str(a).strip() for a in [*short_avoid(plan.avoid), *str(preset.get("avoid") or "").split(","), *str(controls.get("avoid") or "").split(","), *always]]
     if words:
         avoid = [a for a in avoid if a in always or not (_TEXT_BAN.match(a) and not _TEXT_BAN_KEEP.search(a))]
     unique = ", ".join(dict.fromkeys(a.lower() for a in avoid if a))
     return f"{' '.join(plan.prompt.split())[:3200]} Avoid: {unique}."[:4000]
+
+
+def short_avoid(items: list[str]) -> list[str]:
+    """The crew's avoid list as a few plain words: no "(e.g. …)" asides, nothing longer than 40 characters, at most 6.
+    Image models tend to draw what a prompt names, even after "avoid" (run #13 named the octocat and hooded figures).
+    The person's own Leave out and the preset's avoid are not touched."""
+    out: list[str] = []
+    for raw in items:
+        item = " ".join(re.sub(r"\s*\([^)]*\)", "", str(raw)).split()).strip(" .;:")
+        if item and len(item) <= 40 and item.lower() not in (o.lower() for o in out):
+            out.append(item)
+    return out[:6]
+
+
+def prompt_problems(prompt: str, words: bool) -> list[str]:
+    """What is wrong with a written prompt, in words the prompt writer can act on; empty when nothing is."""
+    problems = []
+    if len(prompt) > PROMPT_MAX:
+        problems.append(f"it is at most {PROMPT_MAX} characters (it is {len(prompt)})")
+    if not words and _ASKS_FOR_TEXT.search(prompt):
+        problems.append("it asks for no labels, captions or other text: this look has no words")
+    return problems
+
+
+def cut_prompt(prompt: str, words: bool) -> str:
+    """The last resort after one rewrite: sentences asking for text go (a look without words), then the prompt ends at the
+    last full sentence within PROMPT_MAX (a word boundary when there is none)."""
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(prompt.split()))
+    if not words:
+        sentences = [s for s in sentences if not _ASKS_FOR_TEXT.search(s)] or sentences[:1]
+    out = ""
+    for s in sentences:
+        if len(out) + len(s) + 1 > PROMPT_MAX:
+            break
+        out = f"{out} {s}".strip()
+    if not out:
+        out = " ".join(prompt.split())[:PROMPT_MAX].rsplit(" ", 1)[0]
+    return out
 
 
 def labels_review(labels: list[str]) -> str:
@@ -300,11 +360,12 @@ class VisualCrew:
             agents = build_agents(cfg.agents(keys), self.settings, self.llm, loop, run, ctx, draft_id=None, purpose="crew", prompt_version=cfg.prompt_version, crew="visual", default_model=default_alias(self.settings))
             tasks: list[Any] = []
             if with_brief:
-                contract = f"{LABELS_BRIEF_CONTRACT}\n{LABELS_BRIEF}" if words else BRIEF_CONTRACT
-                tasks.append(Task(description=f"{cfg.instructions('brief', kind=kind)}\n{contract}\n\n{blocks}", expected_output=cfg.expected_output("brief"), agent=agents["art_director"], output_pydantic=VisualBrief))
+                contract = f"{LABELS_BRIEF_CONTRACT}\n{LABELS_BRIEF}" if words else f"{BRIEF_CONTRACT}\n{NO_WORDS}" if kind == "image" else BRIEF_CONTRACT
+                tasks.append(Task(description=f"{cfg.instructions('brief', kind=kind)}\n{contract}\n\n{blocks}", expected_output=cfg.expected_output("brief"), agent=agents["art_director"], output_pydantic=LabelledBrief if words else VisualBrief))
+            rule = LABELS_PROMPT if words else NO_WORDS if kind == "image" else ""
             tasks.append(
                 Task(
-                    description=f"{cfg.instructions('prompt', kind=kind)}\n{PROMPT_CONTRACT}" + (f"\n{LABELS_PROMPT}" if words else "") + ("" if with_brief else f"\n\n{blocks}"),
+                    description=f"{cfg.instructions('prompt', kind=kind)}\n{PROMPT_CONTRACT}" + (f"\n{rule}" if rule else "") + ("" if with_brief else f"\n\n{blocks}"),
                     expected_output=cfg.expected_output("prompt"),
                     agent=agents["prompt_engineer"],
                     context=list(tasks) or None,
@@ -316,9 +377,11 @@ class VisualCrew:
 
         o = await run_crew("visual", build, self.settings, ctx)
         plan = parse_output(o.output, PromptPlan)
-        brief = parse_output(getattr(tasks_made[0], "output", None), VisualBrief) if with_brief and tasks_made else None
+        brief: VisualBrief | None = parse_output(getattr(tasks_made[0], "output", None), LabelledBrief if words else VisualBrief) if with_brief and tasks_made else None
+        if brief is not None:
+            brief.must_include, brief.avoid = brief.must_include[:4], short_avoid(brief.avoid)
         status, reason = o.status, o.reason
-        if words and brief is not None:
+        if words and isinstance(brief, LabelledBrief):
             brief.labels, dropped = checked_labels(brief.labels, job)
             if dropped:
                 log.warning(f"Labels not found in the article, left out: {', '.join(dropped)[:300]}", extra={"event": "visual_labels_dropped", "dropped": len(dropped), "kept": len(brief.labels)})
@@ -326,7 +389,38 @@ class VisualCrew:
                 log.info(f"Labels from the article: {', '.join(brief.labels)[:300]}", extra={"event": "visual_labels", "kept": len(brief.labels)})
         if plan is None or len(plan.prompt.strip()) < 10:
             return PlanResult(brief.model_dump() if brief else None, "", "incomplete", reason or "the prompt engineer's output did not match the schema", o.tokens, o.cost_usd)
-        return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens, o.cost_usd)
+        plan, cost, tokens = await self.tidy(cfg, plan, kind, words)
+        return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens + tokens, o.cost_usd + cost)
+
+    async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool) -> tuple[PromptPlan, float, int]:
+        """A prompt too long, or asking for text in a look without words, goes back to the prompt writer once (a plain
+        model call as that agent); if the rewrite still fails, cut_prompt. Never fails the run."""
+        problems = prompt_problems(" ".join(plan.prompt.split()), words)
+        if not problems:
+            return plan, 0.0, 0
+        a = next(x for x in cfg.agents(("prompt_engineer",)))
+        spec = CallSpec(
+            model=a.model or self.settings.crew_models.get("visual.prompt_engineer") or default_alias(self.settings),
+            purpose="crew.visual.tidy",
+            prompt_version=cfg.prompt_version,
+            cached_system=[UNTRUSTED, f"You are {a.role}. {a.backstory}\nYour goal: {a.goal}"],
+            user=f"{TIDY_TASK.format(kind=kind, problems=' and '.join(problems))}\n{PROMPT_CONTRACT}\n\n{data_block('prompt', plan.prompt)}",
+            max_tokens=a.max_tokens or 2000,
+            run_id=CURRENT_RUN_ID.get(),
+            agent="prompt_engineer",
+        )
+        cost, tokens = 0.0, 0
+        try:
+            value, usage = await self.llm.structured(spec, PromptPlan)
+            cost, tokens = usage.cost_usd(), usage.total_tokens
+            if len(value.prompt.strip()) >= 10 and not prompt_problems(" ".join(value.prompt.split()), words):
+                log.info(f"Prompt rewritten ({'; '.join(problems)}): {len(plan.prompt):,} → {len(value.prompt):,} characters", extra={"event": "visual_prompt_tidied"})
+                return PromptPlan(prompt=value.prompt, avoid=value.avoid or plan.avoid), cost, tokens
+        except (InvalidOutput, Refused, GatewayError) as e:
+            log.warning(f"Prompt rewrite failed ({type(e).__name__}); the prompt is cut instead", extra={"event": "visual_prompt_tidy_failed"})
+        cut = cut_prompt(plan.prompt, words)
+        log.warning(f"Prompt cut ({'; '.join(problems)}): {len(plan.prompt):,} → {len(cut):,} characters", extra={"event": "visual_prompt_cut"})
+        return PromptPlan(prompt=cut, avoid=plan.avoid), cost, tokens
 
     async def _look[M: BaseModel](self, cfg: Effective, agent: str, task: str, contract: str, model: type[M], blocks: str, image: tuple[str, bytes]) -> tuple[M | None, float, int]:
         a = next(x for x in cfg.agents((agent,)))

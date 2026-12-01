@@ -107,6 +107,15 @@ the article, plans 4–10 short labels copied from it (a label the article does 
 quotes in the prompt, and the reviewer reads every word in the image: a missing, misspelled or extra word sends it back
 for another attempt. For a reference diagram that must be exact, draw it in a diagram tool.
 
+**Keeping the crew's prompts sensible** (visual-crew-v3, 2026-12-01; run #13 had asked for labels in an Editorial image
+while its avoid list banned text, in 1,512 characters plus ~1,300 of avoid). Every look but Labelled diagram has no
+words: its brief has no labels field, and both tasks are told so. The plan is one scene of at most 4 elements, showing
+what the article describes, with at most one metaphor. In code, whatever the editable instructions say: a prompt over 900
+characters, or one asking for text in a look without words, goes back to the prompt writer once (`crew.visual.tidy`)
+and is cut at a sentence if the rewrite still fails; the crew's avoid list is kept to 6 items of at most 40 characters,
+without "(e.g. …)" asides, because image models tend to draw what a prompt names. "Improve my prompt with AI" off skips
+all of this and sends the person's words.
+
 ## Storage
 
 Results wait under `jithendar/www/tmp/generated/` (private) and kept ones are copied to
