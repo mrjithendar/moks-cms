@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import logging
 import pathlib
 from typing import Any
 
@@ -205,7 +206,8 @@ def test_no_drafting_code_path_reaches_publish() -> None:
 # --- other flows ---------------------------------------------------------------------------------------------------
 
 
-async def test_weekly_fans_out_with_at_most_two_concurrent_children(llm, web) -> None:
+async def test_weekly_fans_out_with_at_most_two_concurrent_children(llm, web, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="seo_agent")  # production logs at INFO: the 2026-11-30 KeyError only happens there
     drafts = [f"2222222{i}-2222-4222-8222-222222222222" for i in range(5)]
     web.weekly_items = [{"articleId": ARTICLE, "draftId": d, "recommendationIds": ["r1"]} for d in drafts]
     live, peak = 0, 0
@@ -222,8 +224,26 @@ async def test_weekly_fans_out_with_at_most_two_concurrent_children(llm, web) ->
     c = container(llm, web, Counting())
     r = await run(c, "weekly_recommendations_flow", {}, "cron")
     assert r["status"] == "succeeded" and len(r["outputs"]["children"]) == 5
+    recs = next(x for x in caplog.records if getattr(x, "event", None) == "weekly_recommendations")
+    assert getattr(recs, "recommendations_created", None) == 2 and getattr(recs, "refreshed", None) == 1
     assert peak <= 2 and all(ch["outcome"] == "draft_ready" for ch in r["outputs"]["children"])
     assert web.published == []
+
+
+async def test_weekly_releases_its_reserved_drafts_when_it_stops_before_fan_out(llm, web, monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-11-30: a KeyError while logging the web app's answer failed prepare after the web app had reserved 8 drafts,
+    which then stayed "generating" with no run behind them."""
+    import app.flows.weekly as weekly
+
+    def boom(*a: Any, **kw: Any) -> dict[str, Any]:
+        raise KeyError("Attempt to overwrite 'created' in LogRecord")
+
+    monkeypatch.setattr(weekly, "log_fields", boom)
+    drafts = [f"3333333{i}-3333-4333-8333-333333333333" for i in range(2)]
+    web.weekly_items = [{"articleId": ARTICLE, "draftId": d, "recommendationIds": ["r1"]} for d in drafts]
+    r = await run(container(llm, web), "weekly_recommendations_flow", {}, "cron")
+    assert r["status"] == "failed" and "KeyError" in (r.get("error") or "")
+    assert [web.drafts[d]["status"] for d in drafts] == ["generation_failed", "generation_failed"]
 
 
 @pytest.mark.parametrize(("flow", "job"), [("gsc_sync_flow", "gsc_sync"), ("ga4_sync_flow", "ga4_sync"), ("tech_audit_flow", "technical_scan")])

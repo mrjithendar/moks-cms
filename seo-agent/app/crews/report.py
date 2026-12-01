@@ -222,8 +222,24 @@ def _canon(token: str) -> tuple[Decimal, int, bool] | None:
     return d, places, pct
 
 
-def check_numbers(narrative: str, fact_list: list[dict[str, str]]) -> dict[str, Any]:
-    """Every number in the narrative must equal a fact at the precision it is written. Dates are matched as text."""
+def names(report: dict[str, Any]) -> list[str]:
+    """Names the briefing may copy, with digits that are part of the name and not figures: the articles' titles and
+    URLs and the technical checks that `facts()` labels, and the titles quoted in the next actions the crew is given
+    ("Top 100 AI Startups in India (2026)" made the 2026-11-30 briefing fail on "100"). Longest first."""
+    found: list[Any] = []
+    for key in ("growing", "declining", "bestArticles"):
+        for a in (report.get(key) or [])[:5]:
+            found += [a.get("title"), a.get("page")]
+    found += [i.get("check") for i in ((report.get("technical") or {}).get("top") or [])[:5]]
+    for a in (report.get("nextActions") or [])[:5]:
+        found += re.findall(r"\"([^\"]+)\"", str(a.get("action") or ""))
+    out = {n.strip() for n in found if isinstance(n, str) and any(ch.isdigit() for ch in n)}
+    return sorted(out, key=len, reverse=True)
+
+
+def check_numbers(narrative: str, fact_list: list[dict[str, str]], known_names: list[str] | None = None) -> dict[str, Any]:
+    """Every number in the narrative must equal a fact at the precision it is written. Dates are matched as text.
+    A name from the report (`names()`), copied exactly, is not read for numbers."""
     allowed: list[tuple[Decimal, bool]] = []
     text_facts = " ".join(f["value"] for f in fact_list)
     for f in fact_list:
@@ -232,10 +248,13 @@ def check_numbers(narrative: str, fact_list: list[dict[str, str]]) -> dict[str, 
             if c:
                 allowed.append((c[0], c[2]))
                 allowed.append((abs(c[0]), c[2]))  # "fell 12.3%" for a -12.3% change
+    body = narrative
+    for name in sorted(known_names or [], key=len, reverse=True):
+        body = re.sub(re.escape(name), " ", body, flags=re.IGNORECASE)
     # ISO dates in the narrative must be period dates verbatim; strip them before number matching.
-    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", narrative)
+    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", body)
     bad_dates = [d for d in dates if d not in text_facts]
-    body = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", narrative)
+    body = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", body)
     mismatches: list[str] = list(bad_dates)
     checked = 0
     for tok in _NUM.findall(body):

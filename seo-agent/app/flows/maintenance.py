@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 
 from crewai.flow import listen, persist, start
 
+from ..logs import log_fields
 from ..narrate import count, facts
 from ..runs import INSTANCE_ONLY
 from ..state import AskGapsState, LinkingState, ReindexState
@@ -120,7 +121,7 @@ class ReindexFlow(SeoFlow[ReindexState]):
             how = "full rebuild (every chunk embedded again)" if st.full else "incremental (only articles whose content changed)"
             log.info(f"Indexing {scope}: {how}" + (", forced" if st.force else ""), extra={"event": "reindex_started", "full": st.full, "force": st.force})
             st.result = await self.deps.reindex(st.article_ids, st.full, st.force)
-            log.info(f"Article index updated: {facts(st.result) or 'done'}", extra={"event": "reindex_result", **{k: v for k, v in st.result.items() if isinstance(v, int)}})
+            log.info(f"Article index updated: {facts(st.result) or 'done'}", extra={"event": "reindex_result", **log_fields({k: v for k, v in st.result.items() if isinstance(v, int)}, "reindex")})
             st.outcome = "done"
 
 

@@ -288,9 +288,9 @@ async def test_every_due_content_flow_starts_with_info_logging_on(llm: Any, capl
 def test_log_fields_never_collide_with_log_record_attributes() -> None:
     import logging
 
-    from app.news.dispatch import log_fields
+    from app.logs import log_fields
 
-    safe = log_fields({"job": "1", "name": "n", "msg": "m", "args": 1, "slot": "s"})
+    safe = log_fields({"job": "1", "name": "n", "msg": "m", "args": 1, "slot": "s"}, "job")
     assert safe == {"job": "1", "job_name": "n", "job_msg": "m", "job_args": 1, "slot": "s"}
     logging.getLogger("t").makeRecord("t", logging.INFO, "f", 1, "x", None, None, extra=safe)  # does not raise
 

@@ -42,7 +42,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
-from .logs import RUN_ONLY
+from .logs import RUN_ONLY, log_fields
 from .moks_rag import RagClient, RagError
 from .narrate import count
 from .tools import redact, safe_queries
@@ -424,13 +424,13 @@ async def sync(rag: RagClient, store: RagDocStore, docs: list[IntelDoc], *, type
         out["error"] = str(e)[:300]
         log.warning(
             f"seo_intel sync stopped at {current}: {out['error']}. The {out['ingested']} sent before it are recorded; the next run carries on from there",
-            extra={"event": "seo_intel_sync_stopped", "status": e.status, "doc_id": current, **{k: v for k, v in out.items() if isinstance(v, int)}},
+            extra={"event": "seo_intel_sync_stopped", "status": e.status, "doc_id": current, **log_fields({k: v for k, v in out.items() if isinstance(v, int)}, "sync")},
         )
         raise SyncStopped(out) from e
     summary = f"seo_intel synced: {out['ingested']} sent ({count(out['chunks'], 'chunk')}), {out['unchanged']} unchanged, {out['deleted']} deleted"
     if slowest[1]:
         summary += f"; slowest: {slowest[1]} ({slowest[0]:.1f} s)"
-    log.info(summary, extra={"event": "seo_intel_synced", **{k: v for k, v in out.items() if isinstance(v, int)}, **({"slowest_doc": slowest[1], "slowest_s": round(slowest[0], 1)} if slowest[1] else {})})
+    log.info(summary, extra={"event": "seo_intel_synced", **log_fields({k: v for k, v in out.items() if isinstance(v, int)}, "sync"), **({"slowest_doc": slowest[1], "slowest_s": round(slowest[0], 1)} if slowest[1] else {})})
     return out
 
 

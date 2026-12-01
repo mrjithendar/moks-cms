@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 
 from crewai.flow import listen, persist, start
 
+from ..logs import log_fields
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import WeeklyState
@@ -34,18 +35,25 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
             limit = int(self.state.limit or self.deps.settings.weekly_max_articles)
             log.info(f"Asking the web app for up to {count(limit, 'article')} with recommendations that can be applied automatically and no open draft", extra={"event": "weekly_request", "limit": limit})
             self.state.prepared = p = await self.retry(lambda: self.deps.web.weekly_candidates(limit))
-            recs = p.get("recommendations") or {}
-            if not p.get("fresh", True):
-                log.info("Search Console data is older than 3 days: the web app queued a Search Console sync (this run uses what is there)", extra={"event": "weekly_stale_data"})
-            if recs:
-                log.info(f"Recommendations refreshed: {recs.get('created', 0)} new, {recs.get('refreshed', 0)} updated", extra={"event": "weekly_recommendations", **{k: v for k, v in recs.items() if isinstance(v, int)}})
             items = p.get("items") or []
-            log.info(
-                f"Picked {count(len(items), 'article')}; a draft was reserved for each" if items else "Nothing to do: no article has recommendations that can be applied automatically without an open draft",
-                extra={"event": "weekly_picked", "articles": len(items)},
-            )
-            for it in items:
-                log.info(f"Article {it.get('articleId')}: draft {it.get('draftId')}, {count(len(it.get('recommendationIds') or []), 'recommendation')}", extra={"event": "weekly_item", "article_id": it.get("articleId"), "draft_id": it.get("draftId")})
+            try:
+                recs = p.get("recommendations") or {}
+                if not p.get("fresh", True):
+                    log.info("Search Console data is older than 3 days: the web app queued a Search Console sync (this run uses what is there)", extra={"event": "weekly_stale_data"})
+                if recs:
+                    log.info(f"Recommendations refreshed: {recs.get('created', 0)} new, {recs.get('refreshed', 0)} updated", extra={"event": "weekly_recommendations", **log_fields({k: v for k, v in recs.items() if isinstance(v, int)}, "recommendations")})
+                log.info(
+                    f"Picked {count(len(items), 'article')}; a draft was reserved for each" if items else "Nothing to do: no article has recommendations that can be applied automatically without an open draft",
+                    extra={"event": "weekly_picked", "articles": len(items)},
+                )
+                for it in items:
+                    log.info(f"Article {it.get('articleId')}: draft {it.get('draftId')}, {count(len(it.get('recommendationIds') or []), 'recommendation')}", extra={"event": "weekly_item", "article_id": it.get("articleId"), "draft_id": it.get("draftId")})
+            except Exception:
+                # The web app reserved a draft per item: if the run stops before fan_out, nothing would ever take them
+                # out of "generating" (the 8 drafts of 2026-11-30's run). Release them for Regenerate, then fail.
+                for it in items:
+                    await self._release(str(it.get("draftId")))
+                raise
 
     @listen(prepare)
     async def fan_out(self) -> None:
@@ -75,12 +83,16 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
                 if isinstance(r, BaseException):
                     log.warning(f"Article {it['articleId']}: could not run optimize_article_flow: {type(r).__name__}: {str(r)[:200]}", extra={"event": "weekly_child_failed", "article_id": it["articleId"]})
                     self.state.errors.append(f"{it['draftId']}: {type(r).__name__}")
-                    try:  # the draft was reserved before the run was started: without a run it would stay "generating"
-                        await self.deps.web.set_draft_status(str(it["draftId"]), "generation_failed", "The drafting run could not be started; regenerate to try again.")
-                    except Exception:  # noqa: S110 - best effort; the failure is recorded on this run
-                        pass
+                    await self._release(str(it["draftId"]))
                     children.append({"article_id": it["articleId"], "draft_id": it["draftId"], "status": "failed"})
                 else:
                     children.append(r)
             self.state.children = children
             self.state.outcome = "done"
+
+    async def _release(self, draft_id: str) -> None:
+        """A reserved draft without a run would stay "generating": mark it generation_failed (Regenerate starts it)."""
+        try:
+            await self.deps.web.set_draft_status(draft_id, "generation_failed", "The drafting run could not be started; regenerate to try again.")
+        except Exception:  # noqa: S110 - best effort; the failure is recorded on this run
+            pass

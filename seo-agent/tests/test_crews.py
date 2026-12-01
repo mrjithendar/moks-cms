@@ -12,7 +12,7 @@ from app.crews.common import CrewRun, build_agents, make_crew
 from app.crews.editorial import ROLES, EditorialCrew
 from app.crews.optimization import AGENTS as OPT_AGENTS
 from app.crews.optimization import OptimizationCrew
-from app.crews.report import ReportCrew, check_numbers, facts
+from app.crews.report import ReportCrew, check_numbers, facts, names
 from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
 from app.main import memory_container
@@ -272,6 +272,26 @@ def test_number_check_accepts_exact_and_rounded_facts_and_rejects_others() -> No
     bad = check_numbers("Clicks rose 18% to 700.", f)
     assert not bad["ok"] and set(bad["mismatches"]) == {"18%", "700"}
     assert not check_numbers("Between 2026-11-02 and 2026-12-01.", f)["ok"]  # a date that is not a period date
+
+
+def test_number_check_does_not_read_numbers_inside_names_from_the_report() -> None:
+    """2026-11-30: the briefing named its top article, "Top 100 AI Startups in India (2026)", and failed on "100"."""
+    report = sample_report()
+    title, page = "Top 100 AI Startups in India (2026): The Builders Worth Watching", "https://example.com/news/100-ai-startups-india"
+    report["bestArticles"] = [{"title": title, "page": page, "clicks": 1, "previous": 0, "delta": 1}]
+    report["technical"] = {"pagesCrawled": 40, "top": [{"check": "h1_missing", "severity": "warning", "count": 4}]}
+    report["nextActions"] = [{"action": 'Add contextual links to: "12 Essential Kubernetes Tools for DevOps Engineers in 2026, Part 2". See Internal linking.'}]
+    f, known = facts(report), names(report)
+    assert title in known and page in known and "h1_missing" in known
+    assert "12 Essential Kubernetes Tools for DevOps Engineers in 2026, Part 2" in known
+    assert "Ingress and TLS on Kubernetes" not in known  # no digits: nothing to protect
+    said = f'The only article with a click was "{title}," with 1 click ({page}); h1_missing was found 4 times. Link to "12 essential Kubernetes tools for DevOps engineers in 2026, part 2".'
+    assert check_numbers(said, f, known)["ok"]
+    assert check_numbers(said, f)["mismatches"] == ["100", "100", "12"]  # without the names, as before
+    # A name is skipped only where it is copied: the same number as a figure is still checked.
+    bad = check_numbers(f'"{title}" had 100 clicks.', f, known)
+    assert not bad["ok"] and bad["mismatches"] == ["100"]
+    assert not check_numbers("Top 100 AI startups had 1 click.", f, known)["ok"]  # a shortened title is not the name
 
 
 async def test_report_crew_writes_from_facts(llm: FakeLlm, web: FakeWebApp) -> None:

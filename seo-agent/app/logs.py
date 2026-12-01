@@ -10,12 +10,20 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from .redaction import redact, redact_text
 
 # Attributes every LogRecord carries. Anything else on a record was passed with `extra=` and is logged as a field.
 _RECORD_ATTRS = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime", "taskName"}
+
+
+def log_fields(fields: Mapping[str, Any], prefix: str) -> dict[str, Any]:
+    """`extra=` fields from a dict whose keys this code does not choose (a web app answer, a result dict). logging raises
+    KeyError ("Attempt to overwrite 'created' in LogRecord") for a key a LogRecord already has (name, msg, args,
+    created, …), which fails the flow that logged it: such a key gets `<prefix>_` in front."""
+    return {(f"{prefix}_{k}" if k in _RECORD_ATTRS else k): v for k, v in fields.items()}
 # extra={RUN_ONLY: {...}}: fields for the flow run's own log (the admin run page, app/run_history.py), never for stderr →
 # Loki: a document preview, say, which holds Search Console data that Loki's readers should not get.
 RUN_ONLY = "run_only"

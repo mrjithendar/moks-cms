@@ -32,7 +32,7 @@ from typing import ClassVar
 
 from crewai.flow import listen, or_, persist, router, start
 
-from ..crews.report import SiteAnalysis, check_analysis, check_numbers, data_numbers, evidence_ids, facts, site_facts
+from ..crews.report import SiteAnalysis, check_analysis, check_numbers, data_numbers, evidence_ids, facts, names, site_facts
 from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
@@ -147,7 +147,7 @@ class ReportFlow(SeoFlow[ReportState]):
         if not s.narrative:
             s.check = {"ok": False, "mismatches": [], "reason": s.crew.get("reason") or "no narrative"}
             return "to_mismatch"
-        s.check = check_numbers(s.narrative, facts(s.numbers))
+        s.check = check_numbers(s.narrative, facts(s.numbers), names(s.numbers))
         mism = s.check.get("mismatches") or []
         log.log(
             logging.INFO if s.check["ok"] else logging.WARNING,
