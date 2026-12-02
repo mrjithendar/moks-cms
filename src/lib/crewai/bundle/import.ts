@@ -710,7 +710,8 @@ export async function applyImport(planned: Planned, actor: Actor, meta: ApplyMet
         }
         const wasOn = cur?.enabled ?? false;
         if (f.enabled && (!wasOn || !cur || deleted)) flowLater.unshift(() => setEnabled("flow", actor, f.key, true, null, { db }));
-        if (!f.enabled && (wasOn || (cur && (cur.disabled_reason ?? null) !== (f.disabled_reason ?? null)))) flowLater.push(() => setEnabled("flow", actor, f.key, false, f.disabled_reason, { db }));
+        // A new flow is created switched off without a reason, so its reason (if any) is saved here too.
+        if (!f.enabled && (wasOn || (cur?.disabled_reason ?? null) !== (f.disabled_reason ?? null))) flowLater.push(() => setEnabled("flow", actor, f.key, false, f.disabled_reason, { db }));
         count("flows");
       }
       for (const fn of flowLater) await fn();
