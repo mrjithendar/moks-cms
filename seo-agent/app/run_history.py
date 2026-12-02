@@ -22,7 +22,8 @@ seo_flow_runs gives #N), a step list, and a log grouped by step.
   never to stderr → Loki (seo_intel_sync_flow's document previews: Search Console data).
 - Switches (the web app's Run history settings, read through the callback API and kept 60 s): `logs` (on by default)
   keeps the run's log lines; off, only steps, their detail and the run's status are kept (stderr → Loki is unchanged).
-  `step_io` (on by default) keeps each step's input and output metadata (sizes, keys and short redacted previews).
+  `step_io` (on by default) keeps each step's input and output metadata (sizes, keys and short redacted previews),
+  and a step flow's crew steps' whole answers (`answer`, redacted, at most MAX_ANSWER characters) for the run page.
 - Step detail: `step_detail()` merges structured facts into a step's row (attempts, condition results, crew and flow
   versions, child runs, tokens, cost, the reason for a skip or failure): the run page's step inspector reads them.
 - Never breaks a run: every write is best effort and only logged (to stderr, never into a run). The web app may be
@@ -67,6 +68,9 @@ MAX_EXC = 8000
 MAX_LINES_PER_RUN = 20_000  # then one warning line, and the rest of the run goes to stderr only
 MAX_QUEUE = 50_000
 MAX_TEXT = 200_000  # per transcript field
+# A crew step's whole answer (a step flow's `answer` detail): what a flow that ends in a report, not a draft, produced.
+# The same cap as a step value in app/flows/custom.py (MAX_VALUE): the run page shows all a later step could read.
+MAX_ANSWER = 60_000
 BATCH = 2000
 FLUSH_EVERY_S = 0.5
 RECHECK_S = 300.0
@@ -293,10 +297,15 @@ class RunHistory:
         if step_id is None or not detail:
             return
         data = dict(detail)
+        answer = data.pop("answer", None)
         if not self._step_io:
             data = {k: v for k, v in data.items() if k not in ("input", "output", "inputs", "outputs")}
+            answer = None
         try:
             safe = _context(redact(data))
+            if isinstance(answer, str) and answer:
+                # Kept whole (up to MAX_ANSWER), outside the per-detail cap that shortens every other value.
+                safe["answer"] = _cut(redact_text(answer), MAX_ANSWER)
             if await self._available():
                 await self.sink.step_detail(step_id, safe)
         except Exception as e:

@@ -280,19 +280,31 @@ export type ItemInput = { key?: unknown; label?: unknown; description?: unknown;
  * agent already returned for this save (the import checks every spec while it plans), so it is not sent again. */
 export type WriteOpts = { db?: Db; checked?: boolean };
 
+/**
+ * A crew's objective lives in its catalogue row (crewai_crews.objective), never in its stored spec: GET /custom-crews
+ * puts it into the spec it serves (servedSpecs). A spec that carries one (pasted, or an older export) gives it to the row
+ * when the save names none, and is stored without it.
+ */
+function splitObjective(kind: CatalogKind, spec: Record<string, unknown>): { spec: Record<string, unknown>; objective: string | undefined } {
+  if (kind !== "crew" || !("objective" in spec)) return { spec, objective: undefined };
+  const { objective, ...rest } = spec;
+  return { spec: rest, objective: typeof objective === "string" && objective.trim() ? objective : undefined };
+}
+
 /** A new crew or flow defined by a spec (checked by the agent). The key is new for good: deleted rows keep theirs. */
 export async function createItem(kind: CatalogKind, actor: Actor, input: ItemInput, deps: AgentDeps = {}, opts: WriteOpts = {}): Promise<CatalogItem> {
   const d = opts.db ?? (await getDb());
   const key = newKey(input.key ?? (input.spec as { key?: unknown } | undefined)?.key);
   const name = label(input.label ?? (input.spec as { label?: unknown } | undefined)?.label);
   const description = text(input.description ?? (input.spec as { description?: unknown } | undefined)?.description, 1000, "The description");
-  const objective = kind === "crew" ? text(input.objective, 1500, "The objective") : "";
+  const split = splitObjective(kind, asObject(input.spec) ?? {});
+  const raw = split.spec;
+  const objective = kind === "crew" ? text(input.objective ?? split.objective, 1500, "The objective") : "";
   const categories = await cleanCategories(d, input.categories);
   const tags = cleanTags(input.tags);
-  const raw = asObject(input.spec) ?? {};
   const [exists] = rowsOf<{ deleted: boolean }>(await d.execute(sql`select deleted_at is not null as deleted from ${TABLE[kind]} where key = ${key}`));
   if (exists) throw new CatalogError(exists.deleted ? `A deleted ${kind} used the key ${key}: restore it, or pick another key (its run history keeps the name).` : `There is already a ${kind} ${key}.`, 409);
-  const spec = opts.checked ? { ...raw, key, label: name, description } : await check(kind, { ...raw, key, label: name, description }, d, deps);
+  const spec = splitObjective(kind, opts.checked ? { ...raw, key, label: name, description } : await check(kind, { ...raw, key, label: name, description }, d, deps)).spec;
   const enabled = input.enabled === undefined ? true : Boolean(input.enabled);
   if (kind === "crew") {
     await d.execute(sql`insert into crewai_crews (key, label, description, objective, categories, tags, enabled, definition, spec, version, created_by, updated_by)
@@ -316,10 +328,12 @@ export async function updateItem(kind: CatalogKind, actor: Actor, key: string, p
   const cur = await getItem(kind, key, d);
   if (!cur) throw new CatalogError(`No ${kind} ${key}.`, 404);
   if (cur.deletedAt) throw new CatalogError(`The ${kind} ${cur.label} is deleted: restore it first.`, 409);
+  const split = patch.spec === undefined ? null : splitObjective(kind, asObject(patch.spec) ?? {});
+  const objectiveIn = patch.objective ?? split?.objective;
   const next = {
     label: patch.label === undefined ? cur.label : label(patch.label),
     description: patch.description === undefined ? cur.description : text(patch.description, 1000, "The description"),
-    objective: kind === "crew" && patch.objective !== undefined ? text(patch.objective, 1500, "The objective") : cur.objective,
+    objective: kind === "crew" && objectiveIn !== undefined ? text(objectiveIn, 1500, "The objective") : cur.objective,
     categories: patch.categories === undefined ? cur.categories : await cleanCategories(d, patch.categories),
     tags: patch.tags === undefined ? cur.tags : cleanTags(patch.tags),
   };
@@ -327,8 +341,8 @@ export async function updateItem(kind: CatalogKind, actor: Actor, key: string, p
   let version = cur.version;
   if (patch.spec !== undefined) {
     if (cur.definition !== "spec") throw new CatalogError(cur.definition === "code" ? (kind === "crew" ? "This crew's agents and tasks are defined in code: change them as a version in the crew editor." : "This flow's steps are defined in code: duplicate it to build your own steps around it.") : "A content flow's settings are on its settings page.", 400);
-    const raw = { ...(asObject(patch.spec) ?? {}), key, label: next.label, description: next.description };
-    spec = opts.checked ? raw : await check(kind, raw, d, deps);
+    const raw = { ...split!.spec, key, label: next.label, description: next.description };
+    spec = splitObjective(kind, opts.checked ? raw : await check(kind, raw, d, deps)).spec;
     version = cur.version + 1;
     await addVersion(d, kind, key, version, spec, actor, text(patch.note, 500, "The note"));
   } else if (cur.definition === "spec" && spec && (next.label !== cur.label || next.description !== cur.description)) {
@@ -495,11 +509,25 @@ export async function restoreVersion(kind: CatalogKind, actor: Actor, key: strin
 
 // --- what the agent reads (internal-server.ts) -------------------------------------------------------------------------
 
-/** GET /custom-crews | /custom-flows: the spec crews or flows that are on ({key, version, spec}). */
+/**
+ * GET /custom-crews | /custom-flows: the spec crews or flows that are on ({key, version, spec}). A crew's spec carries its
+ * objective from the catalogue row (every agent of the crew gets it in its system prompt), and none when the row has none.
+ */
 export async function servedSpecs(kind: CatalogKind) {
   const d = await getDb();
-  const rows = rowsOf<Record<string, unknown>>(await d.execute(sql`select key, version, spec from ${TABLE[kind]} where definition = 'spec' and enabled and deleted_at is null order by key`));
-  return { items: rows.map((r) => ({ key: String(r.key), version: Number(r.version), spec: asObject(r.spec) ?? {} })) };
+  const rows = rowsOf<Record<string, unknown>>(
+    await d.execute(kind === "crew" ? sql`select key, version, spec, objective from crewai_crews where definition = 'spec' and enabled and deleted_at is null order by key` : sql`select key, version, spec from crewai_flows where definition = 'spec' and enabled and deleted_at is null order by key`),
+  );
+  return {
+    items: rows.map((r) => {
+      const spec = asObject(r.spec) ?? {};
+      if (kind !== "crew") return { key: String(r.key), version: Number(r.version), spec };
+      const rest = { ...spec };
+      delete rest.objective; // the row's objective is the one served, never one left in a stored spec
+      const objective = String(r.objective ?? "").trim();
+      return { key: String(r.key), version: Number(r.version), spec: objective ? { ...rest, objective } : rest };
+    }),
+  };
 }
 
 /** GET /flow-switches: the agent's flows switched off or deleted here, which it refuses to start. */

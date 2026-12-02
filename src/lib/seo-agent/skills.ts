@@ -69,7 +69,19 @@ export const SKILL_TAGS: { tag: string; crew: CrewId; meaning: string }[] = [
 const TAG_RE = /^(?:(?:intent|source|queries|category|topic|mode|report):[a-z0-9][a-z0-9_.-]{0,60}|cve|release|revise)$/;
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const AGENT_KEYS = new Set(CREW_AGENTS.map((a) => a.key));
-const isAgentRef = (a: string) => AGENT_KEYS.has(a) || (a.endsWith(".*") && a.slice(0, -2) in CREWS);
+/** Crews defined in code. Their agents are listed above; the visual crew's are not yet (none can be given a skill). */
+const CODE_CREW_IDS = new Set<string>([...Object.keys(CREWS), "visual"]);
+const SPEC_REF = /^([a-z][a-z0-9_]{1,39})\.(\*|[a-z][a-z0-9_]{1,39})$/;
+/**
+ * An agent of a crew made in the admin or in crewconfig (a spec crew): `<key>.<agent>` or `<key>.*`, by the crew's key, as
+ * the SEO agent matches them (app/crews/custom.py). Whether that crew and agent exist is checked against the catalogue
+ * when a skill is saved (checkSpecAgents) and against the bundle and the site when a configuration is imported.
+ */
+export function isSpecAgentRef(a: string): boolean {
+  const m = SPEC_REF.exec(a);
+  return !!m && !CODE_CREW_IDS.has(m[1]!);
+}
+const isAgentRef = (a: string) => AGENT_KEYS.has(a) || (a.endsWith(".*") && a.slice(0, -2) in CREWS) || isSpecAgentRef(a);
 
 export const LIMITS = { name: 64, description: 1024, instructions: 8000, agents: 20, tags: 20 } as const;
 
@@ -413,7 +425,7 @@ const fields = {
     .array(z.string().trim())
     .min(1, "Choose at least one agent.")
     .max(LIMITS.agents)
-    .refine((a) => a.every(isAgentRef), "Unknown agent: use the agents listed on the page, or <crew>.* for all of a crew's agents.")
+    .refine((a) => a.every(isAgentRef), "Unknown agent: use the agents listed on the page, or <crew>.* for all of a crew's agents (a crew made in the admin: <its key>.<agent>).")
     .transform((a) => [...new Set(a)]),
   tags: z
     .array(z.string().trim().toLowerCase())
@@ -497,9 +509,35 @@ async function getSkill(d: Db, id: string): Promise<Skill> {
   return toSkill(r);
 }
 
+/** The crews made in the admin or in crewconfig (spec crews, crewai_crews) and their agents, for the Skills page and its checks. */
+export async function specCrewAgents(db?: Db): Promise<{ crew: string; label: string; agents: { key: string; label: string }[] }[]> {
+  const d = db ?? (await getDb());
+  try {
+    const rows = rowsOf<{ key: string; label: string; spec: unknown }>(await d.execute(sql`select key, label, spec from crewai_crews where definition = 'spec' and deleted_at is null order by key`));
+    return rows.map((r) => {
+      const spec = (typeof r.spec === "string" ? JSON.parse(r.spec) : r.spec) as { agents?: { key?: unknown; role?: unknown }[] } | null;
+      const agents = (spec?.agents ?? []).filter((a) => typeof a?.key === "string").map((a) => ({ key: `${r.key}.${String(a.key)}`, label: String(a.role ?? a.key) }));
+      return { crew: r.key, label: r.label, agents };
+    });
+  } catch (e) {
+    if (/crewai_crews/.test(String((e as Error)?.message ?? ""))) return []; // migration 0041 not applied yet
+    throw e;
+  }
+}
+
+/** A skill may name a spec crew's agents only when that crew (and agent) exists. */
+async function checkSpecAgents(d: Db, agents: string[]): Promise<void> {
+  const wanted = agents.filter(isSpecAgentRef);
+  if (!wanted.length) return;
+  const known = new Set((await specCrewAgents(d)).flatMap((c) => [`${c.crew}.*`, ...c.agents.map((a) => a.key)]));
+  const unknown = wanted.filter((a) => !known.has(a));
+  if (unknown.length) throw new SkillError("Invalid skill.", 400, [`agents: Unknown agent: ${unknown.join(", ")} (no crew made in the admin has it)`]);
+}
+
 export async function createSkill(actor: Actor, raw: unknown, db?: Db): Promise<Skill> {
   const d = db ?? (await getDb());
   const s = parse(skillCreateSchema, raw);
+  await checkSpecAgents(d, s.agents);
   await ensureDefaultSkills(d);
   const rows = rowsOf<Row>(
     await d.execute(sql`
@@ -516,6 +554,7 @@ export async function createSkill(actor: Actor, raw: unknown, db?: Db): Promise<
 export async function updateSkill(actor: Actor, id: string, raw: unknown, db?: Db): Promise<Skill> {
   const d = db ?? (await getDb());
   const patch = parse(skillUpdateSchema, raw);
+  if (patch.agents) await checkSpecAgents(d, patch.agents);
   const cur = await getSkill(d, id);
   const next = { description: patch.description ?? cur.description, instructions: patch.instructions ?? cur.instructions, agents: patch.agents ?? cur.agents, tags: patch.tags ?? cur.tags, enabled: patch.enabled ?? cur.enabled };
   const content = next.description !== cur.description || next.instructions !== cur.instructions || !sameList(next.agents, cur.agents) || !sameList(next.tags, cur.tags);

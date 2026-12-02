@@ -15,7 +15,11 @@ Spec:
   {name, label, description, required, default} (the input schema the console's forms and a flow step's check use);
 - output (optional): the output schema: {format: text | json, required_keys}; a json output that does not parse or lacks
   a key fails the step that ran the crew (so its retry policy applies);
-- model (optional): the crew's default model for agents that name none.
+- model (optional): the crew's default model for agents that name none;
+- objective (optional): what the crew's work is for, one line in every agent's system prompt.
+
+Skills name a spec crew's agents by its key (`<key>.<agent>` or `<key>.*`), as code crews' do; the crew runs as
+`custom_<key>` (metrics, logs, the run's crew name), but its skills are matched on the key.
 
 Any crew can run from a spec: `materialize()` turns a code crew (its defaults plus its active version) into one, which is
 how Duplicate copies a code crew and how a flow step runs a code crew outside its own flow (with the tools that need no
@@ -32,7 +36,17 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from .common import AgentDef
 from .config import CREW_IDS, MODEL_RE, PLACEHOLDER, render
@@ -107,6 +121,9 @@ class CustomCrewSpec(BaseModel):
     key: str = Field(pattern=KEY)
     label: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=1000)
+    # What the crew's work is for, in the admin's words: one line in every agent's system prompt (common.objective_line).
+    # The catalogue row's objective (crewai_crews.objective) is the one served (moks-cms servedSpecs).
+    objective: str = Field(default="", max_length=1500)
     inputs: list[InputDef] = Field(default_factory=list, max_length=12)
     output: OutputDef | None = None
     model: str | None = Field(default=None, pattern=MODEL_RE)
@@ -141,6 +158,14 @@ class CustomCrewSpec(BaseModel):
     @property
     def input_names(self) -> list[str]:
         return [i.name for i in self.inputs]
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # No objective, no key: the specs the web app stores and compares stay as they were before it existed.
+        out = handler(self)
+        if not self.objective:
+            out.pop("objective", None)
+        return out
 
     @model_validator(mode="after")
     def _structure(self) -> CustomCrewSpec:
@@ -182,7 +207,7 @@ def validate_crew(data: Any, *, code_crew: bool = False) -> CustomCrewSpec:
 
 
 def agent_defs(spec: CustomCrewSpec) -> list[AgentDef]:
-    return [AgentDef(a.key, a.role, a.goal, a.backstory, list(a.tools), max_tokens=a.max_tokens, model=a.model or spec.model, max_iter=a.max_iter) for a in spec.agents]
+    return [AgentDef(a.key, a.role, a.goal, a.backstory, list(a.tools), max_tokens=a.max_tokens, model=a.model or spec.model, max_iter=a.max_iter, objective=spec.objective) for a in spec.agents]
 
 
 def missing_inputs(spec: CustomCrewSpec, inputs: dict[str, str]) -> list[str]:
@@ -235,7 +260,8 @@ def materialize(effective: Any, *, key: str | None = None, label: str | None = N
                 names.append(m.group(1))
         tasks.append({"key": t.key if re.fullmatch(KEY, t.key) else f"t_{t.key}"[:40], "agent": t.agent if re.fullmatch(KEY, t.agent) else f"a_{t.agent}"[:40], "label": t.label[:120] or t.key,
                       "instructions": PLACEHOLDER.sub(lambda m: m.group(0) if re.fullmatch(KEY, m.group(1)) or m.group(1) in ALWAYS else m.group(1), text), "expected_output": effective.expected_output(t.key)[:2000] or "The result."})
-    return {"key": key or crew.crew, "label": (label or crew.label)[:120], "description": crew.description[:1000], "inputs": [{"name": n} for n in names[:12]], "agents": agents[:8], "tasks": tasks[:12]}
+    objective = str(getattr(effective, "objective", "") or "")[:1500]
+    return {"key": key or crew.crew, "label": (label or crew.label)[:120], "description": crew.description[:1000], **({"objective": objective} if objective else {}), "inputs": [{"name": n} for n in names[:12]], "agents": agents[:8], "tasks": tasks[:12]}
 
 
 def task_text(spec: CustomCrewSpec, task: CustomTask, inputs: dict[str, str], now: datetime | None = None) -> str:
@@ -258,7 +284,8 @@ async def run_custom_crew(spec: CustomCrewSpec, inputs: dict[str, str], *, setti
     crew_name = f"custom_{spec.key}"
 
     def build(loop: Any, run: Any) -> tuple[Any, list[Any]]:
-        agents = build_agents(agent_defs(spec), settings, llm, loop, run, ctx, draft_id=None, purpose=f"custom.{spec.key}", prompt_version=f"custom-{spec.key}-v{version or 0}", crew=crew_name, default_model=spec.model)
+        # Skills name the crew by its key (`<key>.<agent>`, as in the admin and crewconfig), not by crew_name.
+        agents = build_agents(agent_defs(spec), settings, llm, loop, run, ctx, draft_id=None, purpose=f"custom.{spec.key}", prompt_version=f"custom-{spec.key}-v{version or 0}", crew=crew_name, default_model=spec.model, skills_crew=spec.key)
         built: dict[str, Any] = {}
         tasks: list[Any] = []
         for t in spec.tasks:

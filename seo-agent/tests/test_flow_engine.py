@@ -348,14 +348,45 @@ async def test_run_log_lines_and_step_detail_are_redacted_and_switchable(crews: 
     assert fr["status"] == "succeeded"
     dumped = repr(c.history.sink.steps) + repr(c.history.sink.logs)
     assert "DDDDDDDD" not in dumped and "zzzzzzzz" not in dumped
-    # Switched off: no log lines kept; step inputs and outputs left out of the detail.
+    # The crew step's whole answer is on the run page, redacted like the rest of it.
+    answer = next(s for s in c.history.sink.steps if s["step"] == "1-crew")["detail"]["answer"]
+    assert answer.startswith("Output mentioning ") and answer.endswith("inline, long enough.") and "DDDDDDDD" not in answer
+    # Switched off: no log lines kept; step inputs and outputs (and the answer) left out of the detail.
     w.switches = {"logs": False, "step_io": False}
     c2, _ = container(flow(crew_step()), history=True, web=w)
     await go(c2)
     await c2.history.flush()
     assert c2.history.sink.logs == []
     detail = next(s for s in c2.history.sink.steps if s["step"] == "1-crew")["detail"]
-    assert "input" not in detail and "output" not in detail and detail["crew"] == "explainer"
+    assert "input" not in detail and "output" not in detail and "answer" not in detail and detail["crew"] == "explainer"
+
+
+async def test_a_crew_steps_whole_answer_is_kept_for_the_run_page(crews: Crews) -> None:
+    from app.run_history import MAX_ANSWER
+
+    # Long answers are kept whole up to MAX_ANSWER (the per-detail cap would cut them to 500 characters).
+    long = "Finding. " * 5000  # 45,000 characters
+    crews.script = [long]
+    c, _ = container(flow(crew_step()), history=True)
+    fr = await go(c)
+    await c.history.flush()
+    assert fr["status"] == "succeeded"
+    step = next(s for s in c.history.sink.steps if s["step"] == "1-crew")
+    assert step["detail"]["answer"] == long and step["detail"]["output"]["chars"] == len(long)
+    assert all(len(line["message"]) < 5000 for line in c.history.sink.logs)  # never copied into the log lines
+    # Beyond the cap it is cut; and a crew that did not finish still shows what it said.
+    crews.script = ["x" * (MAX_ANSWER + 500)]
+    c2, _ = container(flow(crew_step()), history=True)
+    await go(c2)
+    await c2.history.flush()
+    assert len(next(s for s in c2.history.sink.steps if s["step"] == "1-crew")["detail"]["answer"]) == MAX_ANSWER
+    crews.script = [Outcome("Half an answer, then the time ran out.", status="incomplete")]
+    c3, _ = container(flow(crew_step()), history=True)
+    fr3 = await go(c3)
+    await c3.history.flush()
+    step3 = next(s for s in c3.history.sink.steps if s["step"] == "1-crew")
+    assert fr3["status"] in ("failed", "succeeded") and step3["status"] == "failed"
+    assert step3["detail"]["answer"] == "Half an answer, then the time ran out."
 
 
 async def test_unsaved_drafts_run_only_as_test_runs(crews: Crews) -> None:

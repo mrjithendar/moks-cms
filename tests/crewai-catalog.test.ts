@@ -241,6 +241,16 @@ describe("what the agent reads, and the old custom API", () => {
     expect((await custom.saveCustom("crew", admin, { ...CREW, label: "Explainer 2" })).version).toBe(2);
     expect((await cb("GET", "/custom-crews")).body).toMatchObject({ items: [{ key: "explainer", version: 2 }] });
     expect((await cb("GET", "/custom-flows")).body).toMatchObject({ items: [{ key: "explain_topic", version: 1 }] });
+    // A crew's objective lives in its row and is served inside its spec; a stored spec never keeps one.
+    const servedSpec = async () => ((await cb("GET", "/custom-crews")).body as { items: { spec: Record<string, unknown> }[] }).items[0]!.spec;
+    await catalog.updateItem("crew", admin, "explainer", { objective: "Explain one thing well." });
+    expect((await servedSpec()).objective).toBe("Explain one thing well.");
+    await catalog.updateItem("crew", admin, "explainer", { spec: { ...CREW, label: "Explainer 2", objective: "From the spec." } });
+    const row = await catalog.getItem("crew", "explainer");
+    expect(row?.objective).toBe("From the spec.");
+    expect(row?.spec && "objective" in row.spec).toBe(false);
+    await catalog.updateItem("crew", admin, "explainer", { objective: "" });
+    expect("objective" in (await servedSpec())).toBe(false);
     expect((await catalog.getItem("crew", "explainer"))?.categories).toEqual(["custom"]);
     await expect(custom.saveCustom("crew", admin, { ...CREW, key: "report" })).rejects.toMatchObject({ status: 409 });
     const added = await catalog.syncFromAgent(

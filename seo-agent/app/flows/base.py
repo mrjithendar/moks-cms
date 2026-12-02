@@ -128,7 +128,7 @@ class SeoFlow(Flow[S]):
                 finally:
                     seconds = time.monotonic() - started
                     metrics.STEP_DURATION.labels(flow=metrics.flow_label(self.FLOW), step=name).observe(seconds)
-                    said = narrate.facts(record.detail, skip=("input", "output", "attempts", "when", "condition", "label", "kind", "id"))
+                    said = narrate.facts(record.detail, skip=("input", "output", "answer", "attempts", "when", "condition", "label", "kind", "id"))
                     if failed is None:
                         msg = f"{name} succeeded" + (f": {said}" if said else "")
                     elif failed == "CancelledError":

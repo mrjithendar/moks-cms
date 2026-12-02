@@ -250,10 +250,19 @@ describe("crew versions", () => {
     const v2 = await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "save", config: { agents: { analyst: { backstory: "Terse." } } } }), p({ crew: "report" }));
     expect(((await v2.json()) as { version: CrewVersion }).version).toMatchObject({ version: 2, active: false });
     const cb = async () => (await handleCallback("GET", "/internal/seo-agent/crew-configs", `Bearer ${CB_TOKEN}`, undefined, { ...process.env, SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).body;
-    expect(await cb()).toEqual({ crews: [{ crew: "report", version: 1, config: cfg }] });
+    expect(await cb()).toEqual({ crews: [{ crew: "report", version: 1, config: cfg, objective: "" }] });
     expect((await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "activate", version: 2 }), p({ crew: "report" }))).status).toBe(200);
     expect(((await cb()) as { crews: { version: number }[] }).crews[0]!.version).toBe(2);
     expect((await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "activate", version: 9 }), p({ crew: "report" }))).status).toBe(404);
+    expect((await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "defaults" }), p({ crew: "report" }))).status).toBe(200);
+    expect(await cb()).toEqual({ crews: [] });
+    // The catalogue's objective is served with the versions: a crew without a version still gets its objective.
+    await db.execute(sql`insert into crewai_crews (key, label, definition, objective, created_by, updated_by) values ('report', 'Report crew', 'code', '  Weekly numbers the owner acts on.  ', 'test', 'test')
+      on conflict (key) do update set objective = excluded.objective`);
+    expect(await cb()).toEqual({ crews: [{ crew: "report", version: null, config: null, objective: "Weekly numbers the owner acts on." }] });
+    expect((await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "activate", version: 1 }), p({ crew: "report" }))).status).toBe(200);
+    expect(await cb()).toEqual({ crews: [{ crew: "report", version: 1, config: cfg, objective: "Weekly numbers the owner acts on." }] });
+    await db.execute(sql`update crewai_crews set objective = '' where key = 'report'`);
     expect((await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "defaults" }), p({ crew: "report" }))).status).toBe(200);
     expect(await cb()).toEqual({ crews: [] });
     const bad = await crewRoute.POST(req("/api/admin/crewai/crews/report", "POST", { action: "save", config: { agents: { ghost: { role: "x" } } } }), p({ crew: "report" }));

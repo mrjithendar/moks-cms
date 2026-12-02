@@ -9,7 +9,7 @@ import { cronError } from "@/lib/news/cron";
 import { jobConfigSchema, jobInput, sourceInput } from "@/lib/news/schema";
 import type { Actor } from "@/lib/posts";
 import { AgentError, validateCrewConfig, validateCustomSpec, validateFlowInputs, type AgentDeps } from "@/lib/seo-agent/client";
-import { createSkill, deleteSkill, listSkills, skillCreateSchema, updateSkill } from "@/lib/seo-agent/skills";
+import { createSkill, deleteSkill, isSpecAgentRef, listSkills, skillCreateSchema, updateSkill } from "@/lib/seo-agent/skills";
 import { createCategory, crewsOfSpec, deleteCategory, deleteItem, restoreItem, setEnabled, updateCategory, updateItem, createItem } from "../catalog";
 import { activeVersions, saveVersion } from "../crews";
 import { createSchedule, deleteSchedule, listSchedules, scheduleInput, updateSchedule } from "../schedules";
@@ -277,6 +277,17 @@ function checkReferences(b: CrewConfig, runtime: Runtime, agent: AgentSide, path
         if (bad.length) err("agents", `${c.key}.${a.key}`, `tools a crew made in the admin may not use: ${bad.join(", ")} (allowed: ${custom.join(", ")})`);
       }
     }
+  }
+
+  // A skill may name the agents of a crew made in the admin or in crewconfig (`<key>.<agent>`, `<key>.*`): that crew must be
+  // a spec crew in the bundle or on this site (the code crews' agents are checked by the skill's own schema).
+  const bundleSpec = new Set(b.crews.filter((c) => c.definition === "spec").map((c) => c.key));
+  const specAgents = new Set<string>();
+  for (const c of b.crews.filter((x) => x.definition === "spec")) for (const a of [...c.agents, "*"]) specAgents.add(`${c.key}.${a}`);
+  for (const c of rt.crews.filter((x) => x.definition === "spec" && !bundleSpec.has(x.key))) for (const a of [...c.agents, "*"]) specAgents.add(`${c.key}.${a}`);
+  for (const s of b.skills) {
+    const unknown = s.agents.filter((a) => isSpecAgentRef(a) && !specAgents.has(a));
+    if (unknown.length) err("skills", s.name, `agent${unknown.length === 1 ? "" : "s"} ${unknown.join(", ")}: no crew made in the admin has ${unknown.length === 1 ? "it" : "them"}, in the bundle or on this site`);
   }
 
   const agentFlows = new Map((agent.catalogue?.flows ?? []).map((f) => [f.name, f]));

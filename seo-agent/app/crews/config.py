@@ -16,6 +16,9 @@ Where a crew's configuration comes from, per run:
    crew run like the skills; moks-cms table seo_crew_configs);
 3. otherwise, or when the web app cannot be reached, the code's defaults.
 
+Whichever it is, the crew's objective (the admin's catalogue, crewai_crews.objective, served on the same callback) is
+added to every agent's system prompt as one line (common.objective_line); a crew without an objective gets nothing.
+
 An overlay holds only what differs from the defaults (`normalize`). An overlay that no longer fits the code (an agent
 or task that was removed, a tool no longer allowed) is applied as far as it fits, and the rest is ignored with a
 warning: a stored version never stops a crew. `default_hash` changes whenever a default changes, so the console can
@@ -37,7 +40,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..runs import record_definition
-from .common import AgentDef
+from .common import OBJECTIVE_MAX, AgentDef
 
 log = logging.getLogger("seo_agent.crews")
 
@@ -277,12 +280,14 @@ def render(template: str, values: Mapping[str, Any]) -> str:
 
 @dataclass
 class Effective:
-    """The configuration one crew run uses. `source`: code | version | test."""
+    """The configuration one crew run uses. `source`: code | version | test. `objective`: the crew's objective from the
+    admin's catalogue (served with the versions), which every agent of the crew gets in its system prompt."""
 
     crew: CrewDef
     overlay: dict[str, Any] = field(default_factory=dict)
     source: str = "code"
     version: int | None = None
+    objective: str = ""
 
     @property
     def prompt_version(self) -> str:
@@ -309,6 +314,7 @@ class Effective:
                     max_tokens=o.get("max_tokens") or a.max_tokens,
                     model=o.get("model") or a.model,
                     max_iter=o.get("max_iter") or a.max_iter,
+                    objective=self.objective,
                 )
             )
         return out
@@ -331,18 +337,23 @@ def code_defaults(crew: str) -> Effective:
     return Effective(registry()[crew])
 
 
-async def active_versions(web: Any, timeout_s: float = FETCH_TIMEOUT_S) -> dict[str, dict[str, Any]]:
-    """{crew: {version, config}} of the active versions, from the web app; {} when it has none or cannot be reached."""
+async def _crew_rows(web: Any, timeout_s: float) -> list[Any]:
+    """GET /internal/seo-agent/crew-configs: one row per crew defined in code that has an active version or an objective
+    ({crew, version, config, objective}; version and config are null without an active version). [] when the web app
+    cannot be reached: a version or an objective improves a run, its absence never fails it."""
     get = getattr(web, "crew_configs", None)
     if get is None:
-        return {}
+        return []
     try:
-        rows = await asyncio.wait_for(get(), timeout=timeout_s)
-    except Exception as e:  # a version improves a run; its absence never fails it (CancelledError still propagates)
+        return list(await asyncio.wait_for(get(), timeout=timeout_s) or [])
+    except Exception as e:  # CancelledError still propagates
         log.warning("crew configuration unavailable; the crew runs with the code's defaults", extra={"event": "crew_config_unavailable", "error": type(e).__name__})
-        return {}
+        return []
+
+
+def _versions(rows: list[Any]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
-    for r in rows or []:
+    for r in rows:
         if isinstance(r, Mapping) and isinstance(r.get("crew"), str) and isinstance(r.get("config"), Mapping):
             try:
                 out[r["crew"]] = {"version": int(r.get("version") or 0) or None, "config": dict(r["config"])}
@@ -351,23 +362,34 @@ async def active_versions(web: Any, timeout_s: float = FETCH_TIMEOUT_S) -> dict[
     return out
 
 
+def _objectives(rows: list[Any]) -> dict[str, str]:
+    return {r["crew"]: r["objective"].strip()[:OBJECTIVE_MAX] for r in rows if isinstance(r, Mapping) and isinstance(r.get("crew"), str) and isinstance(r.get("objective"), str) and r["objective"].strip()}
+
+
+async def active_versions(web: Any, timeout_s: float = FETCH_TIMEOUT_S) -> dict[str, dict[str, Any]]:
+    """{crew: {version, config}} of the active versions, from the web app; {} when it has none or cannot be reached."""
+    return _versions(await _crew_rows(web, timeout_s))
+
+
 async def load(crew: str, web: Any) -> Effective:
-    """The configuration for one run of `crew`: a test run's override, else the active version, else the code. Which one
-    is noted in the run's definition (app/runs.py)."""
+    """The configuration for one run of `crew`: a test run's override, else the active version, else the code; with the
+    crew's objective whichever it is. Which one is noted in the run's definition (app/runs.py)."""
     eff = await _load(crew, web)
-    record_definition("crews", {"source": eff.source, "version": eff.version, "prompt_version": eff.prompt_version}, name=crew)
+    record_definition("crews", {"source": eff.source, "version": eff.version, "prompt_version": eff.prompt_version, **({"objective": eff.objective} if eff.objective else {})}, name=crew)
     return eff
 
 
 async def _load(crew: str, web: Any) -> Effective:
     c = registry()[crew]
+    rows = await _crew_rows(web, FETCH_TIMEOUT_S)
+    objective = _objectives(rows).get(crew, "")
     override = CREW_OVERRIDE.get()
     if override is not None and crew in override:
         o = override[crew]
-        return Effective(c, lenient(c, o.get("config")), "test", o.get("version"))
-    row = (await active_versions(web)).get(crew)
+        return Effective(c, lenient(c, o.get("config")), "test", o.get("version"), objective)
+    row = _versions(rows).get(crew)
     if row:
         ov = lenient(c, row["config"])
         log.info("crew configuration version applied", extra={"event": "crew_config", "crew": crew, "version": row["version"]})
-        return Effective(c, ov, "version", row["version"])
-    return Effective(c)
+        return Effective(c, ov, "version", row["version"], objective)
+    return Effective(c, objective=objective)

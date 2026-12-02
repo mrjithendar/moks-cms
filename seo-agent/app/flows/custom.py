@@ -490,7 +490,9 @@ class CustomFlow(SeoFlow[CustomFlowState]):
             # The run's own totals, whatever the crew's status (an incomplete crew spent tokens too).
             s.add_cost(float(getattr(o, "cost_usd", 0) or 0), int(getattr(o, "tokens", 0) or 0))
             text = str(getattr(o, "output", "") or "")[:MAX_VALUE]
-            rec.detail.update({"tokens": getattr(o, "tokens", 0), "cost_usd": round(float(getattr(o, "cost_usd", 0) or 0), 6), "crew_status": getattr(o, "status", None), "output": metadata(text)})
+            # `answer`: the whole answer for the run page (app/run_history.py keeps it redacted, while step_io is on), also
+            # when the crew did not finish or its answer is refused below: what it said is how a person sees why.
+            rec.detail.update({"tokens": getattr(o, "tokens", 0), "cost_usd": round(float(getattr(o, "cost_usd", 0) or 0), 6), "crew_status": getattr(o, "status", None), "output": metadata(text), "answer": text})
             if getattr(o, "status", "completed") not in ("completed",):
                 raise StepFailed(f"the crew did not finish: {getattr(o, 'reason', None) or o.status}")
             problem = check_output(cspec, text)

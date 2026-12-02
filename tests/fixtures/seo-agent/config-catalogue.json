@@ -1318,12 +1318,12 @@
     "news"
    ],
    "flow_step": true,
-   "label": "News draft",
+   "label": "Content draft",
    "categories": [
     "content"
    ],
    "start": "internal",
-   "description": "The News desk crew writes one story or digest."
+   "description": "The News desk crew writes one story or digest for a content flow."
   },
   {
    "name": "news_ingest_flow",
@@ -1365,13 +1365,13 @@
    "mcp": false,
    "crews": [],
    "flow_step": true,
-   "label": "News ingest",
+   "label": "Content ingest",
    "categories": [
     "content",
     "automation"
    ],
    "start": "manual",
-   "description": "Fetches and stores items from the news sources."
+   "description": "Fetches and stores items from the content sources."
   },
   {
    "name": "news_image_flow",
@@ -1431,13 +1431,13 @@
    "mcp": false,
    "crews": [],
    "flow_step": true,
-   "label": "News image",
+   "label": "Content image",
    "categories": [
     "content",
     "ai"
    ],
    "start": "internal",
-   "description": "Generates and checks a cover image for a news draft."
+   "description": "Generates and checks a cover image for a content flow's draft."
   },
   {
    "name": "news_train_flow",
@@ -1458,12 +1458,12 @@
    "mcp": false,
    "crews": [],
    "flow_step": true,
-   "label": "News model training",
+   "label": "Content model training",
    "categories": [
     "ai"
    ],
    "start": "manual",
-   "description": "Retrains the news ranking model from editor decisions."
+   "description": "Retrains the content flows' ranking model from editor decisions."
   },
   {
    "name": "news_style_review_flow",
@@ -1499,13 +1499,13 @@
    "mcp": false,
    "crews": [],
    "flow_step": true,
-   "label": "News style review",
+   "label": "Content style review",
    "categories": [
     "content",
     "ai"
    ],
    "start": "manual",
-   "description": "Reviews recent edits to keep the news writing profile current."
+   "description": "Reviews recent edits to keep the content flows' writing profile current."
   },
   {
    "name": "news_playground_flow",
@@ -1562,12 +1562,12 @@
     "news"
    ],
    "flow_step": true,
-   "label": "News playground",
+   "label": "Content playground",
    "categories": [
     "content"
    ],
    "start": "internal",
-   "description": "A trial draft from the profile playground."
+   "description": "A trial draft from the content profile playground."
   },
   {
    "name": "crew_test_flow",

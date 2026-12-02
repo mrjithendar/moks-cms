@@ -295,6 +295,20 @@ describe("import", () => {
     expect(await catalog.getItem("crew", "broken")).toBeNull();
   });
 
+  it("lets a skill name a spec crew's agents by its key, when the bundle or the site has that crew", async () => {
+    const { files: f0 } = await exportFiles();
+    const skill = "---\nname: digest-voice\ndescription: How the digest reads.\nagents:\n  - digest.editor\ntags: []\nenabled: true\nbuiltin: false\n---\n\nShort sentences, one idea each.\n";
+    const crew = { "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\nagents: [editor]\ntasks: [summarise]\n", "agents/digest/editor.md": "---\nrole: R\ngoal: G\n---\n\nB\n", "tasks/digest/summarise.md": "---\nagent: editor\nlabel: S\nexpected_output: X\n---\n\nDo it.\n" };
+    const alone = (await importFiles({ ...f0, "skills/digest-voice/SKILL.md": skill }, { dryRun: true, policy: "overwrite" })).plan;
+    expect(alone.issues.map((i) => `${i.path}: ${i.message}`).join("\n")).toMatch(/skills\/digest-voice\/SKILL.md: agent digest.editor: no crew made in the admin has it/);
+    const both = await importFiles({ ...f0, ...crew, "skills/digest-voice/SKILL.md": skill }, { policy: "overwrite" });
+    expect(both.result!.status).toBe("applied");
+    expect((await skills.listSkills()).find((s) => s.name === "digest-voice")?.agents).toEqual(["digest.editor"]);
+    // The crew is on the site now: a bundle with only the skill (changed) is accepted too.
+    const later = (await importFiles({ ...f0, ...crew, "skills/digest-voice/SKILL.md": skill.replace("one idea each", "one idea per sentence") }, { dryRun: true, policy: "overwrite" })).plan;
+    expect(later.issues.filter((i) => i.severity === "error")).toEqual([]);
+  });
+
   it("refuses broken files, unknown references and a structure change of a code crew", async () => {
     const { files: f0 } = await exportFiles();
     const bad = { ...f0, "flows/odd.yaml": "key: odd\nlabel: Odd flow\ndefinition: spec\nflow_name: custom_flow\nspec:\n  steps: [{kind: crew, crew: nobody}]\n", "crews/editorial.yaml": f0["crews/editorial.yaml"]!.replace("  - seo_editor\n", ""), "skills/x/SKILL.md": "no front matter" };

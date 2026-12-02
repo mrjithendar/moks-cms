@@ -277,6 +277,12 @@ runs it started, and Re-run / Cancel. Web migration 0036:
   60 s; on when it cannot be read). Ask the Blog calls carry no run and are not recorded.
 - **Never breaks a run:** writes are best effort; with the tables missing or not granted (scripts/db-role.sql) nothing
   is written. A run that ends with a step still open closes it (cancelled, or failed).
+- **Step detail:** `seo_flow_run_steps.detail`, the run page's Steps in detail (`StepInspector`). A step flow's crew step
+  also records the crew's whole answer as `answer` (redacted with `redact_text`, at most `MAX_ANSWER` = 60,000
+  characters, the same as a step value), outside the 16,000-byte cap that shortens the rest of a detail, and also when
+  the crew did not finish or its answer was refused. So a step flow that ends in a report, not a draft step, shows its
+  result. Kept only while Run history → step inputs and outputs (`step_io`) is on; never copied into the log line that
+  closes the step.
 - **Retention:** the daily `retention` job deletes log lines older than `runHistory.logRetentionDays` (90) and
   transcripts older than `runHistory.transcriptRetentionDays` (14). Runs, steps and cost stay.
 - **Re-run** calls `POST /flows/{flow}/kickoff` (`triggered_by=manual`, the admin as actor) with the run's inputs or
