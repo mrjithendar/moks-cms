@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -139,6 +140,38 @@ const edit = (f: Record<string, string>, p: string, from: string | RegExp, to: s
   expect(next).not.toBe(f[p]);
   return { ...f, [p]: next };
 };
+type CrewDoc = { agents: Record<string, unknown>[]; tasks: Record<string, unknown>[] };
+/** A crew file changed through its YAML (format 3: a crew's agents and tasks are inline). */
+const editCrew = (f: Record<string, string>, crew: string, fn: (doc: CrewDoc) => void) => {
+  const p = `crews/${crew}.yaml`;
+  const doc = parseYaml(f[p]!) as CrewDoc;
+  fn(doc);
+  return { ...f, [p]: stringifyYaml(doc) };
+};
+const setBackstory = (f: Record<string, string>, crew: string, agent: string, text: string) => editCrew(f, crew, (d) => void (d.agents.find((a) => a.key === agent)!.backstory = text));
+/** A spec crew made here: one file with its agent and task. */
+const DIGEST = "key: digest\nlabel: Digest crew\ndefinition: spec\nagents:\n  - {key: editor, role: R, goal: G, backstory: B}\ntasks:\n  - {key: summarise, agent: editor, label: S, expected_output: X, instructions: Do it.}\n";
+
+/** The same configuration in the format 2 layout (a folder per collection, a file per agent, task and skill), written
+ * here independently of files.ts so the test checks that format 2 is still read, not that the code agrees with itself. */
+function asFormat2(c: Awaited<ReturnType<typeof runtime.exportRuntime>>["config"]): Record<string, string> {
+  const y = (v: unknown) => stringifyYaml(v, { lineWidth: 0 });
+  const md = (meta: Record<string, unknown>, body: string) => `---\n${y(meta)}---\n\n${body}\n`;
+  const out: Record<string, string> = {
+    "manifest.json": JSON.stringify({ kind: "moks-crewai-bundle", format: 2, min_format: 1 }),
+    "categories/categories.yaml": y({ categories: c.categories }),
+    "schedules/schedules.yaml": y({ schedules: c.schedules }),
+    "tools/tools.yaml": y({ tools: c.tools }),
+    "prompts/guardrails.yaml": y({ guardrails: c.guardrails }),
+  };
+  if (c.sources.length) out["sources/sources.yaml"] = y({ sources: c.sources });
+  for (const x of c.crews) out[`crews/${x.key}.yaml`] = y(x);
+  for (const f of c.flows) out[`flows/${f.key}.yaml`] = y(f);
+  for (const { backstory, ...a } of c.agents) out[`agents/${a.crew}/${a.key}.md`] = md(a, backstory);
+  for (const { instructions, ...t } of c.tasks) out[`tasks/${t.crew}/${t.key}.md`] = md(t, instructions);
+  for (const { instructions, ...x } of c.skills) out[`skills/${x.name}/SKILL.md`] = md(x, instructions);
+  return out;
+}
 
 describe("export", () => {
   it("discovers every registered crew, agent, task, flow, tool and skill, and every schedule (no list in the test)", async () => {
@@ -167,17 +200,32 @@ describe("export", () => {
 
   it("writes the layout, a manifest with inventory and checksums, schemas and a README; files read back to the same configuration", async () => {
     const { rt, files: f } = await exportFiles();
+    // Format 3: a crew is one file with its agents and tasks; code flows in one file; collections at the root.
     expect(f["crews/editorial.yaml"]).toMatch(/^# Crew .*defined in code/);
-    expect(f["agents/editorial/writer.md"]).toMatch(/^---\ncrew: editorial\nkey: writer\nrole: /);
-    expect(f["skills/technical-research/SKILL.md"]).toMatch(/^---\nname: technical-research\ndescription: /);
-    expect(Object.keys(f).filter((p) => p.startsWith("schemas/")).length).toBeGreaterThanOrEqual(10);
+    expect(f["crews/editorial.yaml"]).toMatch(/\nagents:\n {2}- key: researcher\n/);
+    expect(f["crews/editorial.yaml"]).toMatch(/\n {4}backstory: \|-?\n {6}\S/);
+    expect(f["crews/editorial.yaml"]).toMatch(/\ntasks:\n {2}- key: research\n/);
+    expect(f["crews/editorial.yaml"]).toMatch(/\n {4}instructions: \|-?\n {6}\S/);
+    expect(f["skills/technical-research.md"]).toMatch(/^---\nname: technical-research\ndescription: /);
+    expect(f["builtin-flows.yaml"]).toMatch(/\n {2}- key: new_article_flow\n/);
+    expect(f["reference.yaml"]).toMatch(/\ntools:\n/);
+    for (const p of ["categories.yaml", "schedules.yaml"]) expect(f[p], p).toBeTruthy();
+    expect(Object.keys(f).filter((p) => /^(agents|tasks|tools|prompts|categories|schedules)\//.test(p) || /SKILL\.md$/.test(p))).toEqual([]);
+    expect(Object.keys(f).filter((p) => p.startsWith("flows/"))).toEqual([]); // no spec or content flows here: code flows are in builtin-flows.yaml
+    expect(Object.keys(f).filter((p) => p.startsWith("schemas/")).sort()).toEqual(["builtin-flows", "categories", "crew", "flow", "manifest", "reference", "schedules", "skill", "sources"].map((n) => `schemas/${n}.schema.json`));
+    // Values equal to their default are left out.
+    expect(f["crews/editorial.yaml"]).not.toMatch(/\n\s*(model|max_iter|objective|tags|disabled_reason): (null|''|\[\])\n/);
+    expect(f["builtin-flows.yaml"]).not.toMatch(/enabled: true|disabled_reason: null|tags: \[\]/);
+    expect(f["schedules.yaml"]).not.toMatch(/timezone: Etc\/UTC|enabled: true|inputs: \{\}/);
+    // A slim manifest: no inventory, dependencies or file checksums (drift is the database's baseline).
     const manifest = JSON.parse(f["manifest.json"]!) as Manifest;
-    expect(manifest).toMatchObject({ kind: "moks-crewai-bundle", format: 2, source: "jithendar.com" });
-    expect(manifest.inventory!.crews).toEqual(rt.config.crews.map((c) => c.key));
+    expect(manifest).toMatchObject({ kind: "moks-crewai-bundle", format: 3, min_format: 3, source: "jithendar.com", checksum: files.configChecksum(rt.config) });
+    expect(Object.keys(manifest).sort()).toEqual(["app", "checksum", "counts", "exported_at", "format", "generator", "kind", "min_format", "source", "unsupported"]);
     expect(manifest.counts!.agents).toBe(rt.config.agents.length);
-    expect((manifest.dependencies as { flows: Record<string, { crews: string[] }> }).flows.new_article_flow!.crews).toEqual(["editorial"]);
-    expect(manifest.files!.every((x) => x.sha256 === files.sha256(f[x.path]!))).toBe(true);
     expect(manifest.unsupported!.map((u) => u.component).join(" ")).toMatch(/content profiles/);
+    // The README lists only files that exist.
+    expect(f["README.md"]).not.toMatch(/sources\.yaml|providers/);
+    expect(f["README.md"]).toMatch(/`crews\/<key>\.yaml`/);
     const back = files.fromFiles(f);
     expect(back.issues).toEqual([]);
     expect(files.verifyManifest(f, back)).toEqual([]);
@@ -213,15 +261,13 @@ describe("import", () => {
     expect(first.result).toMatchObject({ status: "unchanged", verified: true });
 
     // Edits: an agent's backstory, a schedule's time, a new category, spec crew, spec flow and schedule, a skill.
-    let f = edit(f0, "agents/report/analyst.md", /\n\n[\s\S]*$/, "\n\nYou explain SEO numbers to the owner in plain words.\n");
-    f = edit(f, "schedules/schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
-    f = edit(f, "categories/categories.yaml", /\ncategories:\n/, "\ncategories:\n  - slug: newsletters\n    label: Newsletters\n    description: ''\n    position: 95\n");
-    f = { ...f, "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\ncategories: [newsletters]\nagents: [editor]\ntasks: [summarise]\ninputs: [topic]\n" };
-    f = { ...f, "agents/digest/editor.md": "---\nrole: Digest editor\ngoal: Summarise the week\ntools: [vector_search]\n---\n\nYou write short digests.\n" };
-    f = { ...f, "tasks/digest/summarise.md": "---\nagent: editor\nlabel: Summarise\nexpected_output: A digest\n---\n\nSummarise this week's articles about {topic}.\n" };
+    let f = setBackstory(f0, "report", "analyst", "You explain SEO numbers to the owner in plain words.");
+    f = edit(f, "schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
+    f = edit(f, "categories.yaml", /\ncategories:\n/, "\ncategories:\n  - slug: newsletters\n    label: Newsletters\n    description: ''\n    position: 95\n");
+    f = { ...f, "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\ncategories: [newsletters]\ninputs: [topic]\nagents:\n  - key: editor\n    role: Digest editor\n    goal: Summarise the week\n    tools: [vector_search]\n    backstory: You write short digests.\ntasks:\n  - key: summarise\n    agent: editor\n    label: Summarise\n    expected_output: A digest\n    instructions: |-\n      Summarise this week's articles about {topic}.\n" };
     f = { ...f, "flows/weekly_digest.yaml": "key: weekly_digest\nlabel: Weekly digest\ndefinition: spec\nflow_name: custom_flow\ncategories: [newsletters]\nspec:\n  inputs: [topic]\n  steps:\n    - kind: crew\n      crew: digest\n      inputs: {topic: '{topic}'}\n      save_as: digest\n" };
-    f = edit(f, "schedules/schedules.yaml", /\nschedules:\n/, "\nschedules:\n  - name: digest-weekly\n    flow: custom_flow\n    cron: 0 9 * * 5\n    inputs: {flow: weekly_digest, inputs: {topic: kubernetes}}\n");
-    f = edit(f, "skills/technical-research/SKILL.md", /\n\n[\s\S]*$/, "\n\nTrust the project's own documentation first.\n");
+    f = edit(f, "schedules.yaml", /\nschedules:\n/, "\nschedules:\n  - name: digest-weekly\n    flow: custom_flow\n    cron: 0 9 * * 5\n    inputs: {flow: weekly_digest, inputs: {topic: kubernetes}}\n");
+    f = edit(f, "skills/technical-research.md", /\n\n[\s\S]*$/, "\n\nTrust the project's own documentation first.\n");
 
     const planned = await importFiles(f, { dryRun: true });
     expect(planned.plan.ok).toBe(true);
@@ -263,7 +309,7 @@ describe("import", () => {
     const status = await sync.syncStatus({ fresh: true });
     expect(status.drift).toMatchObject({ state: "drifted", changed: ["schedules:gsc-sync"] });
 
-    const f = edit(f0, "schedules/schedules.yaml", "cron: 10 6 * * *", "cron: 0 7 * * *");
+    const f = edit(f0, "schedules.yaml", "cron: 10 6 * * *", "cron: 0 7 * * *");
     const skip = await importFiles(f);
     expect(skip.plan.items.find((i) => i.ref === "schedules:gsc-sync")).toMatchObject({ action: "conflict", apply: false });
     expect((await schedules.scheduleByName("gsc-sync"))!.cron).toBe("45 6 * * *");
@@ -276,8 +322,8 @@ describe("import", () => {
   it("refuses the whole import when one item is refused, records the failure, and changes nothing", async () => {
     const { files: f0 } = await exportFiles();
     await importFiles(f0); // a baseline: the schedule change below is then an update, not a conflict
-    let f = edit(f0, "schedules/schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
-    f = { ...f, "crews/broken.yaml": "key: broken\nlabel: Broken crew\ndefinition: spec\nagents: [aa]\ntasks: [tt]\n", "agents/broken/aa.md": "---\nrole: R\ngoal: G\ntools: [shell]\n---\n\nB\n", "tasks/broken/tt.md": "---\nagent: aa\nlabel: T\nexpected_output: X\n---\n\nDo it.\n" };
+    let f = edit(f0, "schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
+    f = { ...f, "crews/broken.yaml": "key: broken\nlabel: Broken crew\ndefinition: spec\nagents:\n  - {key: aa, role: R, goal: G, tools: [shell], backstory: B}\ntasks:\n  - {key: tt, agent: aa, label: T, expected_output: X, instructions: Do it.}\n" };
     refuse = (p, body) => (p === "/custom/validate" && (body.spec as { key?: string }).key === "broken" ? "agents.0.tools: tool(s) a custom crew may not use: shell" : null);
     const plan = (await importFiles(f, { dryRun: true })).plan;
     expect(plan.ok).toBe(false);
@@ -298,30 +344,30 @@ describe("import", () => {
   it("lets a skill name a spec crew's agents by its key, when the bundle or the site has that crew", async () => {
     const { files: f0 } = await exportFiles();
     const skill = "---\nname: digest-voice\ndescription: How the digest reads.\nagents:\n  - digest.editor\ntags: []\nenabled: true\nbuiltin: false\n---\n\nShort sentences, one idea each.\n";
-    const crew = { "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\nagents: [editor]\ntasks: [summarise]\n", "agents/digest/editor.md": "---\nrole: R\ngoal: G\n---\n\nB\n", "tasks/digest/summarise.md": "---\nagent: editor\nlabel: S\nexpected_output: X\n---\n\nDo it.\n" };
-    const alone = (await importFiles({ ...f0, "skills/digest-voice/SKILL.md": skill }, { dryRun: true, policy: "overwrite" })).plan;
-    expect(alone.issues.map((i) => `${i.path}: ${i.message}`).join("\n")).toMatch(/skills\/digest-voice\/SKILL.md: agent digest.editor: no crew made in the admin has it/);
-    const both = await importFiles({ ...f0, ...crew, "skills/digest-voice/SKILL.md": skill }, { policy: "overwrite" });
+    const crew = { "crews/digest.yaml": DIGEST };
+    const alone = (await importFiles({ ...f0, "skills/digest-voice.md": skill }, { dryRun: true, policy: "overwrite" })).plan;
+    expect(alone.issues.map((i) => `${i.path}: ${i.message}`).join("\n")).toMatch(/skills\/digest-voice.md: agent digest.editor: no crew made in the admin has it/);
+    const both = await importFiles({ ...f0, ...crew, "skills/digest-voice.md": skill }, { policy: "overwrite" });
     expect(both.result!.status).toBe("applied");
     expect((await skills.listSkills()).find((s) => s.name === "digest-voice")?.agents).toEqual(["digest.editor"]);
     // The crew is on the site now: a bundle with only the skill (changed) is accepted too.
-    const later = (await importFiles({ ...f0, ...crew, "skills/digest-voice/SKILL.md": skill.replace("one idea each", "one idea per sentence") }, { dryRun: true, policy: "overwrite" })).plan;
+    const later = (await importFiles({ ...f0, ...crew, "skills/digest-voice.md": skill.replace("one idea each", "one idea per sentence") }, { dryRun: true, policy: "overwrite" })).plan;
     expect(later.issues.filter((i) => i.severity === "error")).toEqual([]);
   });
 
   it("refuses broken files, unknown references and a structure change of a code crew", async () => {
     const { files: f0 } = await exportFiles();
-    const bad = { ...f0, "flows/odd.yaml": "key: odd\nlabel: Odd flow\ndefinition: spec\nflow_name: custom_flow\nspec:\n  steps: [{kind: crew, crew: nobody}]\n", "crews/editorial.yaml": f0["crews/editorial.yaml"]!.replace("  - seo_editor\n", ""), "skills/x/SKILL.md": "no front matter" };
+    const bad = { ...f0, "flows/odd.yaml": "key: odd\nlabel: Odd flow\ndefinition: spec\nflow_name: custom_flow\nspec:\n  steps: [{kind: crew, crew: nobody}]\n", ...editCrew(f0, "editorial", (d) => void (d.agents = d.agents.filter((a) => a.key !== "seo_editor"))), "skills/x.md": "no front matter" };
     const plan = (await importFiles(bad, { dryRun: true })).plan;
     expect(plan.ok).toBe(false);
     const msgs = plan.issues.map((i) => `${i.path}: ${i.message}`).join("\n");
-    expect(msgs).toMatch(/skills\/x\/SKILL.md: Cannot read it/);
+    expect(msgs).toMatch(/skills\/x.md: Cannot read it/);
     expect(msgs).toMatch(/step crew nobody is neither in the bundle nor on this site/);
     expect(msgs).toMatch(/crews\/editorial.yaml: defined in code: its agents are/);
-    expect(msgs).toMatch(/agents\/editorial\/seo_editor.md: the crew editorial does not list this agent/);
+    expect(msgs).toMatch(/crews\/editorial.yaml: agent seo_editor is not one of the crew's agents/);
     // Unsafe paths and a newer format are refused outright.
     expect(files.fromFiles({ "../etc/passwd": "x" }).issues[0]!.message).toMatch(/safe relative path/);
-    const newer = { ...f0, "manifest.json": f0["manifest.json"]!.replace('"format": 2', '"format": 3') };
+    const newer = { ...f0, "manifest.json": f0["manifest.json"]!.replace('"format": 3', '"format": 4') };
     expect((await importFiles(newer, { dryRun: true })).plan.issues.map((i) => i.message).join(" ")).toMatch(/newer than this CMS reads/);
     // YAML is data only: tags and aliases do not run anything, and duplicate keys are refused.
     expect(files.fromFiles({ "crews/xx.yaml": "key: xx\nkey: yy\n" }).issues[0]!.message).toMatch(/Cannot read it/);
@@ -329,10 +375,60 @@ describe("import", () => {
     expect(files.fromFiles({ "crews/xx.yaml": "a: &x [*x, *x]\n" }).issues[0]!.severity).toBe("error");
   });
 
+  it("still imports format 2: the same configuration plans unchanged, and an edit made in format 2 applies", async () => {
+    const { rt, files: f3 } = await exportFiles();
+    await importFiles(f3);
+    const f2 = asFormat2(rt.config);
+    expect(files.bundleFormat(f2)).toBe(2);
+    const back = files.fromFiles(f2);
+    expect(back.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(back.format).toBe(2);
+    expect(files.configChecksum(back.config)).toBe(files.configChecksum(files.fromFiles(f3).config));
+    const same = await importFiles(f2, { dryRun: true });
+    expect(same.plan).toMatchObject({ ok: true, format: 2 });
+    expect(same.plan.items.filter((i) => i.action !== "unchanged")).toEqual([]);
+    const edited = edit(f2, "agents/report/analyst.md", /\n\n[\s\S]*$/, "\n\nTerse.\n");
+    const done = await importFiles(edited, { policy: "overwrite" });
+    expect(done.result).toMatchObject({ status: "applied", verified: true });
+    expect((await crews.activeVersions()).find((v) => v.crew === "report")).toMatchObject({ config: { agents: { analyst: { backstory: "Terse." } } } });
+    // Without a manifest the layout is told by the paths.
+    const bare = { ...f2 };
+    delete bare["manifest.json"];
+    expect(files.bundleFormat(bare)).toBe(2);
+    const bare3 = { ...f3 };
+    delete bare3["manifest.json"];
+    expect(files.bundleFormat(bare3)).toBe(3);
+  });
+
+  it("refuses format 2 files inside a format 3 folder, naming where their content goes", async () => {
+    const { files: f0 } = await exportFiles();
+    const mixed = {
+      ...f0,
+      "agents/report/analyst.md": "---\nrole: R\ngoal: G\n---\n\nB\n",
+      "skills/technical-research/SKILL.md": "---\nname: technical-research\ndescription: D\nagents: [editorial.researcher]\n---\n\nI\n",
+      "tools/tools.yaml": "tools: []\n",
+      "flows/gsc_sync_flow.yaml": "key: gsc_sync_flow\nlabel: Search Console sync\ndefinition: code\nflow_name: gsc_sync_flow\n",
+      "crews/old.yaml": "key: old\nlabel: Old crew\ndefinition: spec\nagents: [aa]\ntasks: [tt]\n",
+    };
+    const parsed = files.fromFiles(mixed);
+    const msgs = parsed.issues.filter((i) => i.severity === "error").map((i) => `${i.path}: ${i.message}`).join("\n");
+    expect(msgs).toMatch(/agents\/report\/analyst.md: Format 2 layout: in format 3 this goes in crews\/report.yaml \(its agents list\)/);
+    expect(msgs).toMatch(/skills\/technical-research\/SKILL.md: Format 2 layout: in format 3 this goes in skills\/technical-research.md/);
+    expect(msgs).toMatch(/tools\/tools.yaml: Format 2 layout: in format 3 this goes in reference.yaml/);
+    expect(msgs).toMatch(/flows\/gsc_sync_flow.yaml: A flow defined in code is an entry of builtin-flows.yaml/);
+    expect(msgs).toMatch(/crews\/old.yaml: agents is a list of agents with their fields/);
+    expect((await importFiles(mixed, { dryRun: true })).plan.ok).toBe(false);
+    // A crew file is one unit: an error in one task keeps the whole crew out.
+    const half = files.fromFiles({ ...f0, "crews/digest.yaml": DIGEST.replace("instructions: Do it.", "instructions: ''") });
+    expect(half.issues.some((i) => i.path === "crews/digest.yaml" && i.severity === "error")).toBe(true);
+    expect(half.config.crews.find((c) => c.key === "digest")).toBeUndefined();
+    expect(half.config.agents.find((a) => a.crew === "digest")).toBeUndefined();
+  });
+
   it("imports one crew, or only some kinds, and removes only when asked (never code crews or shipped skills)", async () => {
     const { files: f0 } = await exportFiles();
-    let f = edit(f0, "agents/report/analyst.md", /\n\n[\s\S]*$/, "\n\nTerse.\n");
-    f = edit(f, "schedules/schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
+    let f = setBackstory(f0, "report", "analyst", "Terse.");
+    f = edit(f, "schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *");
     const one = await importFiles(f, { only: ["crews:report"], policy: "overwrite" });
     expect(one.result!.status).toBe("applied");
     expect((await schedules.scheduleByName("gsc-sync"))!.cron).toBe("10 6 * * *");
@@ -340,9 +436,9 @@ describe("import", () => {
     expect(kinds.result!.applied).toEqual({ schedules: 1 });
 
     // Remove: a crew and flow made here, missing from the bundle, go only with prune.
-    await importFiles({ ...f0, "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\nagents: [editor]\ntasks: [summarise]\n", "agents/digest/editor.md": "---\nrole: R\ngoal: G\n---\n\nB\n", "tasks/digest/summarise.md": "---\nagent: editor\nlabel: S\nexpected_output: X\n---\n\nDo it.\n" }, { policy: "overwrite" });
+    await importFiles({ ...f0, "crews/digest.yaml": DIGEST }, { policy: "overwrite" });
     const without = { ...f0 };
-    delete without["skills/technical-research/SKILL.md"];
+    delete without["skills/technical-research.md"];
     const kept = (await importFiles(without, { dryRun: true, policy: "overwrite" })).plan;
     expect(kept.items.find((i) => i.ref === "crews:digest")).toMatchObject({ action: "keep" });
     const pruned = (await importFiles(without, { dryRun: true, policy: "overwrite", prune: true })).plan;
@@ -355,7 +451,7 @@ describe("import", () => {
 
   it("rolls an import back to what was there before", async () => {
     const { files: f0 } = await exportFiles();
-    const f = { ...edit(f0, "schedules/schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *"), "crews/digest.yaml": "key: digest\nlabel: Digest crew\ndefinition: spec\nagents: [editor]\ntasks: [summarise]\n", "agents/digest/editor.md": "---\nrole: R\ngoal: G\n---\n\nB\n", "tasks/digest/summarise.md": "---\nagent: editor\nlabel: S\nexpected_output: X\n---\n\nDo it.\n" };
+    const f = { ...edit(f0, "schedules.yaml", "cron: 10 6 * * *", "cron: 30 5 * * *"), "crews/digest.yaml": DIGEST };
     const done = await importFiles(f, { policy: "overwrite" });
     const back = await io.rollbackImport(done.result!.recordId, ACTOR);
     expect(back.result!.status).toBe("applied");
@@ -486,10 +582,12 @@ function fakeGitHub() {
     }
     return { status: 404, json: { message: `fake GitHub: ${method} ${p}` } };
   };
-  return { handle, commits, branches, pulls, head: () => branches.get("master")!, folder, push: (files: Record<string, string>, message: string) => {
+  return { handle, commits, branches, pulls, head: () => branches.get("master")!, folder, push: (files: Record<string, string | null>, message: string) => {
     const head = branches.get("master")!;
     const c = sha(message + head);
-    commits.set(c, { files: { ...commits.get(head)!.files, ...Object.fromEntries(Object.entries(files).map(([p, t]) => [`crewconfig/${p}`, t])) }, parent: head, message, author: "someone" });
+    const next: Record<string, string> = { ...commits.get(head)!.files };
+    for (const [p, t] of Object.entries(files)) if (t === null) delete next[`crewconfig/${p}`]; else next[`crewconfig/${p}`] = t;
+    commits.set(c, { files: next, parent: head, message, author: "someone" });
     branches.set("master", c);
     return c;
   } };
@@ -535,9 +633,10 @@ describe("the site repository", () => {
   it("saves an edit as a commit after checking it, refuses a file changed in Git meanwhile, shows history and reverts", async () => {
     await repo.writeRuntimeToRepo(ACTOR, AUTHOR);
     const tree = await repo.repoTree();
-    const file = tree.files.find((f) => f.path === "agents/report/analyst.md")!;
+    const file = tree.files.find((f) => f.path === "crews/report.yaml")!;
     const text = (await repo.repoFileAt(file.path, tree.commit))!.text;
-    const edited = text.replace(/\n\n[\s\S]*$/, "\n\nTerse.\n");
+    const edited = text.replace(/(- key: analyst\n[\s\S]*?backstory: \|-?\n {6})[^\n]*/, "$1Terse.");
+    expect(edited).not.toBe(text);
     const saved = await repo.saveRepoFiles({ changes: { [file.path]: edited }, base: tree.commit, expected: { [file.path]: file.sha }, message: "crewconfig: terse analyst", author: AUTHOR }, ACTOR);
     expect(saved.files).toContain(file.path);
     expect(saved.files).toContain("manifest.json"); // the manifest follows the files
@@ -545,7 +644,7 @@ describe("the site repository", () => {
     // Saving again from the old blob is a conflict, whoever changed it.
     await expect(repo.saveRepoFiles({ changes: { [file.path]: text }, base: tree.commit, expected: { [file.path]: file.sha }, message: "stale", author: AUTHOR }, ACTOR)).rejects.toMatchObject({ status: 409 });
     // A change that does not read is refused before anything is written.
-    await expect(repo.saveRepoFiles({ changes: { "crews/report.yaml": "key: [" }, base: gh.head(), message: "broken", author: AUTHOR }, ACTOR)).rejects.toMatchObject({ status: 422 });
+    await expect(repo.saveRepoFiles({ changes: { "crews/promotion.yaml": "key: [" }, base: gh.head(), message: "broken", author: AUTHOR }, ACTOR)).rejects.toMatchObject({ status: 422 });
     const history = await repo.repoHistory(file.path);
     expect(history[0]).toMatchObject({ message: "crewconfig: terse analyst", author: "Admin" });
     const now = (await repo.repoTree()).files.find((f) => f.path === file.path)!;
@@ -553,12 +652,12 @@ describe("the site repository", () => {
     expect(gh.folder(gh.head())[file.path]).toBe(text);
     // Someone pushes another file after the editor opened this one: the save builds on their commit and keeps it.
     const base = gh.head();
-    const theirs = gh.folder(base)["schedules/schedules.yaml"]!.replace("cron: 10 6 * * *", "cron: 15 6 * * *");
-    gh.push({ "schedules/schedules.yaml": theirs }, "someone else");
+    const theirs = gh.folder(base)["schedules.yaml"]!.replace("cron: 10 6 * * *", "cron: 15 6 * * *");
+    gh.push({ "schedules.yaml": theirs }, "someone else");
     const next = (await repo.repoTree()).files.find((f) => f.path === file.path)!;
     const r = await repo.saveRepoFiles({ changes: { [file.path]: edited }, base, expected: { [file.path]: next.sha }, message: "after a push", author: AUTHOR }, ACTOR);
     expect(r.commit).toBe(gh.head());
-    expect(gh.folder(gh.head())["schedules/schedules.yaml"]).toBe(theirs);
+    expect(gh.folder(gh.head())["schedules.yaml"]).toBe(theirs);
     expect(gh.folder(gh.head())[file.path]).toBe(edited);
   });
 
@@ -571,6 +670,36 @@ describe("the site repository", () => {
     expect(gh.pulls[0]).toMatchObject({ base: "master", head: expect.stringMatching(/^crewconfig\//) });
     // Until it merges and is imported, the export is not a baseline (Git does not hold it yet).
     expect((await sync.syncStatus({ fresh: true })).drift?.state).toBe("never_synced");
+  });
+
+  it("converts a format 2 folder to format 3 on a write to Git or an edit, removing the old files", async () => {
+    const { rt } = await exportFiles();
+    const f2 = asFormat2(rt.config);
+    gh.push(f2, "format 2 folder");
+    const before = Object.keys(gh.folder(gh.head()));
+    expect(before.some((p) => p.startsWith("agents/"))).toBe(true);
+    // An edit in the repository editor: the whole folder becomes format 3 in the same commit.
+    const tree = await repo.repoTree();
+    const file = tree.files.find((f) => f.path === "agents/report/analyst.md")!;
+    const text = (await repo.repoFileAt(file.path, tree.commit))!.text;
+    const saved = await repo.saveRepoFiles({ changes: { [file.path]: text.replace(/\n\n[\s\S]*$/, "\n\nTerse.\n") }, base: tree.commit, expected: { [file.path]: file.sha }, message: "crewconfig: terse analyst", author: AUTHOR }, ACTOR);
+    const after = gh.folder(gh.head());
+    expect(Object.keys(after).filter((p) => /^(agents|tasks|tools|prompts|categories|schedules|sources)\//.test(p) || /SKILL\.md$/.test(p))).toEqual([]);
+    expect(saved.files).toEqual(expect.arrayContaining(["agents/report/analyst.md", "crews/report.yaml", "builtin-flows.yaml", "reference.yaml", "schedules.yaml"]));
+    expect(after["crews/report.yaml"]).toMatch(/- key: analyst\n[\s\S]*?backstory: \|-\n {6}Terse\.\n/);
+    expect(JSON.parse(after["manifest.json"]!)).toMatchObject({ format: 3 });
+    expect(gh.commits.get(gh.head())!.message).toMatch(/now bundle format 3/);
+    expect(files.fromFiles(after).issues.filter((i) => i.severity === "error")).toEqual([]);
+
+    // Write to Git over a format 2 folder: the running configuration in format 3, every old file removed.
+    gh.push({ ...Object.fromEntries(Object.keys(gh.folder(gh.head())).map((p) => [p, null])), ...f2 }, "back to format 2");
+    expect(files.bundleFormat(gh.folder(gh.head()))).toBe(2);
+    const w = await repo.writeRuntimeToRepo(ACTOR, AUTHOR);
+    expect(w.unchanged).toBe(false);
+    const written = gh.folder(gh.head());
+    expect(Object.keys(written).filter((p) => p in f2 && p !== "manifest.json" && !p.startsWith("crews/") && !p.startsWith("flows/"))).toEqual([]);
+    expect(Object.keys(written).filter((p) => p.startsWith("flows/"))).toEqual([]); // code flows went to builtin-flows.yaml
+    expect((await repo.repoCompare()).same).toBe(true);
   });
 
   it("refuses to write an incomplete export to Git", async () => {

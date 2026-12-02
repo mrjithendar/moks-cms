@@ -244,7 +244,7 @@ export type Author = { name: string; email: string };
  * Write files to the folder as one commit: on the branch (mode commit) or on a new branch with a pull request (mode
  * pull_request). `base` is the commit the editor started from; `expected` the blob each changed file had then (null: it
  * did not exist). The full folder after the change must read as a bundle without errors; the manifest, README and
- * schemas are rewritten to match.
+ * schemas are rewritten to match, and a format 2 folder is converted to format 3 in the same commit.
  */
 export async function saveRepoFiles(
   input: { changes: Record<string, string | null>; base: string; expected?: Record<string, string | null>; message: string; author: Author; mode?: RepoMode },
@@ -284,7 +284,9 @@ export async function saveRepoFiles(
   if (Object.keys(changes).every((p) => p === "manifest.json") && configChecksum(fromFiles(current.files).config) === configChecksum(parsed.config)) {
     return { commit: head, branch: c.s.branch, pullRequest: null, files: [] };
   }
-  const result = await commit(c, head, changes, input.message, input.author, input.mode ?? c.s.mode);
+  // A format 2 folder is converted as a whole with the edit (rewriteManifest): say so in the commit.
+  const message = parsed.format === 2 ? `${input.message}\n\nThe folder is now bundle format 3 (D-120): crews hold their agents and tasks, skills are skills/<name>.md, collections are at the root.` : input.message;
+  const result = await commit(c, head, changes, message, input.author, input.mode ?? c.s.mode);
   await audit(actor, "crewai.config.repository.commit", c.s.repo, { commit: result.commit, pullRequest: result.pullRequest?.number ?? null, files: result.files.slice(0, 50) });
   return result;
 }
@@ -321,9 +323,10 @@ export async function revertRepoFile(path: string, to: string, base: string, exp
 
 /**
  * Write the configuration as it runs here to the repository (an export to Git): one commit or pull request with every
- * changed file, files of items that no longer exist removed. Refused while the export is incomplete (the agent down), so
- * a partial export never deletes a crew's files. In commit mode the export is the new baseline at once; in pull request
- * mode it becomes one when the merged configuration is imported.
+ * changed file, files of items that no longer exist removed (and every format 2 file, when the folder was format 2).
+ * Refused while the export is incomplete (the agent down), so a partial export never deletes a crew's files. In commit
+ * mode the export is the new baseline at once; in pull request mode it becomes one when the merged configuration is
+ * imported.
  */
 export async function writeRuntimeToRepo(actor: Actor, author: Author, deps: GitDeps & { message?: string } = {}): Promise<SaveResult & { unchanged: boolean }> {
   if (actor.role !== "admin") throw new RepoError("Only admins can change the configuration.", 403);

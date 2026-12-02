@@ -288,9 +288,9 @@ describe("import and export", () => {
     await crews.saveVersion({ crew: "report", config: { agents: { analyst: { backstory: "Terse." } } }, note: "v1", source: "editor", baseHash: REPORT_CREW.default_hash, promptVersion: "seo-report-crew-v1", activate: true, actor: "admin" });
     const res = await configRoute.GET(req("/api/admin/crewai/config"));
     const exported = (await res.json()) as { kind: string; format: number; files: Record<string, string>; report: { counts: Record<string, number> } };
-    expect(exported).toMatchObject({ kind: "moks-crewai-bundle", format: 2 });
+    expect(exported).toMatchObject({ kind: "moks-crewai-bundle", format: 3 });
     expect(exported.report.counts).toMatchObject({ schedules: 15, crews: 1, agents: 1, tasks: 1 });
-    expect(exported.files["agents/report/analyst.md"]).toMatch(/\n\nTerse\.\n$/); // the crew as it runs: defaults + active version
+    expect(exported.files["crews/report.yaml"]).toMatch(/- key: analyst\n[\s\S]*?backstory: \|-\n {6}Terse\.\n/); // the crew as it runs: defaults + active version
     expect(JSON.stringify(exported.files)).not.toMatch(/"id":|armed_at|last_run/);
     const zip = await configRoute.GET(req("/api/admin/crewai/config?format=zip"));
     expect(zip.headers.get("content-type")).toBe("application/zip");

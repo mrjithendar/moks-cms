@@ -14,7 +14,7 @@ import { createCategory, crewsOfSpec, deleteCategory, deleteItem, restoreItem, s
 import { activeVersions, saveVersion } from "../crews";
 import { createSchedule, deleteSchedule, listSchedules, scheduleInput, updateSchedule } from "../schedules";
 import { checkStructure } from "./check";
-import { configChecksum, fromFiles, itemChecksum, verifyManifest, type Files, type Issue } from "./files";
+import { bundleFormat, configChecksum, fromFiles, itemChecksum, verifyManifest, type Files, type Issue } from "./files";
 import { BUNDLE_KIND, editable, emptyConfig, idOf, IMPORTABLE, KIND_INFO, KINDS, LEGACY_KIND, ref, stable, type Agent, type Crew, type CrewConfig, type Flow, type Kind, type Task } from "./model";
 import { exportRuntime, loadAgentSide, type AgentSide, type Runtime } from "./runtime";
 import { baseline as loadBaseline, forgetStatus, recordSync, type SyncSource } from "./sync";
@@ -62,7 +62,7 @@ export const importRequestOptions = z.object({
 export type Action = "create" | "update" | "unchanged" | "conflict" | "remove" | "keep" | "error";
 export type PlanItem = { ref: string; kind: Kind; id: string; action: Action; changes: string[]; error?: string; path?: string; selected: boolean; apply: boolean };
 export type Plan = {
-  format: 1 | 2;
+  format: 1 | 2 | 3;
   ok: boolean;
   issues: Issue[];
   warnings: string[];
@@ -104,9 +104,9 @@ const legacySchema = z
   .strict();
 type Legacy = z.output<typeof legacySchema>;
 
-export type Bundle = { format: 2; files: Files } | { format: 1; legacy: Legacy };
+export type Bundle = { format: 2 | 3; files: Files } | { format: 1; legacy: Legacy };
 
-/** What a request may send: {files} (format 2, or {kind: "moks-crewai-bundle", files}), or a format 1 file. */
+/** What a request may send: {files} (format 3 or 2, or {kind: "moks-crewai-bundle", files}), or a format 1 file. */
 export function readBundle(input: unknown): Bundle {
   const o = input && typeof input === "object" ? (input as Record<string, unknown>) : null;
   if (!o) throw new ImportError("Send a configuration bundle: {files: {path: text}} or a moks-crewai-config file.", 400);
@@ -118,7 +118,7 @@ export function readBundle(input: unknown): Bundle {
   if (o.kind !== undefined && o.kind !== BUNDLE_KIND) throw new ImportError(`Unknown bundle kind ${String(o.kind).slice(0, 60)}: expected ${BUNDLE_KIND} or ${LEGACY_KIND}.`, 400);
   const files = o.files;
   if (!files || typeof files !== "object" || Array.isArray(files) || !Object.values(files).every((v) => typeof v === "string")) throw new ImportError("files is an object of path → text.", 400);
-  return { format: 2, files: files as Files };
+  return { format: bundleFormat(files as Files), files: files as Files };
 }
 
 // --- comparing --------------------------------------------------------------------------------------------------------
@@ -252,7 +252,7 @@ function checkReferences(b: CrewConfig, runtime: Runtime, agent: AgentSide, path
 
   for (const c of b.crews) {
     const tfiles = new Map((tasksOf.get(c.key) ?? []).map((t) => [t.key, t]));
-    for (const cat of c.categories) if (!categories.has(cat)) err("crews", c.key, `unknown category ${cat} (add it to categories/categories.yaml)`);
+    for (const cat of c.categories) if (!categories.has(cat)) err("crews", c.key, `unknown category ${cat} (add it to categories.yaml)`);
     if (c.definition === "code") {
       const def = agent.catalogue?.crews.find((x) => x.crew === c.key);
       if (agent.catalogue && !def) err("crews", c.key, `the SEO agent has no crew ${c.key} defined in code (make it a spec crew to add it here)`);
@@ -294,7 +294,7 @@ function checkReferences(b: CrewConfig, runtime: Runtime, agent: AgentSide, path
   const specFlows = new Set([...b.flows, ...rt.flows].filter((f) => f.definition === "spec").map((f) => f.key));
   const sources = new Set([...b.sources, ...rt.sources].map((s) => s.url));
   for (const f of b.flows) {
-    for (const cat of f.categories) if (!categories.has(cat)) err("flows", f.key, `unknown category ${cat} (add it to categories/categories.yaml)`);
+    for (const cat of f.categories) if (!categories.has(cat)) err("flows", f.key, `unknown category ${cat} (add it to categories.yaml)`);
     if (f.definition === "code") {
       if (agent.catalogue && !agentFlows.has(f.flow_name)) err("flows", f.key, `the SEO agent has no flow ${f.flow_name}`);
       if (f.key !== f.flow_name) err("flows", f.key, `a flow defined in code keeps its name as its key (${f.flow_name})`);
@@ -308,7 +308,7 @@ function checkReferences(b: CrewConfig, runtime: Runtime, agent: AgentSide, path
     if (f.definition === "content") {
       if (!f.content) err("flows", f.key, "a content flow needs its settings (content)");
       if (!/^content_[0-9a-f]{12}$/.test(f.key)) err("flows", f.key, "a content flow's key is content_ and 12 hex digits (it comes from its settings' id)");
-      for (const url of f.content?.sources ?? []) if (!sources.has(url)) err("flows", f.key, `source ${url} is neither in sources/sources.yaml nor on this site`);
+      for (const url of f.content?.sources ?? []) if (!sources.has(url)) err("flows", f.key, `source ${url} is neither in sources.yaml nor on this site`);
     }
   }
   for (const s of b.schedules) {
@@ -338,7 +338,7 @@ export async function planImport(bundle: Bundle, rawOpts: Partial<ImportOptions>
   let config: CrewConfig;
   let paths = new Map<string, string>();
   let scope: Set<string> | null = null;
-  if (bundle.format === 2) {
+  if (bundle.format !== 1) {
     const parsed = fromFiles(bundle.files);
     issues.push(...parsed.issues, ...verifyManifest(bundle.files, parsed));
     config = parsed.config;
