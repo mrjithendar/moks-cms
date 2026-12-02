@@ -111,6 +111,7 @@ export function CatalogDetails({ kind, itemKey, initial, categories, readOnly = 
           <label className="block space-y-1.5 md:col-span-2">
             <span className="text-sm font-medium text-fg">Objective</span>
             <Textarea rows={2} maxLength={1500} value={d.objective} placeholder="What this crew is for and what a good result looks like" onChange={(e) => setD({ ...d, objective: e.target.value })} />
+            <span className="block text-xs text-fg-subtle">Every agent of the crew reads it as one line of its instructions, from the next run. Empty adds nothing.</span>
           </label>
         )}
         <div className="md:col-span-2">

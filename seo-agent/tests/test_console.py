@@ -279,6 +279,33 @@ async def test_a_crew_runs_its_active_version_and_falls_back_to_the_code(llm: Fa
     assert llm.calls[-1].prompt_version == "seo-report-crew-v1" and "Write the weekly SEO briefing in 120–250 words" in llm.calls[-1].user
 
 
+async def test_the_crews_objective_is_one_line_in_every_agents_system_prompt(llm: FakeLlm, web: FakeWebWithConfigs) -> None:
+    # A crew without an active version still gets its objective (the row has version and config null).
+    web.crew_rows = [{"crew": "report", "version": None, "config": None, "objective": "  Weekly numbers\nthe owner acts on.  "}, {"crew": "editorial", "version": None, "config": None, "objective": "Not this crew's."}]
+    llm.queue("report", ANSWER)
+    await ReportCrew(settings(), llm, web, MemoryRetriever()).run(sample_report(), facts(sample_report()))
+    system = "\n".join(llm.calls[-1].cached_system)
+    assert "Crew objective: Weekly numbers the owner acts on." in system and "Not this crew's." not in system
+    assert llm.calls[-1].prompt_version == "seo-report-crew-v1"  # no version: the code's prompts
+    # With an active version too; and none at all when the objective is empty.
+    web.crew_rows = [{"crew": "report", "version": 4, "config": {"tasks": {"write": {"instructions": "V4 {kind}."}}}, "objective": "Be brief."}]
+    llm.queue("report", ANSWER)
+    await ReportCrew(settings(), llm, web, MemoryRetriever()).run(sample_report(), facts(sample_report()))
+    assert "Crew objective: Be brief." in "\n".join(llm.calls[-1].cached_system) and llm.calls[-1].prompt_version == "seo-report-crew-v1+v4"
+    web.crew_rows = [{"crew": "report", "version": 4, "config": {"tasks": {"write": {"instructions": "V4 {kind}."}}}, "objective": ""}]
+    llm.queue("report", ANSWER)
+    await ReportCrew(settings(), llm, web, MemoryRetriever()).run(sample_report(), facts(sample_report()))
+    assert "Crew objective" not in "\n".join(llm.calls[-1].cached_system)
+    # A test run's override keeps the crew's objective.
+    web.crew_rows = [{"crew": "report", "version": None, "config": None, "objective": "Be brief."}]
+    token = crew_config.CREW_OVERRIDE.set({"report": {"config": {}, "version": None}})
+    try:
+        eff = await crew_config.load("report", web)
+    finally:
+        crew_config.CREW_OVERRIDE.reset(token)
+    assert eff.source == "test" and eff.objective == "Be brief." and all(a.objective == "Be brief." for a in eff.agents())
+
+
 def test_crew_endpoints(web: FakeWebApp, llm: FakeLlm) -> None:
     c = memory_container(settings(), llm=llm, web=web)
     with TestClient(create_app(c)) as client:

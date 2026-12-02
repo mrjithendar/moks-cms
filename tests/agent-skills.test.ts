@@ -135,6 +135,28 @@ describe("the admin API and the agent's callback", () => {
     await skills.updateSkill(ACTOR, s.id, { enabled: false }, db);
     expect((await served()).map((x) => x.name)).not.toContain("news-digest");
   });
+
+  it("may name the agents of a crew made in the admin, by its key, once that crew exists", async () => {
+    const spec = { key: "postmortem", label: "Postmortem", agents: [{ key: "writer", role: "Postmortem writer" }, { key: "reviewer", role: "Reviewer" }], tasks: [] };
+    const skill = { ...CUSTOM, name: "postmortem-voice", tags: [], agents: ["postmortem.writer"] };
+    const refused = (await skills.createSkill(ACTOR, skill, db).catch((e: unknown) => e)) as { status: number; issues: string[] };
+    expect(refused.status).toBe(400);
+    expect(refused.issues.join(" ")).toMatch(/postmortem\.writer.*no crew made in the admin/);
+    await db.execute(sql`insert into crewai_crews (key, label, definition, spec, created_by, updated_by) values ('postmortem', 'Postmortem', 'spec', ${JSON.stringify(spec)}::jsonb, 'test', 'test')`);
+    const created = await skills.createSkill(ACTOR, skill, db);
+    expect(created.agents).toEqual(["postmortem.writer"]);
+    expect((await skills.updateSkill(ACTOR, created.id, { agents: ["postmortem.*", "editorial.writer"] }, db)).agents).toEqual(["postmortem.*", "editorial.writer"]);
+    const ghost = (await skills.updateSkill(ACTOR, created.id, { agents: ["postmortem.ghost"] }, db).catch((e: unknown) => e)) as { status: number };
+    expect(ghost.status).toBe(400);
+    // A code crew's agents still come from the fixed list: a typo there is refused by the schema, not looked up.
+    expect(skills.skillCreateSchema.safeParse({ ...skill, agents: ["editorial.ghostwriter"] }).success).toBe(false);
+    expect(skills.isSpecAgentRef("postmortem.writer") && skills.isSpecAgentRef("postmortem.*")).toBe(true);
+    expect(skills.isSpecAgentRef("editorial.writer") || skills.isSpecAgentRef("visual.art_director") || skills.isSpecAgentRef("Postmortem.writer")).toBe(false);
+    expect(await skills.specCrewAgents(db)).toEqual([{ crew: "postmortem", label: "Postmortem", agents: [{ key: "postmortem.writer", label: "Postmortem writer" }, { key: "postmortem.reviewer", label: "Reviewer" }] }]);
+    const html = renderToStaticMarkup(await SkillsPage());
+    expect(html).toContain("Postmortem (made in the admin)");
+    expect(html).toContain("Postmortem: every agent"); // postmortem.* shown by name
+  });
 });
 
 describe("calendar brief intent from the ML intent model", () => {

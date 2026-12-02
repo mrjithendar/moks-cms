@@ -368,9 +368,22 @@ class AgentDef:
     max_tokens: int | None = None  # None: DEFAULT_MAX_TOKENS, or long_output_tokens() for LONG_OUTPUT_AGENTS
     model: str | None = None  # the crew configuration's model for this agent (crews/config.py); None: the settings
     max_iter: int | None = None  # the crew configuration's iteration limit; None: CREW_MAX_ITER(S)
+    objective: str = ""  # the crew's objective from the admin's catalogue (crewai_crews.objective); "" = none
 
 
-def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: asyncio.AbstractEventLoop, run: CrewRun, tools_ctx: ToolContext, *, draft_id: str | None, purpose: str, prompt_version: str, crew: str, models: dict[str, str] | None = None, default_model: str | None = None) -> dict[str, Any]:
+OBJECTIVE_MAX = 1500  # crewai_crews.objective's limit in the web app
+
+
+def objective_line(objective: str) -> str:
+    """The line a crew's objective adds to each of its agents' system prompts ("" when it has none). The objective is
+    the admin's own text, like a backstory: trusted guidance, never data."""
+    text = " ".join((objective or "").split())[:OBJECTIVE_MAX]
+    return f"\n\nCrew objective: {text}" if text else ""
+
+
+def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: asyncio.AbstractEventLoop, run: CrewRun, tools_ctx: ToolContext, *, draft_id: str | None, purpose: str, prompt_version: str, crew: str, models: dict[str, str] | None = None, default_model: str | None = None, skills_crew: str | None = None) -> dict[str, Any]:
+    """`crew` names the crew for models, limits, metrics and logs; `skills_crew` (default: `crew`) is the name skills
+    refer to: a crew made in the admin runs as `custom_<key>` but its skills name `<key>.<agent>` (app/crews/custom.py)."""
     from crewai import Agent
 
     LLMClass, ToolClass = llm_class(), tool_class()
@@ -385,13 +398,13 @@ def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: async
         long_output = d.key in LONG_OUTPUT_AGENTS or (crew, d.key) in LONG_OUTPUT_CREW_AGENTS
         max_tokens = d.max_tokens or (long_output_tokens(settings) if long_output else DEFAULT_MAX_TOKENS)
         agent_llm = LLMClass(model=model, max_tokens=max_tokens).bind(llm, loop, run, draft_id, purpose, prompt_version, agent=d.key, uses_tools=bool(specs))
-        chosen = agent_skills.select(run.skills, crew, d.key, run.tags)
+        chosen = agent_skills.select(run.skills, skills_crew or crew, d.key, run.tags)
         if chosen:
             run.skills_used[d.key] = [s.ref for s in chosen]
         out[d.key] = Agent(
             role=d.role,
             goal=d.goal,
-            backstory=f"{d.backstory}\n\n{UNTRUSTED}" + (f"\n\n{agent_skills.SKILLS_RULE}" if chosen else ""),
+            backstory=f"{d.backstory}{objective_line(d.objective)}\n\n{UNTRUSTED}" + (f"\n\n{agent_skills.SKILLS_RULE}" if chosen else ""),
             tools=tools,
             skills=agent_skills.to_crewai(chosen) or None,
             llm=agent_llm,

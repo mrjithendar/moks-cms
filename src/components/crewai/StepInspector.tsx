@@ -6,7 +6,7 @@ import { RunStatusIcon } from "./RunStatusIcon";
 type Meta = { type?: string; chars?: number; preview?: string; keys?: string[]; items?: number; values?: Record<string, Meta | string> };
 type Attempt = { attempt: number; status: string; error?: string; seconds?: number };
 /** Detail keys the inspector shows in its own way; any other fact a step recorded is listed under them. */
-const SHOWN = new Set(["attempts", "when", "condition", "outcome", "label", "id", "kind", "failure", "crew", "crew_version", "crew_source", "child_flow", "child_run_id", "child_status", "flow_version", "tokens", "cost_usd", "input", "output", "seconds"]);
+const SHOWN = new Set(["attempts", "when", "condition", "outcome", "label", "id", "kind", "failure", "crew", "crew_version", "crew_source", "child_flow", "child_run_id", "child_status", "flow_version", "tokens", "cost_usd", "input", "output", "answer", "seconds"]);
 
 function MetaView({ m }: { m: unknown }) {
   if (!m || typeof m !== "object") return <span className="text-fg-subtle">—</span>;
@@ -32,7 +32,9 @@ function MetaView({ m }: { m: unknown }) {
 /**
  * Each step's recorded detail (structured, redacted by the agent before it was stored): the attempts and why each
  * failed, the condition and whether it held, the crew and version or the child run, tokens and cost, and short previews
- * of what went in and came out. Steps without detail (flows defined in code record only time and status) are left out.
+ * of what went in and came out. A step flow's crew step also keeps the crew's whole answer (`answer`, at most 60,000
+ * characters: seo-agent app/run_history.py MAX_ANSWER), shown as plain text: what a flow that ends in a report produced.
+ * Steps without detail (flows defined in code record only time and status) are left out.
  */
 export function StepInspector({ steps }: { steps: RunStep[] }) {
   const shown = steps.filter((s) => Object.keys(s.detail).some((k) => k !== "seconds"));
@@ -81,6 +83,14 @@ export function StepInspector({ steps }: { steps: RunStep[] }) {
                     {"input" in d && <div><dt className="mb-1 font-semibold text-fg-muted">In</dt><dd><MetaView m={d.input} /></dd></div>}
                     {"output" in d && <div><dt className="mb-1 font-semibold text-fg-muted">Out</dt><dd><MetaView m={d.output} /></dd></div>}
                   </dl>
+                  {typeof d.answer === "string" && d.answer ? (
+                    <div className="md:col-span-2">
+                      <details open={!failed}>
+                        <summary className="cursor-pointer font-semibold text-fg-muted">Answer <span className="font-normal text-fg-subtle">({d.answer.length.toLocaleString()} characters)</span></summary>
+                        <pre className="mt-1 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded border border-line bg-surface-sunken p-2 font-mono text-xs text-fg" data-testid="step-answer">{d.answer}</pre>
+                      </details>
+                    </div>
+                  ) : null}
                   {Object.keys(facts).length > 0 && (
                     <div className="md:col-span-2">
                       <Facts value={facts} />

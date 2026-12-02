@@ -87,7 +87,12 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   the crew. Unreachable or slower than 10 s → the run goes on without skills (`crew_skills_unavailable`). No database
   grant: the agent reads them through the callback API like the style guide.
 - **Which agent gets which:** decided in code (`app/crews/skills.py`), never by the model. A skill names its agents
-  (`editorial.writer`, or `news.*` for a crew) and optionally tags. Untagged: every run of those agents. Tagged: a run
+  (`editorial.writer`, or `news.*` for a crew) and optionally tags. A crew made in the admin or in crewconfig (a spec
+  crew) is named by its key (`postmortem.writer`, `postmortem.*`): it runs as `custom_<key>` (metrics, logs, the run's
+  crew name), but `run_custom_crew` matches skills on the key (`build_agents(skills_crew=…)`). The web app accepts such a
+  reference only when that spec crew (and agent) exists (`skills.ts` `checkSpecAgents`; a configuration import checks it
+  against the bundle and the site), and lists spec crews on the Skills page. Spec crews' runs carry the tag `custom`
+  only, so their skills are untagged. The visual crew's agents are not in `CREW_AGENTS` yet (no skill can name them). Untagged: every run of those agents. Tagged: a run
   with any one of the tags. Each crew computes its run's tags from signals it already has:
 
   | Crew | Tags | From |
@@ -112,6 +117,22 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   loader tool, failure → no skills, news tags from the story, the web app's agent list and default tags in step with
   the crews), `tests/agent-skills.test.ts` (web app: defaults, edit/disable/reset/delete rules, validation, routes, the
   callback, the ML intent in the calendar brief).
+
+## Crew objective
+
+A crew's **objective** (its catalogue row, `crewai_crews.objective`, edited with its name and description, at most 1,500
+characters) is one line of every agent's system prompt, after its backstory: `Crew objective: …`
+(`common.objective_line`, whitespace folded). Empty adds nothing. It is the admin's own text, like a backstory.
+
+- **Crews defined in code:** `GET /internal/seo-agent/crew-configs` serves one row per crew with an active version or an
+  objective (`{crew, version, config, objective}`; version and config null without an active version). `config.load`
+  reads it once per crew run and puts the objective on `Effective` (and so on each `AgentDef`), whichever configuration
+  runs: the active version, the code's defaults or a test run's override. The run's definition records it.
+- **Spec crews:** `GET /internal/seo-agent/custom-crews` puts the row's objective into the spec it serves
+  (`CustomCrewSpec.objective`). The stored spec never holds it (`catalog.ts` `splitObjective`: a spec that carries one
+  gives it to the row), and an empty objective is left out of a dumped spec, so stored specs and the configuration
+  import compare as before. A code crew run as a flow step keeps its objective (`materialize`).
+- **crewconfig:** `objective` in `crews/<key>.yaml` (imported into the row).
 
 ## Prompt review before a crew (D-116)
 

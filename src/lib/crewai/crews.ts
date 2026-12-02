@@ -117,13 +117,36 @@ export async function activateVersion(crew: string, version: number | null, acto
   });
 }
 
-/** Callback GET /internal/seo-agent/crew-configs: the active versions the crews apply (moks-seo-agent crews/config.py). */
-export async function crewConfigsCallback(): Promise<{ crews: { crew: string; version: number; config: Record<string, unknown> }[] }> {
+export type CrewConfigRow = { crew: string; version: number | null; config: Record<string, unknown> | null; objective: string };
+
+/** The objectives of the crews defined in code (crewai_crews, migration 0041), by crew; {} before that migration. */
+async function codeCrewObjectives(d: Db): Promise<Map<string, string>> {
   try {
-    return { crews: (await activeVersions()).map((v) => ({ crew: v.crew, version: v.version, config: v.config })) };
+    const rows = rowsOf<{ key: string; objective: string | null }>(await d.execute(sql`select key, objective from crewai_crews where definition = 'code' and deleted_at is null and coalesce(objective, '') <> '' order by key`));
+    return new Map(rows.map((r) => [r.key, String(r.objective ?? "").trim()]).filter(([, o]) => o) as [string, string][]);
   } catch (e) {
-    // Migration 0037 not applied yet: no versions, so the crews use the code's defaults.
-    if (/seo_crew_configs/.test(String((e as Error)?.message ?? ""))) return { crews: [] };
+    if (/crewai_crews/.test(String((e as Error)?.message ?? ""))) return new Map();
     throw e;
   }
+}
+
+/**
+ * Callback GET /internal/seo-agent/crew-configs (moks-seo-agent crews/config.py), read before every crew run: one row per
+ * crew defined in code that has an active version or an objective. `version` and `config` are the active version's (null
+ * without one: the crew runs on its code's defaults); `objective` is the catalogue's (crewai_crews.objective, "" = none),
+ * which the agent adds to every agent's system prompt.
+ */
+export async function crewConfigsCallback(db?: Db): Promise<{ crews: CrewConfigRow[] }> {
+  const d = db ?? (await getDb());
+  let versions: CrewVersion[] = [];
+  try {
+    versions = await activeVersions(d);
+  } catch (e) {
+    // Migration 0037 not applied yet: no versions, so the crews use the code's defaults.
+    if (!/seo_crew_configs/.test(String((e as Error)?.message ?? ""))) throw e;
+  }
+  const objectives = await codeCrewObjectives(d);
+  const rows = new Map<string, CrewConfigRow>(versions.map((v) => [v.crew, { crew: v.crew, version: v.version, config: v.config, objective: objectives.get(v.crew) ?? "" }]));
+  for (const [crew, objective] of objectives) if (!rows.has(crew)) rows.set(crew, { crew, version: null, config: null, objective });
+  return { crews: [...rows.values()].sort((a, b) => a.crew.localeCompare(b.crew)) };
 }

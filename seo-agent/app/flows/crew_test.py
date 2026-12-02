@@ -106,7 +106,7 @@ class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
         token = crew_config.CREW_OVERRIDE.set({s.crew: {"config": s.config, "version": s.version}})
         try:
             async with self.step(f"crew_{s.crew}"):
-                eff = await crew_config.load(s.crew, None)
+                eff = await crew_config.load(s.crew, self.deps.web)  # the override wins; the web app adds the crew's objective
                 s.crew_config = eff.summary()
                 try:
                     s.result = _cut(await self._run(s.crew, src))

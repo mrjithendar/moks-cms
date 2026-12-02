@@ -129,7 +129,7 @@ describe("pages", () => {
     const html = renderToStaticMarkup(
       <StepInspector
         steps={[
-          { id: 1, seq: 1, step: "1-crew", status: "succeeded", startedAt: "2026-11-24T10:00:00Z", finishedAt: "2026-11-24T10:00:09Z", error: null, seconds: 9, detail: { id: "research", kind: "crew", crew: "explainer", crew_version: 3, flow_version: 7, tokens: 1200, cost_usd: 0.01, attempts: [{ attempt: 1, status: "failed", error: "ConnectionError: overloaded" }, { attempt: 2, status: "succeeded", seconds: 8 }], input: { type: "object", keys: ["topic"], values: { topic: { type: "text", chars: 7, preview: "kubelet" } } }, output: { type: "text", chars: 900, preview: "The kubelet…" } } },
+          { id: 1, seq: 1, step: "1-crew", status: "succeeded", startedAt: "2026-11-24T10:00:00Z", finishedAt: "2026-11-24T10:00:09Z", error: null, seconds: 9, detail: { id: "research", kind: "crew", crew: "explainer", crew_version: 3, flow_version: 7, tokens: 1200, cost_usd: 0.01, attempts: [{ attempt: 1, status: "failed", error: "ConnectionError: overloaded" }, { attempt: 2, status: "succeeded", seconds: 8 }], input: { type: "object", keys: ["topic"], values: { topic: { type: "text", chars: 7, preview: "kubelet" } } }, output: { type: "text", chars: 900, preview: "The kubelet…" }, answer: "## Findings\n- The kubelet <restarts> pods & keeps going." } },
           { id: 2, seq: 2, step: "2-crew", status: "succeeded", startedAt: "2026-11-24T10:00:09Z", finishedAt: null, error: null, seconds: 0, detail: { id: "polish", kind: "crew", when: { op: "contains", operand: "draft", held: false }, outcome: "skipped" } },
           { id: 3, seq: 3, step: "3-flow", status: "succeeded", startedAt: "2026-11-24T10:00:09Z", finishedAt: null, error: null, seconds: 1, detail: { seconds: 1 } },
         ]}
@@ -137,6 +137,11 @@ describe("pages", () => {
     );
     for (const h of ["Steps in detail", "research", "2 attempts", "ConnectionError: overloaded", "explainer", "v3", "kubelet", "did not hold", "skipped"]) expect(html).toContain(h);
     expect(html).not.toContain("3-flow"); // a step with only its time recorded has nothing to inspect
+    // The crew's whole answer, as plain text (escaped, never rendered as HTML), not among the other facts.
+    expect(html).toContain('data-testid="step-answer"');
+    expect(html).toContain("## Findings\n- The kubelet &lt;restarts&gt; pods &amp; keeps going.");
+    expect(text(html)).toMatch(/Answer\s+\(56 characters\)/);
+    expect(html).not.toContain("<restarts>");
   });
 });
 
