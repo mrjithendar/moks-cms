@@ -301,6 +301,21 @@ describe("import", () => {
     expect(status.drift).toMatchObject({ state: "in_sync" });
   });
 
+  it("keeps the reason of a new flow that arrives switched off (it used to be dropped, so the import did not verify)", async () => {
+    const { files: f0 } = await exportFiles();
+    await importFiles(f0);
+    const reason = "Waiting for the release that shows its result.";
+    const f = { ...f0, "flows/later_digest.yaml": `key: later_digest\nlabel: Later digest\ndefinition: spec\nflow_name: custom_flow\nenabled: false\ndisabled_reason: ${reason}\nspec:\n  steps:\n    - kind: flow\n      flow: gsc_sync_flow\n` };
+    const done = await importFiles(f);
+    expect(done.result).toMatchObject({ status: "applied", verified: true });
+    expect(await catalog.getItem("flow", "later_digest")).toMatchObject({ enabled: false, disabledReason: reason });
+    expect((await importFiles(f, { dryRun: true })).plan.items.every((i) => i.action === "unchanged")).toBe(true);
+    // Without a reason it stays off and stores none.
+    const g = { ...f0, "flows/quiet_digest.yaml": "key: quiet_digest\nlabel: Quiet digest\ndefinition: spec\nflow_name: custom_flow\nenabled: false\nspec:\n  steps:\n    - kind: flow\n      flow: gsc_sync_flow\n" };
+    expect((await importFiles(g)).result).toMatchObject({ status: "applied", verified: true });
+    expect(await catalog.getItem("flow", "quiet_digest")).toMatchObject({ enabled: false, disabledReason: null });
+  });
+
   it("keeps a change made here since the last sync unless the policy overwrites it, and drift shows it", async () => {
     const { files: f0 } = await exportFiles();
     await importFiles(f0);
