@@ -4,8 +4,8 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * The configuration file editor: CodeMirror 6 (as the practice editor) with highlighting for YAML (crews, flows,
- * schedules…), Markdown with YAML front matter (agents, tasks, SKILL.md) and JSON (manifest, schemas). The highlighters
- * are small stream tokenizers (no extra packages): keys, strings, numbers, booleans, comments, list markers, headings,
+ * schedules…), Markdown with YAML front matter (skills; agents and tasks of a format 2 folder) and JSON (manifest,
+ * schemas). The highlighters are small stream tokenizers (no extra packages): keys, strings, numbers, booleans, comments, list markers, headings,
  * {placeholders} and the front matter fence, coloured by basicSetup's default highlight style. Ctrl/Cmd+S saves.
  */
 

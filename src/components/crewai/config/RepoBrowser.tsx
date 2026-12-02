@@ -17,22 +17,20 @@ import { ConfigEditor } from "./ConfigEditor";
  * site repository's crewconfig workflow on merge, a deployment, or Import from repository on the Overview).
  */
 
-const GROUPS: { dir: string; label: string }[] = [
-  { dir: "crews", label: "Crews" },
-  { dir: "agents", label: "Agents" },
-  { dir: "tasks", label: "Tasks" },
-  { dir: "flows", label: "Flows" },
-  { dir: "skills", label: "Skills" },
-  { dir: "schedules", label: "Schedules" },
-  { dir: "sources", label: "Content sources" },
-  { dir: "categories", label: "Categories" },
-  { dir: "tools", label: "Tools (read-only)" },
-  { dir: "prompts", label: "Prompt guardrails (read-only)" },
-  { dir: "providers", label: "Providers (read-only)" },
-  { dir: "schemas", label: "Schemas (generated)" },
-  { dir: "", label: "Manifest and README (generated)" },
+/** The folder's files by kind (bundle format 3, D-120); anything else, a format 2 folder's old files too, is under Other. */
+const GROUPS: { id: string; label: string; match: (path: string) => boolean }[] = [
+  { id: "crews", label: "Crews (with their agents and tasks)", match: (p) => p.startsWith("crews/") },
+  { id: "flows", label: "Flows", match: (p) => p.startsWith("flows/") || p === "builtin-flows.yaml" },
+  { id: "skills", label: "Skills", match: (p) => p.startsWith("skills/") },
+  { id: "schedules", label: "Schedules", match: (p) => p === "schedules.yaml" },
+  { id: "sources", label: "Content sources", match: (p) => p === "sources.yaml" },
+  { id: "categories", label: "Categories", match: (p) => p === "categories.yaml" },
+  { id: "reference", label: "Tools, guardrails, code flows (read-only)", match: (p) => p === "reference.yaml" },
+  { id: "schemas", label: "Schemas (generated)", match: (p) => p.startsWith("schemas/") },
+  { id: "generated", label: "Manifest and README (generated)", match: (p) => p === "manifest.json" || p === "README.md" },
 ];
-const READ_ONLY = /^(tools|prompts|providers|schemas)\/|^manifest\.json$|^README\.md$/;
+const OTHER = { id: "other", label: "Other files", match: (p: string) => !GROUPS.some((g) => g.match(p)) };
+const READ_ONLY = /^(reference\.yaml|manifest\.json|README\.md)$|^(schemas|tools|prompts|providers)\//;
 
 type Open = { path: string; text: string; sha: string | null; base: string; original: string };
 
@@ -40,14 +38,13 @@ const KEY = /^[a-z][a-z0-9_]{1,39}$/;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function templates(kind: "crew" | "flow" | "skill", key: string): Record<string, string> {
+  const label = key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
   if (kind === "crew")
     return {
-      [`crews/${key}.yaml`]: `key: ${key}\nlabel: ${key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())} crew\ndescription: ''\ndefinition: spec\ncategories: [custom]\ntags: []\nenabled: false\nagents: [writer]\ntasks: [draft]\ninputs: [topic]\noutput: null\nmodel: null\n`,
-      [`agents/${key}/writer.md`]: `---\nrole: Writer\ngoal: Write a short, accurate draft about the topic\ntools: [vector_search, read_article]\nmodel: null\nmax_tokens: null\nmax_iter: null\n---\n\nYou write for this site's readers. You only state what the sources say.\n`,
-      [`tasks/${key}/draft.md`]: `---\nagent: writer\nlabel: Draft\nexpected_output: The draft in Markdown.\ncontext: []\n---\n\nWrite a draft about {topic}, using this site's related articles.\n`,
+      [`crews/${key}.yaml`]: `key: ${key}\nlabel: ${label} crew\ndefinition: spec\ncategories: [custom]\nenabled: false\ninputs: [topic]\noutput: null\nmodel: null\nagents:\n  - key: writer\n    role: Writer\n    goal: Write a short, accurate draft about the topic\n    tools: [vector_search, read_article]\n    backstory: |-\n      You write for this site's readers. You only state what the sources say.\ntasks:\n  - key: draft\n    agent: writer\n    label: Draft\n    expected_output: The draft in Markdown.\n    context: []\n    instructions: |-\n      Write a draft about {topic}, using this site's related articles.\n`,
     };
-  if (kind === "flow") return { [`flows/${key}.yaml`]: `key: ${key}\nlabel: ${key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}\ndescription: ''\ndefinition: spec\nflow_name: custom_flow\ncategories: [custom]\ntags: []\nenabled: false\nspec:\n  inputs: [topic]\n  steps:\n    - kind: crew\n      crew: CHANGE_ME\n      inputs: {topic: '{topic}'}\n      save_as: draft\n` };
-  return { [`skills/${key}/SKILL.md`]: `---\nname: ${key}\ndescription: When and why the agents should follow this skill.\nagents: [editorial.writer]\ntags: []\nenabled: true\nbuiltin: false\n---\n\nThe guidance, as short rules.\n` };
+  if (kind === "flow") return { [`flows/${key}.yaml`]: `key: ${key}\nlabel: ${label}\ndefinition: spec\nflow_name: custom_flow\ncategories: [custom]\nenabled: false\nspec:\n  inputs: [topic]\n  steps:\n    - kind: crew\n      crew: CHANGE_ME\n      inputs: {topic: '{topic}'}\n      save_as: draft\n` };
+  return { [`skills/${key}.md`]: `---\nname: ${key}\ndescription: When and why the agents should follow this skill.\nagents: [editorial.writer]\n---\n\nThe guidance, as short rules.\n` };
 }
 
 export function RepoBrowser({ webUrl }: { webUrl: string | null }) {
@@ -85,7 +82,7 @@ export function RepoBrowser({ webUrl }: { webUrl: string | null }) {
     };
   }, []);
 
-  const files = useMemo(() => (tree?.files ?? []).filter((f) => (group === "all" || (group === "" ? !f.path.includes("/") : f.path.startsWith(`${group}/`))) && (!q || f.path.toLowerCase().includes(q.toLowerCase()))), [tree, q, group]);
+  const files = useMemo(() => (tree?.files ?? []).filter((f) => (group === "all" || [...GROUPS, OTHER].find((g) => g.id === group)?.match(f.path)) && (!q || f.path.toLowerCase().includes(q.toLowerCase()))), [tree, q, group]);
   const dirty = open ? open.text !== open.original || Object.keys(extra).length > 0 : false;
   const readOnly = open ? READ_ONLY.test(open.path) : true;
 
@@ -209,7 +206,7 @@ export function RepoBrowser({ webUrl }: { webUrl: string | null }) {
         <Input aria-label="Search files" placeholder="Search files…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Category" value={group} onChange={(e) => setGroup(e.target.value)} className="w-full rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm">
           <option value="all">Everything</option>
-          {GROUPS.map((g) => <option key={g.dir || "root"} value={g.dir}>{g.label}</option>)}
+          {[...GROUPS, ...((tree?.files ?? []).some((f) => OTHER.match(f.path)) ? [OTHER] : [])].map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
         </select>
         <div className="flex flex-wrap gap-2">
           {(["crew", "flow", "skill"] as const).map((k) => (

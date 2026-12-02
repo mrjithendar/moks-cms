@@ -3,7 +3,8 @@
 The whole CrewAI setup of a site — every crew with its agents and tasks, every flow, skill, schedule, content source
 and category, and, read-only, the tools, prompt guardrails and model providers they run with — as plain files in the
 site's own repository (`crewconfig/`). Git is where it is reviewed and versioned; a deployment restores it; the admin
-edits it, exports to it, imports from it, and shows whether the running site still matches it. Decision: D-101.
+edits it, exports to it, imports from it, and shows whether the running site still matches it. Decisions: D-101, and
+D-120 for the format 3 layout below.
 
 Code: `src/lib/crewai/bundle/` (model.ts, files.ts, runtime.ts, import.ts, check.ts, sync.ts, repo.ts, zip.ts,
 service.ts). Admin: **AI & SEO → Configuration** (`/admin/crewai/config`). Migration 0042 (`crewai_config_syncs`).
@@ -19,31 +20,43 @@ from database rows only:
   using them as shipped exported `skills: []`.
 - flows, agents, tasks, spec crews and flows, content flows, sources, categories and tools were not exported at all.
 
-Format 2 discovers everything at export time instead (never from a list in the code): it first adds what the SEO agent
-reports and the catalogue lacks (as the catalogue pages do), then exports every catalogue row as it runs.
+Format 2 and later discover everything at export time instead (never from a list in the code): the export first adds
+what the SEO agent reports and the catalogue lacks (as the catalogue pages do), then exports every catalogue row as it
+runs.
 
-## The bundle
+## The bundle (format 3)
 
 ```
 crewconfig/
-├── manifest.json               format, generator, source, inventory, dependencies, checksums, what is not covered
-├── README.md                   generated: layout and editing rules
-├── categories/categories.yaml
-├── crews/<key>.yaml            definition code|spec, agents and tasks (in order), spec crews' inputs/output/model,
-│                               code crews' read-only `code` block (prompt version, defaults hash, allowed tools)
-├── agents/<crew>/<agent>.md    front matter: role, goal, tools, model, max_tokens, max_iter; body: backstory
-├── tasks/<crew>/<task>.md      front matter: agent, label, expected_output, context; body: the instructions
-│                               (prompt template with {placeholders}); code tasks add read-only contract/variables
-├── flows/<key>.yaml            definition code|spec|content; spec flows' steps (needs, when, retry, timeout,
-│                               on_failure); content flows' settings with sources by URL; code flows' read-only runtime
-├── skills/<name>/SKILL.md      front matter: name, description, agents, tags, enabled, builtin; body: instructions
-├── schedules/schedules.yaml
-├── sources/sources.yaml        content sources (matched by URL across sites)
-├── tools/tools.yaml            read-only: the agent's tools, which crews and agents hold them, which spec crews may
-├── prompts/guardrails.yaml     read-only: the rules the agent's code puts in every system prompt
-├── providers/providers.yaml    read-only: providers and models, `key_ref` says where the key is (never the key)
-└── schemas/*.schema.json       JSON Schema of every file kind, generated from the zod schemas in model.ts
+├── manifest.json        kind, format 3, generator, exported_at, source, app, checksum, counts, what is not covered
+├── README.md            generated: the files that exist and the editing rules
+├── crews/<key>.yaml     a crew with its agents and tasks inline: definition code|spec, spec crews' inputs/output/model;
+│                        agents (role, goal, tools, model, max_tokens, max_iter, backstory as block text); tasks in run
+│                        order (agent, label, expected_output, context, instructions as block text; code tasks add
+│                        read-only contract/variables/output_editable); code crews' read-only `code` block last
+├── flows/<key>.yaml     flows defined here: spec flows' steps (needs, when, retry, timeout_seconds, on_failure) and
+│                        content flows' settings with sources by URL
+├── builtin-flows.yaml   flows defined in code: label, description, categories, tags, enabled, disabled_reason
+├── skills/<name>.md     front matter: name, description, agents, tags, enabled, builtin; body: instructions
+├── categories.yaml
+├── schedules.yaml
+├── sources.yaml         content sources (matched by URL across sites); only when there are any
+├── reference.yaml       read-only: the agent's tools (which crews and agents hold them), the guardrails its code puts in
+│                        every system prompt, and each code flow's start, crews, inputs schema and who may start it
+└── schemas/*.schema.json  JSON Schema of every file kind, generated from the zod schemas (model.ts, files.ts)
 ```
+
+A value equal to its default is left out when written (no `model: null`, `tags: []`, `enabled: true`, `timezone:
+Etc/UTC`…) and filled back in when read, so a file says only what is set; `schemas/` lists every default.
+
+**Format 2** (D-101 until D-120) is still read: a folder per collection (`categories/categories.yaml`,
+`schedules/schedules.yaml`, `sources/sources.yaml`, `tools/tools.yaml`, `prompts/guardrails.yaml`), a file per agent
+and task (`agents/<crew>/<agent>.md`, `tasks/<crew>/<task>.md`, front matter plus a body), `skills/<name>/SKILL.md`,
+code flows in `flows/`, and a manifest with inventory, dependencies and a checksum per file. The layout is the
+manifest's format, or, without one, format 2 when a path only format 2 has is present. In a format 3 folder a format 2
+file is an error naming where its content goes. Converting: Write to Git over a format 2 folder writes format 3 and
+removes the old files in the same commit or pull request; a save in the repository editor converts the whole folder
+with the edit. After the release that brought format 3, run Write to Git once in pull request mode, **without prune**.
 
 Field names are CrewAI's (`role`, `goal`, `backstory`, `expected_output`, `context`, `tools`), snake_case throughout.
 A content flow's key (`content_<12 hex>`) comes from its settings' id; an import elsewhere creates the settings with an
@@ -70,9 +83,10 @@ replaced by `[redacted]` and reported with its item and field.
 
 `lib/crewai/bundle/import.ts`, one entry point for the admin, the repository and deployments:
 
-1. **Read**: format 2 files, or a format 1 file (still imported: its schedules, crew versions as full crews, skills).
-2. **Validate**: file paths (no `..`), sizes, YAML/front matter, each item's schema, duplicate ids, the manifest (a newer
-   format is refused; a stale checksum is a warning: a person edited a file).
+1. **Read**: format 3 or 2 files, or a format 1 file (still imported: its schedules, crew versions as full crews, skills).
+2. **Validate**: file paths (no `..`), sizes, YAML/front matter, each item's schema (a crew file as one unit: an error
+   in one of its agents or tasks keeps the whole crew out), duplicate ids, the manifest (a newer format is refused; in
+   a format 2 manifest, a stale checksum is a warning: a person edited a file).
 3. **References**: a crew lists exactly the agents and tasks with files, a task's agent and context, flows → crews and
    step flows, schedules → schedulable flows and spec flows, categories, content sources, code-crew structure and tool
    allowlists (check.ts, then the site and the agent).
@@ -110,7 +124,7 @@ crews and flows restorably), recorded as a new import.
   `CREWAI_CONFIG_MODE`). Reads use the tree API and one GraphQL request per 100 files.
 - **Editing** (Repository tab): browse and search, the editor (YAML, Markdown front matter, JSON), Validate (the file in
   the context of the whole folder), Save (one commit or pull request; the author is the admin; the manifest, README and
-  schemas are rewritten), Delete (with confirmation), History, Compare (a version against the editor), Revert (a new
+  schemas are rewritten; a format 2 folder is converted to format 3 with the edit), Delete (with confirmation), History, Compare (a version against the editor), Revert (a new
   commit), New crew / flow / skill from templates. A save names the commit and each file's blob it started from: a file
   changed in Git meanwhile is a 409, and the branch moves only fast-forward. A change that would not read is refused
   before anything is written.
@@ -139,10 +153,12 @@ allowPartial, source: deploy|api, revision, ref, url}`). Admin (session): `/api/
 
 `tests/crewai-config-bundle.test.ts` (against the agent's real `GET /config-catalogue`, captured in
 `tests/fixtures/seo-agent/config-catalogue.json`): completeness against the catalogue (every crew, agent, task, flow,
-tool, skill, schedule), files round trip, manifest and schemas, agent down, secret redaction, no-op re-import, edits,
+tool, skill, schedule), the format 3 layout, defaults left out, files round trip, the slim manifest and schemas, a
+format 2 folder of the same configuration planning unchanged, format 2 files refused in a format 3 folder, agent down, secret redaction, no-op re-import, edits,
 idempotency, conflicts and policies, drift, refusals that change nothing, partial import, broken files and references,
 selection and removal, rollback, content flows across sites, format 1, the repository (fake GitHub: export, compare,
-commits, conflicts, history, revert, pull requests, incomplete export), API keys and roles.
+commits, conflicts, history, revert, pull requests, incomplete export, a format 2 folder converted by an edit and by
+Write to Git), API keys and roles.
 `tests/crewai-console-config.test.ts`: the admin route and format 1 end to end. moks-seo-agent
 `tests/test_config_catalogue.py`: the catalogue lists every registered crew, flow and tool, and a crew's full
 definition validates as no change.

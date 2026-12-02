@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The CrewAI configuration bundle (format 2, D-101, docs/seo/CREWCONFIG.md): every crew, agent, task, flow, skill,
+ * The CrewAI configuration bundle (D-101, format 3 since D-120, docs/seo/CREWCONFIG.md): every crew, agent, task, flow, skill,
  * schedule, content source, category, tool and guardrail of a site, as plain files a person can review in Git.
  * Pure and client-safe: the exporter (runtime.ts), the importer (plan.ts, apply.ts), the repository editor and the
  * site repository's own check (jithendar.com scripts/crewconfig.py, through schemas/*.schema.json) read the same
@@ -22,8 +22,9 @@ import { z } from "zod";
  */
 
 export const BUNDLE_KIND = "moks-crewai-bundle";
-export const BUNDLE_FORMAT = 2;
-/** The one-file export of the CrewAI console before format 2 (schedules, crew versions, changed skills). Still imported. */
+/** The layout an export writes (files.ts). Format 2 (a folder per collection, a file per agent and task) is still read. */
+export const BUNDLE_FORMAT = 3;
+/** The one-file export of the CrewAI console before the bundle (format 1: schedules, crew versions, changed skills). Still imported. */
 export const LEGACY_KIND = "moks-crewai-config";
 
 export const KEY = /^[a-z][a-z0-9_]{1,39}$/;
@@ -56,7 +57,7 @@ export const crewSchema = z
     enabled: z.boolean().default(true),
     /** code: the SEO agent's own crew (agents and tasks edited as a version on top of its code); spec: made in the admin. */
     definition: z.enum(["code", "spec"]),
-    /** The crew's agents (agents/<crew>/<key>.md), and its tasks in the order they run (tasks/<crew>/<key>.md). */
+    /** The crew's agents, and its tasks in the order they run (inline in crews/<key>.yaml; format 2: agents/<crew>/<key>.md, tasks/<crew>/<key>.md). */
     agents: keys(12).min(1),
     tasks: keys(12).min(1),
     /** spec crews: the inputs its instructions may use, its output schema and its default model. */
@@ -73,7 +74,7 @@ export const agentSchema = z
     key,
     role: trimmed(1, 300),
     goal: trimmed(1, 2000),
-    /** The Markdown body of the agent's file. */
+    /** Block text in the crew's file (format 2: the Markdown body of the agent's file). */
     backstory: trimmed(1, 4000),
     tools: z.array(z.string().max(60)).max(12).default([]),
     model: z.string().max(100).nullable().default(null),
@@ -88,7 +89,7 @@ export const taskSchema = z
     key,
     agent: key,
     label: trimmed(1, 120),
-    /** The Markdown body of the task's file: the prompt template, with {placeholders}. */
+    /** The prompt template, with {placeholders}: block text in the crew's file (format 2: the Markdown body of the task's file). */
     instructions: trimmed(1, 12_000),
     expected_output: trimmed(1, 2000),
     /** spec crews: the earlier tasks whose output this one reads (none: the task before it). */
@@ -123,7 +124,7 @@ export const flowSchema = z
     spec: record.optional(),
     /** code flows, read-only: its input schema and who may start it. */
     runtime: z.object({ inputs_schema: record, schedulable: z.boolean(), approval_only: z.boolean(), mcp: z.boolean(), flow_step: z.boolean() }).partial().optional(),
-    /** content flows: their settings. `sources` are the content sources by URL (sources/sources.yaml). */
+    /** content flows: their settings. `sources` are the content sources by URL (sources.yaml). */
     content: z
       .object({
         cron: z.string().max(100),
@@ -149,7 +150,7 @@ export const skillSchema = z
     enabled: z.boolean().default(true),
     /** Shipped with the CMS (edited or not). Read-only: a built-in skill is updated, never created by an import. */
     builtin: z.boolean().default(false),
-    /** The Markdown body of SKILL.md. */
+    /** The Markdown body of skills/<name>.md. */
     instructions: trimmed(1, 8000),
   })
   .strict();

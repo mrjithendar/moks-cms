@@ -213,8 +213,8 @@ part-way is marked failed and is never restarted on its own.
 There is one scheduler for backups, never two:
 
 - **CrewAI schedule (jithendar.com).** AI & SEO → Schedules → `website-full-backup` runs `backup_flow` with cron
-  `0 2 * * *` in time zone `Asia/Kolkata`, from `crewconfig/schedules/schedules.yaml` in the site's repository (D-101:
-  restored on every deploy). The cron runs in the schedule's own time zone, never the node's. Enable, disable, change
+  `0 2 * * *` in time zone `Asia/Kolkata`, from `crewconfig/schedules.yaml` in the site's repository (D-101, format 3
+  since D-120: restored on every deploy). The cron runs in the schedule's own time zone, never the node's. Enable, disable, change
   or Run it there. Every run is in Flow runs, with a line per phase and a backup report.
 - **Built-in schedule.** Settings → System → Backups: off, daily or weekly at an hour (UTC), full site or database only.
   It stands down while any enabled CrewAI schedule runs `backup_flow` (the settings page says so), so a site without
