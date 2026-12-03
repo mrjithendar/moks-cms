@@ -35,9 +35,9 @@ Weights are relative (they need not sum to 100) and live in the `seo` settings d
 | `searchOpportunity` | `logNorm(v, max) = log10(1+v) / log10(1+max)`, where `v` is impressions (or prior-period clicks for decay) and `max` the largest such value in the same analysis run. Log scale so one huge query does not flatten the rest. For content-only rules: `log10(1+impressions)/5`, capped at 1. |
 | `rankingOpportunity` | Low CTR: `(11 − min(position, 11)) / 10` (fixing the snippet matters most on page one). Striking distance: `(maxPos − position) / (maxPos − minPos)` with the configured 5–20 band. |
 | `relevance` | 1 when the URL maps to a CMS article, 0.5 otherwise. Content gap: `1 − topic overlap` (Jaccard of query tokens vs. title/tags) — the less the existing page matches, the more relevant a new piece is. Internal links: the best relatedness score. |
-| `qualityGap` | Low CTR: `1 − CTR/expected`. Content gap: 1 if no page is in the top 20, else 0.6. Quality: `1 − audit score`. Outdated: 0.9 when an upstream source confirms it, 0.5 for "verify". Internal links: `suggestions / maxLinksPerPage`. |
+| `qualityGap` | Low CTR: `1 − CTR/expected`. Content gap: 1 if no page is in the top 20, else 0.6. Quality: `1 − audit score`. Outdated: 0.9 when an upstream source confirms it, 0.5 for "verify". Internal links: `suggestions / maxLinksPerPage`. Cornerstone stale (D-127): `days since the last substantive update / (2 × cornerstoneStaleDays)`, capped at 1. |
 | `trend` | Decay: relative drop in clicks, 28 days vs. the previous 28. |
-| `effort` | Fixed per rule: snippet 0.9, links 0.8, quality fixes 0.7, striking distance 0.5, refresh/outdated 0.4–0.5, new article 0.2. |
+| `effort` | Fixed per rule: snippet 0.9, links 0.8, quality fixes 0.7, striking distance 0.5, refresh/outdated/cornerstone stale 0.4–0.5, new article 0.2. |
 
 ### Expected CTR yardstick (low-CTR rule)
 

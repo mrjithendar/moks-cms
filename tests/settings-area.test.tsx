@@ -101,9 +101,9 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     const without = visibleCategories({ seoAgent: false });
     expect(without.map((c) => c.id)).not.toContain("assistants");
     // LiteLLM's section is the web app's own (D-110): shown with or without the agent.
-    expect(without.find((c) => c.id === "ai")!.sections.map((s) => s.id)).toEqual(["llm", "media-generation", "media-limits"]);
+    expect(without.find((c) => c.id === "ai")!.sections.map((s) => s.id)).toEqual(["llm", "media-generation", "media-limits", "media-alt-text"]);
     expect(without.find((c) => c.id === "agent")!.sections.map((s) => s.id)).toEqual(["seo-agent"]); // where it is set up
-    expect(without.find((c) => c.id === "seo")!.sections.map((s) => s.id)).toEqual(["verification", "search-console"]);
+    expect(without.find((c) => c.id === "seo")!.sections.map((s) => s.id)).toEqual(["verification", "search-console", "robots"]);
     expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
     expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).not.toContain("/admin/settings/assistants");
     expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings", label: "All settings", section: "Settings" });

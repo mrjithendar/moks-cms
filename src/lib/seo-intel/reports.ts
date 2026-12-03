@@ -50,6 +50,24 @@ async function gsc(db: Db, start: string, end: string) {
   return { clicks, impressions, ctr: impressions ? clicks / impressions : null, position: r?.position === null || r?.position === undefined ? null : Number(r.position), daysWithData: Number(r?.days ?? 0) };
 }
 
+/**
+ * D-127: published cornerstone articles whose last substantive update (`updated_at`, else `published_at`; autosaves
+ * and ordinary saves never move it) is `staleDays` or more days before `now`, oldest first. 0 = no reminders.
+ */
+export async function staleCornerstones(db: Db, staleDays: number, now = new Date()) {
+  if (!staleDays) return [];
+  const origin = siteOrigin().origin;
+  const cutoff = new Date(now.getTime() - staleDays * 86_400_000).toISOString();
+  const rows = await q<{ id: string; title: string; collection: string; slug: string; last_update: string }>(db, sql`
+    select id, title, collection, slug, coalesce(updated_at, published_at) as last_update from post
+    where cornerstone and status = 'published' and deleted_at is null and coalesce(updated_at, published_at) <= ${cutoff}
+    order by last_update, title limit 20`);
+  return rows.map((r) => {
+    const last = new Date(String(r.last_update));
+    return { id: String(r.id), title: String(r.title), page: `${origin}/${r.collection}/${r.slug}`, lastUpdated: last.toISOString().slice(0, 10), days: Math.floor((now.getTime() - last.getTime()) / 86_400_000) };
+  });
+}
+
 async function ga4(db: Db, start: string, end: string) {
   const [r] = await q<Record<string, unknown>>(db, sql`
     select sum(sessions)::float8 as sessions, sum(sessions) filter (where channel_group = 'Organic Search')::float8 as organic,
@@ -61,6 +79,7 @@ async function ga4(db: Db, start: string, end: string) {
 export async function buildReport(type: PeriodType, now = new Date()) {
   const db = await getDb();
   const p = reportPeriod(type, now);
+  const staleAfterDays = (await getSeoSettings()).thresholds.cornerstoneStaleDays;
   const [cur, prev, gaCur, gaPrev, daily, dailyPrevious] = await Promise.all([gsc(db, p.start, p.end), gsc(db, p.prevStart, p.prevEnd), ga4(db, p.start, p.end), ga4(db, p.prevStart, p.prevEnd), gscDaily(db, p.start, p.end), gscDaily(db, p.prevStart, p.prevEnd)]);
   const pages = await q<Record<string, unknown>>(db, sql`
     with c as (select page, sum(clicks)::float8 as clicks from seo_gsc_page_daily where search_type = 'web' and date between ${p.start} and ${p.end} group by page),
@@ -102,6 +121,9 @@ export async function buildReport(type: PeriodType, now = new Date()) {
     },
     completedOptimizations: recs.filter((r) => r.implementation_status === "implemented").slice(0, 20).map((r) => ({ ...shortRec(r), implementedAt: r.implemented_at ? new Date(String(r.implemented_at)).toISOString() : null, baseline: r.baseline_metrics ?? null, after28: r.post_metrics_28d ?? null, after56: r.post_metrics_56d ?? null })),
     nextActions: recs.filter((r) => r.review_status !== "rejected" && r.implementation_status !== "implemented" && r.priority_band === "high").slice(0, 5).map(shortRec),
+    // D-127: cornerstone articles due for a substantive update (as of generation; not limited to the period).
+    cornerstoneStaleDays: staleAfterDays,
+    staleCornerstones: await staleCornerstones(db, staleAfterDays, now),
   };
 }
 
@@ -195,6 +217,7 @@ export function reportText(r: Report, link: string): string {
     `Recommendations: ${r.recommendations.pending} pending, ${r.recommendations.implementedInPeriod} implemented this period.`,
     r.decayAlerts.length ? `Decay alerts: ${r.decayAlerts.length}.` : "",
     r.technical ? `Technical issues (latest scan): ${r.technical.top.map((t) => `${t.check} ${t.count}`).join(", ") || "none"}.` : "",
+    ...(r.staleCornerstones?.length ? ["", `Cornerstone articles to refresh (no substantive update for ${r.cornerstoneStaleDays}+ days):`, ...r.staleCornerstones.map((a) => `  - ${a.title}: last updated ${a.lastUpdated} (${a.days} days)`)] : []),
     "",
     "Next actions:",
     ...(r.nextActions.length ? r.nextActions.map((a) => `  - [${a.category}] ${a.action}`) : ["  - none"]),
@@ -226,6 +249,7 @@ export function reportCsv(r: Report): string {
     ...(r.technical?.top ?? []).map((t) => ["technical", t.check, t.count, "", t.severity]),
     ...r.completedOptimizations.map((o) => ["completed", o.category, o.url, o.baseline, o.after28]),
     ...r.nextActions.map((o) => ["next_action", o.category, o.action, o.url, o.band]),
+    ...(r.staleCornerstones ?? []).map((a) => ["cornerstone_stale", a.title, a.days, a.lastUpdated, a.page]),
   ];
   return out.map((row) => row.map(cell).join(",")).join("\r\n");
 }

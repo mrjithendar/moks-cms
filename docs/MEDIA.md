@@ -122,6 +122,31 @@ caption, description, where the file is used with edit links, copy URL/Markdown,
 and delete (files still used by a post, page or the site settings are always kept). Pages have featured images
 like posts (shown under the page title and used as the share image).
 
+### AI alt text (D-132)
+
+- **One image**: Attachment details → **✨ Suggest alt text**. A vision model gets a 1024 px JPEG copy of the image
+  (never its file name, title or caption) and suggests alt text; it is shown under the Alt text field for review,
+  editable, and saved only with **Accept and save** (through `updateMediaDetails`, so the title, caption, description
+  and tags are kept; audit `media.details` and `media.alt_suggestion.accept`). **Reject** leaves the image as it was.
+- **Every image missing alt text** (admins): the library page's **✨ Suggest alt text for N images**. A run
+  (`media_alt_run`) is worked through by the job queue (kind `media_alt_text`) in batches of 10, with progress on the
+  page and a Stop button; its suggestions go to the review queue, **Media → Alt text suggestions**
+  (`/admin/media/alt-text`), never straight to the images. Public, ready images with empty alt text and no suggestion
+  waiting; private images are suggested one by one. A run stops when the LiteLLM budget is used up, the key or model is
+  refused, or the model does not answer for 3 images in a row; a run with no progress for 30 minutes is marked failed.
+- **Rules** (`src/lib/media-gen/alt-text-rules.ts`): what is visible, at most 125 characters cut at a word, no leading
+  "Image of" / "Picture of" / "Photo of" (screenshot, diagram, chart and illustration stay), no names. Names cannot be
+  detected reliably: the prompt forbids them, the suggestion is flagged when people are visible or it looks like a name
+  (a title such as "Dr." or two capitalised words with people in the picture), and the person reviewing it is the guard.
+- **Model**: the LiteLLM alias in Settings → AI & models → AI alt text (`MEDIA_ALT_TEXT_MODEL`; empty: `LITELLM_MODEL`),
+  through the web app's LLM client with `LITELLM_API_KEY`. It is used only when LiteLLM's `GET /model/info` says
+  `supports_vision: true` for it (the reader image generation uses); otherwise the feature says so and sends nothing.
+- **Cost**: each call is a LiteLLM call on this site's key, so its budget applies; the key's and team's budget is checked
+  first (`/key/info`). Every call writes a `seo_llm_usage` row (purpose `media_alt_text`, prompt version `media-alt-1`)
+  with what LiteLLM charged, a log line and the `seo_llm` metric; suggestions and runs keep their cost too.
+- Tables (migration 0051): `media_alt_suggestion` (image, suggestion, flags, pending/accepted/rejected, model, cost,
+  the alt text saved, created and decided by and at; one pending per image) and `media_alt_run`.
+
 ## Backups (Admin → Backups)
 
 Since D-108 (2026-11-28) a backup holds the media too: every file under `jithendar/` in this bucket (except the backups

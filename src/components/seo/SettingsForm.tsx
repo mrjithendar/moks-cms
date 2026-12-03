@@ -6,7 +6,7 @@ import { useUnsavedChanges } from "@/components/admin/SettingsSections";
 import { Card } from "@/components/admin/ui";
 import { Alert, Button } from "@/components/ui/form";
 import type { PublicSeoSettings } from "@/lib/seo-intel/settings";
-import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
+import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
 
 /**
  * Settings editor generated from the settings document, grouped into tabs (settings-meta.ts): booleans → checkboxes,
@@ -119,6 +119,17 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
           ))}
         </div>
       </fieldset>
+    );
+  // A number that may be empty (null = its "empty" meaning, settings-meta OPTIONAL_NUMBERS): cleared → null, not 0.
+  if (OPTIONAL_NUMBERS.has(dotted))
+    return (
+      <label htmlFor={id} className="grid gap-1 text-xs text-fg-subtle">
+        <span>
+          {human(key)} <ChangedDot on={changed} />
+        </span>
+        <input id={id} className={input} type="number" step="any" min={0} placeholder="Empty" value={typeof value === "number" ? String(value) : ""} onChange={(e) => ctx.onChange(path, e.target.value === "" ? null : Number(e.target.value))} {...aria} />
+        <Meta dotted={dotted} value={value} ctx={ctx} />
+      </label>
     );
   return (
     <label htmlFor={id} className="grid gap-1 text-xs text-fg-subtle">

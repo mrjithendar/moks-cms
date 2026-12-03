@@ -194,7 +194,7 @@ You choose the database, the files, or both, and type `RESTORE`. The restore run
    - sequences are moved past the restored ids;
    - every replaced table must end with exactly the backup's row count, or nothing is committed.
 6. **Clear the caches.** Every replica drops what it cached (content, categories, settings, integrations, practice,
-   pages). The result, with counts per table, is on the activity row and in the audit log (severity critical).
+   redirects, pages). The result, with counts per table, is on the activity row and in the audit log (severity critical).
 
 **Downtime.** Visitors keep seeing the current site until the database transaction commits: a PostgreSQL DELETE does
 not block readers. Saving in the admin may wait while it runs. Scheduled publishing and background jobs pause on every

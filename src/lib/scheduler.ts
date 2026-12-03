@@ -7,7 +7,7 @@ import { publishDuePosts } from "./posts";
  * Background worker in every replica (started from instrumentation.ts), as two loops that tick every 30 s:
  * - publishing: scheduled posts whose time has come go live. On its own loop, so a long job (a crawl, a report, a
  *   model call) can never hold a scheduled post back;
- * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync), the practice sweeps, scheduled SEO drafts and the daily clean-up;
+ * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync, media alt text runs), the practice sweeps, scheduled SEO drafts and the daily clean-up;
  * - media generation (every 10 s, D-112): image and video jobs (dispatch, restart, the direct runner);
  * - backups (every 15 s, D-108): the built-in backup schedule and the backup jobs (backups, verifications, restores),
  *   one at a time, on their own loop so a backup of many minutes never holds the other jobs back. While a restore
@@ -36,7 +36,9 @@ export async function workerTick(now = new Date()) {
   const { reportEmailHandler } = await import("./reports/email");
   // Hybrid RAG (moks-rag, D-104): published posts indexed in, and unpublished ones removed from, cms_content.
   const { RAG_JOB_KIND, ragSyncHandler } = await import("./rag/sync");
-  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler() }, now, 10, { excludeKinds: ["backup", "media_generation"] });
+  // AI alt text for the media library (D-132): a bulk run, one batch of images per job.
+  const { ALT_JOB_KIND, altTextJobHandler } = await import("./media-gen/alt-text");
+  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler(), [ALT_JOB_KIND]: altTextJobHandler() }, now, 10, { excludeKinds: ["backup", "media_generation"] });
   if (jobs.done || jobs.retried || jobs.failed) log.info("jobs processed", jobs);
   await practiceTick(now);
   await seoDraftTick(now);

@@ -48,6 +48,8 @@ export const postInput = z.object({
   noindex: z.boolean().default(false),
   membersOnly: z.boolean().default(false),
   previewPercent: z.number().int().min(5, "The members preview must be 5–95 %.").max(95, "The members preview must be 5–95 %.").nullish(),
+  /** One of the site's key articles (D-127). Stored on the row only: readers never see it, so it is not frontmatter. */
+  cornerstone: z.boolean().default(false),
 });
 
 export type PostInput = z.input<typeof postInput>;
@@ -81,10 +83,11 @@ const BLOCKS_DRAFTS = /^slug|uses a scheme that is not allowed/;
  */
 async function validate(input: ParsedInput, authorId: string, selfId?: string, incompleteDrafts = false) {
   const author = await authorSlugFor(authorId);
-  // `collection` and `body` are stored on the row but are not frontmatter fields (the schema is strict).
-  const { collection: _collection, body: _body, ...frontmatter } = input;
+  // `collection`, `body` and `cornerstone` are stored on the row but are not frontmatter fields (the schema is strict).
+  const { collection: _collection, body: _body, cornerstone: _cornerstone, ...frontmatter } = input;
   void _collection;
   void _body;
+  void _cornerstone;
   const result = collectionSchema(input.collection).safeParse({
     ...frontmatter,
     author,
@@ -185,6 +188,7 @@ function toRow(input: ParsedInput, data: Awaited<ReturnType<typeof validate>>["d
     noindex: data.noindex,
     membersOnly: data.membersOnly,
     previewPercent: data.previewPercent ?? null,
+    cornerstone: input.cornerstone,
     savedAt: new Date(),
   };
 }

@@ -91,7 +91,12 @@ export const FIELD_HELP: Record<string, string> = {
   "crawler.requestsPerSecond": "Politeness limit against your own site.",
   "drafts.maxRewriteRatio": "A draft may change at most this share of the article's text.",
   "llm.dailyRequestLimit": "Requests per day for the optional explanation model; 0 = none.",
+  "thresholds.cornerstoneStaleDays": "A cornerstone article whose last substantive update is older than this many days is a reminder in Recommendations and in the weekly and monthly briefings. 0 = no reminders.",
+  "links.cornerstoneBonus": "Priority added to a cornerstone article as a link target (relevance is 0–1; a series part adds 0.15, an orphan 0.10). Only targets that already pass the relevance cut-off and every limit are reordered. Empty = no bonus.",
 };
+
+/** Number fields that may be left empty (null), each meaning what its help says ("empty = …"). */
+export const OPTIONAL_NUMBERS = new Set<string>(["links.cornerstoneBonus"]);
 
 export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 

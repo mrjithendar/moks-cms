@@ -5,7 +5,8 @@ generated date, data-completeness badge); KPI cards (clicks, impressions, CTR, a
 with coloured period-over-period deltas (for position, lower is better); a line chart of daily clicks against the
 previous period; a bar chart of the top articles; the narrative (only when it passed the number check, with a
 "numbers verified" badge); then tables for top / growing / declining articles, opportunities, decay alerts,
-technical issues, recommendations and next actions, and the data sources.
+cornerstone articles due for a refresh (D-127), technical issues, recommendations and next actions, and the data
+sources.
 
 Every figure comes from the report payload the web app computed (buildReport); this module only formats it.
 """
@@ -320,6 +321,17 @@ def render(report: dict[str, Any], *, narrative: str = "", verified: bool = Fals
     for key, label in (("newOpportunities", "New opportunities"), ("decayAlerts", "Content decay alerts"), ("nextActions", "Next actions")):
         if report.get(key):
             story += [CondPageBreak(40 * mm), Paragraph(label, _S["h2"]), _table(["Type", "Priority", "Problem", "Proposed action"], rec_rows(report[key]), wr, set())]
+
+    stale = report.get("staleCornerstones") or []
+    if stale:
+        # D-127: cornerstone articles whose last substantive update is older than the owner's reminder setting.
+        story += [
+            CondPageBreak(40 * mm),
+            Paragraph("Cornerstone articles to refresh", _S["h2"]),
+            Paragraph(f"No substantive update for {_f(report.get('cornerstoneStaleDays'))} days or more, as of this report.", _S["small"]),
+            Spacer(1, 2 * mm),
+            _table(["Article", "URL", "Last substantive update", "Days"], [[a.get("title"), a.get("page"), a.get("lastUpdated"), _f(a.get("days"))] for a in stale[:20]], [CONTENT_W * 0.38, CONTENT_W * 0.34, CONTENT_W * 0.16, CONTENT_W * 0.12], {3}),
+        ]
 
     r = report.get("recommendations") or {}
     if r:

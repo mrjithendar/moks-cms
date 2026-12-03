@@ -6,8 +6,11 @@ import { siteFile as siteJson } from "@/config/site";
  *   these removes the site from AI answers.
  * - `training`: collect pages for model training. Blocking these does not affect search or AI answers.
  *
- * The policy is per site (`aiCrawlers` in the site's site.json, both default "allow") and is written into robots.txt
- * as one explicit group per crawler, so the technical audit can verify it and readers of robots.txt see the intent.
+ * The policy's default is per site (`aiCrawlers` in the site's site.json, both default "allow"); an admin can override
+ * it in Settings → Search & SEO → Robots.txt & AI crawlers, per purpose and per crawler (D-124; the admin's choice is
+ * read by lib/seo/robots-settings.ts effectiveAiCrawlerPolicy(), the one place that merges the two). It is written
+ * into robots.txt as one explicit group per crawler, so the technical audit can verify it and readers of robots.txt
+ * see the intent.
  * Tokens are the robots.txt product tokens each vendor documents (Google-Extended and Applebot-Extended are tokens
  * only: no crawler sends them as a User-Agent).
  */
@@ -29,12 +32,46 @@ export const AI_CRAWLERS: readonly AiCrawler[] = [
   { token: "meta-externalagent", vendor: "Meta", purpose: "training", userAgent: "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)" },
 ];
 
-export type AiCrawlerPolicy = Record<AiCrawlerPurpose, "allow" | "block">;
+export type AiCrawlerDecision = "allow" | "block";
 
+/** Allow or block per purpose, and optionally per crawler (`overrides`, by robots.txt token), which wins over its purpose. */
+export type AiCrawlerPolicy = Record<AiCrawlerPurpose, AiCrawlerDecision> & { overrides?: Readonly<Partial<Record<string, AiCrawlerDecision>>> };
+
+/** The site's default: site.json `aiCrawlers`. Anything but "block" is "allow". */
 export function aiCrawlerPolicy(file: unknown = siteJson): AiCrawlerPolicy {
   const raw = (file as { aiCrawlers?: Partial<Record<string, unknown>> }).aiCrawlers ?? {};
   const pick = (v: unknown) => (v === "block" ? "block" : "allow");
   return { search: pick(raw.search), training: pick(raw.training) };
 }
 
-export const aiCrawlerAllowed = (c: AiCrawler, policy: AiCrawlerPolicy) => policy[c.purpose] === "allow";
+export const aiCrawlerAllowed = (c: AiCrawler, policy: AiCrawlerPolicy) => (policy.overrides?.[c.token] ?? policy[c.purpose]) === "allow";
+
+/** The crawler a robots.txt User-agent names (product tokens match case-insensitively), if it is one of AI_CRAWLERS. */
+export const aiCrawlerByToken = (name: string): AiCrawler | undefined => AI_CRAWLERS.find((c) => c.token.toLowerCase() === name.trim().toLowerCase());
+
+/**
+ * What an admin saved (Settings → Search & SEO → Robots.txt & AI crawlers): per purpose "allow", "block" or empty
+ * (the site.json default), and per-crawler exceptions by token.
+ */
+export type AiCrawlerSetting = { search?: AiCrawlerDecision | ""; training?: AiCrawlerDecision | ""; overrides?: Partial<Record<string, AiCrawlerDecision>> };
+
+const decision = (v: unknown): AiCrawlerDecision | null => (v === "allow" || v === "block" ? v : null);
+
+/**
+ * The effective policy: `defaults` (site.json) with the admin's setting laid over it, purpose by purpose, then the
+ * admin's per-crawler exceptions. Pure, so the settings form's preview and the server compute the same policy.
+ * Unknown tokens and values are ignored.
+ */
+export function mergeAiCrawlerPolicy(defaults: AiCrawlerPolicy, admin?: AiCrawlerSetting | null): AiCrawlerPolicy {
+  const overrides: Partial<Record<string, AiCrawlerDecision>> = { ...defaults.overrides };
+  for (const [token, v] of Object.entries(admin?.overrides ?? {})) {
+    const c = aiCrawlerByToken(token);
+    const d = decision(v);
+    if (c && d) overrides[c.token] = d;
+  }
+  const policy: AiCrawlerPolicy = { search: decision(admin?.search) ?? defaults.search, training: decision(admin?.training) ?? defaults.training };
+  return Object.keys(overrides).length ? { ...policy, overrides } : policy;
+}
+
+/** The crawlers whose decision differs from their purpose's (the exceptions robots.txt's comment names). */
+export const aiCrawlerExceptions = (policy: AiCrawlerPolicy): AiCrawler[] => AI_CRAWLERS.filter((c) => policy.overrides?.[c.token] && policy.overrides[c.token] !== policy[c.purpose]);

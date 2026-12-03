@@ -7,6 +7,7 @@ import { REQUEST_METHOD_HEADER } from "@/lib/demo";
 import { indexNowKey, INDEXNOW_KEY_PATTERN } from "@/lib/indexnow-key";
 import { MAINTENANCE_EXEMPT, maintenancePage, maintenanceState } from "@/lib/site-config/maintenance";
 import { recordRequest } from "@/lib/metrics";
+import { databaseRedirect, recordRedirectHit } from "@/lib/redirects";
 import { isHealthProbe, loggedPath } from "@/lib/request-log";
 import { currentTraceId } from "@/lib/trace";
 
@@ -56,7 +57,7 @@ export async function proxy(request: NextRequest) {
   const started = performance.now();
   const incoming = request.headers.get("x-request-id");
   const requestId = incoming && REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
-  const response = (await indexNowKeyFile(request)) ?? (await maintenance(request)) ?? route(request, requestId);
+  const response = (await indexNowKeyFile(request)) ?? (await maintenance(request)) ?? siteFileRules(request) ?? (await databaseRules(request)) ?? route(request, requestId);
   response.headers.set("x-request-id", requestId);
   // Next's span for the proxy pass always says 200, so answers decided here (redirects, 410, 503) are counted here.
   if (!response.headers.has("x-middleware-next")) recordRequest(request.method, "proxy", response.status, (performance.now() - started) / 1000);
@@ -64,24 +65,51 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/** 410 Gone, for config/gone.json and for redirect rows marked Gone (Admin → Redirects): search engines drop the URL. */
+function gone(): NextResponse {
+  return new NextResponse("410 Gone\n", {
+    status: 410,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": NOINDEX },
+  });
+}
+
+/** A permanent redirect in one hop; the request's query string is kept when the destination has none. */
+function permanent(destination: string, request: NextRequest): NextResponse {
+  const url = new URL(destination, request.url);
+  if (!url.search) url.search = request.nextUrl.search;
+  return NextResponse.redirect(url, 308);
+}
+
+/** The site folder's rules (config/gone.json, then config/redirects.json): they win over everything else (D-122). */
+function siteFileRules(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  if (isGone(pathname)) return gone();
+  // The site's permanent redirects (config/redirects.json), in one hop, before the trailing-slash rule.
+  const destination = redirectFor(pathname);
+  return destination ? permanent(destination, request) : null;
+}
+
+/** Paths a database redirect can never have (lib/live-paths.ts APP_SEGMENTS): not looked up at all. */
+const NO_DATABASE_RULES = /^\/(admin|api|_next)(\/|$)/;
+
+/**
+ * Redirects and 410 rows from the database (Admin → AI & SEO → Redirects, renamed slugs), after the file rules and
+ * only where nothing is live (lib/redirects.ts databaseRedirect). A staff member previewing drafts (preview cookie) is
+ * left to the pages, which look redirects up themselves, as before. The hit is counted in memory, never awaited.
+ */
+async function databaseRules(request: NextRequest): Promise<NextResponse | null> {
+  const { pathname } = request.nextUrl;
+  if (NO_DATABASE_RULES.test(pathname) || isHealthProbe(pathname) || request.cookies.has(PREVIEW_COOKIE)) return null;
+  const rule = await databaseRedirect(pathname);
+  if (!rule) return null;
+  recordRedirectHit(rule.from);
+  return rule.gone ? gone() : permanent(rule.to, request);
+}
+
 function route(request: NextRequest, requestId: string): NextResponse {
   const indexable = isIndexableHost(request.headers.get("host"));
 
-  if (isGone(request.nextUrl.pathname)) {
-    return new NextResponse("410 Gone\n", {
-      status: 410,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": NOINDEX },
-    });
-  }
-
   const { pathname } = request.nextUrl;
-  // The site's permanent redirects (config/redirects.json), in one hop, before the trailing-slash rule.
-  const destination = redirectFor(pathname);
-  if (destination) {
-    const url = new URL(destination, request.url);
-    if (!url.search) url.search = request.nextUrl.search;
-    return NextResponse.redirect(url, 308);
-  }
   if (pathname.length > 1 && pathname.endsWith("/")) {
     // A plain URL: NextURL re-applies the trailing slash when formatted.
     const url = new URL(request.url);

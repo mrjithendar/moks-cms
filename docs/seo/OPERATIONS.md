@@ -149,7 +149,12 @@ retried with backoff; persistent errors fire `SeoGoogleApiErrorsPersistent`.
 - Technical scan finds nothing: check that `SITE_URL` is the public origin and the site's robots.txt is reachable.
 - Technical scan reports `ai_crawlers` errors with HTTP 403 or a challenge page while robots.txt allows the crawler:
   the CDN turns AI crawlers away. Check Cloudflare → AI Crawl Control and Security → Bots for this zone (a person
-  changes Cloudflare settings; agents do not). To block crawlers on purpose, set `aiCrawlers` in `sites/<SITE>/site.json`.
+  changes Cloudflare settings; agents do not). To block crawlers on purpose, use Settings → Search & SEO → Robots.txt &
+  AI crawlers (D-124; `aiCrawlers` in the site's `site.json` is the default it overrides).
+- Technical scan reports `robots_txt` "not the one the site's settings produce": the robots.txt served differs from
+  what the settings produce now. Usually a cached copy (the route allows caches an hour; Cloudflare's is purged on
+  save only when purging is on): purge `/robots.txt` in Tools → Cache. An `info` that lines were added means something
+  in front of the site (Cloudflare's managed robots.txt) adds them; the site's own rules are all there.
 
 ## Alerts
 

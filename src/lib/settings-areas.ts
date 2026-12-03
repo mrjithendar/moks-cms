@@ -94,6 +94,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "ml", label: "ML & retrieval", category: "ai", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
   { id: "media-generation", label: "Image & video generation", category: "ai", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
   { id: "media-limits", label: "Generation limits", category: "ai", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
+  { id: "media-alt-text", label: "AI alt text", category: "ai", description: "The vision model that suggests alt text for images in the media library, and whether it can read images.", keywords: ["alt text", "alternative text", "accessibility", "vision", "describe image", "screen reader", "media library"] },
 
   { id: "seo-agent", label: "Connection", category: "agent", description: "Where the SEO agent is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "status", "connections"] },
   { id: "agent-limits", label: "Agent limits", category: "agent", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits"], module: AGENT },
@@ -106,6 +107,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   { id: "verification", label: "Search engine verification", category: "seo", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
   { id: "search-console", label: "Search Console & GA4", category: "seo", description: "Whether Search Console and GA4 data can be read.", keywords: ["gsc", "ga4", "google analytics", "service account"] },
+  { id: "robots", label: "Robots.txt & AI crawlers", category: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"] },
   { id: "data", label: "Data sources", category: "seo", description: "Search Console and GA4 properties, PageSpeed, DataForSEO and sync.", keywords: ["property", "pagespeed", "dataforseo", "sync"], module: AGENT },
   { id: "schedules", label: "Schedules", category: "seo", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily"], module: AGENT },
   { id: "scoring", label: "Scoring & rules", category: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules"], module: AGENT },

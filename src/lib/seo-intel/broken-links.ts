@@ -80,7 +80,8 @@ async function checkInternal(db: Db, key: string): Promise<{ status: LinkStatus;
       ) x where p = ${path}`),
   );
   if (Number(hit?.n)) return { status: "ok" };
-  const [r] = rowsOf<{ to_path: string }>(await db.execute(sql`select to_path from redirect where from_path = ${path}`));
+  const [r] = rowsOf<{ to_path: string; gone: boolean }>(await db.execute(sql`select to_path, gone from redirect where from_path = ${path}`));
+  if (r?.gone) return { status: "broken", httpStatus: 410 };
   if (r) return { status: "redirect", finalUrl: r.to_path, httpStatus: 308 };
   return { status: "broken", httpStatus: 404 };
 }

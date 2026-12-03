@@ -119,6 +119,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/backlinks", { group: "ai", heading: "Authority & health" }],
   ["/admin/ai-visibility", { group: "ai" }],
   ["/admin/technical", { group: "ai" }],
+  ["/admin/redirects", { group: "ai" }],
   ["/admin/models", { group: "ai", heading: "Models & data" }],
   ["/admin/article-index", { group: "ai" }],
 

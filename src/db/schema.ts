@@ -166,6 +166,8 @@ export const post = pgTable(
     previewPercent: integer("preview_percent"),
     /** Discussion under the post: open, locked (shown, no new comments or edits) or closed (not shown). */
     discussion: text("discussion").notNull().default("open"),
+    /** One of the site's key articles (D-127): internal-link priority bonus and a stale reminder. Not shown to readers. */
+    cornerstone: boolean("cornerstone").notNull().default(false),
     /** Optimistic concurrency: incremented by every committed save. */
     version: integer("version").notNull().default(1),
     /** In the trash (hidden everywhere; restorable) since this time. */
@@ -755,11 +757,21 @@ export const category = pgTable("category", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-/** Permanent redirects recorded when a post or page slug changes (old path → new path). */
+/**
+ * Permanent redirects (old path → new path): recorded when a post, page or category slug changes, and managed in
+ * Admin → AI & SEO → Redirects (D-122, lib/redirect-manager.ts). A `gone` row answers 410 Gone instead (to_path '').
+ */
 export const redirect = pgTable("redirect", {
   fromPath: text("from_path").primaryKey(),
   toPath: text("to_path").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
+  gone: boolean("gone").notNull().default(false),
+  /** Requests answered by this row (counted by the proxy, written in batches: lib/redirects.ts). */
+  hits: integer("hits").notNull().default(0),
+  lastHitAt: ts("last_hit_at"),
+  updatedAt: ts("updated_at"),
+  /** Who added it in Admin → Redirects; null when a slug change recorded it. */
+  createdBy: text("created_by"),
 });
 
 /** Short-lived previews of unsaved editor content (post or page), visible only to their creator or an admin. */
@@ -1232,4 +1244,71 @@ export const practiceAiUsage = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("practice_ai_usage_user_idx").on(t.userId, t.createdAt), index("practice_ai_usage_created_idx").on(t.createdAt)],
+);
+
+/**
+ * AI alt text for the media library (D-132, lib/media-gen/alt-text.ts): one "Suggest alt text for all images missing
+ * it" run, worked through in batches by the job queue (kind media_alt_text). queued → running → done | failed |
+ * cancelled; at most one queued or running at a time. The cursor is the last image looked at (images go in id order).
+ */
+export const mediaAltRun = pgTable(
+  "media_alt_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    status: text("status").notNull().default("queued"),
+    /** Images missing alt text when the run started (public, ready, no suggestion waiting). */
+    total: integer("total").notNull().default(0),
+    processed: integer("processed").notNull().default(0),
+    suggested: integer("suggested").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    /** What LiteLLM charged for the run's calls, in millionths of a US dollar. */
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull().default(0),
+    model: text("model"),
+    error: text("error"),
+    cursorId: uuid("cursor_id"),
+    startedBy: text("started_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("media_alt_run_one_active").on(sql`(status in ('queued', 'running'))`).where(sql`status in ('queued', 'running')`),
+    index("media_alt_run_created_idx").on(t.createdAt),
+  ],
+);
+
+/**
+ * The alt text review queue (D-132): a suggestion a vision model wrote for an image. Nothing is written to the image
+ * until a person accepts it (pending → accepted | rejected); at most one pending suggestion per image.
+ */
+export const mediaAltSuggestion = pgTable(
+  "media_alt_suggestion",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mediaId: uuid("media_id")
+      .notNull()
+      .references(() => media.id, { onDelete: "cascade" }),
+    suggestion: text("suggestion").notNull(),
+    /** What the reviewer should check: people_visible, may_name_person, trimmed. */
+    flags: jsonb("flags").$type<string[]>().notNull().default([]),
+    status: text("status").notNull().default("pending"),
+    /** single (the image's Suggest alt text button) or bulk (a media_alt_run). */
+    source: text("source").notNull().default("single"),
+    runId: uuid("run_id").references(() => mediaAltRun.id, { onDelete: "set null" }),
+    /** The model that answered (LiteLLM's x-litellm-model-name), else the alias. */
+    model: text("model").notNull(),
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }),
+    /** The alt text saved on the image when the suggestion was accepted (as the reviewer edited it). */
+    finalAlt: text("final_alt"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    decidedBy: text("decided_by").references(() => user.id, { onDelete: "set null" }),
+    decidedAt: ts("decided_at"),
+  },
+  (t) => [
+    uniqueIndex("media_alt_suggestion_one_pending").on(t.mediaId).where(sql`status = 'pending'`),
+    index("media_alt_suggestion_status_idx").on(t.status, t.createdAt),
+    index("media_alt_suggestion_media_idx").on(t.mediaId, t.createdAt),
+  ],
 );

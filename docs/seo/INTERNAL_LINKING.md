@@ -13,6 +13,7 @@ live site until you approve the article's draft. The planner is deterministic an
 | `minWordsBetween` | **100** | Words between two new links. |
 | `maxInboundPerTargetPerRun` | **5** | New inbound links to one target per rolling 7 days (all open, scheduled and published drafts count). |
 | `minRelevance` | **0.12** | Cut-off for the relevance score below. |
+| `cornerstoneBonus` | **empty** | Priority added to a cornerstone target (D-127, see below). Empty = no bonus. You set the number. |
 | `anchorMinWords` / `anchorMaxWords` | **2 / 6** | Anchor length. |
 | `enabled` | on | Off = no link changes at all. |
 
@@ -40,6 +41,30 @@ Preferred (added to the score after the cut-off, so they never let an irrelevant
 - **Tutorial path**: the previous/next part of a series (`…-part-1`, `…-part-2`) +0.15; an earlier article in the same
   category whose subject the source mentions ("likely prerequisite") +0.05.
 - **Orphan rescue**: targets with zero inbound links are tried first (+0.10), still within every limit above.
+- **Cornerstone articles** (D-127): a target flagged as a cornerstone article in the post editor (Search appearance →
+  Cornerstone article) gets `cornerstoneBonus` added to its score. The setting starts **empty, which means no bonus**;
+  the owner chooses the number (Settings → Search & SEO → Content & links → Internal linking limits). For scale:
+  relevance is 0–1 and the cut-off 0.12, a series part adds 0.15, an orphan 0.10.
+
+### What the cornerstone bonus can and cannot do
+
+The bonus is added **after** the relevance cut-off, exactly like the tutorial-path and orphan bonuses: `relevance`
+itself never includes it, and the filter `relevance ≥ minRelevance` runs on `relevance` alone. So:
+
+- A cornerstone target that is **below the cut-off is never linked**, however large the bonus (tested with a bonus of
+  1, the maximum).
+- A cornerstone target that **passes** the cut-off moves up the candidate order by the bonus, so it is tried before a
+  more relevant target when the article's link budget is small. Orphans are still tried first; the bonus orders
+  candidates within the orphans and within the rest.
+- **Every limit still applies**: links per draft, the density cap, words between links, one link per target, new
+  inbound links per target per week, anchor rules and anchor diversity. A cornerstone article that already received
+  `maxInboundPerTargetPerRun` new links this week gets no more.
+- The rationale of each link change says `cornerstone article (priority +<bonus>)` when the bonus applied.
+
+The bonus works the same in every path that plans links: weekly drafts, the automatic weekly run, the editor's link
+suggestions and the SEO agent's internal-linking flow (its semantic scores replace the TF-IDF part of `relevance`; the
+cut-off and the bonus are applied by the same planner). The v1 "related-article candidates" of the recommendation rules
+are unchanged.
 
 Anchor candidates for a target are its title's 2–6-word runs (not starting or ending with a stop word) and its top
 search queries, longest first.
@@ -49,7 +74,8 @@ search queries, longest first.
 - Each link is one numbered change in the draft (`internal_link`), showing the anchor highlighted as "linked → /path"
   and a rationale listing the signals (similarity, shared queries, category, series/prerequisite, orphan).
 - **Admin → SEO → Internal linking** lists pending link changes across drafts (accept/reject there or in the draft),
-  orphans, over-linked articles, and a per-article inbound/outbound/words/cap table.
+  orphans, over-linked articles, and a per-article inbound/outbound/words/cap table (the link graph). The link graph
+  lists **cornerstone articles first**, marked "cornerstone", then the rest in the order chosen above it.
 
 ## Tuning
 

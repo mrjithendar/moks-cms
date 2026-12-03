@@ -51,6 +51,12 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
   with the gated section `.members-only`. Search engines therefore see and index only the preview. The API
   (`/api/v1/posts`, key with `posts:read`) and the editor preview show the whole article. In MDX files:
   `membersOnly: true`, optional `previewPercent`.
+- **Cornerstone article** (sidebar → Search appearance, D-127): marks one of the site's key articles. Readers do not see
+  it. Internal linking gives cornerstone targets the owner's priority bonus (empty by default = none; never past the
+  relevance cut-off or a limit, [seo/INTERNAL_LINKING.md](seo/INTERNAL_LINKING.md)); after
+  `cornerstoneStaleDays` (180) without a substantive update the article becomes a reminder in Recommendations and the
+  weekly briefing. Posts → "Cornerstone only" lists them. Saved like every other field (version check, revision); the
+  API field is `cornerstone`. It is not frontmatter, so MDX files cannot set it.
 - Focus mode hides the admin chrome; on phones the settings open as a full-screen drawer.
 
 ## Saving and publishing
@@ -156,6 +162,13 @@ Posts: status tabs (all, drafts, review, scheduled, published, archived, trash) 
 edit/preview/duplicate/trash per row, bulk publish/draft/archive/trash, and in Trash restore/delete permanently
 (confirmed). Duplicates are drafts with a unique `-copy` slug. Pages: search, trash/restore/delete, menu order,
 SEO fields, revisions; bundled policy drafts (content/pages) are offered for review and never auto-published.
+
+Bulk SEO editing (`/admin/posts/seo`, linked from Posts, D-123): the SEO title, meta description and noindex of many
+posts as fields in one table, with the editor's counters (`src/lib/seo/field-limits.ts`). Filters: missing SEO title,
+missing or short meta description (under 70 characters, the SEO checks' minimum), noindex, section, category. Save
+sends the changed rows only; each is saved like the editor's Update (`saveExisting` in `actions.ts`: permission,
+validation, the row's loaded version, a revision and an audit entry). A row that fails keeps its edit and shows why;
+a version conflict offers Load latest or Overwrite with mine (only the SEO fields of the newer version are replaced).
 
 ## Permissions (existing roles)
 
