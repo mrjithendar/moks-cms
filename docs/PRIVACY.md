@@ -86,6 +86,8 @@ her address may remain only in invoices and payments).
 | `site_image` | account | — | anonymised | Site images stay; who pushed them is cleared |
 | `image_generation` | account | — | anonymised | Generated media stays; who asked is cleared |
 | `media_generation_job` | account | — | anonymised | Generation requests stay; who asked is cleared |
+| `media_alt_run` | account | — | anonymised | Bulk AI alt-text runs stay; who started them is cleared |
+| `media_alt_suggestion` | account | — | anonymised | AI alt-text suggestions stay; who requested or reviewed them is cleared |
 | `seo_editorial_calendar` | account | — | anonymised | Calendar entries stay; owner and scheduler are cleared |
 | `seo_drafts` | account | — | anonymised | Agent drafts stay; who decided becomes "erased user" |
 | `seo_draft_approvals` | account | — | anonymised | Approvals stay; who approved becomes "erased user" |
