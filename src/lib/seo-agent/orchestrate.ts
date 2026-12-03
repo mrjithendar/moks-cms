@@ -100,21 +100,33 @@ export const IMPROVE_FEEDBACK =
  * scheduled post goes back to draft first: the person reviews the improved text and schedules it again.
  */
 export async function improveCalendarDraft(calendarId: string, actor: Actor, instructions: string | null, deps: AgentDeps = {}) {
-  if ((await orchestrator(deps)) === "legacy") throw new CalendarError("Improve needs the SEO agent, and it is disabled (Settings → SEO agent → Connection).", 409);
+  if ((await orchestrator(deps)) === "legacy") throw new CalendarError("Regenerate needs the SEO agent, and it is disabled (Settings → SEO agent → Connection).", 409);
   const item = await getItem(calendarId);
   if (!item) throw new CalendarError("Calendar item not found.", 404);
   if (item.draft === "published") throw new CalendarError("This item is already published. Improve published articles from the review queue.", 409);
   if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
-  if (!item.postId || !["ready", "scheduled"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to improve yet.", 409);
+  if (!item.postId || !["ready", "scheduled", "failed"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to regenerate yet.", 409);
   // The crew reads the first CURRENT_DRAFT_CHARS only and its revision replaces the whole body (handoff.ts): the rest
   // of a longer draft would be lost. Checked before the post is unscheduled.
-  const [size] = rowsOf<{ n: number }>(await (await getDb()).execute(sql`select length(body)::int as n from post where id = ${item.postId}`));
+  const db = await getDb();
+  const [size] = rowsOf<{ n: number }>(await db.execute(sql`select length(body)::int as n from post where id = ${item.postId}`));
   const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
   if (Number(size?.n ?? 0) > CURRENT_DRAFT_CHARS)
     throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the crew can read, so Improve would drop the rest. Edit it by hand.`, 409);
-  const unscheduled = await holdScheduledPost(calendarId, actor, "Unscheduled while the draft is improved. Review it, then press Schedule again.");
-  const asked = instructions?.trim().slice(0, 1500);
-  const feedback = asked ? `${IMPROVE_FEEDBACK}\nThe editor also asks: ${asked}` : IMPROVE_FEEDBACK;
+  const unscheduled = await holdScheduledPost(calendarId, actor, "Unscheduled while the draft is improved. Once ready, it will be scheduled again automatically.");
+  const asked = instructions?.trim().slice(0, 1500) || null;
+  const existingComments = Array.isArray((item.brief as { reviewComments?: unknown[] }).reviewComments)
+    ? ((item.brief as { reviewComments: { text?: string; at?: string; by?: string }[] }).reviewComments).filter((c) => c && typeof c.text === "string" && c.text.trim())
+    : [];
+  if (asked) {
+    const updatedComments = [...existingComments, { text: asked, at: new Date().toISOString(), by: actor.label }].slice(-20);
+    await db.execute(sql`update seo_editorial_calendar set brief = brief || ${JSON.stringify({ reviewComments: updatedComments })}::jsonb, updated_at = now() where id = ${calendarId}`);
+  }
+  const prior = existingComments.slice(-5).map((c) => `- ${c.text}`).join("\n");
+  const feedbackParts = [IMPROVE_FEEDBACK];
+  if (prior) feedbackParts.push(`Previous editor comments to keep satisfied:\n${prior}`);
+  if (asked) feedbackParts.push(`The editor also asks: ${asked}`);
+  const feedback = feedbackParts.join("\n");
   return { ...(await runEditorialCrew(calendarId, item.postId, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
 }
 

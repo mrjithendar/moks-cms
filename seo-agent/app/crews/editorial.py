@@ -75,7 +75,7 @@ AGENTS = [
 ]
 ROLES = {a.key: {"role": a.role, "tools": a.tools} for a in AGENTS}
 
-BRIEF_KEYS = ("title", "gap", "audience", "intent", "outline", "supportingQueries", "codeExamples", "diagrams", "readingTimeMinutes", "internalLinks", "category", "notes")
+BRIEF_KEYS = ("title", "gap", "audience", "intent", "outline", "supportingQueries", "codeExamples", "diagrams", "readingTimeMinutes", "internalLinks", "category", "collection", "sources", "reviewComments", "notes")
 AUTHOR_NOTES_CHARS = 6000
 RAG_NOTE = (
     "Retrieved for this brief from the site's shared knowledge base: seo_intel holds keyword clusters, Search Console "

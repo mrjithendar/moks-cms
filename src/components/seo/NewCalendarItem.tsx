@@ -59,7 +59,7 @@ export function NewCalendarItem({ categories = [], today }: { categories?: Categ
             setDate("");
             setTime("");
             setNotes("");
-            setMsg({ ok: true, text: data.draftError ?? (data.draft ? "Added. Its draft is being generated: review it, then schedule it." : "Added.") });
+            setMsg({ ok: true, text: data.draftError ?? (data.draft ? "Added. Draft and featured image are being generated, and the post will auto-schedule for your chosen slot." : "Added.") });
             router.refresh();
           }
         } catch {

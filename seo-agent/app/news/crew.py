@@ -84,7 +84,7 @@ CREW = CrewDef(
         TaskDef("seo", "seo_editor", "Final draft (JSON)", SEO_TASK, "One JSON object matching NewsDraft.", variables=("digest_items",), contract=f"{_RULES} Then the story block and any feedback; the answer is parsed as NewsDraft. {{digest_items}} is ', digest_items' in a digest, else empty.", output_editable=False),
         TaskDef("art", "art_director", "Cover brief", ART_TASK, "One JSON object matching ImageBrief.", contract="Then the story block; the answer is parsed as ImageBrief.", output_editable=False),
     ),
-    replay=("news_draft_flow", "news_playground_flow"),
+    replay=(),
     default_models="profile",
 )
 

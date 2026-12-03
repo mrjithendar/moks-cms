@@ -23,18 +23,36 @@ class BrokenCrew(FakeNewsCrew):
 
 
 async def test_a_broken_crew_saves_nothing_and_leaves_the_story_open(llm: Any) -> None:
+    from app.news import desk as nd
+    from app.news.config import load_news_settings
+    from app.news.runlog import RunRecorder
+
     c, web, store = setup(llm, crew=BrokenCrew())
-    fr = await run(c, "news_job_flow", {"job_id": JOB})
+    fr = await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True, "llm": False})
+    cid = next(iter(store.clusters))
+    d = nd.DeskDeps(store=store, web=web, llm=llm, embed=c.deps.extra["news_embed"], retriever=c.deps.retriever, settings=c.deps.settings, news=load_news_settings(await store.settings_row(), c.deps.extra["env"]), clock=c.deps.extra["clock"], crew_factory=c.deps.extra["news_crew"], extra=c.deps.extra)
+    job = nd.as_job(store.jobs[JOB])
+    rec = RunRecorder(store, fr["state_json"]["news_run_id"])
+    res = await nd.draft_story(d, rec, job, [cid], mode="single", dry_run=False, llm_enabled=True, parent_run_id=None)
     article = next(iter(store.articles.values()))
     assert article["status"] == "failed" and "529" in article["quality"]["error"]
     assert web.saved == [] and not [x for x in store.clusters.values() if x["status"] == "drafted"]
-    assert fr["status"] == "failed" and fr["state_json"]["children"][0]["outcome"] == "failed"
+    assert res.status == "failed"
 
 
 async def test_a_failed_vision_call_keeps_the_draft(llm: Any) -> None:
+    from app.news import desk as nd
+    from app.news.config import load_news_settings
+    from app.news.runlog import RunRecorder
+
     llm.queue("news.vision", GatewayError("the model cannot read images", status=400))
     c, web, store = setup(llm)
-    await run(c, "news_job_flow", {"job_id": JOB})
+    fr = await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True, "llm": False})
+    cid = next(iter(store.clusters))
+    d = nd.DeskDeps(store=store, web=web, llm=llm, embed=c.deps.extra["news_embed"], retriever=c.deps.retriever, settings=c.deps.settings, news=load_news_settings(await store.settings_row(), c.deps.extra["env"]), clock=c.deps.extra["clock"], crew_factory=c.deps.extra["news_crew"], extra=c.deps.extra)
+    job = nd.as_job(store.jobs[JOB])
+    rec = RunRecorder(store, fr["state_json"]["news_run_id"])
+    await nd.draft_story(d, rec, job, [cid], mode="single", dry_run=False, llm_enabled=True, parent_run_id=None)
     assert next(iter(store.articles.values()))["status"] == "ready_for_review" and web.saved
 
 

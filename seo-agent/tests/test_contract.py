@@ -38,6 +38,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.article_context(UUID, {})
     await web.validate(UUID, {})
     await web.save_draft(UUID, {})
+    await web.store_draft_media(UUID, {})
     await web.set_draft_status(UUID, "generation_failed")
     await web.publish(UUID, UUID, [])
     await web.verify(UUID, 1, False)
@@ -98,6 +99,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     # news desk
     await web.news_fetch({"url": "https://e.org/f", "purpose": "feed"})
     await web.news_save_draft({})
+    await web.news_schedule_calendar({})
     await web.news_store_media({})
     await web.news_generate_image({})
     await web.news_update_draft_image(UUID, {})

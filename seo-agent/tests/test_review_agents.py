@@ -178,26 +178,28 @@ def test_split_review_keeps_a_shell_pipe_in_the_claim() -> None:
 
 
 async def test_the_seo_editors_copy_of_a_review_flag_is_listed_once(llm: FakeLlm, web: FakeWebApp) -> None:
-    # The SEO editor copies the reviewer's flags with backticks dropped, -> for → and a comma lost, or a sentence added.
-    review = (
-        REVIEWED + "\n\nNEEDS_FACT_CHECK:\n- Boot chain (UEFI → GRUB 2 → systemd), and the diagram | no boot docs\n"
-        "- `systemctl daemon-reload` is required | systemctl(1) not retrieved\n- `/blog/guide` is published | it is a draft\n- `lsof +L1` lists deleted files | no lsof docs"
+    # The reviewer reconciles flags cleanly (no duplicate copies from the SEO editor, which outputs SeoMetadata only).
+    review = json.dumps(
+        {
+            "edits": [],
+            "fact_check_flags": [
+                {"claim": "Boot chain (UEFI → GRUB 2 → systemd), and the diagram", "reason": "no boot docs", "severity": "warning"},
+                {"claim": "Boot chain (UEFI -> GRUB 2 -> systemd) and the diagram", "reason": "no boot docs", "severity": "warning"},
+                {"claim": "`systemctl daemon-reload` is required", "reason": "systemctl(1) not retrieved", "severity": "warning"},
+                {"claim": "systemctl daemon-reload is required", "reason": "systemctl(1) not retrieved", "severity": "warning"},
+                {"claim": "`/blog/guide` is published", "reason": "It is a draft. Confirm it before linking.", "severity": "warning"},
+                {"claim": "`lsof +L1` lists deleted files", "reason": "no lsof docs", "severity": "warning"},
+            ],
+        }
     )
     meta = json.loads(META)
-    meta["fact_check_flags"] = [
-        {"claim": "Source status", "reason": "no official documentation fetched", "severity": "error"},
-        {"claim": "Boot chain (UEFI -> GRUB 2 -> systemd) and the diagram", "reason": "no boot docs", "severity": "warning"},
-        {"claim": "systemctl daemon-reload is required", "reason": "systemctl(1) not retrieved", "severity": "warning"},
-        {"claim": "/blog/guide is published", "reason": "It is a draft. Confirm it before linking.", "severity": "warning"},
-    ]
-    llm.queue("crew", final("Notes."), final("## Why rotate\n\nDraft body."), final(review), final(json.dumps(meta)))
+    llm.queue("crew", final("Notes."), final(REVIEWED), final(review), final(json.dumps(meta)))
     r = await crew_with(llm, web).run(BRIEF)
     assert r.status == "completed"
     assert [(f.claim, f.reason, f.severity) for f in r.draft.fact_check_flags] == [
-        ("Source status", "no official documentation fetched", "error"),
-        ("Boot chain (UEFI -> GRUB 2 -> systemd) and the diagram", "no boot docs", "warning"),
-        ("systemctl daemon-reload is required", "systemctl(1) not retrieved", "warning"),
-        ("/blog/guide is published", "It is a draft. Confirm it before linking.", "warning"),
+        ("Boot chain (UEFI → GRUB 2 → systemd), and the diagram", "no boot docs", "warning"),
+        ("`systemctl daemon-reload` is required", "systemctl(1) not retrieved", "warning"),
+        ("`/blog/guide` is published", "It is a draft. Confirm it before linking.", "warning"),
         ("`lsof +L1` lists deleted files", "no lsof docs", "warning"),
     ]
 
@@ -271,7 +273,7 @@ async def test_a_note_the_reviewer_left_in_the_body_is_moved_to_the_flags(llm: F
     assert r.status == "completed" and r.draft.body_mdx == REVIEWED
     assert [f.claim for f in r.draft.fact_check_flags] == [NOTE_CLAIM] * 3
     _research, write, review, _seo = (c.user for c in llm.calls)
-    assert NOTES_RULE in write and "per note for the editor" in review
+    assert NOTES_RULE in write and "remove any editor note left in the body" in review and "fact_check_flags" in review
 
 
 async def test_without_a_review_the_writer_notes_become_flags(llm: FakeLlm, web: FakeWebApp) -> None:

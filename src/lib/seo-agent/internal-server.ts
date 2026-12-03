@@ -30,6 +30,7 @@ const header = (h: CallbackHeaders, name: string): string | undefined => {
 const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, body: unknown, q: URLSearchParams, h: CallbackHeaders) => Promise<unknown>][] = [
   // News desk (docs/news/ARCHITECTURE.md): fetch, draft creation, covers, notifications. Never publishing.
   ["POST", /^\/news\/fetch$/, (_m, b) => news.newsFetch(b)],
+  ["POST", /^\/news\/schedule-calendar$/, (_m, b) => news.newsScheduleToCalendar(b)],
   ["POST", /^\/news\/drafts$/, (_m, b) => news.newsSaveDraft(b)],
   ["POST", /^\/news\/drafts\/([^/]+)\/image$/, (m, b) => news.newsUpdateDraftImage(m[1]!, b)],
   ["POST", /^\/news\/media$/, (_m, b) => news.newsStoreMedia(b)],

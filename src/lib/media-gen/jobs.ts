@@ -690,6 +690,31 @@ export async function completeJob(id: string, runId: string | null, decisions: D
   const db = await getDb();
   await db.update(schema.mediaGenerationJob).set({ outputCount: kept.length }).where(eq(schema.mediaGenerationJob.id, id));
   const done = kept.length ? await finish(id, "completed", { message: extra.note ?? (j.mode === "direct" && j.kind === "image" ? "Write the alt text before using these images: nothing has looked at them." : undefined), runId: j.mode === "crew" ? runId : null }) : await finish(id, "failed", { code: "no_output", message: "No result was kept.", runId: j.mode === "crew" ? runId : null });
+  // When `image_generation_flow` finishes a featured image for a linked post that has no featured image yet, attach it automatically.
+  if (j.kind === "image" && j.purpose === "featured" && j.postId && kept.length > 0) {
+    try {
+      const [p] = await db
+        .select({ id: schema.post.id, featuredImage: schema.post.featuredImage, deletedAt: schema.post.deletedAt, authorId: schema.post.authorId, title: schema.post.title })
+        .from(schema.post)
+        .where(eq(schema.post.id, j.postId));
+      if (p && !p.deletedAt && !p.featuredImage) {
+        const first = kept[0]!;
+        const [u] = await db.select({ id: schema.user.id, role: schema.user.role, email: schema.user.email }).from(schema.user).where(eq(schema.user.id, p.authorId));
+        if (u && first.src && first.width && first.height) {
+          const { updatePost } = await import("../posts");
+          const alt = (first.alt || p.title || "Article cover image").trim().slice(0, 300);
+          await updatePost(
+            { id: u.id, role: u.role === "author" ? "author" : "admin", label: u.email },
+            p.id,
+            { featuredImage: { src: first.src, alt, width: first.width, height: first.height } },
+            { reason: "featured image (image_generation_flow)", incompleteDrafts: true, notifySearchEngines: false },
+          );
+        }
+      }
+    } catch (err) {
+      log.warn("auto-attach cover image to post skipped", { operation: "media_gen_auto_featured", jobId: id, postId: j.postId, err });
+    }
+  }
   return { job: done ?? j, kept };
 }
 

@@ -38,8 +38,8 @@ def _render_png(command: str, output: str, workdir: Path) -> bytes | None:
     src = workdir / "out.txt"
     dst = workdir / "out.png"
     src.write_text(transcript, encoding="utf-8")
-    proc = subprocess.run(
-        ["freeze", "--window", "--theme", "dracula", "--language", "bash", "-o", str(dst), str(src)],  # noqa: S603, S607
+    proc = subprocess.run(  # noqa: S603
+        ["freeze", "--window", "--theme", "dracula", "--language", "bash", "-o", str(dst), str(src)],  # noqa: S607
         capture_output=True,
         timeout=20,
         check=False,
@@ -65,8 +65,8 @@ def _render_gif(command: str, output: str, workdir: Path) -> bytes | None:
         t += 0.15
     lines.append(json.dumps([round(t + 1.2, 2), "o", ""]))
     cast.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    proc = subprocess.run(
-        ["agg", "--theme", "dracula", "--font-size", "14", str(cast), str(dst)],  # noqa: S603, S607
+    proc = subprocess.run(  # noqa: S603
+        ["agg", "--theme", "dracula", "--font-size", "14", str(cast), str(dst)],  # noqa: S607
         capture_output=True,
         timeout=25,
         check=False,
@@ -78,7 +78,9 @@ def _render_gif(command: str, output: str, workdir: Path) -> bytes | None:
 
 def _post_callback(url: str, token: str, payload: dict[str, object]) -> None:
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(f"Unsupported callback scheme: {url}")
+    req = urllib.request.Request(  # noqa: S310
         url,
         data=data,
         method="POST",
@@ -104,7 +106,7 @@ def main() -> int:
         payload.update({"exit_code": rc, "stdout": red_out, "stderr": red_err})
         combined = (red_out + ("\n" + red_err if red_err else "")).strip()
         if capture in ("png", "gif") and combined:
-            with tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp") as tmp:  # noqa: S108
+            with tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp") as tmp:
                 workdir = Path(tmp)
                 if capture == "gif":
                     raw = _render_gif(redact_terminal_output(command), combined, workdir)

@@ -162,6 +162,100 @@ export async function newsSaveDraft(body: unknown) {
   return { draftId: d.id, postId: post.id, errors: [], flags: v.flags };
 }
 
+/**
+ * POST /internal/seo-agent/news/schedule-calendar — unified news pipeline: `news_job_flow` discovers a news topic,
+ * adds it to the Editorial Calendar with a scheduled IST publish time, and immediately kicks off `new_article_flow`
+ * (which hands off into the CMS post, triggers `image_generation_flow`, and auto-schedules for publishing).
+ */
+export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
+  const b = parse(
+    z.object({
+      jobId: z.string().regex(UUID),
+      jobName: z.string().trim().min(1).max(200),
+      runId: z.string().max(80).default(""),
+      clusterIds: z.array(z.string().max(80)).min(1).max(12),
+      mode: z.enum(["single", "digest"]).default("single"),
+      output: z.enum(["news", "article"]).default("news"),
+      author: z.string().max(80).nullable().optional(),
+      title: z.string().trim().min(5).max(200),
+      summary: z.string().trim().max(1500).default(""),
+      category: z.string().trim().max(60).nullable().optional(),
+      tags: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
+      sources: z
+        .array(z.object({ title: z.string().max(300), url: z.string().url().max(2000), publisher: z.string().max(120).default("") }))
+        .max(10)
+        .default([]),
+      score: z.number().min(0).max(10).default(0.7),
+      publishDelayMinutes: z.number().int().min(5).max(1440).default(30),
+    }),
+    body,
+  );
+  const db = await getDb();
+  const { createItemWithMeta, istDateOf, istTimeOf } = await import("../seo-intel/calendar");
+  const { fingerprint } = await import("../seo-intel/rules");
+  const [cat] = b.category ? rowsOf<{ slug: string }>(await db.execute(sql`select slug from category where slug = ${b.category}`)) : [];
+  const [fallback] = cat ? [cat] : rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort limit 1`));
+  const category = (cat ?? fallback)?.slug ?? "devops-sre";
+  const fp = fingerprint("news", b.jobId, ...[...b.clusterIds].sort());
+  const publishAt = new Date(now.getTime() + b.publishDelayMinutes * 60_000).toISOString();
+  const targetDate = istDateOf(publishAt);
+  const targetTime = istTimeOf(publishAt);
+  const collection = b.output === "article" ? "blog" : "news";
+  const sources = b.sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || hostOf(s.url) }));
+
+  const calendarId = await createItemWithMeta(
+    {
+      title: b.title,
+      category,
+      targetDate,
+      targetTime,
+      notes: `Discovered by news flow "${b.jobName}" (${b.mode}). Scheduled for ${targetDate} ${targetTime} IST.`,
+    },
+    {
+      fingerprint: fp,
+      source: "news",
+      kind: "editorial_idea",
+      cluster: b.jobName,
+      priorityScore: Math.min(1, Math.max(0, b.score)),
+      priorityBand: b.score >= 0.75 ? "high" : "medium",
+      brief: {
+        gap: b.summary || `Trending news story discovered by ${b.jobName}.`,
+        intent: "news",
+        collection,
+        tags: b.tags,
+        sources,
+        autoPublish: true,
+        newsJobId: b.jobId,
+        newsRunId: b.runId,
+        newsClusterIds: b.clusterIds,
+        outline: ["What changed", "Why it matters", "Who is affected", "What to do next"],
+        readingTimeMinutes: 5,
+      },
+      evidence: [
+        { metric: "news_score", period: "current", value: Math.round(b.score * 100), source: "news" },
+        { metric: "news_sources", period: "current", value: sources.length, source: "news" },
+      ],
+    },
+  );
+  if (!calendarId) {
+    const [existing] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where fingerprint = ${fp} limit 1`));
+    return { calendarId: existing?.id ?? null, existing: true, targetDate, targetTime };
+  }
+  const actor = await deskActor(db, b.author ?? null);
+  const { draftNewArticle } = await import("../seo-agent/orchestrate");
+  const drafted = await draftNewArticle(calendarId, actor);
+  log.info("news topic scheduled on editorial calendar", { operation: "news_schedule_calendar", calendarId, postId: drafted.postId, targetDate, targetTime });
+  return {
+    calendarId,
+    existing: false,
+    targetDate,
+    targetTime,
+    postId: drafted.postId,
+    draftId: "draftId" in drafted ? drafted.draftId : null,
+    runId: "runId" in drafted ? drafted.runId : null,
+  };
+}
+
 // --- content ideas intake (crew-jobs plan PR 3) ----------------------------------------------------------------------
 
 type IdeaDraft = { draftId?: string | null; runId?: string | null };
