@@ -7,6 +7,7 @@ import { Dialog } from "@/components/admin/Dialog";
 import { SettingsSections, useSettingsSection } from "@/components/admin/SettingsSections";
 import { AlertIcon, CheckIcon, ExternalIcon } from "@/components/icons";
 import { Alert, Button, inputClass, Spinner } from "@/components/ui/form";
+import type { MenuIconName } from "@/lib/admin-menu";
 import { defaultConfig, validateConfig, type SiteConfig } from "@/lib/site-config/schema";
 import { summarizeChangesClient } from "./diff";
 import { discardDraftAction, publishAction, saveDraftAction, type Conflict } from "./actions";
@@ -41,21 +42,42 @@ export type EditorContext = {
   };
 };
 
-const SECTIONS = [
-  { id: "general", label: "General", prefix: ["general"] },
-  { id: "branding", label: "Branding", prefix: ["branding"] },
-  { id: "header", label: "Header", prefix: ["header"] },
-  { id: "navigation", label: "Navigation", prefix: ["navigation"] },
-  { id: "footer", label: "Footer", prefix: ["footer"] },
-  { id: "theme", label: "Typography & colours", prefix: ["theme"] },
-  { id: "homepage", label: "Homepage", prefix: ["homepage"] },
-  { id: "blog", label: "Blog & articles", prefix: ["blog"] },
-  { id: "media", label: "Media", prefix: ["media"] },
-  { id: "seo", label: "SEO & integrations", prefix: ["seo"] },
-  { id: "hireMe", label: "Hire me", prefix: ["hireMe"] },
-  { id: "advanced", label: "Advanced", prefix: ["advanced"] },
-  { id: "history", label: "Revision history", prefix: [] },
-] as const;
+const SECTIONS: readonly {
+  id:
+    | "general"
+    | "branding"
+    | "header"
+    | "navigation"
+    | "footer"
+    | "theme"
+    | "homepage"
+    | "blog"
+    | "media"
+    | "seo"
+    | "hireMe"
+    | "advanced"
+    | "history";
+  label: string;
+  description: string;
+  group: string;
+  groupIcon: MenuIconName;
+  prefix: readonly string[];
+  keywords?: readonly string[];
+}[] = [
+  { id: "general", label: "General", description: "Site identity, comments, registration, and maintenance mode.", group: "Site identity", groupIcon: "settings", prefix: ["general"], keywords: ["site", "title", "maintenance", "comments"] },
+  { id: "branding", label: "Branding", description: "Logos, favicon, Apple touch icon, and social sharing image.", group: "Site identity", groupIcon: "settings", prefix: ["branding"], keywords: ["logo", "favicon", "brand"] },
+  { id: "theme", label: "Typography & colours", description: "Font families, accent colours, dark mode, and control styling.", group: "Design", groupIcon: "appearance", prefix: ["theme"], keywords: ["fonts", "colors", "dark mode", "palette"] },
+  { id: "header", label: "Header", description: "Header layout, search toggle, and announcement bar.", group: "Layout & navigation", groupIcon: "pages", prefix: ["header"], keywords: ["announcement", "banner", "top bar"] },
+  { id: "navigation", label: "Navigation", description: "Primary navigation links, footer menus, and social links.", group: "Layout & navigation", groupIcon: "pages", prefix: ["navigation"], keywords: ["menus", "links", "social"] },
+  { id: "footer", label: "Footer", description: "Footer bio, copyright notice, RSS, and legal links.", group: "Layout & navigation", groupIcon: "pages", prefix: ["footer"], keywords: ["copyright", "bottom"] },
+  { id: "homepage", label: "Homepage", description: "Hero block, featured articles, topics strip, and sections.", group: "Layout & navigation", groupIcon: "pages", prefix: ["homepage"], keywords: ["hero", "landing", "home"] },
+  { id: "blog", label: "Blog & articles", description: "Article reading defaults, listings, and table of contents.", group: "Content & SEO", groupIcon: "posts", prefix: ["blog"], keywords: ["posts", "reading", "toc"] },
+  { id: "media", label: "Media", description: "Image corner radius, caption alignment, and gallery columns.", group: "Content & SEO", groupIcon: "posts", prefix: ["media"], keywords: ["images", "gallery", "captions"] },
+  { id: "seo", label: "SEO & integrations", description: "Title format, structured data, and integration status.", group: "Content & SEO", groupIcon: "posts", prefix: ["seo"], keywords: ["metadata", "json-ld", "robots"] },
+  { id: "hireMe", label: "Hire me", description: "Services, availability, consultation pricing, and Cal.com toggle.", group: "Content & SEO", groupIcon: "posts", prefix: ["hireMe"], keywords: ["consulting", "booking", "services"] },
+  { id: "advanced", label: "Advanced", description: "Custom sitewide CSS and advanced overrides.", group: "Advanced", groupIcon: "tools", prefix: ["advanced"], keywords: ["css", "custom"] },
+  { id: "history", label: "Revision history", description: "Restore earlier versions, import/export JSON, or reset defaults.", group: "Advanced", groupIcon: "tools", prefix: [], keywords: ["versions", "rollback", "import", "export", "reset"] },
+];
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
@@ -201,7 +223,7 @@ export function AppearanceEditor({
     <EditorContext.Provider value={api}>
       <div className="space-y-6">
         {/* Title and lifecycle actions */}
-        <div className="sticky top-chrome z-20 -mx-4 border-b border-line bg-canvas px-4 py-3 sm:mx-0 sm:rounded-b-xl sm:border sm:border-t-0">
+        <div className="sticky top-chrome z-20 -mx-4 border-b border-line bg-canvas/95 px-4 py-3 shadow-xs backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <h1 className="text-xl font-semibold tracking-tight text-fg">Appearance</h1>
@@ -272,7 +294,20 @@ export function AppearanceEditor({
           </div>
         )}
 
-        <SettingsSections sections={SECTIONS.map((s) => ({ id: s.id, label: s.label, problems: sectionIssues(s.id) }))} current={section} onSelect={(id) => setSection(id as SectionId)}>
+        <SettingsSections
+          sections={SECTIONS.map((s) => ({
+            id: s.id,
+            label: s.label,
+            description: s.description,
+            group: s.group,
+            groupIcon: s.groupIcon,
+            keywords: s.keywords,
+            problems: sectionIssues(s.id),
+          }))}
+          current={section}
+          onSelect={(id) => setSection(id as SectionId)}
+          hasStickyToolbar
+        >
             <h2 className="sr-only">{current.label}</h2>
             {section === "general" && <GeneralPanel />}
             {section === "branding" && <BrandingPanel />}

@@ -35,13 +35,14 @@ One entry per area of work, each with an icon, and **every entry opens a submenu
 | Appearance | Customise, Menus, Homepage, Typography & colours |
 | Users | All users, Privacy requests (personal-data exports and erasures, D-139), Profile, API keys ("Your account" for someone without the Users page) |
 | Tools | Site health (was System status), Cache, Backups (export / import), Data sync, Database, Audit log |
-| Settings | All settings, then one entry per category: General, Users & access, Content & publishing, Email, Media & storage, Payments & bookings, AI & models, SEO agent, Assistants (only while the SEO agent is set up), Search & SEO, Integrations, Practice, System |
+| Settings | All settings (with Frequently used shortcuts and grouped directory), then categories under four headings: **Core & site** (General, Users & access, Content & publishing), **Delivery & commerce** (Email, Media & storage, Payments & bookings), **AI & search** (AI & models, SEO agent, Assistants while the SEO agent is set up, Search & SEO), **Extensions & system** (Integrations, Practice, System) |
 
-Settings (`/admin/settings`, D-106) is the one home of every setting: the overview lists the categories and their
-sections and searches them; a category's page (`/admin/settings/<category>?section=<id>`) shows one section at a time,
-with the categories on the left from `xl` (the open one with its sections) and a Category select and section buttons
-above the form on tablets and phones. The categories and sections are `src/lib/settings-areas.ts`; the menu's Settings
-group is generated from it (`settingsMenuItems`). Pages that hold records or tools (Users, Cache, Payments, Bookings,
+Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups
+the categories into collapsible cards and searches across section names, keywords and fields; a category's page
+(`/admin/settings/<category>?section=<id>`) shows one section at a time with collapsible category groups, quick-filter
+search and a sticky section header on the right from `lg` up (a grouped Category select and section buttons below `lg`).
+The categories, parent groups, icons and sections are `src/lib/settings-areas.ts`; the menu's Settings group is
+generated from it (`settingsMenuItems`). Pages that hold records or tools (Users, Cache, Payments, Bookings,
 Backups, Practice, Promotion, Content sources, Configuration) link to their settings. Appearance keeps the sectioned
 layout of its own editor (`components/admin/SettingsSections.tsx`).
 

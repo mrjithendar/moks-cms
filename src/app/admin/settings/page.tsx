@@ -23,6 +23,8 @@ export default async function SettingsOverviewPage({ searchParams }: { searchPar
     id: c.id,
     label: c.label,
     description: c.description,
+    group: c.group,
+    icon: c.icon,
     href: settingsCategoryHref(c.id),
     sections: c.sections.map((s) => ({ ...s, href: settingsHref(s.id) })),
   }));

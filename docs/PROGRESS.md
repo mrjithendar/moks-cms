@@ -1,5 +1,27 @@
 # Progress log — jithendar.com
 
+## Admin Settings UX polish: collapsible grouping, pinned shortcuts & smooth scrolling (2026-12-03)
+
+- **Smart category grouping & pinned shortcuts** (`src/lib/settings-areas.ts`, `src/lib/admin-menu.ts`): organized the 13
+  Settings categories under 4 data-driven parent groups (`Core & site`, `Delivery & commerce`, `AI & search`,
+  `Extensions & system`) with group icons, sub-headings in the admin sidebar's Settings submenu, and `pinned` markers on
+  frequently used sections.
+- **Settings overview & hub** (`src/components/admin/SettingsDirectory.tsx`, `src/components/admin/SettingsHub.tsx`,
+  `src/app/admin/settings/page.tsx`, `src/app/admin/settings/[category]/page.tsx`): added Frequently used cards, smooth
+  group jump pills, collapsible category groups with `grid-template-rows` transitions and `localStorage` persistence,
+  in-sidebar quick-filter search, responsive two-column layout from `lg` up, sticky section header with smooth Top
+  button, and subtle `settings-panel-in` transitions.
+- **Appearance settings** (`src/components/admin/SettingsSections.tsx`, `src/app/admin/appearance/AppearanceEditor.tsx`):
+  grouped Appearance's 13 sections into 5 collapsible groups (`Site identity`, `Design`, `Layout & navigation`,
+  `Content & SEO`, `Advanced`) with quick-filter search, sticky section header, and smooth scroll-to-top on section
+  change.
+- **Smooth scrolling & admin shell** (`src/app/globals.css`, `src/components/admin/AdminNav.tsx`,
+  `src/components/admin/AdminScrollTop.tsx`, `src/app/admin/layout.tsx`): `scroll-behavior: smooth` on `html` (honoring
+  `prefers-reduced-motion: reduce`), `scroll-margin-top` for admin section anchors, `overscroll-contain` + thin
+  scrollbars on sidebars/flyouts, subtle entrance keyframes (`settings-panel-in`, `admin-flyout-in`), and a floating
+  Back-to-top button on long admin pages.
+- **Tests & docs**: added `tests/settings-reorg.test.tsx`, updated `docs/ADMIN_MENU.md`.
+
 ## Privacy tools: personal-data export and erasure (2026-12-03, owner plan P19, D-139)
 
 - **What changed.** (1) Account settings has **Your data** (download everything the site stores about you as one JSON

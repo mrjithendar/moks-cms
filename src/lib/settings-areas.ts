@@ -15,6 +15,8 @@
  * guide and the tests import it. What each section draws is in app/admin/settings/sections/index.ts.
  */
 
+import type { MenuIconName } from "./admin-menu";
+
 export type SettingsCategoryId =
   | "general"
   | "access"
@@ -30,7 +32,23 @@ export type SettingsCategoryId =
   | "practice"
   | "system";
 
-export type SettingsCategory = { id: SettingsCategoryId; label: string; description: string };
+export type SettingsGroupId = "core" | "delivery" | "ai-search" | "extensions";
+
+export const SETTINGS_GROUPS: readonly { id: SettingsGroupId; label: string; icon: MenuIconName }[] = [
+  { id: "core", label: "Core & site", icon: "settings" },
+  { id: "delivery", label: "Delivery & commerce", icon: "billing" },
+  { id: "ai-search", label: "AI & search", icon: "ai" },
+  { id: "extensions", label: "Extensions & system", icon: "tools" },
+];
+
+export type SettingsCategory = {
+  id: SettingsCategoryId;
+  label: string;
+  description: string;
+  /** Logical parent group used for collapsible grouping in the Settings sidebar, overview, and admin menu. */
+  group: SettingsGroupId;
+  icon: MenuIconName;
+};
 
 export type SettingsSectionDef = {
   id: string;
@@ -42,35 +60,60 @@ export type SettingsSectionDef = {
   keywords?: string[];
   /** Drawn only while this optional module is set up (lib/modules.ts); the SEO agent owns these settings. */
   module?: "seo-agent";
+  /** Pin to the Frequently used strip at the top of the Settings overview. */
+  pinned?: boolean;
 };
 
 export const SETTINGS_PATH = "/admin/settings";
 
 /** In menu and list order. */
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
-  { id: "general", label: "General", description: "The site's name, tagline, time zone, contact details and look. They are part of the site's design: edited in Appearance, then published." },
-  { id: "access", label: "Users & access", description: "How readers and staff sign in, human verification, members-only articles and profile pictures." },
-  { id: "publishing", label: "Content & publishing", description: "Promotion of published articles and instant indexing by search engines." },
-  { id: "email", label: "Email", description: "Outgoing email: the provider and sender, and a test message." },
-  { id: "storage", label: "Media & storage", description: "Where media, invoices, backups and generated videos are stored." },
-  { id: "payments", label: "Payments & bookings", description: "Razorpay for paid calls and invoices, invoice details, and Cal.com bookings." },
-  { id: "ai", label: "AI & models", description: "LiteLLM (the LLM gateway), AI drafting, ML and retrieval, and image and video generation." },
-  { id: "agent", label: "SEO agent", description: "The SEO agent that runs the crews and flows: where it is, its limits, run history, content fetching and the CrewAI configuration repository." },
-  { id: "assistants", label: "Assistants", description: "Ask the Blog, and the MCP servers that let AI assistants reach the site." },
-  { id: "seo", label: "Search & SEO", description: "Search engine verification, Search Console and GA4, and the SEO settings by area." },
-  { id: "integrations", label: "Integrations", description: "Analytics and ads, and the shared Hybrid RAG service." },
-  { id: "practice", label: "Practice", description: "Python practice: code execution, quotas, the AI tutor and retention." },
-  { id: "system", label: "System", description: "Backups and the Cloudflare cache in front of the site." },
+  { id: "general", label: "General", description: "The site's name, tagline, time zone, contact details and look. They are part of the site's design: edited in Appearance, then published.", group: "core", icon: "settings" },
+  { id: "access", label: "Users & access", description: "How readers and staff sign in, human verification, members-only articles and profile pictures.", group: "core", icon: "users" },
+  { id: "publishing", label: "Content & publishing", description: "Promotion of published articles and instant indexing by search engines.", group: "core", icon: "posts" },
+  { id: "email", label: "Email", description: "Outgoing email: the provider and sender, and a test message.", group: "delivery", icon: "inbox" },
+  { id: "storage", label: "Media & storage", description: "Where media, invoices, backups and generated videos are stored.", group: "delivery", icon: "media" },
+  { id: "payments", label: "Payments & bookings", description: "Razorpay for paid calls and invoices, invoice details, and Cal.com bookings.", group: "delivery", icon: "billing" },
+  { id: "ai", label: "AI & models", description: "LiteLLM (the LLM gateway), AI drafting, ML and retrieval, and image and video generation.", group: "ai-search", icon: "ai" },
+  { id: "agent", label: "SEO agent", description: "The SEO agent that runs the crews and flows: where it is, its limits, run history, content fetching and the CrewAI configuration repository.", group: "ai-search", icon: "editorial" },
+  { id: "assistants", label: "Assistants", description: "Ask the Blog, and the MCP servers that let AI assistants reach the site.", group: "ai-search", icon: "comments" },
+  { id: "seo", label: "Search & SEO", description: "Search engine verification, Search Console and GA4, and the SEO settings by area.", group: "ai-search", icon: "insights" },
+  { id: "integrations", label: "Integrations", description: "Analytics and ads, and the shared Hybrid RAG service.", group: "extensions", icon: "more" },
+  { id: "practice", label: "Practice", description: "Python practice: code execution, quotas, the AI tutor and retention.", group: "extensions", icon: "practice" },
+  { id: "system", label: "System", description: "Backups and the Cloudflare cache in front of the site.", group: "extensions", icon: "tools" },
 ];
+
+const GROUP_BY_ID = new Map(SETTINGS_GROUPS.map((g) => [g.id, g]));
+
+/** Display metadata for a category's parent group. */
+export const settingsGroupMeta = (id: SettingsGroupId) => GROUP_BY_ID.get(id)!;
+
+/** Group categories into contiguous runs by parent group, preserving order. */
+export function groupSettingsCategories<T extends { group?: SettingsGroupId }>(
+  categories: readonly T[],
+): { group: SettingsGroupId | ""; label: string; icon?: MenuIconName; categories: T[] }[] {
+  const runs: { group: SettingsGroupId | ""; label: string; icon?: MenuIconName; categories: T[] }[] = [];
+  for (const c of categories) {
+    const g = c.group ?? "";
+    const last = runs.at(-1);
+    if (last && last.group === g) {
+      last.categories.push(c);
+    } else {
+      const meta = g ? GROUP_BY_ID.get(g) : undefined;
+      runs.push({ group: g, label: meta?.label ?? "", icon: meta?.icon, categories: [c] });
+    }
+  }
+  return runs;
+}
 
 const AGENT = "seo-agent" as const;
 
 /** Every section, grouped by category in list order. */
 export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
-  { id: "site", label: "Site identity", category: "general", description: "Site name, tagline, time zone, date format, contact, features and maintenance mode.", keywords: ["site name", "tagline", "timezone", "time zone", "date format", "contact", "social", "registration", "sign-up", "comments", "maintenance"] },
-  { id: "appearance", label: "Appearance", category: "general", description: "Branding, header, menus, footer, typography and colours, homepage, blog, media and the Hire me page.", keywords: ["theme", "logo", "favicon", "colours", "colors", "fonts", "menus", "footer", "homepage", "customise", "customize", "hire me"] },
+  { id: "site", label: "Site identity", category: "general", description: "Site name, tagline, time zone, date format, contact, features and maintenance mode.", keywords: ["site name", "tagline", "timezone", "time zone", "date format", "contact", "social", "registration", "sign-up", "comments", "maintenance"], pinned: true },
+  { id: "appearance", label: "Appearance", category: "general", description: "Branding, header, menus, footer, typography and colours, homepage, blog, media and the Hire me page.", keywords: ["theme", "logo", "favicon", "colours", "colors", "fonts", "menus", "footer", "homepage", "customise", "customize", "hire me"], pinned: true },
 
-  { id: "social", label: "Social sign-in", category: "access", description: "Sign-in and registration with Google and GitHub.", keywords: ["oauth", "google", "github", "login", "client id"] },
+  { id: "social", label: "Social sign-in", category: "access", description: "Sign-in and registration with Google and GitHub.", keywords: ["oauth", "google", "github", "login", "client id"], pinned: true },
   { id: "turnstile", label: "Human verification", category: "access", description: "Cloudflare Turnstile on sign-in, sign-up and the contact form.", keywords: ["captcha", "turnstile", "bots", "spam"] },
   { id: "members", label: "Members-only articles", category: "access", description: "How much of a members-only article everyone can read.", keywords: ["paywall", "preview", "members"] },
   { id: "avatars", label: "Profile pictures", category: "access", description: "Upload size and dimension limits for profile pictures.", keywords: ["avatar", "photo", "upload"] },
@@ -78,10 +121,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "promotion", label: "Promotion", category: "publishing", description: "Channels, subreddits, link tags and limits for promoting articles, and the Reddit connection.", keywords: ["reddit", "utm", "share", "social posts"] },
   { id: "indexnow", label: "IndexNow", category: "publishing", description: "Tell Bing and other IndexNow engines as soon as a post changes.", keywords: ["bing", "yandex", "indexing", "instant indexing"] },
 
-  { id: "email", label: "Provider", category: "email", description: "The email provider and the sender address.", keywords: ["smtp", "ses", "resend", "postmark", "sender", "from address", "mail"] },
+  { id: "email", label: "Provider", category: "email", description: "The email provider and the sender address.", keywords: ["smtp", "ses", "resend", "postmark", "sender", "from address", "mail"], pinned: true },
   { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
 
-  { id: "media-storage", label: "Media storage", category: "storage", description: "Cloudflare R2 or Amazon S3 for uploads, invoices, backups and the SEO agent's data.", keywords: ["r2", "s3", "bucket", "uploads", "cdn", "public url"] },
+  { id: "media-storage", label: "Media storage", category: "storage", description: "Cloudflare R2 or Amazon S3 for uploads, invoices, backups and the SEO agent's data.", keywords: ["r2", "s3", "bucket", "uploads", "cdn", "public url"], pinned: true },
   { id: "video-destinations", label: "Video destinations", category: "storage", description: "Where generated videos can go: the media library, Cloudflare Stream, Mux or Bunny Stream.", keywords: ["stream", "mux", "bunny", "video"] },
   { id: "move-media", label: "Move media to R2", category: "storage", description: "Copy media still read from the old S3 bucket to R2, or roll back.", keywords: ["migration", "s3", "r2"] },
 
@@ -89,7 +132,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "invoices", label: "Invoices", category: "payments", description: "Who invoices are from, and what a new invoice starts with.", keywords: ["invoice", "tax", "gst", "vat", "currency", "billing", "business"] },
   { id: "calcom", label: "Cal.com bookings", category: "payments", description: "The webhook secret that lets Cal.com bookings arrive here.", keywords: ["cal.com", "bookings", "calendar", "webhook", "meetings"] },
 
-  { id: "llm", label: "LiteLLM", category: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"] },
+  { id: "llm", label: "LiteLLM", category: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"], pinned: true },
   { id: "ai", label: "AI & drafts", category: "ai", description: "AI drafting, models and quality gates for content flows, AI visibility and the crew prompt review.", keywords: ["drafts", "claude", "writer model", "quality", "prompt review", "openai"], module: AGENT },
   { id: "ml", label: "ML & retrieval", category: "ai", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
   { id: "media-generation", label: "Image & video generation", category: "ai", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
@@ -107,7 +150,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   { id: "verification", label: "Search engine verification", category: "seo", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
   { id: "search-console", label: "Search Console & GA4", category: "seo", description: "Whether Search Console and GA4 data can be read.", keywords: ["gsc", "ga4", "google analytics", "service account"] },
-  { id: "robots", label: "Robots.txt & AI crawlers", category: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"] },
+  { id: "robots", label: "Robots.txt & AI crawlers", category: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"], pinned: true },
   { id: "data", label: "Data sources", category: "seo", description: "Search Console and GA4 properties, PageSpeed, DataForSEO, X topic spikes and sync.", keywords: ["property", "pagespeed", "dataforseo", "sync", "x", "twitter", "trends", "topic spikes"], module: AGENT },
   { id: "schedules", label: "Schedules", category: "seo", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily"], module: AGENT },
   { id: "scoring", label: "Scoring & rules", category: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules"], module: AGENT },
@@ -115,13 +158,13 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "crawler", label: "Crawler", category: "seo", description: "The technical-health crawler.", keywords: ["crawl", "technical health", "user agent"], module: AGENT },
   { id: "reports", label: "Reports", category: "seo", description: "The SEO-AI reports and who receives them.", keywords: ["email report", "recipients", "weekly"], module: AGENT },
 
-  { id: "analytics", label: "Analytics & ads", category: "integrations", description: "GA4 measurement, AdSense, consent, ads.txt and Reader Revenue Manager.", keywords: ["ga4", "adsense", "ads", "consent", "ads.txt", "reader revenue manager", "google analytics"] },
+  { id: "analytics", label: "Analytics & ads", category: "integrations", description: "GA4 measurement, AdSense, consent, ads.txt and Reader Revenue Manager.", keywords: ["ga4", "adsense", "ads", "consent", "ads.txt", "reader revenue manager", "google analytics"], pinned: true },
   { id: "rag", label: "Hybrid RAG", category: "integrations", description: "The shared moks-rag service that indexes published posts.", keywords: ["moks-rag", "rag", "search", "embeddings", "reindex"] },
   { id: "x-api", label: "X API", category: "integrations", description: "The X (Twitter) bearer token that X topic spikes count posts with.", keywords: ["x", "twitter", "bearer token", "trends", "topic spikes"] },
 
   { id: "practice", label: "Python practice", category: "practice", description: "Code execution, quotas, the AI tutor, the leaderboard and retention.", keywords: ["executor", "runtimes", "tutor", "quotas", "leaderboard"] },
 
-  { id: "backups", label: "Backups", category: "system", description: "The backup schedule, encryption and storage bucket.", keywords: ["backup", "schedule", "retention", "encryption", "restore"] },
+  { id: "backups", label: "Backups", category: "system", description: "The backup schedule, encryption and storage bucket.", keywords: ["backup", "schedule", "retention", "encryption", "restore"], pinned: true },
   { id: "cloudflare", label: "Cloudflare cache", category: "system", description: "The Cloudflare zone and token, and what is purged when content changes.", keywords: ["cloudflare", "cache", "purge", "cdn", "zone"] },
 ];
 
