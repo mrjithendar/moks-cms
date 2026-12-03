@@ -2,6 +2,7 @@ import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automat
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
 import BackupsSection from "./backups";
 import { EmailProviderSection, EmailTestSection } from "./email";
+import AiContentSection from "./ai-content";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
 import LiteLlmSection from "./litellm";
@@ -62,6 +63,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   verification: { render: runtimeSection("verification") },
   "search-console": { render: () => SeoIntegrations() },
   robots: { render: RobotsSection },
+  "ai-content": { render: AiContentSection },
 
   analytics: { render: runtimeSection("analytics") },
   rag: { render: RagSection },

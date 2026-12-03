@@ -40,7 +40,8 @@ function paged(base: string, n: number): string[] {
 
 /** Pure: every public path that shows this post or a list it is in. */
 export function relatedPostPaths(post: PostRef, counts: ListingCounts, authorSlug: string | null): string[] {
-  const out = new Set<string>(["/", `/${post.collection}/${post.slug}`, "/feed.xml", "/sitemap.xml", "/sitemap", "/search-index.json", "/llms.txt"]);
+  // The post's Markdown version and llms-full.txt (D-125) too: purging an address Cloudflare does not hold costs nothing.
+  const out = new Set<string>(["/", `/${post.collection}/${post.slug}`, `/${post.collection}/${post.slug}.md`, "/feed.xml", "/sitemap.xml", "/sitemap", "/search-index.json", "/llms.txt", "/llms-full.txt"]);
   if (post.collection === "news") {
     out.add("/news/feed.xml");
     out.add("/news-sitemap.xml");

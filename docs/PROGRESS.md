@@ -1,5 +1,44 @@
 # Progress log — jithendar.com
 
+## Content for AI agents: Markdown versions, llms-full.txt, Content-Signal lines (2026-12-03, owner plan P5, D-125)
+
+- **What changed.** Settings → Search & SEO → **Content for AI agents** (section `ai-content`, after Robots.txt & AI
+  crawlers; `setting` row `agent_content`), three switches, **all off by default** (off = the site as before):
+  (1) **Markdown versions of articles**: `/<collection>/<slug>.md`, and the article URL itself for requests whose
+  Accept header prefers `text/markdown` (the proxy rewrites both to `/api/markdown/<collection>/<slug>`); YAML front
+  matter (title, description, canonical URL, author, dates, category, tags) and the body converted from the stored
+  Markdown (shortcodes → plain Markdown, raw HTML/`::toc`/fence meta dropped, links absolute); `Link: rel="canonical"`;
+  `.md` is `noindex`; the article URL answers `Vary: Accept` and the negotiated Markdown is `private`; linked from
+  llms.txt and `<link rel="alternate" type="text/markdown">` in the article head. (2) **`/llms-full.txt`**: the full
+  text of those articles, newest first; page size in bytes (empty = no cap) with `?page=N`, `Link` prev/next, an
+  article larger than a page cut at a paragraph with a link to all of it. (3) **Content-Signal lines** in robots.txt
+  (spec read 2026-12-03 at contentsignals.org): the Content Signals Policy text and one line per group that may crawl,
+  `ai-input` ← answer engines, `ai-train` ← model training, `search` ← the group may crawl `/`; shown in the robots.txt
+  preview, expected by the technical audit, also sent as a `Content-Signal` header on Markdown and llms-full.txt.
+  What agents get is one rule, `agentAccess()`: published, indexable, self-canonical articles; members-only ones as
+  their preview (same cut as the page); never noindex, draft, scheduled or trashed posts.
+- **Files.** New: `src/lib/seo/{agent-access,agent-request,agent-settings,agent-content,markdown,llms-full,content-signals}.ts`,
+  `src/app/api/markdown/[collection]/[slug]/route.ts`, `src/app/llms-full.txt/route.ts`,
+  `src/app/admin/settings/sections/{ai-content.tsx,AiContentSettings.tsx,ai-content-actions.ts}`,
+  `tests/agent-content.test.tsx`. Changed: `src/proxy.ts`, `src/lib/seo/{robots,robots-settings,llms}.ts`,
+  `src/app/llms.txt/route.ts`, `src/lib/pages/article.tsx` (rel=alternate), `src/lib/cdn-purge.ts` (purges `.md` and
+  `/llms-full.txt` with a post), `src/lib/live-paths.ts` (`llms-full.txt`), `src/lib/mdx/{shortcodes,safe-urls}.ts`
+  (exports reused), `src/app/admin/settings/sections/{index.ts,robots.tsx,RobotsSettings.tsx}`,
+  `src/lib/settings-areas.ts`, `src/lib/user-guide.ts`, `src/lib/user-guide-settings.ts`, `package.json` +
+  lockfile (`remark-stringify` 11.0.0 declared; already installed via remark-gfm), tests `settings-area`,
+  `user-guide`, `cloudflare`. Docs: D-125, `docs/seo/DISCOVERY.md`, `docs/seo/OPERATIONS.md`, `docs/SETTINGS.md`,
+  `docs/CONTENT_MODEL.md`. No migration.
+- **Commands (local, Node 26, PGlite, after rebasing on master with #277–#283).** `vitest run --maxWorkers=2`: 173
+  files passed, 1 skipped; 1,964 tests passed, 1 skipped (`tests/agent-content.test.tsx` 22/22). `npm run lint`: 0
+  errors, 6 warnings (pre-existing, `src/lib/reports/`). `npm run typecheck`: passes. `next build`: not run locally
+  (CI's image job builds the PR).
+- **Open issues.** Cloudflare ignores `Vary` unless a Cache Rule varies on Accept: until then an agent asking the
+  article URL for Markdown may get Cloudflare's cached HTML (the `.md` URL always works; Markdown never reaches a
+  browser). Pages from Admin → Pages have no Markdown version (the plan named articles).
+- **Manual steps.** None required. Optional: turn the switches on in Settings → Search & SEO → Content for AI agents;
+  add a Cloudflare Cache Rule with Vary on `Accept` (normalize; `text/html`, `text/markdown`) for negotiation through
+  the CDN; if Cloudflare's managed robots.txt is on, turn it or the Content-Signal switch off (both write the policy).
+
 ## Infographic drafts run on the Visual crew (2026-12-03, D-142)
 
 - **Why.** "Draft from the text" failed with "Request failed (502)": the web app's call stopped at its 1,200 output
@@ -13,7 +52,6 @@
   `GenerateInfographicDialog.tsx`, `seo-agent/app/crews/visual.py`, `seo-agent/app/flows/media.py`, tests in
   `tests/infographics.test.ts` and `seo-agent/tests/test_media_flow.py`.
 - **After deploy.** The crewconfig files (jithendar.com `crewconfig/`) learn the new agent at the next *Write to Git*.
-
 ## Content export and import: Markdown or JSON, drafts only (2026-12-03, owner plan P18, D-138)
 
 - **What changed.** New admin page **Tools → Export & import** (`/admin/export`). **Export:** choose collections

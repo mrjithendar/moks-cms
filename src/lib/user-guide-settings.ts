@@ -336,6 +336,20 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "seo-ai-content",
+    area: areaOf("ai-content"),
+    title: "Content for AI agents",
+    description:
+      "One switch per feature, all off until you turn them on (off is the site as it was). Saved together with Save, applied at once on every server; Cloudflare's copies are purged when purging is on. Agents get only published, indexable articles: members-only ones as their free preview, never noindex, draft or trashed posts.",
+    href: settingsHref("ai-content"),
+    rows: [
+      r("Markdown versions of articles", "Each article is also served as Markdown at its address plus .md, and at its own address to requests whose Accept header asks for text/markdown. llms.txt and the article's head (rel=\"alternate\") link it; the .md address tells search engines not to index it.", "off"),
+      r("llms-full.txt", "/llms-full.txt: the full text of those articles in one Markdown file, newest first, linked from llms.txt.", "off"),
+      r("llms-full.txt page size (bytes)", "Empty = no cap: one file. With a number (at least 1024), the file is split into pages of at most that many bytes: /llms-full.txt?page=2 and on, each naming the next. An article longer than a page is cut and links to its full text.", "empty"),
+      r("Content-Signal lines in robots.txt", "Adds the Content Signals Policy (contentsignals.org) to robots.txt and a Content-Signal line to every group that may crawl: ai-input follows Answer engines, ai-train Model training (in Robots.txt & AI crawlers), search is yes wherever robots.txt lets a crawler in. Markdown versions and llms-full.txt send the same signal as a header.", "off"),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",

@@ -1620,6 +1620,67 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   exceptions in its summary, and warns when the robots.txt served is not the one the settings produce (a stale cache
   or a rule in front of the site); lines added around the site's own (Cloudflare's managed robots.txt) are only noted.
 
+## D-125 Content for AI agents: Markdown versions, llms-full.txt and Content-Signal lines, all off by default (owner plan P5, 2026-12-03)
+
+- **What the plan asked.** A Markdown version of every published article at its URL + `.md` and by content
+  negotiation (`Accept: text/markdown`), with title, dates, author, canonical URL and body; `/llms-full.txt` with the
+  full text of published, indexable articles, paged or capped by a size setting; members-only articles expose only
+  their public preview, noindex, drafts and trashed content never; Content-Signal lines in robots.txt driven by the AI
+  crawler policy; the Markdown linked from llms.txt and a `rel="alternate"` link; one admin toggle per feature.
+- **Three switches, all off.** Settings → Search & SEO → Content for AI agents (`ai-content`, right after Robots.txt &
+  AI crawlers), one `setting` row `agent_content`. Off is the site exactly as before (the robots.txt byte-for-byte test
+  still passes with Content-Signal off). The llms-full.txt page size starts empty = no cap (the owner sets the number);
+  a set size must be at least 1024 bytes (a technical floor: the header and one article's title block).
+- **One rule for what agents get.** `agentAccess()` (`src/lib/seo/agent-access.ts`) answers "full", "preview" or
+  nothing, for the Markdown versions, llms-full.txt and llms.txt alike. Only published articles whose time has come
+  reach it (the content loader drops drafts, review, scheduled, archived and trashed posts); it refuses noindex and
+  externally canonical ones (`isListedArticle`, the sitemaps' rule, D-121) and local-preview copies; a members-only
+  article is "preview": the body is cut by `splitForMembers` with the same percentage as the page, and a note says
+  the rest is for signed-in readers. P15's private and password-protected posts get refused there.
+- **`.md` and negotiation in the proxy.** `src/proxy.ts`, after the redirect rules: `/<collection>/<slug>.md` and,
+  when the Accept header names `text/markdown` at least as high as HTML, the article URL itself are rewritten to
+  `/api/markdown/<collection>/<slug>` (no new top-level route) with a request header saying which; the proxy removes
+  that header from every other request, so the internal address opened directly is a 404. Negotiation needs the
+  article to pass `agentAccess` (one content-store lookup, only for such requests); otherwise the HTML page answers,
+  as RFC 9110 allows. Browsers never name text/markdown, so they always get HTML.
+- **Caches.** Every answer at an article URL carries `Vary: Accept` while Markdown is on. The negotiated Markdown is
+  `Cache-Control: private`: the site's page cache never sees it (the route is dynamic) and Cloudflare does not store
+  private responses, so it can never reach a browser. Cloudflare ignores `Vary` unless a Cache Rule sets it, so until
+  the owner adds one an agent may get Cloudflare's cached HTML at the article URL (the safe failure); the `.md` URL
+  always works. `.md` and llms-full.txt allow 5 minutes and are purged with the post; turning Markdown on or off purges
+  everything (every article's head changes).
+- **Headers.** Markdown: `Content-Type: text/markdown; charset=utf-8`, `Link: <HTML URL>; rel="canonical"`. The `.md`
+  URL sends `X-Robots-Tag: noindex` so search engines index the HTML only; the negotiated answer does not (it is the
+  article's own URL, and a noindex there could deindex the page). llms-full.txt is noindex too.
+- **Markdown from the stored body.** `src/lib/seo/markdown.ts` parses the body as the page does (remark-parse, GFM,
+  directives), turns the shortcodes into what a reader sees (callout → quote led by its kind and title, button → link,
+  figure/gallery → images + caption, FAQ block (D-130) → its title as H2 and each question as H3 with its answer,
+  details → summary + text, quote → quote + source, video/audio/embed → link),
+  drops `::toc`, raw HTML and fence meta, demotes H1, makes links absolute and drops unsafe URLs (the page's own
+  `isSafeUrl`), and writes Markdown with remark-stringify. `remark-stringify` 11.0.0 is now a direct dependency: it was
+  already installed (remark-gfm depends on it), so the lockfile only gained the root entry. The `.md` document starts
+  with YAML front matter (title, description, url, author, author_url, published, updated, category, tags, access).
+- **llms-full.txt format.** Header (site name, description, how many articles, the index), then one entry per article,
+  newest first: `# Title`, URL / Author / Published / Updated / Category lines, the description as a quote, the body,
+  sources and corrections. With a page size: pages of at most that many UTF-8 bytes, header included; `?page=N`, each
+  page says "Page N of M" and names the next, the response sends `Link` rel prev/next; articles never split across
+  pages, and one larger than a page is cut at a paragraph (an open code fence closed) with a link to its full text.
+- **Content Signals: the spec, not invented names.** Read on 2026-12-03 at https://contentsignals.org/ and
+  https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/ (dated 2026-11-02): three
+  signals, `search`, `ai-input`, `ai-train`, each yes/no, one `Content-Signal:` line in a User-Agent group; a missing
+  signal neither grants nor restricts. Mapping: `ai-input` ← Answer engines (they fetch to answer and cite: the spec's
+  RAG/grounding), `ai-train` ← Model training, `search` ← whether the group may crawl `/` (the policy has no classic
+  search switch, and the site is built to be found). An allowed AI crawler's own group uses its own decision for its
+  purpose (an exception included) and the policy for the other; a blocked crawler's group (`Disallow: /`) gets no line.
+  The Content Signals Policy text (CC0, as on contentsignals.org) opens robots.txt while the lines are on, since it
+  gives them their meaning; it includes the EU Directive 2019/790 Article 4 reservation of rights. Cloudflare's
+  experimental `use=` field is not written (not in the published spec). The lines are added inside the pure
+  `buildRobotsTxt()`, so the Robots.txt & AI crawlers preview shows them and the technical audit expects them.
+  Markdown and llms-full.txt answers send the `*` group's signal as a `Content-Signal` header (Cloudflare's Markdown
+  for Agents documents that header and treats an origin's as authoritative).
+- **Open.** A Cloudflare Cache Rule varying on Accept (owner, optional). Pages from Admin → Pages have no Markdown
+  version (the plan named articles). Cloudflare's managed robots.txt, if on, adds its own policy and line: keep one.
+
 ## D-126 Title and meta description templates per type of page, in Appearance (owner plan P6, 2026-12-03)
 
 - **What the plan asked.** Title and meta description templates for articles, news, projects and pages, and for

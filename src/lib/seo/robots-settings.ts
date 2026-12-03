@@ -8,6 +8,7 @@ import { queueCdnPurge } from "@/lib/cdn-purge";
 import { log } from "@/lib/log";
 import { PostError, type Actor } from "@/lib/posts";
 import { AI_CRAWLERS, aiCrawlerPolicy, mergeAiCrawlerPolicy, type AiCrawlerDecision, type AiCrawlerPolicy, type AiCrawlerSetting } from "./ai-crawlers";
+import { effectiveAgentContent } from "./agent-settings";
 import { blockingKey, blockingMessage, buildRobotsTxt, checkRobotsSettings, NON_PRODUCTION_ROBOTS } from "./robots";
 
 /**
@@ -67,10 +68,14 @@ export async function effectiveAiCrawlerPolicy(): Promise<AiCrawlerPolicy> {
   return (await effectiveRobots()).policy;
 }
 
-/** What /robots.txt serves. Off production nothing is read: the file is always NON_PRODUCTION_ROBOTS there. */
+/**
+ * What /robots.txt serves. Off production nothing is read: the file is always NON_PRODUCTION_ROBOTS there. With
+ * Content-Signal lines on (Settings → Search & SEO → Content for AI agents, D-125) they are written from the same policy.
+ */
 export async function servedRobotsTxt(indexable: boolean): Promise<string> {
   if (!indexable) return NON_PRODUCTION_ROBOTS;
-  return buildRobotsTxt({ indexable, origin: siteUrl(), ...(await effectiveRobots()) });
+  const { contentSignals } = await effectiveAgentContent();
+  return buildRobotsTxt({ indexable, origin: siteUrl(), ...(await effectiveRobots()), contentSignals });
 }
 
 export type RobotsSettingsInput = { search: string; training: string; overrides: Record<string, string>; extraRules: string; confirmBlocking: boolean };

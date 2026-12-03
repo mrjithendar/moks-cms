@@ -2,7 +2,9 @@ import { SectionHeading, SeeAlso } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";
 import { isProductionEnv, siteUrl } from "@/config/site";
 import { aiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
+import { agentContentSettings } from "@/lib/seo/agent-settings";
 import { robotsSettings } from "@/lib/seo/robots-settings";
+import { settingsHref } from "@/lib/settings-areas";
 import { RobotsSettings } from "./RobotsSettings";
 
 /**
@@ -11,6 +13,7 @@ import { RobotsSettings } from "./RobotsSettings";
  */
 export default async function RobotsSection() {
   const stored = await robotsSettings();
+  const { contentSignals } = await agentContentSettings();
   const defaults = aiCrawlerPolicy();
   return (
     <section aria-labelledby="robots-title" className="space-y-4">
@@ -30,8 +33,10 @@ export default async function RobotsSection() {
           defaults={{ search: defaults.search, training: defaults.training }}
           origin={siteUrl()}
           production={isProductionEnv()}
+          contentSignals={contentSignals}
         />
       </Card>
+      <SeeAlso href={settingsHref("ai-content")}>Content for AI agents: Content-Signal lines in robots.txt (from this policy), Markdown versions of articles and llms-full.txt</SeeAlso>
       <SeeAlso href="/admin/technical">Insights → Technical health: the weekly audit checks the served robots.txt against these settings and requests the home page as each AI crawler</SeeAlso>
     </section>
   );

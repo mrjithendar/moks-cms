@@ -106,7 +106,7 @@ describe("purge on publish", () => {
   it("names the post and every page that lists it, including the next listing page", () => {
     const paths = relatedPostPaths({ collection: "blog", slug: "argo", category: "kubernetes", tags: ["Argo CD"], authorId: "u1" }, counts, "jd");
     expect(paths).toEqual(
-      expect.arrayContaining(["/", "/blog/argo", "/feed.xml", "/sitemap.xml", "/search-index.json", "/blog", "/blog/page/2", "/category/kubernetes", "/category/kubernetes/page/3", "/category/kubernetes/feed.xml", "/tag/argo-cd", "/authors/jd"]),
+      expect.arrayContaining(["/", "/blog/argo", "/blog/argo.md", "/feed.xml", "/sitemap.xml", "/search-index.json", "/llms-full.txt", "/blog", "/blog/page/2", "/category/kubernetes", "/category/kubernetes/page/3", "/category/kubernetes/feed.xml", "/tag/argo-cd", "/authors/jd"]),
     );
     expect(paths).not.toContain("/blog/page/3"); // 13 + 1 posts fit on two pages of 12
     expect(paths).not.toContain("/news/feed.xml");

@@ -8,6 +8,7 @@ import { indexNowKey, INDEXNOW_KEY_PATTERN } from "@/lib/indexnow-key";
 import { MAINTENANCE_EXEMPT, maintenancePage, maintenanceState } from "@/lib/site-config/maintenance";
 import { recordRequest } from "@/lib/metrics";
 import { databaseRedirect, recordRedirectHit } from "@/lib/redirects";
+import { articleAddress, MARKDOWN_VARIANT_HEADER, prefersMarkdown } from "@/lib/seo/agent-request";
 import { isHealthProbe, loggedPath } from "@/lib/request-log";
 import { currentTraceId } from "@/lib/trace";
 
@@ -18,10 +19,13 @@ const NOINDEX = "noindex, nofollow";
 /** An upstream request id is kept only if it is short and plain (it is echoed into logs and headers). */
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 
+/** NextResponse.next() or a rewrite (the Markdown route): the app answers, with its own status. */
+const appRenders = (response: NextResponse) => response.headers.has("x-middleware-next") || response.headers.has("x-middleware-rewrite");
+
 /** One JSON access-log line per request (static assets excluded by the matcher, health probes skipped). */
 function accessLog(request: NextRequest, response: NextResponse, requestId: string) {
   // NextResponse.next() means the app renders it; only proxy-decided responses have a final status here.
-  const decided = response.headers.has("x-middleware-next") ? {} : { status: response.status };
+  const decided = appRenders(response) ? {} : { status: response.status };
   // Plain stdout write: the proxy must stay dependency-free and fast.
   process.stdout.write(
     `${JSON.stringify({
@@ -57,10 +61,14 @@ export async function proxy(request: NextRequest) {
   const started = performance.now();
   const incoming = request.headers.get("x-request-id");
   const requestId = incoming && REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
-  const response = (await indexNowKeyFile(request)) ?? (await maintenance(request)) ?? siteFileRules(request) ?? (await databaseRules(request)) ?? route(request, requestId);
+  const early = (await indexNowKeyFile(request)) ?? (await maintenance(request)) ?? siteFileRules(request) ?? (await databaseRules(request));
+  const markdown = early ? null : await markdownForAgents(request, requestId);
+  const response = early ?? markdown?.rewrite ?? route(request, requestId);
+  // The article URL answers HTML or Markdown by the Accept header (D-125): every answer there says so to caches.
+  if (markdown?.vary && response.headers.has("x-middleware-next")) response.headers.append("Vary", "Accept");
   response.headers.set("x-request-id", requestId);
   // Next's span for the proxy pass always says 200, so answers decided here (redirects, 410, 503) are counted here.
-  if (!response.headers.has("x-middleware-next")) recordRequest(request.method, "proxy", response.status, (performance.now() - started) / 1000);
+  if (!appRenders(response)) recordRequest(request.method, "proxy", response.status, (performance.now() - started) / 1000);
   if (process.env.ACCESS_LOG !== "false" && process.env.NODE_ENV !== "test" && !isHealthProbe(request.nextUrl.pathname)) accessLog(request, response, requestId);
   return response;
 }
@@ -106,6 +114,47 @@ async function databaseRules(request: NextRequest): Promise<NextResponse | null>
   return rule.gone ? gone() : permanent(rule.to, request);
 }
 
+/** The request headers the app gets. */
+function forwardedHeaders(request: NextRequest, requestId: string, markdownVariant?: "file" | "negotiated"): Headers {
+  // Forward the request id to the app (route handlers, server actions, onRequestError read x-request-id).
+  const headers = new Headers(request.headers);
+  headers.set("x-request-id", requestId);
+  // The method as the app should trust it (overwrites any client value): demo accounts may only read (lib/demo.ts).
+  headers.set(REQUEST_METHOD_HEADER, request.method);
+  // Only the proxy says a request is for an article's Markdown version (overwrites any client value).
+  if (markdownVariant) headers.set(MARKDOWN_VARIANT_HEADER, markdownVariant);
+  else headers.delete(MARKDOWN_VARIANT_HEADER);
+  return headers;
+}
+
+/**
+ * Markdown versions of articles for AI agents (D-125; Settings → Search & SEO → Content for AI agents). While they are
+ * on: `/<collection>/<slug>.md` is rewritten to the Markdown route, and so is the article's own URL when the request's
+ * Accept header prefers text/markdown and agents may read that article (lib/seo/agent-access.ts agentAccess; anything
+ * else gets the HTML page, as before). Either way the article URL's answers carry `Vary: Accept`. Only GET and HEAD of
+ * an address shaped like an article are looked at; a staff member previewing drafts is left to the pages.
+ */
+async function markdownForAgents(request: NextRequest, requestId: string): Promise<{ rewrite?: NextResponse; vary: boolean } | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const address = articleAddress(request.nextUrl.pathname);
+  if (!address || request.cookies.has(PREVIEW_COOKIE)) return null;
+  const { effectiveAgentContent } = await import("@/lib/seo/agent-settings");
+  if (!(await effectiveAgentContent()).markdown) return null;
+  const rewrite = (variant: "file" | "negotiated") => {
+    const url = request.nextUrl.clone();
+    url.pathname = `/api/markdown/${address.collection}/${address.slug}`;
+    url.search = "";
+    const res = NextResponse.rewrite(url, { request: { headers: forwardedHeaders(request, requestId, variant) } });
+    if (!isIndexableHost(request.headers.get("host"))) res.headers.set("X-Robots-Tag", NOINDEX);
+    return res;
+  };
+  if (address.md) return { rewrite: rewrite("file"), vary: false };
+  if (!prefersMarkdown(request.headers.get("accept"))) return { vary: true };
+  const [{ getPublishedArticle }, { agentAccess }] = await Promise.all([import("@/lib/content"), import("@/lib/seo/agent-access")]);
+  const article = await getPublishedArticle(address.collection, address.slug, { preview: false }).catch(() => undefined);
+  return article && agentAccess(article) ? { rewrite: rewrite("negotiated"), vary: false } : { vary: true };
+}
+
 function route(request: NextRequest, requestId: string): NextResponse {
   const indexable = isIndexableHost(request.headers.get("host"));
 
@@ -117,12 +166,7 @@ function route(request: NextRequest, requestId: string): NextResponse {
     return NextResponse.redirect(url, 308);
   }
 
-  // Forward the request id to the app (route handlers, server actions, onRequestError read x-request-id).
-  const headers = new Headers(request.headers);
-  headers.set("x-request-id", requestId);
-  // The method as the app should trust it (overwrites any client value): demo accounts may only read (lib/demo.ts).
-  headers.set(REQUEST_METHOD_HEADER, request.method);
-  const response = NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers: forwardedHeaders(request, requestId) } });
   if (!indexable) response.headers.set("X-Robots-Tag", NOINDEX);
   // Draft previews (admin-only, see lib/site-config): never cached by anyone, never indexed.
   if (request.cookies.has(PREVIEW_COOKIE)) {

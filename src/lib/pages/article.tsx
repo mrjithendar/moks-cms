@@ -37,6 +37,13 @@ import { pageMeta, shareImages } from "@/lib/seo/metadata";
 
 export type SlugParams = { params: Promise<{ slug: string }> };
 
+async function markdownTypes(article: Article): Promise<{ types?: Record<string, string> }> {
+  if (article.preview) return {};
+  const { markdownAlternate } = await import("@/lib/seo/agent-content");
+  const url = await markdownAlternate(article);
+  return url ? { types: { "text/markdown": url } } : {};
+}
+
 async function load(collection: Collection, slug: string) {
   const article = await getPublishedArticle(collection, slug);
   if (!article) {
@@ -76,7 +83,8 @@ export async function articleMetadata(collection: Collection, { params }: SlugPa
   return {
     title: meta.title,
     description,
-    alternates: { canonical },
+    // The Markdown version for AI agents, while it is on (D-125): <link rel="alternate" type="text/markdown">.
+    alternates: { canonical, ...(await markdownTypes(article)) },
     authors: [{ name: author.frontmatter.name, url: absoluteUrl(author.path) }],
     openGraph: {
       type: "article",

@@ -1,5 +1,6 @@
 import { siteUrl } from "@/config/site";
 import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerByToken, aiCrawlerExceptions, aiCrawlerPolicy, type AiCrawler, type AiCrawlerPolicy } from "./ai-crawlers";
+import { aiCrawlerContentSignal, CONTENT_SIGNALS_POLICY, contentSignalFor, contentSignalValue, type ContentSignal } from "./content-signals";
 import { parseExtraRules, rulesAllow, type ExtraRule, type RuleKey, type RuleProblem } from "./robots-rules";
 
 /**
@@ -20,6 +21,10 @@ import { parseExtraRules, rulesAllow, type ExtraRule, type RuleKey, type RulePro
  * crawler that has its own group); rules for an AI crawler join its group (a blocked one takes no Allow); rules for any
  * other crawler make a group that starts from the `*` rules. Pure: the settings form's live preview calls
  * buildRobotsTxt() with the same inputs as the route, so the preview is the served file.
+ *
+ * Content-Signal lines (D-125, lib/seo/content-signals.ts; Settings → Search & SEO → Content for AI agents): when on,
+ * the Content Signals Policy opens the file and every group that may crawl gets one `Content-Signal:` line after its
+ * User-agent line, derived from the same policy. When off the file is exactly what it was before.
  */
 
 /** The sitemaps production robots.txt advertises, in this order (paths on the site's origin). A new sitemap goes here. */
@@ -42,6 +47,8 @@ export type RobotsInput = {
   /** The admin's extra rules (lib/seo/robots-rules.ts). Invalid lines are left out; the save refuses them anyway. */
   extraRules?: string;
   sitemaps?: readonly string[];
+  /** Content-Signal lines and the Content Signals Policy (D-125). Off (the default) leaves the file unchanged. */
+  contentSignals?: boolean;
 };
 
 type Rule = { key: RuleKey; value: string };
@@ -95,7 +102,12 @@ export function robotsPlan(input: Omit<RobotsInput, "indexable" | "origin">): Ro
   };
 }
 
-const groupLines = (g: RobotsGroup) => [...g.agents.map((a) => `User-agent: ${a}`), ...g.rules.map((r) => `${r.key}: ${r.value}`), ""];
+const groupLines = (g: RobotsGroup, signal: ContentSignal | null = null) => [
+  ...g.agents.map((a) => `User-agent: ${a}`),
+  ...(signal ? [`Content-Signal: ${contentSignalValue(signal)}`] : []),
+  ...g.rules.map((r) => `${r.key}: ${r.value}`),
+  "",
+];
 const word = (d: string) => (d === "allow" ? "allowed" : "blocked");
 
 /** The robots.txt the route serves for these inputs; the settings preview shows exactly this. */
@@ -105,11 +117,13 @@ export function buildRobotsTxt(input: RobotsInput): string {
   const { policy } = plan;
   const exceptions = aiCrawlerExceptions(policy);
   const origin = input.origin.replace(/\/+$/, "");
+  const signals = input.contentSignals === true;
   return [
-    ...groupLines(plan.star),
+    ...(signals ? CONTENT_SIGNALS_POLICY : []),
+    ...groupLines(plan.star, signals ? contentSignalFor(policy, plan.star.rules) : null),
     `# AI crawlers: answer engines ${word(policy.search)}, model training ${word(policy.training)}.${exceptions.length ? ` Exceptions: ${exceptions.map((c) => `${c.token} ${word(policy.overrides![c.token]!)}`).join(", ")}.` : ""}`,
-    ...plan.ai.flatMap(groupLines),
-    ...(plan.others.length ? ["# Other crawlers", ...plan.others.flatMap(groupLines)] : []),
+    ...plan.ai.flatMap((g) => groupLines(g, signals ? aiCrawlerContentSignal(g.crawler, policy, g.rules) : null)),
+    ...(plan.others.length ? ["# Other crawlers", ...plan.others.flatMap((g) => groupLines(g, signals ? contentSignalFor(policy, g.rules) : null))] : []),
     ...plan.sitemaps.map((p) => `Sitemap: ${origin}${p}`),
     "",
   ].join("\n");

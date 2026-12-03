@@ -26,7 +26,7 @@ import { publicRoot } from "./images";
  */
 export const APP_SEGMENTS: ReadonlySet<string> = new Set([
   ".well-known", "_next", "account", "admin", "ads.txt", "ai-assistants", "api", "favicon.ico", "feed.xml", "forgot-password",
-  "hire-me", "icon.svg", "images", "invoice", "llms.txt", "login", "manifest.webmanifest", "mcp-oauth", "media",
+  "hire-me", "icon.svg", "images", "invoice", "llms-full.txt", "llms.txt", "login", "manifest.webmanifest", "mcp-oauth", "media",
   "news-sitemap.xml", "opengraph-image", "preview", "python-practice", "reset-password", "robots.txt", "search",
   "search-index.json", "setup", "sitemap", "sitemap.xml", "user-manual",
 ]);

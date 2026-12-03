@@ -121,6 +121,12 @@ Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, f
   `jithendar_page_warmup_{pages,failed_pages}`; Grafana → Jithendar.com · Overview → "ISR page cache". Tuning: a hit
   ratio well below 90 % outside deploys and edits means pages are evicted (raise `PAGE_CACHE_MAX_MB`, watch
   `jithendar_page_cache_bytes`) or cleared too often.
+- **Markdown for AI agents** (D-125, off by default): `/<collection>/<slug>.md`, the article URL asked for with
+  `Accept: text/markdown` and `/llms-full.txt` are rendered per request (the Markdown of an unchanged article is kept
+  in memory), never by the page cache. The article URL answers HTML or Markdown, so both say `Vary: Accept`, and the
+  Markdown answer there is `Cache-Control: private` (no shared cache can serve it to a browser); `.md` and
+  `/llms-full.txt` allow 5 minutes (`public, max-age=300`) and are purged with the post at Cloudflare (`?page=N`
+  copies of llms-full.txt simply expire).
 - **Stays per request**: admin, account, sign-in, search, Python practice, previews, APIs. Per-user parts of public pages (account menu, comments, the contact form's
   signed-in check) are client-side.
 - **Appearance preview** (Admin → Appearance → Preview) turns on Next's draft mode for that admin's browser: those

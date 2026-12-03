@@ -20,7 +20,7 @@ const tokens = (p: AiCrawlerPurpose) => AI_CRAWLERS.filter((c) => c.purpose === 
  * file production serves after saving; the errors and the blocks that need confirming are checkRobotsSettings(), which
  * the save runs again on the server.
  */
-export function RobotsSettings({ initial, defaults, origin, production }: { initial: RobotsFormInitial; defaults: Record<AiCrawlerPurpose, AiCrawlerDecision>; origin: string; production: boolean }) {
+export function RobotsSettings({ initial, defaults, origin, production, contentSignals = false }: { initial: RobotsFormInitial; defaults: Record<AiCrawlerPurpose, AiCrawlerDecision>; origin: string; production: boolean; /** Content-Signal lines on (Content for AI agents, D-125): the preview shows them. */ contentSignals?: boolean }) {
   const [state, save, saving] = useActionState<RobotsFormState, FormData>(saveRobotsAction, {});
   const [search, setSearch] = useState<Choice>(initial.search);
   const [training, setTraining] = useState<Choice>(initial.training);
@@ -30,7 +30,7 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
 
   const policy = useMemo(() => mergeAiCrawlerPolicy(defaults, { search, training, overrides }), [defaults, search, training, overrides]);
   const check = useMemo(() => checkRobotsSettings({ policy, extraRules }), [policy, extraRules]);
-  const preview = useMemo(() => buildRobotsTxt({ indexable: true, origin, policy, extraRules }), [origin, policy, extraRules]);
+  const preview = useMemo(() => buildRobotsTxt({ indexable: true, origin, policy, extraRules, contentSignals }), [origin, policy, extraRules, contentSignals]);
   const confirmed = state.confirmedBlocking ?? initial.confirmedBlocking;
   const unconfirmed = check.blocking.filter((b) => !confirmed.includes(blockingKey(b)));
 
@@ -140,7 +140,10 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
 
       <section aria-labelledby="robots-preview-title" className="space-y-2">
         <h3 id="robots-preview-title" className="text-base font-semibold text-fg">Preview</h3>
-        <p className="text-sm text-fg-muted">Exactly what {origin}/robots.txt serves in production once saved. It updates as you type.</p>
+        <p className="text-sm text-fg-muted">
+          Exactly what {origin}/robots.txt serves in production once saved. It updates as you type.
+          {contentSignals ? " Content-Signal lines are on (Content for AI agents): they follow the policy above." : ""}
+        </p>
         {!production && (
           <Alert tone="info">This server is not the production site: its /robots.txt is always “User-agent: * / Allow: /” and every page sends noindex, whatever is set here.</Alert>
         )}

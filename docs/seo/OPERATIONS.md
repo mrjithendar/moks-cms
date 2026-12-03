@@ -155,6 +155,14 @@ retried with backoff; persistent errors fire `SeoGoogleApiErrorsPersistent`.
   what the settings produce now. Usually a cached copy (the route allows caches an hour; Cloudflare's is purged on
   save only when purging is on): purge `/robots.txt` in Tools → Cache. An `info` that lines were added means something
   in front of the site (Cloudflare's managed robots.txt) adds them; the site's own rules are all there.
+- Content-Signal lines (Settings → Search & SEO → Content for AI agents, D-125) and Cloudflare's managed robots.txt
+  both write the Content Signals Policy: with both on, robots.txt carries it twice and Cloudflare's line for
+  `User-agent: *` may disagree with the site's. Keep one: the site's follows the AI crawler policy set here.
+- Agents get HTML although Markdown versions are on: a request with `Accept: text/markdown` on the article URL was
+  answered from Cloudflare's cache of the HTML page. Cloudflare keys its cache by Accept only with a Cache Rule that
+  sets Vary for `Accept` (action "normalize", media types `text/html` and `text/markdown`;
+  https://developers.cloudflare.com/cache/concepts/vary/); without one the `.md` URL always works. The Markdown
+  answer itself is `private`, so Cloudflare never hands it to a browser.
 
 ## Alerts
 
