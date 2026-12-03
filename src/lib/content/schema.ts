@@ -73,6 +73,11 @@ export const articleFrontmatter = z
     membersOnly: z.boolean().default(false),
     /** Percent of a members-only article that is public; the site default when absent. */
     previewPercent: z.number().int().min(5).max(95).optional(),
+    /**
+     * Extra schema.org JSON-LD for this post (D-130), as typed in the editor. Checked when saved and again when the page
+     * is rendered (lib/seo/custom-jsonld.ts), not here: a value a later rule refuses must not take the post off the site.
+     */
+    customJsonLd: z.string().optional(),
   })
   .superRefine((fm, ctx) => {
     if ((fm.status === "published" || fm.status === "scheduled") && !fm.publishedAt) {

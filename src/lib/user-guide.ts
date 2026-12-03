@@ -153,7 +153,7 @@ const guides: GuideEntry[] = [
     keywords: ["tiptap", "markdown", "blocks", "shortcuts", "keyboard", "format", "image", "embed", "callout", "table"],
     body: [
       "Markdown is the stored format. The visual editor is a view over it, so switching between Visual and Markdown never loses anything. If a document contains something the visual editor cannot show exactly, it opens in Markdown mode and says why.",
-      "Insert blocks with + (searchable) or by typing / in an empty paragraph. Callouts, figures, galleries, buttons, embeds (YouTube and Vimeo), video, audio, details and a table of contents are available as blocks.",
+      "Insert blocks with + (searchable) or by typing / in an empty paragraph. Callouts, figures, galleries, buttons, embeds (YouTube and Vimeo), video, audio, details, an FAQ (questions and answers) and a table of contents are available as blocks.",
       "- Save: Ctrl/⌘ S",
       "- Undo / redo: Ctrl/⌘ Z / Ctrl/⌘ Shift Z",
       "- Move a block: Alt Shift ↑ / ↓",
@@ -421,7 +421,7 @@ const guides: GuideEntry[] = [
     keywords: ["audit", "quality", "score", "crawl", "broken links", "canonical", "sitemap", "robots", "meta", "technical seo"],
     body: [
       "Content audit lists every published article, weakest first. Hover, tap or focus a number to see the issues behind it.",
-      "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data, broken links, orphan pages and more.",
+      "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data (including FAQPage that must match the page and custom JSON-LD that must follow the site's rules), broken links, orphan pages and more.",
       "Its AI crawler check compares robots.txt with the policy in Settings → Search & SEO → Robots.txt & AI crawlers (site.json's default with your choices over it) and requests the home page as each allowed AI crawler; it also warns when the robots.txt served is not the one those settings produce, for example a stale cached copy.",
     ],
   },
@@ -1246,6 +1246,11 @@ const faqs: GuideEntry[] = [
     "Open the post in Admin → Posts, fill in the required fields (title, description, category, content type; sources for news) and press Publish in the editor.",
     "To publish later, schedule it instead. AI-drafted articles are published by approving them in the Review queue.",
   ], { href: "/admin/posts", keywords: ["publish", "go live", "schedule", "post"] }),
+  faq("faq-faq-structured-data", "Content", "How do I add an FAQ or custom structured data to a post?", [
+    "FAQ: in the editor choose Insert block (+ or /) → FAQ (questions and answers). Fill in the section title, an optional introduction and the questions with their answers (Markdown: bold, links, lists and code; no headings). Readers see a section with each question as a heading; search engines get the same questions and answers as FAQPage structured data, made from what the page shows. Edit it later with Edit questions on the block's card. A question without an answer is shown but not marked up, and on a members-only post only an FAQ in the free preview is marked up.",
+    "Custom structured data: in the editor's sidebar, Search appearance → Custom structured data (JSON-LD). Paste schema.org JSON for something the post shows that the site does not describe by itself: HowTo, SoftwareSourceCode, SoftwareApplication, WebApplication, Course, LearningResource, Event, Dataset, VideoObject, Review, ClaimReview, Product, Book, ItemList, DefinedTermSet or Quiz, up to 16 KB. The article, author, publisher, breadcrumbs and FAQ are built for you and cannot be added or overridden there, and the field says what is wrong as you type. A post with invalid custom JSON-LD cannot be published.",
+    "The post's Insights (Structured data inputs), Technical health and the check after an SEO draft is published all verify both on the live page.",
+  ], { href: "/admin/posts", keywords: ["faq", "questions", "answers", "faqpage", "schema", "structured data", "json-ld", "jsonld", "rich results", "howto", "schema.org"] }),
   faq("faq-markdown", "Content", "Can I write in Markdown?", [
     "Yes. Markdown is the stored format; switch the editor to Markdown mode at any time and back to Visual without losing anything.",
   ], { href: "/admin/posts", keywords: ["markdown", "md", "source", "html"] }),

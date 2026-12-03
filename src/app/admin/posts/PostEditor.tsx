@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
+import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -475,6 +476,7 @@ export function PostEditor({
             <Field label="Canonical URL override" htmlFor="canonical" hint="Only when this post was first published elsewhere and should credit that URL. Leave empty otherwise.">
               <Input id="canonical" type="url" value={v.canonicalUrl ?? ""} onChange={(e) => set("canonicalUrl", e.target.value || null)} placeholder="https://…" />
             </Field>
+            <CustomJsonLdField value={v.customJsonLd ?? null} onChange={(x) => set("customJsonLd", x)} path={publicPath} canonical={v.canonicalUrl} />
           </Panel>
 
           <Panel title="Social sharing">

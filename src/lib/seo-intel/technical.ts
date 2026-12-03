@@ -6,6 +6,7 @@ import { googleJson } from "./google/http";
 import { isIndexableHost } from "@/config/site";
 import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerExceptions, aiCrawlerPolicy, type AiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
 import { effectiveAiCrawlerPolicy, servedRobotsTxt } from "@/lib/seo/robots-settings";
+import { structuredDataSummary, type LdProblem } from "@/lib/seo/structured-data-checks";
 import { parseRobots, robotsAllows, safeFetcher, type FetchResult, type PageFetcher, type Robots } from "./crawler";
 import type { RunContext, RunOutcome } from "./jobs";
 import { normalizeUrl, siteOrigin } from "./urls";
@@ -13,10 +14,10 @@ import { normalizeUrl, siteOrigin } from "./urls";
 /**
  * Weekly technical SEO audit of the public site (own host only). Checks: robots.txt, sitemaps, status codes,
  * redirect chains, canonicals, titles and meta descriptions (missing/duplicate), headings, alt text, JSON-LD
- * validity, Open Graph, viewport, indexability (meta robots, X-Robots-Tag, canonical conflicts), broken internal
- * links and orphaned pages; title and description length, thin content, pages that seem to need JavaScript to show
- * their text, slow responses, dead ends (no internal links), click depth from the home page, and AI-crawler access
- * (robots.txt against the site's effective policy: site.json's default with Settings → Search & SEO → Robots.txt & AI
+ * validity (and FAQPage matching the page, custom JSON-LD within the site's rules: D-130), Open Graph, viewport,
+ * indexability (meta robots, X-Robots-Tag, canonical conflicts), broken internal links and orphaned pages; title and
+ * description length, thin content, pages that seem to need JavaScript to show their text, slow responses, dead ends
+ * (no internal links), click depth from the home page, and AI-crawler access (robots.txt against the site's effective policy: site.json's default with Settings → Search & SEO → Robots.txt & AI
  * crawlers laid over it, and the home page requested as each AI crawler), and whether the robots.txt served is the one
  * those settings produce (a stale CDN copy or a rule in front of the site shows here). Optional: URL Inspection
  * (Google's last-known state) and PageSpeed Insights / CrUX.
@@ -37,6 +38,8 @@ export type PageInfo = {
   headingSkip: boolean;
   imgNoAlt: number;
   jsonLd: { valid: boolean; types: string[] }[];
+  /** FAQPage and custom JSON-LD findings (D-130; lib/seo/structured-data-checks.ts). */
+  ldProblems?: LdProblem[];
   ogTitle: boolean;
   ogImage: boolean;
   viewport: boolean;
@@ -106,6 +109,7 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
       }
     })
     .filter((h): h is string => h !== null && normalizeUrl(h, origin)?.internal === true);
+  const canonical = canonicalTag ? attr(canonicalTag, "href") : null;
   return {
     url: res.url,
     status: res.status,
@@ -113,13 +117,14 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
     finalUrl: res.finalUrl,
     title: title ? decode(title) : null,
     description: metaContent(head, "name", "description"),
-    canonical: canonicalTag ? attr(canonicalTag, "href") : null,
+    canonical,
     metaRobots: metaContent(head, "name", "robots"),
     xRobots: res.headers["x-robots-tag"] ?? null,
     h1: headings.filter((h) => h === 1).length,
     headingSkip: headings.some((h, i) => i > 0 && h > headings[i - 1]! + 1),
     imgNoAlt: [...body.matchAll(/<img\b[^>]*>/gi)].filter((m) => attr(m[0], "alt") === null).length,
     jsonLd,
+    ldProblems: html && jsonLd.length ? structuredDataSummary(body, res.finalUrl, { canonical }).problems : [],
     ogTitle: Boolean(metaContent(head, "property", "og:title")),
     ogImage: Boolean(metaContent(head, "property", "og:image")),
     viewport: Boolean(metaContent(head, "name", "viewport")),
@@ -186,6 +191,7 @@ export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string
     if (p.headingSkip) issues.push({ url: u, check: "headings", severity: "info", message: "Heading levels skip (e.g. H2 → H4)." });
     if (p.imgNoAlt) issues.push({ url: u, check: "alt_text", severity: "warning", message: `${p.imgNoAlt} image(s) without an alt attribute.` });
     if (p.jsonLd.some((j) => !j.valid)) issues.push({ url: u, check: "json_ld", severity: "error", message: "A JSON-LD block is not valid JSON or has no @type." });
+    for (const x of p.ldProblems ?? []) issues.push({ url: u, check: x.check, severity: x.severity, message: x.message });
     if (!p.ogTitle || !p.ogImage) issues.push({ url: u, check: "open_graph", severity: "info", message: `Missing ${[!p.ogTitle && "og:title", !p.ogImage && "og:image"].filter(Boolean).join(" and ")}.` });
     if (!p.viewport) issues.push({ url: u, check: "viewport", severity: "error", message: "No viewport meta tag." });
     if (noindex(p) && sitemapUrls.has(norm(u))) issues.push({ url: u, check: "indexability", severity: "error", message: "Listed in the sitemap but marked noindex.", detail: { metaRobots: p.metaRobots, xRobotsTag: p.xRobots } });

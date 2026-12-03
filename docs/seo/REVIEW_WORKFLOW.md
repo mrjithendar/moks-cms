@@ -59,7 +59,8 @@ editor, the draft is superseded on the next run because its "before" text no lon
   2. the "Updated" date and the sitemap's `lastmod` move only if body text changed (not for title/meta/links/alt);
   3. the page, sitemap and listings are refreshed;
   4. about 40 seconds later the live page is checked: HTTP 200, self-canonical, not noindex, the expected title, valid
-     JSON-LD. If a check fails, **nothing is submitted**, you get an alert, and the page offers a one-click rollback;
+     JSON-LD, and (D-130) FAQPage with as many questions as the post's visible FAQ blocks, each shown on the page, and
+     the post's custom JSON-LD present and within the site's rules (`structured_data`). If a check fails, **nothing is submitted**, you get an alert, and the page offers a one-click rollback;
   5. it is submitted to search engines (IndexNow; Search Console sitemap resubmission; a URL Inspection check about
      2–3 days later). Submission is a crawl hint, not an indexing guarantee (SUBMISSION.md);
   6. clicks/impressions are recorded as a baseline and compared at +28 and +56 days.

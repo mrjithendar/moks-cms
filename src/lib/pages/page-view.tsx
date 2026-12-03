@@ -8,14 +8,16 @@ import { PageHeader } from "@/components/PageHeader";
 import { getPages, type Page } from "@/lib/content";
 import { formatDate } from "@/lib/dates";
 import { compileMdx } from "@/lib/mdx/compile";
-import { breadcrumbLd } from "@/lib/seo/jsonld";
+import { breadcrumbLd, faqPageLd } from "@/lib/seo/jsonld";
 
 const ORDER = ["about", "contact", "editorial-policy", "corrections-policy", "ai-use-policy", "privacy-policy", "cookies", "terms"];
 
 /** Static page layout, shared by the public page and the editor preview. */
 export async function PageView({ page, notice, after }: { page: Page; notice?: ReactNode; after?: ReactNode }) {
   const fm = page.frontmatter;
-  const { Content } = await compileMdx(page.body);
+  const { Content, faq } = await compileMdx(page.body);
+  // FAQPage for an FAQ block on the page (D-130), from the same parse as the visible section.
+  const faqLd = faqPageLd(page.path, faq);
   const crumbs = [
     { name: "Home", path: "/" },
     { name: fm.title, path: page.path },
@@ -26,7 +28,7 @@ export async function PageView({ page, notice, after }: { page: Page; notice?: R
 
   return (
     <>
-      <JsonLd data={breadcrumbLd(crumbs)} />
+      <JsonLd data={faqLd ? [breadcrumbLd(crumbs), faqLd] : breadcrumbLd(crumbs)} />
       {notice}
       {page.slug === "about" ? (
         // Same description-only band as the listings: title, breadcrumbs, label and date dropped on purpose.

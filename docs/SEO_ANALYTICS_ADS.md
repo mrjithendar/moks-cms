@@ -50,6 +50,12 @@ features whether a rule answers a path.
 - JSON-LD: `WebSite`, `Organization`, `Person`/`ProfilePage` for authors, `BlogPosting`/`NewsArticle` for articles
   (headline, description, canonical URL, image, `datePublished`, `dateModified`, author), `BreadcrumbList` where
   breadcrumbs are shown. Serialized with `<` escaped. No ratings, reviews, FAQs or other markup without visible content.
+  The article node has `@id` `<url>#article`. `FAQPage` (`<url>#faq`) only from an FAQ block in the body, built from
+  the same parse as the visible section (D-130); per-post custom JSON-LD (allowed types only, 16 KiB, never the page's
+  own nodes or ids) as its own script marked `data-jsonld="custom"` ([EDITOR.md](EDITOR.md)). FAQ rich results are
+  shown by Google only for a few authoritative government and health sites (since August 2023); the markup is still
+  valid structured data for other search engines and AI answers. The technical audit and the post-publish live check
+  verify both on the served page (`lib/seo/structured-data-checks.ts`).
 - Verification: `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` render meta tags on every page (DNS verification
   needs neither).
 - IndexNow (Bing, Yandex, Seznam, Naver and other participants — **not Google**): key at `/{INDEXNOW_KEY}.txt`;

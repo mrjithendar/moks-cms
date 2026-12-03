@@ -32,7 +32,7 @@ import { previewPercentFor, sitePreviewPercent, splitForMembers } from "@/lib/me
 import { canonicalFor } from "@/lib/seo/canonical";
 import { getSiteConfig } from "@/lib/site-config";
 import { ShareLinks } from "@/components/ShareLinks";
-import { articleLd, breadcrumbLd } from "@/lib/seo/jsonld";
+import { articleLd, breadcrumbLd, customLd, faqPageLd } from "@/lib/seo/jsonld";
 import { pageMeta, shareImages } from "@/lib/seo/metadata";
 
 export type SlugParams = { params: Promise<{ slug: string }> };
@@ -121,7 +121,8 @@ export async function ArticleView({
   const membersPercent = fm.membersOnly ? previewPercentFor(fm.previewPercent, sitePreviewPercent(await (await import("@/lib/runtime-settings")).effectiveEnv())) : null;
   const split = membersPercent !== null && !article.preview ? splitForMembers(article.body, membersPercent) : null;
   const gated = Boolean(split?.rest);
-  const { Content, headings } = await compileMdx(gated ? split!.preview : article.body);
+  // `faq`: the FAQ blocks of exactly the body rendered here (the public preview of a members-only article), D-130.
+  const { Content, headings, faq } = await compileMdx(gated ? split!.preview : article.body);
   const { config } = await getSiteConfig();
   // Presentation options (Admin → Appearance → Blog). Structured data below never depends on them.
   const a = config.blog.article;
@@ -139,6 +140,9 @@ export async function ArticleView({
     { name: fm.title, path: article.path },
   ];
   const hasToc = a.toc.enabled && headings.length >= a.toc.minHeadings;
+  // D-130: FAQPage from the FAQ blocks of the body compiled above; the post's custom JSON-LD (checked again, invalid → none).
+  const faqLd = faqPageLd(article.path, faq, canonicalFor(article));
+  const custom = article.preview ? [] : customLd(article, author);
   const sidebarToc = hasToc && a.sidebar === "toc";
   const ads = (await (await import("@/lib/runtime-settings")).runtimeIntegrations()).adsense;
 
@@ -150,7 +154,8 @@ export async function ArticleView({
   // The cover image is not shown on the article page (it stays in the editor, on cards and in social previews).
   return (
     <article>
-      {!article.preview && <JsonLd data={[articleLd(article, author, category?.label), breadcrumbLd(crumbs)]} />}
+      {!article.preview && <JsonLd data={[articleLd(article, author, category?.label), breadcrumbLd(crumbs), ...(faqLd ? [faqLd] : [])]} />}
+      {!article.preview && custom.length > 0 && <JsonLd data={custom} custom />}
       {notice}
       <Container className="pt-8 sm:pt-12">
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,var(--container-reading))_minmax(0,1fr)] lg:gap-x-12">

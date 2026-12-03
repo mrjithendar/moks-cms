@@ -168,6 +168,8 @@ export const post = pgTable(
     discussion: text("discussion").notNull().default("open"),
     /** One of the site's key articles (D-127): internal-link priority bonus and a stale reminder. Not shown to readers. */
     cornerstone: boolean("cornerstone").notNull().default(false),
+    /** Extra schema.org JSON-LD typed in the editor (D-130), checked by lib/seo/custom-jsonld.ts; null = none. */
+    customJsonLd: text("custom_json_ld"),
     /** Optimistic concurrency: incremented by every committed save. */
     version: integer("version").notNull().default(1),
     /** In the trash (hidden everywhere; restorable) since this time. */
