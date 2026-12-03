@@ -22,7 +22,7 @@ import { syncGa4PagePairs, syncGa4Window, syncGscWindow } from "./sync";
  *   window, status, rows, API requests, retries, error and correlation id, and records Prometheus metrics.
  * - Backfills are manual only and resumable: each job handles a time-boxed slice and enqueues the rest.
  */
-export const JOB_TYPES = ["gsc_sync", "ga4_sync", "gsc_backfill", "ga4_backfill", "technical_scan", "recommendations", "report_weekly", "report_monthly", "retention", "outcomes", "drafts_weekly", "drafts_digest", "keywords_refresh", "auto_links", "link_check", "dataforseo_keywords", "serp_ranks", "backlinks", "ai_visibility"] as const;
+export const JOB_TYPES = ["gsc_sync", "ga4_sync", "gsc_backfill", "ga4_backfill", "technical_scan", "recommendations", "report_weekly", "report_monthly", "retention", "outcomes", "drafts_weekly", "drafts_digest", "keywords_refresh", "auto_links", "link_check", "dataforseo_keywords", "serp_ranks", "backlinks", "ai_visibility", "x_topic_counts"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 export type Trigger = "schedule" | "manual" | "backfill";
 export const JOB_KIND = "seo";
@@ -265,6 +265,9 @@ async function runRetention(ctx: RunContext): Promise<RunOutcome> {
     const deleted = rowsOf<{ n: number }>(await ctx.db.execute(sql`with d as (delete from ${sql.raw(`"${table}"`)} where date < ${cutoff} returning 1) select count(*)::int as n from d`));
     rows += Number(deleted[0]?.n ?? 0);
   }
+  // X topic counts (x-topics.ts): the same retention as the Search Console and GA4 rows.
+  const x = rowsOf<{ n: number }>(await ctx.db.execute(sql`with d as (delete from seo_x_topic_counts where day < ${cutoff} returning 1) select count(*)::int as n from d`));
+  rows += Number(x[0]?.n ?? 0);
   // Job history: keep a year.
   await ctx.db.execute(sql`delete from seo_sync_jobs where started_at < now() - interval '365 days'`);
   // SEO agent run history (CrewAI console): log lines and model-call transcripts, per Run history settings.
@@ -327,6 +330,9 @@ export function dueSlots(s: SeoSettings, now: Date): { type: JobType; slot: stri
   }
   const av = s.aiVisibility;
   if (av.enabled && dow === av.weekday && h >= av.hourUtc) out.push({ type: "ai_visibility", slot: day });
+  // X topic spikes: daily, only once the owner has set the hour (empty = "Run now" only).
+  const x = s.x;
+  if (x.enabled && x.topics.length && x.hourUtc !== null && h >= x.hourUtc) out.push({ type: "x_topic_counts", slot: day });
   if (h >= 2) out.push({ type: "retention", slot: day });
   if (h >= 9) out.push({ type: "outcomes", slot: day });
   return out;

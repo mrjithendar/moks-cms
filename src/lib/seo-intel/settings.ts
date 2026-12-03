@@ -24,6 +24,18 @@ const aliasName = z.string().trim().max(120).regex(/^[A-Za-z0-9._:\-/@]*$/, "Use
 const hour = z.coerce.number().int().min(0).max(23);
 const weekday = z.coerce.number().int().min(0).max(6); // 0 = Sunday (UTC)
 const num = (min: number, max: number) => z.coerce.number().min(min).max(max);
+/** A number the owner may leave empty: "" or null is stored as null (each field says what empty means). */
+const optional = <T extends z.ZodType<number>>(n: T) => z.preprocess((v) => (v === "" || v === undefined ? null : v), z.union([z.null(), n]));
+const optionalNum = (min: number, max: number) => optional(z.coerce.number().min(min).max(max));
+const optionalInt = (min: number, max: number) => optional(z.coerce.number().int().min(min).max(max));
+/** An X topic: an X search query, optionally named ("Kubernetes | kubernetes OR k8s -is:retweet"); see x-topics.ts. */
+const xTopic = z
+  .string()
+  .trim()
+  .min(1)
+  .max(600)
+  .refine((t) => !t.includes("|") || t.split("|").slice(1).join("|").trim().length > 0, "Write the query after the |.")
+  .refine((t) => (t.includes("|") ? t.split("|").slice(1).join("|") : t).trim().length <= 512, "An X query has at most 512 characters.");
 
 export const weightsSchema = z.object({
   searchOpportunity: num(0, 100),
@@ -207,6 +219,19 @@ const settingsSchema = z.object({
     /** The LiteLLM alias each assistant is asked through (with web search); an assistant without one is not asked. */
     aliases: z.object({ claude: aliasName, chatgpt: aliasName, perplexity: aliasName, gemini: aliasName }),
   }),
+  /**
+   * X topic spikes (x-topics.ts, D-140): once a day, the number of posts on X matching each topic (X API recent counts,
+   * pay per request), and a calendar idea when a topic jumps. The bearer token is a runtime setting (X_BEARER_TOKEN).
+   * Every number starts empty: the owner sets them (empty hour = no scheduled run, empty ratio = no ideas).
+   */
+  x: z.object({
+    enabled: z.boolean(),
+    topics: z.array(xTopic).max(100),
+    hourUtc: optionalInt(0, 23),
+    spikeRatio: optionalNum(1, 1000),
+    minPosts: optionalInt(0, 100_000_000),
+    monthlyRequestCap: optionalInt(0, 10_000_000),
+  }),
   /** Run history of the SEO agent's flows (CrewAI console, migration 0036): model-call transcripts and retention. */
   runHistory: z.object({
     /** Keep each model call's system prompt, prompt and answer (the agent reads this through GET /run-history/settings). */
@@ -295,6 +320,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
     providers: { claude: true, chatgpt: false, perplexity: false, gemini: false, google_ai_overview: false },
     aliases: { claude: "moks-cms-visibility-claude", chatgpt: "moks-cms-visibility-chatgpt", perplexity: "moks-cms-visibility-perplexity", gemini: "moks-cms-visibility-gemini" },
   },
+  x: { enabled: false, topics: [], hourUtc: null, spikeRatio: null, minPosts: null, monthlyRequestCap: null },
   runHistory: { transcripts: true, logs: true, stepIo: true, logRetentionDays: 90, transcriptRetentionDays: 14 },
 };
 
@@ -339,6 +365,7 @@ function merge(stored: Stored | undefined): SeoSettings {
       providers: { ...d.aiVisibility.providers, ...s.aiVisibility?.providers },
       aliases: { ...d.aiVisibility.aliases, ...s.aiVisibility?.aliases },
     },
+    x: known(d.x, s.x),
     runHistory: { ...d.runHistory, ...s.runHistory },
   };
 }

@@ -28,15 +28,16 @@ export const PER_SOURCE = 2;
 export const OPEN_CAP = 12;
 export const ASK_MIN = 2;
 export const CLUSTER_MIN = 100;
-type AutoSource = "ask" | "promotion" | "ml" | "analytics";
+type AutoSource = "ask" | "promotion" | "ml" | "analytics" | "x";
 
-type Added = Record<AutoSource, number>;
+/** What addAutomaticIdeas adds (the weekly sources); X spikes are added by their own daily job (addXSpikeIdeas). */
+type Added = Record<Exclude<AutoSource, "x">, number>;
 
 async function openAutoItems(db: Db): Promise<number> {
   const [r] = rowsOf<{ n: number }>(
     await db.execute(sql`
       select count(*)::int as n from seo_editorial_calendar
-      where brief ->> 'source' in ('ask', 'promotion', 'ml', 'analytics') and status not in ('dropped', 'published') and post_id is null and target_date is null`),
+      where brief ->> 'source' in ('ask', 'promotion', 'ml', 'analytics', 'x') and status not in ('dropped', 'published') and post_id is null and target_date is null`),
   );
   return Number(r?.n ?? 0);
 }
@@ -207,11 +208,67 @@ async function fromAnalytics(db: Db, d: AnalysisData, known: Set<string>, room: 
   return n;
 }
 
+export type XSpikeIdea = { topic: string; query: string; day: string; posts: number; baseline: number | null; ratio: number | null };
+
+/** Monday (UTC) of the week a day falls in: an X topic becomes at most one calendar item per week. */
+function weekOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * X topic spikes (x-topics.ts, D-140): a topic posted about far more than usual becomes an unscheduled idea, biggest
+ * jump first, under the same caps as the other automatic sources (PER_SOURCE a run, nothing while OPEN_CAP automatic
+ * items are open). One item per topic and week: a deleted one does not come back that week, a new spike next week can.
+ * X gives volume, not the reason, so the brief says to find out what happened before writing.
+ */
+export async function addXSpikeIdeas(db: Db, spikes: XSpikeIdea[]): Promise<number> {
+  const room = OPEN_CAP - (await openAutoItems(db));
+  if (room <= 0) return 0;
+  const known = await knownFingerprints(db);
+  let n = 0;
+  for (const s of [...spikes].sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))) {
+    if (n >= Math.min(PER_SOURCE, room)) break;
+    const fp = fingerprint("auto", "x", s.topic.toLowerCase(), weekOf(s.day));
+    if (known.has(fp)) continue;
+    const theme = themeOf(`${s.topic} ${s.query}`);
+    const usual = s.baseline === null ? "no earlier day to compare with" : `${s.ratio}× the median of ${s.baseline} a day over the days before`;
+    const id = await insert(db, fp, {
+      title: fitTitle(`${s.topic.charAt(0).toUpperCase()}${s.topic.slice(1)}: what's new and why it matters`),
+      kind: "editorial_idea",
+      source: "x",
+      category: theme?.category ?? null,
+      cluster: theme?.cluster ?? "Uncategorised",
+      score: 0.6,
+      band: "medium",
+      brief: {
+        audience: theme?.audience ?? "engineers following this topic",
+        intent: "news",
+        supportingQueries: [s.topic],
+        gap: `Posts on X matching "${s.query}" jumped to ${s.posts} on ${s.day} (UTC): ${usual}. X shows how many people post, not why: find out what happened before writing.`,
+        codeExamples: theme ? [theme.code] : [],
+        diagrams: theme ? [theme.diagram] : [],
+        readingTimeMinutes: 8,
+        notes: "Added by X topic spikes (Settings → Search & SEO → Data sources).",
+      },
+      evidence: [
+        { metric: "x_posts", period: "1d", value: s.posts, valueText: s.day, source: "x" },
+        ...(s.baseline === null ? [] : [{ metric: "x_posts_median_per_day", period: "previous days", value: s.baseline, source: "x" }]),
+      ],
+    });
+    if (id) {
+      known.add(fp);
+      n++;
+    }
+  }
+  return n;
+}
+
 /** Add automatic ideas from every source; a failing source is logged and skipped, never stopping the others. */
 export async function addAutomaticIdeas(db: Db, d: AnalysisData, now = new Date()): Promise<Added> {
   const added: Added = { ask: 0, promotion: 0, ml: 0, analytics: 0 };
   const known = await knownFingerprints(db);
-  const run: [AutoSource, (room: number) => Promise<number>][] = [
+  const run: [keyof Added, (room: number) => Promise<number>][] = [
     ["ask", (room) => fromAskGaps(db, d, known, room)],
     ["promotion", (room) => fromPromotionIdeas(db, d, known, room)],
     ["ml", (room) => fromMlClusters(db, d, known, room, now)],
@@ -230,4 +287,4 @@ export async function addAutomaticIdeas(db: Db, d: AnalysisData, now = new Date(
 }
 
 /** For tests and the user guide. */
-export const AUTO_SOURCE_LABELS: Record<AutoSource, string> = { ask: "AI: reader questions", promotion: "AI: Promotion ideas", ml: "ML query clusters", analytics: "Google Analytics" };
+export const AUTO_SOURCE_LABELS: Record<AutoSource, string> = { ask: "AI: reader questions", promotion: "AI: Promotion ideas", ml: "ML query clusters", analytics: "Google Analytics", x: "X topic spikes" };

@@ -1,16 +1,18 @@
-import { Card, StatusPill } from "@/components/admin/ui";
+import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { fmtWhen, Section } from "@/components/seo/ui";
 import { dataForSeoStatus } from "@/lib/seo-intel/dataforseo";
 import { integrationsView } from "@/lib/seo-intel/queries";
 import { getSeoSettings } from "@/lib/seo-intel/settings";
+import { xStatus } from "@/lib/seo-intel/x-topics";
+import { settingsHref } from "@/lib/settings-areas";
 
 const pill = (s: string) => (s === "ok" || s === "connected" ? "ok" : s === "disconnected" || s === "not_configured" ? "not configured" : s === "stale" || s === "never_synced" ? "degraded" : "down");
 
 /** Search Console + GA4, shown as a section of Admin → Integrations. */
 export async function SeoIntegrations() {
   const [d, settings] = await Promise.all([integrationsView(), getSeoSettings()]);
-  const dfs = await dataForSeoStatus(settings);
+  const [dfs, x] = await Promise.all([dataForSeoStatus(settings), xStatus(settings)]);
   const dfsJobs = [
     ["dataforseo_keywords", "Volume and difficulty", settings.dataforseo.keywordMetrics.enabled],
     ["serp_ranks", "Live Google ranks (tracked keywords)", settings.dataforseo.rankTracking.enabled],
@@ -80,6 +82,53 @@ export async function SeoIntegrations() {
             })}
           </ul>
         </Card>
+      </Section>
+      <Section
+        title="X topic spikes"
+        description={
+          <>
+            Once a day, how many posts on X matched each of your topics (X API, billed per request), and a calendar idea when one jumps. The bearer token is in <a className="text-accent-text underline" href={settingsHref("x-api")}>Integrations → X API</a>; topics, the hour, the spike ratio and the monthly cap in{" "}
+            <a className="text-accent-text underline" href={settingsHref("data")}>Data sources</a>. Setup: docs/seo/X_TOPICS.md.
+          </>
+        }
+      >
+        <Card>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-fg">
+            <StatusPill status={!x.token ? "not configured" : x.enabled && x.topics ? "ok" : "degraded"} />
+            {!x.token ? "No bearer token yet." : !x.enabled ? "Token set; switched off in Data sources." : !x.topics ? "On, but no topics are set." : `On: ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.hourUtc === null ? "no scheduled hour (Run now only)" : `daily at ${String(x.hourUtc).padStart(2, "0")}:00 UTC`}, ${x.spikeRatio === null ? "no spike ratio (no calendar ideas)" : `spike at ${x.spikeRatio}× the usual`}.`}
+            <span className="text-fg-muted">This month: {x.used} request{x.used === 1 ? "" : "s"}{x.cap === null ? " (no cap)" : ` of ${x.cap}`}.</span>
+          </p>
+          {x.lastRun && <p className="mt-2 text-sm text-fg-subtle [overflow-wrap:anywhere]">Last run {x.lastRun.status} {fmtWhen(x.lastRun.finished_at)}{x.lastRun.error ? ` (${x.lastRun.error.slice(0, 200)})` : ""}</p>}
+          {x.enabled && x.token && x.topics > 0 && <div className="mt-3"><ApiButton url="/api/admin/seo/x-topics/run" label="Run now" confirm={`Send ${x.topics} request(s) to X now? This month so far: ${x.used}${x.cap === null ? "" : ` of ${x.cap}`}.`} /></div>}
+        </Card>
+        {x.latest.length > 0 && (
+          <div className="mt-3">
+            <Table
+              head={
+                <tr>
+                  <th className={th}>Topic</th>
+                  <th className={th}>Day (UTC)</th>
+                  <th className={th}>Posts</th>
+                  <th className={th}>Usual a day</th>
+                  <th className={th}>Ratio</th>
+                </tr>
+              }
+            >
+              {x.latest.map((r) => (
+                <tr key={r.topic}>
+                  <td className={td}>
+                    <span className="font-medium text-fg">{r.topic}</span> {r.spike && <StatusPill status="spike" />}
+                    {r.query !== r.topic && <div className="text-xs text-fg-subtle [overflow-wrap:anywhere]">{r.query}</div>}
+                  </td>
+                  <td className={td}>{r.day}</td>
+                  <td className={`${td} tabular-nums`}>{r.posts.toLocaleString("en")}</td>
+                  <td className={`${td} tabular-nums`}>{r.baseline === null ? "–" : r.baseline.toLocaleString("en")}</td>
+                  <td className={`${td} tabular-nums`}>{r.ratio === null ? "–" : `${r.ratio}×`}</td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        )}
       </Section>
       <Section title="Optional services" description="Off by default. Neither is a paid service at this site's volume, but both stay off until enabled in Settings.">
         <Card>
