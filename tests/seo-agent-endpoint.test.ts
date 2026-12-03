@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Db } from "@/db";
 import { freshDb } from "./db-helpers";
@@ -28,6 +30,26 @@ function network(up: string[], other: Record<string, Response> = {}) {
 }
 const noAdmin = async () => null;
 
+/** A real HTTP server on 127.0.0.1 (the default probe goes over node:http); counts the requests it gets. */
+async function localServer(handle: (req: http.IncomingMessage, res: http.ServerResponse) => void) {
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    hits++;
+    handle(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    url,
+    hits: () => hits,
+    close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }),
+  };
+}
+const agentAnswers = (_req: http.IncomingMessage, res: http.ServerResponse) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ status: "ok", version: "9.9.9" }));
+};
+
 describe("normalizeEndpoint", () => {
   it("keeps scheme, host, port and path prefix; drops a trailing slash", () => {
     expect(normalizeEndpoint(" http://seo-agent.other:8080/ ")).toBe("http://seo-agent.other:8080");
@@ -51,6 +73,65 @@ describe("probeAgent", () => {
     expect(await probeAgent("http://a", network([], { "http://a": Response.json({ ok: true }) }).fetchImpl)).toMatchObject({ ok: false });
     expect(await probeAgent("http://a", network([], { "http://a": new Response("nope", { status: 500 }) }).fetchImpl)).toEqual({ ok: false, error: "HTTP 500" });
     expect(await probeAgent("http://a", network([]).fetchImpl)).toEqual({ ok: false, error: "unreachable" });
+  });
+
+  // The default probe must not use the global fetch: Next.js patches it, and an uncached fetch while a static page
+  // regenerates throws (here: the stub) and fails the page. The site footer runs the probe on every public page.
+  describe("by default over node:http, never the global fetch", () => {
+    const nextFetch = vi.fn(async () => {
+      throw new Error("Page changed from static to dynamic at runtime /, reason: revalidate: 0 fetch http://seo-agent:8080/healthz");
+    });
+    beforeEach(() => vi.stubGlobal("fetch", nextFetch));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      nextFetch.mockClear();
+    });
+
+    it("reads the agent's answer", async () => {
+      const s = await localServer(agentAnswers);
+      try {
+        expect(await probeAgent(s.url)).toEqual({ ok: true, version: "9.9.9" });
+        expect(s.hits()).toBe(1);
+        expect(nextFetch).not.toHaveBeenCalled();
+      } finally {
+        await s.close();
+      }
+    });
+
+    it("reports HTTP errors, redirects and other answers as before", async () => {
+      const s = await localServer((req, res) => {
+        if (req.url === "/down/healthz") res.writeHead(503).end("no");
+        else if (req.url === "/moved/healthz") res.writeHead(302, { location: "/healthz" }).end();
+        else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+      });
+      try {
+        expect(await probeAgent(`${s.url}/down`)).toEqual({ ok: false, error: "HTTP 503" });
+        expect(await probeAgent(`${s.url}/moved`)).toEqual({ ok: false, error: "HTTP 302" });
+        expect(await probeAgent(`${s.url}/other`)).toEqual({ ok: false, error: "it answered, but not as the SEO agent" });
+        expect(nextFetch).not.toHaveBeenCalled();
+      } finally {
+        await s.close();
+      }
+    });
+
+    it("a closed port is unreachable; a server that does not answer in time is no answer", async () => {
+      const closed = await localServer(agentAnswers);
+      await closed.close();
+      expect(await probeAgent(closed.url)).toEqual({ ok: false, error: "unreachable" });
+      const slow = await localServer(() => {}); // never answers
+      try {
+        expect(await probeAgent(slow.url)).toEqual({ ok: false, error: "no answer" });
+      } finally {
+        await slow.close();
+      }
+      const halfway = await localServer((_req, res) => res.writeHead(200, { "content-type": "application/json" }).write('{"status":')); // headers, then nothing
+      try {
+        expect(await probeAgent(halfway.url)).toEqual({ ok: false, error: "no answer" });
+      } finally {
+        await halfway.close();
+      }
+      expect(nextFetch).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -139,22 +220,21 @@ describe("the admin's endpoint", () => {
   it("the process caches the answer; saving an endpoint or `fresh` checks again", async () => {
     vi.stubEnv("SEO_ORCHESTRATOR", "");
     vi.stubEnv("SEO_AGENT_URL", "");
+    vi.stubEnv("POD_NAMESPACE", "");
     vi.stubEnv("SEO_AGENT_TOKEN", "t".repeat(40));
-    const n = network(["http://agent.saved:8080"]);
-    vi.stubGlobal("fetch", n.fetchImpl);
+    const agent = await localServer(agentAnswers); // the cached path uses the real probe (node:http)
     try {
       expect((await agentStatus()).enabled).toBe(false); // discovery: nothing at http://seo-agent:8080
-      const probes = n.asked.length;
-      expect((await agentStatus()).enabled).toBe(false);
-      expect(n.asked.length).toBe(probes); // cached
-      await saveAdminEndpoint("http://agent.saved:8080", "admin"); // clears the cache
-      expect(await agentStatus()).toMatchObject({ enabled: true, source: "admin", url: "http://agent.saved:8080" });
-      expect(await agentBaseUrl()).toBe("http://agent.saved:8080");
-      const before = n.asked.length;
+      await saveAdminEndpoint(agent.url, "admin"); // clears the cache
+      expect(await agentStatus()).toMatchObject({ enabled: true, source: "admin", url: agent.url, version: "9.9.9" });
+      expect(agent.hits()).toBe(1);
+      expect((await agentStatus()).enabled).toBe(true);
+      expect(await agentBaseUrl()).toBe(agent.url);
+      expect(agent.hits()).toBe(1); // cached
       await agentStatus({}, { fresh: true });
-      expect(n.asked.length).toBe(before + 1);
+      expect(agent.hits()).toBe(2);
     } finally {
-      vi.unstubAllGlobals();
+      await agent.close();
       vi.unstubAllEnvs();
     }
   });

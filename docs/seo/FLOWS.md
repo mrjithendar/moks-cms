@@ -36,7 +36,9 @@ The agent is **on** when that endpoint answers `GET /healthz` as the agent does 
 `SEO_AGENT_TOKEN` is set. Then every AI workflow and the flow-owned scheduled jobs go through the flows, and Ask the
 Blog, the MCP servers, Improve and promotion runs can be used. Otherwise it is **disabled**: the web worker runs every
 SEO job itself (the v2 path) and those features are off. Each web process keeps the answer for 60 s (on) or 30 s (off)
-and refreshes it in the background; the card's **Check again** checks at once.
+and refreshes it in the background; the card's **Check again** checks at once. The check goes over `node:http`, not
+`fetch`: public pages ask too (the footer's MCP link), and an uncached `fetch` while Next.js regenerates a static page
+fails that page with HTTP 500 and reads as "unreachable".
 
 `SEO_ORCHESTRATOR` is an override, not a requirement: `legacy` switches the agent off whatever answers (rollback),
 `crewai` (or `langgraph`) switches it on without probing. Leave it unset to use discovery. The callback listener on the

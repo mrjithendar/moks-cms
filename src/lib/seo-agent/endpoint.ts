@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { adminMcpEnabled, agentToken, orchestratorSetting, publicMcpEnabled, type Orchestrator } from "./config";
@@ -24,6 +26,11 @@ import { adminMcpEnabled, agentToken, orchestratorSetting, publicMcpEnabled, typ
  * Each process keeps the answer for a while (60 s when on, 30 s when off) and refreshes it in the background, so after
  * the first check no request waits for a probe. Saving the endpoint clears this process's copy; the other replicas
  * follow within those 30 to 60 seconds.
+ *
+ * Public pages ask too (the site footer's MCP link: mcpEnabled("public")), so a refresh can start while Next.js
+ * regenerates a static page. The probe therefore goes over node:http, never the global fetch: Next.js patches fetch, and
+ * an uncached fetch during that regeneration fails the page ("Page changed from static to dynamic at runtime", HTTP 500,
+ * the page is not regenerated) and made the probe read as "unreachable" (see probeGet).
  */
 
 export const AGENT_SETTING_KEY = "seo_agent";
@@ -109,8 +116,47 @@ export async function discoveryCandidates(env: Env = process.env): Promise<strin
   return out;
 }
 
+const PROBE_MAX_BODY = 64 * 1024;
+const NULL_BODY_STATUS = new Set([204, 205, 304]);
+
+/**
+ * A GET for the probe over node:http(s), shaped like fetch so probeAgent works the same with a test double. It is not
+ * the global fetch on purpose (see the top of this file): Next.js does not see this request, so a probe that starts
+ * while a static page regenerates cannot turn that page dynamic. Redirects are not followed (a 3xx reads as HTTP 3xx).
+ */
+export const probeGet = ((input: string | URL, init?: { signal?: AbortSignal | null }) =>
+  new Promise<Response>((resolve, reject) => {
+    const signal = init?.signal ?? undefined;
+    // After a timeout every error below is the timeout (its reason), so it reads as "no answer", not "unreachable".
+    const fail = (e: unknown) => reject(signal?.aborted ? signal.reason : e);
+    const u = new URL(String(input));
+    const get = u.protocol === "https:" ? https.get : http.get;
+    const req = get(u, { signal, headers: { accept: "application/json" } }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > PROBE_MAX_BODY) req.destroy(new Error("the answer is too large"));
+        else chunks.push(c);
+      });
+      res.on("end", () => {
+        const status = res.statusCode ?? 0;
+        try {
+          resolve(new Response(NULL_BODY_STATUS.has(status) ? null : Buffer.concat(chunks).toString("utf8"), { status }));
+        } catch (e) {
+          fail(e); // a status Response does not accept (1xx): reads as unreachable
+        }
+      });
+      res.on("error", fail);
+      res.on("close", () => {
+        if (!res.complete) fail(new Error("the connection closed before the answer ended"));
+      });
+    });
+    req.on("error", fail);
+  })) as unknown as typeof fetch;
+
 /** GET <url>/healthz: does an seo-agent answer there? */
-export async function probeAgent(url: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; version: string } | { ok: false; error: string }> {
+export async function probeAgent(url: string, fetchImpl: typeof fetch = probeGet): Promise<{ ok: true; version: string } | { ok: false; error: string }> {
   try {
     const res = await fetchImpl(`${url}/healthz`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cache: "no-store", redirect: "error" });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
@@ -167,7 +213,7 @@ async function resolve(env: Env, deps: EndpointDeps): Promise<AgentStatus> {
     return { ...base, enabled: true, mode: "forced on", url, source: given?.source ?? "discovered", adminUrl, reason: tokenOk ? `Switched on: SEO_ORCHESTRATOR=crewai (${url}, not probed).` : `Switched on by SEO_ORCHESTRATOR=crewai (${url}), but SEO_AGENT_TOKEN is not set: every call fails.` };
   }
   if (isBuild(env)) return { ...base, enabled: false, mode: "auto", url: given?.url ?? null, source: given?.source ?? null, adminUrl, reason: "Not checked while building." };
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? probeGet;
   if (given) {
     const p = await probeAgent(given.url, fetchImpl);
     const where = given.source === "env" ? "SEO_AGENT_URL" : "the saved endpoint";
