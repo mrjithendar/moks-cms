@@ -204,6 +204,7 @@ export function FooterPanel() {
         <Toggle path="footer.showSocial" label="Social profile links" />
         <Toggle path="footer.showRss" label="RSS feed link" />
         <Toggle path="footer.showContact" label="Contact email and location" hint="From General → Contact." />
+        <Toggle path="footer.showSitemap" label="Sitemap link" hint="A “Sitemap” link next to the policy links, to the readers' sitemap at /sitemap (every page, topic and article). The page is there either way; while linked it is also listed in sitemap.xml." />
         <TextField path="footer.copyright" label="Copyright line" max={160} hint="{year} becomes the current year and {site} the site name." />
         <p className="text-sm text-fg-subtle">Policy links and “Privacy choices” (cookie consent) are always shown: they are required.</p>
       </Panel>

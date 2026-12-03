@@ -240,6 +240,7 @@ function destinations(ctx: Ctx) {
     { href: "/projects", label: "Projects" },
     { href: "/search", label: "Search" },
     { href: "/hire-me", label: "Hire me" },
+    { href: "/sitemap", label: "Sitemap" },
     { href: "/feed.xml", label: "RSS feed" },
     { href: "/login", label: "Sign in" },
     ...ctx.pages.map((p) => ({ href: p.path, label: p.title })),

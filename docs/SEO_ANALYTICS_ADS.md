@@ -31,6 +31,10 @@ CSS, JavaScript, fonts and media are never blocked. Media responses (`/media/…
 - `/sitemap.xml` (canonical, indexable, published URLs only, `lastmod` from the last substantive update, image entries
   for covers) and `/news-sitemap.xml`; regenerated per request, so publishing/unpublishing is reflected immediately.
   Split with `generateSitemaps` if it ever nears 50,000 URLs (a warning is logged at 45,000).
+- `/sitemap`, the readers' sitemap (D-121): the same URLs as `/sitemap.xml` (`sitemapEntries()` in
+  `src/lib/seo/sitemap.ts` feeds both; `tests/html-sitemap.test.ts` checks they match), grouped as Pages, Topics,
+  Authors and each section's articles by category. Canonical, indexable, `BreadcrumbList` JSON-LD. Appearance →
+  Footer → Sitemap link (off by default) links to it from the footer and then also lists it in `/sitemap.xml`.
 - `/feed.xml` and per-category feeds (RSS 2.0).
 - JSON-LD: `WebSite`, `Organization`, `Person`/`ProfilePage` for authors, `BlogPosting`/`NewsArticle` for articles
   (headline, description, canonical URL, image, `datePublished`, `dateModified`, author), `BreadcrumbList` where

@@ -18,6 +18,7 @@ import { ConflictError, unsafeLinks } from "./posts";
 export const RESERVED_PAGE_SLUGS = new Set([
   "admin", "api", "account", "login", "setup", "search", "media", "images", "authors", "category", "tag",
   "blog", "news", "projects", "feed", "page", "user-manual", "invoice", "_next", "favicon.ico", "robots.txt", "sitemap.xml",
+  "sitemap",
 ]);
 
 const pageInput = z.object({
@@ -120,8 +121,9 @@ export async function savePage(actor: Actor, originalSlug: string | null, raw: u
     return row;
   });
   invalidateContent();
-  // Cloudflare's copy of the page (and of its old address after a rename) and the home page (lib/cdn-purge.ts).
-  queueCdnPurge({ paths: [`/${saved.slug}`, ...(originalSlug && originalSlug !== saved.slug ? [`/${originalSlug}`] : []), "/"] });
+  // Cloudflare's copy of the page (and of its old address after a rename), the home page and both sitemaps, which list
+  // pages (lib/cdn-purge.ts).
+  queueCdnPurge({ paths: [`/${saved.slug}`, ...(originalSlug && originalSlug !== saved.slug ? [`/${originalSlug}`] : []), "/", "/sitemap.xml", "/sitemap"] });
   return saved;
 }
 
@@ -132,7 +134,7 @@ export async function trashPage(actor: Actor, slug: string) {
   await db.update(schema.page).set({ deletedAt: new Date() }).where(eq(schema.page.slug, slug));
   await audit(actor, "page.trash", slug);
   invalidateContent();
-  queueCdnPurge({ paths: [`/${slug}`, "/"] });
+  queueCdnPurge({ paths: [`/${slug}`, "/", "/sitemap.xml", "/sitemap"] });
 }
 
 export async function restorePage(actor: Actor, slug: string) {
@@ -141,7 +143,7 @@ export async function restorePage(actor: Actor, slug: string) {
   await db.update(schema.page).set({ deletedAt: null }).where(eq(schema.page.slug, slug));
   await audit(actor, "page.restore", slug);
   invalidateContent();
-  queueCdnPurge({ paths: [`/${slug}`, "/"] });
+  queueCdnPurge({ paths: [`/${slug}`, "/", "/sitemap.xml", "/sitemap"] });
 }
 
 /** Permanent deletion, only from the trash. */

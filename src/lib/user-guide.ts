@@ -1102,6 +1102,11 @@ const faqs: GuideEntry[] = [
   faq("faq-undo-design", "Site settings", "I published an appearance change by mistake. Can I undo it?", [
     "Yes. Appearance keeps a history; roll back to the previous version.",
   ], { href: "/admin/appearance", adminOnly: true, keywords: ["undo", "rollback", "revert", "design", "theme"] }),
+  faq("faq-html-sitemap", "Site settings", "Is there a sitemap page for readers?", [
+    "Yes: /sitemap lists every page, topic, author and published article, the articles grouped by section (Articles, News, Projects) and topic, newest first. It is made from the same list as sitemap.xml, so the two always show the same addresses.",
+    "Left out of both: drafts, posts waiting for review or scheduled for later, the trash, posts and pages marked noindex, posts whose canonical URL points to another site, and topic pages too thin to be indexed (they show as plain headings). Members-only posts are listed, because readers see their free preview.",
+    "The page is always there and search engines may index it. To link to it, turn on Appearance → Footer → Sitemap link and publish: the footer then shows Sitemap next to the policy links, and sitemap.xml lists /sitemap too. You can also add it to any menu.",
+  ], { href: "/admin/appearance", keywords: ["sitemap", "html sitemap", "site map", "all pages", "archive", "index of articles", "footer link"] }),
   faq("faq-who-changed", "Operations", "How do I find out who changed something?", [
     "Admin → Audit log records every change made from the admin or the API, and every sign-in, with the person, time, IP and browser.",
   ], { href: "/admin/audit", adminOnly: true, keywords: ["who", "changed", "history", "audit"] }),

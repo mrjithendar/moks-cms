@@ -169,6 +169,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Social profile links"),
       r("RSS feed link"),
       r("Contact email and location", "From General → Contact."),
+      r("Sitemap link", "A Sitemap link next to the policy links, to the readers' sitemap at /sitemap: every page, topic and article, grouped by section and topic, from the same list as sitemap.xml. The page is there either way; while linked it is also listed in sitemap.xml.", "off"),
       r("Copyright line", "{year} becomes the current year and {site} the site name. Policy links and Privacy choices are always present."),
     ],
   },
