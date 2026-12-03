@@ -32,6 +32,8 @@ export type PostFormValue = {
   membersOnly: boolean;
   /** null = the site default. */
   previewPercent: number | null;
+  /** Extra schema.org JSON-LD (D-130); null = none. */
+  customJsonLd: string | null;
   /** One of the site's key articles (D-127); an editorial flag, not frontmatter. */
   cornerstone: boolean;
 };
@@ -75,6 +77,7 @@ export function rowToForm(row: RowLike): PostFormValue {
     noindex: (row.noindex as boolean) ?? false,
     membersOnly: (row.membersOnly ?? row.members_only) === true,
     previewPercent: typeof (row.previewPercent ?? row.preview_percent) === "number" ? ((row.previewPercent ?? row.preview_percent) as number) : null,
+    customJsonLd: str(row.customJsonLd ?? row.custom_json_ld),
     cornerstone: row.cornerstone === true,
   };
 }

@@ -33,6 +33,7 @@ export function articleRow(a: Article, authorId: string) {
     related: fm.related,
     membersOnly: fm.membersOnly,
     previewPercent: fm.previewPercent ?? null,
+    customJsonLd: fm.customJsonLd ?? null,
     authorId,
   };
 }

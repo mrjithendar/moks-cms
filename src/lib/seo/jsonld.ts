@@ -1,9 +1,11 @@
 import { absoluteUrl, site, siteUrl } from "@/config/site";
 import type { ContentType } from "@/config/taxonomy";
 import type { Article, Author } from "@/lib/content";
+import { faqItems, type FaqBlock } from "@/lib/mdx/faq-markup";
 import { canonicalFor } from "./canonical";
+import { ARTICLE_FRAGMENT, FAQ_FRAGMENT, pageNodeIds, parseCustomJsonLd, type PageIds } from "./custom-jsonld";
 
-type JsonLdObject = { "@context"?: "https://schema.org"; "@type": string; [key: string]: unknown };
+export type JsonLdObject = { "@context"?: "https://schema.org"; "@type": string | string[]; [key: string]: unknown };
 
 /** Serialize for a <script type="application/ld+json"> block; escaping "<" prevents breaking out of the tag. */
 export function serializeJsonLd(data: JsonLdObject | JsonLdObject[]): string {
@@ -63,6 +65,9 @@ const articleType: Record<ContentType, string> = {
   project: "CreativeWork",
 };
 
+/** The article node's @id (D-130): the page's own URL + #article. Custom JSON-LD may never define a node with it. */
+export const articleNodeId = (article: Pick<Article, "path">) => `${absoluteUrl(article.path)}${ARTICLE_FRAGMENT}`;
+
 /** Article markup. Every value mirrors what the article page renders; `section` is the category's display label. */
 export function articleLd(article: Article, author: Author, section: string = article.frontmatter.category): JsonLdObject {
   const fm = article.frontmatter;
@@ -74,6 +79,7 @@ export function articleLd(article: Article, author: Author, section: string = ar
   return {
     "@context": "https://schema.org",
     "@type": type,
+    "@id": articleNodeId(article),
     [isArticle ? "headline" : "name"]: fm.title,
     description: fm.description,
     url: canonicalFor(article),
@@ -104,4 +110,33 @@ export function breadcrumbLd(crumbs: Crumb[]): JsonLdObject {
       item: absoluteUrl(crumb.path),
     })),
   };
+}
+
+/**
+ * FAQPage for the FAQ blocks a page renders (D-130): each answered question with its answer, built from the same parse
+ * as the visible FAQ section (lib/mdx/faq-markup.ts), so it says exactly what the page shows. Null without questions.
+ * `path` is the page's own path; `url` its canonical URL.
+ */
+export function faqPageLd(path: string, blocks: FaqBlock[], url: string = absoluteUrl(path)): JsonLdObject | null {
+  const items = faqItems(blocks);
+  if (items.length === 0) return null;
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${absoluteUrl(path)}${FAQ_FRAGMENT}`,
+    url,
+    inLanguage: site.language,
+    mainEntity: items.map((i) => ({ "@type": "Question", name: i.question, acceptedAnswer: { "@type": "Answer", text: i.answerHtml } })),
+  };
+}
+
+/** The ids custom JSON-LD on this article's page may not use (its own nodes, the publisher, the site, the author). */
+export function articlePageIds(article: Pick<Article, "path" | "frontmatter">, author?: Pick<Author, "path">): PageIds {
+  return pageNodeIds({ pageUrl: absoluteUrl(article.path), canonical: canonicalFor(article as Article), siteUrl: siteUrl(), authorUrl: author ? absoluteUrl(author.path) : undefined });
+}
+
+/** The post's custom JSON-LD nodes (D-130), checked again as the page is rendered; an invalid value adds nothing. */
+export function customLd(article: Article, author: Author): JsonLdObject[] {
+  const r = parseCustomJsonLd(article.frontmatter.customJsonLd, articlePageIds(article, author));
+  return r.ok ? r.nodes : [];
 }

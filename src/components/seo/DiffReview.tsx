@@ -352,7 +352,7 @@ export function DiffReview({ draft: initial, article, base, evidence, submission
           <li>{accepted} accepted change{accepted === 1 ? "" : "s"} {accepted === 1 ? "is" : "are"} saved to <strong className="text-fg">{article.path}</strong> as a new revision, through the editor&apos;s normal update (your permissions apply). {changes.length - accepted} rejected or undecided change{changes.length - accepted === 1 ? " is" : "s are"} left out.</li>
           <li>{sum && changes.some((c) => c.decision === "accepted" && ["heading", "paragraph_edit", "paragraph_add", "code_block"].includes(c.type)) ? "Body text changes: the “Updated” date and the sitemap’s lastmod move to now." : "Only metadata/links/alt text: the “Updated” date and sitemap lastmod stay as they are."}</li>
           <li>The page, sitemap and listings are refreshed.</li>
-          <li>The live page is checked (HTTP 200, self-canonical, not noindex, expected title, valid JSON-LD). If a check fails, nothing is submitted and you get a one-click rollback.</li>
+          <li>The live page is checked (HTTP 200, self-canonical, not noindex, expected title, valid JSON-LD, FAQ and custom structured data matching the post). If a check fails, nothing is submitted and you get a one-click rollback.</li>
           <li>Then it is submitted: IndexNow (Bing, Yandex, Seznam, Naver…) and a Search Console sitemap resubmission; a URL Inspection check runs ~2–3 days later.</li>
           <li>Before/after metrics are recorded at 28 and 56 days.</li>
         </ol>

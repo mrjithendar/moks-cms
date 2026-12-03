@@ -6,6 +6,7 @@ import * as runtime from "react/jsx-runtime";
 import rehypeSlug from "rehype-slug";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
+import { faqBlocks, type FaqBlock } from "./faq-markup";
 import { collectHeadings, demoteH1, type Heading } from "./headings";
 import { remarkShortcodes } from "./shortcodes";
 import { rehypeSafeUrls } from "./safe-urls";
@@ -51,7 +52,8 @@ const fenceMetaTransformer: ShikiTransformer = {
   },
 };
 
-export type CompiledMdx = { Content: MDXContent; headings: Heading[] };
+/** `faq`: the body's FAQ blocks as rendered, for the page's FAQPage JSON-LD (D-130; lib/mdx/faq-markup.ts). */
+export type CompiledMdx = { Content: MDXContent; headings: Heading[]; faq: FaqBlock[] };
 
 const compiled = new Map<string, CompiledMdx>();
 const MAX_CACHED = 300;
@@ -65,12 +67,13 @@ export async function compileMdx(source: string): Promise<CompiledMdx> {
   const hit = compiled.get(source);
   if (hit) return hit;
   const headings: Heading[] = [];
+  let faq: FaqBlock[] = [];
   const { default: Content } = await evaluate(source, {
     ...runtime,
     format: "md",
     development: false,
     // GFM: tables, strikethrough, task lists, autolinks.
-    remarkPlugins: [remarkGfm, remarkDirective, remarkShortcodes],
+    remarkPlugins: [remarkGfm, remarkDirective, [remarkShortcodes, { onFaq: (found: Parameters<typeof faqBlocks>[0]) => void (faq = faqBlocks(found)) }]],
     rehypePlugins: [
       demoteH1,
       rehypeSlug,
@@ -88,7 +91,7 @@ export async function compileMdx(source: string): Promise<CompiledMdx> {
       ],
     ],
   });
-  const result = { Content, headings };
+  const result = { Content, headings, faq };
   if (compiled.size >= MAX_CACHED) compiled.delete(compiled.keys().next().value!);
   compiled.set(source, result);
   return result;

@@ -136,7 +136,7 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
         <ol className="list-decimal space-y-1 pl-5 text-sm text-fg-muted">
           <li>Your approval is recorded; the agent run resumes with it (it cannot publish without it).</li>
           <li>The CMS draft post gets this title, meta description and body and is published through the editor&apos;s normal update.</li>
-          <li>The live page is checked (HTTP 200, self-canonical, indexable, title, JSON-LD); only then search engines are notified.</li>
+          <li>The live page is checked (HTTP 200, self-canonical, indexable, title, JSON-LD including FAQ and custom structured data); only then search engines are notified.</li>
         </ol>
       </Dialog>
       <Dialog open={dialog === "reject"} onClose={() => setDialog(null)} title="Reject this draft?" footer={<><Button variant="ghost" onClick={() => setDialog(null)}>Cancel</Button><Button variant="danger" disabled={busy} onClick={() => act(`/api/admin/seo/drafts/${draft.id}/reject`, { reason: text || null })}>Reject draft</Button></>}>

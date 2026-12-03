@@ -16,6 +16,7 @@ import { queueCdnPurge } from "./cdn-purge";
 import { queueIndexNow } from "./indexnow";
 import { log } from "./log";
 import { queueRagSync, syncable } from "./rag/sync";
+import { pageNodeIds, parseCustomJsonLd } from "./seo/custom-jsonld";
 import { clearAutosave, recordRevision } from "./revisions";
 
 export type Actor = { id: string; role: Role; label: string };
@@ -51,6 +52,8 @@ export const postInput = z.object({
   previewPercent: z.number().int().min(5, "The members preview must be 5–95 %.").max(95, "The members preview must be 5–95 %.").nullish(),
   /** One of the site's key articles (D-127). Stored on the row only: readers never see it, so it is not frontmatter. */
   cornerstone: z.boolean().default(false),
+  /** Extra schema.org JSON-LD (D-130). The real limits (16 KiB, allowed types, ids) are checked in validate(). */
+  customJsonLd: z.string().max(200_000).nullish(),
 });
 
 export type PostInput = z.input<typeof postInput>;
@@ -137,8 +140,16 @@ async function validate(input: ParsedInput, authorId: string, selfId?: string, i
     socialDescription: input.socialDescription?.trim() || undefined,
     socialImage: input.socialImage ?? undefined,
     previewPercent: input.previewPercent ?? undefined,
+    customJsonLd: input.customJsonLd?.trim() || undefined,
   });
   const issues = result.success ? [] : result.error.issues.map((i) => `${i.path.join(".") || "post"}: ${i.message}`);
+  // D-130: allowed types, size, never the page's own node ids. Like any issue: a "to fix" note on a draft, blocks publishing.
+  if (input.customJsonLd?.trim()) {
+    const site = (process.env.SITE_URL ?? "https://jithendar.com").replace(/\/+$/, "");
+    const pageUrl = data(input).ownUrl;
+    const custom = parseCustomJsonLd(input.customJsonLd, pageNodeIds({ pageUrl, canonical: input.canonicalUrl || pageUrl, siteUrl: site, authorUrl: `${site}/authors/${author}` }));
+    if (!custom.ok) issues.push(`customJsonLd: ${custom.error}`);
+  }
   if (!(await getCategoryMap()).has(input.category)) issues.push(`category: "${input.category}" does not exist`);
 
   for (const ref of imageRefs(input.body)) {
@@ -224,6 +235,7 @@ function toRow(input: ParsedInput, data: Awaited<ReturnType<typeof validate>>["d
     membersOnly: data.membersOnly,
     previewPercent: data.previewPercent ?? null,
     cornerstone: input.cornerstone,
+    customJsonLd: input.customJsonLd?.trim() || null,
     savedAt: new Date(),
   };
 }
@@ -250,7 +262,7 @@ function visiblePath(row: PostRow, now = Date.now()): string | null {
 }
 
 /** Fields readers or search engines can see. A save that changes none of them is not worth a search-engine ping. */
-const VISIBLE_FIELDS = ["collection", "slug", "title", "description", "body", "category", "tags", "contentType", "status", "publishedAt", "updatedAt", "canonicalUrl", "featuredImage", "sources", "corrections", "sponsored", "sponsor", "related", "seoTitle", "seoDescription", "socialTitle", "socialDescription", "socialImage", "noindex", "membersOnly", "previewPercent", "deletedAt"] as const;
+const VISIBLE_FIELDS = ["collection", "slug", "title", "description", "body", "category", "tags", "contentType", "status", "publishedAt", "updatedAt", "canonicalUrl", "featuredImage", "sources", "corrections", "sponsored", "sponsor", "related", "seoTitle", "seoDescription", "socialTitle", "socialDescription", "socialImage", "noindex", "membersOnly", "previewPercent", "customJsonLd", "deletedAt"] as const;
 export function visibleChange(before: PostRow, after: PostRow): boolean {
   return VISIBLE_FIELDS.some((f) => JSON.stringify(before[f] ?? null) !== JSON.stringify(after[f] ?? null));
 }

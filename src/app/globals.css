@@ -527,6 +527,13 @@ nav a[aria-current="location"] {
 }
 .prose details.shortcode-details summary { @apply cursor-pointer font-semibold text-fg; }
 
+/* FAQ block (D-130): the questions are real headings, each answer under its question. */
+.prose .shortcode-faq { @apply my-10 border-t border-line pt-2; }
+.prose .shortcode-faq .faq-item { @apply border-b border-line py-1; }
+.prose .shortcode-faq .faq-item:last-child { @apply border-b-0; }
+.prose .shortcode-faq .faq-item > h3 { @apply mt-5 mb-2; }
+.prose .shortcode-faq .faq-answer > :first-child { @apply mt-0; }
+
 /* --- Comments ------------------------------------------------------------------------------- */
 
 /* Rendered comment Markdown (lib/comment-markdown): compact reading text with the article's link and code styles. */
