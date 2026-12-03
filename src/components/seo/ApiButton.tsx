@@ -8,7 +8,7 @@ import { Button, type ButtonVariant } from "@/components/ui/form";
  * Calls an /api/admin/seo endpoint with a JSON body and refreshes the page. Shows the API's own message (errors
  * are already redacted server-side). `confirm` asks first for anything that queues heavy work.
  */
-export function ApiButton({ url, method = "POST", body, label, confirm, variant = "secondary", size = "sm", onDone }: {
+export function ApiButton({ url, method = "POST", body, label, confirm, variant = "secondary", size = "sm", followHref, onDone }: {
   url: string;
   method?: "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
@@ -16,6 +16,7 @@ export function ApiButton({ url, method = "POST", body, label, confirm, variant 
   confirm?: string;
   variant?: ButtonVariant;
   size?: "sm" | "md";
+  followHref?: boolean;
   onDone?: (data: unknown) => void;
 }) {
   const router = useRouter();
@@ -34,12 +35,13 @@ export function ApiButton({ url, method = "POST", body, label, confirm, variant 
           setMsg(null);
           try {
             const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-            const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; reference?: string };
+            const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; reference?: string; href?: string };
             if (!res.ok) setMsg({ ok: false, text: [data.error ?? `HTTP ${res.status}`, ...(data.issues ?? [])].join(" ") + (data.reference ? ` (ref ${data.reference})` : "") });
             else {
               setMsg({ ok: true, text: "Done." });
               onDone?.(data);
-              router.refresh();
+              if (followHref && typeof data.href === "string" && data.href.startsWith("/")) router.push(data.href);
+              else router.refresh();
             }
           } catch {
             setMsg({ ok: false, text: "Network error." });

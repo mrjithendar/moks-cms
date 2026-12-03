@@ -5,10 +5,24 @@ flag topics whose latest complete UTC day jumped well above their recent median.
 unscheduled idea on the editorial calendar (`source: "x"`). Nothing is drafted, scheduled or published automatically, and
 no post text is ever read — counts only.
 
-Code: `src/lib/seo-intel/x-topics.ts`, `src/app/api/admin/seo/x-topics/run/route.ts`, `src/lib/seo-intel/calendar-auto.ts`
-(`addXSpikeIdeas`). Table: migration `0053_seo_x_topic_counts.sql`. Token: **Settings → Integrations → X API**
-(`X_BEARER_TOKEN`). Topics and thresholds: **Settings → Search & SEO → Data sources → X topic spikes**. Status and
-**Run now**: **Settings → Search & SEO → Search Console & GA4 → X topic spikes**.
+Code: `src/lib/seo-intel/x-topics.ts`, `src/lib/seo-intel/x-topics-callbacks.ts`, `seo-agent/app/flows/x_topic_spikes.py`,
+`src/app/api/admin/seo/x-topics/run/route.ts`, `src/lib/seo-intel/calendar-auto.ts` (`addXSpikeIdeas`). Table: migration
+`0053_seo_x_topic_counts.sql`. Token: **Settings → Integrations → X API** (`X_BEARER_TOKEN`). Topics and thresholds:
+**Settings → Search & SEO → Data sources → X topic spikes**. Status, **Run now** and link to the latest CrewAI run log:
+**Settings → Search & SEO → Search Console & GA4 → X topic spikes**.
+
+## Execution & detailed logs
+
+With the SEO agent installed, both **Run now** and the daily `hourUtc` schedule run **`x_topic_spikes_flow`** on CrewAI
+(`AI & SEO → Runs`), logging step by step:
+1. **`plan`**: reads fresh settings, token source (`admin` or `env`, never the token), configured topics, spike
+   thresholds and remaining monthly request cap (`GET /x-topics/plan`).
+2. **`check`**: queries X API v2 one topic at a time (`POST /x-topics/check`), logging each topic's query, latest
+   complete UTC day, post count, 6-day median baseline, spike ratio, 7-day bucket breakdown, latency and any X API error.
+3. **`finish`**: adds unscheduled editorial calendar ideas for spiking topics and records one `seo_sync_jobs` row
+   (`POST /x-topics/finish`) so monthly request accounting and **Tools → Data sync** stay in sync.
+
+Without the SEO agent, the web worker falls back to the in-process `x_topic_counts` job using the same logic.
 
 ## How it works
 
