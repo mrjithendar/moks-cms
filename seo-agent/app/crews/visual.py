@@ -309,14 +309,46 @@ AS_WRITTEN_REVIEW = (
 )
 
 
-def prompt_problems(prompt: str, words: bool) -> list[str]:
-    """What is wrong with a written prompt, in words the prompt writer can act on; empty when nothing is."""
+def prompt_problems(prompt: str, words: bool, labels: list[str] | None = None) -> list[str]:
+    """What is wrong with a written prompt, in words the prompt writer can act on; empty when nothing is. `labels` (a
+    labelled look) are the brief's labels after checked_labels: a quoted word that is not one of them is a problem."""
     problems = []
     if len(prompt) > PROMPT_MAX:
         problems.append(f"it is at most {PROMPT_MAX} characters (it is {len(prompt)})")
     if not words and _ASKS_FOR_TEXT.search(prompt):
         problems.append("it asks for no labels, captions or other text: this look has no words")
+    if words and labels is not None:
+        stray = stray_labels(prompt, labels)
+        if stray:
+            problems.append(f"it quotes only these labels, exactly: {json.dumps(labels, ensure_ascii=False)} (remove {', '.join(stray)})")
     return problems
+
+
+_QUOTED = re.compile(r"[\"“]([^\"”\n]{1,40})[\"”]")
+
+
+def stray_labels(prompt: str, labels: list[str]) -> list[str]:
+    """Quoted words in a labelled prompt that are not among the checked labels. The prompt writer works from the brief
+    before checked_labels drops the labels the article does not contain, so a dropped label can still be quoted in the
+    prompt: the image model then draws it and the reviewer turns the image down for an extra word."""
+    allowed = {_squash(x) for x in labels}
+    out: list[str] = []
+    for m in _QUOTED.finditer(prompt):
+        word = m.group(1).strip()
+        if word and _squash(word) not in allowed and word not in out:
+            out.append(word)
+    return out
+
+
+def drop_quoted(prompt: str, words: list[str]) -> str:
+    """The last resort for stray labels: each quoted occurrence goes, with a comma or \"and\" left dangling by it."""
+    out = prompt
+    for w in words:
+        out = re.sub(rf"\s*[\"“]{re.escape(w)}[\"”]", "", out)
+    out = re.sub(r"\s+([,.;:])", r"\1", out)
+    out = re.sub(r",?\s*\b(?:and|or|then|to|with|labelled|labeled)\b,?\s*(?=[.;:])", "", out)
+    out = re.sub(r",\s*(?=[,.;:])", "", out)
+    return " ".join(out.split())
 
 
 def cut_prompt(prompt: str, words: bool) -> str:
@@ -411,17 +443,19 @@ class VisualCrew:
                 log.info(f"Labels from the article: {', '.join(brief.labels)[:300]}", extra={"event": "visual_labels", "kept": len(brief.labels)})
         if plan is None or len(plan.prompt.strip()) < 10:
             return PlanResult(brief.model_dump() if brief else None, "", "incomplete", reason or "the prompt engineer's output did not match the schema", o.tokens, o.cost_usd)
-        plan, cost, tokens = await self.tidy(cfg, plan, kind, words)
+        plan, cost, tokens = await self.tidy(cfg, plan, kind, words, brief.labels if words and isinstance(brief, LabelledBrief) else None)
         return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens + tokens, o.cost_usd + cost)
 
-    async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool) -> tuple[PromptPlan, float, int]:
-        """A prompt too long, or asking for text in a look without words, goes back to the prompt writer once (a plain
-        model call as that agent); if the rewrite still fails, cut_prompt. Never fails the run."""
+    async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool, labels: list[str] | None = None) -> tuple[PromptPlan, float, int]:
+        """A prompt too long, asking for text in a look without words, or quoting a label checked_labels dropped goes
+        back to the prompt writer once (a plain model call as that agent); if the rewrite still fails, cut_prompt (and
+        drop_quoted for stray labels). Never fails the run."""
         text = " ".join(plan.prompt.split())
-        problems = prompt_problems(text, words)
+        problems = prompt_problems(text, words, labels)
         if not problems:
             return plan, 0.0, 0
-        if words or not _ASKS_FOR_TEXT.search(text):  # only too long: a sentence cut keeps it whole up to PROMPT_MAX
+        stray = stray_labels(text, labels) if words and labels is not None else []
+        if not stray and (words or not _ASKS_FOR_TEXT.search(text)):  # only too long: a sentence cut keeps it whole up to PROMPT_MAX
             cut = cut_prompt(plan.prompt, words)
             log.info(f"Prompt cut at a sentence ({'; '.join(problems)}): {len(text):,} → {len(cut):,} characters", extra={"event": "visual_prompt_cut"})
             return PromptPlan(prompt=cut, avoid=plan.avoid), 0.0, 0
@@ -440,12 +474,12 @@ class VisualCrew:
         try:
             value, usage = await self.llm.structured(spec, PromptPlan)
             cost, tokens = usage.cost_usd(), usage.total_tokens
-            if len(value.prompt.strip()) >= 10 and not prompt_problems(" ".join(value.prompt.split()), words):
+            if len(value.prompt.strip()) >= 10 and not prompt_problems(" ".join(value.prompt.split()), words, labels):
                 log.info(f"Prompt rewritten ({'; '.join(problems)}): {len(plan.prompt):,} → {len(value.prompt):,} characters", extra={"event": "visual_prompt_tidied"})
                 return PromptPlan(prompt=value.prompt, avoid=value.avoid or plan.avoid), cost, tokens
         except (InvalidOutput, Refused, GatewayError) as e:
             log.warning(f"Prompt rewrite failed ({type(e).__name__}); the prompt is cut instead", extra={"event": "visual_prompt_tidy_failed"})
-        cut = cut_prompt(plan.prompt, words)
+        cut = cut_prompt(drop_quoted(plan.prompt, stray) if stray else plan.prompt, words)
         log.warning(f"Prompt cut ({'; '.join(problems)}): {len(plan.prompt):,} → {len(cut):,} characters", extra={"event": "visual_prompt_cut"})
         return PromptPlan(prompt=cut, avoid=plan.avoid), cost, tokens
 

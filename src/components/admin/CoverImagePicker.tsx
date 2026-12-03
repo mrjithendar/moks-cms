@@ -4,6 +4,7 @@ import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeaturedImage } from "@/db/schema";
 import { Button, Field, Input } from "@/components/ui/form";
 import { GenerateImageDialog, type GenerateOptions } from "./GenerateImageDialog";
+import { GenerateInfographicDialog } from "./GenerateInfographicDialog";
 import { MediaPicker } from "./MediaPicker";
 
 const clamp = (n: number) => Math.round(Math.min(Math.max(n, 0), 100));
@@ -27,6 +28,7 @@ export function CoverImagePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [charting, setCharting] = useState(false);
   const focalX = value?.focalX ?? 50;
   const focalY = value?.focalY ?? 50;
 
@@ -51,6 +53,11 @@ export function CoverImagePicker({
         ✨ {value ? "Generate a new image" : "Generate image"}
       </Button>
       {!generate.enabled && generate.reason && <p className="text-xs text-fg-subtle">{generate.reason}</p>}
+      {generate.infographic?.enabled && (
+        <Button type="button" variant="secondary" className="w-full" onClick={() => setCharting(true)} title="An infographic of the content's key numbers, steps or comparison, drawn with exact words">
+          📊 {value ? "Use an infographic instead" : "Make an infographic cover"}
+        </Button>
+      )}
     </div>
   );
 
@@ -129,6 +136,23 @@ export function CoverImagePicker({
           context={context}
           options={generate}
           replacing={Boolean(value)}
+        />
+      )}
+      {generate?.infographic?.enabled && (
+        <GenerateInfographicDialog
+          open={charting}
+          onClose={() => setCharting(false)}
+          onAccept={(image) => {
+            onChange(image);
+            setCharting(false);
+          }}
+          title={generate.title}
+          summary={generate.summary}
+          body={generate.body ?? ""}
+          context={context}
+          canDraft={generate.infographic.draft}
+          defaultShape="landscape"
+          acceptLabel="Use as cover"
         />
       )}
     </div>

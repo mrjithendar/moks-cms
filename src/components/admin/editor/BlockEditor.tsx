@@ -13,6 +13,7 @@ import { editorExtensions, fidelity, isSafeUrl, ProtectedBlock } from "@/lib/edi
 import { embedUrl } from "@/lib/mdx/shortcodes";
 import { Dialog } from "../Dialog";
 import { GenerateImageDialog, type GenerateOptions } from "../GenerateImageDialog";
+import { GenerateInfographicDialog } from "../GenerateInfographicDialog";
 import { GenerateVideoDialog, type InsertedVideo } from "../GenerateVideoDialog";
 import { MediaPicker } from "../MediaPicker";
 
@@ -122,7 +123,7 @@ const ProtectedBlockView = ProtectedBlock.extend({
  * ------------------------------------------------------------------------------------------- */
 
 type BlockDef = { id: string; label: string; keywords: string; run: (e: Editor, ui: InserterUi) => void };
-type InserterUi = { pickImage: () => void; generateImage: () => void; generateVideo: () => void; ask: (q: AskRequest) => void };
+type InserterUi = { pickImage: () => void; generateImage: () => void; generateVideo: () => void; infographic: () => void; ask: (q: AskRequest) => void };
 type AskRequest = { title: string; fields: { name: string; label: string; hint?: string; placeholder?: string; options?: string[] }[]; submit: (v: Record<string, string>) => string | null };
 
 const insertShortcode = (e: Editor, source: string) => e.chain().focus().insertContent({ type: "protectedBlock", attrs: { source } }).run();
@@ -140,6 +141,7 @@ export const BLOCKS: BlockDef[] = [
   { id: "table", label: "Table", keywords: "grid", run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: "image", label: "Image", keywords: "picture photo figure caption", run: (_e, ui) => ui.pickImage() },
   { id: "generate-image", label: "Generate image (AI)", keywords: "generate ai illustration picture diagram create", run: (_e, ui) => ui.generateImage() },
+  { id: "infographic", label: "Infographic (exact words and numbers)", keywords: "infographic chart stats numbers figures steps process timeline comparison checklist takeaways data visual", run: (_e, ui) => ui.infographic() },
   { id: "generate-video", label: "Generate video or GIF-style loop (AI)", keywords: "generate ai video gif animation clip loop create", run: (_e, ui) => ui.generateVideo() },
   {
     id: "gallery",
@@ -239,11 +241,12 @@ function Tool({ label, active, onClick, children, disabled }: { label: string; a
 }
 
 /** The two "Generate" buttons; each is shown disabled with the reason as its tooltip when it is not configured. */
-type GenerateTools = { image: { enabled: boolean; reason?: string }; video?: { enabled: boolean; reason?: string }; onImage: () => void; onVideo: () => void };
-function GenerateTools({ image, video, onImage, onVideo }: GenerateTools) {
+type GenerateTools = { image: { enabled: boolean; reason?: string }; video?: { enabled: boolean; reason?: string }; infographic?: { enabled: boolean; reason?: string }; onImage: () => void; onVideo: () => void; onInfographic: () => void };
+function GenerateTools({ image, video, infographic, onImage, onVideo, onInfographic }: GenerateTools) {
   return (
     <>
       <Tool label={image.enabled ? "Generate an image with AI for the selected text or this section" : (image.reason ?? "Image generation is not configured.")} onClick={onImage} disabled={!image.enabled}>✨🖼</Tool>
+      {infographic && <Tool label={infographic.enabled ? "Make an infographic (exact words and numbers) from the selected text, this section or the whole text" : (infographic.reason ?? "Infographics are not available here.")} onClick={onInfographic} disabled={!infographic.enabled}>📊</Tool>}
       {video && <Tool label={video.enabled ? "Generate a short video or GIF-style loop with AI for the selected text or this section" : (video.reason ?? "Video generation is not configured.")} onClick={onVideo} disabled={!video.enabled}>✨🎬</Tool>}
     </>
   );
@@ -377,6 +380,8 @@ export function BlockEditor({
   const [picker, setPicker] = useState(false);
   /** Open "Generate" dialog. `hint` is set for in-article generation (the selection or section); the picker's own button has none. */
   const [generating, setGenerating] = useState<{ kind: "image" | "video"; hint?: string } | null>(null);
+  /** Open "Make an infographic" dialog, with the selection or section as its focus (D-141). */
+  const [infographic, setInfographic] = useState<{ hint: string } | null>(null);
   /** `file` is set for a pasted or dropped image: it is uploaded (with the alt text) when the author clicks Insert. */
   const [imageDialog, setImageDialog] = useState<{ src: string; alt: string; width: number; height: number; file?: File } | null>(null);
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -429,7 +434,14 @@ export function BlockEditor({
     setPasteError(null);
     setGenerating({ kind, hint: generationHint() });
   }
-  const ui: InserterUi = { pickImage: () => setPicker(true), generateImage: () => openGenerate("image"), generateVideo: () => openGenerate("video"), ask: (q) => setAsk({ ...q, values: {} }) };
+  /** Make an infographic from the text being written, or say why that is not available. */
+  function openInfographic() {
+    const status = generate?.infographic;
+    if (!status?.enabled) return setPasteError(status?.reason ?? "Infographics are not available here.");
+    setPasteError(null);
+    setInfographic({ hint: generationHint() });
+  }
+  const ui: InserterUi = { pickImage: () => setPicker(true), generateImage: () => openGenerate("image"), generateVideo: () => openGenerate("video"), infographic: openInfographic, ask: (q) => setAsk({ ...q, values: {} }) };
   const uiRef = useRef(ui);
   useEffect(() => {
     uiRef.current = ui;
@@ -608,11 +620,11 @@ export function BlockEditor({
           </div>
           <div className="min-w-0 flex-1">
             {mode === "visual" && editor && <Toolbar editor={editor} onInsert={() => setInserter(true)} onLink={setLink} onImage={() => setPicker(true)} onImageAlt={setImageAlt}
-              generate={generate && { image: generate, video: generate.video, onImage: () => openGenerate("image"), onVideo: () => openGenerate("video") }} />}
+              generate={generate && { image: generate, video: generate.video, infographic: generate.infographic, onImage: () => openGenerate("image"), onVideo: () => openGenerate("video"), onInfographic: openInfographic }} />}
             {mode === "source" && (
               <div className="flex gap-1">
                 <Tool label="Insert image" onClick={() => setPicker(true)}>🖼</Tool>
-                {generate && <GenerateTools image={generate} video={generate.video} onImage={() => openGenerate("image")} onVideo={() => openGenerate("video")} />}
+                {generate && <GenerateTools image={generate} video={generate.video} infographic={generate.infographic} onImage={() => openGenerate("image")} onVideo={() => openGenerate("video")} onInfographic={openInfographic} />}
               </div>
             )}
           </div>
@@ -664,12 +676,17 @@ export function BlockEditor({
 
       {/* Image: pick from the library (upload, paste or drop there), then alt text, caption and layout */}
       <MediaPicker open={picker} onClose={() => setPicker(false)} context={mediaContext} title="Insert an image"
-        generate={generate && { enabled: generate.enabled, reason: generate.reason, onClick: () => { setPicker(false); setGenerating({ kind: "image" }); } }}
+        generate={generate && { enabled: generate.enabled, reason: generate.reason, onClick: () => { setPicker(false); setGenerating({ kind: "image", hint: generationHint() }); } }}
         onSelect={(item) => { setPicker(false); setImageDialog({ src: item.src, alt: item.alt, width: item.width, height: item.height }); }} />
       {generate && (
         <GenerateImageDialog open={generating?.kind === "image"} onClose={() => setGenerating(null)} title={generate.title} summary={generate.summary} context={mediaContext}
           options={generate} replacing={false} acceptLabel="Insert image" hint={generating?.hint}
           onAccept={(img) => { setGenerating(null); setImageDialog({ src: img.src, alt: img.alt, width: img.width, height: img.height }); }} />
+      )}
+      {generate?.infographic?.enabled && (
+        <GenerateInfographicDialog open={Boolean(infographic)} onClose={() => setInfographic(null)} title={generate.title} summary={generate.summary} body={value} hint={infographic?.hint} context={mediaContext}
+          canDraft={generate.infographic.draft} defaultShape="portrait"
+          onAccept={(img) => { setInfographic(null); setImageDialog({ src: img.src, alt: img.alt, width: img.width, height: img.height }); }} />
       )}
       {generate?.video && (
         <GenerateVideoDialog open={generating?.kind === "video"} onClose={() => setGenerating(null)} title={generate.title} hint={generating?.hint ?? ""} context={mediaContext}

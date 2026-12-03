@@ -21,10 +21,22 @@ export type GenerateOptions = {
   sections?: string[];
   /** "Generate video" (GenerateVideoDialog); absent on surfaces that only take images. */
   video?: { enabled: boolean; reason?: string; destinations?: { id: string; label: string }[] };
+  /**
+   * Infographics (GenerateInfographicDialog, D-141): drawn by the site, so they need media storage only; `draft` says
+   * whether a text model can draft the content (LiteLLM configured). Absent: not offered.
+   */
+  infographic?: { enabled: boolean; reason?: string; draft: boolean };
+  /** The article's or page's current Markdown, for drafting an infographic from it. */
+  body?: string;
 };
 
-export function defaultPrompt(title: string, summary: string): string {
-  const parts = [`A cover illustration for a technology article titled "${title.trim() || "Untitled"}".`, summary.trim()];
+/**
+ * The prompt a cover starts from when it cannot start from a saved article (a page, or a post not saved yet): its
+ * title, summary and `##` section headings, so the model names what the content covers instead of guessing.
+ */
+export function defaultPrompt(title: string, summary: string, sections: string[] = []): string {
+  const heads = sections.filter(Boolean);
+  const parts = [`A cover illustration for a technology article titled "${title.trim() || "Untitled"}".`, summary.trim(), heads.length ? `Its sections: ${heads.join("; ")}.` : ""];
   return parts.filter(Boolean).join(" ");
 }
 
@@ -73,7 +85,7 @@ export function GenerateImageDialog({
         // The purpose's look is chosen visibly, so it also applies when the prompt is used as written (Explainer for covers).
         preset: purposeById(hint === undefined ? "featured" : "illustration").preset ?? "",
         source: fromArticle ? "summary" : "prompt",
-        prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary)) : inlinePrompt(title, hint),
+        prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary, options.sections)) : inlinePrompt(title, hint),
         // One image unless the person asks for more ("Number of images"; owner request 2026-12-01).
       }),
       rememberedEnhancement(),

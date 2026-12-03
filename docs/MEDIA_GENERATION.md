@@ -101,7 +101,8 @@ prompt, so "leave out" is part of the prompt text.
 Reference images use `/v1/images/edits`: say in the prompt whether you want a variation, a new background or a new
 style. **Not offered**: masked inpainting and outpainting (no mask editor here).
 
-Image models cannot write reliable text. Diagrams and infographics come out as shapes and icons; add labels afterwards.
+Image models cannot write reliable text. Diagrams and the image model's "Infographic" purpose come out as shapes and
+icons; for an infographic with exact words and numbers use **Infographics** (below), which the site draws itself.
 **Explainer** is the default look for an article's cover (2026-12-01): written from the cover the owner liked best (image
 generation #16), labelled left-to-right pipelines, a few people at screens, soft pastels, not crowded, no title text. The
 dialog shows the cover's look selected, so it applies with "Improve my prompt with AI" off as well, and the prompt box then
@@ -123,6 +124,33 @@ characters, or one asking for text in a look without words, goes back to the pro
 and is cut at a sentence if the rewrite still fails; the crew's avoid list is kept to 6 items of at most 40 characters,
 without "(e.g. …)" asides, because image models tend to draw what a prompt names. "Improve my prompt with AI" off skips
 all of this and sends the person's words.
+
+## Infographics (D-141)
+
+Infographics are **drawn by the web app**, not by the image model, so every label and number is exactly what the
+author wrote. In the post and page editors: 📊 in the toolbar or Insert → *Infographic* (inline; portrait by default),
+and *Make an infographic cover* under Featured image (landscape).
+
+1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, or "Choose for me"),
+   a shape (16:9 1600×900, 4:5 1080×1350, 1:1 1080×1080) and light or dark colours.
+2. **✨ Draft from the text** (needs LiteLLM): one text-model call reads the article's current text (saved or not) and an
+   optional focus (prefilled with the selected text or the current section). The model may only use the article's
+   facts; **an item with a figure the article does not contain is dropped** and listed, and figures in the title are
+   flagged. Or **Start blank** (no LiteLLM needed).
+3. Edit every field, **Preview** (drawn on the server, not stored), check the alt text (written from the items), then
+   **Insert infographic** / **Use as cover**: the PNG goes to the media library with the alt text, the full text in its
+   description and the tags `infographic` and the layout.
+
+| Concern | Where |
+|---|---|
+| Spec, limits, figure check, alt text | `src/lib/infographics/spec.ts` (pure, client-safe) |
+| Drawing (next/og: Satori + Resvg) | `src/lib/infographics/render.tsx` |
+| AI draft (`media_infographic` usage rows) | `src/lib/infographics/draft.ts` |
+| Preview and keep | `src/lib/infographics/service.ts`, `src/app/api/admin/media-gen/infographics/` |
+| Dialog | `src/components/admin/GenerateInfographicDialog.tsx` |
+
+Limits: 20 drafts per author per 10 minutes, 60 previews per 5 minutes. Only Latin text renders offline (other scripts
+and emoji make next/og fetch a font).
 
 ## Storage
 
