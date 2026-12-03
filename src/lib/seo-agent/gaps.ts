@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { mlDecision, mlQueryClusters } from "@/lib/seo-intel/ml";
-import { createItem } from "../seo-intel/calendar";
+import { createItemWithMeta } from "../seo-intel/calendar";
 import { clusterQueries } from "../seo-intel/keywords";
 import { safeQueries } from "../seo-intel/llm";
 
@@ -53,7 +53,7 @@ export async function askGapClusters(limit = 30): Promise<AskGapCluster[]> {
 }
 
 /** Send a cluster (by any member id) to the editorial calendar as an idea; marks every member "sent". */
-export async function sendGapToCalendar(gapId: number): Promise<{ calendarId: string }> {
+export async function sendGapToCalendar(gapId: number, opts: { fingerprint?: string; source?: string } = {}): Promise<{ calendarId: string | null }> {
   const db = await getDb();
   const [g] = rowsOf<{ cluster_id: number | null; cluster_label: string | null; sample_question: string; calendar_id: string | null }>(await db.execute(sql`select cluster_id, cluster_label, sample_question, calendar_id from seo_ask_gaps where id = ${gapId}`));
   if (!g) throw Object.assign(new Error("Question not found."), { status: 404 });
@@ -63,7 +63,20 @@ export async function sendGapToCalendar(gapId: number): Promise<{ calendarId: st
   );
   const asked = members.reduce((s, m) => s + Number(m.asked), 0);
   const title = g.sample_question.replace(/\?+$/, "").slice(0, 180);
-  const calendarId = await createItem({ title: title.length >= 5 ? title : `Reader question: ${title}`, notes: `Asked on site (Ask the Blog) ${asked} time(s), no article answered it.\n\n${members.slice(0, 10).map((m) => `- ${m.sample_question} (${m.asked}×)`).join("\n")}`.slice(0, 2000) });
+  const calendarId = await createItemWithMeta(
+    {
+      title: title.length >= 5 ? title : `Reader question: ${title}`,
+      notes: `Asked on site (Ask the Blog) ${asked} time(s), no article answered it.\n\n${members.slice(0, 10).map((m) => `- ${m.sample_question} (${m.asked}×)`).join("\n")}`.slice(0, 2000),
+    },
+    {
+      fingerprint: opts.fingerprint,
+      source: opts.source ?? "ask",
+      priorityScore: Math.min(0.85, 0.35 + Math.log10(Math.max(1, asked)) * 0.25),
+      priorityBand: asked >= 5 ? "high" : "medium",
+      evidence: [{ metric: "reader_questions", period: "all_time", value: asked, source: "ask" }],
+    },
+  );
+  if (!calendarId) return { calendarId: null };
   await db.execute(sql`update seo_ask_gaps set status = 'sent', calendar_id = ${calendarId} where id = any(${`{${members.map((m) => m.id).join(",")}}`}::bigint[])`);
   return { calendarId };
 }

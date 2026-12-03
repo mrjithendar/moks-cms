@@ -3,25 +3,49 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarActions } from "@/components/seo/CalendarActions";
+import { CalendarActions, type LinkablePostOption } from "@/components/seo/CalendarActions";
+import { CalendarBulkBar } from "@/components/seo/CalendarBulkBar";
+import { CalendarDayAddButton, CalendarGridChip } from "@/components/seo/CalendarGridControls";
 import { CalendarItemCard, DRAFT_LABEL } from "@/components/seo/CalendarItemCard";
 import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
+import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
-import { istToday, listCalendar, monthRange, PHASES, weekStartOf, type CalendarItem } from "@/lib/seo-intel/calendar";
+import { getCategories } from "@/lib/categories";
+import { istToday, listCalendar, listLinkablePosts, monthRange, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
+import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 
 export const metadata = { title: "Editorial calendar" };
 
-const SOURCE_LABEL: Record<CalendarItem["source"], string> = { measured: "Search Console", ml: "ML query clusters", analytics: "Google Analytics", x: "X topic spikes", ai: "AI (reader questions, Promotion)", editorial: "Editorial idea", manual: "Added by hand" };
+const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
+  measured: "Search Console",
+  ml: "ML query clusters",
+  analytics: "Google Analytics",
+  x: "X topic spikes",
+  ai: "AI (reader questions, Promotion)",
+  editorial: "Editorial idea",
+  manual: "Added by hand",
+};
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
 type Sort = keyof typeof SORTS;
-const CHIP: Record<string, string> = {
-  unscheduled: "bg-surface-sunken text-fg-muted",
-  scheduled: "bg-sky-100 text-sky-900 dark:bg-sky-500/15 dark:text-sky-200",
-  published: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200",
-};
+
+const GRID_CHIP = {
+  scheduled: "bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100",
+  planned: "border border-dashed border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100",
+  writing: "bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-100",
+  attention: "border border-red-400 bg-red-50 text-red-900 dark:border-red-500/50 dark:bg-red-500/15 dark:text-red-100",
+  published: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100",
+} as const;
+
+function gridChipClass(i: CalendarItem): string {
+  if (i.phase === "published") return GRID_CHIP.published;
+  if (i.overdue || i.draft === "failed") return GRID_CHIP.attention;
+  if (i.draft === "writing") return GRID_CHIP.writing;
+  if (i.draft === "scheduled") return GRID_CHIP.scheduled;
+  return GRID_CHIP.planned;
+}
 
 /** "past": dated items whose date has passed while their post is not scheduled (System status links here). */
 const DUE = { past: "Past their date" } as const;
@@ -57,7 +81,7 @@ function applyFilters(items: CalendarItem[], f: Filters, withPhase = true) {
 
 function sortItems(items: CalendarItem[], sort: Sort) {
   const by: Record<Sort, (a: CalendarItem, b: CalendarItem) => number> = {
-    date: (a, b) => (a.targetDate ?? "9999").localeCompare(b.targetDate ?? "9999") || (a.targetTime ?? "").localeCompare(b.targetTime ?? "") || b.priorityScore - a.priorityScore,
+    date: (a, b) => (a.calendarDate ?? "9999").localeCompare(b.calendarDate ?? "9999") || (a.calendarTime ?? "").localeCompare(b.calendarTime ?? "") || b.priorityScore - a.priorityScore,
     priority: (a, b) => b.priorityScore - a.priorityScore,
     title: (a, b) => a.title.localeCompare(b.title),
     newest: (a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
@@ -65,11 +89,25 @@ function sortItems(items: CalendarItem[], sort: Sort) {
   return [...items].sort(by[sort]);
 }
 
+/** Compact proof badges built from stored evidence (impressions, GA4 sessions, X spikes, Ask counts, Promotion score). */
+function evidenceBadgesOf(evidence: EvidenceItem[]): string[] {
+  const out: string[] = [];
+  for (const e of evidence) {
+    const v = typeof e.value === "number" ? e.value : null;
+    if (e.metric === "impressions" && v !== null) out.push(`${fmtInt(v)} impr${e.period ? ` · ${e.period}` : ""}`);
+    else if (e.metric === "engaged_sessions" && v !== null) out.push(`${fmtInt(v)} engaged${e.period ? ` · ${e.period}` : ""}`);
+    else if (e.metric === "x_spike_ratio" && v !== null) out.push(`${v}× X spike`);
+    else if (e.metric === "x_posts" && v !== null && !evidence.some((x) => x.metric === "x_spike_ratio")) out.push(`${fmtInt(v)} X posts`);
+    else if (e.metric === "reader_questions" && v !== null) out.push(`${fmtInt(v)} reader ask${v === 1 ? "" : "s"}`);
+    else if (e.metric === "promotion_score" && v !== null) out.push(`Promo ${v}/100`);
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
 /** Why a dated item's post is not scheduled yet (the stored note, or what its draft state means). */
 function pendingNote(i: CalendarItem): string | null {
   if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
-  // A stored note explains a ready draft that could not be scheduled (fact-check errors, fields the post needs);
-  // for every other state the draft's current state says more than a note written when it was different.
   if (i.draft === "ready" && i.scheduleNote) return i.overdue ? `Its date (${i.targetDate}) has passed. ${i.scheduleNote}` : i.scheduleNote;
   const why: Record<string, string> = {
     none: "Planned for this date, but there is no draft yet. Generate it, review it, then press Schedule.",
@@ -79,32 +117,133 @@ function pendingNote(i: CalendarItem): string | null {
     ready: "Planned for this date. The draft is ready: review it, then press Schedule to publish it then.",
   };
   const note = why[i.draft] ?? null;
-  // A passed date is the first thing to fix: pick a new date (Schedule), or delete the idea.
   return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date below, or delete the item. ${note}` : note;
 }
 
-const ist = (iso: string) => `${new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })} IST`;
-const when = (i: CalendarItem) => (i.targetDate ? `${i.targetDate}${i.targetTime ? ` ${i.targetTime}` : ""} IST${i.overdue ? " · date passed" : ""}` : i.publishedAt ? `published ${i.publishedAt.slice(0, 10)}` : null);
+const ist = (iso: string) =>
+  `${new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })} IST`;
 
-function ItemCard({ item, owners, open }: { item: CalendarItem; owners: { id: string; name: string }[]; open: boolean }) {
+const when = (i: CalendarItem) => {
+  if (i.phase === "published" && i.publishedAt) return `published ${i.calendarDate ?? i.publishedAt.slice(0, 10)}`;
+  if (i.calendarDate) return `${i.calendarDate}${i.calendarTime ? ` ${i.calendarTime}` : ""} IST${i.overdue ? " · date passed" : ""}`;
+  return null;
+};
+
+type CategoryOption = { slug: string; label: string };
+type PublishedRef = { id: string; title: string; path: string | null };
+
+function ItemCard({
+  item,
+  owners,
+  categories,
+  linkablePosts,
+  similarPosts,
+  today,
+  open,
+}: {
+  item: CalendarItem;
+  owners: { id: string; name: string }[];
+  categories: CategoryOption[];
+  linkablePosts: LinkablePostOption[];
+  similarPosts: PublishedRef[];
+  today: string;
+  open: boolean;
+}) {
   const brief = item.brief as CalendarBrief & { internalLinks?: { title: string; path: string }[] };
-  const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, item.category].filter(Boolean).join(" · ");
+  const catLabel = categories.find((c) => c.slug === item.category)?.label ?? item.category;
+  const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, catLabel].filter(Boolean).join(" · ");
+  const blockingFlags = item.flagDetails.filter((f) => f.severity === "error");
+
   return (
-    <CalendarItemCard title={item.title} phase={item.phase} draft={item.draft} meta={meta} when={when(item)} defaultOpen={open}>
-      <CalendarItemFields id={item.id} title={item.title} cluster={item.cluster} category={item.category} ownerId={item.ownerId} owners={owners} brief={brief} />
+    <CalendarItemCard
+      id={item.id}
+      title={item.title}
+      phase={item.phase}
+      draft={item.draft}
+      postId={item.postId}
+      postPath={item.postPath}
+      meta={meta}
+      when={when(item)}
+      overdue={item.overdue}
+      evidenceBadges={evidenceBadgesOf(item.evidence)}
+      similarPosts={similarPosts}
+      defaultOpen={open}
+    >
+      <CalendarItemFields
+        id={item.id}
+        title={item.title}
+        cluster={item.cluster}
+        category={item.category}
+        ownerId={item.ownerId}
+        owners={owners}
+        categories={categories}
+        brief={brief}
+        published={item.phase === "published"}
+      />
       {brief.internalLinks?.length ? <p className="mt-3 text-sm text-fg-muted">Link to: {brief.internalLinks.map((l) => l.title).join("; ")}</p> : null}
+      {item.phase !== "published" && similarPosts.length > 0 && (
+        <div className="mt-3 rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+          <span className="font-medium">Possible overlap with published article(s):</span>{" "}
+          {similarPosts.map((p, idx) => (
+            <span key={p.id}>
+              {idx > 0 && ", "}
+              {p.path ? (
+                <Link className="underline" href={p.path} target="_blank" rel="noopener">{p.title}</Link>
+              ) : (
+                p.title
+              )}
+            </span>
+          ))}
+          . Differentiate the angle or update the existing article instead.
+        </div>
+      )}
       {item.postId && (
         <p className="mt-3 text-sm text-fg-muted">
-          Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus}){item.postScheduledFor && <> · publishes {ist(item.postScheduledFor)}</>}
-          {item.phase === "published" && <> · clicks since publish (Search Console): {fmtInt(item.clicksSincePublish)}</>}
+          Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus})
+          {item.postScheduledFor && <> · publishes {ist(item.postScheduledFor)}</>}
+          {item.phase === "published" && (
+            <>
+              {" · "}clicks since publish (Search Console): {fmtInt(item.clicksSincePublish)}
+              {item.ga4Engaged28d !== null && <> · engaged sessions (GA4 28d): {fmtInt(item.ga4Engaged28d)}</>}
+            </>
+          )}
         </p>
       )}
-      {pendingNote(item) && <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">{pendingNote(item)}</p>}
+      {pendingNote(item) && (
+        <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+          {pendingNote(item)}
+        </p>
+      )}
       {item.draft === "failed" && item.agentFailure && <p className="mt-2 text-sm text-red-700 dark:text-red-300">Last attempt failed: {item.agentFailure}</p>}
       {(item.flagErrors > 0 || item.flagWarnings > 0) && item.draft !== "published" && (
-        <p className="mt-2 text-sm text-fg-muted">Fact-check notes from the SEO agent: {item.flagErrors} error(s), {item.flagWarnings} warning(s), shown in the post editor.</p>
+        <div className="mt-2 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
+          <p className="font-medium text-fg">
+            Fact-check notes from the SEO agent: {item.flagErrors} error(s), {item.flagWarnings} warning(s)
+          </p>
+          {blockingFlags.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-red-700 dark:text-red-300">
+              {blockingFlags.slice(0, 5).map((fl, idx) => (
+                <li key={idx}>{fl.message}</li>
+              ))}
+              {blockingFlags.length > 5 && <li>+{blockingFlags.length - 5} more error(s) in the post editor</li>}
+            </ul>
+          )}
+        </div>
       )}
-      <CalendarActions item={{ id: item.id, draft: item.draft, postId: item.postId, postPath: item.postPath, targetDate: item.targetDate, targetTime: item.targetTime }} />
+      <CalendarActions
+        item={{
+          id: item.id,
+          draft: item.draft,
+          postId: item.postId,
+          postPath: item.postPath,
+          targetDate: item.targetDate,
+          targetTime: item.targetTime,
+          agentRunStep: item.agentRunStep,
+          agentStartedAt: item.agentStartedAt,
+        }}
+        linkablePosts={linkablePosts}
+        today={today}
+      />
     </CalendarItemCard>
   );
 }
@@ -112,18 +251,28 @@ function ItemCard({ item, owners, open }: { item: CalendarItem; owners: { id: st
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const f = readFilters(sp);
+  const today = istToday();
+  const currentMonth = today.slice(0, 7);
+  const currentWeek = weekStartOf(today);
   const view = sp.view === "week" ? "week" : "month";
   const { from, to, month } = monthRange(sp.month);
-  // This week in the editorial time zone (until 2026-11-24 it was the UTC week: wrong from 00:00 to 05:30 IST on Mondays).
-  const weekStart = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? weekStartOf(sp.week) : weekStartOf(istToday());
+  const weekStart = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? weekStartOf(sp.week) : currentWeek;
   const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : { from, to };
-  const cal = await listCalendar(range);
-  const owners = rowsOf<{ id: string; name: string }>(await (await getDb()).execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`));
 
+  const db = await getDb();
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts] = await Promise.all([
+    listCalendar(range),
+    db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
+    getCategories(),
+    listLinkablePosts(),
+    db.execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`).then((r) => rowsOf<PublishedRef>(r)),
+  ]);
+
+  const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
   const matching = applyFilters(cal.all, f, false);
   const counts = { all: matching.length, ...Object.fromEntries(PHASES.map((p) => [p, matching.filter((i) => i.phase === p).length])) } as Record<string, number>;
   const shown = sortItems(applyFilters(cal.all, f), f.sort);
-  const categories = [...new Set(cal.all.map((i) => i.category).filter((c): c is string => !!c))].sort();
+  const categories = [...new Set([...categoryOptions.map((c) => c.slug), ...cal.all.map((i) => i.category).filter((c): c is string => !!c)])].sort();
   const clusters = [...new Set(cal.all.map((i) => i.cluster).filter((c): c is string => !!c))].sort();
 
   const days: string[] = [];
@@ -132,16 +281,26 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const prevMonth = monthRange(addDays(from, -1).slice(0, 7)).month;
   const nextMonth = monthRange(addDays(to, 1).slice(0, 7)).month;
   const byDay = new Map<string, CalendarItem[]>();
-  for (const i of applyFilters(cal.scheduled, f)) byDay.set(i.targetDate!, [...(byDay.get(i.targetDate!) ?? []), i]);
+  for (const i of applyFilters(cal.scheduled, f)) {
+    if (!i.calendarDate) continue;
+    byDay.set(i.calendarDate, [...(byDay.get(i.calendarDate) ?? []), i]);
+  }
 
-  // Links keep the other filters and the calendar view.
+  // Cadence summary across this week (IST).
+  const weekEnd = addDays(currentWeek, 6);
+  const scheduledThisWeek = cal.all.filter((i) => i.draft === "scheduled" && i.calendarDate && i.calendarDate >= currentWeek && i.calendarDate <= weekEnd).length;
+  const readyToSchedule = cal.all.filter((i) => i.draft === "ready").length;
+  const pastDue = cal.all.filter((i) => i.overdue).length;
+  const writingItems = cal.all
+    .filter((i) => i.draft === "writing")
+    .map((i) => ({ id: i.id, title: i.title, step: i.agentRunStep, startedAt: i.agentStartedAt }));
+
   const keep = (over: Record<string, string>) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...f, ...over })) if (v && !(k === "sort" && v === "date")) q.set(k, v);
     return `?${q.toString()}`;
   };
   const filtered = !!(f.source || f.category || f.cluster || f.draft || f.due || f.q);
-  const pastDue = cal.all.filter((i) => i.overdue).length;
   const select = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
 
   return (
@@ -153,15 +312,28 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       <nav aria-label="Phase" className="mb-4 flex flex-wrap gap-1 border-b border-line">
         {(["", ...PHASES] as const).map((p) => (
-          <Link key={p || "all"} href={keep({ phase: p })} aria-current={f.phase === p ? "page" : undefined} className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium capitalize ${f.phase === p ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}>
+          <Link
+            key={p || "all"}
+            href={keep({ phase: p })}
+            aria-current={f.phase === p ? "page" : undefined}
+            className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium capitalize ${f.phase === p ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
+          >
             {p || "All"} <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-xs tabular-nums text-fg-muted">{counts[p || "all"]}</span>
           </Link>
         ))}
       </nav>
 
+      <CalendarWritingPoller items={writingItems} />
+
       {pastDue > 0 && !f.due && (
         <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
           {pastDue} item(s) are past their date and not scheduled. <Link className="font-medium underline" href={keep({ due: "past", phase: "" })}>Show them</Link> to choose a new date, finish the draft or delete the idea.
+        </p>
+      )}
+
+      {cal.truncated && (
+        <p role="status" className="mb-4 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
+          Showing the latest published history alongside all active items. Use filters or search to narrow down older entries.
         </p>
       )}
 
@@ -200,7 +372,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             Category
             <select name="category" defaultValue={f.category} className={select}>
               <option value="">Any category</option>
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              {categories.map((c) => {
+                const lbl = categoryOptions.find((o) => o.slug === c)?.label;
+                return <option key={c} value={c}>{lbl ? `${lbl} (${c})` : c}</option>;
+              })}
             </select>
           </label>
           {clusters.length > 0 && (
@@ -224,47 +399,133 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       </Card>
 
       <Section title={view === "month" ? `Calendar · ${month}` : `Calendar · ${range.from} – ${range.to}`}>
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+          <span><strong className="font-semibold text-fg tabular-nums">{scheduledThisWeek}</strong> scheduled this week</span>
+          <span>·</span>
+          <span>
+            <Link className="hover:underline" href={keep({ draft: "ready", phase: "" })}>
+              <strong className="font-semibold text-fg tabular-nums">{readyToSchedule}</strong> draft{readyToSchedule === 1 ? "" : "s"} ready to schedule
+            </Link>
+          </span>
+          {pastDue > 0 && (
+            <>
+              <span>·</span>
+              <span>
+                <Link className="font-medium text-amber-800 hover:underline dark:text-amber-200" href={keep({ due: "past", phase: "" })}>
+                  {pastDue} overdue
+                </Link>
+              </span>
+            </>
+          )}
+        </div>
+
         <nav aria-label="Calendar view" className="mb-3 flex flex-wrap items-center gap-3 text-sm">
           <Link href={keep({ view: "month" })} aria-current={view === "month" ? "true" : undefined} className={view === "month" ? "font-semibold" : "link"}>Month</Link>
           <Link href={keep({ view: "week" })} aria-current={view === "week" ? "true" : undefined} className={view === "week" ? "font-semibold" : "link"}>Week</Link>
           <span className="text-fg-subtle" aria-hidden="true">|</span>
           {view === "month" ? (
-            <><Link className="link" href={keep({ month: prevMonth })}>← {prevMonth}</Link><span className="font-semibold">{month}</span><Link className="link" href={keep({ month: nextMonth })}>{nextMonth} →</Link></>
+            <>
+              <Link className="link" href={keep({ month: prevMonth })}>← {prevMonth}</Link>
+              <span className="font-semibold">{month}</span>
+              <Link className="link" href={keep({ month: nextMonth })}>{nextMonth} →</Link>
+              {month !== currentMonth && <Link className={buttonClass("ghost", "sm")} href={keep({ month: currentMonth })}>Today</Link>}
+            </>
           ) : (
-            <><Link className="link" href={keep({ week: addDays(weekStart, -7) })}>← previous</Link><span className="font-semibold">{range.from} – {range.to}</span><Link className="link" href={keep({ week: addDays(weekStart, 7) })}>next →</Link></>
+            <>
+              <Link className="link" href={keep({ week: addDays(weekStart, -7) })}>← previous</Link>
+              <span className="font-semibold">{range.from} – {range.to}</span>
+              <Link className="link" href={keep({ week: addDays(weekStart, 7) })}>next →</Link>
+              {weekStart !== currentWeek && <Link className={buttonClass("ghost", "sm")} href={keep({ week: currentWeek })}>Today</Link>}
+            </>
           )}
-          <span className="ml-auto flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
-            {(["scheduled", "published"] as const).map((p) => <span key={p} className={`rounded px-1.5 py-0.5 capitalize ${CHIP[p]}`}>{p}</span>)}
+          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
+            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.scheduled}`}>Post scheduled</span>
+            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.planned}`}>Planned</span>
+            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.writing}`}>Writing</span>
+            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.attention}`}>Needs attention</span>
+            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.published}`}>Published</span>
           </span>
         </nav>
-        <div className="hidden grid-cols-7 gap-1 text-xs font-semibold text-fg-subtle sm:grid">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-1">{d}</div>)}</div>
+
+        <div className="hidden grid-cols-7 gap-1 text-xs font-semibold text-fg-subtle sm:grid">
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-1">{d}</div>)}
+        </div>
         <ol className="grid gap-1 sm:grid-cols-7">
           {Array.from({ length: lead }, (_, i) => <li key={`lead-${i}`} className="hidden sm:block" aria-hidden="true" />)}
-          {days.map((d) => (
-            <li key={d} className={`min-h-20 rounded-md border p-1 ${byDay.has(d) ? "border-line-strong bg-surface" : "border-line bg-surface-muted"} ${byDay.has(d) ? "" : "hidden sm:block"}`}>
-              <p className="text-xs text-fg-subtle">{d.slice(8)}<span className="sm:hidden"> {d}</span></p>
-              <ul className="mt-1 space-y-1">
-                {(byDay.get(d) ?? []).map((i) => (
-                  <li key={i.id} className={`rounded px-1 py-0.5 text-xs [overflow-wrap:anywhere] ${CHIP[i.phase]}`} title={`${i.targetTime ? `${i.targetTime} IST · ` : ""}${i.title} · ${DRAFT_LABEL[i.draft]}`}>
-                    {i.targetTime && <span className="font-semibold tabular-nums">{i.targetTime} </span>}
-                    {i.title}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
+          {days.map((d) => {
+            const dayItems = byDay.get(d) ?? [];
+            const isToday = d === today;
+            const stacked = dayItems.filter((i) => i.phase !== "published").length >= 2;
+            return (
+              <li
+                key={d}
+                className={`min-h-20 rounded-md border p-1 ${
+                  isToday
+                    ? "border-accent bg-surface ring-1 ring-accent/30"
+                    : dayItems.length
+                      ? "border-line-strong bg-surface"
+                      : "border-line bg-surface-muted"
+                } ${dayItems.length || isToday ? "" : "hidden sm:block"}`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <p className={`text-xs ${isToday ? "font-semibold text-accent" : "text-fg-subtle"}`}>
+                    {d.slice(8)}
+                    <span className="sm:hidden"> {d}</span>
+                    {isToday && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px]">Today</span>}
+                    {stacked && <span className="ml-1 text-[10px] text-amber-700 dark:text-amber-300" title="Multiple posts planned on the same day">2+</span>}
+                  </p>
+                  {d >= today && <CalendarDayAddButton date={d} />}
+                </div>
+                <ul className="mt-1 space-y-1">
+                  {dayItems.map((i) => (
+                    <li key={i.id}>
+                      <CalendarGridChip
+                        id={i.id}
+                        title={i.title}
+                        time={i.calendarTime}
+                        tooltip={`${i.calendarTime ? `${i.calendarTime} IST · ` : ""}${i.title} · ${DRAFT_LABEL[i.draft]}${i.overdue ? " · Past due" : ""}`}
+                        className={gridChipClass(i)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
         </ol>
       </Section>
 
-      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Expand an item to edit its brief, generate or improve its draft and schedule it.">
+      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Click a calendar chip or expand an item to edit its brief, generate or improve its draft, and schedule it.">
+        <CalendarBulkBar
+          visibleIds={shown.map((i) => i.id)}
+          categories={categoryOptions.map((c) => ({ value: c.slug, label: c.label }))}
+          owners={owners.map((o) => ({ value: o.id, label: o.name }))}
+        />
         {shown.length ? (
-          <div className="space-y-3">{shown.map((i) => <ItemCard key={i.id} item={i} owners={owners} open={shown.length === 1} />)}</div>
+          <div className="space-y-3">
+            {shown.map((i) => (
+              <ItemCard
+                key={i.id}
+                item={i}
+                owners={owners}
+                categories={categoryOptions}
+                linkablePosts={linkablePosts}
+                similarPosts={i.phase === "published" ? [] : findSimilarTitles(i.title, publishedPosts.filter((p) => p.id !== i.postId))}
+                today={today}
+                open={shown.length === 1}
+              />
+            ))}
+          </div>
         ) : (
           <Empty>{filtered || f.phase ? "No item matches these filters." : "The calendar is empty. Add an idea below."}</Empty>
         )}
       </Section>
 
-      <Section title="Add an item"><Card><NewCalendarItem /></Card></Section>
+      <Section title="Add an item">
+        <Card>
+          <NewCalendarItem categories={categoryOptions} today={today} />
+        </Card>
+      </Section>
     </>
   );
 }

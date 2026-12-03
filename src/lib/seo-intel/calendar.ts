@@ -3,6 +3,10 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { createPost, type Actor } from "../posts";
+import { loadArticles } from "./data";
+import { intentOf, outlineFor, queryTerms, relatedArticles, themeOf } from "./editorial";
+import { uniqueNotes } from "./handoff";
+import { mlIntentFor } from "./ml";
 import { addDays, isDay } from "./sqlutil";
 
 /**
@@ -52,6 +56,12 @@ export class CalendarError extends Error {
 
 /** Today in the editorial time zone (Asia/Kolkata, UTC+05:30 all year), as YYYY-MM-DD. */
 export const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/** Date (YYYY-MM-DD) in Asia/Kolkata for a UTC ISO timestamp. */
+export const istDateOf = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/** Time (HH:MM, 24-hour) in Asia/Kolkata for a UTC ISO timestamp. */
+export const istTimeOf = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(11, 16);
 
 /** Monday of the week that holds `day` (YYYY-MM-DD), as YYYY-MM-DD. */
 export const weekStartOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -121,12 +131,45 @@ function draftStateOf(r: Row): DraftState {
   return "ready";
 }
 
+export type EvidenceItem = { metric: string; period?: string; value?: number | null; valueText?: string; source?: string };
+export type AgentFlag = { code?: string; severity: "error" | "warning"; message: string };
+
+const parseFlags = (raw: unknown): AgentFlag[] => {
+  const arr = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
+  if (!Array.isArray(arr)) return [];
+  const normalized = arr
+    .filter((f): f is { code?: unknown; severity?: unknown; message?: unknown } => !!f && typeof f === "object" && typeof (f as { message?: unknown }).message === "string")
+    .map((f): AgentFlag => ({
+      code: typeof f.code === "string" ? f.code : undefined,
+      severity: f.severity === "error" ? "error" : "warning",
+      message: String(f.message),
+    }));
+  return uniqueNotes(normalized);
+};
+
 const shape = (r: Row, today = istToday()) => {
   const draft = draftStateOf(r);
   const targetDate = r.target_date ? String(r.target_date).slice(0, 10) : null;
+  const targetTime = r.target_time ? String(r.target_time).slice(0, 5) : null;
+  const postScheduledFor = r.post_status === "scheduled" && r.post_published_at ? new Date(String(r.post_published_at)).toISOString() : null;
+  const publishedAt = r.published_at ? new Date(String(r.published_at)).toISOString() : null;
+  // Effective date/time shown on the calendar grid (IST): keeps editor-scheduled and editor-published posts on the right day.
+  const calendarDate =
+    draft === "scheduled" && postScheduledFor
+      ? istDateOf(postScheduledFor)
+      : draft === "published" && publishedAt
+        ? istDateOf(publishedAt)
+        : targetDate;
+  const calendarTime =
+    draft === "scheduled" && postScheduledFor
+      ? istTimeOf(postScheduledFor)
+      : draft === "published" && publishedAt
+        ? (targetTime ?? istTimeOf(publishedAt))
+        : targetTime;
   /** Its date has passed and its post is neither scheduled nor published: it needs a new date, a draft or a decision. */
   const overdue = !!targetDate && targetDate < today && draft !== "scheduled" && draft !== "published";
-  const flags = Array.isArray(r.agent_flags) ? (r.agent_flags as { severity?: string }[]) : [];
+  const rawFlags = Array.isArray(r.agent_flags) ? (r.agent_flags as { severity?: string }[]) : [];
+  const flagDetails = parseFlags(r.agent_flags);
   return {
     id: String(r.id),
     title: String(r.title),
@@ -139,7 +182,9 @@ const shape = (r: Row, today = istToday()) => {
     priorityScore: Number(r.priority_score),
     priorityBand: String(r.priority_band),
     targetDate,
-    targetTime: r.target_time ? String(r.target_time).slice(0, 5) : null,
+    targetTime,
+    calendarDate,
+    calendarTime,
     overdue,
     ownerId: (r.owner_id as string | null) ?? null,
     ownerName: (r.owner_name as string | null) ?? null,
@@ -148,27 +193,32 @@ const shape = (r: Row, today = istToday()) => {
     postTitle: (r.post_title as string | null) ?? null,
     postStatus: (r.post_status as string | null) ?? null,
     postPath: r.post_slug ? `/${r.post_collection}/${r.post_slug}` : null,
-    postScheduledFor: r.post_status === "scheduled" && r.post_published_at ? new Date(String(r.post_published_at)).toISOString() : null,
+    postScheduledFor,
     draft,
     agentFailure: (r.agent_failure as string | null) ?? null,
-    flagErrors: flags.filter((f) => f.severity === "error").length,
-    flagWarnings: flags.filter((f) => f.severity !== "error").length,
+    agentRunStep: (r.agent_run_step as string | null) ?? null,
+    agentStartedAt: r.agent_started_at ? new Date(String(r.agent_started_at)).toISOString() : null,
+    flagErrors: rawFlags.filter((f) => f.severity === "error").length,
+    flagWarnings: rawFlags.filter((f) => f.severity !== "error").length,
+    flagDetails,
     scheduleNote: (r.schedule_note as string | null) ?? null,
     brief: (r.brief as Record<string, unknown>) ?? {},
-    evidence: (r.evidence as unknown[]) ?? [],
-    publishedAt: r.published_at ? new Date(String(r.published_at)).toISOString() : null,
+    evidence: (Array.isArray(r.evidence) ? r.evidence : []) as EvidenceItem[],
+    publishedAt,
     clicksSincePublish: r.clicks_since === null || r.clicks_since === undefined ? null : Number(r.clicks_since),
+    ga4Engaged28d: r.ga4_engaged_28d === null || r.ga4_engaged_28d === undefined ? null : Number(r.ga4_engaged_28d),
     createdAt: r.created_at ? new Date(String(r.created_at)).toISOString() : null,
   };
 };
 export type CalendarItem = ReturnType<typeof shape>;
 
 /** Sync "published" from linked posts (the only way an item becomes published). */
-async function syncPublished() {
+async function syncPublished(itemId?: string) {
   const db = await getDb();
+  const scope = itemId ? sql`and c.id = ${itemId}` : sql``;
   await db.execute(sql`
     update seo_editorial_calendar c set status = 'published', published_at = p.published_at, updated_at = now()
-    from post p where p.id = c.post_id and p.status = 'published' and p.deleted_at is null and c.status <> 'published'`);
+    from post p where p.id = c.post_id and p.status = 'published' and p.deleted_at is null and c.status <> 'published' ${scope}`);
 }
 
 /**
@@ -179,11 +229,14 @@ async function syncPublished() {
  *   it (a draft or published post written by hand for that idea);
  * - an item follows its post to published.
  */
-export async function reconcileCalendar() {
+export async function reconcileCalendar(itemId?: string) {
   const db = await getDb();
+  const cScope = itemId ? sql`and c.id = ${itemId}` : sql``;
+  const plainScope = itemId ? sql`and id = ${itemId}` : sql``;
+  const c2Scope = itemId ? sql`and c2.id = ${itemId}` : sql``;
   await db.execute(sql`
     update seo_editorial_calendar c set post_id = null, updated_at = now()
-    where c.post_id is not null and c.status <> 'published'
+    where c.post_id is not null and c.status <> 'published' ${cScope}
       and not exists (select 1 from post p where p.id = c.post_id and p.deleted_at is null)`);
   // An item without a post is not being drafted or reviewed: its stored status goes back to "approved" (planned, no
   // draft), so history, filters and the health check no longer call it "in review" with nothing to review (two items
@@ -191,55 +244,199 @@ export async function reconcileCalendar() {
   // writing has its post already, so it is never touched.
   await db.execute(sql`
     update seo_editorial_calendar set status = 'approved', updated_at = now()
-    where post_id is null and status in ('drafting', 'in_review')`);
+    where post_id is null and status in ('drafting', 'in_review') ${plainScope}`);
   await db.execute(sql`
     update seo_editorial_calendar c set post_id = m.id, updated_at = now()
     from (
       select c2.id as item_id, min(p.id::text)::uuid as id from seo_editorial_calendar c2
       join post p on lower(btrim(p.title)) = lower(btrim(c2.title)) and p.deleted_at is null
-      where c2.post_id is null and c2.status not in ('dropped', 'published')
+      where c2.post_id is null and c2.status not in ('dropped', 'published') ${c2Scope}
         and not exists (select 1 from seo_editorial_calendar o where o.post_id = p.id)
       group by c2.id having count(*) = 1
     ) m
     where c.id = m.item_id`);
-  await syncPublished();
+  await syncPublished(itemId);
 }
+
+const SELECT_ITEM_SQL = sql`
+  select c.*, u.name as owner_name, p.title as post_title, p.status as post_status, p.collection as post_collection, p.slug as post_slug,
+    p.published_at as post_published_at, left(p.body, 200) as post_head,
+    sd.status as agent_status, sd.flags as agent_flags, sd.failure_reason as agent_failure,
+    fr.current_step as agent_run_step, fr.started_at as agent_started_at,
+    case when c.status = 'published' and c.post_id is not null then
+      (select sum(g.clicks)::float8 from seo_gsc_page_daily g join seo_url_map m on m.url = g.page where m.article_id = c.post_id and g.search_type = 'web' and g.date >= c.published_at::date)
+    else null end as clicks_since,
+    case when c.status = 'published' and c.post_id is not null then
+      (select sum(g.engaged_sessions)::float8 from seo_ga4_page_daily g join seo_url_map m on m.url = g.landing_page where m.article_id = c.post_id and g.date >= current_date - 28)
+    else null end as ga4_engaged_28d
+  from seo_editorial_calendar c left join "user" u on u.id = c.owner_id left join post p on p.id = c.post_id and p.deleted_at is null
+  left join lateral (select d.id, d.status, d.flags, d.failure_reason from seo_drafts d where d.calendar_id = c.id and d.kind = 'new_article' order by d.created_at desc limit 1) sd on true
+  left join lateral (select r.current_step, r.started_at from seo_flow_runs r where sd.status = 'generating' and r.draft_id = sd.id order by r.started_at desc limit 1) fr on true`;
+
+/** Active items (unscheduled + scheduled) are never truncated by old published rows; published items keep latest 500 + range. */
+const ACTIVE_LIMIT = 1000;
+const PUBLISHED_LIMIT = 500;
 
 export async function listCalendar(opts: { from?: string; to?: string; status?: string } = {}) {
   await reconcileCalendar();
   const db = await getDb();
-  const parts = [sql`c.status <> 'dropped'`];
-  if (opts.status && (STATUSES as readonly string[]).includes(opts.status)) parts.push(sql`c.status = ${opts.status}`);
-  const rows = rowsOf<Row>(
-    await db.execute(sql`
-      select c.*, u.name as owner_name, p.title as post_title, p.status as post_status, p.collection as post_collection, p.slug as post_slug,
-        p.published_at as post_published_at, left(p.body, 200) as post_head,
-        sd.status as agent_status, sd.flags as agent_flags, sd.failure_reason as agent_failure,
-        (select sum(g.clicks)::float8 from seo_gsc_page_daily g join seo_url_map m on m.url = g.page where m.article_id = c.post_id and g.search_type = 'web' and g.date >= c.published_at::date) as clicks_since
-      from seo_editorial_calendar c left join "user" u on u.id = c.owner_id left join post p on p.id = c.post_id and p.deleted_at is null
-      left join lateral (select d.status, d.flags, d.failure_reason from seo_drafts d where d.calendar_id = c.id and d.kind = 'new_article' order by d.created_at desc limit 1) sd on true
-      where ${sql.join(parts, sql` and `)} order by c.target_date nulls last, c.target_time nulls last, c.priority_score desc limit 500`),
-  );
   const today = istToday();
+  let rows: Row[];
+  let truncated = false;
+  if (opts.status && (STATUSES as readonly string[]).includes(opts.status)) {
+    rows = rowsOf<Row>(
+      await db.execute(sql`
+        ${SELECT_ITEM_SQL}
+        where c.status = ${opts.status}
+        order by c.target_date nulls last, c.target_time nulls last, c.priority_score desc limit ${ACTIVE_LIMIT + 1}`),
+    );
+    if (rows.length > ACTIVE_LIMIT) {
+      truncated = true;
+      rows = rows.slice(0, ACTIVE_LIMIT);
+    }
+  } else {
+    // Load active items (unscheduled + scheduled) separately from published history so unscheduled ideas are never crowded out.
+    const active = rowsOf<Row>(
+      await db.execute(sql`
+        ${SELECT_ITEM_SQL}
+        where c.status not in ('dropped', 'published')
+        order by c.target_date nulls last, c.target_time nulls last, c.priority_score desc limit ${ACTIVE_LIMIT + 1}`),
+    );
+    const pub = rowsOf<Row>(
+      await db.execute(sql`
+        ${SELECT_ITEM_SQL}
+        where c.status = 'published'
+        order by coalesce(c.published_at, c.updated_at) desc nulls last limit ${PUBLISHED_LIMIT + 1}`),
+    );
+    if (active.length > ACTIVE_LIMIT || pub.length > PUBLISHED_LIMIT) truncated = true;
+    rows = [...active.slice(0, ACTIVE_LIMIT), ...pub.slice(0, PUBLISHED_LIMIT)];
+  }
   const items = rows.map((r) => shape(r, today));
   const inRange = (d: string | null) => d !== null && (!opts.from || d >= opts.from) && (!opts.to || d <= opts.to);
-  return { scheduled: items.filter((i) => inRange(i.targetDate)), unscheduled: items.filter((i) => i.phase === "unscheduled"), all: items };
+  return {
+    scheduled: items.filter((i) => inRange(i.calendarDate)),
+    unscheduled: items.filter((i) => i.phase === "unscheduled"),
+    all: items,
+    truncated,
+  };
 }
 
-/** One item as the calendar shows it (after reconciling), or undefined. */
+/** One item as the calendar shows it (after single-item reconcile), or undefined. */
 export async function getItem(id: string): Promise<CalendarItem | undefined> {
-  return (await listCalendar()).all.find((i) => i.id === id);
+  await reconcileCalendar(id);
+  const db = await getDb();
+  const [row] = rowsOf<Row>(
+    await db.execute(sql`
+      ${SELECT_ITEM_SQL}
+      where c.id = ${id} and c.status <> 'dropped' limit 1`),
+  );
+  return row ? shape(row, istToday()) : undefined;
+}
+
+export type CreateItemMeta = {
+  fingerprint?: string;
+  source?: string;
+  kind?: "measured" | "editorial_idea";
+  cluster?: string | null;
+  priorityScore?: number;
+  priorityBand?: string;
+  brief?: Record<string, unknown>;
+  evidence?: EvidenceItem[];
+};
+
+/** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
+export async function createItemWithMeta(input: z.output<typeof createSchema>, meta: CreateItemMeta = {}): Promise<string | null> {
+  const db = await getDb();
+  const brief = { notes: input.notes ?? "", ...(meta.brief ?? {}), source: meta.source ?? "manual" };
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      insert into seo_editorial_calendar (fingerprint, title, status, kind, category, cluster, priority_score, priority_band, target_date, target_time, brief, evidence)
+      values (${meta.fingerprint ?? null}, ${input.title}, 'approved', ${meta.kind ?? "editorial_idea"}, ${input.category ?? null}, ${meta.cluster ?? null}, ${meta.priorityScore ?? 0}, ${meta.priorityBand ?? "low"},
+        ${input.targetDate ?? null}, ${input.targetDate ? (input.targetTime ?? null) : null}::time, ${JSON.stringify(brief)}::jsonb, ${JSON.stringify(meta.evidence ?? [])}::jsonb)
+      on conflict (fingerprint) do nothing returning id`),
+  );
+  return rows[0]?.id ?? null;
 }
 
 export async function createItem(input: z.output<typeof createSchema>) {
+  const id = await createItemWithMeta(input);
+  return id!;
+}
+
+/** Lightweight status check for items currently being written by the Editorial Crew (no table-wide reconcile). */
+export async function getWritingStatuses(ids: string[]) {
+  if (!ids.length) return [];
   const db = await getDb();
-  const [row] = rowsOf<{ id: string }>(
+  const rows = rowsOf<Row>(
     await db.execute(sql`
-      insert into seo_editorial_calendar (title, status, kind, category, target_date, target_time, brief)
-      values (${input.title}, 'approved', 'editorial_idea', ${input.category ?? null}, ${input.targetDate ?? null}, ${input.targetDate ? (input.targetTime ?? null) : null}::time, ${JSON.stringify({ notes: input.notes ?? "", source: "manual" })}::jsonb)
-      returning id`),
+      select c.id, c.status, c.post_id, p.status as post_status, left(p.body, 200) as post_head,
+        sd.status as agent_status, sd.failure_reason as agent_failure,
+        fr.current_step as agent_run_step, fr.started_at as agent_started_at
+      from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null
+      left join lateral (select d.id, d.status, d.failure_reason from seo_drafts d where d.calendar_id = c.id and d.kind = 'new_article' order by d.created_at desc limit 1) sd on true
+      left join lateral (select r.current_step, r.started_at from seo_flow_runs r where sd.status = 'generating' and r.draft_id = sd.id order by r.started_at desc limit 1) fr on true
+      where c.id = any(${`{${ids.join(",")}}`}::uuid[]) and c.status <> 'dropped'`),
   );
-  return row!.id;
+  return rows.map((r) => ({
+    id: String(r.id),
+    draft: draftStateOf(r),
+    postId: (r.post_id as string | null) ?? null,
+    agentFailure: (r.agent_failure as string | null) ?? null,
+    runStep: (r.agent_run_step as string | null) ?? null,
+    runStartedAt: r.agent_started_at ? new Date(String(r.agent_started_at)).toISOString() : null,
+  }));
+}
+
+export type LinkablePost = { id: string; title: string; status: string; slug: string; collection: string };
+
+/** Unlinked live posts a person can attach to a calendar item without copying a UUID. */
+export async function listLinkablePosts(limit = 120): Promise<LinkablePost[]> {
+  const db = await getDb();
+  const rows = rowsOf<LinkablePost>(
+    await db.execute(sql`
+      select p.id, p.title, p.status, p.slug, p.collection from post p
+      where p.deleted_at is null and p.collection = 'blog'
+        and not exists (select 1 from seo_editorial_calendar c where c.post_id = p.id and c.status <> 'dropped')
+      order by (p.status in ('draft', 'review', 'scheduled')) desc, p.updated_at desc limit ${limit}`),
+  );
+  return rows;
+}
+
+/**
+ * Fill empty brief fields (intent, audience, outline, codeExamples, diagrams, internalLinks, readingTimeMinutes,
+ * category/cluster) for a manual or sparse calendar item. Existing user-entered fields are never overwritten.
+ */
+export async function suggestBriefForItem(id: string) {
+  const item = await getItem(id);
+  if (!item) throw new CalendarError("Calendar item not found.", 404);
+  const db = await getDb();
+  const articles = await loadArticles(db);
+  const theme = themeOf(`${item.title} ${item.cluster ?? ""} ${item.category ?? ""}`);
+  const brief = { ...item.brief } as Record<string, unknown>;
+  const queries = Array.isArray(brief.supportingQueries) ? (brief.supportingQueries as string[]).filter(Boolean) : [];
+  const ml = await mlIntentFor(db, queries.length ? queries : [item.title]).catch(() => null);
+  const intent = (typeof brief.intent === "string" && brief.intent.trim()) ? brief.intent.trim() : (ml?.intent ?? intentOf(item.title.toLowerCase()));
+  const updates: Record<string, unknown> = {};
+  if (!brief.intent) updates.intent = intent;
+  if (!brief.audience) updates.audience = theme?.audience ?? "engineers looking for a practical guide on this topic";
+  if (!Array.isArray(brief.outline) || !brief.outline.length) updates.outline = outlineFor(intentOf(item.title.toLowerCase()), item.title);
+  if (!Array.isArray(brief.codeExamples) || !brief.codeExamples.length) updates.codeExamples = [theme?.code ?? "minimal runnable example"];
+  if (!Array.isArray(brief.diagrams) || !brief.diagrams.length) updates.diagrams = theme ? [theme.diagram] : ["architecture or workflow diagram"];
+  if (!brief.readingTimeMinutes) updates.readingTimeMinutes = intent === "how-to" || intent === "troubleshooting" ? 10 : 8;
+  if (!Array.isArray(brief.internalLinks) || !brief.internalLinks.length) {
+    const links = relatedArticles(articles, theme, queryTerms(item.title));
+    if (links.length) updates.internalLinks = links;
+  }
+  const nextCategory = item.category ?? theme?.category ?? null;
+  const nextCluster = item.cluster ?? theme?.cluster ?? null;
+  await db.execute(sql`
+    update seo_editorial_calendar set
+      category = coalesce(category, ${nextCategory}),
+      cluster = coalesce(cluster, ${nextCluster}),
+      brief = brief || ${JSON.stringify(updates)}::jsonb,
+      updated_at = now()
+    where id = ${id} and status <> 'dropped'`);
+  return { filled: Object.keys(updates), category: nextCategory, cluster: nextCluster };
 }
 
 export async function updateItem(id: string, patch: z.output<typeof patchSchema>) {

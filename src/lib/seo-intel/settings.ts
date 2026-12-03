@@ -243,6 +243,12 @@ const settingsSchema = z.object({
     logRetentionDays: num(7, 365),
     transcriptRetentionDays: num(1, 90),
   }),
+  /** Editorial calendar topic bank extensions (optional "Cluster | Topic name" lines, merged over built-in themes). */
+  editorial: z
+    .object({
+      customTopics: z.array(z.string().trim().min(2).max(200)).max(200),
+    })
+    .default({ customTopics: [] }),
 });
 
 export type SeoSettings = z.infer<typeof settingsSchema>;
@@ -322,6 +328,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
   },
   x: { enabled: false, topics: [], hourUtc: null, spikeRatio: null, minPosts: null, monthlyRequestCap: null },
   runHistory: { transcripts: true, logs: true, stepIo: true, logRetentionDays: 90, transcriptRetentionDays: 14 },
+  editorial: { customTopics: [] },
 };
 
 type Stored = Partial<{ [K in keyof SeoSettings]: Partial<SeoSettings[K]> }>;
@@ -367,6 +374,7 @@ function merge(stored: Stored | undefined): SeoSettings {
     },
     x: known(d.x, s.x),
     runHistory: { ...d.runHistory, ...s.runHistory },
+    editorial: known(d.editorial, s.editorial),
   };
 }
 
