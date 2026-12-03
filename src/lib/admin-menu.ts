@@ -133,6 +133,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/appearance?section=theme", { group: "appearance", title: "Typography & colours" }],
 
   ["/admin/users", { group: "users", title: "All users" }],
+  ["/admin/privacy", { group: "users" }],
   ["/admin/profile", { group: "users", title: "Profile" }],
   ["/admin/api-keys", { group: "users" }],
 

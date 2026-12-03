@@ -6,7 +6,7 @@ import { SEVERITIES, type Severity } from "./audit";
 /** Groups of actions for the audit log filter (prefixes of `action`). */
 export const AUDIT_CATEGORIES = {
   auth: { label: "Sign-ins & accounts", prefixes: ["auth."] },
-  users: { label: "Users & roles", prefixes: ["user.", "profile."] },
+  users: { label: "Users & roles", prefixes: ["user.", "profile.", "privacy."] },
   content: { label: "Posts, pages & comments", prefixes: ["post.", "page.", "comment.", "category.", "tag."] },
   media: { label: "Media", prefixes: ["media."] },
   settings: { label: "Settings & integrations", prefixes: ["site-config.", "integrations.", "storage.", "email.", "backup.", "apikey.", "database."] },

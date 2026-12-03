@@ -37,6 +37,8 @@ const SEVERITY: [string, Severity][] = [
   ["audit.export", "notice"],
   ["cache.purge.all", "notice"],
   ["cache.", "info"],
+  ["privacy.erase_completed", "warning"],
+  ["privacy.", "notice"],
   ["practice.settings", "warning"],
   ["practice.problem.archive", "notice"],
   ["practice.abuse", "warning"],

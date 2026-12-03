@@ -9,6 +9,7 @@ import { recordComment } from "./metrics";
 import type { Actor } from "./posts";
 import { PostError } from "./posts";
 import { hit } from "./rate-limit";
+import { FORMER_MEMBER } from "./privacy/inventory";
 import { getSettings } from "./settings";
 
 export * from "./comment-types";
@@ -43,7 +44,8 @@ export type CommentRow = {
   deletedAt: Date | null;
   createdAt: Date;
   editedAt: Date | null;
-  userId: string;
+  /** Null once the author's personal data was erased (D-139): shown as from a former member. */
+  userId: string | null;
   body: string;
   name: string;
   image: string | null;
@@ -96,12 +98,12 @@ async function loadRows(postId: string, viewer: Viewer): Promise<CommentRow[]> {
       editedAt: c.editedAt,
       userId: c.userId,
       body: c.body,
-      name: schema.user.name,
+      name: sql<string>`coalesce(${schema.user.name}, ${FORMER_MEMBER})`,
       image: schema.user.image,
-      role: schema.user.role,
+      role: sql<string>`coalesce(${schema.user.role}, 'user')`,
     })
     .from(c)
-    .innerJoin(schema.user, eq(schema.user.id, c.userId))
+    .leftJoin(schema.user, eq(schema.user.id, c.userId))
     .where(eq(c.postId, postId))
     .orderBy(asc(c.createdAt), asc(c.id))
     .limit(MAX_ROWS);
@@ -559,13 +561,13 @@ export async function moderationQueue(actor: Actor, filter: ModerationFilter = "
   const rows = await db
     .select({
       comment: c,
-      author: schema.user.name,
+      author: sql<string>`coalesce(${schema.user.name}, ${FORMER_MEMBER})`,
       email: schema.user.email,
       post: { id: schema.post.id, title: schema.post.title, collection: schema.post.collection, slug: schema.post.slug },
       hasReplies: sql<boolean>`exists (select 1 from ${c} r where r.parent_id = ${c.id})`,
     })
     .from(c)
-    .innerJoin(schema.user, eq(schema.user.id, c.userId))
+    .leftJoin(schema.user, eq(schema.user.id, c.userId))
     .innerJoin(schema.post, eq(schema.post.id, c.postId))
     .where(where)
     .orderBy(desc(c.createdAt))

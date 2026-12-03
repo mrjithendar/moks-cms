@@ -59,6 +59,11 @@ tables `comment_like` and `comment_report`. Existing comments become top-level c
 unchanged; old `rejected`/`spam` rows appear under Removed. Rollback: deploy the previous image (it ignores the
 new columns and tables).
 
+**Comments of erased accounts (D-139, migration 0052).** `comment.user_id` may be null: when a person's data is
+erased (Account settings → Delete your account, or Users → Privacy requests), their comments stay so threads remain
+readable, with `user_id` and `client_key` cleared, and are shown as from "Former member" (no picture, no badge) on
+the post, in moderation and on the dashboard. Likes and reports they made are deleted. See docs/PRIVACY.md.
+
 ## Tests
 
 `tests/discussions.test.ts`: authorization, approval rules, length checks, duplicate and

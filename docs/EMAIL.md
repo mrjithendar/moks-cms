@@ -1,6 +1,8 @@
 # Email (SMTP, Mailgun, Amazon SES)
 
-Transactional email: sign-up verification, password-reset links and contact-form notifications to admins.
+Transactional email: sign-up verification, password-reset links, contact-form notifications to admins, and the
+account-deletion link and its confirmation (docs/PRIVACY.md: without working email a person cannot delete their own
+account, and Account settings says so; an admin can still erase it from Users → Privacy requests).
 Configured in **Admin → Settings → Email** (admins only). Code: `src/lib/mail.ts`,
 `src/app/admin/settings/sections/EmailSettings.tsx`, `src/app/admin/settings/sections/email-actions.ts`.
 

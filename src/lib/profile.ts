@@ -146,7 +146,7 @@ export async function updateAccountProfile(userId: string, raw: unknown): Promis
 }
 
 /** Delete one of our uploaded avatars, if `src` is one and belongs to this user. Failures are logged, never fatal. */
-async function deleteOwnAvatar(userId: string, src: string | null) {
+export async function deleteOwnAvatar(userId: string, src: string | null) {
   const own = parseAvatarSrc(src);
   if (!own || own.userId !== userId) return;
   try {

@@ -184,7 +184,9 @@ You choose the database, the files, or both, and type `RESTORE`. The restore run
    - replaced tables: every row deleted, then the backup's rows inserted;
    - `user` and `account`: merged. Missing accounts are added (without a password: they use Forgot password or social
      sign-in). They get their role back only from a signed archive. An existing account is never changed;
-   - `audit_log`: only gains entries;
+   - `audit_log` and `privacy_request` (the record of personal-data exports and erasures, D-139): only gain entries.
+     An account erased after the backup was made comes back with the restore: Users → Privacy requests flags it, and
+     the erasure must be run again (docs/PRIVACY.md);
    - sealed credentials: the backup's placeholders take the value the site holds now at the same place. A credential
      set only after the backup was made stays; one the site no longer has must be entered again;
    - account ids are remapped by email when an account exists now under another id;

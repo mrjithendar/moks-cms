@@ -40,7 +40,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <LogoMark className="mx-auto h-10 w-10" />
           <h1 className="mt-5 text-2xl font-semibold tracking-tight text-fg">{confirming ? "Confirm it's you" : `Sign in to ${settings.siteName}`}</h1>
           <p className="mt-2 text-[0.9375rem] leading-6 text-fg-muted">
-            {confirming ? "For your security, sign in again before changing how you sign in." : "One account for readers, authors and editors."}
+            {confirming ? "For your security, sign in again before this change (connecting a sign-in method, deleting an account or erasing personal data)." : "One account for readers, authors and editors."}
           </p>
         </div>
         <div className="mt-8 space-y-6 rounded-xl border border-line bg-surface p-5 shadow-sm sm:p-8">

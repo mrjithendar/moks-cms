@@ -33,7 +33,7 @@ One entry per area of work, each with an icon, and **every entry opens a submenu
 | Practice | Python practice |
 | — | |
 | Appearance | Customise, Menus, Homepage, Typography & colours |
-| Users | All users, Profile, API keys ("Your account" for someone without the Users page) |
+| Users | All users, Privacy requests (personal-data exports and erasures, D-139), Profile, API keys ("Your account" for someone without the Users page) |
 | Tools | Site health (was System status), Cache, Backups (export / import), Data sync, Database, Audit log |
 | Settings | All settings, then one entry per category: General, Users & access, Content & publishing, Email, Media & storage, Payments & bookings, AI & models, SEO agent, Assistants (only while the SEO agent is set up), Search & SEO, Integrations, Practice, System |
 

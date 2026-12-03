@@ -2,11 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { APIError } from "better-auth/api";
 import { getAuth } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { currentRequestId, reportError, withReference } from "@/lib/http-errors";
 import { PostError } from "@/lib/posts";
+import { confirmErasureLink, requestErasure } from "@/lib/privacy/service";
+import { ERASURE_LINK_HOURS } from "@/lib/privacy/tokens";
 import { profileInput, removeAvatar, setAvatar, SOCIAL_FIELDS, updateAccountProfile } from "@/lib/profile";
 import { hit } from "@/lib/rate-limit";
 import { getSessionUser } from "@/lib/session";
@@ -106,4 +109,49 @@ export async function signOutEverywhereAction(): Promise<AccountResult> {
     const ref = reportError("revoke sessions failed", error, { requestId: await currentRequestId() });
     return { ok: false, error: withReference("Something went wrong. Please try again later.", ref) };
   }
+}
+
+/**
+ * Ask to delete your account (Account settings → Delete your account): with a sign-in from the last hour and working
+ * email, a signed link is emailed; nothing is deleted until it is opened and confirmed (lib/privacy, D-139).
+ */
+export async function requestAccountDeletionAction(): Promise<AccountResult> {
+  const user = await getSessionUser();
+  if (!user) return SIGNED_OUT;
+  // Three emails an hour: a security limit, so the form cannot be used to flood an inbox.
+  if (!(await hit(`privacy-erase:${user.id}`, 3, 3600))) return TOO_MANY;
+  try {
+    const { email } = await requestErasure(user);
+    revalidatePath("/account/settings");
+    return { ok: true, message: `We sent a link to ${email}. Open it within ${ERASURE_LINK_HOURS} hours and press "Delete my account". Nothing is deleted until then.` };
+  } catch (error) {
+    if (error instanceof PostError) return { ok: false, error: error.message, code: error.status === 403 ? "SESSION_NOT_FRESH" : undefined };
+    const ref = reportError("account deletion request failed", error, { requestId: await currentRequestId() });
+    return { ok: false, error: withReference("Something went wrong, and nothing was deleted. Please try again later.", ref) };
+  }
+}
+
+/**
+ * "Delete my account" on the page the emailed link opens. The link is the proof (a session is not needed); when this
+ * browser is signed in as the deleted account, its session cookie is cleared too.
+ */
+export async function confirmAccountDeletionAction(token: string): Promise<AccountResult> {
+  let requestId: string;
+  try {
+    const before = await getSessionUser();
+    const outcome = await confirmErasureLink(token);
+    requestId = outcome.requestId;
+    if (before && before.id === outcome.userId) {
+      try {
+        await (await getAuth()).api.signOut({ headers: await headers() });
+      } catch {
+        // The session is already gone with the account; only the cookie would have been cleared.
+      }
+    }
+  } catch (error) {
+    if (error instanceof PostError) return { ok: false, error: error.message };
+    const ref = reportError("account deletion failed", error, { requestId: await currentRequestId() });
+    return { ok: false, error: withReference("Something went wrong, and nothing was deleted. Open the link again to retry.", ref) };
+  }
+  redirect(`/account/delete?done=${requestId}`);
 }
