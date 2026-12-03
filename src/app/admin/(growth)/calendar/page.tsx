@@ -25,6 +25,7 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
   analytics: "Google Analytics",
   x: "X topic spikes",
   ai: "AI (reader questions, Promotion)",
+  news: "News desk",
   editorial: "Editorial idea",
   manual: "Added by hand",
 };
@@ -100,6 +101,8 @@ function evidenceBadgesOf(evidence: EvidenceItem[]): string[] {
     else if (e.metric === "x_posts" && v !== null && !evidence.some((x) => x.metric === "x_spike_ratio")) out.push(`${fmtInt(v)} X posts`);
     else if (e.metric === "reader_questions" && v !== null) out.push(`${fmtInt(v)} reader ask${v === 1 ? "" : "s"}`);
     else if (e.metric === "promotion_score" && v !== null) out.push(`Promo ${v}/100`);
+    else if (e.metric === "news_score" && v !== null) out.push(`News ${v}/100`);
+    else if (e.metric === "news_sources" && v !== null) out.push(`${fmtInt(v)} source${v === 1 ? "" : "s"}`);
     if (out.length >= 2) break;
   }
   return out;
@@ -110,11 +113,11 @@ function pendingNote(i: CalendarItem): string | null {
   if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
   if (i.draft === "ready" && i.scheduleNote) return i.overdue ? `Its date (${i.targetDate}) has passed. ${i.scheduleNote}` : i.scheduleNote;
   const why: Record<string, string> = {
-    none: "Planned for this date, but there is no draft yet. Generate it, review it, then press Schedule.",
-    outline: "Planned for this date, but the draft is only an outline. Generate it, review it, then press Schedule.",
-    writing: "Planned for this date. The draft is being written: review it when it is ready, then press Schedule.",
-    failed: "Planned for this date, but the draft failed. Generate it again, review it, then press Schedule.",
-    ready: "Planned for this date. The draft is ready: review it, then press Schedule to publish it then.",
+    none: "Planned for this date, but there is no draft yet. Generate it and it will auto-schedule when ready.",
+    outline: "Planned for this date, but the draft is only an outline. Generate it and it will auto-schedule when ready.",
+    writing: "Planned for this date. The draft and featured image are being generated; once ready, the post will schedule and publish automatically.",
+    failed: "Planned for this date, but the draft failed. Generate it again or regenerate with comments.",
+    ready: "Planned for this date. Review it, regenerate with comments if needed, or press Schedule to publish it then.",
   };
   const note = why[i.draft] ?? null;
   return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date below, or delete the item. ${note}` : note;
@@ -149,7 +152,10 @@ function ItemCard({
   today: string;
   open: boolean;
 }) {
-  const brief = item.brief as CalendarBrief & { internalLinks?: { title: string; path: string }[] };
+  const brief = item.brief as CalendarBrief & {
+    internalLinks?: { title: string; path: string }[];
+    reviewComments?: { text: string; at?: string; by?: string }[];
+  };
   const catLabel = categories.find((c) => c.slug === item.category)?.label ?? item.category;
   const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, catLabel].filter(Boolean).join(" · ");
   const blockingFlags = item.flagDetails.filter((f) => f.severity === "error");
@@ -240,6 +246,7 @@ function ItemCard({
           targetTime: item.targetTime,
           agentRunStep: item.agentRunStep,
           agentStartedAt: item.agentStartedAt,
+          reviewComments: Array.isArray(brief.reviewComments) ? brief.reviewComments : [],
         }}
         linkablePosts={linkablePosts}
         today={today}
@@ -307,7 +314,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     <>
       <AdminHeader
         title="Editorial calendar"
-        description="Ideas move from unscheduled to scheduled to published. Generate a draft, improve it until you are happy, then schedule it: the post publishes by itself at that date and time."
+        description="Scheduled blog and news items automatically generate a draft (new_article_flow) and featured image (image_generation_flow), can be regenerated with your comments, and publish automatically on schedule."
       />
 
       <nav aria-label="Phase" className="mb-4 flex flex-wrap gap-1 border-b border-line">

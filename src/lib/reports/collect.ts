@@ -264,7 +264,7 @@ export const llmCost: Builder = async (ctx) => {
     select (select count(*) from seo_drafts where ${inRange("created_at", ctx.cur)})::int + coalesce((select count(*) from news_articles where ${inRange("created_at", ctx.cur)}), 0)::int as n`).catch(async () => q(ctx, sql`select count(*)::int as n from seo_drafts where ${inRange("created_at", ctx.cur)}`));
   const contentCost = await q(ctx, sql`
     select coalesce(sum(u.cost_usd), 0)::float8 as cost from seo_llm_usage u join seo_flow_runs r on r.run_id::text = u.run_id
-    where ${inRange("u.at", ctx.cur)} and ${usageScope(ctx)} and r.flow_name in ('new_article_flow', 'optimize_article_flow', 'news_job_flow', 'news_draft_flow', 'custom_flow')`);
+    where ${inRange("u.at", ctx.cur)} and ${usageScope(ctx)} and r.flow_name in ('new_article_flow', 'optimize_article_flow', 'news_job_flow', 'custom_flow')`);
   const okRuns = int(runs[0]?.ok_runs);
   const nDrafts = int(drafts[0]?.n);
   p.kpis.push(

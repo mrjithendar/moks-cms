@@ -28,13 +28,14 @@ const MIN_LEAD_MS = 2 * 60_000;
 
 export const publishAtOf = (date: string, time: string | null) => new Date(`${date}T${time ?? DEFAULT_TIME}:00${IST_OFFSET}`);
 
-type ItemRow = { id: string; status: string; post_id: string | null; post_status: string | null; post_body: string | null; agent_errors: number };
+type ItemRow = { id: string; status: string; target_date: string | null; target_time: string | null; post_id: string | null; post_status: string | null; post_body: string | null; agent_errors: number };
 
 async function itemRow(id: string): Promise<ItemRow> {
   const db = await getDb();
   const [row] = rowsOf<ItemRow>(
     await db.execute(sql`
-      select c.id, c.status, c.post_id, p.status as post_status, p.body as post_body,
+      select c.id, c.status, c.target_date::text as target_date, c.target_time::text as target_time,
+        c.post_id, p.status as post_status, p.body as post_body,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
           where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
             and f->>'severity' = 'error'), 0) as agent_errors
@@ -97,11 +98,44 @@ export async function unscheduleItem(id: string, actor: Actor): Promise<{ unsche
   return { unscheduled: true };
 }
 
-/** Before its draft is rewritten (Improve) or the item is deleted: a scheduled post goes back to draft, the date stays. */
+/** Before its draft is rewritten (Regenerate/Improve) or the item is deleted: a scheduled post goes back to draft, the date stays. */
 export async function holdScheduledPost(id: string, actor: Actor, why: string): Promise<boolean> {
   const item = await itemRow(id);
   if (!item.post_id || item.post_status !== "scheduled") return false;
   await updatePost(actor, item.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
   await note(id, why, null);
   return true;
+}
+
+/**
+ * Called by `handoff.ts` once `new_article_flow` finishes writing a draft for a calendar item that already has a
+ * scheduled date/time: schedules the ready CMS post to publish automatically on schedule (clamping a slot that passed
+ * while drafting to `now + MIN_LEAD_MS` so the CMS scheduler publishes it on the next tick). Unscheduled items are
+ * left untouched.
+ */
+export async function autoScheduleReadyItem(id: string, actor: Actor, now = new Date()): Promise<ScheduleResult | null> {
+  const item = await itemRow(id);
+  const date = item.target_date ? item.target_date.slice(0, 10) : null;
+  if (!date || item.status === "published" || item.post_status === "published" || item.post_status === "scheduled") return null;
+  const time = item.target_time ? item.target_time.slice(0, 5) : null;
+  const target = publishAtOf(date, time);
+  const minWhen = new Date(now.getTime() + MIN_LEAD_MS);
+  const effective = target.getTime() < minWhen.getTime() ? minWhen : target;
+  const publishAt = effective.toISOString();
+  const wait = async (why: string) => {
+    await note(id, why, actor.id);
+    return { scheduled: false, publishAt, note: why };
+  };
+  if (!item.post_id || !item.post_status) return wait("No draft yet.");
+  if (isOutline(item.post_body)) return wait("The draft is not written yet.");
+  if (!["draft", "review"].includes(item.post_status)) return wait(`The post is ${item.post_status}; it was not scheduled.`);
+  if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them or regenerate with comments, then schedule again.`);
+  try {
+    await publishPost(actor, item.post_id, { publishedAt: publishAt }, {}, now);
+  } catch (e) {
+    if (e instanceof PostError) return wait(`The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000));
+    throw e;
+  }
+  await note(id, null, actor.id);
+  return { scheduled: true, publishAt, note: null };
 }

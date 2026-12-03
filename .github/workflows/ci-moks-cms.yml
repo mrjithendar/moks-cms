@@ -55,9 +55,9 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: "Images to release: changed (those whose code changed since their :latest), both, website (moks-cms) or crews (moks-cms-runner)"
+        description: "Images to release: changed (those whose code changed since their :latest), all, both (website+crews), website (moks-cms), crews (moks-cms-runner), or lab (moks-cms-lab)"
         type: choice
-        options: [changed, both, website, crews]
+        options: [changed, all, both, website, crews, lab]
         default: changed
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -170,6 +170,12 @@ jobs:
       - name: Smoke-test the crews image
         if: steps.which.outputs.crews == 'true'
         run: scripts/smoke-runner-image.sh moks-cms-runner:ci "postgresql://postgres:ci-only-not-secret@host.docker.internal:5432/seo_agent_test"
+      - name: Build the lab image (ephemeral verification lab, seo-agent/Dockerfile.lab)
+        if: steps.which.outputs.lab == 'true'
+        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
+      - name: Smoke-test the lab image
+        if: steps.which.outputs.lab == 'true'
+        run: docker run --rm moks-cms-lab:ci /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
 
   # The test suite split by file over 2 runners, on the same events as `check` (including a merge `scope` could not
   # verify), next to it. Each shard runs 2 vitest workers with a PGlite each (vitest.config.ts). 2 shards, not more:
@@ -293,6 +299,7 @@ jobs:
       image: ${{ steps.images.outputs.image }}
       website: ${{ steps.images.outputs.website }}
       crews: ${{ steps.images.outputs.crews }}
+      lab: ${{ steps.images.outputs.lab }}
       restart: ${{ steps.images.outputs.restart }}
       verified: ${{ steps.checks.outputs.verified }}
     env:
@@ -315,7 +322,7 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files.txt"
           node scripts/changed-images.mjs < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/pr-images.txt"
           image=false
-          grep -qx 'website=true\|crews=true' "$RUNNER_TEMP/pr-images.txt" && image=true
+          grep -qx 'website=true\|crews=true\|lab=true' "$RUNNER_TEMP/pr-images.txt" && image=true
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "Pull request #$PR changes an image: $image ($(paste -sd ' ' "$RUNNER_TEMP/pr-images.txt"))" >> "$GITHUB_STEP_SUMMARY"
       # A pull request merged while its own run (lint, the tests, the image build) was still going: wait for that run
@@ -417,17 +424,20 @@ jobs:
           PR_IMAGE: ${{ steps.files.outputs.image }}
         run: |
           set -euo pipefail
-          website=false crews=false
-          declare -A repo=([website]=ghcr.io/mrjithendar/moks-cms [crews]=ghcr.io/mrjithendar/moks-cms-runner)
+          website=false crews=false lab=false
+          declare -A repo=([website]=ghcr.io/mrjithendar/moks-cms [crews]=ghcr.io/mrjithendar/moks-cms-runner [lab]=ghcr.io/mrjithendar/moks-cms-lab)
           declare -A why=()
           if [[ "$EVENT" == pull_request && "$PR_IMAGE" != true ]]; then
-            why[website]="the pull request changes no image"; why[crews]="${why[website]}"
+            why[website]="the pull request changes no image"; why[crews]="${why[website]}"; why[lab]="${why[website]}"
           else
-            for name in website crews; do
+            for name in website crews lab; do
               build=false
               case "$CHOICE" in
-                both|"$name") build=true why[$name]="asked for (manual run: $CHOICE)" ;;
-                website|crews) why[$name]="not asked for (manual run: $CHOICE)" ;;
+                all|"$name") build=true why[$name]="asked for (manual run: $CHOICE)" ;;
+                both)
+                  if [[ "$name" == website || "$name" == crews ]]; then build=true why[$name]="asked for (manual run: $CHOICE)"
+                  else why[$name]="not asked for (manual run: $CHOICE)"; fi ;;
+                website|crews|lab) why[$name]="not asked for (manual run: $CHOICE)" ;;
                 *)
                   sha="$(scripts/published-sha.sh "${repo[$name]}")"
                   if [[ -z "$sha" ]] || ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
@@ -438,17 +448,18 @@ jobs:
                     why[$name]="unchanged since its :latest (${sha:0:7})"
                   fi ;;
               esac
-              if [[ "$name" == website ]]; then website=$build; else crews=$build; fi
+              if [[ "$name" == website ]]; then website=$build; elif [[ "$name" == crews ]]; then crews=$build; else lab=$build; fi
             done
           fi
-          image=false; [[ "$website" == true || "$crews" == true ]] && image=true
+          image=false; [[ "$website" == true || "$crews" == true || "$lab" == true ]] && image=true
           case "$website/$crews" in true/true) restart=everything ;; true/false) restart=website ;; false/true) restart=crews ;; *) restart=nothing ;; esac
-          printf 'website=%s\ncrews=%s\nimage=%s\nrestart=%s\n' "$website" "$crews" "$image" "$restart" | tee -a "$GITHUB_OUTPUT"
+          printf 'website=%s\ncrews=%s\nlab=%s\nimage=%s\nrestart=%s\n' "$website" "$crews" "$lab" "$image" "$restart" | tee -a "$GITHUB_OUTPUT"
           {
             echo "### Images (commit \`${RELEASE_SHA:0:7}\`)"
             echo
             echo "- website (moks-cms): **$([[ $website == true ]] && echo release || echo skip)**: ${why[website]}"
             echo "- crews (moks-cms-runner): **$([[ $crews == true ]] && echo release || echo skip)**: ${why[crews]}"
+            echo "- lab (moks-cms-lab): **$([[ $lab == true ]] && echo release || echo skip)**: ${why[lab]}"
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:
@@ -498,8 +509,10 @@ jobs:
       # dispatcher, D-114), each built only when `scope` chose it (D-117).
       REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
       RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
+      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
       WEBSITE: ${{ needs.scope.outputs.website }}
       CREWS: ${{ needs.scope.outputs.crews }}
+      LAB: ${{ needs.scope.outputs.lab }}
       # Pull requests: pr-<number>. Manual runs: manual-<run number>.
       PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
@@ -536,6 +549,12 @@ jobs:
       - name: Smoke-test the crews image
         if: env.CREWS == 'true'
         run: scripts/smoke-runner-image.sh "$RUNNER_IMAGE:$PR_TAG-$ARCH" "postgresql://postgres:ci-only-not-secret@host.docker.internal:5432/seo_agent_test"
+      - name: Build the lab image (ephemeral verification lab, seo-agent/Dockerfile.lab)
+        if: env.LAB == 'true'
+        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$RELEASE_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
+      - name: Smoke-test the lab image
+        if: env.LAB == 'true'
+        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
       - name: Log in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -547,6 +566,7 @@ jobs:
           built=()
           [[ "$WEBSITE" == true ]] && built+=("$REGISTRY_IMAGE:$PR_TAG-$ARCH")
           [[ "$CREWS" == true ]] && built+=("$RUNNER_IMAGE:$PR_TAG-$ARCH")
+          [[ "$LAB" == true ]] && built+=("$LAB_IMAGE:$PR_TAG-$ARCH")
           { echo "### $ARCH build"; echo; } >> "$GITHUB_STEP_SUMMARY"
           for ref in "${built[@]}"; do
             docker push --quiet "$ref"
@@ -574,8 +594,10 @@ jobs:
     env:
       REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
       RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
+      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
       WEBSITE: ${{ needs.scope.outputs.website }}
       CREWS: ${{ needs.scope.outputs.crews }}
+      LAB: ${{ needs.scope.outputs.lab }}
       RESTART: ${{ needs.scope.outputs.restart }}
       PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
@@ -594,10 +616,14 @@ jobs:
             docker buildx imagetools create -t "$RUNNER_IMAGE:$PR_TAG" -t "$RUNNER_IMAGE:sha-$RELEASE_SHA" \
               "$RUNNER_IMAGE:$PR_TAG-arm64" "$RUNNER_IMAGE:$PR_TAG-amd64"
           fi
+          if [[ "$LAB" == true ]]; then
+            docker buildx imagetools create -t "$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:$PR_TAG-arm64" "$LAB_IMAGE:$PR_TAG-amd64"
+          fi
           if [[ "$WEBSITE" == true ]]; then
             docker buildx imagetools create -t "$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:$PR_TAG-arm64" "$REGISTRY_IMAGE:$PR_TAG-amd64"
           fi
           [[ "$CREWS" != true ]] || docker buildx imagetools create -t "$RUNNER_IMAGE:latest" "$RUNNER_IMAGE:$PR_TAG"
+          [[ "$LAB" != true ]] || docker buildx imagetools create -t "$LAB_IMAGE:latest" "$LAB_IMAGE:$PR_TAG"
           [[ "$WEBSITE" != true ]] || docker buildx imagetools create -t "$REGISTRY_IMAGE:latest" "$REGISTRY_IMAGE:$PR_TAG"
       # A tag with one architecture only would show up later, as "exec format error" in a pod on the other kind of node.
       - name: Check that every tag holds both architectures
@@ -607,6 +633,7 @@ jobs:
           refs=()
           [[ "$WEBSITE" != true ]] || refs+=("$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:latest")
           [[ "$CREWS" != true ]] || refs+=("$RUNNER_IMAGE:$PR_TAG" "$RUNNER_IMAGE:sha-$RELEASE_SHA" "$RUNNER_IMAGE:latest")
+          [[ "$LAB" != true ]] || refs+=("$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:latest")
           for ref in "${refs[@]}"; do
             platforms="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$ref" |
               jq -r '[.manifests[]?.platform | select(. != null and .os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(" ")')"
@@ -635,6 +662,11 @@ jobs:
             else
               echo "- Crews: not built (unchanged); its \`:latest\` stays as it was."
             fi
+            if [[ "$LAB" == true ]]; then
+              echo "- Lab: \`$LAB_IMAGE:$PR_TAG\` and \`:latest\`, digest \`$LAB_IMAGE@$(digest "$LAB_IMAGE:$PR_TAG")\`"
+            else
+              echo "- Lab: not built (unchanged); its \`:latest\` stays as it was."
+            fi
             echo
             echo "Not deployed. In each site's repository run its deploy with **restart: $RESTART** (jithendar.com: Actions → deploy to kubernetes)."
             echo "The crews' dispatcher CronJob pulls the new crews \`:latest\` on its next tick by itself."
@@ -648,6 +680,7 @@ jobs:
           images=()
           [[ "$WEBSITE" != true ]] || images+=("$REGISTRY_IMAGE")
           [[ "$CREWS" != true ]] || images+=("$RUNNER_IMAGE")
+          [[ "$LAB" != true ]] || images+=("$LAB_IMAGE")
           for image in "${images[@]}"; do
             path="${image#ghcr.io/}"
             if ! token="$(curl -fsS "https://ghcr.io/token?scope=repository:$path:pull" | jq -er .token)" ||

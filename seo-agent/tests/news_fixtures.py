@@ -61,6 +61,24 @@ class NewsWeb(FakeWebApp):
     image_updates: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     ideas: list[dict[str, Any]] = field(default_factory=list)  # what POST /jobs/ideas picks (content ideas intake)
     idea_calls: list[dict[str, Any]] = field(default_factory=list)
+    scheduled: list[dict[str, Any]] = field(default_factory=list)
+    schedule_error: str | None = None
+
+    async def news_schedule_calendar(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("news_schedule_calendar", body.get("title", "")))
+        if self.schedule_error:
+            raise RuntimeError(self.schedule_error)
+        self.scheduled.append(body)
+        n = len(self.scheduled)
+        return {
+            "calendarId": f"00000000-0000-4000-7000-{n:012d}",
+            "existing": False,
+            "targetDate": "2026-11-10",
+            "targetTime": "12:00",
+            "postId": f"00000000-0000-4000-9000-{n:012d}",
+            "draftId": f"00000000-0000-4000-8000-{n:012d}",
+            "runId": f"00000000-0000-4000-6000-{n:012d}",
+        }
 
     async def jobs_draft_ideas(self, body: dict[str, Any]) -> dict[str, Any]:
         self.idea_calls.append(body)

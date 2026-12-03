@@ -355,17 +355,18 @@ describe("no automatic publishing", () => {
   // post, in their name, like the editor's Schedule button. calendar-schedule.ts is that one module.
   const CAL_SCHEDULE = path.resolve(import.meta.dirname, "..", "src/lib/seo-intel/calendar-schedule.ts");
 
-  it("calendar-schedule.ts schedules only a written draft, in the future, from a person's request; unscheduling only returns it to draft", () => {
+  it("calendar-schedule.ts schedules only a written draft in the future (manual Schedule or post-handoff auto-schedule); unscheduling only returns it to draft", () => {
     const src = fs.readFileSync(CAL_SCHEDULE, "utf8");
     expect(src).not.toMatch(/\b(publishDuePosts|deletePost|trashPost|deletePostPermanently|restorePost|createPost|createPublishedPost)\b/);
     expect(src).not.toMatch(/update\s+"?post"?\s+set|\.update\(schema\.post\)|insert\s+into\s+"?post"?\b/i);
-    expect([...src.matchAll(/\bpublishPost\(/g)].length).toBe(1);
-    // The one publishPost: inside scheduleItem, after the future-time, outline and fact-check checks, with that time.
+    expect([...src.matchAll(/\bpublishPost\(/g)].length).toBe(2);
+    // Both publishPost calls check future time (MIN_LEAD_MS), non-outline body, and zero fact-check errors.
     expect(src).toMatch(/export async function scheduleItem[\s\S]*?MIN_LEAD_MS\) throw[\s\S]*?isOutline\(item\.post_body\)[\s\S]*?agent_errors > 0[\s\S]*?publishPost\(actor, item\.post_id, \{ publishedAt: publishAt \}/);
+    expect(src).toMatch(/export async function autoScheduleReadyItem[\s\S]*?MIN_LEAD_MS[\s\S]*?isOutline\(item\.post_body\)[\s\S]*?agent_errors > 0[\s\S]*?publishPost\(actor, item\.post_id, \{ publishedAt: publishAt \}/);
     for (const m of src.matchAll(/\bupdatePost\(([^)]*)\)/g)) expect(m[1]).toMatch(/\{ status: "draft" \}/);
-    // Reached only from a person's request (the calendar routes) and Improve; never from the agent, jobs or the scheduler.
-    const importers = files.filter((f) => f !== CAL_SCHEDULE && /seo-intel\/calendar-schedule"/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(path.resolve(import.meta.dirname, ".."), f)).sort();
-    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts", "src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/seo-agent/orchestrate.ts"]);
+    // Reached only from calendar routes, Improve/Regenerate, and post-handoff auto-schedule.
+    const importers = files.filter((f) => f !== CAL_SCHEDULE && /seo-intel\/calendar-schedule"|\.\/calendar-schedule"/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(path.resolve(import.meta.dirname, ".."), f)).sort();
+    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts", "src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/seo-agent/orchestrate.ts", "src/lib/seo-intel/handoff.ts"]);
     const orch = fs.readFileSync(path.resolve(import.meta.dirname, "..", "src/lib/seo-agent/orchestrate.ts"), "utf8");
     expect([...orch.matchAll(/import \{([^}]*)\} from "\.\.\/seo-intel\/calendar-schedule"/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()))).toEqual(["holdScheduledPost"]);
   });

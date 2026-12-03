@@ -3,7 +3,6 @@ and ephemeral lab verification (k3s-ro sanitizer, redaction, Job builder, LabMan
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 from typing import Any
@@ -25,7 +24,7 @@ from app.execution.lab import (
 from app.flows.new_article import NewArticleFlow
 from app.index import MemoryRetriever
 from app.moks_rag import RagChunk
-from app.schemas import FactCheckFlag, NewArticleDraft
+from app.schemas import NewArticleDraft
 from app.tools import ToolContext
 from tests.conftest import FakeWebApp, hits, settings
 

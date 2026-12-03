@@ -79,7 +79,7 @@ async def test_a_due_schedule_starts_its_flow_once() -> None:
 
 async def test_missed_times_catch_up_once_and_only_inside_the_window() -> None:
     store, runner = MemoryScheduleStore(), Runner()
-    store.add(id="a", name="news-dispatch", flow_name="news_dispatch_flow", cron="*/15 * * * *")
+    store.add(id="a", name="tech-audit", flow_name="tech_audit_flow", cron="*/15 * * * *")
     # The agent was down from 05:20 to 06:10: of 05:30, 05:45 and 06:00 only the latest runs.
     out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=datetime(2026, 11, 23, 6, 10, tzinfo=UTC))
     assert [f["slot"] for f in out["fired"]] == ["20261123T0600Z"]
@@ -261,7 +261,7 @@ def test_effective_applies_agents_tasks_and_placeholders() -> None:
     assert crew_config.Effective(c, {}, "test", 4).prompt_version == "seo-report-crew-v1+test-v4"
     assert crew_config.Effective(c).prompt_version == "seo-report-crew-v1"
     fixed = crew_config.Effective(crew_config.registry()["editorial"], {"tasks": {"review": {"expected_output": "ignored"}}})
-    assert "NEEDS_FACT_CHECK:" in fixed.expected_output("review")
+    assert "fact_check_flags" in fixed.expected_output("review")
 
 
 async def test_a_crew_runs_its_active_version_and_falls_back_to_the_code(llm: FakeLlm, web: FakeWebWithConfigs) -> None:
@@ -404,6 +404,7 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
     if not url:
         pytest.skip("set SEO_AGENT_TEST_DATABASE_URL to run the schedules SQL on a real PostgreSQL")
     migration = www("src/db/migrations/0037_crewai_schedules_crews.sql").read_text()
+    cleanup = www("src/db/migrations/0054_clean_news_flows.sql").read_text()
     schema = f"sched_{uuid.uuid4().hex[:8]}"
     pool = AsyncConnectionPool(url, min_size=1, max_size=2, open=False, kwargs={"autocommit": True, "row_factory": dict_row, "options": f"-c search_path={schema}"})
     await pool.open()
@@ -413,6 +414,9 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
             for stmt in migration.split("--> statement-breakpoint"):
                 if stmt.strip():
                     await c.execute(stmt)
+            # Apply only the schedule cleanup statement from 0054 (crewai_flows table lives in migration 0041).
+            await c.execute("delete from seo_flow_schedules where flow_name in ('news_dispatch_flow', 'news_style_review_flow', 'news_train_flow')")
+            assert "news_dispatch_flow" in cleanup
             await c.execute("update seo_flow_schedules set armed_at = now() - interval '2 days'")
         store = PgScheduleStore(pool)
         rows = await store.enabled()
@@ -422,7 +426,7 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # x_topic_spikes_flow (D-140) neither: Settings → Search & SEO → Search Console & GA4 → X topic spikes (or its daily hourUtc) starts it.
         # backup_flow (D-108) neither: when a site backs up is its own choice (jithendar.com crewconfig: website-full-backup).
         # image_generation_flow and video_generation_flow (D-112) neither: a schedule for them carries an admin's own inputs.
-        assert len(rows) == 15 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow"}
+        assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow"}
         runner = Runner()
         now = datetime.now(UTC).replace(hour=6, minute=10, second=5, microsecond=0)
         out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=now)

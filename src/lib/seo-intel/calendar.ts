@@ -29,7 +29,7 @@ export type Phase = (typeof PHASES)[number];
  * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, the AI
  * (reader questions on Ask the Blog, the Promotion crew's ideas), the editorial engine, or a person.
  */
-export type Source = "measured" | "ml" | "analytics" | "x" | "ai" | "editorial" | "manual";
+export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "manual";
 
 /**
  * The state of an item's draft:
@@ -115,6 +115,7 @@ const sourceOf = (r: Row): Source => {
   if (source === "ml") return "ml";
   if (source === "analytics") return "analytics";
   if (source === "x") return "x";
+  if (source === "news") return "news";
   if (source === "ask" || source === "promotion") return "ai";
   if (source === "manual") return "manual";
   return String(r.kind) === "measured" ? "measured" : "editorial";
@@ -494,7 +495,19 @@ export async function createDraftFromItem(id: string, actor: Actor, now = new Da
     await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${id}`);
     return { postId: String(item.post_id), editorUrl: `/admin/posts/${String(item.post_id)}`, reused: true };
   }
-  const brief = (item.brief as { outline?: string[]; audience?: string; intent?: string; supportingQueries?: string[]; internalLinks?: { title: string; path: string }[]; codeExamples?: string[]; diagrams?: string[]; gap?: string }) ?? {};
+  const brief = (item.brief as {
+    outline?: string[];
+    audience?: string;
+    intent?: string;
+    supportingQueries?: string[];
+    internalLinks?: { title: string; path: string }[];
+    codeExamples?: string[];
+    diagrams?: string[];
+    gap?: string;
+    collection?: string;
+    tags?: string[];
+    sources?: { title: string; url: string; publisher?: string }[];
+  }) ?? {};
   const body = [
     `${OUTLINE_MARKER} (${String(item.kind) === "measured" ? "measured: backed by Search Console data" : "editorial idea"}). Replace these notes before review.`,
     "",
@@ -509,9 +522,27 @@ export async function createDraftFromItem(id: string, actor: Actor, now = new Da
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
   const title = String(item.title).slice(0, 110);
   const slug = `${slugify(title)}-${now.getTime().toString(36).slice(-4)}`;
+  const collection = brief.collection === "news" ? "news" : "blog";
+  const tags = Array.isArray(brief.tags) ? brief.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0).slice(0, 10) : [];
+  const sources = Array.isArray(brief.sources)
+    ? brief.sources
+        .filter((s) => s && typeof s.url === "string" && /^https?:\/\//.test(s.url))
+        .map((s) => ({ title: String(s.title || s.url).slice(0, 300), url: s.url, publisher: String(s.publisher || "").slice(0, 120) }))
+    : undefined;
   const post = await createPost(
     actor,
-    { collection: "blog", slug, title, description: "", body, category: (item.category as string | null) ?? "devops-sre", tags: [], contentType: "tutorial", status: "draft" },
+    {
+      collection,
+      slug,
+      title,
+      description: "",
+      body,
+      category: (item.category as string | null) ?? "devops-sre",
+      tags,
+      contentType: collection === "news" ? "news" : "tutorial",
+      status: "draft",
+      ...(sources?.length ? { sources } : {}),
+    },
     { incompleteDrafts: true },
   );
   await db.execute(sql`update seo_editorial_calendar set post_id = ${post.id}, status = 'drafting', updated_at = now() where id = ${id}`);

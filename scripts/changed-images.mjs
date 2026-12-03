@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 /**
  * Which release images a set of changed files touches (D-117). One repository path per line on stdin; prints
- * `website=true|false` and `crews=true|false`, ready for $GITHUB_OUTPUT.
+ * `website=true|false`, `crews=true|false`, and `lab=true|false`, ready for $GITHUB_OUTPUT.
  *
  *   git diff --name-only <from> <to> | node scripts/changed-images.mjs
  *
  * website  ghcr.io/mrjithendar/moks-cms, the root Dockerfile: the web app. Its build context is the whole repository
  *          minus .dockerignore, so any path not named below is the website's.
  * crews    ghcr.io/mrjithendar/moks-cms-runner, seo-agent/Dockerfile: the SEO agent, its CrewAI flows, run pods and
- *          dispatcher. seo-agent/ (except its tests and scripts) and the smoke scripts that check that image.
+ *          dispatcher. seo-agent/ (except its tests, scripts and Dockerfile.lab) and the smoke scripts that check it.
+ * lab      ghcr.io/mrjithendar/moks-cms-lab, seo-agent/Dockerfile.lab: ephemeral command-verification lab container
+ *          (kubectl, helm, freeze, agg, lab_runner.py).
  * neither  docs, Markdown, the site template, Claude's files, the agent's tests and scripts, workflows other than
  *          ci-moks-cms.yml, and scripts the images never contain.
- * both     .github/workflows/ci-moks-cms.yml itself (how the images are built).
+ * all      .github/workflows/ci-moks-cms.yml itself (how the images are built).
  *
  * Plain Node, no packages: ci-moks-cms.yml runs it before anything is installed. tests/changed-images.test.ts.
  */
@@ -26,30 +28,39 @@ const NEITHER = [
   /^seo-agent\/(tests|scripts)\//,
   /^scripts\/(build-alerts\.py|check-conflict-copies\.sh)$/,
 ];
+const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/];
+const LAB_SHARED = [
+  /^seo-agent\/app\/lab_runner\.py$/,
+  /^seo-agent\/app\/execution\/(lab|jobs|kube)\.py$/,
+  /^seo-agent\/app\/tools\/__init__\.py$/,
+];
 const CREWS = [/^seo-agent\//, /^scripts\/smoke-(runner|seo-agent)-image\.sh$/];
 
 /** @param {string} path */
 export function imagesOf(path) {
-  if (path === ".github/workflows/ci-moks-cms.yml") return { website: true, crews: true };
-  if (path.startsWith(".github/") || NEITHER.some((re) => re.test(path))) return { website: false, crews: false };
-  if (CREWS.some((re) => re.test(path))) return { website: false, crews: true };
-  return { website: true, crews: false };
+  if (path === ".github/workflows/ci-moks-cms.yml") return { website: true, crews: true, lab: true };
+  if (path.startsWith(".github/") || NEITHER.some((re) => re.test(path))) return { website: false, crews: false, lab: false };
+  if (LAB_ONLY.some((re) => re.test(path))) return { website: false, crews: false, lab: true };
+  if (LAB_SHARED.some((re) => re.test(path))) return { website: false, crews: true, lab: true };
+  if (CREWS.some((re) => re.test(path))) return { website: false, crews: true, lab: false };
+  return { website: true, crews: false, lab: false };
 }
 
 /** @param {string[]} paths */
 export function classify(paths) {
-  const out = { website: false, crews: false };
+  const out = { website: false, crews: false, lab: false };
   for (const raw of paths) {
     const path = raw.trim();
     if (!path) continue;
     const hit = imagesOf(path);
     out.website ||= hit.website;
     out.crews ||= hit.crews;
+    out.lab ||= hit.lab;
   }
   return out;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { website, crews } = classify(readFileSync(0, "utf8").split("\n"));
-  process.stdout.write(`website=${website}\ncrews=${crews}\n`);
+  const { website, crews, lab } = classify(readFileSync(0, "utf8").split("\n"));
+  process.stdout.write(`website=${website}\ncrews=${crews}\nlab=${lab}\n`);
 }

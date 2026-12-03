@@ -5,6 +5,7 @@
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS runtime
 
 ARG TARGETARCH=amd64
+ARG GIT_SHA=dev
 ARG KUBECTL_VERSION=v1.32.3
 ARG HELM_VERSION=v3.17.2
 ARG FREEZE_VERSION=0.2.2
@@ -39,6 +40,6 @@ COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py
 RUN mkdir -p /srv/app/execution /srv/app/tools && touch /srv/app/__init__.py /srv/app/execution/__init__.py
 
-ENV HOME=/tmp XDG_CACHE_HOME=/tmp XDG_CONFIG_HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/srv
+ENV GIT_SHA=${GIT_SHA} HOME=/tmp XDG_CACHE_HOME=/tmp XDG_CONFIG_HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/srv
 USER 10001:10001
 CMD ["python3", "-m", "app.lab_runner"]

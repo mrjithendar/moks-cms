@@ -44,14 +44,8 @@ from .ml import SeoMlFlow
 from .new_article import NewArticleFlow
 from .news import (
     NEWS_INPUTS,
-    NewsDispatchFlow,
-    NewsDraftFlow,
-    NewsImageFlow,
     NewsIngestFlow,
     NewsJobFlow,
-    NewsPlaygroundFlow,
-    NewsStyleReviewFlow,
-    NewsTrainFlow,
 )
 from .optimize_article import OptimizeArticleFlow
 from .promotion import ContentIdeasFlow, PromotionFlow
@@ -111,15 +105,9 @@ SPECS: dict[str, FlowSpec] = {
     # Promotion (docs/seo/PROMOTION.md): one run per article (or one site-wide run); ideas are site-wide.
     "promotion_flow": FlowSpec("promotion_flow", PromotionFlow.create, PromotionInput, lambda i: str(i.get("article_id") or "site")),
     "content_ideas_flow": FlowSpec("content_ideas_flow", ContentIdeasFlow.create, NoInput, _site),
-    # News desk (docs/news/ARCHITECTURE.md). Lock targets: one active run per job; one per job + story for drafts.
-    "news_dispatch_flow": FlowSpec("news_dispatch_flow", NewsDispatchFlow.create, NEWS_INPUTS["news_dispatch_flow"], _site),
+    # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
-    "news_draft_flow": FlowSpec("news_draft_flow", NewsDraftFlow.create, NEWS_INPUTS["news_draft_flow"], lambda i: f"{i['job_id']}:{i['cluster_ids'][0]}:{i.get('mode', 'single')}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
-    "news_image_flow": FlowSpec("news_image_flow", NewsImageFlow.create, NEWS_INPUTS["news_image_flow"], lambda i: str(i["article_id"])),
-    "news_train_flow": FlowSpec("news_train_flow", NewsTrainFlow.create, NEWS_INPUTS["news_train_flow"], _site),
-    "news_style_review_flow": FlowSpec("news_style_review_flow", NewsStyleReviewFlow.create, NEWS_INPUTS["news_style_review_flow"], _site),
-    "news_playground_flow": FlowSpec("news_playground_flow", NewsPlaygroundFlow.create, NEWS_INPUTS["news_playground_flow"], lambda i: f"{i['job_id']}:{i['cluster_id']}"),
     # CrewAI console (D-98): a crew configuration's test run on an earlier run's inputs. One at a time per crew.
     "crew_test_flow": FlowSpec("crew_test_flow", CrewTestFlow.create, CrewTestInput, lambda i: f"crew:{i['crew']}"),
     # Custom flows made in the admin (crew-jobs plan PR 6): one interpreter, one active run per custom flow.
@@ -130,7 +118,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"news_dispatch_flow", "news_train_flow", "news_style_review_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -208,14 +196,8 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
-    "news_dispatch_flow": {"label": "Content flows housekeeping", "categories": ["content", "automation"], "start": "schedule", "description": "Keeps the content flows' gauges current on every run and does their daily clean-up. The content flows themselves start on their own times."},
-    "news_job_flow": {"label": "Content flow runner", "categories": ["content", "automation"], "start": "internal", "description": "Runs one content flow: finds stories or ideas in its sources, ranks them and drafts them for review. Each content flow is listed under its own name."},
+    "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},
     "news_ingest_flow": {"label": "Content ingest", "categories": ["content", "automation"], "start": "manual", "description": "Fetches and stores items from the content sources."},
-    "news_draft_flow": {"label": "Content draft", "categories": ["content"], "start": "internal", "description": "The News desk crew writes one story or digest for a content flow."},
-    "news_image_flow": {"label": "Content image", "categories": ["content", "ai"], "start": "internal", "description": "Generates and checks a cover image for a content flow's draft."},
-    "news_train_flow": {"label": "Content model training", "categories": ["ai"], "start": "manual", "description": "Retrains the content flows' ranking model from editor decisions."},
-    "news_style_review_flow": {"label": "Content style review", "categories": ["content", "ai"], "start": "manual", "description": "Reviews recent edits to keep the content flows' writing profile current."},
-    "news_playground_flow": {"label": "Content playground", "categories": ["content"], "start": "internal", "description": "A trial draft from the content profile playground."},
     "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Rebuilds the article search index the agents and Ask the Blog use."},
     "seo_intel_sync_flow": {"label": "SEO knowledge sync", "categories": ["ai", "seo"], "start": "manual", "description": "Sends the keyword clusters and Search Console performance to the shared knowledge base (moks-rag, collection seo_intel) the agents ground new articles in."},
     "rag_reindex_flow": {"label": "Hybrid RAG reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → Integrations → Hybrid RAG → Reindex all posts starts it."},

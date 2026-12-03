@@ -127,18 +127,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("migration 0037", () => {
-  it("seeds the fifteen built-in schedules the CronJobs ran, in UTC, enabled", async () => {
+describe("migration 0037 + 0054", () => {
+  it("seeds the twelve active built-in schedules (after retiring legacy news flows in 0054), in UTC, enabled", async () => {
     const list = await schedules.listSchedules();
-    expect(list).toHaveLength(15);
+    expect(list).toHaveLength(12);
     expect(list.every((s) => s.builtin && s.enabled && s.timezone === "Etc/UTC" && s.defaults?.cron === s.cron)).toBe(true);
     const by = new Map(list.map((s) => [s.name, s]));
     expect(by.get("gsc-sync")).toMatchObject({ flow: "gsc_sync_flow", cron: "10 6 * * *" });
     expect(by.get("report-monthly")).toMatchObject({ flow: "report_flow", cron: "0 8 2 * *", inputs: { period: "monthly" } });
-    expect(by.get("news-dispatch")).toMatchObject({ flow: "news_dispatch_flow", cron: "*/15 * * * *" });
-    // 0038: the agent's one dispatcher starts the crew jobs; this row is their housekeeping now. 0040: crew jobs are
-    // content flows.
-    expect(by.get("news-dispatch")!.description).toMatch(/^Content flows: daily clean-up and gauges/);
+    // Legacy news schedules were retired in migration 0054.
+    expect(by.get("news-dispatch")).toBeUndefined();
+    expect(by.get("news-train")).toBeUndefined();
+    expect(by.get("news-style-review")).toBeUndefined();
     expect(list.every((s) => s.nextAt !== null)).toBe(true);
   });
 
@@ -230,8 +230,11 @@ describe("Run with parameters", () => {
     expect(r.status).toBe(202);
     expect(await r.json()).toEqual({ runId: RUN_ID, status: "queued", existing: false });
     expect(agentCalls.at(-1)).toMatchObject({ path: "/flows/report_flow/kickoff", body: { inputs: { period: "monthly" }, triggered_by: "manual" } });
-    for (const name of ["publish_flow", "new_article_flow", "news_draft_flow", "crew_test_flow", "news_dispatch_flow"]) {
+    for (const name of ["publish_flow", "new_article_flow", "crew_test_flow"]) {
       expect((await flowRoute.POST(req(`/api/admin/crewai/flows/${name}`, "POST", { inputs: {} }), p({ name }))).status, name).toBe(409);
+    }
+    for (const retired of ["news_dispatch_flow", "news_draft_flow", "news_image_flow", "news_train_flow", "news_style_review_flow", "news_playground_flow"]) {
+      expect((await flowRoute.POST(req(`/api/admin/crewai/flows/${retired}`, "POST", { inputs: {} }), p({ name: retired }))).status, retired).toBe(404);
     }
     expect((await flowRoute.POST(req("/api/admin/crewai/flows/nope_flow", "POST", { inputs: {} }), p({ name: "nope_flow" }))).status).toBe(404);
     agentReply = (path) => (path.endsWith("/kickoff") ? { status: 422, json: { error: "invalid inputs for report_flow: period" } } : undefined);
@@ -289,7 +292,7 @@ describe("import and export", () => {
     const res = await configRoute.GET(req("/api/admin/crewai/config"));
     const exported = (await res.json()) as { kind: string; format: number; files: Record<string, string>; report: { counts: Record<string, number> } };
     expect(exported).toMatchObject({ kind: "moks-crewai-bundle", format: 3 });
-    expect(exported.report.counts).toMatchObject({ schedules: 15, crews: 1, agents: 1, tasks: 1 });
+    expect(exported.report.counts).toMatchObject({ schedules: 12, crews: 1, agents: 1, tasks: 1 });
     expect(exported.files["crews/report.yaml"]).toMatch(/- key: analyst\n[\s\S]*?backstory: \|-\n {6}Terse\.\n/); // the crew as it runs: defaults + active version
     expect(JSON.stringify(exported.files)).not.toMatch(/"id":|armed_at|last_run/);
     const zip = await configRoute.GET(req("/api/admin/crewai/config?format=zip"));

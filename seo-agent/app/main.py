@@ -459,7 +459,7 @@ async def _start_execution(c: Container) -> None:
     c.bg.append(asyncio.create_task(c.execution.run_forever()))
     if s.lab_sandbox_job_template or s.lab_k3s_ro_job_template:
         try:
-            cb_base = s.lab_callback_base_url or f"http://seo-agent.{s.flow_runs_namespace}.svc.cluster.local:{s.port}"
+            cb_base = s.lab_callback_base_url or f"http://seo-agent.{s.flow_runs_namespace}.svc.cluster.local:8080"
             c.lab = LabManager(
                 kube,
                 namespace=s.flow_runs_namespace,

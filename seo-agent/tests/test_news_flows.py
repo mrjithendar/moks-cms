@@ -1,26 +1,35 @@
-"""News desk flows end to end with a fake web app, deterministic model and fake crew (real CrewAI Flow engine)."""
+"""Unified news discovery flows end to end (news_job_flow -> Editorial Calendar + news_ingest_flow)."""
 
 from __future__ import annotations
 
 import ast
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from app.flows import CRON_FLOWS, SPECS
 from app.news.images import Brief, clamp_alt, cover_variants, render_template
 from app.runs import RunError
-from tests.news_fixtures import JOB, NOW, SRC_BAD, FakeNewsCrew, NewsWeb, good_draft, news_container, png, seed
+from tests.news_fixtures import JOB, NOW, SRC_BAD, FakeNewsCrew, NewsWeb, news_container, rss, seed
 
 SAFE = {"safe": True, "faces": False, "logos_or_trademarks": False, "text_artifacts": False, "brief_match": 0.8, "alt_text": "Abstract blue grid of connected nodes with a highlighted container block expanding in the centre of the frame", "decorative": False}
-UNSAFE = {**SAFE, "safe": False, "faces": True, "brief_match": 0.95}
+
+RETIRED_NEWS_FLOWS = {
+    "news_dispatch_flow",
+    "news_style_review_flow",
+    "news_train_flow",
+    "news_draft_flow",
+    "news_image_flow",
+    "news_playground_flow",
+}
 
 
 def story_embed() -> Any:
-    """Deterministic embeddings: feed items titled "Kubernetes …" (the two fixture articles about the same release) land
-    close together; everything else (draft paragraphs in the similarity gate) uses the hashed bag-of-words model."""
+    """Deterministic embeddings: feed items titled "Kubernetes …" land close together."""
     from app.embeddings import HashEmbeddings
 
     h = HashEmbeddings(32)
@@ -57,66 +66,61 @@ def news_run(store: Any, flow_run: dict[str, Any]) -> dict[str, Any]:
     return store.runs[flow_run["state_json"]["news_run_id"]]
 
 
-async def test_happy_path_drafts_one_story_from_two_sources(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
+def test_retired_news_flows_are_removed_from_registry() -> None:
+    assert RETIRED_NEWS_FLOWS.isdisjoint(SPECS)
+    assert RETIRED_NEWS_FLOWS.isdisjoint(CRON_FLOWS)
+    assert "news_job_flow" in SPECS
+    assert "news_ingest_flow" in SPECS
+
+
+async def test_happy_path_discovers_story_and_schedules_on_editorial_calendar(llm: Any) -> None:
     c, web, store = setup(llm)
     fr = await run(c, "news_job_flow", {"job_id": JOB})
     assert fr["status"] == "succeeded", fr
     nr = news_run(store, fr)
     assert nr["status"] == "succeeded" and nr["job_version"] == 3
     steps = [s["step"] for s in store.step_rows]
-    for s in ("fetch", "dedupe", "classify", "score", "select", "draft", "quality", "image", "save"):
+    for s in ("fetch", "dedupe", "classify", "score", "select", "schedule_calendar"):
         assert s in steps, steps
-    assert nr["counters"]["fetched"] == 2 and nr["counters"]["source_errors"] == 1  # the broken source did not fail the run
+    assert nr["counters"]["fetched"] == 2 and nr["counters"]["source_errors"] == 1
     assert store.srcs[SRC_BAD]["consecutive_errors"] == 1 and "error" in store.srcs[SRC_BAD]["last_status"]
     clusters = {i["cluster_id"] for i in store.items.values()}
-    assert len(clusters) == 1  # same story, two sources → one cluster
-    assert len(web.saved) == 1
-    doc = web.saved[0]["document"]
-    assert doc["news"]["job_id"] == JOB and doc["news"]["quality"]["passed"] and doc["news"]["image"]["provider"] == "template"
-    assert doc["body_mdx"] and doc["sources"] and web.saved[0]["categories"] == ["kubernetes"]
-    img = doc["news"]["image"]
-    assert 80 <= len(img["alt"]) <= 125 and img["aiGenerated"] is False and set(web.media[0]["files"]) == {"og", "hero", "w800", "w400"}
-    art = next(iter(store.articles.values()))
-    assert art["status"] == "ready_for_review" and art["draft_id"] and art["generated_doc"]
+    assert len(clusters) == 1
+    assert len(web.scheduled) == 1
+    sched = web.scheduled[0]
+    assert sched["jobId"] == JOB and sched["output"] == "news" and sched["category"] == "kubernetes"
+    assert len(sched["sources"]) >= 1 and sched["publishDelayMinutes"] == 30
+    assert fr["state_json"]["children"][0]["outcome"] == "drafting"
     cands = store.cand_rows
     assert len(cands) == 1 and cands[0]["decision"] == "selected" and set(cands[0]["breakdown"]["features"]) >= {"credibility", "recency", "novelty"}
     assert any(row["level"] == "warning" and "Broken feed" in row["message"] for row in store.log_rows)
-    # Nothing published, ever.
     assert web.published == [] and not any(k == "publish" for k, _ in web.calls)
     assert not any(r["flow_name"] == "publish_flow" for r in c.store.rows.values())
 
 
-async def test_dry_run_creates_nothing_and_spends_no_image_budget(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
-    c, web, store = setup(llm, image_provider="gemini")
-    web.gemini = [png()]
+async def test_dry_run_schedules_nothing(llm: Any) -> None:
+    c, web, store = setup(llm)
     fr = await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True})
     nr = news_run(store, fr)
     assert nr["dry_run"] and nr["trigger"] == "dry_run" and nr["status"] == "succeeded"
-    assert web.saved == [] and web.media == [] and web.gemini  # provider never called
-    assert nr["image_cost_usd"] == 0
-    a = next(iter(store.articles.values()))
-    assert a["status"] == "dry_run" and a["generated_doc"]["news"]["image"]["stored"] is False
+    assert web.scheduled == [] and fr["state_json"]["children"][0]["outcome"] == "dry_run"
 
 
 async def test_dry_run_without_llm_selects_only(llm: Any) -> None:
-    crew = FakeNewsCrew()
-    c, web, store = setup(llm, crew=crew)
+    c, web, store = setup(llm)
     fr = await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True, "llm": False})
-    assert news_run(store, fr)["counters"]["selected"] == 1 and crew.runs == [] and web.saved == []
+    assert news_run(store, fr)["counters"]["selected"] == 1 and web.scheduled == []
 
 
 async def test_rerun_is_idempotent_and_a_slot_runs_once(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
     c, web, store = setup(llm)
     await run(c, "news_job_flow", {"job_id": JOB, "slot": "20261110T0130Z", "trigger": "cron"})
     again = await run(c, "news_job_flow", {"job_id": JOB, "slot": "20261110T0130Z", "trigger": "cron"})
     assert again["outputs"]["outcome"] == "skipped"
-    # Sources were fetched within their interval: a manual rerun fetches nothing new and drafts nothing new.
+    assert len(web.scheduled) == 1
     rerun = await run(c, "news_job_flow", {"job_id": JOB})
     nr = news_run(store, rerun)
-    assert len(web.saved) == 1 and nr["counters"].get("selected", 0) == 0 and nr["counters"].get("sources_skipped_interval") == 3
+    assert nr["counters"].get("sources_skipped_interval") == 3
 
 
 async def test_one_active_run_per_job(llm: Any) -> None:
@@ -127,117 +131,55 @@ async def test_one_active_run_per_job(llm: Any) -> None:
     await c.runner.wait(a["run_id"], 60)
 
 
-async def test_quality_failure_is_saved_with_reasons_not_queued(llm: Any) -> None:
-    from tests.news_fixtures import K8S_TEXT
-
-    bad = good_draft().model_copy(update={"body_mdx": K8S_TEXT + "\n\n## Why it matters\n\nThis matters because the project counts 99 enhancements now, and teams can resize running pods without any restarts at all in production clusters."})
-    c, web, store = setup(llm, crew=FakeNewsCrew([bad]))
-    fr = await run(c, "news_job_flow", {"job_id": JOB})
-    a = next(iter(store.articles.values()))
-    assert a["status"] == "failed_quality" and web.saved == []
-    assert set(a["quality"]["failed"]) >= {"source_similarity", "grounding"} and a["similarity"]["detail"]["top_matches"]
-    assert fr["state_json"]["children"][0]["outcome"] == "failed_quality"
-
-
-async def test_crew_limit_saves_an_incomplete_draft_for_review(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
-    partial = good_draft().model_copy(update={"incomplete": True, "incomplete_reason": "crew token cap 120000 reached"})
-    c, web, store = setup(llm, crew=FakeNewsCrew([partial]))
-    await run(c, "news_job_flow", {"job_id": JOB})
-    a = next(iter(store.articles.values()))
-    assert a["status"] == "incomplete" and web.saved[0]["flags"][0]["code"] == "incomplete" and web.saved[0]["flags"][0]["severity"] == "error"
-
-
-async def test_image_safety_rejection_falls_back_to_the_template(llm: Any) -> None:
-    llm.queue("news.vision", UNSAFE, UNSAFE, SAFE)  # two generated variants (both show a face) → template → alt check
-    c, web, store = setup(llm, image_provider="gemini")
-    web.gemini = [png(), png(color=(200, 50, 50))]
-    await run(c, "news_job_flow", {"job_id": JOB})
-    imgs = list(store.image_rows.values())
-    assert [i["status"] for i in imgs].count("rejected_safety") == 2
-    chosen = [i for i in imgs if i["selected"]]
-    assert len(chosen) == 1 and chosen[0]["provider"] == "template" and not chosen[0]["ai_generated"]
-    nr = next(iter(store.runs.values()))
-    assert nr["image_cost_usd"] == pytest.approx(0.08)  # both generated images were paid for
-
-
-async def test_safe_ai_image_is_marked_ai_generated(llm: Any) -> None:
-    llm.queue("news.vision", SAFE, {**SAFE, "brief_match": 0.9}, SAFE)
-    c, web, _store = setup(llm, image_provider="gemini")
-    web.gemini = [png(), png(color=(10, 120, 60))]
-    await run(c, "news_job_flow", {"job_id": JOB})
-    assert web.media[0]["aiGenerated"] is True
-    og = web.media[0]["files"]["og"]["data"]
-    import base64
-
-    assert b"trainedAlgorithmicMedia" in base64.b64decode(og)
-
-
 def test_an_old_llm_cap_in_a_job_is_accepted_and_ignored() -> None:
-    # LLM budgets are LiteLLM's (D-110): a job saved with its own LLM caps still loads, without them; image caps stay.
     from app.news.config import JobConfig
 
     b = JobConfig.model_validate({"budget": {"llm_daily_usd": 100, "llm_monthly_usd": 5, "image_daily_usd": 0.5}}).budget
     assert not hasattr(b, "llm_daily_usd") and not hasattr(b, "llm_monthly_usd") and b.image_daily_usd == 0.5
 
 
-async def test_budget_reached_mid_draft_pauses_that_draft(llm: Any) -> None:
-    from app.llm import BudgetExceeded
-
-    c, web, store = setup(llm, crew=FakeNewsCrew([BudgetExceeded("news_job_llm_day", "this job's daily LLM budget $1.00 would be exceeded")]))
-    fr = await run(c, "news_job_flow", {"job_id": JOB})
-    assert fr["status"] == "paused_budget" and next(iter(store.articles.values()))["status"] == "paused_budget" and web.saved == []
-
-
 async def test_kill_switch_off_runs_nothing(llm: Any) -> None:
     c, web, store = setup(llm, enabled=False)
     fr = await run(c, "news_job_flow", {"job_id": JOB})
     assert news_run(store, fr)["status"] == "skipped" and not any(k == "news_fetch" for k, _ in web.calls)
-    d = await run(c, "news_dispatch_flow", {})
-    assert d["outputs"]["outcome"] == "skipped"
 
 
-async def test_web_validation_errors_end_as_failed_quality(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
-    web = NewsWeb(save_errors=["title: another published article already uses this title"])
-    c, _w, store = setup(llm, web=web)
-    await run(c, "news_job_flow", {"job_id": JOB})
-    a = next(iter(store.articles.values()))
-    assert a["status"] == "failed_quality" and "web_validation" in a["quality"]["failed"]
-
-
-async def test_digest_mode_writes_one_article_for_several_stories(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
-    web = NewsWeb()
-    from tests.news_fixtures import rss
-
-    web.feeds["https://feeds.example.org/k8s.xml"] = rss([("Kubernetes 1.35 released with stable in-place pod resize", "https://blog.example.org/k8s-135", "pod resize story"), ("Terraform adds a new provider lock format", "https://blog.example.org/tf", "terraform kubernetes provider lock file format change for platform teams")])
-    crew = FakeNewsCrew()
-    c, _w, store = setup(llm, crew=crew, web=web, job_cfg={"min_score": 0.0})
-    store.jobs[JOB]["mode"] = "daily_digest"
-    await run(c, "news_job_flow", {"job_id": JOB})
-    assert crew.runs and crew.runs[0]["brief"]["mode"] == "digest" and len(crew.runs[0]["brief"]["digest_stories"]) >= 2
-    assert len([a for a in store.articles.values() if a["mode"] == "digest"]) == 1
-
-
-async def test_retry_only_redrafts_the_failed_stories(llm: Any) -> None:
-    llm.queue("news.vision", SAFE)
-    c, web, store = setup(llm, crew=FakeNewsCrew([RuntimeError("model overloaded"), good_draft()]))
+async def test_calendar_callback_error_marks_child_failed_and_retries(llm: Any) -> None:
+    web = NewsWeb(schedule_error="calendar unavailable")
+    c, web, store = setup(llm, web=web)
     first = await run(c, "news_job_flow", {"job_id": JOB})
-    assert first["state_json"]["children"][0]["outcome"] == "failed" and web.saved == []
+    assert first["state_json"]["children"][0]["outcome"] == "failed" and web.scheduled == []
     rid = first["state_json"]["news_run_id"]
+    web.schedule_error = None
     retry = await run(c, "news_job_flow", {"job_id": JOB, "retry_of": rid, "trigger": "retry"})
-    assert len(web.saved) == 1 and news_run(store, retry)["parent_run_id"] == rid
+    assert len(web.scheduled) == 1 and news_run(store, retry)["parent_run_id"] == rid
+
+
+async def test_digest_mode_schedules_one_digest_item_for_several_stories(llm: Any) -> None:
+    web = NewsWeb()
+    web.feeds["https://feeds.example.org/k8s.xml"] = rss(
+        [
+            ("Kubernetes 1.35 released with stable in-place pod resize", "https://blog.example.org/k8s-135", "pod resize story"),
+            ("Terraform adds a new provider lock format", "https://blog.example.org/tf", "terraform kubernetes provider lock file format change for platform teams"),
+        ]
+    )
+    c, web, store = setup(llm, web=web, job_cfg={"min_score": 0.0})
+    store.jobs[JOB]["mode"] = "daily_digest"
+    fr = await run(c, "news_job_flow", {"job_id": JOB})
+    assert fr["status"] == "succeeded"
+    assert len(web.scheduled) == 1 and web.scheduled[0]["mode"] == "digest" and len(web.scheduled[0]["clusterIds"]) >= 2
+
+
+async def test_news_ingest_flow_fetches_and_clusters_sources(llm: Any) -> None:
+    c, _web, store = setup(llm)
+    fr = await run(c, "news_ingest_flow", {})
+    assert fr["status"] == "succeeded" and fr["state_json"]["result"]["new"] == 2
+    assert len(store.items) == 2
 
 
 async def test_the_one_dispatcher_starts_due_jobs_once_per_slot(llm: Any) -> None:
-    # Since 2026-11-21 POST /schedules/dispatch (every minute) starts the crew jobs itself (app/news/dispatch.py).
-    from datetime import timedelta
-
     from app.news.dispatch import dispatch_jobs
-    from tests.news_fixtures import NOW
 
-    llm.queue("news.vision", SAFE)
     c, _web, store = setup(llm)
     store.jobs[JOB]["cron"] = "0 6 * * *"
     store.jobs[JOB]["timezone"] = "UTC"
@@ -246,12 +188,10 @@ async def test_the_one_dispatcher_starts_due_jobs_once_per_slot(llm: Any) -> Non
     assert d1["checked"] == 1 and [f["slot"] for f in d1["fired"]] == ["20261110T0600Z"] and not d1["fired"][0]["error"]
     await c.runner.wait(d1["fired"][0]["run_id"], 60)
     flow_runs = len(c.store.rows)
-    # Every later tick inside the catch-up window sees that the slot ran: no new flow run, not even a skipped one.
     for minutes in (2, 30, 59):
         assert (await dispatch_jobs(store, c.runner, enabled=True, now=NOW + timedelta(minutes=minutes), catchup=hour))["fired"] == []
     assert len(c.store.rows) == flow_runs
     assert store.jobs[JOB]["next_run_at"] is not None
-    # Switched off: nothing is started; a broken cron is reported, the other jobs still run.
     assert (await dispatch_jobs(store, c.runner, enabled=False, now=NOW, catchup=hour))["skipped"]
     store.jobs[JOB]["cron"] = "not a cron"
     bad = await dispatch_jobs(store, c.runner, enabled=True, now=NOW, catchup=hour)
@@ -259,16 +199,10 @@ async def test_the_one_dispatcher_starts_due_jobs_once_per_slot(llm: Any) -> Non
 
 
 async def test_every_due_content_flow_starts_with_info_logging_on(llm: Any, caplog: Any) -> None:
-    # Regression (2026-11-23/24 job_dispatch_failed): the job_fired line passed `name` in extra=, which a LogRecord
-    # refuses with KeyError at INFO (the production level; tests ran at WARNING, so nothing failed here). The first
-    # due content flow had already started; every later one in the same tick never did.
     import logging
-    from datetime import timedelta
 
     from app.news.dispatch import dispatch_jobs
-    from tests.news_fixtures import NOW
 
-    llm.queue("news.vision", SAFE, SAFE)
     c, _web, store = setup(llm)
     second = "b" * 8 + JOB[8:]
     store.jobs[second] = {**store.jobs[JOB], "id": second, "name": "Second content flow"}
@@ -292,19 +226,15 @@ def test_log_fields_never_collide_with_log_record_attributes() -> None:
 
     safe = log_fields({"job": "1", "name": "n", "msg": "m", "args": 1, "slot": "s"}, "job")
     assert safe == {"job": "1", "job_name": "n", "job_msg": "m", "job_args": 1, "slot": "s"}
-    logging.getLogger("t").makeRecord("t", logging.INFO, "f", 1, "x", None, None, extra=safe)  # does not raise
+    logging.getLogger("t").makeRecord("t", logging.INFO, "f", 1, "x", None, None, extra=safe)
 
 
 async def test_the_dispatch_endpoint_starts_crew_jobs_too(llm: Any) -> None:
-    from datetime import timedelta
-
     from httpx import ASGITransport, AsyncClient
 
     from app.main import create_app
-    from tests.news_fixtures import NOW
     from tests.test_console import AUTH
 
-    llm.queue("news.vision", SAFE)
     c, _web, store = setup(llm)
     store.jobs[JOB]["cron"] = "0 6 * * *"
     store.jobs[JOB]["timezone"] = "UTC"
@@ -314,51 +244,6 @@ async def test_the_dispatch_endpoint_starts_crew_jobs_too(llm: Any) -> None:
         r = (await client.post("/schedules/dispatch", headers=AUTH)).json()
         assert r["jobs"]["checked"] == 1 and r["jobs"]["fired"][0]["slot"] == "20261110T0600Z"
         await c.runner.wait(r["jobs"]["fired"][0]["run_id"], 60)
-    d = await run(c, "news_dispatch_flow", {})
-    assert d["outputs"]["outcome"] == "done" and "due" not in d["state_json"]["result"]  # housekeeping and gauges only
-
-
-async def test_regenerate_cover_from_review(llm: Any) -> None:
-    llm.queue("news.vision", SAFE, SAFE)
-    c, web, store = setup(llm)
-    await run(c, "news_job_flow", {"job_id": JOB})
-    aid = next(iter(store.articles))
-    r = await run(c, "news_image_flow", {"article_id": aid, "prompt_tweak": "more green"})
-    assert r["status"] == "succeeded" and web.image_updates and web.image_updates[0][1]["alt"]
-
-
-async def test_train_flow_trains_the_classifier_and_skips_the_ranker_without_feedback(llm: Any) -> None:
-    c, _web, store = setup(llm)
-    rng = np.random.default_rng(0)
-    for i in range(40):
-        k8s = i % 2 == 0
-        iid = f"item{i}"
-        v = rng.normal(size=32) + (5 if k8s else -5)
-        store.items[iid] = {"id": iid, "title": "kubernetes pod" if k8s else "cve exploit", "excerpt": "", "clean_text": "", "embedding": (v / np.linalg.norm(v)).tolist(), "entities": {}, "fetched_at": NOW, "source_id": "s"}
-        store.labels.append({"item_id": iid, "topics": ["kubernetes" if k8s else "cybersecurity"], "source": "human"})
-    fr = await run(c, "news_train_flow", {})
-    res = fr["state_json"]["result"]
-    assert res["classifier"]["trained"] and res["classifier"]["promoted"] and not res["ranker"]["trained"]
-    assert store.models[-1]["kind"] == "classifier" and store.models[-1]["active"]
-
-
-async def test_style_review_proposes_but_never_activates(llm: Any) -> None:
-    llm.queue("news.style", {"explanation": "The owner shortens intros.", "system_style": "Lead with the change in one sentence.", "examples": [{"before": "x", "after": "y", "why": "z"}]})
-    c, _web, store = setup(llm)
-    store.articles["a1"] = {"id": "a1", "status": "published", "post_id": "p1", "generated_doc": {"body_mdx": "Long intro sentence one.\n\nBody."}, "created_at": NOW, "published_at": NOW}
-    store.posts["p1"] = {"body": "Short intro.\n\nBody.", "title": "t"}
-    fr = await run(c, "news_style_review_flow", {"profile_key": "news-default"})
-    assert fr["state_json"]["result"]["news-default"]["proposed"]
-    v2 = next(w for w in store.writing if w["key"] == "news-default" and w["version"] == 2)
-    assert v2["status"] == "proposed" and next(w for w in store.writing if w["status"] == "active")["version"] == 1
-
-
-async def test_playground_saves_nothing(llm: Any) -> None:
-    c, web, store = setup(llm)
-    await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True, "llm": False})
-    cid = next(iter(store.clusters))
-    fr = await run(c, "news_playground_flow", {"job_id": JOB, "cluster_id": cid, "profile_key": "news-default", "version_a": 1})
-    assert fr["state_json"]["result"]["a"]["title"] and web.saved == [] and web.media == []
 
 
 # --- the no-auto-publish guard --------------------------------------------------------------------------------------
@@ -394,11 +279,11 @@ def test_template_and_optimised_variants_strip_metadata() -> None:
     from PIL import Image
 
     data = render_template(Brief(title="Kubernetes 1.35 makes in-place pod resize stable", category_label="Kubernetes", tone="sky", subject="x", seed_key="a"))
-    assert render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a")) == render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a"))  # deterministic
+    assert render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a")) == render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a"))
     src = io.BytesIO()
     im = Image.open(io.BytesIO(data))
     exif = Image.Exif()
-    exif[0x010F] = "SecretCam"  # camera make
+    exif[0x010F] = "SecretCam"
     im.convert("RGB").save(src, "JPEG", exif=exif)
     assert b"SecretCam" in src.getvalue()
     v = cover_variants(src.getvalue(), ai_generated=False)
@@ -426,18 +311,14 @@ async def test_news_mcp_tools_read_run_and_reject_but_never_approve(llm: Any) ->
     from app.mcp import create_edge_app
     from tests.test_mcp import as_admin
 
-    llm.queue("news.vision", SAFE)
     c, web, store = setup(llm)
     await run(c, "news_job_flow", {"job_id": JOB})
-    art = next(iter(store.articles.values()))
     app = create_edge_app(c)
     async with as_admin(["seo:read", "seo:flows", "seo:review:reject"]), create_connected_server_and_client_session(app.state.admin) as s:
         names = {t.name for t in (await s.list_tools()).tools}
         assert {"list_content_flows", "get_content_flow", "get_news_run", "run_content_flow", "reject_news_draft"} <= names
-        assert not [n for n in names if "job" in n]  # crew jobs are content flows since 2026-11-23
+        assert not [n for n in names if "job" in n]
         assert not [n for n in names if "approve" in n or "publish" in n]
-        drafts = (await s.call_tool("list_news_drafts", {})).structuredContent
-        assert drafts["drafts"][0]["review_url"].endswith(art["draft_id"])
         flows = (await s.call_tool("list_content_flows", {})).structuredContent
         assert flows["flows"][0]["id"] == JOB and flows["admin_url"].endswith("/admin/crewai/flows")
         one = (await s.call_tool("get_content_flow", {"flow_id": JOB})).structuredContent
@@ -450,10 +331,8 @@ async def test_news_mcp_tools_read_run_and_reject_but_never_approve(llm: Any) ->
         r = await s.call_tool("run_content_flow", {"flow_id": JOB})
         assert not r.isError and r.structuredContent["runs_url"].endswith(f"/admin/crewai/runs?content={JOB}")
         await c.runner.wait(r.structuredContent["run_id"], 60)
-        rej = await s.call_tool("reject_news_draft", {"draft_id": art["draft_id"], "reason": "not for us"})
-        assert not rej.isError and store.articles[art["id"]]["status"] == "rejected"
         bad = await s.call_tool("kickoff_flow", {"flow_name": "news_draft_flow", "inputs": {}})
-        assert bad.isError  # only news_job_flow, via its own tool
+        assert bad.isError
     assert web.published == []
     async with create_connected_server_and_client_session(app.state.public) as s:
         store.posts["p1"] = {"collection": "news", "status": "published", "title": "Kubernetes 1.35 resize", "path": "/news/k8s-135", "body": "pod resize", "description": "d", "published_at": NOW, "updated_at": None}

@@ -268,8 +268,10 @@ def test_the_default_schedules_name_flows_a_schedule_may_start() -> None:
     from tests.moks_cms import www
 
     sql = www("src/db/migrations/0037_crewai_schedules_crews.sql").read_text()
-    rows = re.findall(r"\('([a-z0-9-]+)', '([a-z0-9_]+_flow)', '(?:[^']|'')*', '([^']+)', '(\{[^']*\})'\)", sql)
-    assert len(rows) == 15, rows
+    retired_sql = www("src/db/migrations/0054_clean_news_flows.sql").read_text()
+    retired = set(re.findall(r"'(news_[a-z_]+_flow)'", retired_sql))
+    rows = [(n, f, c, i) for n, f, c, i in re.findall(r"\('([a-z0-9-]+)', '([a-z0-9_]+_flow)', '(?:[^']|'')*', '([^']+)', '(\{[^']*\})'\)", sql) if f not in retired]
+    assert len(rows) == 12, rows
     # custom_flow (crew-jobs plan PR 6) and seo_intel_sync_flow (moks-rag, 2026-11-26) are scheduled by an admin's own
     # schedule rows, never by a built-in one; so are rag_reindex_flow (D-107), x_topic_spikes_flow (D-140) and backup_flow (D-108: the site's crewconfig).
     # image and video generation (D-112) can be scheduled with an admin's own inputs, never by a built-in schedule.

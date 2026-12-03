@@ -6,6 +6,12 @@ import { useMemo, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/form";
 import { ApiButton } from "./ApiButton";
 
+export type ReviewComment = {
+  text: string;
+  at?: string;
+  by?: string;
+};
+
 export type CalendarActionItem = {
   id: string;
   draft: "none" | "outline" | "writing" | "failed" | "ready" | "scheduled" | "published";
@@ -15,6 +21,7 @@ export type CalendarActionItem = {
   targetTime: string | null;
   agentRunStep?: string | null;
   agentStartedAt?: string | null;
+  reviewComments?: ReviewComment[];
 };
 
 export type LinkablePostOption = { id: string; title: string; status: string; slug: string };
@@ -89,9 +96,9 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
         {["none", "outline", "failed"].includes(item.draft) && (
           <ApiButton url={`${base}/draft`} label={item.draft === "failed" ? "Generate again" : "Generate draft"} variant="primary" confirm={item.draft === "none" ? undefined : "Start the SEO agent on this draft?"} />
         )}
-        {(item.draft === "ready" || item.draft === "scheduled") && (
+        {(item.draft === "ready" || item.draft === "scheduled" || item.draft === "failed") && item.postId && (
           <Button type="button" size="sm" variant={improving ? "secondary" : "primary"} aria-expanded={improving} onClick={() => setImproving((v) => !v)}>
-            Improve
+            Regenerate with comments
           </Button>
         )}
         {item.postId && !published && <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${item.postId}`}>Open draft</Link>}
@@ -114,20 +121,38 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
           onSubmit={(e) => {
             e.preventDefault();
             void run("improve", async () => {
-              const r = await send(`${base}/improve`, "POST", asks.trim() ? { instructions: asks.trim() } : {});
+              const r = await send(`${base}/improve`, "POST", asks.trim() ? { comments: asks.trim() } : {});
               setImproving(false);
               setAsks("");
-              return r.unscheduled ? "Improving. The post went back to draft: review it, then schedule it again." : "Improving. The revised draft replaces the current one when it is ready, unless you edit the post meanwhile.";
+              return r.unscheduled
+                ? "Regenerating with your comments. The post is held while rewriting and will re-schedule automatically when ready."
+                : "Regenerating with your comments. The revised draft replaces the current one when ready.";
             });
           }}
         >
+          {item.reviewComments && item.reviewComments.length > 0 && (
+            <div className="rounded-md border border-line bg-surface px-2.5 py-2 text-xs text-fg-muted">
+              <p className="font-medium text-fg">Previous regeneration comments ({item.reviewComments.length}):</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {item.reviewComments.slice(-5).map((c, idx) => (
+                  <li key={idx}>
+                    {c.text}
+                    {c.by ? <span className="text-fg-subtle"> — {c.by}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <label className="grid gap-1 text-sm font-medium text-fg">
-            What should improve? <span className="font-normal text-fg-subtle">(optional)</span>
-            <textarea className={`${input} min-h-20 py-2`} maxLength={1500} value={asks} onChange={(e) => setAsks(e.target.value)} placeholder="e.g. add a troubleshooting section, use Kubernetes 1.35, shorten the introduction" />
+            Comments for regeneration <span className="font-normal text-fg-subtle">(saved &amp; applied by the agent)</span>
+            <textarea className={`${input} min-h-20 py-2`} maxLength={1500} value={asks} onChange={(e) => setAsks(e.target.value)} placeholder="e.g. add a troubleshooting section, verify kubectl output against the cluster, shorten the introduction" />
           </label>
-          <p className="text-xs text-fg-subtle">The SEO agent reads the current draft, checks it against fresh research and returns a revised version.{item.draft === "scheduled" ? " The post is unscheduled until you schedule it again." : ""}</p>
+          <p className="text-xs text-fg-subtle">
+            The agent considers your comments together with previous notes, rewrites the article via <code className="font-mono">new_article_flow</code>, and generates a featured image if missing.
+            {item.targetDate ? " Once the regenerated draft is ready, it will auto-schedule for its planned publish slot." : ""}
+          </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" loading={busy === "improve"}>Improve draft</Button>
+            <Button type="submit" size="sm" loading={busy === "improve"}>Regenerate article</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setImproving(false)}>Cancel</Button>
           </div>
         </form>

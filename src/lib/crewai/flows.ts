@@ -38,14 +38,8 @@ export const FLOWS: FlowInfo[] = [
   F("promotion_flow", "Promotion", "Promotion", "yes", "The Promotion crew scores where to share new articles and drafts the posts."),
   F("content_ideas_flow", "Content ideas", "Promotion", "yes", "Turns community and search signals into article ideas for the calendar."),
   F("custom_flow", "Custom flow", "Custom", "yes", "Runs a flow you made from crews (Flows → Custom flows): its custom crews, conditions and drafts for review. It never publishes."),
-  F("news_dispatch_flow", "Content flows housekeeping", "Content flows", "cron", "Keeps the content flows' gauges current on every run (its schedule, every 15 minutes as seeded) and does their daily clean-up in the run between 03:00 and 03:15 UTC. The content flows themselves start on their own times (the one dispatcher)."),
-  F("news_job_flow", "Content flow", "Content flows", "yes", "Runs one content flow (Flows → Content flows): finds stories or ideas in its sources, ranks them and drafts them for review."),
+  F("news_job_flow", "News discovery flow", "Content flows", "yes", "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."),
   F("news_ingest_flow", "Content ingest", "Content flows", "yes", "Fetches and stores items from the content sources."),
-  F("news_draft_flow", "Content draft", "Content flows", "news", "The News desk crew writes one story or digest for a content flow."),
-  F("news_image_flow", "Content image", "Content flows", "news", "Generates and checks a cover image for a content flow's draft."),
-  F("news_train_flow", "Content model training", "Content flows", "yes", "Retrains the content flows' ranking model from editor decisions."),
-  F("news_style_review_flow", "Content style review", "Content flows", "yes", "Reviews recent edits to keep the content flows' writing profile current."),
-  F("news_playground_flow", "Content playground", "Content flows", "news", "A trial draft from the content profile playground."),
   F("reindex_flow", "Reindex", "Maintenance", "yes", "Rebuilds the article search index the agents and Ask the Blog use."),
   F("rag_reindex_flow", "Hybrid RAG reindex", "Maintenance", "yes", "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → Integrations → Hybrid RAG → Reindex all posts starts it."),
   F("x_topic_spikes_flow", "X topic spikes", "Data sync", "yes", "Counts daily posts on X for each configured topic (X API v2), logs every topic's counts and baseline, and adds unscheduled editorial calendar ideas when a topic spikes. Settings → Search & SEO → Search Console & GA4 → X topic spikes starts it."),
@@ -60,6 +54,7 @@ export const FLOWS: FlowInfo[] = [
  * a fraction of a second) does not drown the real runs. They are still listed under Flows, in Flow runs and in
  * Recent failures.
  */
+/** Historical housekeeping flow runs excluded from 7-day KPI totals and reports. */
 export const BACKGROUND_FLOWS: readonly string[] = ["news_dispatch_flow"];
 
 /** The crew a flow runs, for "Replay with edited prompts" (moks-seo-agent crews' CrewDef.replay). */
@@ -69,8 +64,6 @@ export const CREW_OF_FLOW: Record<string, string> = {
   report_flow: "report",
   promotion_flow: "promotion",
   content_ideas_flow: "promotion",
-  news_draft_flow: "news",
-  news_playground_flow: "news",
 };
 
 /** Flows a schedule may start: seo-agent/app/flows/__init__.py CRON_FLOWS (the agent refuses any other; seo-agent/tests/test_console.py keeps the two equal). */
@@ -93,9 +86,6 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
   "content_ideas_flow",
   "image_generation_flow",
   "video_generation_flow",
-  "news_dispatch_flow",
-  "news_train_flow",
-  "news_style_review_flow",
 ];
 
 const BY_NAME = new Map(FLOWS.map((f) => [f.name, f]));
