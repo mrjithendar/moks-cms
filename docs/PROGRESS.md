@@ -62,6 +62,29 @@
   Pin posts in the editor; set Appearance → Blog & articles → Pinned posts if you want a cap or the label, then
   Publish the appearance draft.
 
+## Title and meta description templates per type of page (2026-12-03, owner plan P6, D-126)
+
+- **What changed.** Appearance → SEO & integrations has a new panel, **Title and description templates**: a title
+  template and a meta description template for Articles, News, Projects, Pages, Topic pages, Tag pages, Author pages
+  and the Search page, each with a live `SearchPreview` of one of the site's own pages (listings also show page 2).
+  Variables `{title}`, `{site}`, `{sep}`, `{category}`, `{author}`, `{page}`, `{year}` and, in descriptions,
+  `{description}`; unknown or unavailable variables block Publish. Empty parts collapse with their separator; a
+  template gives the whole title (`title.absolute`), so the site name is never added twice. A post's or page's own SEO
+  title and meta description always win. Empty templates (the default) leave every title and description as before.
+  The search page now has `generateMetadata` (it read static metadata).
+- **Files.** `src/lib/seo/title-templates.ts` (new: render, validate, precedence), `src/lib/seo/metadata.ts`
+  (`pageMeta`), `src/lib/site-config/schema.ts` (`seo.templates`), `src/lib/pages/article.tsx`,
+  `src/lib/pages/listing.tsx`, `src/lib/pages/listings.ts` (listing template types, `SEARCH_PAGE`),
+  `src/app/[page]/page.tsx`, `src/app/search/page.tsx`, `src/app/admin/appearance/{panels.tsx,page.tsx,AppearanceEditor.tsx}`
+  (panel, previews from real content), `src/components/admin/editor/EditorChrome.tsx` (`SearchPreview` `absolute`),
+  `src/lib/user-guide.ts` (FAQ `faq-title-templates`), `src/lib/user-guide-settings.ts`; `tests/title-templates.test.tsx`
+  (new). Docs: `docs/seo/DECISIONS.md` (D-126), `docs/APPEARANCE.md`, `docs/settings/admin-ui.md`,
+  `docs/seo/DISCOVERY.md`.
+- **Commands.** `vitest run --maxWorkers=2` after rebasing on master: 167 files passed, 1 skipped; 1,858 tests passed,
+  1 skipped. `npm run lint`: 0 errors, 6 warnings (pre-existing, `src/lib/reports/`). `npm run typecheck`: passes.
+- **Not covered.** The Articles, News and Projects listings keep their built-in search titles; the post and page
+  editors' search previews do not apply templates yet. No migration (the site configuration is one JSON document).
+
 ## Infographics for posts and pages; image generation fixes (2026-12-03, D-141)
 
 - **What changed.** (1) **Infographics**, drawn by the site (next/og: Satori + Resvg) from structured text, never by an
@@ -133,6 +156,108 @@
 - **Manual steps.** None required: the migration runs at start-up. Email must be configured for people to delete their
   own accounts (otherwise Account settings says it cannot, and admins can still erase from Privacy requests).
 
+## Redirect manager: Admin → AI & SEO → Redirects, 410 rows, hits (2026-12-03, plan P2, D-122)
+
+- **What changed.** A page to list, search, sort, add, edit and delete the `redirect` table, with the site folder's
+  `config/redirects.json` and `config/gone.json` shown read-only and labelled with their file. A save is checked in
+  `src/lib/redirect-manager.ts`: no redirect from a live address (`src/lib/live-paths.ts`: published post, page,
+  category, tag with posts, author, app route, public file), none where the site folder has a rule, internal paths
+  only unless "External target" is ticked, no loops, no chains (the target is followed to its end; rows that ended at
+  the source are re-pointed, as `recordRedirect` does). A row can answer **410 Gone** instead. Every change is in the
+  audit log (`redirect.create|update|delete`, notice). The proxy now answers database rows itself (308 or 410), after
+  the site folder's rules and only while nothing is live at the path, from a per-process copy of the table (30 s,
+  cleared by the new `redirects` cache-bus kind and by `content`); hits are counted in memory and written every 10 s.
+  `?from=` / `?to=` prefill the add form, and `redirectCovering()` / `pathsCoveredByRedirects()` /
+  `redirectManagerHref()` are there for the 404 log (P9). Migration 0049 adds `gone`, `hits`, `last_hit_at`,
+  `updated_at`, `created_by`.
+- **Files.** `src/db/migrations/0049_redirect_manager.sql`, `src/db/rollback/0049_redirect_manager.down.sql`,
+  `src/db/schema.ts`, `src/lib/redirects.ts` (proxy copy, hit buffer, 410 rows skipped by `findRedirect`),
+  `src/lib/redirect-manager.ts` (new), `src/lib/live-paths.ts` (new), `src/proxy.ts`, `src/lib/cache-bus.ts` (kind
+  `redirects`), `src/app/admin/(growth)/redirects/page.tsx` (new), `src/app/admin/layout.tsx`, `src/lib/admin-menu.ts`,
+  `src/components/seo/sections.ts`, `src/lib/audit.ts`, `src/lib/audit-query.ts`, `src/lib/seo-intel/broken-links.ts`
+  and `urls.ts` (410 rows are not redirects), `src/lib/backup/service.ts` (comment), `src/lib/user-guide.ts`;
+  `tests/redirect-manager.test.tsx` (new). Docs: `docs/seo/DECISIONS.md` (D-122), `docs/SEO_ANALYTICS_ADS.md`,
+  `docs/ADMIN_MENU.md`, `docs/OBSERVABILITY.md`, `docs/BACKUPS.md`, `sites/README.md`.
+- **Commands.** Full suite (`vitest run --maxWorkers=3`, Node 26, PGlite): 153 files passed, 1 skipped; 1700 tests
+  passed, 1 skipped. `tests/redirect-manager.test.tsx`: 25 passed. `npm run lint`: 0 errors (6 warnings, all in files
+  this change does not touch). `npm run typecheck`: clean. `next build` not run locally (CI's image job builds it).
+- **Not covered.** No bulk import/export of redirects and no regex or wildcard rules (exact paths only, as before). The
+  menu entry is in AI & SEO, so it is hidden while the SEO agent module is not set up (the page itself works without it).
+- **Manual steps.** None: migration 0049 runs at start. Rows recorded by slug changes keep working unchanged.
+
+## AI alt text for the media library: suggested by a vision model, saved only on Accept (2026-12-03, plan P12, D-132)
+
+- **First check.** The media library could not write alt text with AI: nothing in `src/app/admin/media/*` or
+  `src/lib/media.ts` called a model. Model-written alt text existed only for images the Visual crew generates
+  (`seo-agent/app/flows/media.py`) and for news covers (`seo-agent/app/news/desk.py`). So it was built.
+- **What changed.** (1) Attachment details → **✨ Suggest alt text** (staff): a vision model describes the image; the
+  suggestion is shown under the Alt text field, editable, with what to check (people visible, may name a person,
+  shortened), and is saved only with **Accept and save** (through `updateMediaDetails`: title, caption, description
+  and tags kept; audited) or dropped with **Reject**. (2) The library page's **✨ Suggest alt text for N images**
+  (admins): a background run in batches of 10 on the job queue (kind `media_alt_text`) with progress and Stop; its
+  suggestions go to the new review queue **Media → Alt text suggestions** (`/admin/media/alt-text`), never straight to
+  the images; public images only. (3) **Settings → AI & models → AI alt text**: the vision alias
+  (`MEDIA_ALT_TEXT_MODEL`, empty = `LITELLM_MODEL`) and whether LiteLLM says it reads images. (4) Rules
+  (`alt-text-rules.ts`): at most 125 characters cut at a word, no leading "Image of" / "Picture of" / "Photo of", no
+  names (prompt + flags; the reviewer is the guard). (5) Only a 1024 px JPEG of the image is sent, never its file
+  name, title or caption.
+- **Vision and budget.** Used only when LiteLLM's `/model/info` says `supports_vision: true` for the alias (read with
+  media-gen's `aliasInfo`); otherwise the message says so and nothing is sent. Calls go through `lib/llm/client.ts` on
+  `LITELLM_API_KEY`: the key's and team's budget is checked first (`/key/info`) and LiteLLM's `budget_exceeded` is
+  reported the same way (a bulk run stops). Each call writes a `seo_llm_usage` row (purpose `media_alt_text`), a log
+  line and the `seo_llm` metric; suggestions and runs keep their cost.
+- **Files.** `src/lib/media-gen/alt-text.ts`, `src/lib/media-gen/alt-text-rules.ts` (new);
+  `src/app/admin/media/alt-text-actions.ts`, `AltTextSuggest.tsx`, `AltTextBulk.tsx`, `alt-text/page.tsx`,
+  `alt-text/AltTextQueue.tsx` (new); `src/app/admin/media/MediaLibrary.tsx` (the button in Attachment details),
+  `src/app/admin/media/page.tsx` (the bulk panel); `src/app/admin/settings/sections/media-alt-text.tsx` (new) and
+  `index.ts`; `src/lib/runtime-settings.ts` (group `media-alt-text`), `src/lib/settings-areas.ts`,
+  `src/lib/scheduler.ts` (job handler), `src/lib/user-guide.ts` (Media guide, FAQ); migration
+  `0051_media_alt_text.sql` + rollback, `src/db/schema.ts` (`media_alt_suggestion`, `media_alt_run`); tests
+  `tests/media-alt-text.test.ts`, `tests/media-alt-text-ui.test.tsx` (new), `tests/settings-area.test.tsx`. Docs:
+  D-132, `docs/MEDIA.md` (AI alt text), `docs/LLM_GATEWAY.md`, `.env.example`.
+- **Commands.** `npm run typecheck` passes; `npm run lint` 0 errors (the 6 warnings already on master, in
+  `src/lib/reports/`); `vitest run --maxWorkers=3` 155 files (154 passed, 1 skipped), 1,709 tests (1,708 passed, 1
+  skipped), the new `media-alt-text` files 33 tests. `npm run build` not run here (CI's image job builds it).
+- **Manual steps.** None required. To use it: make sure the alias in Settings → AI & models → AI alt text (default
+  `LITELLM_MODEL`) is a chat model whose model info in LiteLLM says `supports_vision: true` (the section shows it), and
+  that `LITELLM_API_KEY` may use it. Not tried against a live LiteLLM or a real image model here.
+- **Not done.** The review queue is not in the admin menu (it is linked from the library page whenever suggestions
+  wait, and from the settings section), to keep the shared nav files untouched.
+
+## Robots.txt and the AI crawler policy in Settings (2026-12-03, owner plan P4, D-124)
+
+- **What changed.** New section **Settings → Search & SEO → Robots.txt & AI crawlers** (`robots`, shown with or
+  without the SEO agent): allow or block AI answer engines and model training (empty = site.json's `aiCrawlers`, which
+  stays the default), per-crawler exceptions, and extra robots.txt rules (User-agent, Allow, Disallow, Crawl-delay,
+  comments, blank lines; every other line is an error naming its line). Rules that keep every crawler or a search
+  engine (Googlebot, Bingbot, Applebot, DuckDuckBot, YandexBot) from `/` or a sitemap are saved only with a
+  confirmation box, once. A live preview under the form is the production file (the same pure builder the route
+  uses). A save applies on every replica at once (cache bus) and queues a Cloudflare purge of `/robots.txt`. Outside
+  production robots.txt is unchanged (`User-agent: * / Allow: /`, no settings read). The extra rules are merged so
+  every crawler keeps one group (rules for `*` reach every allowed crawler; a blocked AI crawler takes no Allow; the
+  generated `Allow: /` is dropped where a group disallows `/`), see D-124. With nothing saved the file is byte for
+  byte as before. The technical audit checks robots.txt against the effective policy (it read site.json only), names
+  exceptions, and warns when the served robots.txt is not the one the settings produce (stale cache).
+- **For siblings.** `effectiveAiCrawlerPolicy()` (`src/lib/seo/robots-settings.ts`) is the one effective policy (P5:
+  Content-Signal lines); `ROBOTS_SITEMAPS` in `src/lib/seo/robots.ts` is the one list of advertised sitemaps (P13:
+  `/video-sitemap.xml`), which the confirmation check also uses.
+- **Files.** `src/lib/seo/ai-crawlers.ts` (overrides, `mergeAiCrawlerPolicy`, `aiCrawlerByToken`,
+  `aiCrawlerExceptions`), `src/lib/seo/robots-rules.ts` (new: line-by-line parser, Google-style matching),
+  `src/lib/seo/robots.ts` (pure builder `buildRobotsTxt`, merge, `checkRobotsSettings`, `ROBOTS_SITEMAPS`),
+  `src/lib/seo/robots-settings.ts` (new: `setting` row `robots`, effective policy, save, purge, audit `seo.robots`),
+  `src/app/robots.txt/route.ts`, `src/lib/seo-intel/technical.ts` (`checkServedRobots`, effective policy),
+  `src/lib/settings-areas.ts`, `src/app/admin/settings/sections/{index.ts,robots.tsx,RobotsSettings.tsx,robots-actions.ts}`,
+  `src/app/admin/(growth)/technical/page.tsx` (link to the section), `src/lib/user-guide.ts` (new entry
+  `robots-txt`, Settings and Technical health), `src/lib/user-guide-settings.ts`; tests `tests/robots-settings.test.tsx`
+  (new), `tests/settings-area.test.tsx`, `tests/user-guide.test.ts`. Docs: D-124, `docs/seo/OPERATIONS.md`,
+  `docs/seo/DISCOVERY.md`, `docs/SETTINGS.md`, `sites/README.md`.
+- **Commands (2026-12-03, local).** `vitest run --maxWorkers=3`: 153 files passed, 1 skipped; 1,692 tests passed, 1
+  skipped. Afterwards (one test added) the 8 affected files: 146 passed. `npm run lint`: 0 errors (master's 6
+  warnings). `npm run typecheck`: passes. `next build` not run locally (CI's image job builds it).
+- **No migration** (the `setting` table is key/value; reserved 0062 not used).
+- **Manual steps.** None required. With Cloudflare purging off (Settings → System → Cloudflare cache), a change
+  reaches readers of Cloudflare's copy within the route's one-hour `max-age`.
+
 ## Readers' sitemap at /sitemap, from the same list as sitemap.xml (2026-12-03, owner plan P1, D-121)
 
 - **What changed.** A public, indexable HTML sitemap at `/sitemap`: Pages (home, Admin → Pages, Hire me), Topics,
@@ -160,6 +285,7 @@
   `npm run build` of the app **not run** locally (CI's image job builds it); the page was rendered in a test, not
   looked at in a browser.
 - **Manual steps.** None required. To link the page: Admin → Appearance → Footer → Sitemap link, then Publish.
+
 ## Cornerstone articles: a flag, a link priority after the cut-off, a stale reminder (2026-12-03, owner plan item 10, D-127)
 
 - **What changed.** (1) Posts have a **Cornerstone article** flag (migration `0050_cornerstone_posts.sql`,
@@ -195,6 +321,7 @@
 - **After release (owner).** Tick Cornerstone article on your key posts. Set Cornerstone Bonus in Settings → Search &
   SEO → Content & links if you want internal linking to prefer them (empty = no bonus). Reminders start at 180 days
   (Scoring & rules → Cornerstone Stale Days).
+
 ## Bulk SEO editing in Posts (2026-12-03, owner plan P3, D-123)
 
 - **What changed.** Posts → **Bulk SEO editing** (`/admin/posts/seo`, a link next to New post) is a table of posts
@@ -218,6 +345,7 @@
 - **No migration, no setting.** Nothing to do after release.
 - **Not covered.** Pages have no bulk SEO view, and the page editor keeps its own copy of the same numbers. Locked posts
   (P16) are not considered yet.
+
 ## Crews and flows defined in YAML, at run time: objective, skills, step answers, Content labels (2026-12-02, owner request)
 
 - **What changed.** (1) A crew's **objective** (`crewai_crews.objective`) is now one line of every agent's system prompt:
@@ -412,6 +540,7 @@
   vitest, build (results in the PR).
 - Manual: none required to deploy; reports need R2 (files) and email (sending) configured, which this site may lack
   (production logs on 2026-11-24 show "email is not configured").
+
 ## Site health: content flows were "down", the editorial calendar "degraded" (2026-11-24, fix)
 
 - **Content flows: down** was this check's own bug: it read `news_runs.created_at`, a column the table does not have,
@@ -887,6 +1016,7 @@ Owner: "improve content promotion, add different strategies to promote content".
 - No migration, no new dependency. Nothing is posted automatically.
 
 ## System status: every service, grouped, with its settings page; backups without a passphrase (2026-11-18, owner request)
+
 ## Agent skills for every crew, managed on AI room → Skills (2026-11-18, owner request)
 
 Decision record: docs/seo/DECISIONS.md **D-96**; how it works: docs/seo/CREWS.md "Skills".
