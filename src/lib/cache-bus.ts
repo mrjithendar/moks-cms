@@ -16,7 +16,7 @@ import { recordCacheBusError, recordCacheBusPublished, recordCacheBusReceived, s
  * public URL path, checked by purgeablePath() before sending and again on arrival; without it, every page. Redis is never awaited by a request: publishing is fire-and-forget with short timeouts and no
  * offline queue; when Valkey is down or unset, caches converge within their TTL as before.
  */
-export const KINDS = ["content", "categories", "settings", "integrations", "practice"] as const;
+export const KINDS = ["content", "categories", "settings", "integrations", "practice", "redirects"] as const;
 export type Kind = (typeof KINDS)[number];
 /** Page-cache purges from the admin: one public path, or every page. Separate from KINDS (no data cache to clear). */
 export const PAGE_KIND = "page";

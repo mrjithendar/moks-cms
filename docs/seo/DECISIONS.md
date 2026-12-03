@@ -1520,64 +1520,37 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   restoring a page now purges both sitemaps too (it purged neither before).
 - **Open.** One page, no pagination: fine at today's size; split it (like `generateSitemaps()` for the XML) if the site
   ever holds thousands of articles.
-## D-127 Cornerstone articles: a flag on the post, a link priority after the cut-off, a stale reminder (owner plan 2026-12-03)
+## D-122 Redirect manager: database redirects in the proxy, after the site folder's rules, live content first (plan P2, 2026-12-03)
 
-- **Why.** The owner's SEO/CMS gap plan (item 10): mark the site's key articles so internal linking favours them and so
-  they are not left to go stale.
-- **The flag.** `post.cornerstone` (migration 0050, `boolean not null default false`), set in the post editor (Search
-  appearance → Cornerstone article). It is a row field, not frontmatter: readers never see it, it is not in the public
-  content schema, and changing only it is not a visible change (no Cloudflare purge, no IndexNow, no RAG sync). It is
-  saved through the normal save path (`updatePost`: permission, version check, revision, audit), so whoever may edit a
-  post may flag it, as with noindex. The posts list filters by it ("Cornerstone only") and marks such posts; the REST
-  API returns and accepts `cornerstone`.
-- **Link priority.** `links.cornerstoneBonus` (Settings → Search & SEO → Content & links) is added to a cornerstone
-  target's score after the relevance cut-off, like the series and orphan bonuses. It only reorders targets that already
-  qualify; it never lets a below-cut-off target in, and every limit still applies (docs/seo/INTERNAL_LINKING.md). It
-  starts empty (null) = no bonus: the owner sets the number (rule: no preset values). Orphans are still tried first. The
-  SEO settings form gained "optional numbers" (`OPTIONAL_NUMBERS` in settings-meta.ts): an empty field saves null, not 0.
-- **Stale reminder.** "Substantively updated" is the post's existing update date: `updated_at`, falling back to
-  `published_at`. It moves only when an editor ticks "Substantive update" when saving a published post, or when an
-  approved SEO draft is published as substantive; autosaves (the `autosave` table) and ordinary saves (`saved_at`)
-  never move it. A published cornerstone article whose date is `thresholds.cornerstoneStaleDays` (default 180, the
-  owner's number; 0 = off) or more days old is:
-  - a recommendation, category `cornerstone_stale` (rule `cornerstone_stale.days_since_update`; fingerprint includes
-    the date, so after a refresh the next reminder is a new one). Its AI draft category is `freshness`. A pending,
-    unreviewed reminder that a run no longer produces (the article was updated, unflagged, unpublished, or the setting
-    changed) is deleted by that run, unless an SEO draft names it; reviewed ones keep their decision.
-  - listed in the weekly and monthly briefings (`staleCornerstones`, `cornerstoneStaleDays` in the payload; computed
-    at generation, not limited to the period): admin report page, email text, CSV, and the agent's PDF and narrative
-    facts (seo-agent `reports_pdf.py`, `crews/report.py`). Briefings stored before this have no such list.
-- **Not changed.** The v1 related-article candidates (`internalLinkRule`), the 18-month `freshness` audit finding and
-  the ML priority model's category features (`seo_ml/priority.py`; a `cornerstone_stale` outcome has no category
-  one-hot, like any category the model was not trained on).
-## D-132 AI alt text for the media library: suggested by a vision model, saved only when a person accepts (plan P12, 2026-12-03)
-
-- **First check.** Nothing in the media library (`src/app/admin/media/*`, `src/lib/media.ts`) wrote alt text with a
-  model. Model-written alt text existed only for images the Visual crew generates (`seo-agent/app/flows/media.py`,
-  written from the finished image) and for the news desk's covers (`seo-agent/app/news/desk.py`). An image uploaded to
-  the library, or one with its alt text missing, had no AI help.
-- **What.** Attachment details → Suggest alt text (staff), and for every public image missing alt text a bulk run
-  (admins: it is many paid calls). A suggestion is stored as pending in `media_alt_suggestion` and shown for review;
-  Accept writes it, as edited, through `updateMediaDetails` (title, caption, description and tags kept) and the audit
-  log; Reject leaves the image alone. A bulk run (`media_alt_run`) never writes to images: its suggestions wait in
-  Media → Alt text suggestions. Private images are not in bulk runs (one by one only).
-- **Which model, and vision support.** The model is a LiteLLM alias like every other model call (no model is created or
-  seeded): the runtime setting `MEDIA_ALT_TEXT_MODEL` (Settings → AI & models → AI alt text), empty meaning
-  `LITELLM_MODEL`. Whether it reads images is what LiteLLM's `GET /model/info` says for that alias with this site's key
-  (`supports_vision: true`), read with the same function image generation uses (`media-gen/litellm.ts aliasInfo`).
-  Anything else (false, missing, not a chat model, alias not listed, LiteLLM unreachable) refuses with a message and
-  sends nothing; vision is never inferred from a model name. An empty setting is not "off" because the model info is a
-  reliable answer: a default alias that reads images works without configuration, one that does not says so.
-- **Which client and budget.** A suggestion is a chat completion with an image, so it goes through the web app's one LLM
-  client (`lib/llm/client.ts`, D-110) on `LITELLM_API_KEY`, not the media key: it is an LLM call and counts against the
-  LLM budget. Before calling, the key's and team's budget is read from `/key/info` (`llmUsage`); used up = refused with
-  the amounts. LiteLLM's own `budget_exceeded` refusal is reported the same way and stops a bulk run. Each call writes a
-  `seo_llm_usage` row (purpose `media_alt_text`), a log line and the `seo_llm` metric; suggestions and runs keep cost.
-- **Rules.** Only the image is sent (a 1024 px JPEG), never its file name, title or caption, which could carry a name.
-  The answer is JSON `{alt, people_visible}`; post-processing removes labels, quotes and a leading "Image of" /
-  "Picture of" / "Photo of" (kinds such as screenshot or diagram stay), capitalises, and cuts at 125 characters at a
-  word. Names are forbidden in the prompt and flagged heuristically (a title such as "Dr.", or two capitalised words
-  when people are visible); the reviewer is the guard, as a heuristic cannot be.
-- **Technical constants** (not owner limits): 10 images per job batch, so other queued jobs run between batches; a run
-  with no progress for 30 minutes is marked failed; a run stops after 3 images in a row without an answer; the Suggest
-  button allows 30 suggestions per person per 10 minutes (an abuse guard); the copy sent is at most 1024 px.
+- **Why.** The `redirect` table only held slug changes (`recordRedirect`), with no admin screen: an old address from
+  another site, or a page removed for good, needed a database insert or a change in the site repository. The owner's
+  plan (gap 1) asked for a page to list, search, add, edit and delete redirects, show the file-based ones read-only,
+  validate saves, count hits, offer 410 Gone per row and audit every change.
+- **Where requests are answered.** Before this, database redirects were looked up only by three pages after they found
+  no content (`/[page]`, `/<collection>/<slug>`, `/category/<slug>`), so an arbitrary old path could not redirect and a
+  page cannot answer 410 at all. The proxy (`src/proxy.ts`) now answers database rows too, from a per-process copy of
+  the table (`src/lib/redirects.ts`: one small query, kept 30 s and refreshed in the background like the maintenance
+  switch; dropped at once on a `redirects` or `content` cache-bus message, so every replica follows a change within
+  about a second). The pages' own lookup stays as a fallback.
+- **Precedence (today's order kept).** 1. `config/gone.json` (410), 2. `config/redirects.json` (308), 3. a database row
+  (308, or 410 for a Gone row), 4. the trailing-slash rule, 5. the app. A database row applies only while nothing is
+  live at its path (`src/lib/live-paths.ts`: a published post, a page, a category, a tag with posts, an author, a route
+  of the app, a file in public/), which is exactly what happened before, when only a page with no content looked the
+  row up. A staff member with the preview cookie is left to the pages, as before. `/admin`, `/api` and `/_next` are
+  never looked up.
+- **Validation** (`src/lib/redirect-manager.ts`, so a later REST API reuses it): the source is a path of this site
+  (an absolute address of this site is turned into its path), without query string; no redirect from a live address;
+  none where the site folder already has a rule (it would never answer); the target is a path unless "External target"
+  is ticked (then http(s) only, no credentials); no loops; no chains: a target that already redirects (in the table or
+  the site folder) is followed to its end, and rows that pointed at the source are re-pointed to the new target, as
+  `recordRedirect` does. A Gone row has no target (`to_path` is ''), no redirect may end at one, and marking a path
+  Gone while others redirect to it is refused.
+- **Hits.** Counted in memory by the proxy and written every 10 s as one `hits = hits + n` per row; a failed write is
+  logged and the counts dropped. The redirect response never waits for the database.
+- **Audit.** `redirect.create`, `redirect.update` (with `previousFrom` when the source changed, and the re-pointed
+  rows), `redirect.delete`, severity notice, in the same transaction as the change; they are in the audit log's
+  "Posts, pages & comments" filter.
+- **Menu.** AI & SEO → Authority & health → Redirects (`/admin/redirects`), admin-only like its neighbours. The page
+  itself does not need the SEO agent; its menu entry follows the module like the rest of the group.
+- **Migration 0049** adds `gone`, `hits`, `last_hit_at`, `updated_at`, `created_by` (constant defaults, no rewrite).
+  `to_path` stays NOT NULL so a replica still running the previous release reads a Gone row as "no redirect".

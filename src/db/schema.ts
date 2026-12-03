@@ -729,11 +729,21 @@ export const category = pgTable("category", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-/** Permanent redirects recorded when a post or page slug changes (old path → new path). */
+/**
+ * Permanent redirects (old path → new path): recorded when a post, page or category slug changes, and managed in
+ * Admin → AI & SEO → Redirects (D-122, lib/redirect-manager.ts). A `gone` row answers 410 Gone instead (to_path '').
+ */
 export const redirect = pgTable("redirect", {
   fromPath: text("from_path").primaryKey(),
   toPath: text("to_path").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
+  gone: boolean("gone").notNull().default(false),
+  /** Requests answered by this row (counted by the proxy, written in batches: lib/redirects.ts). */
+  hits: integer("hits").notNull().default(0),
+  lastHitAt: ts("last_hit_at"),
+  updatedAt: ts("updated_at"),
+  /** Who added it in Admin → Redirects; null when a slug change recorded it. */
+  createdBy: text("created_by"),
 });
 
 /** Short-lived previews of unsaved editor content (post or page), visible only to their creator or an admin. */

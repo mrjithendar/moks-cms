@@ -27,79 +27,34 @@
   `npm run build` of the app **not run** locally (CI's image job builds it); the page was rendered in a test, not
   looked at in a browser.
 - **Manual steps.** None required. To link the page: Admin → Appearance → Footer → Sitemap link, then Publish.
-## Cornerstone articles: a flag, a link priority after the cut-off, a stale reminder (2026-12-03, owner plan item 10, D-127)
+## Redirect manager: Admin → AI & SEO → Redirects, 410 rows, hits (2026-12-03, plan P2, D-122)
 
-- **What changed.** (1) Posts have a **Cornerstone article** flag (migration `0050_cornerstone_posts.sql`,
-  `post.cornerstone`), ticked in the editor under Search appearance and saved through the normal save path (version
-  check, revision, audit; the REST API reads and writes `cornerstone`). It is not frontmatter and not a visible
-  change (no purge, IndexNow or RAG sync on its own). Posts → **Cornerstone only** filters the list, which marks such
-  posts. (2) Internal linking adds **`links.cornerstoneBonus`** (Settings → Search & SEO → Content & links; empty =
-  no bonus, the owner sets it) to a cornerstone target's score after the relevance cut-off: it reorders targets that
-  already qualify and never admits one below the cut-off; every limit still applies. The link graph lists cornerstone
-  articles first. (3) A published cornerstone article whose last **substantive** update (`updated_at`, else
-  `published_at`: moved only by "Substantive update" or a substantive SEO draft, never by autosaves or ordinary saves)
-  is **`thresholds.cornerstoneStaleDays`** (180; 0 = off) or more days old becomes a `cornerstone_stale`
-  recommendation (AI draft category freshness) and is listed in the weekly and monthly briefings (admin page, email
-  text, CSV; the agent's PDF and narrative facts). A pending, unreviewed reminder that no longer applies is removed by
-  the next recommendations run unless an SEO draft names it. (4) The SEO settings form saves an emptied optional
-  number as null (`OPTIONAL_NUMBERS`).
-- **Files.** `src/db/migrations/0050_cornerstone_posts.sql`, `src/db/rollback/0050_cornerstone_posts.down.sql`,
-  `src/db/schema.ts`, `src/lib/posts.ts`, `src/lib/post-form.ts`, `src/app/admin/posts/{PostEditor,BulkPosts,page}.tsx`,
-  `src/app/api/v1/_lib.ts`, `src/lib/seo-intel/{settings,settings-meta,internal-links,rules,data,recommendations,reports,drafts}.ts`,
-  `src/components/seo/SettingsForm.tsx`, `src/app/admin/(growth)/{links,recommendations,reports/[id]}/page.tsx`,
-  `src/lib/seo-agent/skills.ts` (tag help), `src/lib/user-guide.ts` (Cornerstone articles); agent
-  `seo-agent/app/reports_pdf.py`, `seo-agent/app/crews/report.py`, `seo-agent/tests/conftest.py`,
-  `seo-agent/tests/test_report_cornerstones.py` (new); `tests/cornerstone.test.tsx` (new). Docs:
-  `docs/seo/INTERNAL_LINKING.md`, `docs/seo/DECISIONS.md` (D-127), `docs/seo/SCORING.md`, `docs/seo/REPORTS.md`,
-  `docs/EDITOR.md`.
-- **Commands.** `vitest run --maxWorkers=3` (whole suite, Node 26, PGlite): 153 files passed, 1 skipped; 1,690 tests
-  passed. `npm run lint`: 0 errors (6 old warnings in `src/lib/reports/`). `npm run typecheck`: clean. Agent
-  (`seo-agent/`, uv, Python 3.13): `ruff check app tests` clean, `mypy app` clean, `pytest` with a local pgvector
-  PostgreSQL 17: 822 passed, 3 skipped, 7 failed (the LightGBM tests, missing `libomp` on this Mac; local only, as on
-  master).
-- **Not covered.** The v1 related-article candidates of the recommendation rules and the ML priority model's category
-  features are unchanged (D-127). MDX files cannot set the flag.
-- **After release (owner).** Tick Cornerstone article on your key posts. Set Cornerstone Bonus in Settings → Search &
-  SEO → Content & links if you want internal linking to prefer them (empty = no bonus). Reminders start at 180 days
-  (Scoring & rules → Cornerstone Stale Days).
-## AI alt text for the media library: suggested by a vision model, saved only on Accept (2026-12-03, plan P12, D-132)
-
-- **First check.** The media library could not write alt text with AI: nothing in `src/app/admin/media/*` or
-  `src/lib/media.ts` called a model. Model-written alt text existed only for images the Visual crew generates
-  (`seo-agent/app/flows/media.py`) and for news covers (`seo-agent/app/news/desk.py`). So it was built.
-- **What changed.** (1) Attachment details → **✨ Suggest alt text** (staff): a vision model describes the image; the
-  suggestion is shown under the Alt text field, editable, with what to check (people visible, may name a person,
-  shortened), and is saved only with **Accept and save** (through `updateMediaDetails`: title, caption, description
-  and tags kept; audited) or dropped with **Reject**. (2) The library page's **✨ Suggest alt text for N images**
-  (admins): a background run in batches of 10 on the job queue (kind `media_alt_text`) with progress and Stop; its
-  suggestions go to the new review queue **Media → Alt text suggestions** (`/admin/media/alt-text`), never straight to
-  the images; public images only. (3) **Settings → AI & models → AI alt text**: the vision alias
-  (`MEDIA_ALT_TEXT_MODEL`, empty = `LITELLM_MODEL`) and whether LiteLLM says it reads images. (4) Rules
-  (`alt-text-rules.ts`): at most 125 characters cut at a word, no leading "Image of" / "Picture of" / "Photo of", no
-  names (prompt + flags; the reviewer is the guard). (5) Only a 1024 px JPEG of the image is sent, never its file
-  name, title or caption.
-- **Vision and budget.** Used only when LiteLLM's `/model/info` says `supports_vision: true` for the alias (read with
-  media-gen's `aliasInfo`); otherwise the message says so and nothing is sent. Calls go through `lib/llm/client.ts` on
-  `LITELLM_API_KEY`: the key's and team's budget is checked first (`/key/info`) and LiteLLM's `budget_exceeded` is
-  reported the same way (a bulk run stops). Each call writes a `seo_llm_usage` row (purpose `media_alt_text`), a log
-  line and the `seo_llm` metric; suggestions and runs keep their cost.
-- **Files.** `src/lib/media-gen/alt-text.ts`, `src/lib/media-gen/alt-text-rules.ts` (new);
-  `src/app/admin/media/alt-text-actions.ts`, `AltTextSuggest.tsx`, `AltTextBulk.tsx`, `alt-text/page.tsx`,
-  `alt-text/AltTextQueue.tsx` (new); `src/app/admin/media/MediaLibrary.tsx` (the button in Attachment details),
-  `src/app/admin/media/page.tsx` (the bulk panel); `src/app/admin/settings/sections/media-alt-text.tsx` (new) and
-  `index.ts`; `src/lib/runtime-settings.ts` (group `media-alt-text`), `src/lib/settings-areas.ts`,
-  `src/lib/scheduler.ts` (job handler), `src/lib/user-guide.ts` (Media guide, FAQ); migration
-  `0051_media_alt_text.sql` + rollback, `src/db/schema.ts` (`media_alt_suggestion`, `media_alt_run`); tests
-  `tests/media-alt-text.test.ts`, `tests/media-alt-text-ui.test.tsx` (new), `tests/settings-area.test.tsx`. Docs:
-  D-132, `docs/MEDIA.md` (AI alt text), `docs/LLM_GATEWAY.md`, `.env.example`.
-- **Commands.** `npm run typecheck` passes; `npm run lint` 0 errors (the 6 warnings already on master, in
-  `src/lib/reports/`); `vitest run --maxWorkers=3` 155 files (154 passed, 1 skipped), 1,709 tests (1,708 passed, 1
-  skipped), the new `media-alt-text` files 33 tests. `npm run build` not run here (CI's image job builds it).
-- **Manual steps.** None required. To use it: make sure the alias in Settings → AI & models → AI alt text (default
-  `LITELLM_MODEL`) is a chat model whose model info in LiteLLM says `supports_vision: true` (the section shows it), and
-  that `LITELLM_API_KEY` may use it. Not tried against a live LiteLLM or a real image model here.
-- **Not done.** The review queue is not in the admin menu (it is linked from the library page whenever suggestions
-  wait, and from the settings section), to keep the shared nav files untouched.
+- **What changed.** A page to list, search, sort, add, edit and delete the `redirect` table, with the site folder's
+  `config/redirects.json` and `config/gone.json` shown read-only and labelled with their file. A save is checked in
+  `src/lib/redirect-manager.ts`: no redirect from a live address (`src/lib/live-paths.ts`: published post, page,
+  category, tag with posts, author, app route, public file), none where the site folder has a rule, internal paths
+  only unless "External target" is ticked, no loops, no chains (the target is followed to its end; rows that ended at
+  the source are re-pointed, as `recordRedirect` does). A row can answer **410 Gone** instead. Every change is in the
+  audit log (`redirect.create|update|delete`, notice). The proxy now answers database rows itself (308 or 410), after
+  the site folder's rules and only while nothing is live at the path, from a per-process copy of the table (30 s,
+  cleared by the new `redirects` cache-bus kind and by `content`); hits are counted in memory and written every 10 s.
+  `?from=` / `?to=` prefill the add form, and `redirectCovering()` / `pathsCoveredByRedirects()` /
+  `redirectManagerHref()` are there for the 404 log (P9). Migration 0049 adds `gone`, `hits`, `last_hit_at`,
+  `updated_at`, `created_by`.
+- **Files.** `src/db/migrations/0049_redirect_manager.sql`, `src/db/rollback/0049_redirect_manager.down.sql`,
+  `src/db/schema.ts`, `src/lib/redirects.ts` (proxy copy, hit buffer, 410 rows skipped by `findRedirect`),
+  `src/lib/redirect-manager.ts` (new), `src/lib/live-paths.ts` (new), `src/proxy.ts`, `src/lib/cache-bus.ts` (kind
+  `redirects`), `src/app/admin/(growth)/redirects/page.tsx` (new), `src/app/admin/layout.tsx`, `src/lib/admin-menu.ts`,
+  `src/components/seo/sections.ts`, `src/lib/audit.ts`, `src/lib/audit-query.ts`, `src/lib/seo-intel/broken-links.ts`
+  and `urls.ts` (410 rows are not redirects), `src/lib/backup/service.ts` (comment), `src/lib/user-guide.ts`;
+  `tests/redirect-manager.test.tsx` (new). Docs: `docs/seo/DECISIONS.md` (D-122), `docs/SEO_ANALYTICS_ADS.md`,
+  `docs/ADMIN_MENU.md`, `docs/OBSERVABILITY.md`, `docs/BACKUPS.md`, `sites/README.md`.
+- **Commands.** Full suite (`vitest run --maxWorkers=3`, Node 26, PGlite): 153 files passed, 1 skipped; 1700 tests
+  passed, 1 skipped. `tests/redirect-manager.test.tsx`: 25 passed. `npm run lint`: 0 errors (6 warnings, all in files
+  this change does not touch). `npm run typecheck`: clean. `next build` not run locally (CI's image job builds it).
+- **Not covered.** No bulk import/export of redirects and no regex or wildcard rules (exact paths only, as before). The
+  menu entry is in AI & SEO, so it is hidden while the SEO agent module is not set up (the page itself works without it).
+- **Manual steps.** None: migration 0049 runs at start. Rows recorded by slug changes keep working unchanged.
 
 ## Crews and flows defined in YAML, at run time: objective, skills, step answers, Content labels (2026-12-02, owner request)
 
