@@ -1,40 +1,18 @@
 # Progress log — jithendar.com
 
-## FAQ block and custom JSON-LD per post, checked on the served page (2026-12-03, owner plan P10, D-130)
+## Infographic drafts run on the Visual crew (2026-12-03, D-142)
 
-- **What changed.** (1) **FAQ block**: Insert block → *FAQ (questions and answers)* opens a form (title, optional
-  introduction, question/answer pairs) that writes a `:::faq` shortcode into the body. The page shows a section with
-  the title as an H2 and each question as an H3 with its answer (any Markdown, no headings); `FAQPage` JSON-LD
-  (`<page>#faq`) is built from the same parse (`faqParts()` decides what is a question; `compileMdx` returns the
-  rendered blocks), so markup and page cannot differ. Unanswered questions are shown, not marked up; a members-only
-  post marks up only the FAQ in its public preview; pages get FAQPage too. The editor keeps the block byte for byte
-  (protected block) with **Edit questions** and **Edit source** on its card. (2) **Custom JSON-LD**: Search appearance →
-  *Custom structured data (JSON-LD)* (`post.custom_json_ld`, migration `0056_post_custom_json_ld.sql`; frontmatter
-  and API `customJsonLd`), checked as you type, on save (a note on a draft, refused for publishing) and at render:
-  16 allowed schema.org types, 16 KiB, 12 levels, schema.org `@context` at the top only, a small keyword list, and no
-  `@id` equal to the page's own nodes; the article node now has `@id` `<page>#article`. Emitted as its own script
-  (`data-jsonld="custom"`) through `serializeJsonLd`. (3) **Checks**: `lib/seo/structured-data-checks.ts` reads a
-  served page (FAQPage questions and answers shown on the page, in order; custom blocks within the rules). The
-  technical audit adds `faq_schema` / `custom_schema` issues; the post-publish live check adds `structured_data`,
-  which also expects as many FAQ questions as the post's visible FAQ and its custom JSON-LD; the post's insights list
-  FAQPage (marked-up, unanswered, members-only questions) and custom JSON-LD under Structured data inputs.
-- **Files.** New: `src/lib/mdx/faq.ts`, `src/lib/mdx/faq-markup.ts`, `src/lib/seo/custom-jsonld.ts`,
-  `src/lib/seo/structured-data-checks.ts`, `src/components/admin/editor/FaqDialog.tsx`,
-  `src/components/admin/editor/CustomJsonLdField.tsx`, `src/db/migrations/0056_post_custom_json_ld.sql` (+ rollback),
-  `tests/faq-custom-jsonld.test.tsx`. Changed: `src/lib/mdx/shortcodes.ts`, `src/lib/mdx/compile.ts`,
-  `src/lib/seo/jsonld.ts`, `src/components/JsonLd.tsx`, `src/lib/pages/article.tsx`, `src/lib/pages/page-view.tsx`,
-  `src/lib/posts.ts`, `src/lib/post-form.ts`, `src/db/schema.ts`, `src/lib/content/{schema,db-source,import}.ts`,
-  `src/app/preview/[token]/page.tsx`, `src/app/api/v1/_lib.ts`, `src/app/admin/posts/PostEditor.tsx`,
-  `src/components/admin/editor/BlockEditor.tsx`, `src/app/globals.css`, `src/lib/seo-intel/{article-panel,technical,publish}.ts`,
-  the insights and technical pages, the review dialogs' live-check text, `src/lib/user-guide.ts` (editor guide, audit
-  guide, FAQ "How do I add an FAQ or custom structured data to a post?"). Docs: D-130, `docs/EDITOR.md`,
-  `docs/SEO_ANALYTICS_ADS.md`, `docs/CONTENT_MODEL.md`, `docs/seo/REVIEW_WORKFLOW.md`.
-- **Verified locally** (2026-12-03, after rebasing on #278): `vitest run --maxWorkers=2` 169 files passed, 1 skipped;
-  1,906 tests passed, 1 skipped (`tests/faq-custom-jsonld.test.tsx`: 32 tests); `npm run lint` 0 errors (master's 6
-  warnings in `src/lib/reports/*`); `npm run typecheck` passes.
-  `npm run build` **not run** locally (CI's image job builds it); the editor form and the page were rendered in
-  tests, not looked at in a browser.
-- **Manual steps.** None. Migration 0056 runs on start-up (additive, nullable column).
+- **Why.** "Draft from the text" failed with "Request failed (502)": the web app's call stopped at its 1,200 output
+  tokens mid-JSON. The owner asked for it to use the crew image generator.
+- **What changed.** With the SEO agent, a draft is a job of kind `infographic` (migration
+  `0066_media_job_infographic.sql`) run by image_generation_flow: the Visual crew's new Infographic writing agent drafts
+  the words, the web app checks every figure against the article and keeps the draft on the job, and the dialog follows
+  the job (progress, Cancel). No image model: the site still draws it (D-141). Without the agent the direct call drafts
+  it with 4,000 output tokens and answers 422 (not 502) when nothing usable came back.
+- **Files.** `src/lib/infographics/jobs.ts` (new), `draft.ts`, `src/lib/media-gen/{jobs,callbacks,options}.ts`,
+  `GenerateInfographicDialog.tsx`, `seo-agent/app/crews/visual.py`, `seo-agent/app/flows/media.py`, tests in
+  `tests/infographics.test.ts` and `seo-agent/tests/test_media_flow.py`.
+- **After deploy.** The crewconfig files (jithendar.com `crewconfig/`) learn the new agent at the next *Write to Git*.
 
 ## Content export and import: Markdown or JSON, drafts only (2026-12-03, owner plan P18, D-138)
 

@@ -23,6 +23,9 @@ const spec = await import("@/lib/infographics/spec");
 const { renderInfographic } = await import("@/lib/infographics/render");
 const { draftInfographic, sourceText, INFOGRAPHIC_PURPOSE } = await import("@/lib/infographics/draft");
 const { previewInfographic, saveInfographic } = await import("@/lib/infographics/service");
+const { createInfographicJob, requestInfographicDraft } = await import("@/lib/infographics/jobs");
+const callbacks = await import("@/lib/media-gen/callbacks");
+const { jobDetail, listJobs } = await import("@/lib/media-gen/jobs");
 const { withPurpose, initialValues } = await import("@/components/admin/media-gen/GenerationForm");
 const { defaultPrompt } = await import("@/components/admin/GenerateImageDialog");
 const { BLOCKS } = await import("@/components/admin/editor/BlockEditor");
@@ -152,6 +155,69 @@ describe("drafting from the article", () => {
     const api = fakeLiteLLM([{ status: 400, error: { message: "Budget has been exceeded! Current cost: 1.02, Max budget: 1.0", type: "budget_exceeded" } }]);
     await expect(draftInfographic(admin, ARTICLE, { ...ok, fetchImpl: api.fetchImpl })).rejects.toThrow("No infographic was drafted.");
     expect((await usage()).map((u) => u.outcome)).toEqual(["error"]);
+  });
+});
+
+describe("drafting on the Visual crew (D-142)", () => {
+  // 2026-12-03: the web app's own call stopped at 1,200 output tokens mid-JSON and the author got "Request failed (502)".
+  // With the SEO agent the draft is now a run of image_generation_flow: the crew drafts, this app checks the figures.
+  const crew = { rateLimit: async () => true, agentReady: async () => true, dispatch: async () => undefined };
+  const crewDraft = (over: Record<string, unknown> = {}) => ({ layout: "checklist", title: "Moving queue workers to KEDA", subtitle: "", headers: ["", ""], items: [...good().items, { label: "Fewer nodes", value: "25%", detail: "" }], source: ARTICLE.title, ...over });
+
+  it("records a job for image_generation_flow and hands it to the agent; a double click gets the same job", async () => {
+    const dispatched: string[] = [];
+    const input = { ...ARTICLE, focus: "the results", layout: "auto" as const, shape: "portrait" as const, theme: "dark" as const };
+    const r = await requestInfographicDraft(admin, input, { ...crew, dispatch: async (j) => void dispatched.push(j.id) });
+    if (r.mode !== "crew") throw new Error("expected a crew job");
+    expect(r.job).toMatchObject({ kind: "infographic", status: "pending", flow: "image_generation_flow", mode: "crew", purpose: "infographic", prompt: "the results" });
+    expect(dispatched).toEqual([r.job.id]);
+    expect(await createInfographicJob(admin, input, crew)).toMatchObject({ existing: true, job: { id: r.job.id } });
+    // The editor's draft, not Media → Generate's history.
+    expect((await listJobs(admin)).map((j) => j.id)).not.toContain(r.job.id);
+    expect((await listJobs(admin, { kind: "infographic" })).map((j) => j.id)).toEqual([r.job.id]);
+    const audits = (await db.select({ action: schema.auditLog.action }).from(schema.auditLog)).map((a) => a.action);
+    expect(audits).toContain("media.infographic.draft");
+  });
+
+  it("gives the crew the article and the drawing's rules, checks its figures and keeps the draft for the dialog", async () => {
+    const { job } = await createInfographicJob(admin, { ...ARTICLE, focus: "the results", layout: "stats", shape: "portrait" }, crew);
+    const forAgent = (await callbacks.agentJob(job.id, "run-1")) as { kind: string; infographic: { article: { content: string }; layout: string; focus: string; rules: string[] } };
+    expect(forAgent.kind).toBe("infographic");
+    expect(forAgent.infographic).toMatchObject({ layout: "stats", focus: "the results" });
+    expect(forAgent.infographic.article.content).toContain("1,200 messages per second");
+    expect(forAgent.infographic.rules.join("\n")).toContain("- Layouts: stats");
+    // Nothing is generated for an infographic: the site draws it.
+    await expect(callbacks.mediaGenerate(job.id, { runId: "run-1", prompt: "Draw a chart of the results", attempt: 1 })).rejects.toMatchObject({ status: 400 });
+
+    const done = await callbacks.mediaComplete(job.id, { runId: "run-1", infographic: crewDraft() });
+    expect(done).toEqual({ status: "completed", layout: "stats", items: 3, dropped: 1 });
+    const seen = await jobDetail(admin, job.id);
+    expect(seen).toMatchObject({ status: "completed", progress: 100 });
+    expect(seen.message).toContain("1 item(s) left out");
+    const brief = seen.brief as { spec: import("@/lib/infographics/spec").InfographicSpec; dropped: import("@/lib/infographics/spec").Dropped[] };
+    expect(brief.spec.items.map((i) => i.value)).toEqual(["12 s", "38%", "1,200 msg/s"]);
+    expect(brief.spec).toMatchObject({ layout: "stats", shape: "portrait" });
+    expect(brief.dropped.map((d) => d.item.label)).toEqual(["Fewer nodes"]);
+    // A completion sent again after its answer was lost gets the same summary.
+    expect(await callbacks.mediaComplete(job.id, { runId: "run-1", infographic: {} })).toEqual(done);
+  });
+
+  it("fails a draft without words, refuses readers and too little text, and drafts directly without the agent", async () => {
+    const { job } = await createInfographicJob(admin, ARTICLE, crew);
+    expect(await callbacks.mediaComplete(job.id, { runId: "run-1", infographic: { title: "", items: [] } })).toMatchObject({ status: "failed" });
+    expect((await jobDetail(admin, job.id)).errorMessage).toContain("no usable words");
+    await expect(createInfographicJob(reader, ARTICLE, crew)).rejects.toThrow("Not allowed.");
+    await expect(createInfographicJob(admin, { title: "Short" }, crew)).rejects.toThrow("too little text");
+    const api = fakeLiteLLM([JSON.stringify(crewDraft({ layout: "stats" }))]);
+    const direct = await requestInfographicDraft(admin, ARTICLE, { env: ENV, fetchImpl: api.fetchImpl, rateLimit: async () => true, agentReady: async () => false });
+    expect(direct).toMatchObject({ mode: "direct", spec: { layout: "stats" } });
+    expect(api.seen[0]!.max_tokens).toBe(4000);
+  });
+
+  it("a direct draft cut off mid-answer says so with a status the browser shows, not a 502", async () => {
+    const fetchImpl = (async () =>
+      Response.json({ id: "c1", choices: [{ message: { role: "assistant", content: '{"layout": "checklist", "title": "Moving queue work' }, finish_reason: "length" }], usage: { prompt_tokens: 3361, completion_tokens: 4000 } })) as unknown as typeof fetch;
+    await expect(draftInfographic(admin, ARTICLE, { env: ENV, fetchImpl, rateLimit: async () => true })).rejects.toMatchObject({ status: 422, message: expect.stringContaining("cut off") });
   });
 });
 

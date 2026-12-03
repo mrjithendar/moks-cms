@@ -34,7 +34,9 @@ export const ACTIVE = ["pending", "queued", "running", "reviewing"] as const;
 export const DONE = ["completed", "failed", "cancelled"] as const;
 export type JobStatus = (typeof ACTIVE)[number] | (typeof DONE)[number];
 export const MEDIA_JOB_KIND = "media_generation";
-export const FLOW: Record<MediaKind, "image_generation_flow" | "video_generation_flow"> = { image: "image_generation_flow", video: "video_generation_flow" };
+/** A job's kind: an image or a video, or the words of an infographic (D-142, lib/infographics/jobs.ts), which the site draws. */
+export type JobKind = MediaKind | "infographic";
+export const FLOW: Record<JobKind, "image_generation_flow" | "video_generation_flow"> = { image: "image_generation_flow", video: "video_generation_flow", infographic: "image_generation_flow" };
 
 const MAX_DISPATCHES = 3;
 /** A restarted job keeps the replaced run's id behind this mark, so that run cannot claim it back. */
@@ -305,10 +307,11 @@ export async function dispatch(job: JobRow): Promise<void> {
     await db.update(schema.mediaGenerationJob).set({ status: "queued", heartbeatAt: new Date(), updatedAt: new Date() }).where(and(eq(schema.mediaGenerationJob.id, job.id), eq(schema.mediaGenerationJob.status, "pending")));
     return;
   }
-  const flow = FLOW[job.kind as MediaKind];
+  const flow = FLOW[job.kind as JobKind];
   const off = await flowSwitchedOff(flow);
   if (off) {
-    await finish(job.id, "failed", { code: "flow_off", message: `The ${job.kind === "image" ? "Image" : "Video"} generation flow is switched off in AI & SEO → Flows (${off}). Switch it on, or generate with your prompt as written.` });
+    const instead = job.kind === "infographic" ? "start from a blank infographic" : "generate with your prompt as written";
+    await finish(job.id, "failed", { code: "flow_off", message: `The ${job.kind === "video" ? "Video" : "Image"} generation flow is switched off in AI & SEO → Flows (${off}). Switch it on, or ${instead}.` });
     return;
   }
   const { kickoff, AgentError } = await import("../seo-agent/client");
@@ -408,6 +411,7 @@ export async function cancelJob(actor: Actor, id: string): Promise<JobView> {
 /** Run the same request again as a new job (the history's Regenerate). */
 export async function retryJob(actor: Actor, id: string, deps: JobDeps = {}): Promise<CreatedJob> {
   const job = await ownJob(actor, id);
+  if (job.kind === "infographic") throw new PostError("Draft the infographic again from the editor: it drafts from the article as it is now.", 400);
   const r = job.request as Record<string, unknown>;
   const controls = (r.controls ?? {}) as Record<string, string>;
   const created = await createJob(
@@ -470,7 +474,7 @@ export type OutputView = {
 
 export type JobView = {
   id: string;
-  kind: MediaKind;
+  kind: JobKind;
   status: JobStatus;
   title: string;
   prompt: string;
@@ -531,7 +535,7 @@ export function view(j: JobRow, outputs: OutputRow[], media: Map<string, { src: 
   const end = j.completedAt ?? null;
   return {
     id: j.id,
-    kind: j.kind as MediaKind,
+    kind: j.kind as JobKind,
     status: j.status as JobStatus,
     title: j.title,
     prompt: j.prompt,
@@ -597,7 +601,9 @@ export async function listJobs(actor: Actor, filter: { kind?: string; postId?: s
   const db = await getDb();
   const where: SQL[] = [];
   if (actor.role !== "admin" || filter.mine) where.push(eq(schema.mediaGenerationJob.userId, actor.id));
-  if (filter.kind === "image" || filter.kind === "video") where.push(eq(schema.mediaGenerationJob.kind, filter.kind));
+  // Infographic drafts (D-142) are the editor's, not Media → Generate's: listed only when asked for.
+  if (filter.kind === "image" || filter.kind === "video" || filter.kind === "infographic") where.push(eq(schema.mediaGenerationJob.kind, filter.kind));
+  else where.push(inArray(schema.mediaGenerationJob.kind, ["image", "video"]));
   if (filter.postId && /^[0-9a-f-]{36}$/.test(filter.postId)) where.push(eq(schema.mediaGenerationJob.postId, filter.postId));
   if (filter.status === "active") where.push(inArray(schema.mediaGenerationJob.status, [...ACTIVE]));
   else if (filter.status && ([...ACTIVE, ...DONE] as string[]).includes(filter.status)) where.push(eq(schema.mediaGenerationJob.status, filter.status));

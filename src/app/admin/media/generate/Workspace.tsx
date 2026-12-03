@@ -17,7 +17,7 @@ function valuesFrom(job: JobView): FormValues {
   const r = job.request as Record<string, unknown> & { controls?: Record<string, string> };
   const c = r.controls ?? {};
   return initialValues({
-    kind: job.kind,
+    kind: job.kind === "video" ? "video" : "image",
     purpose: job.purpose,
     preset: job.preset ?? "",
     source: job.source as FormValues["source"],

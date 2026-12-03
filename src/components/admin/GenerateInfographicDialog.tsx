@@ -5,7 +5,7 @@ import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/f
 import type { FeaturedImage } from "@/db/schema";
 import { altFor, blankSpec, LAYOUTS, layoutOf, LIMITS, SHAPES, specProblems, THEMES, type Dropped, type InfographicSpec, type Item, type LayoutId, type ShapeId, type ThemeId } from "@/lib/infographics/spec";
 import { Dialog } from "./Dialog";
-import { mediaApi } from "./media-gen/client";
+import { isActive, mediaApi, useJob, type JobView } from "./media-gen/client";
 
 /** What each item field is called in each layout (spec.ts, Item). */
 const FIELD_NAMES: Record<LayoutId, { label: string; value: string | null; detail: string }> = {
@@ -16,12 +16,15 @@ const FIELD_NAMES: Record<LayoutId, { label: string; value: string | null; detai
   checklist: { label: "Point", value: null, detail: "Why (optional)" },
 };
 
-type DraftAnswer = { spec: InfographicSpec; dropped: Dropped[]; warnings: string[]; model: string; costUsd: number | null };
+/** The draft: the crew job's `brief` once it completes (D-142), or the direct call's answer (D-141). */
+type DraftAnswer = { spec: InfographicSpec; dropped: Dropped[]; warnings: string[] };
+type DraftRequestAnswer = { mode: "crew"; job: JobView } | ({ mode: "direct" } & DraftAnswer);
 
 /**
  * Make an infographic for the article or page being edited (D-141): draft its content from the text with AI (or start
  * blank), edit every word, preview it, then keep it in the media library and insert it (or use it as the cover). The
- * site draws it, so its words and numbers are exactly what is in the form.
+ * site draws it, so its words and numbers are exactly what is in the form. With the SEO agent the Visual crew drafts it
+ * as a run of the Image generation flow, which this dialog follows (D-142).
  */
 export function GenerateInfographicDialog({
   open,
@@ -45,7 +48,7 @@ export function GenerateInfographicDialog({
   /** The selected text or the section the cursor is in: the draft's focus. */
   hint?: string;
   context: string;
-  /** A text model can draft the content (LiteLLM configured). */
+  /** The content can be drafted: by the Visual crew (SEO agent) or the web app's LiteLLM key. */
   canDraft: boolean;
   defaultShape?: ShapeId;
   acceptLabel?: string;
@@ -60,6 +63,9 @@ export function GenerateInfographicDialog({
   const [preview, setPreview] = useState<{ url: string; key: string } | null>(null);
   const [busy, setBusy] = useState<"draft" | "preview" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The crew's draft job, followed until it ends (closing the dialog leaves it to finish in the background).
+  const [jobId, setJobId] = useState<string | null>(null);
+  const { job, error: pollError } = useJob(jobId);
 
   // Each time the dialog opens, start again from the article as it is now.
   const [wasOpen, setWasOpen] = useState(false);
@@ -73,7 +79,16 @@ export function GenerateInfographicDialog({
       setFocus(hint ?? "");
       setShape(defaultShape);
       setPreview(null);
+      setJobId(null);
+      setBusy(null);
     }
+  }
+  if (jobId && job?.id === jobId && !isActive(job.status)) {
+    setJobId(null);
+    setBusy(null);
+    const answer = job.brief as DraftAnswer | null;
+    if (job.status === "completed" && answer?.spec) apply(answer);
+    else setError(job.errorMessage || (job.status === "cancelled" ? "The draft was cancelled." : "The Visual crew could not draft the infographic. Try again, or start blank."));
   }
   useEffect(() => () => (preview ? URL.revokeObjectURL(preview.url) : undefined), [preview]);
 
@@ -82,22 +97,38 @@ export function GenerateInfographicDialog({
   const check = full ? specProblems(full) : null;
   const altText = alt ?? (full ? altFor(full) : "");
 
+  function apply(r: DraftAnswer) {
+    setSpec(r.spec.items.length ? r.spec : { ...r.spec, items: blankSpec(r.spec.layout, "").items });
+    setAlt(null);
+    setNotes([
+      ...(r.warnings ?? []),
+      ...(r.dropped ?? []).map((d) => `Left out “${d.item.label || d.item.value}”: ${d.figures.join(", ")} ${d.figures.length > 1 ? "are" : "is"} not in the article.`),
+      ...(r.spec.items.length ? [] : ["No item could be kept from the draft: fill them in yourself."]),
+    ]);
+  }
+
   async function draft() {
     setBusy("draft");
     setError(null);
     try {
-      const r = await mediaApi<DraftAnswer>("/infographics/draft", "POST", { title, summary, body, focus, layout, shape, theme });
-      setSpec(r.spec.items.length ? r.spec : { ...r.spec, items: blankSpec(r.spec.layout, "").items });
-      setAlt(null);
-      setNotes([
-        ...r.warnings,
-        ...r.dropped.map((d) => `Left out “${d.item.label || d.item.value}”: ${d.figures.join(", ")} ${d.figures.length > 1 ? "are" : "is"} not in the article.`),
-        ...(r.spec.items.length ? [] : ["No item could be kept from the draft: fill them in yourself."]),
-      ]);
+      const r = await mediaApi<DraftRequestAnswer>("/infographics/draft", "POST", { title, summary, body, focus, layout, shape, theme });
+      if (r.mode === "crew") {
+        setJobId(r.job.id); // busy until the job ends
+        return;
+      }
+      apply(r);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setBusy(null);
+    }
+    setBusy(null);
+  }
+
+  async function cancelDraft() {
+    if (!jobId) return;
+    try {
+      await mediaApi(`/jobs/${jobId}/cancel`, "POST", {});
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -218,14 +249,25 @@ export function GenerateInfographicDialog({
                   ✨ Draft from the text
                 </Button>
               )}
-              <Button type="button" variant={canDraft ? "secondary" : "primary"} onClick={startBlank} disabled={Boolean(busy)}>
-                Start blank
-              </Button>
+              {jobId ? (
+                <Button type="button" variant="ghost" onClick={cancelDraft}>
+                  Cancel
+                </Button>
+              ) : (
+                <Button type="button" variant={canDraft ? "secondary" : "primary"} onClick={startBlank} disabled={Boolean(busy)}>
+                  Start blank
+                </Button>
+              )}
             </div>
+            {jobId && (
+              <p className="text-sm text-fg-muted" role="status" aria-live="polite">
+                {pollError ?? job?.message ?? "Starting the Visual crew…"}
+              </p>
+            )}
             <p className="text-xs text-fg-subtle">
               {canDraft
                 ? "The draft uses only what the text says: an item with a number the text does not contain is left out, and you check every word before saving."
-                : "Drafting with AI needs LiteLLM; fill the infographic in yourself."}
+                : "Drafting with AI needs the SEO agent or LiteLLM; fill the infographic in yourself."}
             </p>
           </div>
         )}
