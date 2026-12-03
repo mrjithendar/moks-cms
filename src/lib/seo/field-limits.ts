@@ -21,3 +21,6 @@ export const metaDescriptionCount = (value: string | null | undefined) =>
 
 /** The counter under the summary field. */
 export const summaryCount = (value: string | null | undefined) => `${length(value)}/${DESCRIPTION_LENGTH.max} (at least ${DESCRIPTION_LENGTH.min})`;
+
+/** Focus keyphrase (D-134): a few words to check the post against, not a list. A technical bound, not an SEO rule. */
+export const FOCUS_KEYPHRASE_MAX = 100;

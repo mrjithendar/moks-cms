@@ -1,6 +1,6 @@
 "use client";
 
-import { formatLocal, LocalTime } from "@/components/LocalTime";
+import { LocalTime } from "@/components/LocalTime";
 import { LinkSuggestions } from "@/components/seo/LinkSuggestions";
 
 import dynamic from "next/dynamic";
@@ -12,6 +12,8 @@ import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
 import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
+import { PublishChecklistDialog, SeoAnalysisPanel } from "@/components/admin/editor/SeoAnalysis";
+import { useLiveAnalysis } from "@/components/admin/editor/useLiveAnalysis";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import type { Source } from "@/db/schema";
@@ -117,6 +119,10 @@ export function PostEditor({
   const [preview, setPreview] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
   const busy = useRef(false);
+  // Live SEO and readability analysis (D-134): debounced, off the keystroke path; Publish shows it as a checklist.
+  const [prepublish, setPrepublish] = useState(false);
+  const analysisSource = useMemo(() => ({ ...v, id }), [v, id]);
+  const analysis = useLiveAnalysis(analysisSource);
 
   const current: PostFormValue = useMemo(() => ({ ...v, sources: textToSources(sources) }), [v, sources]);
   const dirty = !same(current, committed);
@@ -284,7 +290,8 @@ export function PostEditor({
           <Button type="button" variant="secondary" onClick={() => setPreview(true)}>Preview</Button>
           {!isLive && <Button type="button" variant="secondary" onClick={() => commit("save")} disabled={state.kind === "saving"}>{isScheduled ? "Save" : "Save draft"}</Button>}
           <Button type="button" onClick={() => {
-            if (primaryIntent === "publish" && futureDate && !window.confirm(`Schedule this post to publish on ${formatLocal(new Date(v.publishedAt!).toISOString())}?`)) return;
+            // Publish and Schedule first show the pre-publish checklist (warn-only); Update saves straight away.
+            if (primaryIntent === "publish") return setPrepublish(true);
             void commit(primaryIntent);
           }} disabled={state.kind === "saving"}>{primary}</Button>
           <Button type="button" variant="ghost" onClick={() => setSidebar((s) => !s)} aria-expanded={sidebar} aria-controls="post-settings" className="xl:hidden">Settings</Button>
@@ -479,6 +486,10 @@ export function PostEditor({
             <CustomJsonLdField value={v.customJsonLd ?? null} onChange={(x) => set("customJsonLd", x)} path={publicPath} canonical={v.canonicalUrl} />
           </Panel>
 
+          <Panel title="SEO & readability" open>
+            <SeoAnalysisPanel analysis={analysis} keyphrase={v.focusKeyphrase} onKeyphraseChange={(k) => set("focusKeyphrase", k)} />
+          </Panel>
+
           <Panel title="Social sharing">
             <SocialPreview title={v.socialTitle || v.seoTitle || v.title} description={v.socialDescription || v.seoDescription || v.description} image={(v.socialImage ?? v.featuredImage)?.src} />
             <Field label="Social title (optional)" htmlFor="socialTitle"><Input id="socialTitle" value={v.socialTitle ?? ""} maxLength={110} onChange={(e) => set("socialTitle", e.target.value || null)} /></Field>
@@ -522,6 +533,8 @@ export function PostEditor({
       </div>
 
       <PreviewDialog open={preview} onClose={() => setPreview(false)} kind="post" payload={current} />
+      <PublishChecklistDialog open={prepublish} onClose={() => setPrepublish(false)} source={analysisSource} scheduleAt={futureDate ? v.publishedAt : null}
+        onConfirm={() => { setPrepublish(false); void commit("publish"); }} />
     </div>
   );
 }

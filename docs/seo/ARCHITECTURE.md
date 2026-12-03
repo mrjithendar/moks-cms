@@ -71,6 +71,7 @@ sequenceDiagram
 | `jobs.ts`, `handlers.ts` | Leases, run records, schedules, backfill continuation, retention; handler registry |
 | `queries.ts` | Dashboard read models and source status (disconnected / never synced / stale / error) |
 | `rules.ts`, `scoring.ts`, `data.ts`, `audit-article.ts` | Deterministic recommendation rules and scoring ([SCORING.md](SCORING.md)) |
+| `article-rules.ts`, `prose.ts`, `live-analysis.ts` | The article checks as pure, browser-safe rules shared by the content audit and the editor's live SEO & readability panel ([LIVE_ANALYSIS.md](LIVE_ANALYSIS.md), D-134) |
 | `recommendations.ts`, `llm.ts`, `editorial.ts` | Records + evidence, optional LLM explanation, editorial suggestions |
 | `optimize.ts`, `article-panel.ts`, `calendar.ts` | Proposals → editor working copy, article panel, editorial calendar |
 | `crawler.ts`, `technical.ts` | SSRF-safe fetcher, robots.txt, technical audit |

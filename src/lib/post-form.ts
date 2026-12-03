@@ -25,6 +25,8 @@ export type PostFormValue = {
   related: string[];
   seoTitle: string | null;
   seoDescription: string | null;
+  /** Optional focus keyphrase for the live SEO analysis (D-134); an editorial field, not frontmatter. */
+  focusKeyphrase: string | null;
   socialTitle: string | null;
   socialDescription: string | null;
   socialImage: FeaturedImage | null;
@@ -71,6 +73,7 @@ export function rowToForm(row: RowLike): PostFormValue {
     related: (row.related as string[]) ?? [],
     seoTitle: str(row.seoTitle ?? row.seo_title),
     seoDescription: str(row.seoDescription ?? row.seo_description),
+    focusKeyphrase: str(row.focusKeyphrase ?? row.focus_keyphrase),
     socialTitle: str(row.socialTitle ?? row.social_title),
     socialDescription: str(row.socialDescription ?? row.social_description),
     socialImage: (row.socialImage ?? row.social_image ?? null) as FeaturedImage | null,
