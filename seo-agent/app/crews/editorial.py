@@ -48,7 +48,7 @@ import asyncio
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -87,10 +87,10 @@ EXAMPLE_CHARS = 12_000  # per example article; the web app sends at most two
 
 RESEARCH_TASK = (
     "Research the article in this brief so the writer can write it without guessing.\n"
-    "1. vector_search and read_article: what this site has already published on the topic (to link to and not repeat).\n"
-    "2. fetch_allowlisted_docs: the official documentation for every tool, command and feature in the outline. Open the specific pages (install, configuration reference, CLI reference, release notes), not only the landing page; a refused or failed fetch is a reason to try the next most specific official page. A long page is cut and ends with the anchors of its later sections: fetch the same URL with the anchor you need (url#anchor) rather than another page.\n"
-    "Report, per outline section, as short bullets: the facts the writer needs with their source URL, the exact commands, flags, defaults and current version numbers as written in the source, and the known limits and common failure modes. Say plainly which outline sections you found no source for. End with the list of every source URL you retrieved.\n"
-    "Keep the notes compact, about 1,500 words in total and never more than 3,000: they are notes for the writer, not a copy of the documentation. Quote a command or config snippet only when the article will use it, and only the lines that matter; summarise everything else in one line with its URL. Stop fetching once each outline section has a source."
+    "1. vector_search and read_article: what this site has already published on the topic (to link to and not repeat). Keep related site paths separate from official documentation source URLs.\n"
+    "2. fetch_allowlisted_docs: the official documentation for every tool, command and feature in the outline. Open the specific pages (install, configuration reference, CLI reference, release notes), not only the landing page; if a host is refused, check the allowed_hosts list returned in the refusal rather than guessing unlisted domains. A long page is cut and ends with the anchors of its later sections: fetch the same URL with the anchor you need (url#anchor) rather than another page.\n"
+    "Report, per outline section, as short bullets: the facts the writer needs with their source URL, the exact commands, flags, defaults and current version numbers as written in the source, and the known limits and common failure modes. Distinguish partial coverage from sections with no source. End with the list of every official source URL you retrieved.\n"
+    "Keep the notes compact, about 1,500 words in total and never more than 3,000: they are notes for the writer, not a copy of the documentation. Quote a command or config snippet only when the article will use it, and only the lines that matter; summarise everything else in one line with its URL. Stop fetching once each outline section has sufficient verified coverage."
 )
 FACT_CHECK_MARKER = "NEEDS_FACT_CHECK:"
 NOTES_RULE = (
@@ -99,11 +99,16 @@ NOTES_RULE = (
 )
 WRITE_INSTRUCTIONS = (
     "Write the full article as MDX following the style guide.\n"
-    "Facts: use only the research notes and the author's first-hand notes. The author's notes are their own experience (what they built, ran, measured or decided): write those parts in the first person and keep their commands, versions and numbers exactly. Where neither has what a section needs, say less rather than invent.\n"
+    "Facts: use only the research notes and the author's first-hand notes. The author's notes are their own experience (what they built, ran, measured or decided): write those parts in the first person and keep their commands, versions and numbers exactly. Where neither has what a section needs, say less rather than invent. If expected command output is not documented or recorded by the author, never fabricate a transcript—state only the supported result and flag the output to capture under NEEDS_FACT_CHECK.\n"
     "Depth: cover every heading in the brief's outline. Each section explains why before how, shows the command or configuration with the output or result to expect, and names the trade-off, limit or failure mode an engineer would hit. Prefer one worked example carried through the article over several disconnected snippets. Use a table for a comparison, a list for steps, and a mermaid diagram where the brief asks for one. Aim for the brief's reading time (about 220 words a minute); without one, write 1,500 to 2,500 words of prose.\n"
     "Opening and ending: open with the concrete problem or result in two or three sentences, with no generic introduction; end with what to check or do next, not a recap.\n"
     "Code: every block declares its language and is complete enough to copy and run; no placeholders that hide the hard part.\n"
     "The example articles show the voice, depth and structure to match. Take nothing factual from them and do not reuse their sentences."
+)
+LAB_TAG_NOTE = (
+    "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
+    'add fence attributes `verify="sandbox"` (for Linux/CLI tools like sshd, ssh-keygen, openssl, helm, bash) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
+    'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained.'
 )
 REVISE_INSTRUCTIONS = (
     "Revise the current draft (the current_draft block) into the best version of this article, following the style guide. Do not start over.\n"
@@ -117,22 +122,24 @@ WRITE_TASK = f"{WRITE_INSTRUCTIONS}\n{NOTES_RULE}"
 REVISE_TASK = f"{REVISE_INSTRUCTIONS}\n{NOTES_RULE}"
 CURRENT_DRAFT_CHARS = 60_000  # the web app sends at most this much
 REVIEW_TASK = (
-    "Check every command, flag and version in the draft against the research sources (fetch_allowlisted_docs when needed). Statements that come from the author's first-hand notes are the author's own experience: keep them and do not flag them unless they contradict a source. "
-    "Correct what is wrong; do not shorten, summarise or restyle the article, and keep every section and code block. "
-    "Leave no note for the editor in the body (a {/* */} or <!-- --> comment, JSX, a TODO line): the site renders plain Markdown and would publish it as text."
+    "Check every command, flag and version in the draft against the research sources (fetch_allowlisted_docs only when a needed official page was not already fetched). "
+    "Statements that come from the author's first-hand notes are the author's own experience: keep them and do not flag them unless they contradict a source. "
+    "Distinguish a documented default from what the author actually observed; report unresolved discrepancies in fact_check_flags rather than silently rewriting first-hand results. "
+    "Do not shorten, summarise or restyle the article, and remove any editor note left in the body (a {/* */} or <!-- --> comment, JSX, or TODO line)."
 )
 
 RESEARCH_OUTPUT = "Compact research notes (about 1,500 words, at most 3,000), as bullets per outline section: facts, exact commands and versions, related site article paths, gaps, and a list of source URLs."
 REVIEW_CONTRACT = (
-    "Return the complete corrected MDX body (this is the body that will be published; do not shorten it), then a line "
-    f"`{FACT_CHECK_MARKER}` followed by one line per claim you could not verify and per note for the editor (the writer's list after its body, "
-    "and any note left in the body), as `- claim | reason` (or `- none`)."
+    "Do NOT re-emit the whole article body. Return ONE JSON object matching:\n"
+    '{"edits": [{"find": "<exact verbatim substring from the draft to replace>", "replace": "<corrected text>", "reason": "<why>"}], '
+    '"fact_check_flags": [{"claim": "<claim or editor action>", "reason": "<why>", "severity": "warning"|"error"}]}.\n'
+    "Leave `edits` empty (`[]`) when the body needs no text fixes. Reconcile the writer's trailing `NEEDS_FACT_CHECK:` list into `fact_check_flags`: "
+    "drop items that were verified or fixed, and keep unresolved claims and editor actions."
 )
 SEO_TASK = (
-    "Produce the article's metadata as JSON matching the schema: title (≤ 60 chars), slug_suggestion, meta_description (120–155 chars), "
-    "outline (the H2s of the reviewed body), sources (only URLs from the research), fact_check_flags (from the review), internal_links "
-    "(≤ 3, only existing site paths from vector_search). Use gsc_queries_for_topic for the target queries. Do NOT include the article body: "
-    "it is taken from the technical review unchanged."
+    "Produce the article's search metadata as JSON matching the schema: title (≤ 60 chars), slug_suggestion, meta_description (120–155 chars), "
+    "sources (only official URLs retrieved during research), and internal_links (≤ 3, only existing site paths whose anchor wording already appears in the body; 3 is a cap, not a quota). "
+    "Use gsc_queries_for_topic if helpful. Do NOT include the article body, outline, or fact_check_flags (outline is derived from the reviewed body's H2s and flags come from the technical review)."
 )
 # The crew's editable configuration (crews/config.py, CrewAI console → Crews). The brief, author notes, examples, style
 # guide and feedback blocks, the rule that editor notes never go in the body, the review's output format and the SEO
@@ -147,8 +154,8 @@ CREW = CrewDef(
         TaskDef("research", "researcher", "Research", RESEARCH_TASK, RESEARCH_OUTPUT, contract="Then the brief block and the author's first-hand notes."),
         TaskDef("write", "writer", "Write (new article)", WRITE_INSTRUCTIONS, "The complete article body in MDX (no front matter, no H1).", contract=f"{NOTES_RULE}\nThen the brief, the author's notes, the style guide, the example articles and any feedback."),
         TaskDef("revise", "writer", "Revise (Improve)", REVISE_INSTRUCTIONS, "The complete article body in MDX (no front matter, no H1).", contract=f"{NOTES_RULE}\nThen the brief, the author's notes, the current draft, the style guide, the example articles and any feedback."),
-        TaskDef("review", "reviewer", "Technical review", REVIEW_TASK, f"The complete corrected MDX body, then {FACT_CHECK_MARKER} and the list.", contract=f"Then the author's notes, and: {REVIEW_CONTRACT}", output_editable=False),
-        TaskDef("seo", "seo_editor", "SEO metadata", SEO_TASK, "One JSON object with title, slug_suggestion, meta_description, outline, sources, fact_check_flags and internal_links (no body).", contract="Then the brief and any feedback. The answer is parsed as SeoMetadata (title, slug, meta description, outline, sources, flags, internal links)."),
+        TaskDef("review", "reviewer", "Technical review", REVIEW_TASK, "One JSON object with edits (surgical find/replace patches, or []) and fact_check_flags.", contract=f"Then the author's notes, and: {REVIEW_CONTRACT}", output_editable=False),
+        TaskDef("seo", "seo_editor", "SEO metadata", SEO_TASK, "One JSON object with title, slug_suggestion, meta_description, sources and internal_links (no body, no outline, no fact_check_flags).", contract="Then the brief and any feedback. The answer is parsed as SeoMetadata (title, slug, meta description, sources, internal links)."),
     ),
     replay=("new_article_flow",),
 )
@@ -158,6 +165,71 @@ _FENCE_RE = re.compile(r"^```(?:mdx|markdown|md)?[ \t]*\n([\s\S]*?)\n```[ \t]*$"
 _OPEN_FENCE_RE = re.compile(r"^```(?:mdx|markdown|md)[ \t]*$", re.I | re.M)
 _PREAMBLE_RE = re.compile(r"^#{1,6}\s*corrected\b[^\n]*\n+", re.I)
 _CODE_RE = re.compile(r"```([A-Za-z0-9_+-]*)[^\n]*\n([\s\S]*?)```")
+
+
+class BodyEdit(BaseModel):
+    """One surgical text correction returned by the technical reviewer instead of re-emitting the whole body."""
+
+    model_config = ConfigDict(extra="ignore")
+    find: str
+    replace: str
+    reason: str = ""
+
+
+class ReviewPatch(BaseModel):
+    """Compact JSON output of the technical reviewer: surgical edits + reconciled fact-check flags."""
+
+    model_config = ConfigDict(extra="ignore")
+    edits: list[BodyEdit] = Field(default_factory=list)
+    fact_check_flags: list[FactCheckFlag] = Field(default_factory=list)
+
+
+def _parse_review_patch(raw: str) -> ReviewPatch | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    fenced = re.search(r"```(?:json)?[ \t]*\n([\s\S]*?)\n```", text, re.I)
+    candidate = fenced.group(1).strip() if fenced else text
+    m = re.search(r"\{[\s\S]*\}", candidate)
+    if not m:
+        return None
+    try:
+        data = json.loads(m.group(0))
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not any(k in data for k in ("edits", "fact_check_flags")):
+        return None
+    try:
+        return ReviewPatch.model_validate(data)
+    except ValueError:
+        return None
+
+
+def apply_review_patch(writer_body: str, raw_review: str) -> tuple[str, list[FactCheckFlag], bool]:
+    """Apply a patch-based technical review to `writer_body`, or fall back to full-body `split_review`.
+    Returns `(reviewed_body, flags, reviewed_ok)`."""
+    patch = _parse_review_patch(raw_review)
+    if patch is not None:
+        if not writer_body:
+            return "", list(patch.fact_check_flags)[:30], False
+        body = writer_body
+        flags = list(patch.fact_check_flags)
+        for edit in patch.edits:
+            if not edit.find:
+                continue
+            if edit.find in body:
+                body = body.replace(edit.find, edit.replace, 1)
+            else:
+                flags.append(
+                    FactCheckFlag(
+                        claim=f"Unapplied reviewer edit: {edit.find[:180]}",
+                        reason=(edit.reason or "the reviewer's find snippet did not match the draft; apply this correction by hand")[:500],
+                        severity="warning",
+                    )
+                )
+        return body, merge_flags(flags)[:30], True
+    body, flags = split_review(raw_review)
+    return body, flags, bool(body)
 
 
 class SeoMetadata(BaseModel):
@@ -454,6 +526,7 @@ class CrewResult:
     tool_calls: list[tuple[str, str]]
     fetched_sources: list[str]
     config: dict[str, Any] | None = None  # which crew configuration ran (crews/config.py Effective.summary)
+    refused_sources: list[str] = field(default_factory=list)
 
 
 class EditorialCrew:
@@ -472,6 +545,7 @@ class EditorialCrew:
 
         ctx = ToolContext(self.web, self.retriever, self.settings.docs_allowlist, on_source=on_source, style=str(brief.get("styleGuide") or ""))
         cfg = await crew_config.load("editorial", self.web)
+        lab_hint = LAB_TAG_NOTE if getattr(self.settings, "lab_verification_enabled", False) else ""
 
         def build(loop: asyncio.AbstractEventLoop, run: CrewRun) -> tuple[Any, list[Any]]:
             agents = build_agents(cfg.agents(), self.settings, self.llm, loop, run, ctx, draft_id=draft_id, purpose="crew", prompt_version=cfg.prompt_version, crew="editorial", models=brief.get("models") or {})
@@ -485,7 +559,7 @@ class EditorialCrew:
             rag = rag_sections(rag_context)
             research = Task(description=f"{cfg.instructions('research')}{check}\n\n{b}{notes}{rag['research']}", expected_output=cfg.expected_output("research"), agent=agents["researcher"])
             key = "revise" if current else "write"
-            write = Task(description=f"{cfg.instructions(key)}\n{NOTES_RULE}\n\n{b}{notes}{current}\n\n{style}{examples}{rag['write']}{fb}", expected_output=cfg.expected_output(key), agent=agents["writer"], context=[research])
+            write = Task(description=f"{cfg.instructions(key)}{lab_hint}\n{NOTES_RULE}\n\n{b}{notes}{current}\n\n{style}{examples}{rag['write']}{fb}", expected_output=cfg.expected_output(key), agent=agents["writer"], context=[research])
             review = Task(
                 description=f"{cfg.instructions('review')}{notes}\n\n{REVIEW_CONTRACT}",
                 expected_output=cfg.expected_output("review"),
@@ -496,13 +570,14 @@ class EditorialCrew:
                 description=f"{cfg.instructions('seo')}\n\n{b}{rag['seo']}{fb}",
                 expected_output=cfg.expected_output("seo"),
                 agent=agents["seo_editor"],
-                context=[research, review],
+                context=[research, write, review],
                 output_pydantic=SeoMetadata,
             )
             tasks = [research, write, review, seo]
             return make_crew(agents, tasks, self.settings), tasks
 
-        o = await run_crew("editorial", build, self.settings, ctx, tags=editorial_tags(brief))
+        skip_pr = cfg.source == "code" and not feedback and not validator_feedback
+        o = await run_crew("editorial", build, self.settings, ctx, tags=editorial_tags(brief), skip_prompt_review=skip_pr)
         draft = self._result(o.output, o.tasks, brief, o.status, o.reason)
         tokens, cost = o.tokens, o.cost_usd
         if draft.incomplete and not draft.meta_description and draft.body_mdx and self._reviewed(o.tasks):
@@ -510,12 +585,16 @@ class EditorialCrew:
             if usage is not None:
                 tokens, cost = tokens + usage.total_tokens, round(cost + usage.cost_usd(), 6)
         draft = self._check_sources(draft, fetched)
-        return CrewResult(draft=draft, status="incomplete" if draft.incomplete else "completed", tokens=tokens, cost_usd=cost, tool_calls=o.tool_calls, fetched_sources=fetched, config=cfg.summary())
+        return CrewResult(draft=draft, status="incomplete" if draft.incomplete else "completed", tokens=tokens, cost_usd=cost, tool_calls=o.tool_calls, fetched_sources=fetched, config=cfg.summary(), refused_sources=list(ctx.refused_urls))
 
     @staticmethod
     def _reviewed(tasks: list[Any]) -> bool:
         """The technical review finished: the draft's body is the reviewed one, only the SEO editor's part is missing."""
-        return len(tasks) > 2 and bool(split_review(task_raw(tasks[2]))[0])
+        if len(tasks) <= 2:
+            return False
+        writer_body, _ = split_review(task_raw(tasks[1]))
+        _, _, ok = apply_review_patch(writer_body, task_raw(tasks[2]))
+        return ok
 
     async def fallback_metadata(self, draft: NewArticleDraft, brief: dict[str, Any], titles: dict[str, str], *, draft_id: str | None) -> tuple[NewArticleDraft, Usage | None]:
         """The crew stopped after the technical review (a limit in the SEO editor step, or an editor answer that did
@@ -549,13 +628,14 @@ class EditorialCrew:
         return draft.model_copy(update=update), usage
 
     def _result(self, output: Any, tasks: list[Any], brief: dict[str, Any], status: str, reason: str | None) -> NewArticleDraft:
+        writer_body, writer_flags = split_review(task_raw(tasks[1]) if len(tasks) > 1 else "")
         review_raw = task_raw(tasks[2]) if len(tasks) > 2 else ""
-        body, review_flags = split_review(review_raw)
+        body, review_flags, reviewed_ok = apply_review_patch(writer_body, review_raw)
         flags = list(review_flags)
-        if not body:
+        if not reviewed_ok or not body:
             # No technical review finished: the writer's body is kept for the human, marked unreviewed, with the
             # writer's own NEEDS_FACT_CHECK notes split off.
-            body, writer_flags = split_review(task_raw(tasks[1]) if len(tasks) > 1 else "")
+            body = writer_body
             flags += writer_flags
             if body:
                 flags.append(FactCheckFlag(claim="whole article", reason="the technical review did not finish; verify every command and version", severity="warning"))
@@ -567,8 +647,9 @@ class EditorialCrew:
         if status == "completed" and meta is None:
             status, reason = "incomplete", "the SEO editor's output did not match the schema"
         if meta is not None and status == "completed":
-            merged = merge_flags(meta.fact_check_flags, flags)
-            return NewArticleDraft(title=meta.title, slug_suggestion=meta.slug_suggestion, meta_description=meta.meta_description, outline=meta.outline, body_mdx=body, code_blocks=code_blocks_of(body), sources=meta.sources, fact_check_flags=merged, internal_links=meta.internal_links)
+            merged = merge_flags(flags, meta.fact_check_flags)
+            outline = h2_outline(body) or meta.outline
+            return NewArticleDraft(title=meta.title, slug_suggestion=meta.slug_suggestion, meta_description=meta.meta_description, outline=outline, body_mdx=body, code_blocks=code_blocks_of(body), sources=meta.sources, fact_check_flags=merged, internal_links=meta.internal_links)
         # Partial: whatever the completed tasks produced (the reviewer's corrected body beats the writer's).
         title = str(brief.get("title") or "Untitled draft")[:110]
         return NewArticleDraft(title=title, slug_suggestion=_slugify(title), meta_description="", outline=list(brief.get("outline") or []), body_mdx=body, code_blocks=code_blocks_of(body), fact_check_flags=flags, incomplete=True, incomplete_reason=reason or "incomplete")

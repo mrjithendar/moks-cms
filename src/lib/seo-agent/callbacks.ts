@@ -225,6 +225,33 @@ export async function saveDraft(draftId: string, body: unknown) {
   return { ok: true, changes: changes.length };
 }
 
+/** POST /drafts/{id}/media — store a redacted PNG/GIF terminal capture for a draft in R2. */
+export async function storeDraftMedia(draftId: string, body: unknown) {
+  const d = await ownedDraft(draftId);
+  if (!WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
+  const b = parse(
+    z.object({
+      filename: z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/),
+      alt: z.string().trim().min(1).max(300),
+      mimeType: z.enum(["image/png", "image/gif"]),
+      data: z.string().min(1).max(14_000_000),
+      command: z.string().max(500).optional(),
+    }),
+    body,
+  );
+  const bytes = Buffer.from(b.data, "base64");
+  if (!bytes.length) throw new CallbackError("Empty media payload.", 400, "invalid");
+  const { storeUpload } = await import("../media");
+  const db = await getDb();
+  const actor = rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where role = 'admin' order by created_at asc limit 1`))[0];
+  const userId = actor?.id ?? "system";
+  const r = await storeUpload({ name: b.filename, bytes }, b.alt, userId, "seo/captures");
+  if (!r.ok) throw new CallbackError(r.error, 409, "storage");
+  const desc = b.command ? `Verified terminal output for draft ${draftId}: ${b.command}` : `Verified terminal output for draft ${draftId}.`;
+  await db.execute(sql`update media set description = ${desc.slice(0, 500)}, title = ${b.alt.slice(0, 120)} where id = ${r.id}`);
+  return { mediaId: r.id, src: r.src };
+}
+
 /** POST /drafts/{id}/status — generation outcomes only (generating / generation_failed / superseded). */
 export async function setDraftStatus(draftId: string, body: unknown) {
   const d = await ownedDraft(draftId);

@@ -58,6 +58,7 @@ from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
 from .embeddings import HashEmbeddings
 from .execution.kube import Kube, KubeError
+from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError
 from .execution.manager import ExecutionManager
 from .flows import CRON_FLOWS, SPECS, check_kickoff
 from .flows import catalogue as flow_catalogue
@@ -166,6 +167,7 @@ class Container:
     gateway: Gateway = field(default_factory=Gateway)  # LiteLLM, the only model gateway (app/llm_gateway.py, D-110)
     execution: ExecutionManager | None = None  # isolated execution only (D-114, app/execution/manager.py)
     execution_problem: str | None = None
+    lab: LabManager | None = None  # ephemeral lab verification Jobs in namespace jithendar (app/execution/lab.py)
 
     async def reindex(self, article_ids: list[str] | None = None, full: bool = False, force: bool = False) -> dict[str, int]:
         async with self.reindex_lock:
@@ -455,6 +457,22 @@ async def _start_execution(c: Container) -> None:
     c.execution = ExecutionManager(c.runner, kube, s)
     c.runner.wake = c.execution.wake
     c.bg.append(asyncio.create_task(c.execution.run_forever()))
+    if s.lab_sandbox_job_template or s.lab_k3s_ro_job_template:
+        try:
+            cb_base = s.lab_callback_base_url or f"http://seo-agent.{s.flow_runs_namespace}.svc.cluster.local:{s.port}"
+            c.lab = LabManager(
+                kube,
+                namespace=s.flow_runs_namespace,
+                sandbox_template_path=s.lab_sandbox_job_template,
+                k3s_ro_template_path=s.lab_k3s_ro_job_template,
+                callback_base_url=cb_base,
+                timeout_s=s.lab_job_timeout_s,
+                ttl_s=s.lab_job_ttl_s,
+                build=VERSION,
+            )
+            log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
+        except Exception as e:
+            log.warning(f"ephemeral lab verification unavailable: {e}", extra={"event": "lab_unavailable"})
     log.info("flow runs execute in their own pods", extra={"event": "execution_kubernetes", "namespace": s.flow_runs_namespace})
 
 
@@ -749,6 +767,37 @@ def create_app(container: Container | None = None) -> FastAPI:
             return JSONResponse({"error": "no such settings group"}, status_code=404)
         except SettingsInvalid as e:
             return JSONResponse({"error": "the settings are not valid", "issues": e.issues}, status_code=422)
+
+    class LabRunBody(BaseModel):
+        mode: LabMode = "sandbox"
+        command: str = Field(min_length=1, max_length=2000)
+        capture: CaptureMode = "none"
+        run_hint: str = Field(default="", max_length=60)
+
+    @app.post("/internal/lab/run", dependencies=[Depends(auth)])
+    async def internal_lab_run(body: LabRunBody, request: Request) -> dict[str, Any]:
+        c = ctr(request)
+        if c.lab is None:
+            raise HTTPException(503, "ephemeral lab verification is not configured")
+        try:
+            return await c.lab.run(mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint)
+        except LabValidationError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.post("/internal/lab/callback/{job_id}")
+    async def internal_lab_callback(job_id: str, request: Request) -> dict[str, Any]:
+        c = ctr(request)
+        if c.lab is None:
+            raise HTTPException(503, "ephemeral lab verification is not configured")
+        hdr = request.headers.get("authorization") or ""
+        token = hdr[7:].strip() if hdr.lower().startswith("bearer ") else ""
+        try:
+            payload = await request.json()
+        except ValueError as e:
+            raise HTTPException(400, "invalid JSON") from e
+        if not isinstance(payload, dict) or not token or not c.lab.submit_callback(job_id, token, payload):
+            raise HTTPException(401, "invalid lab callback token")
+        return {"ok": True}
 
     return app
 

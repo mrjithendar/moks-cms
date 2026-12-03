@@ -103,6 +103,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/articles\/read$/, (_m, _b, q) => cb.readArticle(q.get("ref") ?? "")],
   ["GET", /^\/articles\/published$/, () => cb.publishedArticles()],
   ["POST", /^\/drafts\/([^/]+)\/save$/, (m, b) => cb.saveDraft(m[1]!, b)],
+  ["POST", /^\/drafts\/([^/]+)\/media$/, (m, b) => cb.storeDraftMedia(m[1]!, b)],
   ["POST", /^\/drafts\/([^/]+)\/status$/, (m, b) => cb.setDraftStatus(m[1]!, b)],
   // Idempotency-Key = the approval id: a retried publish whose first attempt committed gets that result back (publish.ts).
   ["POST", /^\/drafts\/([^/]+)\/publish$/, (m, b, _q, h) => cb.publish(m[1]!, b, header(h, "idempotency-key"))],

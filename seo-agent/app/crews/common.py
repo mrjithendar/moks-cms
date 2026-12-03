@@ -536,7 +536,7 @@ class _TaskWatch:
             self.close(self.done, error=reason[:200])
 
 
-async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRun], tuple[Any, list[Any]]], settings: Settings, tools_ctx: ToolContext, *, tags: Iterable[str] = ()) -> CrewOutcome:
+async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRun], tuple[Any, list[Any]]], settings: Settings, tools_ctx: ToolContext, *, tags: Iterable[str] = (), skip_prompt_review: bool = False) -> CrewOutcome:
     """Kick off a crew in a worker thread with the token cap and the wall-clock limit, after the optional prompt review
     (D-116; bounded by one model request's time limit, not part of the wall clock). Never raises for a limit:
     returns status=incomplete with the reason. BudgetExceeded is re-raised as CrewBudgetExceeded (with the tokens and
@@ -583,7 +583,8 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
     with span(f"crew.{name}", {"crew": name, "run_id": run.run_id or ""}):
         run.otel_ctx = otel_context.get_current()
         try:
-            await prompt_review.review_tasks(name, list(tasks), settings, run, rule=UNTRUSTED, max_tokens=long_output_tokens(settings))
+            if not skip_prompt_review:
+                await prompt_review.review_tasks(name, list(tasks), settings, run, rule=UNTRUSTED, max_tokens=long_output_tokens(settings))
             watch.start()
             output = await asyncio.wait_for(loop.run_in_executor(None, crew.kickoff), timeout=settings.crew_timeout_s)
         except TimeoutError:
