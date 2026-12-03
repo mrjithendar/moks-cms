@@ -10,6 +10,7 @@ import MediaGenerationSection from "./media-generation";
 import PracticeSection from "./practice";
 import PromotionSection from "./promotion";
 import RagSection from "./rag";
+import RobotsSection from "./robots";
 import { CalcomSection, CloudflareSection, RazorpaySection, runtimeSection } from "./runtime";
 import SeoAgentSection from "./seo-agent";
 import SocialSection from "./social";
@@ -58,6 +59,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
 
   verification: { render: runtimeSection("verification") },
   "search-console": { render: () => SeoIntegrations() },
+  robots: { render: RobotsSection },
 
   analytics: { render: runtimeSection("analytics") },
   rag: { render: RagSection },

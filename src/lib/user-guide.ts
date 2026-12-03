@@ -357,6 +357,7 @@ const guides: GuideEntry[] = [
     body: [
       "Content audit lists every published article, weakest first. Hover, tap or focus a number to see the issues behind it.",
       "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data, broken links, orphan pages and more.",
+      "Its AI crawler check compares robots.txt with the policy in Settings → Search & SEO → Robots.txt & AI crawlers (site.json's default with your choices over it) and requests the home page as each allowed AI crawler; it also warns when the robots.txt served is not the one those settings produce, for example a stale cached copy.",
     ],
   },
   {
@@ -523,7 +524,7 @@ const guides: GuideEntry[] = [
       "- General settings: the site's identity, dates, contact details, features and maintenance mode as readers see them now, and the parts of Appearance. They are part of the site's design, so they are changed in Appearance and go live when it is published.",
       "- Users & access: social sign-in, human verification (Turnstile), members-only articles and profile pictures. Content & publishing: Promotion and IndexNow. Email: the provider and a test message. Media & storage: media storage, video destinations and moving media to R2.",
       "- Payments & bookings: Razorpay (with the webhook URL and its events for paid calls and invoices), Invoices (your business details and a new invoice's defaults) and Cal.com bookings (with the subscriber URL).",
-      "- AI & models: LiteLLM, AI & drafts, ML & retrieval, Image generation, Image limits and Video generation. SEO agent: Connection (where the agent is, and the connections), Agent limits, Run history, Content fetching and the Configuration repository. Assistants: Ask the Blog and MCP. Search & SEO: search engine verification, Search Console & GA4, then the SEO areas. The SEO agent's own sections are listed once it is set up (SEO agent → Connection is where it is set up).",
+      "- AI & models: LiteLLM, AI & drafts, ML & retrieval, Image generation, Image limits and Video generation. SEO agent: Connection (where the agent is, and the connections), Agent limits, Run history, Content fetching and the Configuration repository. Assistants: Ask the Blog and MCP. Search & SEO: search engine verification, Search Console & GA4, Robots.txt & AI crawlers, then the SEO areas. The SEO agent's own sections are listed once it is set up (SEO agent → Connection is where it is set up).",
       "- Integrations: Analytics & ads and Hybrid RAG. Practice settings: Python practice (execution, quotas, the AI tutor, the leaderboard, retention). System: Backups (schedule, encryption, bucket) and Cloudflare cache (zone, token, purge on publish).",
       "On a computer the categories are listed on the left and the open one shows its sections; on a tablet or phone a Category list and the section buttons are above the form. Each section saves on its own and returns to itself with a message; leaving a section with unsaved changes asks first. Old addresses (Integrations, Storage, Email, AI & SEO settings, Invoice settings) open the section that has their settings now.",
     ],
@@ -547,6 +548,23 @@ const guides: GuideEntry[] = [
       "- Image and video generation, in Settings → AI & models → Image & video generation: what the LiteLLM image and video models offer, and the style presets. The models and their keys are in LiteLLM's Admin UI. Generation limits caps images and videos per author per hour and per day, jobs at once, attempts and timeouts; where a clip can also play from is under Settings → Media & storage → Video destinations.",
       "- Hybrid RAG (moks-rag), in Settings → Integrations: keeps published posts in the shared RAG service so they can be searched by meaning. Publishing or updating a post sends it; unpublishing, trashing, deleting or marking it noindex removes it. Members-only posts send only their free preview. This runs in the background with retries, so saving never waits for it, and the page shows how many syncs went through or failed. It is off until a bearer token is saved (or set in the deployment). Reindex all posts sends every post again (the backfill, also after an import): with the SEO agent it runs as the Hybrid RAG reindex flow, whose run page (AI & SEO → Runs) shows what happened to each post; Test search tries a search over published posts.",
       "A value saved in these sections overrides the deployment's environment variable of the same name; an empty field uses the deployment's value. Search Console, GA4 and DataForSEO data connections are under Settings → Search & SEO → Data sources.",
+    ],
+  },
+  {
+    id: "robots-txt",
+    kind: "guide",
+    section: "Site settings",
+    title: "Robots.txt and AI crawlers",
+    summary: "Allow or block AI answer engines and model training, add robots.txt rules, and see the file before saving.",
+    href: "/admin/settings/seo?section=robots",
+    adminOnly: true,
+    keywords: ["robots.txt", "robots", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexity", "google-extended", "training", "block ai", "disallow", "crawl-delay", "user-agent", "llm crawlers"],
+    body: [
+      "Settings → Search & SEO → Robots.txt & AI crawlers decides what /robots.txt tells crawlers. Without a saved choice the site's default applies (aiCrawlers in site.json, both allow); a choice saved here wins and applies at once on every server, and Cloudflare's copy of /robots.txt is purged when purging is on (Settings → System → Cloudflare cache).",
+      "- Answer engines (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) fetch pages to answer a reader's question and cite them: blocking them takes the site out of AI answers. Model training (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, meta-externalagent) collects pages to train models: blocking them does not affect search or AI answers.",
+      "- Per-crawler exceptions allow or block one crawler whatever its group says, for example training blocked but GPTBot allowed.",
+      "- Extra robots.txt rules: User-agent, Allow, Disallow and Crawl-delay lines, # comments and blank lines. Each line is checked as you type and an error names its line. Rules for User-agent: * apply to every crawler, also to the AI crawlers and to a crawler that has its own group here; Sitemap lines are added by the site. Rules that would keep every crawler or a search engine (Googlebot, Bingbot, Applebot, DuckDuckBot, YandexBot) away from the whole site or a sitemap are saved only when you tick the confirmation, once.",
+      "The preview under the form is exactly the file production serves once you save. Outside production (a test or staging site) robots.txt always lets every crawler in and every page says noindex, whatever is set here. The weekly technical audit (Insights → Technical health) checks the served robots.txt against these settings.",
     ],
   },
   {

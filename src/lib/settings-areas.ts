@@ -106,6 +106,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   { id: "verification", label: "Search engine verification", category: "seo", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
   { id: "search-console", label: "Search Console & GA4", category: "seo", description: "Whether Search Console and GA4 data can be read.", keywords: ["gsc", "ga4", "google analytics", "service account"] },
+  { id: "robots", label: "Robots.txt & AI crawlers", category: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"] },
   { id: "data", label: "Data sources", category: "seo", description: "Search Console and GA4 properties, PageSpeed, DataForSEO and sync.", keywords: ["property", "pagespeed", "dataforseo", "sync"], module: AGENT },
   { id: "schedules", label: "Schedules", category: "seo", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily"], module: AGENT },
   { id: "scoring", label: "Scoring & rules", category: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules"], module: AGENT },
