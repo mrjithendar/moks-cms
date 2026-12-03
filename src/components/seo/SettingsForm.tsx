@@ -10,7 +10,8 @@ import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, OPTIONAL_NUMB
 
 /**
  * Settings editor generated from the settings document, grouped into tabs (settings-meta.ts): booleans → checkboxes,
- * numbers → number inputs, strings → text, string lists → comma-separated text (search types → checkboxes).
+ * numbers → number inputs (empty → null where the default is null), strings → text, string lists → comma-separated
+ * text (search types → checkboxes).
  * Every field shows when it differs from the saved value ("changed") and from the default; validation issues from the
  * server land on their field and on their tab. The server validates everything.
  */
@@ -99,6 +100,23 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
         <Meta dotted={dotted} value={value} ctx={ctx} />
       </fieldset>
     );
+  if (dotted === "x.topics" && Array.isArray(value))
+    return (
+      <label htmlFor={id} className="grid gap-1 text-xs text-fg-subtle sm:col-span-2">
+        <span>
+          {human(key)} (one per line) <ChangedDot on={changed} />
+        </span>
+        <textarea
+          id={id}
+          rows={4}
+          className={`w-full rounded-md border bg-surface p-2 text-sm text-fg ${invalid ? "border-red-500" : changed ? "border-amber-500" : "border-line-strong"}`}
+          value={value.join("\n")}
+          onChange={(e) => ctx.onChange(path, e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))}
+          {...aria}
+        />
+        <Meta dotted={dotted} value={value} ctx={ctx} />
+      </label>
+    );
   if (Array.isArray(value))
     return (
       <label htmlFor={id} className="grid gap-1 text-xs text-fg-subtle">
@@ -131,6 +149,7 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
         <Meta dotted={dotted} value={value} ctx={ctx} />
       </label>
     );
+  const numeric = typeof value === "number";
   return (
     <label htmlFor={id} className="grid gap-1 text-xs text-fg-subtle">
       <span>
@@ -139,10 +158,10 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
       <input
         id={id}
         className={input}
-        type={typeof value === "number" ? "number" : "text"}
+        type={numeric ? "number" : "text"}
         step="any"
         value={value === null ? "" : String(value)}
-        onChange={(e) => ctx.onChange(path, typeof value === "number" ? (e.target.value === "" ? 0 : Number(e.target.value)) : e.target.value)}
+        onChange={(e) => ctx.onChange(path, numeric ? (e.target.value === "" ? 0 : Number(e.target.value)) : e.target.value)}
         {...aria}
       />
       <Meta dotted={dotted} value={value} ctx={ctx} />

@@ -7,7 +7,7 @@ export type SettingsTab = { id: string; label: string; sections: string[]; descr
 
 /** Sections not listed here land in "Other", so a new settings section is never hidden. */
 export const SETTINGS_TABS: SettingsTab[] = [
-  { id: "data", label: "Data sources", sections: ["google", "sync", "dataforseo"], description: "Which Google properties are read, how far back, and how long data is kept; DataForSEO for volume, difficulty, live rankings and backlinks." },
+  { id: "data", label: "Data sources", sections: ["google", "sync", "dataforseo", "x"], description: "Which Google properties are read, how far back, and how long data is kept; DataForSEO for volume, difficulty, live rankings and backlinks; X topic spikes for what people suddenly post about." },
   { id: "schedules", label: "Schedules", sections: ["schedules"], description: "When the web worker runs each job (UTC). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & SEO → Flows → Schedules)." },
   { id: "scoring", label: "Scoring & rules", sections: ["weights", "thresholds"], description: "How recommendations are found and ranked (docs/seo/SCORING.md)." },
   { id: "content", label: "Content & links", sections: ["keywords", "links", "submission"], description: "Keyword opportunities, internal-linking limits and search-engine submission." },
@@ -32,6 +32,7 @@ export const SECTION_LABELS: Record<string, string> = {
   keywords: "Keyword opportunities",
   aiVisibility: "AI visibility (weekly prompts to AI assistants with web search; API keys only in the site's Secret)",
   dataforseo: "DataForSEO (pay as you go; credentials DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD in the site's Secret)",
+  x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Integrations → X API)",
   runHistory: "Run history (CrewAI console: Admin → AI & SEO → CrewAI console)",
 };
 
@@ -57,6 +58,12 @@ export const FIELD_HELP: Record<string, string> = {
   "runHistory.transcriptRetentionDays": "Model-call transcripts older than this are deleted by the daily retention job.",
   "aiVisibility.providers.google_ai_overview": "The AI Overview on Google's results page, read through DataForSEO (needs its credentials; billed by DataForSEO, counted here).",
   "dataforseo.enabled": "Master switch. Nothing is bought while off or while the credentials are missing.",
+  "x.enabled": "Master switch. Nothing is sent to X while off, while no topic is set or while the bearer token is missing.",
+  "x.topics": "One X search query per topic, e.g. kubernetes -is:retweet lang:en. Name it with \"Label | query\" (Kubernetes | kubernetes OR k8s -is:retweet). Every topic is one request per run (X bills per request; see console.x.com).",
+  "x.hourUtc": "Hour (UTC, 0-23) of the daily check. Empty: no scheduled check, only Run now in Search Console & GA4 → X topic spikes.",
+  "x.spikeRatio": "A topic is a spike when its latest full day has at least this many times the median posts of the days before (2 = double). Empty: counts are stored, no calendar ideas are added.",
+  "x.minPosts": "A spike also needs at least this many posts that day, so a quiet topic going from 1 to 3 posts does not count. Empty: no minimum.",
+  "x.monthlyRequestCap": "Most requests to X per calendar month (UTC); a run stops before crossing it. Empty: no limit. 0: send nothing.",
   "dataforseo.locationCode": "Market for volume and rankings: 2840 United States, 2356 India, 2826 United Kingdom, 2276 Germany.",
   "dataforseo.monthlyBudgetUsd": "Hard cap per calendar month (UTC), counted from the cost DataForSEO returns. 0 = buy nothing.",
   "dataforseo.keywordMetrics.maxKeywords": "Top Search Console queries by impressions (tracked keywords always included) that get volume and difficulty.",
@@ -96,7 +103,7 @@ export const FIELD_HELP: Record<string, string> = {
 };
 
 /** Number fields that may be left empty (null), each meaning what its help says ("empty = …"). */
-export const OPTIONAL_NUMBERS = new Set<string>(["links.cornerstoneBonus"]);
+export const OPTIONAL_NUMBERS = new Set<string>(["links.cornerstoneBonus", "x.hourUtc", "x.spikeRatio", "x.minPosts", "x.monthlyRequestCap"]);
 
 export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 

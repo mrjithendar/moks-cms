@@ -65,6 +65,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
 
   analytics: { render: runtimeSection("analytics") },
   rag: { render: RagSection },
+  "x-api": { render: runtimeSection("x-api") },
 
   practice: { render: PracticeSection },
 

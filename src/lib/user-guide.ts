@@ -585,7 +585,8 @@ const guides: GuideEntry[] = [
       "- Analytics, ads and consent, in Settings → Integrations: the GA4 measurement ID, the AdSense publisher ID and ad slots, test ads, the consent default, the ads.txt lines and the Reader Revenue Manager product ID (Google Publisher Center).",
       "- Image and video generation, in Settings → AI & models → Image & video generation: what the LiteLLM image and video models offer, and the style presets. The models and their keys are in LiteLLM's Admin UI. Generation limits caps images and videos per author per hour and per day, jobs at once, attempts and timeouts; where a clip can also play from is under Settings → Media & storage → Video destinations.",
       "- Hybrid RAG (moks-rag), in Settings → Integrations: keeps published posts in the shared RAG service so they can be searched by meaning. Publishing or updating a post sends it; unpublishing, trashing, deleting or marking it noindex removes it. Members-only posts send only their free preview. This runs in the background with retries, so saving never waits for it, and the page shows how many syncs went through or failed. It is off until a bearer token is saved (or set in the deployment). Reindex all posts sends every post again (the backfill, also after an import): with the SEO agent it runs as the Hybrid RAG reindex flow, whose run page (AI & SEO → Runs) shows what happened to each post; Test search tries a search over published posts.",
-      "A value saved in these sections overrides the deployment's environment variable of the same name; an empty field uses the deployment's value. Search Console, GA4 and DataForSEO data connections are under Settings → Search & SEO → Data sources.",
+      "- X API, in Settings → Integrations: the app-only bearer token (X_BEARER_TOKEN) used by X topic spikes to count daily posts on X for your configured topics. Off until enabled with topics under Settings → Search & SEO → Data sources.",
+      "A value saved in these sections overrides the deployment's environment variable of the same name; an empty field uses the deployment's value. Search Console, GA4, DataForSEO and X topic spikes settings are under Settings → Search & SEO → Data sources.",
     ],
   },
   {
@@ -629,7 +630,7 @@ const guides: GuideEntry[] = [
       "- Ask the Blog: the reader assistant's switch, who may use it, its limits and wording.",
       "- MCP (one section since November 2026; it was MCP and MCP access): what a connected assistant can and cannot do, the two servers and whether each is on, how to connect Claude, the connected clients with Revoke, then the servers' settings: their switches (they apply at once: a server that is off answers 503), rate limits and the host names they answer to (these apply when the SEO agent restarts). No setting can add a tool or let a client approve, publish or submit content.",
       "Settings → Search & SEO:",
-      "- Data sources: which Google properties are read, how far back and how long data is kept; DataForSEO for search volume, difficulty, live rankings and backlinks.",
+      "- Data sources: which Google properties are read, how far back and how long data is kept; DataForSEO for search volume, difficulty, live rankings and backlinks; X topic spikes for daily post-count jumps on X that feed unscheduled editorial calendar ideas.",
       "- Schedules: when the web worker runs each job (UTC; weekday 0 = Sunday). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & SEO → Flows → Schedules).",
       "- Scoring & rules: the weights and thresholds that find and rank recommendations.",
       "- Content & links: keyword opportunities, internal-linking limits and search-engine submission.",
