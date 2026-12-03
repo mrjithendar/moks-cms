@@ -173,6 +173,12 @@ export function checkFigures(spec: InfographicSpec, source: string): { spec: Inf
 
 const canonicalText = (s: string) => s.replace(/(\d),(?=\d{3}\b)/g, "$1");
 
+/** The figures in `text` that `source` does not contain, by the same rule (also the editors' SEO suggestions, D-131). */
+export function figuresMissing(text: string, source: string): string[] {
+  const canonical = canonicalText(source);
+  return figuresIn(text).filter((f) => !hasFigure(canonical, f));
+}
+
 // --- Text equivalents -------------------------------------------------------------------------------------------------
 
 const NOUN: Record<LayoutId, string> = { stats: "Infographic of key numbers", process: "Process infographic", comparison: "Comparison infographic", timeline: "Timeline infographic", checklist: "Checklist infographic" };

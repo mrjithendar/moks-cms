@@ -10,6 +10,7 @@ import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
+import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
 import type { PageFormValue } from "@/lib/site-pages";
 import { autosavePageAction, discardPageAutosaveAction, listPageRevisionsAction, loadPageRevisionAction, savePageAction, trashPageAction } from "./actions";
@@ -204,9 +205,11 @@ export function PageEditor({
           <Panel title="Search appearance" open>
             <SearchPreview url={`jithendar.com/${v.slug}`} title={v.seoTitle || v.title} description={v.seoDescription || v.description} />
             <Field label="SEO title (optional)" htmlFor="seoTitle"><Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={110} onChange={(e) => set("seoTitle", e.target.value || null)} /></Field>
+            <SeoSuggest field="seoTitle" kind="page" id={originalSlug} title={v.title} summary={v.description} body={v.body} current={v.seoTitle} onPick={(t) => set("seoTitle", t)} />
             <Field label="Meta description" htmlFor="seoDescription" optional hint={`${(v.seoDescription ?? "").length}/160 (50–160). Shown in search results; defaults to the description above.`}>
               <Textarea id="seoDescription" rows={3} maxLength={160} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
             </Field>
+            <SeoSuggest field="seoDescription" kind="page" id={originalSlug} title={v.title} summary={v.description} body={v.body} current={v.seoDescription} onPick={(t) => set("seoDescription", t)} />
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} /> <span>Hide from search engines (noindex)</span></label>
           </Panel>
           {originalSlug && (

@@ -189,6 +189,22 @@ const guides: GuideEntry[] = [
     body: ["Pages are standalone pages that are not part of a feed: About, Contact, privacy policy, terms and so on. They use the same editor as posts."],
   },
   {
+    id: "seo-suggest",
+    kind: "guide",
+    section: "Content",
+    title: "Suggest an SEO title or meta description",
+    summary: "Let AI offer three search titles or meta descriptions from the text you wrote; you pick one or edit it.",
+    href: "/admin/posts",
+    keywords: ["seo title", "meta description", "suggest", "ai", "search appearance", "snippet", "search title", "style guide", "llm", "litellm"],
+    body: [
+      "In the post and page editors, open Search appearance in the sidebar. Under the SEO title and Meta description fields, ✨ Suggest title and ✨ Suggest description ask a model for up to three options, written from the title, summary and text in the editor (your unsaved changes included) and, once the post or page is saved, the searches it already appears for in Google (Search Console, last 28 days).",
+      "The options follow the site's style guide, the same one the SEO agent writes with. The model is told to use only facts in the article; an option that is too long or too short for the field, or that names a number or year the article does not state, is left out.",
+      "Use puts an option in the field, where you can edit it. Nothing is saved until you click Save draft, Update or Publish as usual. Check every option against the article before you save.",
+      "The buttons are switched off, with the reason next to them, when no model is set up (LiteLLM) or the site's LiteLLM budget is used up. Each suggestion is one model call on the site's key and counts against that budget; a person can ask for 30 suggestions in 10 minutes.",
+      "Who can use it: whoever can edit the post or page (admins; authors on their own posts and on pages).",
+    ],
+  },
+  {
     id: "media",
     kind: "guide",
     section: "Content",

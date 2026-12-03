@@ -65,6 +65,18 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
   Saved through the normal path (version check, revision, audit `pin`); a pin change purges Cloudflare's copies of the
   listings but pings no search engine and syncs nothing to moks-rag. The API reads `pinnedAt`/`pinnedUntil` and writes
   `pinned`/`pinnedUntil` (admin keys). Duplicates are not pinned. Not frontmatter: MDX files cannot pin.
+- **✨ Suggest title / Suggest description** (sidebar → Search appearance, post and page editors, D-131): a model
+  suggests up to three SEO titles or meta descriptions from the title, summary and body in the editor (unsaved edits
+  included) and, once the post or page is saved, its top Search Console queries of the last 28 days. It follows the
+  site style guide the SEO agent drafts against (`src/lib/seo-intel/style-guide.ts`, generated into
+  [seo/STYLE_GUIDE.md](seo/STYLE_GUIDE.md)) and is told to use only facts in the article. Options outside the field's
+  limits (`src/lib/seo/field-limits.ts`: title 10–110, description 50–160) or naming a number or year the article does
+  not state are dropped; when none is left the model is asked once more with the reasons. **Use** puts an option in the
+  field, where it can be edited; nothing is saved until Save/Update. One call through LiteLLM's fast alias on the
+  site's key (`seo_llm_usage` purpose `seo_meta_suggest`); the buttons are off with the reason when LiteLLM is not
+  configured or the key's or its team's budget is used up. Same permission as editing the post or page; 30 suggestions
+  per person per 10 minutes. Code: `src/lib/seo/meta-suggest.ts`, `meta-suggest-rules.ts`,
+  `src/components/admin/editor/SeoSuggest.tsx`, `src/app/admin/_actions/seo-suggest.ts`.
 - Focus mode hides the admin chrome; on phones the settings open as a full-screen drawer.
 
 ## Saving and publishing
