@@ -1,6 +1,5 @@
 import { storageReady } from "../storage";
 import { offeredDestinations } from "../video-destinations";
-import { llmConfig } from "../llm/client";
 import { mediaGateway } from "./litellm";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
 
@@ -22,7 +21,8 @@ export async function generationOptions(): Promise<GenerateOptions> {
     enabled: !reason,
     reason,
     video: { enabled: !reason, reason, destinations: destinations.some((d) => d.id !== "r2") ? destinations : [] },
-    infographic: { enabled: storage, reason: storage ? undefined : "Infographics are kept in the media library: configure media storage (R2) first.", draft: Boolean(llmConfig(env)) },
+    // Drafting: the Visual crew with the SEO agent (D-142), else the web app's own LiteLLM key.
+    infographic: { enabled: storage, reason: storage ? undefined : "Infographics are kept in the media library: configure media storage (R2) first.", draft: await (await import("../infographics/jobs")).infographicDraftAvailable(env) },
   };
 }
 

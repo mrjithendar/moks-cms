@@ -10,6 +10,14 @@
     → metadata (the librarian looks at each kept image: filename, title, alt text, caption, description, tags)
     → store    (POST complete: the kept results then go into the web app's media library)
 
+An infographic job (kind `infographic`, D-142: the editor's "Draft from the text") runs in image_generation_flow too:
+
+    prepare → draft (Visual crew: the infographic writer drafts its words from the article being edited)
+            → store (POST complete with the draft: the web app keeps only items whose figures the article contains,
+                     and the editor's dialog shows the draft for the author to check; the site draws it)
+
+No image model, review or metadata: nothing is drawn or stored in the media library by this run.
+
 The web app owns the job, the files and the media library; this flow never sees a storage or media-model key. Every
 call names the run: a cancelled or restarted job answers 409 and the run stops without writing anything. A failure is
 reported to the job before the run fails, so the admin shows why.
@@ -114,6 +122,10 @@ class _MediaFlow(SeoFlow[MediaState]):
             if s.outcome is None:
                 job = self._job
                 rec.detail.update(job_id=s.job_id, kind=job.get("kind"), purpose=(job.get("purpose") or {}).get("label"), count=job.get("count"))
+                if job.get("kind") == "infographic":
+                    article = (job.get("infographic") or {}).get("article") or {}
+                    log.info(f"Infographic draft for “{str(article.get('title') or job.get('title'))[:80]}”", extra={"event": "media_job", "job_id": s.job_id})
+                    return
                 log.info(
                     f"{'Video' if self.KIND == 'video' else count(int(job.get('count') or 1), 'image')} for “{str(job.get('title'))[:80]}”"
                     + (f" (article “{str((job.get('article') or {}).get('title'))[:80]}”)" if job.get("article") else "")
@@ -129,8 +141,12 @@ class _MediaFlow(SeoFlow[MediaState]):
             r = await self._web(self.deps.web.media_create, {"runId": s.id, "flow": flow, "triggeredBy": s.triggered_by, "inputs": inputs})
             s.job_id = str(r["jobId"])
         self._job = await self._web(self.deps.web.media_job, s.job_id, s.id)
-        if self._job.get("kind") != self.KIND:
-            raise ValueError(f"job {s.job_id} is a {self._job.get('kind')} job")
+        kind = self._job.get("kind")
+        if kind != self.KIND and not (kind == "infographic" and self.KIND == "image"):
+            raise ValueError(f"job {s.job_id} is a {kind} job")
+        if kind == "infographic":
+            await self._progress(status="running", step="draft", progress=10, message="Reading the article")
+            return
         written = self._job.get("enhance") is False
         await self._progress(status="running", step="prompt", progress=10, message="Your prompt, as written" if written else "Planning the brief" if self.KIND == "image" else "Writing the prompt")
 
@@ -144,6 +160,9 @@ class _MediaFlow(SeoFlow[MediaState]):
         job = self._job
         crew = self._crew()
         cfg = await crew.config()
+        if job.get("kind") == "infographic":
+            await self._infographic(crew, cfg)
+            return
         max_attempts = max(1, int(job.get("maxAttempts") or 1))
         attempt = max(1, int(job.get("attempts") or 0))
         feedback: dict[str, Any] | None = None
@@ -223,6 +242,30 @@ class _MediaFlow(SeoFlow[MediaState]):
             s.outcome = "done"
             rec.detail.update(kept=len(media))
             log.info(f"Saved {count(len(media), 'file')} to the media library" + (f": {', '.join(str(m.get('src')) for m in media)}" if media else ""), extra={"event": "media_stored", "job_id": s.job_id})
+
+    async def _infographic(self, crew: VisualCrew, cfg: Any) -> None:
+        """The words of an infographic (D-142): the crew drafts, the web app checks the figures and keeps the draft on the
+        job for the editor's dialog. A draft with no usable words fails the job and says why."""
+        s = self.state
+        async with self.step("draft") as rec:
+            await self._progress(step="draft", progress=30, message="The Visual crew is drafting the infographic")
+            r = await crew.infographic(self._job, cfg)
+            s.add_cost(r.cost_usd, r.tokens)
+            if r.draft is None:
+                raise RuntimeError(f"The Visual crew did not write a usable infographic ({r.reason}). Try again, or start from a blank infographic.")
+            rec.detail.update(layout=r.draft.layout, items=len(r.draft.items))
+            log.info(f"Infographic drafted: {r.draft.layout or 'no'} layout, {count(len(r.draft.items), 'item')}, “{r.draft.title[:80]}”", extra={"event": "media_infographic_drafted", "items": len(r.draft.items)})
+        async with self.step("store") as rec:
+            await self._progress(step="store", progress=90, message="Checking every figure against the article")
+            done = await self._web(self.deps.web.media_complete, s.job_id, {"runId": s.id, "infographic": r.draft.model_dump()})
+            kept, dropped = int(done.get("items") or 0), int(done.get("dropped") or 0)
+            s.result = {"job_id": s.job_id, "layout": done.get("layout") or r.draft.layout, "items": kept, "dropped": dropped}
+            s.outcome = "done"
+            rec.detail.update(items=kept, dropped=dropped)
+            log.info(
+                f"Draft kept for the editor: {count(kept, 'item')}" + (f"; {count(dropped, 'item')} left out (figures the article does not contain)" if dropped else ""),
+                extra={"event": "media_infographic_stored", "job_id": s.job_id, "items": kept, "dropped": dropped},
+            )
 
     async def _wait_for_video(self, outputs: list[dict[str, Any]], timeout_s: int) -> list[dict[str, Any]]:
         polls = int(timeout_s / VIDEO_POLL_S) + 6

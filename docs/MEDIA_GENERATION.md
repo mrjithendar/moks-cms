@@ -133,10 +133,12 @@ and *Make an infographic cover* under Featured image (landscape).
 
 1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, or "Choose for me"),
    a shape (16:9 1600×900, 4:5 1080×1350, 1:1 1080×1080) and light or dark colours.
-2. **✨ Draft from the text** (needs LiteLLM): one text-model call reads the article's current text (saved or not) and an
-   optional focus (prefilled with the selected text or the current section). The model may only use the article's
-   facts; **an item with a figure the article does not contain is dropped** and listed, and figures in the title are
-   flagged. Or **Start blank** (no LiteLLM needed).
+2. **✨ Draft from the text** (the SEO agent, or LiteLLM): reads the article's current text (saved or not) and an
+   optional focus (prefilled with the selected text or the current section). With the SEO agent (D-142) the **Visual
+   crew's Infographic writing agent** drafts it as a run of **image_generation_flow** (a job of kind `infographic`; the
+   dialog follows it and can cancel it; AI & SEO → Runs shows it); without the agent, one text-model call from the web
+   app does. Either way the model may only use the article's facts; **an item with a figure the article does not
+   contain is dropped** and listed, and figures in the title are flagged. Or **Start blank** (no AI needed).
 3. Edit every field, **Preview** (drawn on the server, not stored), check the alt text (written from the items), then
    **Insert infographic** / **Use as cover**: the PNG goes to the media library with the alt text, the full text in its
    description and the tags `infographic` and the layout.
@@ -145,7 +147,8 @@ and *Make an infographic cover* under Featured image (landscape).
 |---|---|
 | Spec, limits, figure check, alt text | `src/lib/infographics/spec.ts` (pure, client-safe) |
 | Drawing (next/og: Satori + Resvg) | `src/lib/infographics/render.tsx` |
-| AI draft (`media_infographic` usage rows) | `src/lib/infographics/draft.ts` |
+| AI draft on the Visual crew (job kind `infographic`, D-142) | `src/lib/infographics/jobs.ts`, `seo-agent/app/crews/visual.py` (`infographic`), `seo-agent/app/flows/media.py` |
+| AI draft without the agent (`media_infographic` usage rows) | `src/lib/infographics/draft.ts` |
 | Preview and keep | `src/lib/infographics/service.ts`, `src/app/api/admin/media-gen/infographics/` |
 | Dialog | `src/components/admin/GenerateInfographicDialog.tsx` |
 

@@ -1,7 +1,7 @@
-"""Visual Crew: images and short videos (docs/MEDIA_GENERATION.md, D-112). Run by image_generation_flow and
-video_generation_flow (app/flows/media.py).
+"""Visual Crew: images, short videos and the words of infographics (docs/MEDIA_GENERATION.md, D-112, D-142). Run by
+image_generation_flow and video_generation_flow (app/flows/media.py).
 
-Four agents, each editable in the console (Crews → Visual crew), used only where they add something:
+Five agents, each editable in the console (Crews → Visual crew), used only where they add something:
 
 - **art_director** (task `brief`) and **prompt_engineer** (task `prompt`): a sequential CrewAI crew that turns the
   request (and the article it is for) into a brief and the prompt for the image or video model. A plain custom request
@@ -9,6 +9,9 @@ Four agents, each editable in the console (Crews → Visual crew), used only whe
 - **reviewer** (task `review`): looks at each generated image and says whether it matches the brief.
 - **librarian** (task `metadata`): looks at the finished image and writes filename, title, alt text, caption,
   description and tags.
+- **infographic_writer** (task `infographic`, D-142): drafts the words of an infographic (layout, title, items) from the
+  article being edited. No image model is called: the web app draws the infographic from these words, drops any item
+  whose figures the article does not contain (checkFigures) and the author edits every word before it is kept.
 
 The reviewer and the librarian are single vision calls through the same LLM (LiteLLM), not CrewAI tasks: CrewAI's LLM
 adapter carries text only, and they must look at the actual pixels. Their role, goal, backstory, instructions and
@@ -46,7 +49,7 @@ from .promotion import parse_output
 
 log = logging.getLogger("seo_agent.crews.visual")
 
-PROMPT_VERSION = "visual-crew-v4"
+PROMPT_VERSION = "visual-crew-v5"
 
 AGENTS = [
     AgentDef(
@@ -80,6 +83,16 @@ AGENTS = [
         "You catalogue images for a media library. Alt text describes only what is visible, for someone who cannot see the image; you never claim something the image does not show.",
         [],
         1200,
+    ),
+    AgentDef(
+        "infographic_writer",
+        "Infographic writing agent",
+        "Turn an article into the words of one infographic: choose the layout, then select and condense what the article says.",
+        "You edit infographics for an engineering publication. You only select and shorten what the article says: every name, figure and unit is copied exactly as the article writes it, and you never invent, round, convert or combine numbers. The site draws the infographic from your words, so short plain words matter more than covering everything.",
+        [],
+        # 2026-12-03: the web app's single call stopped at 1,200 output tokens mid-JSON (Sonnet, a long article) and the
+        # draft was lost. The answer is a few hundred tokens when it keeps to the limits; this leaves room when it does not.
+        4000,
     ),
 ]
 ROLES = {a.key: {"role": a.role, "tools": a.tools} for a in AGENTS}
@@ -120,6 +133,15 @@ METADATA_TASK = (
     "- filename: 3 to 6 lower-case words joined with hyphens, no extension. tags: 3 to 8 short lower-case keywords."
 )
 METADATA_CONTRACT = 'Return JSON matching ImageMeta: filename, title, alt, caption, description, tags.'
+INFOGRAPHIC_TASK = (
+    "Write the content of one infographic from the article in the article block.\n"
+    "- Use only facts, names and numbers that are in the article. Copy every number exactly as written, with its unit. Never invent, round, convert, estimate or combine figures.\n"
+    "- When a focus block is given, build the infographic around that part of the article.\n"
+    "- Plain words, no markdown, no emoji. Keep every field within its limit: the site cuts what is longer."
+)
+# The layouts, their item fields and the length limits come from the web app with the job (moks-cms
+# src/lib/infographics/draft.ts INFOGRAPHIC_RULES): the site draws what they describe, so they are not editable here.
+INFOGRAPHIC_CONTRACT = 'Return one JSON object: {"layout": "...", "title": "...", "subtitle": "...", "headers": ["", ""], "items": [{"label": "...", "value": "...", "detail": "..."}], "source": "..."} and nothing else.'
 
 # A look with labels (code, not editable: after each task's own text). The words must be the article's, never invented.
 LABELS_BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "labels": ["..."], "must_include": ["..."], "avoid": ["..."]} and nothing else.'
@@ -156,7 +178,7 @@ LABELLED_AVOID = ["any words other than the quoted labels", "misspelled or inven
 CREW = CrewDef(
     crew="visual",
     label="Visual crew",
-    description="Plans images and videos, writes the prompt for the LiteLLM image or video model, reviews the results and writes their library details. Run by the Image generation and Video generation flows (Media → Generate).",
+    description="Plans images and videos, writes the prompt for the LiteLLM image or video model, reviews the results and writes their library details; drafts the words of infographics, which the site draws. Run by the Image generation and Video generation flows (Media → Generate and the editors).",
     prompt_version=PROMPT_VERSION,
     agents=tuple(AGENTS),
     tasks=(
@@ -164,6 +186,7 @@ CREW = CrewDef(
         TaskDef("prompt", "prompt_engineer", "Prompt", PROMPT_TASK, 'One JSON object {"prompt": "...", "avoid": [...]}.', variables=("kind",), contract="Then the prompt JSON contract; the brief comes from the previous task, or the request blocks when there is no brief."),
         TaskDef("review", "reviewer", "Review", REVIEW_TASK, "ImageReview JSON.", contract="Then the image itself, the brief and the review JSON contract.", output_editable=False),
         TaskDef("metadata", "librarian", "Metadata", METADATA_TASK, "ImageMeta JSON.", contract="Then the image itself, the article and purpose and the metadata JSON contract.", output_editable=False),
+        TaskDef("infographic", "infographic_writer", "Infographic", INFOGRAPHIC_TASK, "One JSON object with the infographic's layout, title, subtitle, headers, items and source.", contract="Then the web app's layouts, item fields and length limits, the layout to use (or: choose one), the infographic JSON contract, and the focus and article blocks.", output_editable=False),
     ),
     replay=(),
     default_models="draft",
@@ -214,6 +237,33 @@ class ImageMeta(_Out):
     caption: str = ""
     description: str = ""
     tags: list[str] = Field(default_factory=list)
+
+
+class InfographicItem(_Out):
+    label: str = ""
+    value: str = ""
+    detail: str = ""
+
+
+class InfographicDraft(_Out):
+    """The words of an infographic, as the web app's normaliseSpec reads them (moks-cms src/lib/infographics/spec.ts).
+    Items are typed: an untyped dict in a structured-output schema comes back empty."""
+
+    layout: str = ""
+    title: str = ""
+    subtitle: str = ""
+    headers: list[str] = Field(default_factory=list)
+    items: list[InfographicItem] = Field(default_factory=list)
+    source: str = ""
+
+
+@dataclass
+class InfographicResult:
+    draft: InfographicDraft | None
+    status: str  # completed | incomplete
+    reason: str | None
+    tokens: int
+    cost_usd: float
 
 
 @dataclass
@@ -445,6 +495,37 @@ class VisualCrew:
             return PlanResult(brief.model_dump() if brief else None, "", "incomplete", reason or "the prompt engineer's output did not match the schema", o.tokens, o.cost_usd)
         plan, cost, tokens = await self.tidy(cfg, plan, kind, words, brief.labels if words and isinstance(brief, LabelledBrief) else None)
         return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens + tokens, o.cost_usd + cost)
+
+    async def infographic(self, job: dict[str, Any], cfg: Effective) -> InfographicResult:
+        """The words of an infographic (D-142): one task for the infographic writer, with the web app's layouts, fields
+        and limits after its editable instructions. The article is data; nothing here checks figures, the web app does."""
+        from crewai import Task
+
+        ig = job.get("infographic") or {}
+        layout = str(ig.get("layout") or "").strip()
+        rules = "\n".join(str(r) for r in ig.get("rules") or [])
+        choose = f"Use the {layout} layout." if layout else "Choose the layout that fits the article best."
+        focus = " ".join(str(ig.get("focus") or "").split())[:600]
+        blocks = "\n\n".join([*([data_block("focus", focus)] if focus else []), data_block("article", ig.get("article") or {})])
+        ctx = ToolContext(self.web, self.retriever, self.settings.docs_allowlist)
+
+        def build(loop: Any, run: CrewRun) -> tuple[Any, list[Any]]:
+            agents = build_agents(cfg.agents(("infographic_writer",)), self.settings, self.llm, loop, run, ctx, draft_id=None, purpose="crew", prompt_version=cfg.prompt_version, crew="visual", default_model=default_alias(self.settings))
+            task = Task(
+                description=f"{cfg.instructions('infographic')}\n{rules}\n{choose}\n{INFOGRAPHIC_CONTRACT}\n\n{blocks}",
+                expected_output=cfg.expected_output("infographic"),
+                agent=agents["infographic_writer"],
+                output_pydantic=InfographicDraft,
+            )
+            return make_crew(agents, [task], self.settings), [task]
+
+        o = await run_crew("visual", build, self.settings, ctx)
+        draft = parse_output(o.output, InfographicDraft)
+        if draft is None or not (draft.title.strip() or draft.items):
+            return InfographicResult(None, "incomplete", o.reason or "the infographic writer's answer did not match the schema", o.tokens, o.cost_usd)
+        if layout:
+            draft.layout = layout
+        return InfographicResult(draft, o.status, o.reason, o.tokens, o.cost_usd)
 
     async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool, labels: list[str] | None = None) -> tuple[PromptPlan, float, int]:
         """A prompt too long, asking for text in a look without words, or quoting a label checked_labels dropped goes

@@ -11,7 +11,9 @@ import { completeJob, createJob, finish, jobForRun, jobInput, plainText, reportP
 import { generateImageCandidates, jobOutputs, pollVideoCandidates, reviewCopy, startVideoCandidate } from "./service";
 
 /**
- * The SEO agent's image_generation_flow and video_generation_flow (seo-agent/app/flows/media.py) call these. The
+ * The SEO agent's image_generation_flow and video_generation_flow (seo-agent/app/flows/media.py) call these. An
+ * infographic draft (kind `infographic`, D-142) uses only job, progress, complete and fail: the crew drafts words and
+ * this app checks them (lib/infographics/jobs.ts); nothing is generated. The
  * agent writes the prompt (through LiteLLM's text models) and judges the results; this app holds the job, calls
  * LiteLLM's media API, checks and stores the files and writes the media library. The agent never gets a storage key,
  * a LiteLLM media key or a file it did not ask for. Every call names its run: a run that is no longer the job's
@@ -40,6 +42,13 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     if (e instanceof PostError) throw new CallbackError(e.message, e.status, e.status === 404 ? "not_found" : "invalid");
     throw e;
   }
+}
+
+/** GET /media-gen/jobs/{id}: an image or video job's request (mediaJobForAgent), or an infographic draft's (D-142). */
+export async function agentJob(jobId: string, run: string | null) {
+  const j = await guarded(() => jobForRun(id(jobId), run));
+  if (j.kind === "infographic") return (await import("../infographics/jobs")).infographicForAgent(j);
+  return mediaJobForAgent(jobId, run);
 }
 
 /** What the crew works from: the request, the purpose's and preset's guidance, the article and the backend's options. */
@@ -149,6 +158,7 @@ export async function mediaGenerate(jobId: string, body: unknown) {
   const b = parse(generateBody, body);
   return guarded(async () => {
     const j = await jobForRun(id(jobId), b.runId ?? null);
+    if (j.kind === "infographic") throw new CallbackError("An infographic draft generates nothing: the site draws it from the words.", 400, "invalid");
     const already = (await jobOutputs(j.id)).filter((o) => o.attempt === b.attempt && o.status !== "failed");
     if (already.length) {
       // This attempt was already made (a retried call whose first answer was lost): never pay for it twice.
@@ -208,7 +218,10 @@ const completeBody = z.object({
           .nullish(),
       }),
     )
-    .max(20),
+    .max(20)
+    .default([]),
+  /** An infographic draft's words (D-142): checked and kept on the job, never drawn here. */
+  infographic: z.record(z.string(), z.unknown()).optional(),
 });
 
 export async function mediaComplete(jobId: string, body: unknown) {
@@ -216,6 +229,12 @@ export async function mediaComplete(jobId: string, body: unknown) {
   return guarded(async () => {
     const db = await getDb();
     const [prior] = await db.select().from(schema.mediaGenerationJob).where(eq(schema.mediaGenerationJob.id, id(jobId)));
+    if (prior?.kind === "infographic") {
+      const ig = await import("../infographics/jobs");
+      if (prior.status === "completed" && (!b.runId || prior.runId === b.runId)) return ig.completedInfographic(prior);
+      if (!b.infographic) throw new CallbackError("Send the infographic's words (infographic).", 400, "invalid");
+      return ig.completeInfographicJob(prior.id, b.runId ?? null, b.infographic);
+    }
     if (prior?.status === "completed" && (!b.runId || prior.runId === b.runId)) {
       // A completion sent again after its answer was lost.
       const { keepOutputs } = await import("./service");

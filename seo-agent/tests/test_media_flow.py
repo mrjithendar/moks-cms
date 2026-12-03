@@ -105,6 +105,8 @@ class MediaWeb(FakeWebApp):
 
     async def media_complete(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._note("complete", body)
+        if "infographic" in body:  # the web app checks the figures and keeps the draft on the job (callbacks.ts)
+            return {"status": "completed", "layout": body["infographic"]["layout"], "items": len(body["infographic"]["items"]) - 1, "dropped": 1}
         return {"status": "completed", "media": [{"outputId": o["id"], "src": f"/media/{o['id']}/x.png"} for o in body["outputs"] if o["keep"]]}
 
     async def media_fail(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -157,8 +159,8 @@ def test_registered_schedulable_manual_never_mcp_and_strict_inputs() -> None:
 
 def test_the_visual_crew_is_in_the_catalogue_and_editable() -> None:
     crew = crew_config.registry()["visual"]
-    assert [a.key for a in crew.agents] == ["art_director", "prompt_engineer", "reviewer", "librarian"]
-    assert [t.key for t in crew.tasks] == ["brief", "prompt", "review", "metadata"]
+    assert [a.key for a in crew.agents] == ["art_director", "prompt_engineer", "reviewer", "librarian", "infographic_writer"]
+    assert [t.key for t in crew.tasks] == ["brief", "prompt", "review", "metadata", "infographic"]
     crew_config.validate(crew, {"agents": {"reviewer": {"backstory": "Strict."}}, "tasks": {"brief": {"instructions": "Plan one {kind}."}}})
 
 
@@ -490,3 +492,61 @@ async def test_a_model_that_cannot_see_leaves_the_check_to_the_person(llm: Any) 
     [done] = web.of("complete")
     assert done["outputs"][0]["keep"] and done["outputs"][0]["review"]["checked"] is False
     assert "alt" not in done["outputs"][0]["metadata"]  # nothing looked at it: no alt text is invented
+
+
+# --- infographics (D-142): the crew drafts the words, the web app checks the figures and draws them ----------------
+
+RULES = ["- Layouts: stats (Key numbers. 2 to 6 items); checklist (Takeaways. 3 to 8 items).", "- Keep it short: title at most 90 characters."]
+DRAFT = {
+    "layout": "stats",
+    "title": "Moving queue workers to KEDA",
+    "subtitle": "",
+    "headers": ["", ""],
+    "items": [{"label": "Scale-up latency", "value": "12 s", "detail": "Down from 90 seconds"}, {"label": "Fewer nodes", "value": "25%", "detail": ""}],
+    "source": "KEDA vs HPA",
+}
+
+
+def infographic_job(**over: Any) -> dict[str, Any]:
+    ig = {"layout": None, "focus": "the results", "rules": RULES, "article": {"title": "KEDA vs HPA", "summary": "We moved 14 queue consumers.", "content": "Scale-up latency fell from 90 seconds to 12 seconds."}}
+    ig.update(over)
+    return {"id": JOB, "kind": "infographic", "status": "queued", "title": "Infographic: KEDA vs HPA", "purpose": {"id": "infographic", "label": "Infographic"}, "infographic": ig}
+
+
+async def test_an_infographic_job_is_drafted_by_the_crew_and_never_reaches_the_image_model(llm: Any) -> None:
+    web = MediaWeb(job_row=infographic_job())
+    llm.queue("crew", json.dumps(DRAFT))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert r["outputs"]["outcome"] == "done"
+    assert r["outputs"]["result"] == {"job_id": JOB, "layout": "stats", "items": 1, "dropped": 1}
+
+    [done] = web.of("complete")
+    assert done["runId"] == r["run_id"] and done["infographic"]["items"][0] == DRAFT["items"][0] and done["infographic"]["title"] == DRAFT["title"]
+    assert "outputs" not in done
+    # No image model, reviewer or librarian: the site draws it from these words.
+    assert web.of("generate") == [] and web.of("output") == [] and web.of("fail") == []
+    assert [c.purpose for c in llm.calls] == ["crew"]
+    sent = llm.calls[0].user
+    assert "Never invent, round, convert" in sent and RULES[0] in sent and "Choose the layout that fits the article best." in sent
+    assert "Scale-up latency fell from 90 seconds" in sent and "the results" in sent
+    assert [b.get("step") for b in web.of("progress")][:2] == ["draft", "draft"]
+
+
+async def test_a_chosen_layout_is_kept_whatever_the_crew_answers(llm: Any) -> None:
+    web = MediaWeb(job_row=infographic_job(layout="checklist", focus=""))
+    llm.queue("crew", json.dumps(DRAFT))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert "Use the checklist layout." in llm.calls[0].user and "<focus>" not in llm.calls[0].user
+    assert web.of("complete")[0]["infographic"]["layout"] == "checklist"
+
+
+async def test_an_unusable_infographic_answer_fails_the_job_and_says_why(llm: Any) -> None:
+    web = MediaWeb(job_row=infographic_job())
+    llm.queue("crew", "I cannot help with that.")
+    r = await run(web, llm)
+    assert r["status"] == "failed"
+    [fail] = web.of("fail")
+    assert "did not write a usable infographic" in fail["message"] and "blank infographic" in fail["message"]
+    assert web.of("complete") == [] and web.of("generate") == []
