@@ -59,6 +59,11 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/rag\/posts$/, async () => (await import("../rag/callbacks")).ragPostsCallback()],
   ["POST", /^\/rag\/posts\/sync$/, async (_m, b) => (await import("../rag/callbacks")).ragSyncPostCallback(b)],
   ["POST", /^\/rag\/posts\/queue$/, async (_m, b) => (await import("../rag/callbacks")).ragQueuePostsCallback(b)],
+  // X topic spikes flow (D-140, lib/seo-intel/x-topics-callbacks.ts): the web app holds X_BEARER_TOKEN and queries
+  // X API one topic at a time; the flow logs every topic's counts and baseline and finalises spikes as calendar ideas.
+  ["GET", /^\/x-topics\/plan$/, async () => (await import("../seo-intel/x-topics-callbacks")).xTopicsPlanCallback()],
+  ["POST", /^\/x-topics\/check$/, async (_m, b) => (await import("../seo-intel/x-topics-callbacks")).xTopicsCheckCallback(b)],
+  ["POST", /^\/x-topics\/finish$/, async (_m, b) => (await import("../seo-intel/x-topics-callbacks")).xTopicsFinishCallback(b)],
   // Site backups (D-108, lib/backup/callbacks.ts): the backup flow queues a backup, follows it and reports it. This
   // server makes, verifies and stores the archive; the agent never sees what it holds.
   ["POST", /^\/backups\/start$/, async (_m, b) => (await import("../backup/callbacks")).backupStartCallback(b)],

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/form";
 import { ApiButton } from "./ApiButton";
 
@@ -13,7 +13,13 @@ export type CalendarActionItem = {
   postPath: string | null;
   targetDate: string | null;
   targetTime: string | null;
+  agentRunStep?: string | null;
+  agentStartedAt?: string | null;
 };
+
+export type LinkablePostOption = { id: string; title: string; status: string; slug: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function send(url: string, method: string, body?: unknown) {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -22,21 +28,46 @@ async function send(url: string, method: string, body?: unknown) {
   return data;
 }
 
+const STEP_LABEL: Record<string, string> = {
+  ground: "Grounding context",
+  draft: "Writing & reviewing draft",
+  validate: "Validating MDX & links",
+  save: "Handing off to CMS",
+};
+
 /**
  * The actions on a calendar item, in the order a person works: generate the draft, improve it, open it, schedule it
  * (the post then publishes by itself at that time), unschedule, link a post written by hand, delete.
  */
-export function CalendarActions({ item }: { item: CalendarActionItem }) {
+export function CalendarActions({ item, linkablePosts = [], today }: { item: CalendarActionItem; linkablePosts?: LinkablePostOption[]; today?: string }) {
   const router = useRouter();
-  const [date, setDate] = useState(item.targetDate ?? "");
-  const [time, setTime] = useState(item.targetTime ?? "");
+  const propDate = item.targetDate ?? "";
+  const propTime = item.targetTime ?? "";
+  const [prevSchedule, setPrevSchedule] = useState({ date: propDate, time: propTime });
+  const [date, setDate] = useState(propDate);
+  const [time, setTime] = useState(propTime);
+  if (prevSchedule.date !== propDate || prevSchedule.time !== propTime) {
+    setPrevSchedule({ date: propDate, time: propTime });
+    setDate(propDate);
+    setTime(propTime);
+  }
   const [improving, setImproving] = useState(false);
   const [asks, setAsks] = useState("");
-  const [link, setLink] = useState("");
+  const [postQuery, setPostQuery] = useState("");
+  const [selectedPostId, setSelectedPostId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const published = item.draft === "published";
   const base = `/api/admin/seo/calendar/${item.id}`;
+
+  const matchingPosts = useMemo(() => {
+    const q = postQuery.trim().toLowerCase();
+    if (!q) return linkablePosts.slice(0, 25);
+    return linkablePosts.filter((p) => p.title.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)).slice(0, 25);
+  }, [linkablePosts, postQuery]);
+
+  const resolvedPostId = selectedPostId || (UUID_RE.test(postQuery.trim()) ? postQuery.trim() : "");
 
   const run = async (what: string, fn: () => Promise<string>) => {
     setBusy(what);
@@ -65,7 +96,14 @@ export function CalendarActions({ item }: { item: CalendarActionItem }) {
         )}
         {item.postId && !published && <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${item.postId}`}>Open draft</Link>}
         {published && item.postPath && <Link className={buttonClass("secondary", "sm")} href={item.postPath} target="_blank" rel="noopener">View post</Link>}
-        {item.draft === "writing" && <span className="text-sm text-fg-muted">The SEO agent is writing the draft. This page shows it when it is ready.</span>}
+        {published && item.postId && <Link className={buttonClass("ghost", "sm")} href={`/admin/posts/${item.postId}`}>Edit post</Link>}
+        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/promotion">Promote</Link>}
+        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/review">Review / optimize</Link>}
+        {item.draft === "writing" && (
+          <span className="text-sm text-violet-700 dark:text-violet-300">
+            The SEO agent is writing the draft{item.agentRunStep ? ` (${STEP_LABEL[item.agentRunStep] ?? item.agentRunStep})` : ""}. This page refreshes automatically when it finishes.
+          </span>
+        )}
         <span className="flex-1" />
         <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={item.postId ? "Delete this item from the calendar? Its post is kept (a scheduled post goes back to draft)." : "Delete this item from the calendar?"} />
       </div>
@@ -110,7 +148,7 @@ export function CalendarActions({ item }: { item: CalendarActionItem }) {
         >
           <label className="grid gap-1 text-xs font-medium text-fg-muted">
             Publish date
-            <input type="date" required className={input} value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" required min={today} className={input} value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="grid gap-1 text-xs font-medium text-fg-muted">
             Time (IST)
@@ -145,19 +183,49 @@ export function CalendarActions({ item }: { item: CalendarActionItem }) {
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!link.trim()) return;
+            if (!resolvedPostId) return;
             void run("link", async () => {
-              await send(base, "PATCH", { postId: link.trim() });
-              setLink("");
+              await send(base, "PATCH", { postId: resolvedPostId });
+              setPostQuery("");
+              setSelectedPostId("");
               return "Linked.";
             });
           }}
         >
           <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            Or link a post you wrote (post id)
-            <input className={`${input} w-72 max-w-full`} value={link} onChange={(e) => setLink(e.target.value)} placeholder="post id from its editor URL" />
+            Or link an existing post
+            <input
+              type="search"
+              className={`${input} w-64 max-w-full`}
+              value={postQuery}
+              onChange={(e) => {
+                setPostQuery(e.target.value);
+                setSelectedPostId("");
+              }}
+              placeholder="Search title, slug or paste post id"
+            />
           </label>
-          <Button type="submit" size="sm" variant="secondary" loading={busy === "link"} disabled={!link.trim()}>Link</Button>
+          {linkablePosts.length > 0 && (
+            <label className="grid gap-1 text-xs font-medium text-fg-muted">
+              Matching post
+              <select
+                aria-label="Choose existing post to link"
+                className={`${input} max-w-72`}
+                value={selectedPostId}
+                onChange={(e) => setSelectedPostId(e.target.value)}
+              >
+                <option value="">Select a post ({matchingPosts.length})…</option>
+                {matchingPosts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    [{p.status}] {p.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Button type="submit" size="sm" variant="secondary" loading={busy === "link"} disabled={!resolvedPostId}>
+            Link
+          </Button>
         </form>
       )}
 

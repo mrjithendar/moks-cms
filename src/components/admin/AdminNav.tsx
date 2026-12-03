@@ -50,9 +50,9 @@ const onResize = (changed: () => void) => {
 };
 
 /** A row of the menu, without its `display`: rows are `flex`, and the ones for large screens only `hidden md:flex`. */
-const ROW = "min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors";
-const IDLE = "text-fg-muted hover:bg-surface-sunken hover:text-fg";
-const ACTIVE = "bg-accent-soft text-accent-text";
+const ROW = "min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const IDLE = "text-fg-muted hover:bg-surface-sunken/80 hover:text-fg";
+const ACTIVE = "bg-accent-soft font-semibold text-accent-text";
 
 function Badge({ n, what, className = "" }: { n: number; what: string; className?: string }) {
   if (n <= 0) return null;
@@ -211,7 +211,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
         if (flyout) setFlyout(null);
       }}
       // Above the page beside it (a group's panel in the narrow menu overlaps the page), below the site header and dialogs.
-      className={`border-b border-line bg-canvas md:sticky md:top-chrome md:z-30 md:h-[calc(100dvh-var(--spacing-chrome))] md:overflow-y-auto md:border-b-0 md:border-r ${rail ? "md:w-16" : "md:w-64"}`}
+      className={`border-b border-line bg-canvas md:sticky md:top-chrome md:z-30 md:h-[calc(100dvh-var(--spacing-chrome))] md:overflow-y-auto md:overscroll-contain md:scroll-smooth md:border-b-0 md:border-r ${rail ? "md:w-16" : "md:w-64"}`}
     >
       <div className={`flex flex-col gap-3 px-4 py-3 sm:px-6 md:min-h-full md:gap-4 md:py-5 ${rail ? "md:px-2" : "md:px-3"}`}>
         <Link href="/admin" className={`hidden items-center gap-2 px-3 ${rail ? "" : "md:flex"}`}>
@@ -289,7 +289,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                         id={id}
                         hidden={!isOpen}
                         style={floating && flyout ? { top: flyout.top, left: flyout.left } : undefined}
-                        className={`mb-1 mt-0.5 space-y-0.5 ${floating ? "md:fixed md:z-40 md:m-0 md:max-h-[80dvh] md:w-64 md:overflow-y-auto md:rounded-lg md:border md:border-line-strong md:bg-surface md:p-2 md:shadow-xl" : ""}`}
+                        className={`mb-1 mt-0.5 space-y-0.5 ${floating ? "md:fixed md:z-40 md:m-0 md:max-h-[80dvh] md:w-64 md:overflow-y-auto md:overscroll-contain md:scroll-smooth md:rounded-xl md:border md:border-line-strong md:bg-surface md:p-2 md:shadow-xl motion-safe:md:animate-[admin-flyout-in_140ms_ease-out]" : ""}`}
                       >
                         {floating && <li className="hidden px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle md:block">{g.label}</li>}
                         {g.items.map((item) => {

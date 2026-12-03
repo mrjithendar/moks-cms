@@ -46,11 +46,20 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
   const current: SettingsSectionDef | undefined = asked ?? listed[0];
   const categories: HubCategory[] = visibleCategories(visibility).map((c) => {
     const sections = c.id === category.id ? listed : c.sections;
-    return { id: c.id, label: c.label, href: settingsCategoryHref(c.id), sections: sections.map((s) => ({ id: s.id, label: s.label, href: settingsHref(s.id) })) };
+    return {
+      id: c.id,
+      label: c.label,
+      group: c.group,
+      icon: c.icon,
+      href: settingsCategoryHref(c.id),
+      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id) })),
+    };
   });
   // A category whose every section belongs to a module that is not set up is not in the list; opened by address, it
   // is still shown (with the notice) so the person learns why.
-  if (!categories.some((c) => c.id === category.id)) categories.push({ id: category.id, label: category.label, href: settingsCategoryHref(category.id), sections: [] });
+  if (!categories.some((c) => c.id === category.id)) {
+    categories.push({ id: category.id, label: category.label, group: category.group, icon: category.icon, href: settingsCategoryHref(category.id), sections: [] });
+  }
 
   let panel: ReactNode;
   if (!current || !sectionVisible(current, visibility)) panel = <AgentNotSetUp reason={seoAgent?.reason} />;

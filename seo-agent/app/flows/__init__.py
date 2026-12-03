@@ -32,6 +32,7 @@ from ..state import (
     ReportInput,
     SeoIntelSyncInput,
     WeeklyInput,
+    XTopicSpikesInput,
 )
 from .backup import BackupFlow
 from .crew_test import CrewTestFlow, CrewTestInput
@@ -59,6 +60,7 @@ from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .seo_intel import SeoIntelSyncFlow
 from .weekly import WeeklyRecommendationsFlow
+from .x_topic_spikes import XTopicSpikesFlow
 
 
 def _site(_i: dict[str, Any]) -> str:
@@ -99,6 +101,8 @@ SPECS: dict[str, FlowSpec] = {
     "seo_intel_sync_flow": FlowSpec("seo_intel_sync_flow", SeoIntelSyncFlow.create, SeoIntelSyncInput, _site),
     # The web app's posts in moks-rag's cms_content (D-107, app/flows/rag_reindex.py): one run at a time.
     "rag_reindex_flow": FlowSpec("rag_reindex_flow", RagReindexFlow.create, RagReindexInput, _site),
+    # X topic spikes (D-140, app/flows/x_topic_spikes.py): daily post counts from X API; one run at a time.
+    "x_topic_spikes_flow": FlowSpec("x_topic_spikes_flow", XTopicSpikesFlow.create, XTopicSpikesInput, _site),
     # Site backups (D-108, app/flows/backup.py): the web app makes the backup; one run at a time.
     "backup_flow": FlowSpec("backup_flow", BackupFlow.create, BackupInput, _site),
     # Images and video (D-112, app/flows/media.py): the Visual crew; the web app holds the job and calls LiteLLM.
@@ -126,7 +130,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"news_dispatch_flow", "news_train_flow", "news_style_review_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"news_dispatch_flow", "news_train_flow", "news_style_review_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -215,6 +219,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Rebuilds the article search index the agents and Ask the Blog use."},
     "seo_intel_sync_flow": {"label": "SEO knowledge sync", "categories": ["ai", "seo"], "start": "manual", "description": "Sends the keyword clusters and Search Console performance to the shared knowledge base (moks-rag, collection seo_intel) the agents ground new articles in."},
     "rag_reindex_flow": {"label": "Hybrid RAG reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → Integrations → Hybrid RAG → Reindex all posts starts it."},
+    "x_topic_spikes_flow": {"label": "X topic spikes", "categories": ["seo", "content"], "start": "manual", "description": "Counts daily posts on X for each configured topic (X API v2), logs every topic's counts and baseline, and adds unscheduled editorial calendar ideas when a topic spikes. Settings → Search & SEO → Search Console & GA4 → X topic spikes starts it."},
     "backup_flow": {"label": "Website backup", "categories": ["automation", "monitoring"], "start": "manual", "description": "Has the web app make a complete backup of the site (every database table, every file in the bucket, configuration, a signed manifest and checksums), follows it until it is verified, and reports the archive, its size and where it is stored. The web app builds and checks the archive; no model is called."},
     "image_generation_flow": {"label": "Image generation", "categories": ["content", "ai"], "start": "manual", "description": "The Visual crew plans an image, writes the model prompt, generates it through LiteLLM, reviews it and writes its title, alt text and tags; the web app saves it to the media library. Media → Generate and the editor start it."},
     "video_generation_flow": {"label": "Video generation", "categories": ["content", "ai"], "start": "manual", "description": "The Visual crew writes the prompt for a short clip; LiteLLM's video model makes it and the web app saves it to the media library. Media → Generate and the editor start it."},

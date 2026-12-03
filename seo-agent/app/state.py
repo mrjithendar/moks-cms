@@ -96,6 +96,12 @@ class RagReindexInput(_In):
     pass  # every post, every run: rag-api skips the ones it already holds in the same version
 
 
+class XTopicSpikesInput(_In):
+    """x_topic_spikes_flow (D-140): optional UTC day slot when started by the web scheduler."""
+
+    slot: str | None = Field(default=None, max_length=40, pattern=r"^[0-9A-Za-z:_-]+$")
+
+
 class BackupInput(_In):
     """backup_flow (D-108): what to back up, and when to email the report (to the SEO report recipients, if email is set up)."""
 
@@ -226,6 +232,13 @@ class SeoIntelSyncState(RunState):
 class RagReindexState(RunState):
     """rag_reindex_flow (D-107): the plan's counts, then what was done so far (kept when the run stops part-way)."""
 
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+class XTopicSpikesState(RunState):
+    """x_topic_spikes_flow (D-140): the plan, per-topic counts/spikes tally and calendar ideas added."""
+
+    slot: str | None = None
     result: dict[str, Any] = Field(default_factory=dict)
 
 

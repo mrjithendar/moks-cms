@@ -204,4 +204,56 @@ describe("X topic spikes job and UI", () => {
     expect(html).toContain('id="seo-x-minPosts"');
     expect(html).toContain('id="seo-x-monthlyRequestCap"');
   });
+
+  it("reads a newly saved X_BEARER_TOKEN fresh from the database, strips a leading Bearer prefix, and serves CrewAI flow callbacks", async () => {
+    const rt = await import("@/lib/runtime-settings");
+    const { xTopicsPlanCallback, xTopicsCheckCallback, xTopicsFinishCallback } = await import("@/lib/seo-intel/x-topics-callbacks");
+    const { SCHEDULABLE_FLOWS, flowInfo } = await import("@/lib/crewai/flows");
+
+    expect(SCHEDULABLE_FLOWS).toContain("x_topic_spikes_flow");
+    expect(flowInfo("x_topic_spikes_flow").label).toBe("X topic spikes");
+
+    // Warm the runtime-settings cache BEFORE saving the token (simulates a worker pod before an admin saves X API).
+    expect((await rt.effectiveEnv()).X_BEARER_TOKEN).toBeUndefined();
+
+    // Save the token with an accidental "Bearer " prefix, then verify effectiveEnv({ fresh: true }) and callbacks see it.
+    await rt.saveRuntimeGroup({ id: "admin", role: "admin", label: "admin@example.com" }, "x-api", {
+      X_BEARER_TOKEN: "Bearer AAAAAAAAAAAAAAAAAAAA-test-token-1234567890",
+    });
+    const fresh = await rt.effectiveEnv({ fresh: true });
+    expect(fresh.X_BEARER_TOKEN).toBe("AAAAAAAAAAAAAAAAAAAA-test-token-1234567890");
+
+    await saveSeoSettings(xOn({ topics: ["Kubernetes | kubernetes OR k8s -is:retweet"], monthlyRequestCap: 100 }), "admin");
+    const plan = await xTopicsPlanCallback({ now: NOW });
+    expect(plan).toMatchObject({ enabled: true, configured: true, tokenSource: "admin", monthlyRequestCap: 100, usedThisMonth: 0, remainingThisMonth: 100 });
+    expect(plan.topics).toEqual([{ label: "Kubernetes", query: "kubernetes OR k8s -is:retweet" }]);
+
+    const { fetchImpl, calls } = fakeX(() => dailyBuckets([10, 12, 10, 55]));
+    const checked = await xTopicsCheckCallback({ label: "Kubernetes", query: "kubernetes OR k8s -is:retweet" }, { fetchImpl, now: NOW });
+    expect(calls[0]!.auth).toBe("Bearer AAAAAAAAAAAAAAAAAAAA-test-token-1234567890");
+    expect(checked).toMatchObject({ topic: "Kubernetes", day: "2026-12-02", posts: 55, baseline: 10, ratio: 5.5, spike: true });
+
+    const fin = await xTopicsFinishCallback(
+      {
+        spikes: [{ topic: checked.topic, query: checked.query, day: checked.day!, posts: checked.posts!, baseline: checked.baseline, ratio: checked.ratio }],
+        requestsSent: 1,
+        checked: 1,
+        refused: [],
+        notChecked: 0,
+        status: "succeeded",
+        flowRunId: "run-x-1",
+        slot: "2026-12-03",
+        trigger: "schedule",
+      },
+      NOW,
+    );
+    expect(fin).toEqual({ ideas: 1, usedThisMonth: 1 });
+    const [job] = rowsOf<{ status: string; api_requests: number; detail: { via?: string; flowRunId?: string; slot?: string } }>(
+      await db.execute(sql`select status, api_requests, detail from seo_sync_jobs where job_type = 'x_topic_counts' order by started_at desc limit 1`),
+    );
+    expect(job).toMatchObject({ status: "succeeded", api_requests: 1, detail: { via: "x_topic_spikes_flow", flowRunId: "run-x-1", slot: "2026-12-03" } });
+
+    const errFetch = (async () => Response.json({ detail: "Bad query" }, { status: 400 })) as unknown as typeof fetch;
+    await expect(xTopicsCheckCallback({ label: "Bad", query: "bad" }, { fetchImpl: errFetch, now: NOW })).rejects.toMatchObject({ status: 422, code: "x_bad_query" });
+  });
 });

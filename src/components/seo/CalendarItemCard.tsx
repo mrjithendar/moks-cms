@@ -1,7 +1,10 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "@/components/icons";
+import { buttonClass } from "@/components/ui/form";
+import { ApiButton } from "./ApiButton";
 
 const PHASE_TONE: Record<string, string> = {
   unscheduled: "bg-surface-sunken text-fg-muted ring-slate-600/20",
@@ -30,15 +33,92 @@ export const DRAFT_LABEL: Record<string, string> = {
 const pill = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset";
 
 /**
- * One editorial calendar item: a header that is always visible (expand/collapse button before the title, phase, draft
- * state, source, date) and the details below it, shown when expanded.
+ * One editorial calendar item: a header that is always visible (optional bulk-select checkbox, expand/collapse button,
+ * title, phase, draft state, evidence badges, cannibalization hint, quick triage actions) and the details below when
+ * expanded. Listens for `calendar:open-item` events dispatched by clicking a chip on the calendar grid.
  */
-export function CalendarItemCard({ title, phase, draft, meta, when, children, defaultOpen = false }: { title: string; phase: string; draft: string; meta: string; when: string | null; children: ReactNode; defaultOpen?: boolean }) {
+export function CalendarItemCard({
+  id,
+  title,
+  phase,
+  draft,
+  postId,
+  postPath,
+  meta,
+  when,
+  overdue = false,
+  evidenceBadges = [],
+  similarPosts = [],
+  children,
+  defaultOpen = false,
+}: {
+  id: string;
+  title: string;
+  phase: string;
+  draft: string;
+  postId?: string | null;
+  postPath?: string | null;
+  meta: string;
+  when: string | null;
+  overdue?: boolean;
+  evidenceBadges?: string[];
+  similarPosts?: { title: string; path: string | null }[];
+  children: ReactNode;
+  defaultOpen?: boolean;
+}) {
   const [open, setOpen] = useState(defaultOpen);
+  const [flash, setFlash] = useState(false);
+  const [selected, setSelected] = useState(false);
   const body = useId();
+
+  useEffect(() => {
+    const openIfTarget = (targetId: string | null) => {
+      if (targetId !== id) return;
+      setOpen(true);
+      setFlash(true);
+      document.getElementById(`item-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const t = window.setTimeout(() => setFlash(false), 1800);
+      return () => window.clearTimeout(t);
+    };
+    const onOpenEvent = (e: Event) => {
+      openIfTarget((e as CustomEvent<{ id?: string }>).detail?.id ?? null);
+    };
+    const onBulkSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ ids?: string[] }>).detail;
+      if (detail?.ids) setSelected(detail.ids.includes(id));
+    };
+    window.addEventListener("calendar:open-item", onOpenEvent);
+    window.addEventListener("calendar:bulk-sync", onBulkSync);
+    if (window.location.hash === `#item-${id}`) openIfTarget(id);
+    return () => {
+      window.removeEventListener("calendar:open-item", onOpenEvent);
+      window.removeEventListener("calendar:bulk-sync", onBulkSync);
+    };
+  }, [id]);
+
+  const toggleSelect = (checked: boolean) => {
+    setSelected(checked);
+    window.dispatchEvent(new CustomEvent("calendar:bulk-toggle", { detail: { id, checked } }));
+  };
+
+  const base = `/api/admin/seo/calendar/${id}`;
+  const published = draft === "published";
+
   return (
-    <article className="rounded-xl border border-line bg-surface shadow-sm">
+    <article
+      id={`item-${id}`}
+      className={`rounded-xl border bg-surface shadow-sm transition-shadow ${
+        flash ? "border-accent ring-2 ring-accent/30" : overdue ? "border-amber-400/70 dark:border-amber-500/40" : "border-line"
+      }`}
+    >
       <header className="flex items-start gap-2 p-4 sm:p-5">
+        <input
+          type="checkbox"
+          aria-label={`Select ${title}`}
+          checked={selected}
+          onChange={(e) => toggleSelect(e.target.checked)}
+          className="mt-2 h-4 w-4 shrink-0 rounded border-line-strong text-accent focus:ring-accent"
+        />
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -50,14 +130,45 @@ export function CalendarItemCard({ title, phase, draft, meta, when, children, de
           <ChevronDown className={`h-4 w-4 transition-transform ${open ? "" : "-rotate-90"}`} />
         </button>
         <div className="min-w-0 flex-1">
-          <button type="button" onClick={() => setOpen((v) => !v)} className="text-left text-base font-semibold text-fg [overflow-wrap:anywhere] hover:underline">
-            {title}
-          </button>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <button type="button" onClick={() => setOpen((v) => !v)} className="text-left text-base font-semibold text-fg [overflow-wrap:anywhere] hover:underline">
+              {title}
+            </button>
+            {!open && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {["none", "outline", "failed"].includes(draft) && (
+                  <ApiButton url={`${base}/draft`} label={draft === "failed" ? "Retry draft" : "Generate"} variant="secondary" confirm={draft === "none" ? undefined : "Start the SEO agent on this draft?"} />
+                )}
+                {postId && !published && (
+                  <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${postId}`}>Open draft</Link>
+                )}
+                {published && postPath && (
+                  <Link className={buttonClass("secondary", "sm")} href={postPath} target="_blank" rel="noopener">View</Link>
+                )}
+                {!published && (
+                  <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={postId ? "Delete this item from the calendar? Its post is kept (a scheduled post goes back to draft)." : "Delete this item from the calendar?"} />
+                )}
+              </div>
+            )}
+          </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
             <span className={`${pill} capitalize ${PHASE_TONE[phase] ?? PHASE_TONE.unscheduled}`}>{phase}</span>
             <span className={`${pill} ${DRAFT_TONE[draft] ?? DRAFT_TONE.none}`}>{DRAFT_LABEL[draft] ?? draft}</span>
+            {evidenceBadges.map((badge) => (
+              <span key={badge} className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-xs font-medium tabular-nums text-fg-muted">
+                {badge}
+              </span>
+            ))}
+            {!published && similarPosts.length > 0 && (
+              <span
+                className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-200"
+                title={`Similar published post: ${similarPosts.map((p) => p.title).join("; ")}`}
+              >
+                Similar post exists
+              </span>
+            )}
             <span className="text-fg-subtle">{meta}</span>
-            {when && <span className="font-medium text-fg-muted tabular-nums">{when}</span>}
+            {when && <span className={`font-medium tabular-nums ${overdue ? "text-amber-800 dark:text-amber-200" : "text-fg-muted"}`}>{when}</span>}
           </div>
         </div>
       </header>

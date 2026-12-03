@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -66,14 +67,17 @@ export function isSpike(s: DaySpike, x: SeoSettings["x"]): boolean {
 export class XApiError extends Error {
   constructor(
     message: string,
-    readonly code: "auth" | "quota" | "rate_limited" | "bad_query" | "api" | "network",
+    readonly code: "off" | "auth" | "quota" | "rate_limited" | "bad_query" | "api" | "network",
   ) {
     super(message);
   }
 }
 
 export function xToken(env: Record<string, string | undefined>): string | null {
-  return env.X_BEARER_TOKEN?.trim() || null;
+  const raw = env.X_BEARER_TOKEN?.trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/^Bearer\s+/i, "").trim();
+  return cleaned || null;
 }
 
 /** X's own words for a refused request (never the token): errors[0].message, else detail or title. */
@@ -127,7 +131,7 @@ export async function runXTopicCounts(ctx: RunContext): Promise<RunOutcome> {
   if (!x.enabled) throw new SkipRun("X topic spikes are switched off (Settings → Search & SEO → Data sources).", "disabled");
   const topics = x.topics.map(parseTopic);
   if (!topics.length) throw new SkipRun("No X topics are set (Settings → Search & SEO → Data sources → X topic spikes).", "no_topics");
-  const env = ctx.deps.env ?? (await (await import("../runtime-settings")).effectiveEnv());
+  const env = ctx.deps.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
   const token = xToken(env);
   if (!token) throw new SkipRun("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "not_configured");
   let room = topics.length;
@@ -193,13 +197,120 @@ export async function latestXCounts(db: Db): Promise<XTopicRow[]> {
     .sort((a, b) => Number(b.spike) - Number(a.spike) || (b.ratio ?? 0) - (a.ratio ?? 0));
 }
 
+export type XTopicsPlan = {
+  enabled: boolean;
+  configured: boolean;
+  tokenSource: "admin" | "env" | null;
+  topics: XTopic[];
+  hourUtc: number | null;
+  spikeRatio: number | null;
+  minPosts: number | null;
+  monthlyRequestCap: number | null;
+  usedThisMonth: number;
+  remainingThisMonth: number | null;
+};
+
+/** Plan for x_topic_spikes_flow (GET /x-topics/plan): settings, token status (never the token), topics and monthly budget. */
+export async function xTopicsPlan(opts: { env?: Record<string, string | undefined>; now?: Date } = {}): Promise<XTopicsPlan> {
+  const db = await getDb();
+  const { getSeoSettings } = await import("./settings");
+  const settings = await getSeoSettings();
+  const x = settings.x;
+  const rt = await import("../runtime-settings");
+  const env = opts.env ?? (await rt.effectiveEnv({ fresh: true }));
+  const token = xToken(env);
+  const tokenSource = opts.env ? (token ? "env" : null) : token ? await rt.secretSource("X_BEARER_TOKEN", { fresh: true }) : null;
+  const used = await monthRequests(db, opts.now ?? new Date());
+  const remaining = x.monthlyRequestCap === null ? null : Math.max(0, x.monthlyRequestCap - used);
+  return {
+    enabled: x.enabled,
+    configured: Boolean(token),
+    tokenSource,
+    topics: x.topics.map(parseTopic),
+    hourUtc: x.hourUtc,
+    spikeRatio: x.spikeRatio,
+    minPosts: x.minPosts,
+    monthlyRequestCap: x.monthlyRequestCap,
+    usedThisMonth: used,
+    remainingThisMonth: remaining,
+  };
+}
+
+export type XTopicCheckOutcome = TopicResult & { days: DayCount[]; ms: number };
+
+/** Check one topic against X API right now, persist its latest complete day, and return the breakdown (for x_topic_spikes_flow). */
+export async function xTopicCheckOne(
+  topic: XTopic,
+  opts: { env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<XTopicCheckOutcome> {
+  const db = await getDb();
+  const { getSeoSettings } = await import("./settings");
+  const settings = await getSeoSettings();
+  if (!settings.x.enabled) throw new XApiError("X topic spikes are switched off (Settings → Search & SEO → Data sources).", "off");
+  const env = opts.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
+  const token = xToken(env);
+  if (!token) throw new XApiError("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "off");
+  const started = performance.now();
+  const days = await fetchDailyCounts(token, topic.query, opts.fetchImpl ?? fetch);
+  const ms = Math.round(performance.now() - started);
+  const s = spikeOf(days, opts.now ?? new Date());
+  if (!s) return { topic: topic.label, query: topic.query, day: null, posts: null, baseline: null, ratio: null, spike: false, days, ms };
+  const spike = isSpike(s, settings.x);
+  await save(db, topic, s, spike, days);
+  return { topic: topic.label, query: topic.query, ...s, spike, days, ms };
+}
+
+export type XTopicsFinishInput = {
+  spikes: { topic: string; query: string; day: string; posts: number; baseline: number | null; ratio: number | null }[];
+  requestsSent: number;
+  checked: number;
+  refused: { topic: string; error: string }[];
+  notChecked: number;
+  status: "succeeded" | "partial" | "failed" | "skipped";
+  error?: string | null;
+  errorCode?: string | null;
+  flowRunId?: string | null;
+  slot?: string | null;
+  trigger?: "manual" | "schedule" | "flow";
+};
+
+/** Finalise an x_topic_spikes_flow run: add calendar ideas for spikes and record one seo_sync_jobs row for budget & status. */
+export async function xTopicsFinish(input: XTopicsFinishInput, now = new Date()): Promise<{ ideas: number; usedThisMonth: number }> {
+  const db = await getDb();
+  const ideas = input.spikes.length ? await (await import("./calendar-auto")).addXSpikeIdeas(db, input.spikes) : 0;
+  const trigger = input.trigger === "schedule" ? "schedule" : "manual";
+  const detail = {
+    via: "x_topic_spikes_flow",
+    ...(input.flowRunId ? { flowRunId: input.flowRunId } : {}),
+    ...(input.slot ? { slot: input.slot } : {}),
+    spikes: input.spikes.length,
+    ideas,
+    requests: input.requestsSent,
+    refused: input.refused,
+    notChecked: input.notChecked,
+  };
+  const correlationId = input.flowRunId?.trim() || randomUUID();
+  await db.execute(sql`
+    insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, error_code, correlation_id, actor, detail)
+    values (${X_JOB_TYPE}, ${trigger}, ${input.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${input.checked}, ${input.requestsSent}, ${input.error ?? null}, ${input.errorCode ?? null}, ${correlationId}, 'seo-agent', ${JSON.stringify(detail)}::jsonb)`);
+  return { ideas, usedThisMonth: await monthRequests(db, now) };
+}
+
 /** For Settings → Search & SEO → Search Console & GA4 (the X card). */
 export async function xStatus(s: SeoSettings) {
   const db = await getDb();
-  const env = await (await import("../runtime-settings")).effectiveEnv();
+  const env = await (await import("../runtime-settings")).effectiveEnv({ fresh: true });
   const [last] = rowsOf<{ status: string; finished_at: string | null; error: string | null }>(
     await db.execute(sql`select status, finished_at::text, error from seo_sync_jobs where job_type = ${X_JOB_TYPE} order by started_at desc limit 1`),
   );
+  let lastFlowRun: { id: string; status: string; startedAt: string | null; finishedAt: string | null } | null = null;
+  try {
+    const { listRuns } = await import("../crewai/runs");
+    const [r] = await listRuns({ flow: "x_topic_spikes_flow", limit: 1 });
+    if (r) lastFlowRun = { id: r.runId, status: r.status, startedAt: r.startedAt, finishedAt: r.finishedAt };
+  } catch {
+    /* run tables absent when SEO agent is not installed */
+  }
   return {
     enabled: s.x.enabled,
     token: Boolean(xToken(env)),
@@ -209,6 +320,7 @@ export async function xStatus(s: SeoSettings) {
     cap: s.x.monthlyRequestCap,
     used: await monthRequests(db),
     lastRun: last ?? null,
+    lastFlowRun,
     latest: await latestXCounts(db),
   };
 }

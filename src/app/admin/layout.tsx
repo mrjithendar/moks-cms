@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AdminSidebar } from "@/components/admin/AdminNav";
+import { AdminScrollTop } from "@/components/admin/AdminScrollTop";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Alert } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
@@ -150,6 +151,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           {children}
         </div>
       </div>
+      <AdminScrollTop />
       <SessionGuard userId={user.id} />
     </div>
   );

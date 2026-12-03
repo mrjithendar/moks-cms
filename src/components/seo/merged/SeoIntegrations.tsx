@@ -98,8 +98,38 @@ export async function SeoIntegrations() {
             {!x.token ? "No bearer token yet." : !x.enabled ? "Token set; switched off in Data sources." : !x.topics ? "On, but no topics are set." : `On: ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.hourUtc === null ? "no scheduled hour (Run now only)" : `daily at ${String(x.hourUtc).padStart(2, "0")}:00 UTC`}, ${x.spikeRatio === null ? "no spike ratio (no calendar ideas)" : `spike at ${x.spikeRatio}× the usual`}.`}
             <span className="text-fg-muted">This month: {x.used} request{x.used === 1 ? "" : "s"}{x.cap === null ? " (no cap)" : ` of ${x.cap}`}.</span>
           </p>
-          {x.lastRun && <p className="mt-2 text-sm text-fg-subtle [overflow-wrap:anywhere]">Last run {x.lastRun.status} {fmtWhen(x.lastRun.finished_at)}{x.lastRun.error ? ` (${x.lastRun.error.slice(0, 200)})` : ""}</p>}
-          {x.enabled && x.token && x.topics > 0 && <div className="mt-3"><ApiButton url="/api/admin/seo/x-topics/run" label="Run now" confirm={`Send ${x.topics} request(s) to X now? This month so far: ${x.used}${x.cap === null ? "" : ` of ${x.cap}`}.`} /></div>}
+          {x.lastRun && (
+            <p className="mt-2 text-sm text-fg-subtle [overflow-wrap:anywhere]">
+              Last run {x.lastRun.status} {fmtWhen(x.lastRun.finished_at)}
+              {x.lastRun.error ? ` (${x.lastRun.error.slice(0, 200)})` : ""}
+              {x.lastFlowRun && (
+                <>
+                  {" · "}
+                  <a className="text-accent-text underline" href={`/admin/crewai/runs/${x.lastFlowRun.id}`}>
+                    View CrewAI run log
+                  </a>
+                </>
+              )}
+            </p>
+          )}
+          {!x.lastRun && x.lastFlowRun && (
+            <p className="mt-2 text-sm text-fg-subtle">
+              Latest CrewAI run: {x.lastFlowRun.status}{" "}
+              <a className="text-accent-text underline" href={`/admin/crewai/runs/${x.lastFlowRun.id}`}>
+                View run log
+              </a>
+            </p>
+          )}
+          {x.enabled && x.token && x.topics > 0 && (
+            <div className="mt-3">
+              <ApiButton
+                url="/api/admin/seo/x-topics/run"
+                label="Run now"
+                followHref
+                confirm={`Send ${x.topics} request(s) to X now? This month so far: ${x.used}${x.cap === null ? "" : ` of ${x.cap}`}.`}
+              />
+            </div>
+          )}
         </Card>
         {x.latest.length > 0 && (
           <div className="mt-3">

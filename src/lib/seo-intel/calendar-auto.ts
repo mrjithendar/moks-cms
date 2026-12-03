@@ -3,7 +3,7 @@ import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import type { AnalysisData } from "./data";
-import { fitTitle, skipMeasured, themeOf, themesOfArticle, titleFor, topicCovered } from "./editorial";
+import { fitTitle, isNearDuplicateTitle, skipMeasured, themeOf, themesOfArticle, titleFor, topicCovered } from "./editorial";
 import { fingerprint } from "./rules";
 
 /**
@@ -46,6 +46,10 @@ async function knownFingerprints(db: Db): Promise<Set<string>> {
   return new Set(rowsOf<{ fingerprint: string }>(await db.execute(sql`select fingerprint from seo_editorial_calendar where fingerprint is not null`)).map((r) => r.fingerprint));
 }
 
+async function activeCalendarTitles(db: Db): Promise<string[]> {
+  return rowsOf<{ title: string }>(await db.execute(sql`select title from seo_editorial_calendar where status <> 'dropped'`)).map((r) => r.title);
+}
+
 /** Insert one unscheduled item; false when its fingerprint is already on the calendar. */
 async function insert(db: Db, fp: string, item: { title: string; kind: "measured" | "editorial_idea"; source: AutoSource; category: string | null; cluster: string | null; score: number; band: string; brief: Record<string, unknown>; evidence: unknown[] }) {
   const rows = rowsOf<{ id: string }>(
@@ -58,15 +62,10 @@ async function insert(db: Db, fp: string, item: { title: string; kind: "measured
   return rows[0]?.id ?? null;
 }
 
-/** Mark an item an earlier path created (createItem: "manual") as automatic, with a fingerprint so it is never added twice. */
-async function claim(db: Db, id: string, fp: string, source: AutoSource) {
-  await db.execute(sql`update seo_editorial_calendar set fingerprint = ${fp}, brief = brief || ${JSON.stringify({ source })}::jsonb, updated_at = now() where id = ${id}`);
-}
-
 const coveredByArticle = (title: string, d: AnalysisData) => skipMeasured(title.toLowerCase(), d.articles) !== null;
 
 /** Reader questions (Ask the Blog) nobody's article answered, most-asked first. */
-async function fromAskGaps(db: Db, d: AnalysisData, known: Set<string>, room: number): Promise<number> {
+async function fromAskGaps(db: Db, d: AnalysisData, known: Set<string>, activeTitles: string[], room: number): Promise<number> {
   const clusters = rowsOf<{ id: number; label: string; asked: number }>(
     await db.execute(sql`
       select min(id)::int as id, coalesce(cluster_label, normalized) as label, sum(asked)::int as asked
@@ -78,35 +77,36 @@ async function fromAskGaps(db: Db, d: AnalysisData, known: Set<string>, room: nu
   for (const c of clusters) {
     if (n >= Math.min(PER_SOURCE, room)) break;
     const fp = fingerprint("auto", "ask", c.label);
-    if (known.has(fp) || coveredByArticle(c.label, d)) continue;
-    const { calendarId } = await sendGapToCalendar(c.id);
-    await claim(db, calendarId, fp, "ask");
+    if (known.has(fp) || coveredByArticle(c.label, d) || isNearDuplicateTitle(c.label, activeTitles)) continue;
+    const { calendarId } = await sendGapToCalendar(c.id, { fingerprint: fp, source: "ask" });
+    if (!calendarId) continue;
     known.add(fp);
+    activeTitles.push(c.label);
     n++;
   }
   return n;
 }
 
 /** The Promotion crew's high-scoring article ideas (they already have an audience). */
-async function fromPromotionIdeas(db: Db, d: AnalysisData, known: Set<string>, room: number): Promise<number> {
+async function fromPromotionIdeas(db: Db, d: AnalysisData, known: Set<string>, activeTitles: string[], room: number): Promise<number> {
   const ideas = rowsOf<{ id: string; fingerprint: string; title: string }>(await db.execute(sql`select id, fingerprint, title from seo_content_ideas where status = 'new' and calendar_id is null and score >= 70 order by score desc limit 20`));
   const { updateIdea } = await import("./promotion/store");
   let n = 0;
   for (const i of ideas) {
     if (n >= Math.min(PER_SOURCE, room)) break;
     const fp = fingerprint("auto", "promotion", i.fingerprint);
-    if (known.has(fp) || coveredByArticle(i.title, d)) continue;
-    const r = await updateIdea(i.id, "calendar");
+    if (known.has(fp) || coveredByArticle(i.title, d) || isNearDuplicateTitle(i.title, activeTitles)) continue;
+    const r = await updateIdea(i.id, "calendar", { fingerprint: fp, source: "promotion" });
     if (!r.calendarId) continue;
-    await claim(db, r.calendarId, fp, "promotion");
     known.add(fp);
+    activeTitles.push(i.title);
     n++;
   }
   return n;
 }
 
 /** ML query clusters with real demand that no article covers (the cluster's label is its most-searched query). */
-async function fromMlClusters(db: Db, d: AnalysisData, known: Set<string>, room: number, now: Date): Promise<number> {
+async function fromMlClusters(db: Db, d: AnalysisData, known: Set<string>, activeTitles: string[], room: number, now: Date): Promise<number> {
   const since = new Date(now.getTime() - 28 * 86_400_000).toISOString().slice(0, 10);
   const clusters = rowsOf<{ label: string; impressions: number; clicks: number; queries: string[] }>(
     await db.execute(sql`
@@ -122,10 +122,11 @@ async function fromMlClusters(db: Db, d: AnalysisData, known: Set<string>, room:
     const label = c.label.trim();
     // The same fingerprint as a Search Console gap for this query: one calendar item per subject, whichever came first.
     const fp = fingerprint("editorial", "measured", label);
-    if (known.has(fp) || skipMeasured(label, d.articles)) continue;
+    const title = titleFor(label);
+    if (known.has(fp) || skipMeasured(label, d.articles) || isNearDuplicateTitle(title, activeTitles)) continue;
     const theme = themeOf(label);
     const id = await insert(db, fp, {
-      title: titleFor(label),
+      title,
       kind: "measured",
       source: "ml",
       category: theme?.category ?? null,
@@ -148,6 +149,7 @@ async function fromMlClusters(db: Db, d: AnalysisData, known: Set<string>, room:
     });
     if (id) {
       known.add(fp);
+      activeTitles.push(title);
       n++;
     }
   }
@@ -155,7 +157,7 @@ async function fromMlClusters(db: Db, d: AnalysisData, known: Set<string>, room:
 }
 
 /** What readers engage with most (GA4): the next uncovered topic in that article's theme. */
-async function fromAnalytics(db: Db, d: AnalysisData, known: Set<string>, room: number, now: Date): Promise<number> {
+async function fromAnalytics(db: Db, d: AnalysisData, known: Set<string>, activeTitles: string[], room: number, now: Date): Promise<number> {
   const since = new Date(now.getTime() - 28 * 86_400_000).toISOString().slice(0, 10);
   const top = rowsOf<{ article_id: string; engaged: number; seconds: number }>(
     await db.execute(sql`
@@ -170,12 +172,16 @@ async function fromAnalytics(db: Db, d: AnalysisData, known: Set<string>, room: 
     const article = d.articles.find((a) => a.id === t.article_id);
     if (!article) continue;
     for (const theme of themesOfArticle(article)) {
-      const topic = theme.topics.find((tp) => !known.has(fingerprint("editorial", "idea", theme.cluster, tp.name)) && !topicCovered(tp, d.articles));
+      const topic = theme.topics.find((tp) => {
+        if (known.has(fingerprint("editorial", "idea", theme.cluster, tp.name)) || topicCovered(tp, d.articles)) return false;
+        return !isNearDuplicateTitle(fitTitle(`${tp.name}: a practical guide`), activeTitles);
+      });
       if (!topic) continue;
       // The editorial engine's own fingerprint for this topic: it is never suggested twice.
       const fp = fingerprint("editorial", "idea", theme.cluster, topic.name);
+      const title = fitTitle(`${topic.name}: a practical guide`);
       const id = await insert(db, fp, {
-        title: fitTitle(`${topic.name}: a practical guide`),
+        title,
         kind: "editorial_idea",
         source: "analytics",
         category: theme.category,
@@ -200,6 +206,7 @@ async function fromAnalytics(db: Db, d: AnalysisData, known: Set<string>, room: 
       });
       if (id) {
         known.add(fp);
+        activeTitles.push(title);
         n++;
       }
       break; // one follow-up per article
@@ -226,15 +233,17 @@ export async function addXSpikeIdeas(db: Db, spikes: XSpikeIdea[]): Promise<numb
   const room = OPEN_CAP - (await openAutoItems(db));
   if (room <= 0) return 0;
   const known = await knownFingerprints(db);
+  const activeTitles = await activeCalendarTitles(db);
   let n = 0;
   for (const s of [...spikes].sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))) {
     if (n >= Math.min(PER_SOURCE, room)) break;
     const fp = fingerprint("auto", "x", s.topic.toLowerCase(), weekOf(s.day));
-    if (known.has(fp)) continue;
+    const title = fitTitle(`${s.topic.charAt(0).toUpperCase()}${s.topic.slice(1)}: what's new and why it matters`);
+    if (known.has(fp) || isNearDuplicateTitle(title, activeTitles)) continue;
     const theme = themeOf(`${s.topic} ${s.query}`);
     const usual = s.baseline === null ? "no earlier day to compare with" : `${s.ratio}× the median of ${s.baseline} a day over the days before`;
     const id = await insert(db, fp, {
-      title: fitTitle(`${s.topic.charAt(0).toUpperCase()}${s.topic.slice(1)}: what's new and why it matters`),
+      title,
       kind: "editorial_idea",
       source: "x",
       category: theme?.category ?? null,
@@ -253,11 +262,13 @@ export async function addXSpikeIdeas(db: Db, spikes: XSpikeIdea[]): Promise<numb
       },
       evidence: [
         { metric: "x_posts", period: "1d", value: s.posts, valueText: s.day, source: "x" },
+        ...(s.ratio === null ? [] : [{ metric: "x_spike_ratio", period: "1d", value: s.ratio, source: "x" }]),
         ...(s.baseline === null ? [] : [{ metric: "x_posts_median_per_day", period: "previous days", value: s.baseline, source: "x" }]),
       ],
     });
     if (id) {
       known.add(fp);
+      activeTitles.push(title);
       n++;
     }
   }
@@ -268,11 +279,12 @@ export async function addXSpikeIdeas(db: Db, spikes: XSpikeIdea[]): Promise<numb
 export async function addAutomaticIdeas(db: Db, d: AnalysisData, now = new Date()): Promise<Added> {
   const added: Added = { ask: 0, promotion: 0, ml: 0, analytics: 0 };
   const known = await knownFingerprints(db);
+  const activeTitles = await activeCalendarTitles(db);
   const run: [keyof Added, (room: number) => Promise<number>][] = [
-    ["ask", (room) => fromAskGaps(db, d, known, room)],
-    ["promotion", (room) => fromPromotionIdeas(db, d, known, room)],
-    ["ml", (room) => fromMlClusters(db, d, known, room, now)],
-    ["analytics", (room) => fromAnalytics(db, d, known, room, now)],
+    ["ask", (room) => fromAskGaps(db, d, known, activeTitles, room)],
+    ["promotion", (room) => fromPromotionIdeas(db, d, known, activeTitles, room)],
+    ["ml", (room) => fromMlClusters(db, d, known, activeTitles, room, now)],
+    ["analytics", (room) => fromAnalytics(db, d, known, activeTitles, room, now)],
   ];
   for (const [source, fn] of run) {
     const room = OPEN_CAP - (await openAutoItems(db));

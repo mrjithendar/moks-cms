@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
-import { createItem, updateItem } from "../calendar";
+import { createItemWithMeta } from "../calendar";
 import { contentGaps, parseKwParams } from "../keywords";
 import { safeQueries } from "../llm";
 import { siteOrigin } from "../urls";
@@ -506,7 +506,7 @@ export const ideaPatch = z.object({ action: z.enum(["calendar", "save", "dismiss
  * the existing flow takes over (schedule it → draft post → Editorial Crew → review queue). save / dismiss / restore
  * only change its status here. A dismissed idea keeps its fingerprint, so it is not suggested again.
  */
-export async function updateIdea(id: string, action: z.output<typeof ideaPatch>["action"]): Promise<{ status: string; calendarId?: string }> {
+export async function updateIdea(id: string, action: z.output<typeof ideaPatch>["action"], opts: { fingerprint?: string; source?: string } = {}): Promise<{ status: string; calendarId?: string }> {
   if (!UUID.test(id)) throw new PromotionError("Idea not found.", 404);
   const db = await getDb();
   const [cur] = rowsOf<Record<string, unknown>>(await db.execute(sql`select * from seo_content_ideas where id = ${id}`));
@@ -522,8 +522,19 @@ export async function updateIdea(id: string, action: z.output<typeof ideaPatch>[
   const outline = asJson<string[]>(cur.outline, []).map((h) => h.slice(0, 200)).filter(Boolean).slice(0, 30);
   const supportingQueries = [...new Set([cur.target_query as string | null, ...signals.filter((s) => s.type !== "reddit").map((s) => s.label)].filter((q): q is string => Boolean(q)))].map((q) => q.slice(0, 200)).slice(0, 30);
   const notes = ["Content idea from Promotion (suggested because it has an audience to promote to).", ...signals.map((s) => `- ${s.type === "reddit" ? `Reddit thread (${s.score ?? 0} upvotes): ${s.label} ${s.url ?? ""}` : `Search Console ${s.type === "gsc_topic" ? "topic" : "query"}: ${s.label} (${s.impressions ?? 0} impressions, 28 days)`}`)].join("\n").slice(0, 2000);
-  const calendarId = await createItem({ title: String(cur.title).slice(0, 200), notes });
-  await updateItem(calendarId, { brief: { gap: String(cur.angle ?? "").slice(0, 1000), outline, supportingQueries } });
+  const score = Number(cur.score ?? 0);
+  const calendarId = await createItemWithMeta(
+    { title: String(cur.title).slice(0, 200), notes },
+    {
+      fingerprint: opts.fingerprint,
+      source: opts.source ?? "promotion",
+      priorityScore: Math.min(1, Math.max(0, score / 100)),
+      priorityBand: score >= 75 ? "high" : score >= 45 ? "medium" : "low",
+      brief: { gap: String(cur.angle ?? "").slice(0, 1000), outline, supportingQueries },
+      evidence: [{ metric: "promotion_score", period: "current", value: Math.round(score), source: "promotion" }],
+    },
+  );
+  if (!calendarId) return { status: String(cur.status) };
   await db.execute(sql`update seo_content_ideas set status = 'sent', calendar_id = ${calendarId}, updated_at = now() where id = ${id}`);
   return { status: "sent", calendarId };
 }
