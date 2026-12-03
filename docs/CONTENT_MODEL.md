@@ -44,8 +44,13 @@ corrections:                        # optional, shown on the page
 sponsored: false                    # if true, sponsor is required
 sponsor: Sponsor name
 related: [projects/roboshop-ai]     # optional explicit related reading, "<collection>/<slug>"
+customJsonLd: '{"@type": "HowTo", "name": "…"}'   # optional extra schema.org JSON-LD (D-130, docs/EDITOR.md)
 ---
 ```
+
+`customJsonLd` is checked when a post is saved and when the page is rendered, not by the file schema: a value the
+rules refuse (allowed types, 16 KiB, never the page's own nodes) adds nothing to the page but does not fail the build.
+FAQs are written in the body with the `:::faq` shortcode, which also makes the page's `FAQPage` JSON-LD.
 
 Slugs `page`, `feed`, `category` and `tag` are reserved for routes. `related` entries must point at existing content.
 

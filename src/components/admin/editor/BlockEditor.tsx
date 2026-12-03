@@ -10,8 +10,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadMedia } from "@/app/admin/_actions/shared";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { editorExtensions, fidelity, isSafeUrl, ProtectedBlock } from "@/lib/editor/markdown";
+import { parseFaqSource } from "@/lib/mdx/faq";
 import { embedUrl } from "@/lib/mdx/shortcodes";
 import { Dialog } from "../Dialog";
+import { EMPTY_FAQ, FaqDialog } from "./FaqDialog";
 import { GenerateImageDialog, type GenerateOptions } from "../GenerateImageDialog";
 import { GenerateInfographicDialog } from "../GenerateInfographicDialog";
 import { GenerateVideoDialog, type InsertedVideo } from "../GenerateVideoDialog";
@@ -80,7 +82,7 @@ function describe(source: string): string {
   if (source.startsWith("<!--")) return "Hidden note (HTML comment, not shown to readers)";
   if (source.startsWith("<")) return "Raw HTML/JSX (kept as-is; not rendered on the site)";
   const name = /^:{2,}([a-z][\w-]*)/.exec(source)?.[1] ?? "shortcode";
-  const labels: Record<string, string> = { callout: "Callout", button: "Button", figure: "Image with caption", gallery: "Gallery", details: "Collapsible details", toc: "Table of contents", quote: "Pull quote", skills: "Skills grid", timeline: "Experience timeline", video: "Video", audio: "Audio", embed: "Embedded video" };
+  const labels: Record<string, string> = { callout: "Callout", button: "Button", figure: "Image with caption", gallery: "Gallery", details: "Collapsible details", toc: "Table of contents", quote: "Pull quote", skills: "Skills grid", timeline: "Experience timeline", video: "Video", audio: "Audio", embed: "Embedded video", faq: "FAQ (questions and answers)" };
   return labels[name] ?? `Shortcode “${name}” (not supported by the site; shown as text)`;
 }
 
@@ -88,13 +90,21 @@ function ProtectedView({ node, updateAttributes, deleteNode, selected }: NodeVie
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(node.attrs.source));
   const source = String(node.attrs.source);
+  // An FAQ block opens its question/answer form (D-130); "Edit source" stays for anything the form cannot show.
+  const [faq, setFaq] = useState<ReturnType<typeof parseFaqSource>>(null);
+  const faqDraft = /^:{3,}faq\b/.test(source) ? parseFaqSource(source) : null;
   return (
     <NodeViewWrapper className={`not-prose my-4 rounded-xl border bg-surface-muted p-3 ${selected ? "border-brand-500 ring-2 ring-brand-500/30" : "border-slate-200 dark:border-white/10"}`} data-drag-handle>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{describe(source)}</span>
         <span className="flex flex-wrap gap-1">
+          {faqDraft && (
+            <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-accent-text hover:bg-white dark:hover:bg-white/10" onClick={() => setFaq(faqDraft)}>
+              Edit questions
+            </button>
+          )}
           <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-accent-text hover:bg-white dark:hover:bg-white/10" onClick={() => { setDraft(source); setOpen(true); }}>
-            Edit
+            {faqDraft ? "Edit source" : "Edit"}
           </button>
           <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-white dark:hover:bg-white/10" onClick={() => deleteNode()}>
             Remove
@@ -108,6 +118,7 @@ function ProtectedView({ node, updateAttributes, deleteNode, selected }: NodeVie
           <Textarea id="pb-source" rows={10} value={draft} onChange={(e) => setDraft(e.target.value)} className="font-mono text-xs" data-autofocus />
         </Field>
       </Dialog>
+      {faq && <FaqDialog initial={faq} applyLabel="Apply" onClose={() => setFaq(null)} onApply={(next) => { updateAttributes({ source: next }); setFaq(null); }} />}
     </NodeViewWrapper>
   );
 }
@@ -123,7 +134,7 @@ const ProtectedBlockView = ProtectedBlock.extend({
  * ------------------------------------------------------------------------------------------- */
 
 type BlockDef = { id: string; label: string; keywords: string; run: (e: Editor, ui: InserterUi) => void };
-type InserterUi = { pickImage: () => void; generateImage: () => void; generateVideo: () => void; infographic: () => void; ask: (q: AskRequest) => void };
+type InserterUi = { pickImage: () => void; generateImage: () => void; generateVideo: () => void; infographic: () => void; faq: () => void; ask: (q: AskRequest) => void };
 type AskRequest = { title: string; fields: { name: string; label: string; hint?: string; placeholder?: string; options?: string[] }[]; submit: (v: Record<string, string>) => string | null };
 
 const insertShortcode = (e: Editor, source: string) => e.chain().focus().insertContent({ type: "protectedBlock", attrs: { source } }).run();
@@ -208,6 +219,7 @@ export const BLOCKS: BlockDef[] = [
         },
       }),
   },
+  { id: "faq", label: "FAQ (questions and answers)", keywords: "faq questions answers frequently asked schema structured data", run: (_e, ui) => ui.faq() },
   { id: "details", label: "Collapsible details", keywords: "accordion toggle", run: (e) => insertShortcode(e, ':::details{summary="More"}\nHidden text.\n:::') },
   { id: "toc", label: "Table of contents", keywords: "contents toc", run: (e) => insertShortcode(e, "::toc") },
 ];
@@ -382,6 +394,8 @@ export function BlockEditor({
   const [generating, setGenerating] = useState<{ kind: "image" | "video"; hint?: string } | null>(null);
   /** Open "Make an infographic" dialog, with the selection or section as its focus (D-141). */
   const [infographic, setInfographic] = useState<{ hint: string } | null>(null);
+  /** The FAQ block's form, for a new block (D-130). */
+  const [faqOpen, setFaqOpen] = useState(false);
   /** `file` is set for a pasted or dropped image: it is uploaded (with the alt text) when the author clicks Insert. */
   const [imageDialog, setImageDialog] = useState<{ src: string; alt: string; width: number; height: number; file?: File } | null>(null);
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -441,7 +455,7 @@ export function BlockEditor({
     setPasteError(null);
     setInfographic({ hint: generationHint() });
   }
-  const ui: InserterUi = { pickImage: () => setPicker(true), generateImage: () => openGenerate("image"), generateVideo: () => openGenerate("video"), infographic: openInfographic, ask: (q) => setAsk({ ...q, values: {} }) };
+  const ui: InserterUi = { pickImage: () => setPicker(true), generateImage: () => openGenerate("image"), generateVideo: () => openGenerate("video"), infographic: openInfographic, faq: () => setFaqOpen(true), ask: (q) => setAsk({ ...q, values: {} }) };
   const uiRef = useRef(ui);
   useEffect(() => {
     uiRef.current = ui;
@@ -692,6 +706,7 @@ export function BlockEditor({
         <GenerateVideoDialog open={generating?.kind === "video"} onClose={() => setGenerating(null)} title={generate.title} hint={generating?.hint ?? ""} context={mediaContext}
           options={generate.video} postId={generate.postId} onInsert={(v) => { setGenerating(null); insertVideo(v); }} />
       )}
+      {faqOpen && <FaqDialog initial={EMPTY_FAQ} applyLabel="Insert" onClose={() => setFaqOpen(false)} onApply={(source) => { setFaqOpen(false); if (editor) insertShortcode(editor, source); }} />}
       {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={closeImageDialog} onInsert={confirmImage} />}
 
       {ask && (

@@ -104,6 +104,7 @@ export default async function PreviewPage({ params }: Props) {
     noindex: p.noindex === true,
     membersOnly: p.membersOnly === true,
     previewPercent: typeof p.previewPercent === "number" ? p.previewPercent : undefined,
+    customJsonLd: str(p.customJsonLd) || undefined,
   };
   const check = collectionSchema(collection).safeParse(candidate);
   const issues = check.success ? [] : check.error.issues.map((i) => `${i.path.join(".") || "post"}: ${i.message}`);

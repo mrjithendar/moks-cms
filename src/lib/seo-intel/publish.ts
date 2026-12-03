@@ -6,6 +6,10 @@ import { audit } from "../audit";
 import { toIsoOffset } from "../dates-iso";
 import { enqueue, PermanentJobError } from "../jobs";
 import { log } from "../log";
+import { extractFaq, faqItems } from "../mdx/faq-markup";
+import { previewPercentFor, sitePreviewPercent, splitForMembers } from "../members";
+import { pageNodeIds, parseCustomJsonLd } from "../seo/custom-jsonld";
+import { structuredDataSummary } from "../seo/structured-data-checks";
 import { updatePost, type Actor } from "../posts";
 import { getAutosave, getRevision } from "../revisions";
 import { applyChanges, effectiveTitle, isSubstantive, type Change } from "./changeset";
@@ -172,9 +176,36 @@ export async function publishDueDrafts(now = new Date()): Promise<number> {
 // --- Post-publish verification ----------------------------------------------------------------------------------
 
 export type Check = { key: string; ok: boolean; detail: string };
+/** The post's own structured data beyond the article (D-130): its FAQ questions and its custom JSON-LD types. */
+export type ExpectedStructured = { faqQuestions: number; customTypes: string[] };
+
+/**
+ * What the live page should carry for a post row: the answered questions of the FAQ blocks readers can see (the public
+ * part of a members-only post) and the types of its custom JSON-LD when that is valid.
+ */
+export async function expectedStructured(row: { body: string; custom_json_ld?: string | null; members_only?: boolean; preview_percent?: number | null }, url: string): Promise<ExpectedStructured> {
+  let body = row.body;
+  if (row.members_only) {
+    const { effectiveEnv } = await import("../runtime-settings");
+    const split = splitForMembers(body, previewPercentFor(row.preview_percent, sitePreviewPercent(await effectiveEnv())));
+    if (split.rest) body = split.preview;
+  }
+  const custom = parseCustomJsonLd(row.custom_json_ld, pageNodeIds({ pageUrl: url, siteUrl: new URL(url).origin }));
+  return { faqQuestions: faqItems(extractFaq(body)).length, customTypes: custom.ok ? custom.types : [] };
+}
+
+/** FAQPage and custom JSON-LD: well-formed, matching the page, within the site's rules, and what the post has. */
+function structuredCheck(html: string, url: string, canonical: string | null, want?: ExpectedStructured): Check {
+  const sd = structuredDataSummary(html, url, { canonical });
+  const problems = sd.problems.filter((p) => p.severity === "error").map((p) => p.message);
+  if (want && want.faqQuestions !== sd.faqQuestions) problems.push(`FAQPage lists ${sd.faqQuestions} question(s); the post's FAQ block has ${want.faqQuestions}.`);
+  if (want && want.customTypes.length > 0 && sd.customBlocks === 0) problems.push(`The post's custom JSON-LD (${want.customTypes.join(", ")}) is not on the page.`);
+  const found = [sd.faqQuestions ? `FAQPage with ${sd.faqQuestions} question(s)` : "", sd.customTypes.length ? `custom JSON-LD (${sd.customTypes.join(", ")})` : ""].filter(Boolean).join(", ");
+  return { key: "structured_data", ok: problems.length === 0, detail: problems.length ? problems.join(" ").slice(0, 500) : found || "no FAQPage or custom JSON-LD" };
+}
 
 /** What a published page must look like before anything is submitted to search engines. */
-export function verifyHtml(html: string, status: number, headers: Record<string, string>, expect: { url: string; title: string }, production = isProductionEnv()): Check[] {
+export function verifyHtml(html: string, status: number, headers: Record<string, string>, expect: { url: string; title: string; structured?: ExpectedStructured }, production = isProductionEnv()): Check[] {
   const canonical = /<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+)["'][^>]*rel=["']canonical["']/i.exec(html);
   const canon = canonical?.[1] ?? canonical?.[2] ?? null;
   const robotsMeta = /<meta[^>]+name=["']robots["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1] ?? "";
@@ -199,6 +230,7 @@ export function verifyHtml(html: string, status: number, headers: Record<string,
     { key: "indexable", ok: production ? !noindex : true, detail: noindex ? (production ? "page is noindex" : "noindex (expected outside production)") : "indexable" },
     { key: "title", ok: title.includes(expect.title), detail: `<title> "${title.slice(0, 120)}"` },
     { key: "json_ld", ok: ldOk, detail: ld.length ? `${ld.length} JSON-LD block(s)${ldOk ? "" : ", invalid"}` : "no JSON-LD" },
+    structuredCheck(html, expect.url, canon, expect.structured),
   ];
 }
 
@@ -207,7 +239,7 @@ export type VerifyDeps = { fetcher?: PageFetcher; now?: Date; submit?: (db: Db, 
 /** Job: fetch the live URL, check it, then submit (or alert + offer rollback). Retries for cache propagation. */
 export async function verifyDraft(draftId: string, attempt: number, reason: "publish" | "rollback", deps: VerifyDeps = {}) {
   const db = await getDb();
-  const [r] = rowsOf<Record<string, unknown>>(await db.execute(sql`select d.*, p.collection, p.slug, p.title, p.seo_title from seo_drafts d join post p on p.id = d.article_id where d.id = ${draftId}`));
+  const [r] = rowsOf<Record<string, unknown>>(await db.execute(sql`select d.*, p.collection, p.slug, p.title, p.seo_title, p.body as post_body, p.custom_json_ld as post_custom_json_ld, p.members_only as post_members_only, p.preview_percent as post_preview_percent from seo_drafts d join post p on p.id = d.article_id where d.id = ${draftId}`));
   if (!r) throw new PermanentJobError("draft not found");
   const d = normalize(r);
   const path = `/${r.collection}/${r.slug}`;
@@ -218,7 +250,8 @@ export async function verifyDraft(draftId: string, attempt: number, reason: "pub
   let checks: Check[];
   try {
     const res = await fetcher(url);
-    checks = verifyHtml(res.body, res.status, res.headers, { url, title: effectiveTitle({ title: String(r.title), description: "", seoTitle: (r.seo_title as string | null) ?? null, seoDescription: null }) });
+    const structured = await expectedStructured({ body: String(r.post_body ?? ""), custom_json_ld: (r.post_custom_json_ld as string | null) ?? null, members_only: r.post_members_only === true, preview_percent: (r.post_preview_percent as number | null) ?? null }, url);
+    checks = verifyHtml(res.body, res.status, res.headers, { url, title: effectiveTitle({ title: String(r.title), description: "", seoTitle: (r.seo_title as string | null) ?? null, seoDescription: null }), structured });
   } catch (e) {
     checks = [{ key: "fetch", ok: false, detail: (e as Error).message.slice(0, 200) }];
   }

@@ -15,7 +15,7 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 - Standard blocks map 1:1: paragraphs, H2–H6 (the title is H1), bold/italic/strike/inline code/links, bulleted,
   numbered and task lists, quotes, dividers, code blocks with language, tables, images with alt text.
 - Shortcodes (`:::callout`, `:::figure`, `:::gallery`, `::button`, `::embed`, `::video`, `::audio`, `:::details`,
-  `::toc`), HTML comments and raw HTML/JSX blocks become **protected blocks**: shown as cards, edited as source,
+  `:::faq`, `::toc`), HTML comments and raw HTML/JSX blocks become **protected blocks**: shown as cards, edited as source,
   serialized byte for byte. Unknown shortcodes are preserved too (rendered as plain text on the site).
 - Before opening visually, `fidelity()` round-trips the document. If anything meaningful would change (e.g. inline
   raw HTML), the editor opens in **Markdown** mode with the reason, and switching to visual asks first.
@@ -77,6 +77,33 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
   configured or the key's or its team's budget is used up. Same permission as editing the post or page; 30 suggestions
   per person per 10 minutes. Code: `src/lib/seo/meta-suggest.ts`, `meta-suggest-rules.ts`,
   `src/components/admin/editor/SeoSuggest.tsx`, `src/app/admin/_actions/seo-suggest.ts`.
+- **FAQ block** (Insert block → FAQ, D-130): a form with a section title, an optional introduction and question/answer
+  pairs (answers in Markdown: bold, links, lists, code; no headings). It writes a `:::faq` shortcode into the body:
+
+  ```md
+  :::faq{title="Upgrade questions"}
+  ### How long does an upgrade take?
+
+  About **ten minutes** per node.
+  :::
+  ```
+
+  The page shows a section with the title as an H2 and each question as an H3 with its answer under it (real
+  headings: screen readers jump between them; they get ids and a place in the table of contents). The same parse gives
+  the page's `FAQPage` JSON-LD (`lib/mdx/faq.ts` `faqParts()` decides what is a question; `compileMdx` collects the
+  rendered blocks), so the markup says exactly what readers see: a question without an answer is shown but left out,
+  and on a members-only post only an FAQ in the public preview is marked up. In the editor the block is a protected
+  block (kept byte for byte); its card has **Edit questions** (the form) and **Edit source**. Pages get FAQPage too.
+- **Custom structured data (JSON-LD)** (sidebar → Search appearance, D-130): extra schema.org JSON for something the
+  post shows that the site does not describe by itself. Allowed `@type`s: HowTo, SoftwareSourceCode,
+  SoftwareApplication, WebApplication, Course, LearningResource, Event, Dataset, VideoObject, Review, ClaimReview,
+  Product, Book, ItemList, DefinedTermSet, Quiz. Refused: the page's own kinds (Article, BlogPosting, NewsArticle,
+  CreativeWork, WebPage, WebSite, FAQPage, Organization, Person, BreadcrumbList …), any `@id` the page uses for its own
+  nodes (the page URL, `#article`, `#faq`, the publisher, the website, the author), a `@context` other than
+  schema.org or below the top, keywords other than `@type`, `@id`, `@value`, `@language`, `@list`, more than 16 KiB or
+  12 levels. Checked as you type, again when saving (a note on a draft; it blocks publishing) and when the page is
+  rendered (an invalid value adds nothing). Emitted as its own `<script type="application/ld+json"
+  data-jsonld="custom">`; the API and MDX frontmatter field is `customJsonLd`. Mark up only what the post shows.
 - Focus mode hides the admin chrome; on phones the settings open as a full-screen drawer.
 
 ## Saving and publishing

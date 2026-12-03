@@ -1,6 +1,7 @@
-import type { Root } from "mdast";
+import type { Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
+import { FAQ_DEFAULT_TITLE, faqParts, type FaqFound } from "./faq";
 
 /**
  * Shortcodes via Markdown directives (remark-directive). Only these names and attributes are honoured;
@@ -18,6 +19,7 @@ import { visit } from "unist-util-visit";
  *   ::video{src="/media/<id>/clip.mp4" poster="/media/<id>/still.jpg" caption="…" ratio="16:9|4:3|1:1|9:16"}
  *   ::audio{src="/media/<id>/episode.mp3" caption="…"}
  *   ::embed{src="https://www.youtube.com/watch?v=…" title="…"}   (YouTube or Vimeo only)
+ *   :::faq{title="…"}  ### Question?  Answer …  ### Question?  Answer …  :::   (FAQ section + FAQPage JSON-LD; faq.ts)
  *
  * Video and audio must be uploads served from /media/. Embeds use the providers' privacy modes
  * (youtube-nocookie.com, Vimeo dnt=1), load lazily and are sandboxed.
@@ -101,8 +103,17 @@ function figure(n: DirectiveNode, media: Record<string, unknown>, caption: strin
   data.hChildren = [media, ...(caption ? [{ type: "element", tagName: "figcaption", properties: {}, children: [text(caption)] }] : [])];
 }
 
-export function remarkShortcodes() {
+export type ShortcodeOptions = {
+  /**
+   * Called once per body, after every shortcode is rendered, with the FAQ blocks exactly as the page shows them (in
+   * order). lib/mdx/faq-markup.ts turns them into the FAQPage JSON-LD.
+   */
+  onFaq?: (found: FaqFound[]) => void;
+};
+
+export function remarkShortcodes(options: ShortcodeOptions = {}) {
   return (tree: Root) => {
+    const faq: FaqFound[] = [];
     visit(tree, (node) => {
       const n = node as unknown as DirectiveNode;
       if (n.type !== "containerDirective" && n.type !== "leafDirective" && n.type !== "textDirective") return;
@@ -129,6 +140,24 @@ export function remarkShortcodes() {
         const size = ["small", "medium", "large"].includes(attrs.size ?? "") ? attrs.size! : "large";
         data.hProperties = { className: n.name === "gallery" ? ["shortcode-gallery", `align-${align}`] : ["shortcode-figure", `align-${align}`, `size-${size}`] };
         if (attrs.caption) n.children.push({ type: "paragraph", data: { hName: "figcaption" }, children: [text(attrs.caption)] });
+        return;
+      }
+      if (n.name === "faq" && n.type === "containerDirective") {
+        // A section with its title (H2), then each question as an H3 with its answer under it: real headings, so screen
+        // readers can jump between questions and each one gets an id (rehype-slug) and a place in the table of contents.
+        const children = n.children as RootContent[];
+        const label = (children[0]?.data as { directiveLabel?: boolean } | undefined)?.directiveLabel ? children.shift() : undefined;
+        const { intro, items } = faqParts(children);
+        const title = attrs.title?.trim() || (label ? toString(label).trim() : "") || FAQ_DEFAULT_TITLE;
+        data.hName = "section";
+        data.hProperties = { className: ["shortcode-faq"] };
+        const div = (className: string, kids: unknown[]) => ({ type: "paragraph", data: { hName: "div", hProperties: { className: [className] } }, children: kids });
+        n.children = [
+          { type: "heading", depth: 2, children: [text(title)] },
+          ...intro,
+          ...items.map((item) => div("faq-item", [{ ...item.heading, depth: 3 }, ...(item.answer.length ? [div("faq-answer", item.answer)] : [])])),
+        ];
+        faq.push({ title, items });
         return;
       }
       if (n.name === "details" && n.type === "containerDirective") {
@@ -219,5 +248,6 @@ export function remarkShortcodes() {
       data.hName = n.type === "textDirective" ? "span" : "p";
       data.hChildren = [{ type: "text", value: toString(n as never) }];
     });
+    options.onFaq?.(faq);
   };
 }
