@@ -64,7 +64,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <AdminHeader
         title="Posts"
         description="Write, review, schedule and publish articles, news and projects."
-        actions={<Link href="/admin/posts/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New post</Link>}
+        actions={<>
+          <Link href="/admin/posts/seo" className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Bulk SEO editing</Link>
+          <Link href="/admin/posts/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New post</Link>
+        </>}
       />
       {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">{error}</p>}
       <nav aria-label="Filter by status" className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 text-sm">

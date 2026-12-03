@@ -129,6 +129,21 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "bulk-seo",
+    kind: "guide",
+    section: "Content",
+    title: "Bulk SEO editing",
+    summary: "Edit the SEO title, meta description and noindex of many posts in one table.",
+    href: "/admin/posts/seo",
+    keywords: ["seo", "meta description", "search title", "noindex", "bulk", "many posts", "snippet"],
+    body: [
+      "Posts → Bulk SEO editing lists posts with their SEO title, meta description and noindex as fields you can change in place. The counters are the editor's: the SEO title shows its length (at most 110), the meta description its length out of 160 (50–160). An empty field uses the post title or the summary, shown greyed in the field.",
+      "Filter by section and category, and show only posts with a missing SEO title, a missing or short meta description (under 70 characters, what the SEO checks flag), or noindex. Authors see their own posts only.",
+      "Save changes saves the changed rows only. Each row is saved like Update in the editor: the same checks, a new revision and an entry in the audit log. A row that fails keeps your edit and says why: an invalid value (a published post's SEO title needs at least 10 characters, its meta description at least 50), a post you may not edit, or a newer save of that post elsewhere. For the last one, Load latest takes the newer version, and Overwrite with mine replaces only its SEO fields on the next Save.",
+      "Unsaved edits stay in the page until you save them; leaving the page asks first.",
+    ],
+  },
+  {
     id: "editor",
     kind: "guide",
     section: "Content",

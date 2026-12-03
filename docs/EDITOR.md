@@ -163,6 +163,13 @@ edit/preview/duplicate/trash per row, bulk publish/draft/archive/trash, and in T
 (confirmed). Duplicates are drafts with a unique `-copy` slug. Pages: search, trash/restore/delete, menu order,
 SEO fields, revisions; bundled policy drafts (content/pages) are offered for review and never auto-published.
 
+Bulk SEO editing (`/admin/posts/seo`, linked from Posts, D-123): the SEO title, meta description and noindex of many
+posts as fields in one table, with the editor's counters (`src/lib/seo/field-limits.ts`). Filters: missing SEO title,
+missing or short meta description (under 70 characters, the SEO checks' minimum), noindex, section, category. Save
+sends the changed rows only; each is saved like the editor's Update (`saveExisting` in `actions.ts`: permission,
+validation, the row's loaded version, a revision and an audit entry). A row that fails keeps its edit and shows why;
+a version conflict offers Load latest or Overwrite with mine (only the SEO fields of the newer version are replaced).
+
 ## Permissions (existing roles)
 
 | | admin | author | user |
