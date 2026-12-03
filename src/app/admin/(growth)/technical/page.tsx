@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Empty, fmtWhen, Section } from "@/components/seo/ui";
 import { latestScan } from "@/lib/seo-intel/technical";
+import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Technical health" };
 
@@ -45,6 +47,7 @@ export default async function TechnicalPage({ searchParams }: { searchParams: Pr
           </Section>
         </>
       )}
+      <SettingsElsewhere href={settingsHref("robots")}>The AI crawler policy and the extra robots.txt rules this audit checks are in Settings → Search &amp; SEO → Robots.txt &amp; AI crawlers.</SettingsElsewhere>
     </>
   );
 }

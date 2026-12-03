@@ -156,7 +156,7 @@ describe("settings reference", () => {
     const text = norm(settingsReference().map((g) => `${g.title} ${g.description ?? ""} ${g.rows.map((r) => `${r.name} ${r.help ?? ""}`).join(" ")}`).join(" "));
     const files = [
       "src/app/admin/appearance/panels.tsx",
-      ...["social", "indexnow", "media-generation", "rag", "storage", "StorageForm", "EmailSettings"].map((f) => `src/app/admin/settings/sections/${f}.tsx`),
+      ...["social", "indexnow", "media-generation", "rag", "storage", "StorageForm", "EmailSettings", "RobotsSettings"].map((f) => `src/app/admin/settings/sections/${f}.tsx`),
     ];
     const missing: string[] = [];
     for (const f of files) {
