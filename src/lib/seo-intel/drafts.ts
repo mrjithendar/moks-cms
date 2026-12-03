@@ -130,7 +130,8 @@ export async function validationContext(db: Db, s: SeoSettings, articleId: strin
   };
 }
 
-async function topQueriesFor(db: Db, path: string) {
+/** A path's top Search Console queries of its last 28 days of data (also read by the editors' SEO suggestions, D-131). */
+export async function topQueriesFor(db: Db, path: string) {
   const url = `${siteOrigin().origin}${path}`;
   return rowsOf<{ query: string; impressions: number; clicks: number; position: number | null }>(
     await db.execute(sql`

@@ -9,7 +9,7 @@ model, and it keeps no price table and no budget of its own.
 
 | Runtime | Client | Calls |
 |---|---|---|
-| Web app | `src/lib/llm/client.ts` | SEO drafts and keyword intents (`src/lib/seo-intel/model-calls.ts`), SEO enrichment (`seo-intel/llm.ts`), AI visibility (`seo-intel/ai-visibility.ts`), the Python practice tutor (`practice/ai/tutor.ts`), media library alt text suggestions (`media-gen/alt-text.ts`, D-132) |
+| Web app | `src/lib/llm/client.ts` | SEO drafts and keyword intents (`src/lib/seo-intel/model-calls.ts`), SEO enrichment (`seo-intel/llm.ts`), AI visibility (`seo-intel/ai-visibility.ts`), the Python practice tutor (`practice/ai/tutor.ts`), media library alt text suggestions (`media-gen/alt-text.ts`, D-132), the editors' SEO title and meta description suggestions (`seo/meta-suggest.ts`, D-131) |
 | SEO agent | `seo-agent/app/llm_gateway.py` | every flow, crew, content flow, report, and Ask the Blog |
 
 Both speak LiteLLM's OpenAI-compatible Chat Completions API, because an alias may point at any provider and that is
@@ -126,6 +126,8 @@ When a budget is used up, LiteLLM refuses the call with HTTP 422 `budget_exceede
 - the tutor says it reached its budget;
 - Suggest alt text says so and suggests nothing; a bulk alt text run stops with the reason (both also check the key's
   and team's budget in `/key/info` first, D-132);
+- the post and page editors' ✨ Suggest title / Suggest description buttons are switched off with the reason (read
+  from `/key/info` at most once a minute while an editor is open, and again before each call, D-131);
 - the AI & SEO admin pages show a banner.
 
 What moks-cms still limits, because these are not money: the tutor's requests per person per day, the enrichment's

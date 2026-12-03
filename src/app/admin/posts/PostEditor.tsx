@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
+import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import type { Source } from "@/db/schema";
@@ -458,9 +459,11 @@ export function PostEditor({
             <Field label="SEO title (optional)" htmlFor="seoTitle" hint={`${seoTitleCount(v.seoTitle)}. Defaults to the post title.`}>
               <Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={SEO_TITLE_MAX} onChange={(e) => set("seoTitle", e.target.value || null)} />
             </Field>
+            <SeoSuggest field="seoTitle" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoTitle} onPick={(t) => set("seoTitle", t)} />
             <Field label="Meta description" optional htmlFor="seoDescription" hint={`${metaDescriptionCount(v.seoDescription)}. Shown in search results; defaults to the summary.`}>
               <Textarea id="seoDescription" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
             </Field>
+            <SeoSuggest field="seoDescription" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoDescription} onPick={(t) => set("seoDescription", t)} />
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} />
               <span>Hide from search engines (noindex; left out of sitemaps)</span>
