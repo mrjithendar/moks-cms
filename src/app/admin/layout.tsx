@@ -107,6 +107,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/crewai/config", label: "CrewAI import / export", section: "Site settings" },
           { href: "/admin/automation/skills", label: "Skills", section: "Site settings" },
           { href: "/admin/users", label: "Users", section: "Site settings" },
+          { href: "/admin/privacy", label: "Privacy requests", section: "Site settings" },
           { href: "/admin/system", label: "System status", section: "Operations" },
           { href: "/admin/cache", label: "Cache", section: "Operations" },
           { href: "/admin/sync", label: "Data sync", section: "Operations" },

@@ -21,6 +21,7 @@ const REVIEWED: Record<string, string> = {
   "invoice.token": "the client's invoice link (/invoice/<token>): a restore must keep the links already emailed working",
   "seo_ask_log.feedback_token": "lets an anonymous reader rate one Ask the Blog answer; grants nothing else",
   "seo_reports.request_hash": "a hash of a report request, to find duplicates: not a secret",
+  "privacy_request.email_hash": "a keyed hash of an address that was exported or erased, to confirm an erasure later (D-139): not a secret",
 };
 
 describe("the backup catalogue", () => {

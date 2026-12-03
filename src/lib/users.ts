@@ -40,7 +40,7 @@ const slugFrom = (name: string, id: string) =>
  * End every session of a user, wherever sessions live (Redis or Postgres). Sessions in Redis carry a copy of the
  * user, so a role change or ban only takes effect once they are gone.
  */
-async function endSessions(userId: string) {
+export async function endSessions(userId: string) {
   const db = await getDb();
   await db.delete(schema.session).where(eq(schema.session.userId, userId));
   await (await (await getAuth()).$context).internalAdapter.deleteUserSessions(userId);

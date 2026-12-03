@@ -1520,56 +1520,34 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   restoring a page now purges both sitemaps too (it purged neither before).
 - **Open.** One page, no pagination: fine at today's size; split it (like `generateSitemaps()` for the XML) if the site
   ever holds thousands of articles.
-## D-127 Cornerstone articles: a flag on the post, a link priority after the cut-off, a stale reminder (owner plan 2026-12-03)
 
-- **Why.** The owner's SEO/CMS gap plan (item 10): mark the site's key articles so internal linking favours them and so
-  they are not left to go stale.
-- **The flag.** `post.cornerstone` (migration 0050, `boolean not null default false`), set in the post editor (Search
-  appearance → Cornerstone article). It is a row field, not frontmatter: readers never see it, it is not in the public
-  content schema, and changing only it is not a visible change (no Cloudflare purge, no IndexNow, no RAG sync). It is
-  saved through the normal save path (`updatePost`: permission, version check, revision, audit), so whoever may edit a
-  post may flag it, as with noindex. The posts list filters by it ("Cornerstone only") and marks such posts; the REST
-  API returns and accepts `cornerstone`.
-- **Link priority.** `links.cornerstoneBonus` (Settings → Search & SEO → Content & links) is added to a cornerstone
-  target's score after the relevance cut-off, like the series and orphan bonuses. It only reorders targets that already
-  qualify; it never lets a below-cut-off target in, and every limit still applies (docs/seo/INTERNAL_LINKING.md). It
-  starts empty (null) = no bonus: the owner sets the number (rule: no preset values). Orphans are still tried first. The
-  SEO settings form gained "optional numbers" (`OPTIONAL_NUMBERS` in settings-meta.ts): an empty field saves null, not 0.
-- **Stale reminder.** "Substantively updated" is the post's existing update date: `updated_at`, falling back to
-  `published_at`. It moves only when an editor ticks "Substantive update" when saving a published post, or when an
-  approved SEO draft is published as substantive; autosaves (the `autosave` table) and ordinary saves (`saved_at`)
-  never move it. A published cornerstone article whose date is `thresholds.cornerstoneStaleDays` (default 180, the
-  owner's number; 0 = off) or more days old is:
-  - a recommendation, category `cornerstone_stale` (rule `cornerstone_stale.days_since_update`; fingerprint includes
-    the date, so after a refresh the next reminder is a new one). Its AI draft category is `freshness`. A pending,
-    unreviewed reminder that a run no longer produces (the article was updated, unflagged, unpublished, or the setting
-    changed) is deleted by that run, unless an SEO draft names it; reviewed ones keep their decision.
-  - listed in the weekly and monthly briefings (`staleCornerstones`, `cornerstoneStaleDays` in the payload; computed
-    at generation, not limited to the period): admin report page, email text, CSV, and the agent's PDF and narrative
-    facts (seo-agent `reports_pdf.py`, `crews/report.py`). Briefings stored before this have no such list.
-- **Not changed.** The v1 related-article candidates (`internalLinkRule`), the 18-month `freshness` audit finding and
-  the ML priority model's category features (`seo_ml/priority.py`; a `cornerstone_stale` outcome has no category
-  one-hot, like any category the model was not trained on).
-## D-123 Bulk SEO editing saves each row like the editor's Update (owner plan P3, 2026-12-03)
+## D-139 Personal-data export and erasure: one inventory, comments anonymised, tax records kept (owner plan P19, 2026-12-03)
 
-- **What.** Posts → Bulk SEO editing (`/admin/posts/seo`) is a table of posts with their SEO title, meta description
-  and noindex as fields that can be changed in place, filtered by missing SEO title, missing or short meta description,
-  noindex, section and category. Save sends the changed rows only.
-- **One save path.** `bulkSeoAction` (`src/app/admin/posts/actions.ts`) saves each row through `saveExisting`, the
-  same function the editor's Save draft / Update now calls (`updatePost` with the row's loaded version and
-  `incompleteDrafts`). So a bulk edit gets the editor's permission check (authors only their own posts), the same
-  validation (a published post's SEO title 10–110 characters, meta description 50–160; an incomplete draft is saved
-  with what to fix), the optimistic version check, and one transaction with a revision and an audit entry. There is no
-  second save path. The patch holds only the three SEO fields, so a row's other fields keep their stored values.
-- **Rows fail on their own.** A row that fails (a newer save elsewhere, an invalid value, no permission) is reported
-  with its reason; the other rows are still saved. The browser keeps the failed rows' edits. A version conflict offers
-  Load latest or Overwrite with mine, as the editor does; overwriting replaces only the SEO fields of the newer version.
-  A batch holds at most 200 rows, the same cap as the list's bulk status actions.
-- **"Short" is the SEO checks' number.** The editor's counter says 50–160 and validation refuses less than 50 on
-  anything but a draft, so on published posts a description under 50 cannot exist. The filter instead uses the
-  minimum the SEO checks flag: `DESCRIPTION_CHARS.min` (70) in `src/lib/seo-intel/technical.ts`, the same 70 the
-  article audit calls short. "Missing" is a post with no meta description of its own (the summary is used).
-- **One set of counters.** The numbers the post editor used inline (SEO title 110; summary and meta description
-  50–160) and its counter texts are in `src/lib/seo/field-limits.ts`, read by the editor and the bulk view. The numbers
-  did not change. The page editor still has its own copy.
-- **Not done.** Post locking (P16) will decide what a locked post does here. The view edits posts only, not pages.
+- **Why.** People could delete their Python practice data and download it, but not their account or the rest of what
+  the site keeps about them, and an admin had no way to answer "send me / delete my data" without the database.
+- **One inventory.** `src/lib/privacy/inventory.ts` lists every table of the whole database (the SEO agent's too) that
+  ties rows to a person by account id or email address, with what the export holds and whether an erasure erases,
+  anonymises or keeps them. `tests/privacy-inventory.test.ts` reads the migrated catalogue: a new `user_id`, `email`,
+  `…_email`, `…_by_id` column or foreign key to `user` fails until it is classified; foreign keys must agree with the
+  treatment; docs/PRIVACY.md must list each table. Erasing a person with a row in every table is tested end to end.
+- **Comments are anonymised, not deleted** (owner): `comment.user_id` becomes nullable (migration 0052, catalogue-only)
+  and the erasure clears it; readers see "Former member". The foreign key stays ON DELETE CASCADE, so Admin → Users →
+  Delete keeps its behaviour; the guide points people's requests to Privacy requests instead.
+- **Invoices and payments are kept** (tax law) with the name and email they were issued under, and listed to the person
+  on the confirmation page and in the email afterwards. Bookings keep their slot, without attendee details. The audit
+  log keeps its entries with the email, name and account id replaced ("erased user"); IP addresses stay until
+  AUDIT_LOG_RETENTION_DAYS. Staff attribution columns on site records (`created_by`, `decided_by`, `actor`…) get the
+  same replacement, found from the catalogue at run time.
+- **Re-authentication = a fresh session.** The site signs in with a password, Google or GitHub (no magic links), so the
+  one mechanism that covers all three is Better Auth's fresh-session rule already used for connecting sign-in methods:
+  a sign-in within the last hour (`FRESH_SESSION_SECONDS`), for the person's request and for an admin's erasure.
+- **The confirmation is a signed, expiring, single-use link** (HMAC-SHA256 over request, account and expiry, key derived
+  from BETTER_AUTH_SECRET; 24 hours, a security window chosen like a password reset's). It opens a page that shows what
+  will happen; only its button deletes, because mail scanners open links. Without working email the account page says
+  so and offers no button (rule 8); an admin can still erase.
+- **Admin erasure** types the address again, refuses the admin's own account, the only admin and accounts that own
+  posts (the existing `deleteUser` rule), and works for an address without an account.
+- **Records, not data.** `privacy_request` holds what was asked, by whom, when and counts; exports go straight to the
+  browser. The address is cleared when its erasure completes; a keyed hash stays to recognise it later. Backups treat
+  the table like the audit log (append). A restore of an older backup brings an erased account back: the admin page
+  flags it for a second erasure (re-erasing automatically during a restore was left out: the restore is generic).

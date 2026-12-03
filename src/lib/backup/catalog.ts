@@ -31,6 +31,8 @@ export const POLICIES: Record<string, Policy> = {
   user: { mode: "merge" },
   account: { mode: "merge", omit: ["password", "access_token", "refresh_token", "id_token"] },
   audit_log: { mode: "append" },
+  // The record of personal-data exports and erasures (D-139): an older backup must not take back a newer erasure's record.
+  privacy_request: { mode: "append" },
   // Credentials.
   session: { mode: "exclude", reason: "sign-in sessions (credentials): everyone signs in again after a restore" },
   verification: { mode: "exclude", reason: "email verification and password reset tokens (credentials)" },

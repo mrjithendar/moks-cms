@@ -283,9 +283,8 @@ export const comment = pgTable(
     postId: uuid("post_id")
       .notNull()
       .references(() => post.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    /** Null once the author's personal data was erased (D-139): the comment stays, shown as from a former member. */
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     /** Markdown source; rendered (and sanitised) on every read. Emptied when the author deletes the comment. */
     body: text("body").notNull(),
     /** pending → approved ⇄ hidden | removed. Older rows may also be rejected or spam (treated like removed). */
@@ -714,6 +713,35 @@ export const auditLog = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("audit_created_idx").on(t.createdAt), index("audit_action_created_idx").on(t.action, t.createdAt), index("audit_ip_created_idx").on(t.ip, t.createdAt)],
+);
+
+/**
+ * Personal-data exports and erasures (lib/privacy, D-139, migration 0052). Never holds exported data: `result` has
+ * counts only. `email` is cleared when an erasure for that address completes; `emailHash` (keyed HMAC) stays.
+ */
+export const privacyRequest = pgTable(
+  "privacy_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** export | erase */
+    kind: text("kind").$type<"export" | "erase">().notNull(),
+    /** pending (an erasure waiting for its emailed link) | completed | cancelled | failed */
+    status: text("status").$type<"pending" | "completed" | "cancelled" | "failed">().notNull(),
+    /** The account, when there is one. No foreign key: the record outlives the account. */
+    userId: text("user_id"),
+    email: text("email"),
+    emailHash: text("email_hash").notNull(),
+    /** self (from Account settings) | admin (on the person's behalf) */
+    requestedBy: text("requested_by").$type<"self" | "admin">().notNull(),
+    actorId: text("actor_id"),
+    actor: text("actor"),
+    expiresAt: ts("expires_at"),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull().default({}),
+    error: text("error"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [index("privacy_request_created_idx").on(t.createdAt), index("privacy_request_email_hash_idx").on(t.emailHash), index("privacy_request_user_idx").on(t.userId, t.kind, t.status)],
 );
 
 

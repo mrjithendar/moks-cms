@@ -66,8 +66,11 @@ export async function leaderboard(limit = 50) {
   }));
 }
 
-/** Everything this module stores about a user, as JSON (Account → privacy export). */
-export async function exportPracticeData(userId: string) {
+/**
+ * Everything this module stores about a user, as JSON (the practice dashboard's export, and the practice part of the
+ * whole-account export in lib/privacy, which audits the export itself and passes `audit: false`).
+ */
+export async function exportPracticeData(userId: string, opts: { audit?: boolean } = {}) {
   const db = await getDb();
   const q = async (table: string) => rowsOf<Record<string, unknown>>(await db.execute(sql`select * from ${sql.identifier(table)} where user_id = ${userId}`));
   const data = {
@@ -83,7 +86,7 @@ export async function exportPracticeData(userId: string) {
     activity: await q("practice_activity_event"),
     aiUsage: await q("practice_ai_usage"),
   };
-  await auditSafe({ id: userId, label: userId }, "practice.data_export", userId);
+  if (opts.audit !== false) await auditSafe({ id: userId, label: userId }, "practice.data_export", userId);
   return data;
 }
 

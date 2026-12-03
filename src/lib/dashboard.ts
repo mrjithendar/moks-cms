@@ -8,6 +8,7 @@ import { activeProviders } from "./integrations";
 import { imageAlias } from "./media-gen/options";
 import { emailSummary } from "./mail";
 import { postCounts } from "./posts";
+import { FORMER_MEMBER } from "./privacy/inventory";
 import { securityOverview } from "./security";
 import { storageReady } from "./storage";
 import { turnstileKeys } from "./turnstile";
@@ -57,9 +58,9 @@ export async function dashboardData(user: { id: string; role: string }) {
       .orderBy(desc(p.publishedAt))
       .limit(5),
     db
-      .select({ id: schema.comment.id, body: schema.comment.body, status: schema.comment.status, createdAt: schema.comment.createdAt, author: schema.user.name, post: p.title, postId: p.id })
+      .select({ id: schema.comment.id, body: schema.comment.body, status: schema.comment.status, createdAt: schema.comment.createdAt, author: sql<string>`coalesce(${schema.user.name}, ${FORMER_MEMBER})`, post: p.title, postId: p.id })
       .from(schema.comment)
-      .innerJoin(schema.user, eq(schema.user.id, schema.comment.userId))
+      .leftJoin(schema.user, eq(schema.user.id, schema.comment.userId))
       .innerJoin(p, eq(p.id, schema.comment.postId))
       .where(sql`${schema.comment.deletedAt} is null`)
       .orderBy(desc(schema.comment.createdAt))
