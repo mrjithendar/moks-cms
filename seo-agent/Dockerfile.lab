@@ -5,31 +5,42 @@
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS runtime
 
 ARG TARGETARCH=amd64
-ARG GIT_SHA=dev
 ARG KUBECTL_VERSION=v1.32.3
 ARG HELM_VERSION=v3.17.2
 ARG FREEZE_VERSION=0.2.2
 ARG AGG_VERSION=1.5.0
 
 RUN set -eu; \
-    apt-get update && apt-get install -y --no-install-recommends \
+    ok=; \
+    for mirror in "" http://azure.archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/; do \
+      if [ -n "$mirror" ]; then \
+        echo "apt: the Ubuntu archive did not answer; trying $mirror" >&2; \
+        rm -rf /var/lib/apt/lists/*; \
+        sed -i -E "s#^URIs: .*#URIs: $mirror#" /etc/apt/sources.list.d/ubuntu.sources; \
+      fi; \
+      if apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=20 --error-on=any; then ok=1; break; fi; \
+    done; \
+    [ -n "$ok" ] || { echo "apt: neither the Ubuntu archive nor a mirror answered" >&2; exit 1; }; \
+    apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
       ca-certificates curl jq openssl openssh-client openssh-server python3 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd
 
-# Install kubectl, helm, freeze (PNG screenshots), and agg (animated GIFs) for amd64/arm64.
+# Install kubectl, helm, freeze (PNG screenshots), and agg (animated GIFs) in parallel for amd64/arm64.
 RUN set -eu; \
     ARCH="${TARGETARCH}"; \
-    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" -o /usr/local/bin/kubectl; \
-    chmod +x /usr/local/bin/kubectl; \
-    curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" | tar -xz -C /tmp; \
-    mv "/tmp/linux-${ARCH}/helm" /usr/local/bin/helm; rm -rf "/tmp/linux-${ARCH}"; \
     FREEZE_ARCH=$([ "$ARCH" = "arm64" ] && echo "arm64" || echo "x86_64"); \
-    curl -fsSL "https://github.com/charmbracelet/freeze/releases/download/v${FREEZE_VERSION}/freeze_${FREEZE_VERSION}_Linux_${FREEZE_ARCH}.tar.gz" | tar -xz -C /tmp; \
-    find /tmp -name freeze -type f -exec mv {} /usr/local/bin/freeze \;; chmod +x /usr/local/bin/freeze; \
     AGG_ARCH=$([ "$ARCH" = "arm64" ] && echo "aarch64" || echo "x86_64"); \
-    curl -fsSL "https://github.com/asciinema/agg/releases/download/v${AGG_VERSION}/agg-${AGG_ARCH}-unknown-linux-gnu" -o /usr/local/bin/agg; \
-    chmod +x /usr/local/bin/agg
+    mkdir -p /tmp/dl-helm /tmp/dl-freeze; \
+    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" -o /usr/local/bin/kubectl & p1=$!; \
+    (curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" | tar -xz -C /tmp/dl-helm) & p2=$!; \
+    (curl -fsSL "https://github.com/charmbracelet/freeze/releases/download/v${FREEZE_VERSION}/freeze_${FREEZE_VERSION}_Linux_${FREEZE_ARCH}.tar.gz" | tar -xz -C /tmp/dl-freeze) & p3=$!; \
+    curl -fsSL "https://github.com/asciinema/agg/releases/download/v${AGG_VERSION}/agg-${AGG_ARCH}-unknown-linux-gnu" -o /usr/local/bin/agg & p4=$!; \
+    wait "$p1" "$p2" "$p3" "$p4"; \
+    mv "/tmp/dl-helm/linux-${ARCH}/helm" /usr/local/bin/helm; \
+    find /tmp/dl-freeze -name freeze -type f -exec mv {} /usr/local/bin/freeze \;; \
+    chmod +x /usr/local/bin/kubectl /usr/local/bin/helm /usr/local/bin/freeze /usr/local/bin/agg; \
+    rm -rf /tmp/dl-helm /tmp/dl-freeze
 
 RUN groupadd --gid 10001 lab && useradd --uid 10001 --gid lab --no-create-home --home-dir /tmp --shell /bin/bash lab
 WORKDIR /srv
@@ -40,6 +51,8 @@ COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py
 RUN mkdir -p /srv/app/execution /srv/app/tools && touch /srv/app/__init__.py /srv/app/execution/__init__.py
 
+# Placed at the end so a new commit SHA never invalidates the tool/package layers above.
+ARG GIT_SHA=dev
 ENV GIT_SHA=${GIT_SHA} HOME=/tmp XDG_CACHE_HOME=/tmp XDG_CONFIG_HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/srv
 USER 10001:10001
 CMD ["python3", "-m", "app.lab_runner"]

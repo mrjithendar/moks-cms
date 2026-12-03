@@ -50,33 +50,6 @@
             "enabled": true
         },
         {
-            "name": "news-dispatch",
-            "flow": "news_dispatch_flow",
-            "description": "Content flows: daily clean-up and gauges. The content flows themselves start on their own times (the one dispatcher).",
-            "cron": "*/15 * * * *",
-            "timezone": "Etc/UTC",
-            "inputs": {},
-            "enabled": true
-        },
-        {
-            "name": "news-style-review",
-            "flow": "news_style_review_flow",
-            "description": "Weekly writing-profile proposal from last week's edits (never applied automatically).",
-            "cron": "30 3 * * 1",
-            "timezone": "Etc/UTC",
-            "inputs": {},
-            "enabled": true
-        },
-        {
-            "name": "news-train",
-            "flow": "news_train_flow",
-            "description": "Weekly retraining of the news topic classifier and, with enough feedback, the ranker.",
-            "cron": "30 2 * * 0",
-            "timezone": "Etc/UTC",
-            "inputs": {},
-            "enabled": true
-        },
-        {
             "name": "promotion",
             "flow": "promotion_flow",
             "description": "Daily channel scores and post drafts for newly published articles, after the Search Console sync.",

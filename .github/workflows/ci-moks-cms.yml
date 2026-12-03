@@ -1,55 +1,26 @@
 name: moks-cms
 
-# moks-cms tests its code and pushes two images (D-117), each only when its own code changed:
-#   website  ghcr.io/mrjithendar/moks-cms         root Dockerfile         the web app (a site's pages and its worker)
-#   crews    ghcr.io/mrjithendar/moks-cms-runner  seo-agent/Dockerfile    the SEO agent: its CrewAI flows, one pod per
-#                                                                         flow run, the schedule dispatcher (D-114)
+# moks-cms tests its code and pushes three images (D-117), each only when its own code changed:
+#   website  ghcr.io/mrjithendar/moks-cms         root Dockerfile           the web app (a site's pages and its worker)
+#   crews    ghcr.io/mrjithendar/moks-cms-runner  seo-agent/Dockerfile      the SEO agent: its CrewAI flows, one pod per
+#                                                                           flow run, the schedule dispatcher (D-114)
+#   lab      ghcr.io/mrjithendar/moks-cms-lab     seo-agent/Dockerfile.lab  ephemeral verification lab (kubectl/helm/freeze/agg)
+#
 # Which files belong to which image: scripts/changed-images.mjs. It deploys nothing: each website has its own
 # repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images; its deploy restarts only what a
-# release built (input `restart`: everything / website / crews; the release summary says which). The website image
-# reads the site's files at run time (src/config/site-files.ts), so one website image serves any site.
+# release built (input `restart`: everything / website / crews; the release summary says which).
 #
-# All four start at once on pull requests (opened, updated); `check`, `test` and `seo-agent` on manual runs too:
-# check     → lint and typecheck, against the test fixture site (tests/fixtures/site; scripts/use-site.mjs). The
-#             production build is the `image` job's.
-# test      → the web app's test suite in 2 shards.
-# seo-agent → the SEO agent's checks (seo-agent/): ruff, mypy, pytest with a pgvector PostgreSQL (including the
-#             contract tests against this repository's migrations, callback routes and constants), the RAG eval smoke,
-#             pip-audit of its locked production dependencies.
-# image     → pull requests only: the image(s) the pull request changes, built for both architectures (`image (arm64)`,
-#             `image (amd64)`): the website smoke-tested as the site, the crews as the agent; not pushed. A pull
-#             request's checks take as long as the slowest of these, not their sum.
-# release   → ONLY when a pull request is merged into the default branch and changed something that is in an image,
-#             or on a manual run (workflow_dispatch) started on the default branch. `scope` decides per image: an
-#             image is built when its files changed since the commit its :latest was built from (its GIT_SHA,
-#             scripts/published-sha.sh), so a release that failed or was cancelled is made up by the next merge.
-#             Manual runs: input `images` = changed (that same rule, the default), both, website or crews. The same
-#             builds and smoke tests, once per architecture (`release (arm64)`, `release (amd64)`), each pushed under
-#             its own tag (<tag>-arm64, <tag>-amd64).
-# publish   → after both `release` jobs: joins the two builds of each released image into one multi-architecture tag,
-#             so a node pulls the build for its own CPU: ghcr.io/mrjithendar/moks-cms:pr-<number> (:manual-<run
-#             number> for manual runs) and :latest; the crews image also :sha-<commit> (its run pods). An image that
-#             was not built keeps its tags. Nothing else: no site is told, each site pulls the image it names.
-#             `release` builds only after lint, typecheck and both test suites have passed. When `scope` finds that
-#             the pull request's head commit passed `check`, every `test` shard and `seo-agent` in an earlier run,
-#             that is enough; a pull request merged while its own run was still going is waited for first. Otherwise
-#             (merged while a check was red or cancelled, or a manual run, which has no pull request) `check`, `test`
-#             and `seo-agent` run again on the merge commit, and `release` starts only once they have passed. The
-#             workflow has to check this itself: the default branch has no required status checks (its only ruleset
-#             blocks deletion and force-pushes), so nothing else stops a pull request from being merged before its
-#             checks pass.
-#
-# The jobs ran one stage at a time while they ran on the mk4 runner pods (8 GiB workers; 7 pods at once ran a worker
-# out of memory on 2026-11-21). On GitHub's hosted runners each job has its own machine, so they run side by side.
+# Speed & caching architecture:
+# - `check`, `test` (4 shards), `seo-agent`, and per-image PR builds (`image-website`, `image-crews`, `image-lab`) all
+#   run in parallel on pull requests.
+# - Each image builds across native arm64 and amd64 runners in parallel, with BuildKit GHCR registry caching
+#   (`:buildcache-<arch>`, `mode=max`) shared across PR and release builds.
+# - Only `image-crews` / `release-crews` start the Postgres service container; `website` and `lab` skip it completely.
+# - `scope` on a merged PR waits only for `check`, `test`, and `seo-agent` (never for throwaway PR image builds).
+# - `release-website`, `release-crews`, and `release-lab` run in parallel (not serially on one runner) and push
+#   `<tag>-<arch>`; `publish` joins both architectures into multi-arch tags (`:pr-<N>`, `:sha-<SHA>`, `:latest`).
 #
 # There is deliberately NO `push` trigger: a commit pushed straight to the default branch builds nothing.
-#
-# Every job runs on GitHub-hosted arm64 runners (runs-on: ubuntu-24.04-arm), except the amd64 image builds, which run
-# on amd64 runners (ubuntu-24.04): each architecture is built natively, never emulated. Both are needed while sites run
-# on both: mk4 (Hetzner) nodes are arm64, the Contabo k3s nodes amd64; an image without a node's architecture fails there
-# with "exec format error". The release and publish jobs log in to GitHub's
-# container registry (ghcr.io) with the run's own GITHUB_TOKEN (packages: write), so there is no registry secret. The
-# package must be public: sites pull it without a password, and the job fails if they could not.
 
 on:
   workflow_dispatch:
@@ -61,7 +32,6 @@ on:
         default: changed
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    # The app is the repository root: everything except the site template, the Claude skills and the other workflows.
     paths:
       - '**'
       - '!sites/**'
@@ -72,19 +42,42 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run for the commit it replaces, so the latest commit's checks start at once
-# (queued behind an outdated run, they used to be cancelled by the merge and never finish). The run for the merge has a
-# group of its own: it never cancels the pull request's last checks, and releases go one at a time through the
-# `release` job's group.
 concurrency:
   group: moks-cms-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'closed' && '-closed' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
 
 jobs:
+  # Fast (~3s) PR file classifier so only the changed image jobs launch runners (and build in parallel).
+  pr-changes:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      website: ${{ steps.which.outputs.website }}
+      crews: ${{ steps.which.outputs.crews }}
+      lab: ${{ steps.which.outputs.lab }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/changed-images.mjs
+          sparse-checkout-cone-mode: false
+      - name: Which images this pull request changes
+        id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' \
+            | node scripts/changed-images.mjs | tee -a "$GITHUB_OUTPUT"
+
   check:
-    # Pull requests from forks never run CI here (nothing in it needs them). Branches of this repository,
-    # including Dependabot's, still run. On a merge it runs again only when `scope` could not verify the pull
-    # request's head commit (then `release` waits for it and for `test` and `seo-agent`).
     needs: scope
     if: >-
       !cancelled() && (github.event_name != 'pull_request' ||
@@ -96,7 +89,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A merge is checked on its merge commit, the commit `release` builds.
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || '' }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -104,20 +96,17 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
-      # site/, content/ and public/images/ as copies of the test fixture site
       - run: npm run site -- --copy
       - run: npm run lint
       - run: npm run typecheck
 
-  # The release images, built and smoke-tested exactly as `release` does, without pushing them, next to the other
-  # checks: once per architecture, each on a runner of that architecture.
-  image:
-    if: >-
-      github.event_name == 'pull_request' && github.event.action != 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    name: image (${{ matrix.arch }})
+  # PR image checks: split per image so website, crews, and lab build and smoke-test in parallel (never serially),
+  # each reading warm BuildKit cache layers from GHCR (:buildcache-<arch>).
+  image-website:
+    needs: pr-changes
+    if: needs.pr-changes.outputs.website == 'true'
+    name: image website (${{ matrix.arch }})
     strategy:
-      # One architecture failing must not cancel the other: the log of both tells what broke where.
       fail-fast: false
       matrix:
         include:
@@ -126,11 +115,57 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
     env:
       ARCH: ${{ matrix.arch }}
+      REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm run site -- --copy
+      - name: Set up BuildKit builder and registry cache login
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
+      - name: Build the website image (web app, Dockerfile)
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$REGISTRY_IMAGE:buildcache-$ARCH"
+          --build-arg "GIT_SHA=$GITHUB_SHA" -t moks-cms:ci .
+      - name: Smoke-test the website image as the site
+        run: scripts/smoke-site-image.sh moks-cms:ci "$GITHUB_SHA"
+
+  image-crews:
+    needs: pr-changes
+    if: needs.pr-changes.outputs.crews == 'true'
+    name: image crews (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
     services:
-      # The agent's smoke test starts it against this: a database without the web app's tables.
       postgres:
         image: pgvector/pgvector:0.8.1-pg18
         env:
@@ -142,45 +177,62 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-      # Only the image(s) the pull request changes (scripts/changed-images.mjs); a pull request that changes neither
-      # builds nothing here.
-      - name: Which images this pull request changes
-        id: which
+      - name: Set up BuildKit builder and registry cache login
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git diff --name-only "$BASE_SHA" HEAD | node scripts/changed-images.mjs | tee -a "$GITHUB_OUTPUT"
-      # site/, content/ and public/images/ as copies of the test fixture site (plain Node, no packages needed)
-      - if: steps.which.outputs.website == 'true'
-        run: npm run site -- --copy
-      - name: Build the website image (web app, Dockerfile)
-        if: steps.which.outputs.website == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$GITHUB_SHA" -t moks-cms:ci .
-      - name: Smoke-test the website image as the site
-        if: steps.which.outputs.website == 'true'
-        run: scripts/smoke-site-image.sh moks-cms:ci "$GITHUB_SHA"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
       - name: Build the crews image (the SEO agent, seo-agent/Dockerfile)
-        if: steps.which.outputs.crews == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$GITHUB_SHA" -t moks-cms-runner:ci seo-agent
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$RUNNER_IMAGE:buildcache-$ARCH"
+          --build-arg "GIT_SHA=$GITHUB_SHA" -t moks-cms-runner:ci seo-agent
       - name: Smoke-test the crews image
-        if: steps.which.outputs.crews == 'true'
         run: scripts/smoke-runner-image.sh moks-cms-runner:ci "postgresql://postgres:ci-only-not-secret@host.docker.internal:5432/seo_agent_test"
+
+  image-lab:
+    needs: pr-changes
+    if: needs.pr-changes.outputs.lab == 'true'
+    name: image lab (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up BuildKit builder and registry cache login
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
       - name: Build the lab image (ephemeral verification lab, seo-agent/Dockerfile.lab)
-        if: steps.which.outputs.lab == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$LAB_IMAGE:buildcache-$ARCH"
+          --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
-        if: steps.which.outputs.lab == 'true'
         run: docker run --rm moks-cms-lab:ci /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
 
-  # The test suite split by file over 2 runners, on the same events as `check` (including a merge `scope` could not
-  # verify), next to it. Each shard runs 2 vitest workers with a PGlite each (vitest.config.ts). 2 shards, not more:
-  # a shard (~3 min) already finishes with `image` and `seo-agent`, and every extra shard is one more job against the
-  # account's concurrent-job limit. Keep the shard count in step with TEST_SHARDS in `scope`.
+  # The web app's test suite split over 4 shards so tests finish alongside `check` and `seo-agent` (~2 min instead of ~4 min).
+  # Keep the shard count in step with TEST_SHARDS in `scope`.
   test:
     needs: scope
     if: >-
@@ -188,12 +240,12 @@ jobs:
       (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (needs.scope.outputs.image == 'true' && needs.scope.outputs.verified != 'true'))
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    name: test (${{ matrix.shard }}/2)
+        shard: [1, 2, 3, 4]
+    name: test (${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,11 +258,8 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run site -- --copy
-      - run: npm test -- --shard=${{ matrix.shard }}/2
+      - run: npm test -- --shard=${{ matrix.shard }}/4
 
-  # The SEO agent's checks (seo-agent/, Python), on the same events as `check`, next to it. The contract
-  # tests read this repository's own migrations, callback routes and constants (seo-agent/tests/moks_cms.py), so a web
-  # change that breaks the agent fails here. Only the CronJob manifest test skips (it reads jithendar.com's kubernetes/).
   seo-agent:
     needs: scope
     if: >-
@@ -218,10 +267,9 @@ jobs:
       (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (needs.scope.outputs.image == 'true' && needs.scope.outputs.verified != 'true'))
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 25
     services:
       postgres:
-        # Same pgvector minor as the cluster's CloudNativePG image (0.8.x), PostgreSQL 18.
         image: pgvector/pgvector:0.8.1-pg18
         env:
           POSTGRES_PASSWORD: ci-only-not-secret
@@ -234,8 +282,6 @@ jobs:
     env:
       SEO_AGENT_TEST_DATABASE_URL: postgresql://postgres:ci-only-not-secret@localhost:5432/seo_agent_test
       UV_PYTHON_DOWNLOADS: never
-      # The image's thread limits (Dockerfile): without them OpenMP/OpenBLAS (LightGBM, scikit-learn, NumPy) and the
-      # tokenizers start one thread per core of the host, not of the container.
       OMP_NUM_THREADS: "2"
       RAYON_NUM_THREADS: "1"
       TOKENIZERS_PARALLELISM: "false"
@@ -261,40 +307,23 @@ jobs:
       - name: RAG eval smoke (hashed embeddings; only that it runs; the real run is seo-agent-rag-eval.yml)
         run: uv run --frozen python scripts/rag_eval.py --embeddings hash --configs baseline-v4,token-hybrid --dsn "$SEO_AGENT_TEST_DATABASE_URL" --out "$RUNNER_TEMP/rag-eval"
       - name: Dependency audit (pip-audit on the locked production set)
-        # Isolated: pip-audit's own dependencies conflict with crewai's pins, so it audits an exported requirements file.
-        # The export pins and hashes every transitive dependency, so --disable-pip audits it as is instead of having pip
-        # resolve all of it again in a throwaway virtualenv. --cache-dir: pip-audit's default cache (platformdirs, under
-        # ~/.cache) refuses a world-writable home directory, which the old mk4 runner image had.
-        # --no-emit-package lancedb: pyproject.toml overrides LanceDB to `sys_platform == 'never'` (D-103, never
-        # installed), and uv exports that line without hashes, which --disable-pip refuses for the whole file.
         run: |
           set -euo pipefail
           uv export --frozen --no-dev --no-emit-package lancedb --format requirements-txt > "$RUNNER_TEMP/requirements.txt"
-          # chromadb 1.5.9 (pinned by crewai, no fixed release): the advisories concern a running Chroma server/client,
-          # which this service never starts or connects to (memory=False); it is only imported. Accepted, D-53.
           uvx --from "pip-audit==2.10.1" pip-audit --strict --progress-spinner off --disable-pip \
             --cache-dir "$RUNNER_TEMP/pip-audit-cache" -r "$RUNNER_TEMP/requirements.txt" \
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
-  # Which images to release (D-117), and whether the merged pull request's checks already passed. A merged pull request
-  # that changed nothing in either image (notes, READMEs, the agent's tests and scripts: scripts/changed-images.mjs)
-  # builds nothing. Otherwise each image is built when its files changed since the commit its published :latest was
-  # built from, so a release that failed or was cancelled is made up by the next merge. Manual runs (default branch
-  # only): input `images`.
   scope:
     if: >-
       (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == github.event.repository.default_branch) ||
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-24.04-arm
-    # Mostly the wait for the pull request's own run (WAIT_MINUTES below).
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
-      # The steps "Wait for…" and "Did the pull request's head commit pass check and test?" read this workflow's runs
-      # and their jobs.
       actions: read
-    # `image` (website or crews) is what check, test, seo-agent and release have always read; keep its name.
     outputs:
       image: ${{ steps.images.outputs.image }}
       website: ${{ steps.images.outputs.website }}
@@ -305,7 +334,6 @@ jobs:
     env:
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
     steps:
-      # The whole history: the published images' commits are compared with the release commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -325,19 +353,14 @@ jobs:
           grep -qx 'website=true\|crews=true\|lab=true' "$RUNNER_TEMP/pr-images.txt" && image=true
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "Pull request #$PR changes an image: $image ($(paste -sd ' ' "$RUNNER_TEMP/pr-images.txt"))" >> "$GITHUB_STEP_SUMMARY"
-      # A pull request merged while its own run (lint, the tests, the image build) was still going: wait for that run
-      # instead of running lint and the tests on the merge commit as well, next to it. The merge has its own
-      # concurrency group, so the merge does not cancel that run. It is the whole run, not only `check` and `test`, so
-      # the pull request's image build is not running beside the release build either. Never fails the job: after
-      # WAIT_MINUTES, or when the runs cannot be listed, the next step decides as usual (and `release` runs lint and
-      # the tests itself if nothing passed yet).
-      - name: Wait for the pull request's own run to finish
+      # Wait only while check, test, or seo-agent in the PR's run are still in progress (never wait for throwaway PR image builds).
+      - name: Wait for the pull request's check/test jobs to finish
         if: steps.files.outputs.image == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           THIS_RUN: ${{ github.run_id }}
-          WAIT_MINUTES: 40
+          WAIT_MINUTES: 25
         run: |
           set -uo pipefail
           deadline=$((SECONDS + WAIT_MINUTES * 60))
@@ -348,21 +371,21 @@ jobs:
               echo "::warning::The runs for head commit ${HEAD_SHA:0:7} could not be listed; not waiting."
               break
             fi
-            open="${open//$'\n'/ }"
-            [[ -n "$open" ]] || break
-            [[ "$open" == "$last" ]] || echo "Waiting for run $open (head commit ${HEAD_SHA:0:7}) to finish."
-            last="$open"
+            waiting=""
+            for run in $open; do
+              pending="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | select((.name == "check" or .name == "seo-agent" or (.name | startswith("test ("))) and .status != "completed") | .name' 2>/dev/null || true)"
+              [[ -n "$pending" ]] && waiting="${waiting:+$waiting }$run"
+            done
+            [[ -n "$waiting" ]] || break
+            [[ "$waiting" == "$last" ]] || echo "Waiting for check/test jobs in run $waiting (head commit ${HEAD_SHA:0:7}) to finish."
+            last="$waiting"
             if ((SECONDS >= deadline)); then
-              echo "::warning::Run $open was still not finished after $WAIT_MINUTES minutes; deciding without it."
+              echo "::warning::Check/test jobs in run $waiting still running after $WAIT_MINUTES minutes; deciding without them."
               break
             fi
-            sleep 30
+            sleep 10
           done
-      # `release` skips lint and the tests only when this says "true": the pull request's head commit passed `check`,
-      # every `test` shard and `seo-agent` in an earlier run of this workflow. Nothing else guarantees it (no branch
-      # protection on this plan, see the top of the file): a pull request can be merged while a check is red, still running or
-      # cancelled. Never fails the job: anything unexpected, including an API error, means "not verified", and
-      # `release` then runs lint and the tests itself.
       - name: Did the pull request's head commit pass check, test and seo-agent?
         if: github.event_name == 'pull_request'
         id: checks
@@ -371,14 +394,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           THIS_RUN: ${{ github.run_id }}
-          # The number of `test` shards. Keep in step with the matrix of the `test` job.
-          TEST_SHARDS: 2
+          TEST_SHARDS: 4
         run: |
           set -uo pipefail
           verified=false
           reason="no earlier run of this workflow for the head commit"
-          # Runs of this workflow for the head commit, newest first. This run (the `closed` event) has the same head
-          # commit and skipped `check` and `test`, so it is left out.
           if ! runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci-moks-cms.yml/runs?head_sha=$HEAD_SHA&per_page=30" \
                 --jq ".workflow_runs[] | select(.id != $THIS_RUN) | .id")"; then
             runs="" reason="the workflow runs could not be listed"
@@ -402,7 +422,6 @@ jobs:
               verified=true reason="run $run passed check, seo-agent and all $tests test shards"
               break
             fi
-            # Reported when no run passed: what the newest run looked like.
             [[ -n "$newest" ]] || newest="run $run: check passed: $check, seo-agent passed: $agent, test shards passed: $tests of $TEST_SHARDS${other:+, not successful: $other}"
           done
           [[ "$verified" == true || -z "$newest" ]] || reason="$newest"
@@ -413,9 +432,6 @@ jobs:
             echo "::warning::Pull request #$PR was merged without passing checks on its head commit ${HEAD_SHA:0:7} ($reason). The release runs lint and the tests itself."
             echo "Pull request #$PR, head ${HEAD_SHA:0:7}: checks not verified ($reason). The release runs lint and the tests itself." >> "$GITHUB_STEP_SUMMARY"
           fi
-      # Per image: build it when its files (scripts/changed-images.mjs) changed between the commit its :latest was built
-      # from (GIT_SHA, scripts/published-sha.sh) and the release commit. An unknown commit (no :latest, registry down,
-      # a commit not in this history) builds it. A merged pull request that changed neither image builds nothing.
       - name: Which images to release
         id: images
         env:
@@ -462,21 +478,16 @@ jobs:
             echo "- lab (moks-cms-lab): **$([[ $lab == true ]] && echo release || echo skip)**: ${why[lab]}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  release:
-    # Starts after `check`, `test` and `seo-agent` when they run (a merge `scope` could not verify, or a manual run), and
-    # only when all passed; when `scope` verified the head commit they are skipped and this starts at once. Only the
-    # images `scope` chose (outputs website, crews); manual runs release only from the default branch (scope runs only
-    # there).
+  # Parallel release builds: website, crews, and lab build, smoke-test, update BuildKit registry caches, and push
+  # their <tag>-<arch> images simultaneously on native arm64 and amd64 runners.
+  release-website:
     needs: [scope, check, test, seo-agent]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.image == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.website == 'true' &&
       (needs.scope.outputs.verified == 'true' ||
       (needs.check.result == 'success' && needs.test.result == 'success' && needs.seo-agent.result == 'success'))
-    # Once per architecture, each natively on a runner of that architecture (mk4 nodes are arm64, Contabo's amd64).
-    # Each pushes only its own <tag>-<arch>; `publish` joins them into the tags sites pull.
-    name: release (${{ matrix.arch }})
+    name: release website (${{ matrix.arch }})
     strategy:
-      # Nothing is published unless both pass, but a failure in one must not cancel the other halfway through a push.
       fail-fast: false
       matrix:
         include:
@@ -485,9 +496,71 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: moks-cms-release-website-${{ matrix.arch }}
+      cancel-in-progress: false
+    env:
+      ARCH: ${{ matrix.arch }}
+      REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
+      PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
+      RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm run site -- --copy
+      - name: Log in to GitHub's container registry and set up BuildKit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
+      - name: Build the website image (web app, Dockerfile)
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$REGISTRY_IMAGE:buildcache-$ARCH"
+          --cache-to "type=registry,ref=$REGISTRY_IMAGE:buildcache-$ARCH,mode=max,oci-mediatypes=true,image-manifest=true"
+          --build-arg "GIT_SHA=$RELEASE_SHA"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          -t "$REGISTRY_IMAGE:$PR_TAG-$ARCH" .
+      - name: Website image size (summary; fails above +15 % of the stored baseline)
+        run: scripts/image-size.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" image-size-baseline.json
+      - name: Smoke-test the website image as the site
+        run: scripts/smoke-site-image.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" "$RELEASE_SHA"
+      - name: Push website build
+        run: |
+          set -euo pipefail
+          ref="$REGISTRY_IMAGE:$PR_TAG-$ARCH"
+          docker push --quiet "$ref"
+          echo "- \`$ref\`: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
+
+  release-crews:
+    needs: [scope, check, test, seo-agent]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.crews == 'true' &&
+      (needs.scope.outputs.verified == 'true' ||
+      (needs.check.result == 'success' && needs.test.result == 'success' && needs.seo-agent.result == 'success'))
+    name: release crews (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     services:
-      # The agent's smoke test starts it against this: a database without the web app's tables.
       postgres:
         image: pgvector/pgvector:0.8.1-pg18
         env:
@@ -498,91 +571,108 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # Releases go one at a time, in the order the pull requests were merged: one group per architecture (a single group
-    # would hold one architecture back as "pending" and let the next merge's job replace it).
     concurrency:
-      group: moks-cms-release-${{ matrix.arch }}
+      group: moks-cms-release-crews-${{ matrix.arch }}
       cancel-in-progress: false
     env:
       ARCH: ${{ matrix.arch }}
-      # The website image (Dockerfile) and the crews image (seo-agent/Dockerfile: the agent, its run pods and the
-      # dispatcher, D-114), each built only when `scope` chose it (D-117).
-      REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
       RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
-      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
-      WEBSITE: ${{ needs.scope.outputs.website }}
-      CREWS: ${{ needs.scope.outputs.crews }}
-      LAB: ${{ needs.scope.outputs.lab }}
-      # Pull requests: pr-<number>. Manual runs: manual-<run number>.
       PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit on the default branch, not the pull request's test merge (manual runs: the
-          # dispatched commit).
           ref: ${{ env.RELEASE_SHA }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: env.WEBSITE == 'true'
-        with:
-          node-version-file: .nvmrc
-      # site/, content/ and public/images/ as copies of the test fixture site. The image ships them as defaults, so it
-      # starts bare; a site's Deployment mounts its own site/, content/ and public/images/ over them.
-      - if: env.WEBSITE == 'true'
-        run: npm run site -- --copy
-      # The production build (inside the Dockerfile) type-checks the whole project, so no separate typecheck is needed.
-      - name: Build the website image (web app, Dockerfile)
-        if: env.WEBSITE == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$RELEASE_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$REGISTRY_IMAGE:$PR_TAG-$ARCH" .
-      # Before the push: a release whose image grew more than 15 % over the stored baseline stops here.
-      - name: Website image size (summary; fails above +15 % of the stored baseline)
-        if: env.WEBSITE == 'true'
-        run: scripts/image-size.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" image-size-baseline.json
-      # Never push an image that cannot start, optimise images, or run the agent.
-      - name: Smoke-test the website image as the site
-        if: env.WEBSITE == 'true'
-        run: scripts/smoke-site-image.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" "$RELEASE_SHA"
-      - name: Build the crews image (the SEO agent, seo-agent/Dockerfile)
-        if: env.CREWS == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$RELEASE_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$RUNNER_IMAGE:$PR_TAG-$ARCH" seo-agent
-      - name: Smoke-test the crews image
-        if: env.CREWS == 'true'
-        run: scripts/smoke-runner-image.sh "$RUNNER_IMAGE:$PR_TAG-$ARCH" "postgresql://postgres:ci-only-not-secret@host.docker.internal:5432/seo_agent_test"
-      - name: Build the lab image (ephemeral verification lab, seo-agent/Dockerfile.lab)
-        if: env.LAB == 'true'
-        run: docker build --platform "linux/$ARCH" --provenance=false --build-arg "GIT_SHA=$RELEASE_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
-      - name: Smoke-test the lab image
-        if: env.LAB == 'true'
-        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
-      - name: Log in to GitHub's container registry
+      - name: Log in to GitHub's container registry and set up BuildKit
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Push this architecture's build
-        # Only <tag>-<arch>: no tag a site pulls moves until `publish` has both architectures.
         run: |
           set -euo pipefail
-          built=()
-          [[ "$WEBSITE" == true ]] && built+=("$REGISTRY_IMAGE:$PR_TAG-$ARCH")
-          [[ "$CREWS" == true ]] && built+=("$RUNNER_IMAGE:$PR_TAG-$ARCH")
-          [[ "$LAB" == true ]] && built+=("$LAB_IMAGE:$PR_TAG-$ARCH")
-          { echo "### $ARCH build"; echo; } >> "$GITHUB_STEP_SUMMARY"
-          for ref in "${built[@]}"; do
-            docker push --quiet "$ref"
-            echo "- \`$ref\`: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
-          done
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
+      - name: Build the crews image (the SEO agent, seo-agent/Dockerfile)
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$RUNNER_IMAGE:buildcache-$ARCH"
+          --cache-to "type=registry,ref=$RUNNER_IMAGE:buildcache-$ARCH,mode=max,oci-mediatypes=true,image-manifest=true"
+          --build-arg "GIT_SHA=$RELEASE_SHA"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          -t "$RUNNER_IMAGE:$PR_TAG-$ARCH" seo-agent
+      - name: Smoke-test the crews image
+        run: scripts/smoke-runner-image.sh "$RUNNER_IMAGE:$PR_TAG-$ARCH" "postgresql://postgres:ci-only-not-secret@host.docker.internal:5432/seo_agent_test"
+      - name: Push crews build
+        run: |
+          set -euo pipefail
+          ref="$RUNNER_IMAGE:$PR_TAG-$ARCH"
+          docker push --quiet "$ref"
+          echo "- \`$ref\`: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # One tag, both architectures: joins the two `release` builds into multi-architecture tags (an image index), so each
-  # node pulls the build for its own CPU. Only after both `release` jobs passed, smoke tests included, so no tag a site
-  # pulls ever names one architecture alone. Registry-side only (docker buildx imagetools): nothing is rebuilt.
-  # The <tag>-arm64 and <tag>-amd64 tags stay in the registry: each names one architecture's build.
+  release-lab:
+    needs: [scope, check, test, seo-agent]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.lab == 'true' &&
+      (needs.scope.outputs.verified == 'true' ||
+      (needs.check.result == 'success' && needs.test.result == 'success' && needs.seo-agent.result == 'success'))
+    name: release lab (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: moks-cms-release-lab-${{ matrix.arch }}
+      cancel-in-progress: false
+    env:
+      ARCH: ${{ matrix.arch }}
+      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
+      PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
+      RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+      - name: Log in to GitHub's container registry and set up BuildKit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
+      - name: Build the lab image (ephemeral verification lab, seo-agent/Dockerfile.lab)
+        run: >-
+          docker buildx build --load --platform "linux/$ARCH" --provenance=false
+          --cache-from "type=registry,ref=$LAB_IMAGE:buildcache-$ARCH"
+          --cache-to "type=registry,ref=$LAB_IMAGE:buildcache-$ARCH,mode=max,oci-mediatypes=true,image-manifest=true"
+          --build-arg "GIT_SHA=$RELEASE_SHA"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
+      - name: Smoke-test the lab image
+        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+      - name: Push lab build
+        run: |
+          set -euo pipefail
+          ref="$LAB_IMAGE:$PR_TAG-$ARCH"
+          docker push --quiet "$ref"
+          echo "- \`$ref\`: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
+
   publish:
-    # scope too: which images were built (an image that was not keeps all its tags).
-    needs: [scope, release]
-    # Explicit, not the default success(): `release` itself runs after skipped jobs (check, test and seo-agent when
-    # `scope` verified the head commit), and the default would skip this job with them.
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    needs: [scope, release-website, release-crews, release-lab]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.image == 'true' &&
+      needs.release-website.result != 'failure' && needs.release-website.result != 'cancelled' &&
+      needs.release-crews.result != 'failure' && needs.release-crews.result != 'cancelled' &&
+      needs.release-lab.result != 'failure' && needs.release-lab.result != 'cancelled' &&
+      (needs.release-website.result == 'success' || needs.release-crews.result == 'success' || needs.release-lab.result == 'success')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
@@ -607,25 +697,29 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Join both architectures under the release tags
-        # pr-<number> is this release's own tag, which sites can name in their manifests; latest names the newest.
         run: |
           set -euo pipefail
-          # Crews: the runner's own build (sha-<commit>, its GIT_SHA) first: the execution manager starts run pods on it,
-          # so it exists before latest moves.
+          pids=()
           if [[ "$CREWS" == true ]]; then
-            docker buildx imagetools create -t "$RUNNER_IMAGE:$PR_TAG" -t "$RUNNER_IMAGE:sha-$RELEASE_SHA" \
-              "$RUNNER_IMAGE:$PR_TAG-arm64" "$RUNNER_IMAGE:$PR_TAG-amd64"
+            (
+              docker buildx imagetools create -t "$RUNNER_IMAGE:$PR_TAG" -t "$RUNNER_IMAGE:sha-$RELEASE_SHA" \
+                "$RUNNER_IMAGE:$PR_TAG-arm64" "$RUNNER_IMAGE:$PR_TAG-amd64"
+              docker buildx imagetools create -t "$RUNNER_IMAGE:latest" "$RUNNER_IMAGE:$PR_TAG"
+            ) & pids+=($!)
           fi
           if [[ "$LAB" == true ]]; then
-            docker buildx imagetools create -t "$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:$PR_TAG-arm64" "$LAB_IMAGE:$PR_TAG-amd64"
+            (
+              docker buildx imagetools create -t "$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:$PR_TAG-arm64" "$LAB_IMAGE:$PR_TAG-amd64"
+              docker buildx imagetools create -t "$LAB_IMAGE:latest" "$LAB_IMAGE:$PR_TAG"
+            ) & pids+=($!)
           fi
           if [[ "$WEBSITE" == true ]]; then
-            docker buildx imagetools create -t "$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:$PR_TAG-arm64" "$REGISTRY_IMAGE:$PR_TAG-amd64"
+            (
+              docker buildx imagetools create -t "$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:$PR_TAG-arm64" "$REGISTRY_IMAGE:$PR_TAG-amd64"
+              docker buildx imagetools create -t "$REGISTRY_IMAGE:latest" "$REGISTRY_IMAGE:$PR_TAG"
+            ) & pids+=($!)
           fi
-          [[ "$CREWS" != true ]] || docker buildx imagetools create -t "$RUNNER_IMAGE:latest" "$RUNNER_IMAGE:$PR_TAG"
-          [[ "$LAB" != true ]] || docker buildx imagetools create -t "$LAB_IMAGE:latest" "$LAB_IMAGE:$PR_TAG"
-          [[ "$WEBSITE" != true ]] || docker buildx imagetools create -t "$REGISTRY_IMAGE:latest" "$REGISTRY_IMAGE:$PR_TAG"
-      # A tag with one architecture only would show up later, as "exec format error" in a pod on the other kind of node.
+          for pid in "${pids[@]}"; do wait "$pid"; done
       - name: Check that every tag holds both architectures
         run: |
           set -euo pipefail
@@ -671,8 +765,6 @@ jobs:
             echo "Not deployed. In each site's repository run its deploy with **restart: $RESTART** (jithendar.com: Actions → deploy to kubernetes)."
             echo "The crews' dispatcher CronJob pulls the new crews \`:latest\` on its next tick by itself."
           } >> "$GITHUB_STEP_SUMMARY"
-      # Sites pull without a password, and GitHub can create a new package as private: that would only show up later,
-      # as a site pod stuck in ImagePullBackOff.
       - name: Check that the images can be pulled without a login
         run: |
           set -euo pipefail

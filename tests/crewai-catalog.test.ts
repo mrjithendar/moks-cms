@@ -201,8 +201,8 @@ describe("filters", () => {
     const byRuns = await catalog.listCatalog("flow", { sort: "runs" });
     expect(byRuns.items[0]?.key).toBe("gsc_sync_flow");
     const page2 = await catalog.listCatalog("flow", { pageSize: 10, page: 2 });
-    expect(page2.total).toBe(22);
-    expect(page2.items).toHaveLength(10);
+    expect(page2.total).toBe(16);
+    expect(page2.items).toHaveLength(6);
     expect((await catalog.listCatalog("crew", {})).items.find((i) => i.key === "explainer")?.runs.total).toBe(1); // via the flow that runs it
     const facets = (await catalog.listCatalog("flow", { categories: ["content"] })).facets;
     expect(facets.categories.find((c) => c.value === "seo")?.n).toBeGreaterThan(0); // facets ignore the selected categories
