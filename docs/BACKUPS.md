@@ -6,6 +6,9 @@ downloads, verifies, restores and deletes them. Settings → System → Backups 
 limit, encryption and the bucket. The CrewAI flow `backup_flow` makes them on a CrewAI schedule. On jithendar.com that
 schedule is `website-full-backup`, daily at 02:00 Asia/Kolkata.
 
+To move posts and pages to another site, or read them with ordinary tools, use the content export instead
+(Tools → Export & import, [CONTENT_EXPORT.md](CONTENT_EXPORT.md)): Markdown or JSON files, imported as drafts.
+
 Code: `src/lib/backup/` (format, catalog, store, archive, create, verify, restore, service, callbacks),
 `src/lib/backups.ts` (settings, and backups of format 1), `src/app/admin/backups/`, `src/app/api/admin/backup/`, the
 agent's `seo-agent/app/flows/backup.py`. Tests: `tests/backup-*.test.ts`, `seo-agent/tests/test_backup_flow.py`.

@@ -11,7 +11,9 @@ import { publishDuePosts } from "./posts";
  * - media generation (every 10 s, D-112): image and video jobs (dispatch, restart, the direct runner);
  * - backups (every 15 s, D-108): the built-in backup schedule and the backup jobs (backups, verifications, restores),
  *   one at a time, on their own loop so a backup of many minutes never holds the other jobs back. While a restore
- *   runs, the other two loops wait.
+ *   runs, the other loops wait;
+ * - content exports with media files (every 15 s, D-138): one at a time, on their own loop for the same reason, and
+ *   the deletion of expired export archives.
  * Restart-safe (state lives in Postgres) and safe with several replicas (conditional updates, SKIP LOCKED). Missed
  * ticks during downtime are caught up on the next tick, so a post scheduled while the site was down goes live as
  * soon as it is back.
@@ -38,7 +40,7 @@ export async function workerTick(now = new Date()) {
   const { RAG_JOB_KIND, ragSyncHandler } = await import("./rag/sync");
   // AI alt text for the media library (D-132): a bulk run, one batch of images per job.
   const { ALT_JOB_KIND, altTextJobHandler } = await import("./media-gen/alt-text");
-  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler(), [ALT_JOB_KIND]: altTextJobHandler() }, now, 10, { excludeKinds: ["backup", "media_generation"] });
+  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler(), [ALT_JOB_KIND]: altTextJobHandler() }, now, 10, { excludeKinds: ["backup", "media_generation", "content_export"] });
   if (jobs.done || jobs.retried || jobs.failed) log.info("jobs processed", jobs);
   await practiceTick(now);
   await seoDraftTick(now);
@@ -122,6 +124,13 @@ export async function mediaTick(now = new Date()) {
   await runDueJobs({ media_generation: mediaJobHandler() }, now, 3, { kinds: ["media_generation"] });
 }
 
+/** Content exports with media files (D-138): expired archives deleted, then at most one export job. */
+export async function contentExportTick(now = new Date()) {
+  if (await restoring()) return;
+  const { contentExportTick: tick } = await import("./content-export/jobs");
+  await tick(now);
+}
+
 /** A loop that runs `work` now and every `everyMs`, never twice at once (a tick that is still running is skipped). */
 function loop(name: string, everyMs: number, work: () => Promise<void>): NodeJS.Timeout {
   let running = false;
@@ -143,10 +152,11 @@ function loop(name: string, everyMs: number, work: () => Promise<void>): NodeJS.
 }
 
 export function startWorker() {
-  const g = globalThis as unknown as { __workerTimer?: NodeJS.Timeout; __publishTimer?: NodeJS.Timeout; __backupTimer?: NodeJS.Timeout; __mediaTimer?: NodeJS.Timeout };
+  const g = globalThis as unknown as { __workerTimer?: NodeJS.Timeout; __publishTimer?: NodeJS.Timeout; __backupTimer?: NodeJS.Timeout; __mediaTimer?: NodeJS.Timeout; __exportTimer?: NodeJS.Timeout };
   if (g.__workerTimer) return;
   g.__publishTimer = loop("publish", 30_000, () => publishTick());
   g.__workerTimer = loop("worker", 30_000, () => workerTick());
   g.__backupTimer = loop("backups", 15_000, async () => (await import("./backup/service")).backupWorkerTick());
   g.__mediaTimer = loop("media_generation", 10_000, () => mediaTick());
+  g.__exportTimer = loop("content_export", 15_000, () => contentExportTick());
 }

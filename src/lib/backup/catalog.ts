@@ -44,6 +44,7 @@ export const POLICIES: Record<string, Policy> = {
   schema_migrations: { mode: "exclude", reason: "the migration ledger: the manifest records the schema version instead" },
   job: { mode: "exclude", reason: "the background job queue (would re-run old jobs)" },
   backup_run: { mode: "exclude", reason: "this deployment's own backup and restore history" },
+  content_export: { mode: "exclude", reason: "this deployment's content exports (their archives expire after a day)" },
   rate_limit: { mode: "exclude", reason: "rate-limit counters" },
   seo_job_locks: { mode: "exclude", reason: "the SEO agent's job locks" },
   practice_execution_job: { mode: "exclude", reason: "queued Python practice executions" },

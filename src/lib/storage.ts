@@ -368,12 +368,12 @@ export async function presignPut(key: string, contentType: string, contentLength
   );
 }
 
-/** Short-lived download link for private media. */
-export async function presignGet(key: string, filename: string, expiresIn = 300): Promise<string> {
+/** Short-lived download link for private media (`attachment`: the browser saves it, e.g. a content export). */
+export async function presignGet(key: string, filename: string, expiresIn = 300, disposition: "inline" | "attachment" = "inline"): Promise<string> {
   const { c, s3 } = await requireR2();
   return getSignedUrl(
     s3,
-    new GetObjectCommand({ Bucket: c.bucket, Key: key, ResponseContentDisposition: `inline; filename="${filename.replace(/["\\]/g, "")}"`, ResponseCacheControl: "private, no-store" }),
+    new GetObjectCommand({ Bucket: c.bucket, Key: key, ResponseContentDisposition: `${disposition}; filename="${filename.replace(/["\\]/g, "")}"`, ResponseCacheControl: "private, no-store" }),
     { expiresIn },
   );
 }

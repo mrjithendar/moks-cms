@@ -39,7 +39,9 @@ uploads. They can be stored in R2 as well, under `jithendar/www/site-images/`, a
 `{type}` is `images`, `videos`, `audio` or `documents`; `{unique-id}` is the media row's random UUID;
 the extension comes from the detected content type. User-supplied names never reach the key (they only
 become the readable `{name}` in `/media/{id}/{name}`). Unaccepted AI images live under
-`jithendar/www/tmp/generated/{yyyy}/{mm}/{id}.{ext}`.
+`jithendar/www/tmp/generated/{yyyy}/{mm}/{id}.{ext}`. Content exports with media files (Tools → Export & import, [CONTENT_EXPORT.md](CONTENT_EXPORT.md))
+are written to `jithendar/www/tmp/exports/{random}/{name}.zip` and deleted by the app after 24 hours (the tmp/
+lifecycle rule is the backstop).
 
 ## Upload rules
 

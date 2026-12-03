@@ -34,7 +34,7 @@ One entry per area of work, each with an icon, and **every entry opens a submenu
 | — | |
 | Appearance | Customise, Menus, Homepage, Typography & colours |
 | Users | All users, Privacy requests (personal-data exports and erasures, D-139), Profile, API keys ("Your account" for someone without the Users page) |
-| Tools | Site health (was System status), Cache, Backups (export / import), Data sync, Database, Audit log |
+| Tools | Site health (was System status), Cache, Backups, Export & import, Data sync, Database, Audit log |
 | Settings | All settings (with Frequently used shortcuts and grouped directory), then categories under four headings: **Core & site** (General, Users & access, Content & publishing), **Delivery & commerce** (Email, Media & storage, Payments & bookings), **AI & search** (AI & models, SEO agent, Assistants while the SEO agent is set up, Search & SEO), **Extensions & system** (Integrations, Practice, System) |
 
 Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups

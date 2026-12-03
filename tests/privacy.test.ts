@@ -112,6 +112,7 @@ async function seedEve(opts: { withPost?: boolean } = {}) {
   const [altRun] = await rows<{ id: string }>(sql`insert into media_alt_run (status, started_by) values ('done', ${id}) returning id`);
   await x(sql`insert into media_alt_suggestion (media_id, suggestion, status, source, run_id, model, created_by, decided_by) values (${mediaRow!.id}, 'A lighthouse at dusk', 'accepted', 'bulk', ${altRun!.id}, 'vision', ${id}, ${id})`);
   await x(sql`insert into seo_editorial_calendar (title, kind, owner_id, scheduled_by) values ('Plan', 'new', ${id}, ${id})`);
+  await x(sql`insert into content_export (status, requested_by_id, requested_by) values ('completed', ${id}, ${email})`);
   const [draft] = await rows<{ id: string }>(sql`insert into seo_drafts (article_id, collection, base_version, base_snapshot, decided_by, decided_by_id) values (${postId}, 'blog', 1, '{}', ${email}, ${id}) returning id`);
   await x(sql`insert into seo_draft_approvals (draft_id, approved_by, approved_by_id, accepted_change_ids, expires_at) values (${draft!.id}, ${email}, ${id}, '{}', now() + interval '1 day')`);
   const [report] = await rows<{ id: string }>(sql`insert into seo_reports (period_type, period_start, period_end, payload, trigger, created_by, created_by_id) values ('weekly', '2026-11-01', '2026-11-07', '{}', 'manual', ${email}, ${id}) returning id`);
