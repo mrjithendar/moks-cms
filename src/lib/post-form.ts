@@ -14,6 +14,9 @@ export type PostFormValue = {
   status: "draft" | "review" | "scheduled" | "published" | "archived";
   publishedAt: string | null;
   updatedAt: string | null;
+  /** Sticky post (D-128): pinned to the top of listings (only admins change it), and the optional end of the pin. */
+  pinned: boolean;
+  pinnedUntil: string | null;
   canonicalUrl: string | null;
   featuredImage: FeaturedImage | null;
   sources: Source[];
@@ -56,6 +59,8 @@ export function rowToForm(row: RowLike): PostFormValue {
     status: (row.status as PostFormValue["status"]) ?? "draft",
     publishedAt: date(row.publishedAt ?? row.published_at),
     updatedAt: date(row.updatedAt ?? row.updated_at),
+    pinned: date(row.pinnedAt ?? row.pinned_at) !== null,
+    pinnedUntil: date(row.pinnedUntil ?? row.pinned_until),
     canonicalUrl: str(row.canonicalUrl ?? row.canonical_url),
     featuredImage: (row.featuredImage ?? row.featured_image ?? null) as FeaturedImage | null,
     sources: (row.sources as Source[]) ?? [],

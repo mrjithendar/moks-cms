@@ -16,6 +16,7 @@ export default async function NewPostPage() {
       authorName={user.name}
       categories={categories}
       imageGeneration={imageGeneration}
+      canPin={user.role === "admin"}
       initial={rowToForm({ collection: "blog", category: categories[0]?.slug ?? "kubernetes", contentType: "tutorial", status: "draft" })}
     />
   );

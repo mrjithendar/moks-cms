@@ -24,6 +24,10 @@ export type Article = {
   preview?: boolean;
   /** Database id (absent for file-based content). */
   id?: string;
+  /** Sticky post (D-128): when it was pinned and the optional end of the pin. Database posts only. */
+  pin?: { at: string; until?: string };
+  /** Set by pinnedFirst() on the copies a listing moved to the top (lib/content/pins.ts); cards may label them. */
+  pinned?: boolean;
 };
 
 export type Author = { slug: string; path: string; frontmatter: AuthorFrontmatter; body: string; file: string };

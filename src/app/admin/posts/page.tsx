@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AdminHeader } from "@/components/admin/ui";
 import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
+import { pinActive } from "@/lib/content/pins";
 import { postCounts } from "@/lib/posts";
 import { requireRole } from "@/lib/session";
 import { BulkPosts } from "./BulkPosts";
@@ -23,6 +24,14 @@ const STATUSES = [
 ] as const;
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+
+/** Sticky posts (D-128): the pin as the list shows it, under the status. */
+function pinLabel(pinnedAt: Date | null, pinnedUntil: Date | null, now = new Date()) {
+  if (!pinnedAt) return null;
+  if (!pinnedUntil) return "Pinned";
+  if (!pinActive(pinnedAt, pinnedUntil, now)) return <>Pin ended <LocalTime iso={pinnedUntil.toISOString()} /></>;
+  return <>Pinned until <LocalTime iso={pinnedUntil.toISOString()} /></>;
+}
 
 export default async function PostsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireRole("admin", "author");
@@ -102,6 +111,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           slug: post.slug,
           status: post.status,
           category: post.category,
+          pinned: pinLabel(post.pinnedAt, post.pinnedUntil),
           author: author ?? "—",
           saved: <LocalTime iso={(post.deletedAt ?? post.savedAt).toISOString()} />,
           scheduledFor: post.status === "scheduled" && post.publishedAt ? <LocalTime iso={post.publishedAt.toISOString()} /> : null,

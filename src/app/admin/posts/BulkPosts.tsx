@@ -16,6 +16,8 @@ export type PostRowView = {
   status: string;
   category: string;
   author: string;
+  /** Sticky post (D-128): "Pinned", "Pinned until …" or "Pin ended …"; null when not pinned. */
+  pinned?: ReactNode;
   /** Rendered timestamps (LocalTime: the viewer's time zone). */
   saved: ReactNode;
   scheduledFor: ReactNode | null;
@@ -166,6 +168,7 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                 <td className={td}>
                   <StatusPill status={trash ? "trash" : r.status} />
                   {r.scheduledFor && <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{r.scheduledFor}</p>}
+                  {r.pinned && <p className="mt-1 whitespace-nowrap text-xs font-medium text-accent-text">{r.pinned}</p>}
                 </td>
                 <td className={td}>{r.collection} · {r.category}</td>
                 <td className={td}>{r.author}</td>

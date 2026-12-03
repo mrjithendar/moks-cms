@@ -177,6 +177,13 @@ export const post = pgTable(
       .references(() => user.id, { onDelete: "restrict" }),
     createdAt: ts("created_at").notNull().defaultNow(),
     savedAt: ts("saved_at").notNull().defaultNow(),
+    /**
+     * Sticky post (D-128): when an admin pinned it; null = not pinned. Pinned posts are listed first on the homepage and
+     * their collection and category listings, most recently pinned first (lib/content/pins.ts).
+     */
+    pinnedAt: ts("pinned_at"),
+    /** Optional end of the pin; once past (compared in UTC), the post is listed by date again. Null = until unpinned. */
+    pinnedUntil: ts("pinned_until"),
   },
   (t) => [
     uniqueIndex("post_collection_slug_idx").on(t.collection, t.slug),

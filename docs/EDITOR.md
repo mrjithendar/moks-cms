@@ -57,6 +57,14 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
   `cornerstoneStaleDays` (180) without a substantive update the article becomes a reminder in Recommendations and the
   weekly briefing. Posts → "Cornerstone only" lists them. Saved like every other field (version check, revision); the
   API field is `cornerstone`. It is not frontmatter, so MDX files cannot set it.
+- **Pin to the top** (sidebar → Status & publishing, D-128; admins only, authors see it read-only): a pinned post is
+  listed first on the homepage lists (Latest, Projects) and on its collection and category pages, most recently
+  pinned first (`post.pinned_at`), then every other post by date. Optional **Pinned until** (IST): once past, compared
+  in UTC when a page renders, the post is listed by date again; no job clears it, and Posts shows "Pin ended". A new
+  pin, or one renewed after it ended, takes the time of that save; saving a post whose pin is in force keeps its time.
+  Saved through the normal path (version check, revision, audit `pin`); a pin change purges Cloudflare's copies of the
+  listings but pings no search engine and syncs nothing to moks-rag. The API reads `pinnedAt`/`pinnedUntil` and writes
+  `pinned`/`pinnedUntil` (admin keys). Duplicates are not pinned. Not frontmatter: MDX files cannot pin.
 - Focus mode hides the admin chrome; on phones the settings open as a full-screen drawer.
 
 ## Saving and publishing

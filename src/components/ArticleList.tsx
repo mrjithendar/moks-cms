@@ -5,13 +5,13 @@ import { getCategoryMap, labelOf, type CategoryInfo } from "@/lib/categories";
 import { getSiteConfig } from "@/lib/site-config";
 import type { SiteConfig } from "@/lib/site-config/schema";
 import { CoverImage } from "./CoverImage";
-import { ContentTypeBadge, PreviewBadge, SponsoredBadge } from "./ContentTypeBadge";
+import { ContentTypeBadge, PinnedBadge, PreviewBadge, SponsoredBadge } from "./ContentTypeBadge";
 import { ArrowRight, RssIcon } from "./icons";
 
 export type CardDisplay = SiteConfig["blog"]["listing"];
 
 /** Card presentation used when no configuration is passed (matches the default configuration). */
-const DEFAULT_DISPLAY: CardDisplay = { layout: "grid", columns: 3, pageSize: 12, excerptLines: 3, coverAspect: "16/9", showDate: true, showReadingTime: true, showCategory: true, showType: true };
+const DEFAULT_DISPLAY: CardDisplay = { layout: "grid", columns: 3, pageSize: 12, excerptLines: 3, coverAspect: "16/9", showDate: true, showReadingTime: true, showCategory: true, showType: true, maxPinned: null, showPinnedLabel: false };
 
 const CLAMP = ["", "line-clamp-1", "line-clamp-2", "line-clamp-3", "line-clamp-4"];
 
@@ -29,10 +29,13 @@ type Cats = Map<string, CategoryInfo>;
 
 function Kicker({ article, cats, display }: { article: Article; cats: Cats; display: CardDisplay }) {
   const fm = article.frontmatter;
+  // Only posts a listing moved to the top carry `pinned` (lib/content/pins.ts, D-128); the label is optional.
+  const pinned = display.showPinnedLabel && article.pinned === true;
   // Disclosures (sponsored, preview) always show, whatever the display options.
-  if (!display.showCategory && !display.showType && !fm.sponsored && !article.preview) return null;
+  if (!display.showCategory && !display.showType && !fm.sponsored && !article.preview && !pinned) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {pinned && <PinnedBadge />}
       {display.showCategory && <span className="text-sm font-medium text-accent-text">{labelOf(cats, fm.category)}</span>}
       {display.showType && <ContentTypeBadge type={fm.contentType} />}
       {fm.sponsored && <SponsoredBadge />}

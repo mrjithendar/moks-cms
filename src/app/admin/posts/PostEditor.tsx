@@ -81,6 +81,7 @@ export function PostEditor({
   authorName,
   categories,
   imageGeneration,
+  canPin = false,
 }: {
   id: string | null;
   initial: PostFormValue;
@@ -90,6 +91,8 @@ export function PostEditor({
   authorName: string;
   categories: { slug: string; label: string }[];
   imageGeneration: GenerateOptions;
+  /** Admins pin posts (D-128); for authors the pin is shown read-only and saved unchanged. */
+  canPin?: boolean;
 }) {
   const router = useRouter();
   const [v, setV] = useState<PostFormValue>(initial);
@@ -366,6 +369,18 @@ export function PostEditor({
               </label>
             )}
             {v.updatedAt && <p className="text-xs text-slate-500">Last substantive update: <LocalTime iso={v.updatedAt} /></p>}
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={v.pinned} disabled={!canPin} onChange={(e) => { const on = e.target.checked; setV((p) => ({ ...p, pinned: on, pinnedUntil: on ? p.pinnedUntil : null })); }} />
+              <span>Pin to the top: listed first on the homepage and on its section and topic pages, most recently pinned first. Feeds and sitemaps keep date order.{canPin ? "" : " Only admins can pin or unpin."}</span>
+            </label>
+            {v.pinned && (
+              <Field label="Pinned until (India Standard Time)" optional htmlFor="pinnedUntil" hint="Leave empty to keep it pinned until you unpin it. After this time it is listed by date again.">
+                <Input id="pinnedUntil" type="datetime-local" disabled={!canPin} value={isoToIstInput(v.pinnedUntil)} onChange={(e) => set("pinnedUntil", istInputToIso(e.target.value))} />
+              </Field>
+            )}
+            {v.pinned && v.pinnedUntil && v.pinnedUntil === committed.pinnedUntil && Date.parse(v.pinnedUntil) <= openedAt && (
+              <p className="text-xs text-slate-500">The pin ended on <LocalTime iso={v.pinnedUntil} />: the post is listed by date again.{canPin ? " Set a later end or clear it to pin it again, or unpin it." : ""}</p>
+            )}
             {(isLive || isScheduled) && <Button type="button" variant="ghost" onClick={() => window.confirm("Switch to draft? The post is removed from the site.") && commit("unpublish")}>Switch to draft</Button>}
             {isLive && <Link href={publicPath} target="_blank" className="block text-sm font-semibold underline">View post ↗</Link>}
             <p className="text-xs text-slate-500">Author: {authorName}</p>
@@ -483,7 +498,8 @@ export function PostEditor({
                 list={() => listPostRevisionsAction(id)}
                 load={async (revId) => {
                   if (dirty && !window.confirm("Load this revision into the editor? Your current unsaved changes are replaced (they stay in the autosave copy).")) return;
-                  load(await loadPostRevisionAction(id, revId));
+                  // The pin is placement, not content (D-128): loading an older revision keeps the current one.
+                  load({ ...(await loadPostRevisionAction(id, revId)), pinned: v.pinned, pinnedUntil: v.pinnedUntil });
                   setState({ kind: "saved", message: "Revision loaded. Save to make it the current version; history is kept." });
                 }}
                 preview={async (revId) => loadPostRevisionAction(id, revId)}

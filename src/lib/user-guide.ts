@@ -163,6 +163,22 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "pinned-posts",
+    kind: "guide",
+    section: "Content",
+    title: "Pinned (sticky) posts",
+    summary: "Keep chosen posts at the top of the homepage and their section and topic pages, for good or until a date.",
+    href: "/admin/posts",
+    keywords: ["pin", "pinned", "sticky", "stick", "top", "featured", "front page", "homepage", "order", "unpin", "expire"],
+    body: [
+      "An admin pins a post in the post editor: Status & publishing → Pin to the top, optionally with Pinned until (India Standard Time), then saves. The pin is saved like every other change (version check, revision, audit log). Authors see the pin but cannot change it.",
+      "Pinned posts come first on the homepage lists (Latest and Projects) and on the post's section page (Articles, News, Projects) and topic page, most recently pinned first, then every other post by date. A post is listed once: page 2 continues where page 1 stopped.",
+      "Pinned until is optional. Once that time has passed the post is listed by date again, with nothing to run; Posts shows Pin ended. Leave it empty to keep the post pinned until you untick Pin to the top. Duplicating a post does not copy its pin.",
+      "Appearance → Blog & articles → Pinned posts: Pinned posts at the top (at most) caps how many pinned posts go first (empty = no limit; the rest are listed by date; 0 turns pinning off without unpinning anything), and “Pinned” label on cards adds a label to them (off by default).",
+      "Feeds, sitemaps, the news sitemap, llms.txt, search, tag and author pages always keep date order: pinning never changes what is new.",
+    ],
+  },
+  {
     id: "pages",
     kind: "guide",
     section: "Content",

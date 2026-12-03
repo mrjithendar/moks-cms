@@ -6,6 +6,7 @@ import { Alert, Button } from "@/components/ui/form";
 import { checkCustomCss } from "@/lib/site-config/css";
 import { BODY_FONTS, CODE_FONTS, DATE_FORMATS, defaultConfig, HEADER_PRESETS, HIRE_CURRENCIES, HIRE_OFFERS, HIRE_UNITS, THEME_PRESETS, TIMEZONES, type SiteConfig } from "@/lib/site-config/schema";
 import { AmountField, BannerField, Choice, ColorField, getIn, Grid, ImageField, LinkField, NumberField, Panel, TextField, Toggle, useEditor, useField } from "./fields";
+import { OptionalNumberField } from "./fields";
 import type { EditorContext as Ctx } from "./AppearanceEditor";
 
 const opts = <T extends string | number>(o: Record<string, string> | [T, string][]) =>
@@ -325,6 +326,10 @@ export function BlogPanel() {
         <Toggle path="blog.listing.showDate" label="Date" />
         <Toggle path="blog.listing.showReadingTime" label="Reading time" />
         <p className="text-sm text-fg-subtle">Sponsored and preview labels always show; they are disclosures.</p>
+      </Panel>
+      <Panel title="Pinned posts" description="Posts an admin pins in the post editor come first on the homepage lists and on their section and topic pages, most recently pinned first. Feeds and sitemaps keep date order.">
+        <OptionalNumberField path="blog.listing.maxPinned" label="Pinned posts at the top (at most)" placeholder="No limit" hint="Empty: every pinned post comes first. Pinned posts past this number are listed by date; 0 lists everything by date." />
+        <Toggle path="blog.listing.showPinnedLabel" label="“Pinned” label on cards" hint="On the cards of the pinned posts listed first." />
       </Panel>
       <Panel title="Article pages" description="Hidden elements stay in the page's structured data, so search results keep author and dates.">
         <Grid>

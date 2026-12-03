@@ -59,6 +59,8 @@ function previewCopy(article: Article, now: Date): Article {
 /**
  * The only way pages, sitemaps, feeds, search and related lists may read articles.
  * Returns status "published" items whose publishedAt is not in the future, newest first.
+ * Always date order: only the listing queries (lib/pages/listings.ts) put pinned posts first (D-128, lib/content/pins.ts),
+ * so feeds, sitemaps, the news sitemap and llms.txt are never reordered by a pin.
  */
 export async function getPublishedContent({ collection, now = new Date(), root, preview = isContentPreview() }: PublishedQuery = {}): Promise<Article[]> {
   const cutoff = now.getTime();

@@ -164,6 +164,33 @@ export function AmountField({ path, label, hint, min = 0, max, decimals = 2, pre
   );
 }
 
+/** A whole number that may be left empty, saved as null (e.g. "no limit"); typed in, not a slider. */
+export function OptionalNumberField({ path, label, hint, min = 0, placeholder }: { path: string; label: string; hint?: ReactNode; min?: number; placeholder?: string }) {
+  const f = useField<number | null>(path);
+  const id = useId();
+  return (
+    <FieldShell id={id} label={label} hint={hint} error={f.error} field={f}>
+      <input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        step={1}
+        placeholder={placeholder}
+        value={f.value ?? ""}
+        onChange={(e) => {
+          const raw = e.target.value.trim();
+          const n = Number(raw);
+          if (raw === "") f.set(null);
+          else if (Number.isFinite(n)) f.set(n);
+        }}
+        className={`${inputClass} tabular-nums`}
+        {...described(id, f.error, hint)}
+      />
+    </FieldShell>
+  );
+}
+
 export function Toggle({ path, label, hint }: { path: string; label: string; hint?: ReactNode }) {
   const f = useField<boolean>(path);
   const id = useId();
