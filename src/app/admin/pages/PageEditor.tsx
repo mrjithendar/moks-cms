@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
+import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
 import type { PageFormValue } from "@/lib/site-pages";
@@ -170,7 +171,7 @@ export function PageEditor({
               className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs" />
             {originalSlug && originalSlug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
           </div>
-          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, title: v.title, summary: v.description }} />
+          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
         </div>
 
         <aside id="page-settings" aria-label="Page settings" className={`${sidebar ? "fixed inset-0 z-50 overflow-y-auto bg-white p-4 dark:bg-surface-dark" : "hidden"} space-y-3 xl:static xl:block xl:bg-transparent xl:p-0`}>
@@ -196,7 +197,7 @@ export function PageEditor({
               value={v.featuredImage}
               onChange={(img) => set("featuredImage", img)}
               context={`pages/${v.slug || "draft"}`}
-              generate={{ ...imageGeneration, title: v.title, summary: v.description }}
+              generate={{ ...imageGeneration, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }}
             />
             <p className="text-xs text-fg-subtle">Shown below the page title and used when the page is shared. Alt text is required.</p>
           </Panel>

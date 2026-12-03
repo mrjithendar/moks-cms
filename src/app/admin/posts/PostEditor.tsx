@@ -378,7 +378,7 @@ export function PostEditor({
           )}
 
           <Panel title="Featured image" open>
-            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, sections: sectionHeadings(v.body) }} />
+            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
           </Panel>
 
           <Panel title="Excerpt" open>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { isActive, mediaApi, STATUS_LABEL, duration, useCapabilities, useJob, type JobListItem, type JobView, type OutputView } from "@/components/admin/media-gen/client";
-import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "@/components/admin/media-gen/GenerationForm";
+import { canSubmit, GenerationForm, initialValues, requestBody, withPurpose, type FormValues } from "@/components/admin/media-gen/GenerationForm";
 import { JobProgress } from "@/components/admin/media-gen/JobProgress";
 import { JobResults } from "@/components/admin/media-gen/JobResults";
 import { Card } from "@/components/admin/ui";
@@ -80,7 +80,7 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse, initialTa
   }
 
   function setKind(kind: "image" | "video") {
-    setValues((v) => ({ ...v, kind, purpose: kind === "video" ? "clip" : "featured", size: "", reference: null }));
+    setValues((v) => ({ ...withPurpose(v, kind === "video" ? "clip" : "featured"), kind, reference: null }));
   }
 
   return (

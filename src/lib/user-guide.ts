@@ -210,6 +210,21 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "infographics",
+    kind: "guide",
+    section: "Content",
+    title: "Infographics",
+    summary: "Key numbers, steps, comparisons, timelines and checklists from your article, drawn with exact words and numbers.",
+    keywords: ["infographic", "chart", "key numbers", "statistics", "process", "steps", "comparison", "timeline", "checklist", "takeaways", "figure", "data visual"],
+    body: [
+      "In the post and page editors, 📊 in the toolbar (or Insert → Infographic) makes an infographic for the article or page you are writing; under Featured image, Make an infographic cover uses one as the cover.",
+      "Choose a layout (Key numbers, Process or steps, Comparison, Timeline, Checklist or takeaways, or Choose for me), a shape (Landscape 16:9, Portrait 4:5 or Square 1:1) and light or dark colours.",
+      "✨ Draft from the text asks a text model to fill it in from the article's current text, around the Focus you give (the selected text or the section you are in, if any). It may only use what the article says: an item with a number the article does not contain is left out, and you are told which. Or press Start blank and write it yourself; that needs no AI.",
+      "Edit every field, press Preview, check the alt text (written from the items), then Insert infographic or Use as cover. The site draws the picture itself, so every word and number is exactly as you wrote it. The image is kept in the media library with its alt text, its full text in the description and the tag infographic.",
+      "Drafting counts against this site's LiteLLM budget (at most 20 drafts per author every 10 minutes). Write in Latin script: other scripts and emoji may not render.",
+    ],
+  },
+  {
     id: "taxonomy",
     kind: "guide",
     section: "Content",

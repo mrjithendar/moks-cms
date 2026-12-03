@@ -61,6 +61,8 @@ def problem(e: BaseException) -> tuple[str, str]:
 class _MediaFlow(SeoFlow[MediaState]):
     KIND: ClassVar[str] = "image"
     _job: dict[str, Any] = PrivateAttr(default_factory=dict)
+    # The reviewer's copy of each candidate, reused by the librarian: one download and one resize per image, not two.
+    _copies: dict[str, tuple[str, bytes]] = PrivateAttr(default_factory=dict)
 
     async def _web(self, fn: Any, *args: Any) -> Any:
         try:
@@ -235,12 +237,16 @@ class _MediaFlow(SeoFlow[MediaState]):
             outputs = r.get("outputs") or []
         raise TimeoutError(f"The video was not ready after {timeout_s // 60} minutes.")
 
+    async def _copy(self, oid: str) -> tuple[str, bytes]:
+        if oid not in self._copies:
+            self._copies[oid] = decode(await self._web(self.deps.web.media_output, oid, self.state.job_id, self.state.id))
+        return self._copies[oid]
+
     async def _review(self, crew: VisualCrew, cfg: Any, job: dict[str, Any], brief: dict[str, Any] | None, prompt: str, ids: list[str], candidates: dict[str, dict[str, Any]]) -> tuple[list[str], dict[str, Any] | None]:
         accepted: list[str] = []
         worst: dict[str, Any] | None = None
         for oid in ids:
-            copy = await self._web(self.deps.web.media_output, oid, self.state.job_id, self.state.id)
-            media_type, data = decode(copy)
+            media_type, data = await self._copy(oid)
             verdict, cost, tokens = await crew.review(job, cfg, brief, prompt, media_type, data)
             self.state.add_cost(cost, tokens)
             if verdict is None:
@@ -261,8 +267,7 @@ class _MediaFlow(SeoFlow[MediaState]):
         if self.KIND == "video":
             # Nobody has looked at the frames: no alt text is invented, the author writes it.
             return {**fallback, "description": subject[:600]}
-        copy = await self._web(self.deps.web.media_output, oid, self.state.job_id, self.state.id)
-        media_type, data = decode(copy)
+        media_type, data = await self._copy(oid)
         meta, cost, tokens = await crew.describe(job, cfg, media_type, data)
         self.state.add_cost(cost, tokens)
         if meta is None:

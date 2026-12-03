@@ -97,6 +97,17 @@ export function requestBody(v: FormValues, caps: MediaCapabilities, extra: { pos
 const SOURCE_LABEL = { prompt: "My own description", title: "The article's title", summary: "Its title and summary", content: "The whole article" } as const;
 
 /**
+ * Change what the image is for. The size follows the new purpose's shape; the style follows its default look unless
+ * the person had chosen a style of their own (a style that is not the old purpose's default is kept). Before this a
+ * cover's Explainer look, with its labels, stayed selected for an architecture illustration or a thumbnail.
+ */
+export function withPurpose(v: FormValues, purposeId: string): FormValues {
+  const before = PURPOSES.find((p) => p.id === v.purpose)?.preset ?? "";
+  const after = PURPOSES.find((p) => p.id === purposeId)?.preset ?? "";
+  return { ...v, purpose: purposeId, size: "", preset: v.preset === before ? after : v.preset };
+}
+
+/**
  * The request: what the image is for, where it starts from, the look and the options this model offers. Controls the
  * model does not offer are not shown.
  */
@@ -164,7 +175,7 @@ export function GenerationForm({
       </div>
       {!fixedPurpose && (
         <Field label="What is it for?" htmlFor={id("purpose")} hint={purpose?.description}>
-          <Select id={id("purpose")} value={purpose?.id ?? "custom"} disabled={disabled} onChange={(e) => onChange({ ...values, purpose: e.target.value, size: "" })}>
+          <Select id={id("purpose")} value={purpose?.id ?? "custom"} disabled={disabled} onChange={(e) => onChange(withPurpose(values, e.target.value))}>
             {purposes.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}

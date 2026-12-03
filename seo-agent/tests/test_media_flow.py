@@ -16,7 +16,19 @@ from typing import Any
 import pytest
 
 from app.crews import config as crew_config
-from app.crews.visual import PROMPT_MAX, PromptPlan, checked_labels, cut_prompt, final_prompt, labelled, needs_art_director, prompt_problems, short_avoid
+from app.crews.visual import (
+    PROMPT_MAX,
+    PromptPlan,
+    checked_labels,
+    cut_prompt,
+    drop_quoted,
+    final_prompt,
+    labelled,
+    needs_art_director,
+    prompt_problems,
+    short_avoid,
+    stray_labels,
+)
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
 from app.llm_gateway import GatewayError, LlmNotConfigured
 from app.main import memory_container
@@ -327,6 +339,35 @@ async def test_a_rewrite_that_still_asks_for_text_is_cut_and_the_run_goes_on(llm
 def test_the_crews_avoid_list_does_not_repeat_the_fixed_one() -> None:
     p = final_prompt(PromptPlan(prompt="Three nodes.", avoid=["Any text or letters", "Logos", "clutter"]), job())
     assert p.endswith("Avoid: clutter, perspective distortion, purple, text, letters, watermarks, logos.")
+
+
+def test_a_label_the_article_does_not_contain_is_a_prompt_problem_and_the_last_resort_drops_it() -> None:
+    labels = ["Terraform", "Ansible"]
+    p = 'A box "Terraform" leads to “Ansible”, then "Load balancer". Soft light.'
+    assert stray_labels(p, labels) == ["Load balancer"]
+    assert any("remove Load balancer" in x for x in prompt_problems(p, words=True, labels=labels))
+    assert prompt_problems(p, words=True) == []  # without the checked labels nothing is known to be stray
+    assert drop_quoted(p, ["Load balancer"]) == 'A box "Terraform" leads to “Ansible”. Soft light.'
+
+
+async def test_a_dropped_label_quoted_in_the_prompt_goes_back_to_the_prompt_writer(llm: Any) -> None:
+    """The prompt writer works from the brief before checked_labels drops the labels the article does not contain: a
+    dropped label quoted in the prompt was drawn, then the reviewer turned the image down for an extra word."""
+    from app.crews.visual import ImageMeta, ImageReview
+
+    web = MediaWeb(job_row=labelled_job(count=1))
+    brief = json.dumps({"subject": "How the cluster is built", "labels": ["Terraform", "Ansible", "Load balancer"]})
+    plan = json.dumps({"prompt": 'A flat diagram: a box "Terraform" leads to "Ansible", then "Load balancer".', "avoid": []})
+    llm.queue("crew", brief, plan)
+    llm.queue("crew.visual.tidy", PromptPlan(prompt='A flat diagram: a box "Terraform" leads to a box "Ansible".', avoid=[]))
+    llm.queue("crew.visual.review", ImageReview.model_validate(GOOD))
+    llm.queue("crew.visual.metadata", ImageMeta.model_validate(META))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    tidy = next(c for c in llm.calls if c.purpose == "crew.visual.tidy")
+    assert "remove Load balancer" in tidy.user
+    [generated] = web.of("generate")
+    assert "Load balancer" not in generated["prompt"] and '"Ansible"' in generated["prompt"]
 
 
 async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
