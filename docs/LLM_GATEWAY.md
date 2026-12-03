@@ -9,7 +9,7 @@ model, and it keeps no price table and no budget of its own.
 
 | Runtime | Client | Calls |
 |---|---|---|
-| Web app | `src/lib/llm/client.ts` | SEO drafts and keyword intents (`src/lib/seo-intel/model-calls.ts`), SEO enrichment (`seo-intel/llm.ts`), AI visibility (`seo-intel/ai-visibility.ts`), the Python practice tutor (`practice/ai/tutor.ts`) |
+| Web app | `src/lib/llm/client.ts` | SEO drafts and keyword intents (`src/lib/seo-intel/model-calls.ts`), SEO enrichment (`seo-intel/llm.ts`), AI visibility (`seo-intel/ai-visibility.ts`), the Python practice tutor (`practice/ai/tutor.ts`), media library alt text suggestions (`media-gen/alt-text.ts`, D-132) |
 | SEO agent | `seo-agent/app/llm_gateway.py` | every flow, crew, content flow, report, and Ask the Blog |
 
 Both speak LiteLLM's OpenAI-compatible Chat Completions API, because an alias may point at any provider and that is
@@ -43,6 +43,7 @@ anywhere.
 | `LITELLM_MODEL_PRACTICE` | web | the tutor's alias. Default: the fast alias |
 | `LITELLM_TIMEOUT_MS` | web | per attempt; default 120 s |
 | `LITELLM_UI_URL` | web | LiteLLM's Admin UI, for links only (`https://jithendar.com/llm/ui`) |
+| `MEDIA_ALT_TEXT_MODEL` | web (also Settings → AI & models → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
 
 Without `LITELLM_BASE_URL` and `LITELLM_API_KEY` no model is called. Drafting, enrichment, AI visibility and the tutor
 say what to set, flows fail with `not_configured`, and the rule-based parts of the site keep working. There is no
@@ -123,6 +124,8 @@ When a budget is used up, LiteLLM refuses the call with HTTP 422 `budget_exceede
 - a draft is marked as paused;
 - Ask the Blog answers that it is unavailable;
 - the tutor says it reached its budget;
+- Suggest alt text says so and suggests nothing; a bulk alt text run stops with the reason (both also check the key's
+  and team's budget in `/key/info` first, D-132);
 - the AI & SEO admin pages show a banner.
 
 What moks-cms still limits, because these are not money: the tutor's requests per person per day, the enrichment's

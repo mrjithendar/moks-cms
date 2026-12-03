@@ -144,6 +144,22 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    id: "media-alt-text",
+    title: "AI alt text",
+    description:
+      "Media → Attachment details → Suggest alt text, and the library's bulk action for images missing alt text (D-132). A vision model looks at the image and suggests its alt text; nothing is saved until someone accepts it. The model is a LiteLLM alias whose model info says supports_vision; without that, the feature says so and sends nothing. Calls are counted against this site's LiteLLM key and its budget.",
+    fields: [
+      {
+        env: "MEDIA_ALT_TEXT_MODEL",
+        label: "Vision model (LiteLLM alias)",
+        type: "text",
+        pattern: /^$|^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$/,
+        placeholder: "the web app's default alias (LITELLM_MODEL)",
+        hint: "An alias added in LiteLLM by hand, for a chat model that reads images. Empty: LITELLM_MODEL. Used only when LiteLLM's model info for it says supports_vision.",
+      },
+    ],
+  },
+  {
     id: "rag",
     title: "Hybrid RAG (moks-rag)",
     description:

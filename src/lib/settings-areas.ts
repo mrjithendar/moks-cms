@@ -94,6 +94,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "ml", label: "ML & retrieval", category: "ai", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
   { id: "media-generation", label: "Image & video generation", category: "ai", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
   { id: "media-limits", label: "Generation limits", category: "ai", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
+  { id: "media-alt-text", label: "AI alt text", category: "ai", description: "The vision model that suggests alt text for images in the media library, and whether it can read images.", keywords: ["alt text", "alternative text", "accessibility", "vision", "describe image", "screen reader", "media library"] },
 
   { id: "seo-agent", label: "Connection", category: "agent", description: "Where the SEO agent is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "status", "connections"] },
   { id: "agent-limits", label: "Agent limits", category: "agent", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits"], module: AGENT },
