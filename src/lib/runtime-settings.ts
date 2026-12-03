@@ -4,6 +4,7 @@ import { adsTxt, integrations, READER_REVENUE_PRODUCT, type Integrations } from 
 import { getDb, schema } from "@/db";
 import { audit } from "./audit";
 import { broadcastInvalidate, onInvalidate } from "./cache-bus";
+import { log } from "./log";
 import type { Actor } from "./posts";
 import { PostError } from "./posts";
 import { seal, unseal, type Sealed } from "./secrets";
@@ -227,49 +228,78 @@ const FIELDS = new Map(GROUPS.flatMap((g) => g.fields.map((f) => [f.env, f] as c
 const KEY = "runtime";
 
 type Stored = { values: Record<string, string>; secrets: Record<string, Sealed> };
-let cached: Promise<Stored> | null = null;
+type CacheState = { promise: Promise<Stored> | null; expiresAt: number };
+/** Bounded per-process TTL so worker pods still see newly saved secrets even if a pub/sub invalidation was missed. */
+const CACHE_TTL_MS = 30_000;
+const g = globalThis as unknown as { __runtimeSettingsCache?: CacheState };
+const cacheState: CacheState = (g.__runtimeSettingsCache ??= { promise: null, expiresAt: 0 });
 onInvalidate("integrations", () => {
-  cached = null;
+  cacheState.promise = null;
+  cacheState.expiresAt = 0;
 });
 
-async function readStored(): Promise<Stored> {
-  cached ??= (async () => {
-    const db = await getDb();
-    const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, KEY));
-    const v = (row?.value as Partial<Stored> | undefined) ?? {};
-    return { values: v.values ?? {}, secrets: v.secrets ?? {} };
-  })().catch((err) => {
-    cached = null;
-    throw err;
-  });
-  return cached;
+async function readStored(fresh = false): Promise<Stored> {
+  const now = Date.now();
+  if (fresh || !cacheState.promise || now >= cacheState.expiresAt) {
+    cacheState.expiresAt = now + CACHE_TTL_MS;
+    cacheState.promise = (async () => {
+      const db = await getDb();
+      const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, KEY));
+      const v = (row?.value as Partial<Stored> | undefined) ?? {};
+      return { values: v.values ?? {}, secrets: v.secrets ?? {} };
+    })().catch((err) => {
+      cacheState.promise = null;
+      cacheState.expiresAt = 0;
+      throw err;
+    });
+  }
+  return cacheState.promise;
 }
 
 /**
  * process.env with every runtime setting saved in the admin laid over it. Pass it to the existing env-reading
- * helpers (integrations(), adsTxt(), avatarLimits(), generationLimits()…). Never throws: with the database
- * unavailable it is just process.env.
+ * helpers (integrations(), adsTxt(), avatarLimits(), generationLimits()…). Pass `{ fresh: true }` in background jobs
+ * and CrewAI callbacks to bypass the short in-process cache. Never throws: with the database unavailable it is just
+ * process.env.
  */
-export async function effectiveEnv(): Promise<Record<string, string | undefined>> {
-  const stored = await readStored().catch(() => ({ values: {}, secrets: {} }) as Stored);
+export async function effectiveEnv(opts: { fresh?: boolean } = {}): Promise<Record<string, string | undefined>> {
+  const stored = await readStored(opts.fresh).catch((err) => {
+    log.warn("runtime settings read failed; falling back to process.env", { event: "runtime_settings_read_failed", err });
+    return { values: {}, secrets: {} } as Stored;
+  });
   const env: Record<string, string | undefined> = { ...process.env };
   for (const [k, v] of Object.entries(stored.values)) if (FIELDS.has(k) && v !== "") env[k] = v;
   for (const [k, v] of Object.entries(stored.secrets)) {
     if (!FIELDS.has(k)) continue;
     try {
       env[k] = unseal(v);
-    } catch {
+    } catch (err) {
       /* sealed with another SETTINGS_ENCRYPTION_KEY: ignore, the deployment value applies */
+      log.warn("runtime setting secret could not be unsealed; falling back to process.env", { event: "runtime_secret_unseal_failed", envKey: k, err });
     }
   }
   return env;
+}
+
+/** Whether a secret env key is currently supplied by the admin database, the deployment env, or neither. */
+export async function secretSource(envKey: string, opts: { fresh?: boolean } = {}): Promise<"admin" | "env" | null> {
+  const stored = await readStored(opts.fresh).catch(() => ({ values: {}, secrets: {} }) as Stored);
+  const sealed = stored.secrets[envKey];
+  if (sealed) {
+    try {
+      if (unseal(sealed).trim()) return "admin";
+    } catch {
+      /* fall through to env */
+    }
+  }
+  return process.env[envKey]?.trim() ? "env" : null;
 }
 
 export type FieldState = { env: string; value: string; hasSecret: boolean; fromDeployment: string | null; secretInDeployment: boolean };
 
 /** What the admin form may show: saved values, whether a secret is stored, and the deployment fallback (never secrets). */
 export async function runtimeSummary(): Promise<Record<string, FieldState>> {
-  const stored = await readStored();
+  const stored = await readStored(true);
   const out: Record<string, FieldState> = {};
   for (const f of FIELDS.values()) {
     const env = process.env[f.env]?.trim() || null;
@@ -292,14 +322,14 @@ export async function saveRuntimeGroup(actor: Actor, groupId: string, input: Rec
   if (actor.role !== "admin") throw new PostError("Only admins can change these settings.", 403);
   const group = GROUPS.find((g) => g.id === groupId);
   if (!group) throw new PostError("Unknown settings group.", 404);
-  const stored = await readStored();
+  const stored = await readStored(true);
   const values = { ...stored.values };
   const secrets = { ...stored.secrets };
   const issues: string[] = [];
   const changed: string[] = [];
   for (const f of group.fields) {
     const raw = (input[f.env] ?? "").replace(/\r\n?/g, "\n");
-    const v = f.type === "textarea" ? raw.trim() : raw.trim();
+    const v = f.env === "X_BEARER_TOKEN" ? raw.trim().replace(/^Bearer\s+/i, "").trim() : raw.trim();
     if (f.type === "secret") {
       if (clearSecrets.includes(f.env)) {
         if (secrets[f.env]) changed.push(f.env);

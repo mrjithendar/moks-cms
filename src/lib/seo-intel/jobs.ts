@@ -349,7 +349,8 @@ export async function seoTick(now = new Date(), env: Record<string, string | und
   const settings = await getSeoSettings();
   const { FLOW_OWNED_JOBS } = await import("../seo-agent/config");
   const { orchestrator } = await import("../seo-agent/endpoint");
-  const owned = new Set<string>((await orchestrator({ env })) === "crewai" ? FLOW_OWNED_JOBS : []);
+  const orch = await orchestrator({ env });
+  const owned = new Set<string>(orch === "crewai" ? FLOW_OWNED_JOBS : []);
   let queued = 0;
   for (const { type, slot } of dueSlots(settings, now)) {
     if (owned.has(type)) continue;
@@ -357,6 +358,16 @@ export async function seoTick(now = new Date(), env: Record<string, string | und
       await db.execute(sql`select count(*)::int as n from seo_sync_jobs where job_type = ${type} and trigger = 'schedule' and detail->>'slot' = ${slot}`),
     );
     if (Number(seen[0]?.n ?? 0) > 0) continue;
+    if (type === "x_topic_counts" && orch === "crewai") {
+      try {
+        const { kickoff } = await import("../seo-agent/client");
+        const r = await kickoff("x_topic_spikes_flow", { slot }, { triggeredBy: "cron", actor: "schedule" }, { env });
+        if (!r.existing) queued++;
+        continue;
+      } catch (err) {
+        log.warn("x_topic_spikes_flow scheduled kickoff failed; falling back to local job", { event: "x_topic_spikes_flow_fallback", slot, err });
+      }
+    }
     if (await enqueueSeoJob({ type, trigger: "schedule", slot })) queued++;
   }
   return queued;

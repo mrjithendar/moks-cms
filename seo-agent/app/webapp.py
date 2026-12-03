@@ -23,7 +23,7 @@ log = logging.getLogger("seo_agent.webapp")
 # Housekeeping reads (cached settings), and rag_reindex_flow's per-post sync (the flow writes its own line for each
 # post, with what came back): no line of their own in a run's log.
 # backup_flow polls its backup every 15 s and says itself what changed: no line per poll either.
-QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/backups/runs/", "/media-gen/")
+QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/x-topics/check", "/backups/runs/", "/media-gen/")
 # One post's sync waits for rag-api to embed it (30 s to minutes); the web app's own fetch gives up after 5 minutes.
 RAG_SYNC_TIMEOUT_S = 330.0
 # media_generate waits for the image model: up to four requests of 280 s each.
@@ -102,6 +102,10 @@ class WebApp(Protocol):
     async def rag_posts(self) -> dict[str, Any]: ...
     async def rag_sync_post(self, collection: str, slug: str) -> dict[str, Any]: ...
     async def rag_queue_posts(self, posts: list[dict[str, str]]) -> dict[str, Any]: ...
+    # X topic spikes (moks-cms src/lib/seo-intel/x-topics-callbacks.ts, D-140): the web app holds X_BEARER_TOKEN.
+    async def x_topics_plan(self) -> dict[str, Any]: ...
+    async def x_topics_check(self, label: str, query: str) -> dict[str, Any]: ...
+    async def x_topics_finish(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # Site backups (moks-cms/src/lib/backup/callbacks.ts, D-108)
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]: ...
     async def backup_run(self, backup_id: str) -> dict[str, Any]: ...
@@ -346,6 +350,19 @@ class HttpWebApp:
     async def rag_queue_posts(self, posts: list[dict[str, str]]) -> dict[str, Any]:
         """Hand posts to the web app's background sync jobs: {queued}."""
         return dict(await self._req("POST", "/rag/posts/queue", json={"posts": posts}))
+
+    async def x_topics_plan(self) -> dict[str, Any]:
+        """x_topic_spikes_flow's plan: {enabled, configured, tokenSource, topics, hourUtc, spikeRatio, minPosts,
+        monthlyRequestCap, usedThisMonth, remainingThisMonth}. Never the token."""
+        return dict(await self._req("GET", "/x-topics/plan"))
+
+    async def x_topics_check(self, label: str, query: str) -> dict[str, Any]:
+        """The web app queries X API recent counts for one topic and stores its latest complete UTC day."""
+        return dict(await self._req("POST", "/x-topics/check", json={"label": label, "query": query}, timeout=45.0))
+
+    async def x_topics_finish(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Finalise x_topic_spikes_flow: create calendar ideas for spikes and record one seo_sync_jobs row."""
+        return dict(await self._req("POST", "/x-topics/finish", json=body))
 
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]:
         """Queue a site backup in the web app (backup_flow, D-108): {started: true, backup} or {started: false, reason:

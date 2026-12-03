@@ -36,6 +36,7 @@ FLOWS = {
     "content_ideas_flow",
     "seo_intel_sync_flow",
     "rag_reindex_flow",
+    "x_topic_spikes_flow",
     "backup_flow",
     "image_generation_flow",
     "video_generation_flow",

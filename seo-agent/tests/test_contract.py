@@ -77,6 +77,10 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.rag_posts()
     await web.rag_sync_post("blog", "x")
     await web.rag_queue_posts([{"collection": "blog", "slug": "x"}])
+    # X topic spikes (D-140)
+    await web.x_topics_plan()
+    await web.x_topics_check("Kubernetes", "kubernetes")
+    await web.x_topics_finish({"spikes": [], "requestsSent": 0, "checked": 0, "refused": [], "notChecked": 0, "status": "succeeded"})
     # promotion
     await web.promo_collect(UUID, 3)
     await web.promo_save_drafts(UUID, [], "run-1")
