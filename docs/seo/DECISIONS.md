@@ -1550,42 +1550,34 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
 - **Not changed.** The v1 related-article candidates (`internalLinkRule`), the 18-month `freshness` audit finding and
   the ML priority model's category features (`seo_ml/priority.py`; a `cornerstone_stale` outcome has no category
   one-hot, like any category the model was not trained on).
-## D-124 Robots.txt and the AI crawler policy in Settings, over site.json (owner plan P4, 2026-12-03)
+## D-132 AI alt text for the media library: suggested by a vision model, saved only when a person accepts (plan P12, 2026-12-03)
 
-- **Why.** The AI crawler policy came only from site.json (`aiCrawlers`, read at start-up) and robots.txt had no other
-  input, so blocking model training or adding a rule for one crawler meant a commit to the site repository and a
-  release. The owner's plan (gap 9) asks for both in the admin, site.json staying the default.
-- **Where.** Settings → Search & SEO → Robots.txt & AI crawlers (section `robots`, shown with or without the SEO
-  agent). One `setting` row, `robots`: `aiCrawlers` (`search`, `training`: "allow", "block" or empty = site.json's;
-  `overrides`: per-crawler decisions by token), `extraRules` (text) and `confirmedBlocking`. No migration: the
-  `setting` table is key/value, and backups already hold every row (D-108).
-- **One policy function.** `effectiveAiCrawlerPolicy()` (lib/seo/robots-settings.ts) = site.json's policy with the
-  admin's choices laid over it (`mergeAiCrawlerPolicy`, pure): per purpose, then per crawler; a crawler's exception
-  wins over its purpose. robots.txt, the technical audit and anything later that states the policy (Content-Signal
-  lines, P5) read it there.
-- **Extra rules are merged, not appended.** Only User-agent, Allow, Disallow and Crawl-delay (any case), comments and
-  blank lines; every other line is an error naming its line. A crawler obeys only the group that names it, and Google
-  lets `Allow: /` win a tie with `Disallow: /`, so appending the owner's groups after the generated ones would have
-  silently cancelled a `Disallow: /` for `*` and left the AI crawlers outside any `*` rule. The file therefore keeps
-  one group per crawler: rules for `*` join the `*` group and every allowed crawler's group (they apply to everyone,
-  also to a crawler named in the extra rules: a deliberate difference from raw robots.txt, said in the form and visible
-  in its preview); rules for an AI crawler join its group, and a blocked AI crawler takes no Allow (the policy wins;
-  the form refuses such an Allow); any other crawler gets a group starting from the `*` rules. The generated
-  `Allow: /` is dropped from a group that disallows `/`. Comments are not copied (the file is public), and Sitemap
-  lines stay the site's (`ROBOTS_SITEMAPS`, the one list a new sitemap is added to).
-- **Confirmation.** Rules that keep `*`, or a search engine given its own group (Googlebot, Bingbot, Applebot,
-  DuckDuckBot, YandexBot), away from `/` or from a sitemap are judged on the merged groups with Google's matching
-  (longest rule, `*`, `$`) and saved only with the confirmation box. The confirmed blocks are stored, so a later save
-  that keeps them does not ask again; a new one does. Audit log `seo.robots` (warning while such a block is saved).
-- **Preview = served.** The form computes `buildRobotsTxt()` in the browser from the same inputs the route uses
-  (site.json's policy, the form's choices, the extra rules, `siteUrl()`), so the preview is the production file; a test
-  compares the drawn preview with the route's response. Outside production nothing changes: `User-agent: * / Allow: /`
-  and no settings read (noindex comes from the proxy).
-- **Takes effect without a release.** A save clears the cached row on every replica (cache bus "integrations") and
-  queues a Cloudflare purge of `/robots.txt` under the owner's purge policy (Settings → System → Cloudflare cache; off
-  means Cloudflare refreshes within the route's one-hour `max-age`). The route is dynamic. If the database cannot be
-  read, robots.txt falls back to site.json's policy with no extra rules (logged), as runtime settings fall back to the
-  environment.
-- **Audit.** The technical audit checks robots.txt against the effective policy (it used site.json's), names the
-  exceptions in its summary, and warns when the robots.txt served is not the one the settings produce (a stale cache
-  or a rule in front of the site); lines added around the site's own (Cloudflare's managed robots.txt) are only noted.
+- **First check.** Nothing in the media library (`src/app/admin/media/*`, `src/lib/media.ts`) wrote alt text with a
+  model. Model-written alt text existed only for images the Visual crew generates (`seo-agent/app/flows/media.py`,
+  written from the finished image) and for the news desk's covers (`seo-agent/app/news/desk.py`). An image uploaded to
+  the library, or one with its alt text missing, had no AI help.
+- **What.** Attachment details → Suggest alt text (staff), and for every public image missing alt text a bulk run
+  (admins: it is many paid calls). A suggestion is stored as pending in `media_alt_suggestion` and shown for review;
+  Accept writes it, as edited, through `updateMediaDetails` (title, caption, description and tags kept) and the audit
+  log; Reject leaves the image alone. A bulk run (`media_alt_run`) never writes to images: its suggestions wait in
+  Media → Alt text suggestions. Private images are not in bulk runs (one by one only).
+- **Which model, and vision support.** The model is a LiteLLM alias like every other model call (no model is created or
+  seeded): the runtime setting `MEDIA_ALT_TEXT_MODEL` (Settings → AI & models → AI alt text), empty meaning
+  `LITELLM_MODEL`. Whether it reads images is what LiteLLM's `GET /model/info` says for that alias with this site's key
+  (`supports_vision: true`), read with the same function image generation uses (`media-gen/litellm.ts aliasInfo`).
+  Anything else (false, missing, not a chat model, alias not listed, LiteLLM unreachable) refuses with a message and
+  sends nothing; vision is never inferred from a model name. An empty setting is not "off" because the model info is a
+  reliable answer: a default alias that reads images works without configuration, one that does not says so.
+- **Which client and budget.** A suggestion is a chat completion with an image, so it goes through the web app's one LLM
+  client (`lib/llm/client.ts`, D-110) on `LITELLM_API_KEY`, not the media key: it is an LLM call and counts against the
+  LLM budget. Before calling, the key's and team's budget is read from `/key/info` (`llmUsage`); used up = refused with
+  the amounts. LiteLLM's own `budget_exceeded` refusal is reported the same way and stops a bulk run. Each call writes a
+  `seo_llm_usage` row (purpose `media_alt_text`), a log line and the `seo_llm` metric; suggestions and runs keep cost.
+- **Rules.** Only the image is sent (a 1024 px JPEG), never its file name, title or caption, which could carry a name.
+  The answer is JSON `{alt, people_visible}`; post-processing removes labels, quotes and a leading "Image of" /
+  "Picture of" / "Photo of" (kinds such as screenshot or diagram stay), capitalises, and cuts at 125 characters at a
+  word. Names are forbidden in the prompt and flagged heuristically (a title such as "Dr.", or two capitalised words
+  when people are visible); the reviewer is the guard, as a heuristic cannot be.
+- **Technical constants** (not owner limits): 10 images per job batch, so other queued jobs run between batches; a run
+  with no progress for 30 minutes is marked failed; a run stops after 3 images in a row without an answer; the Suggest
+  button allows 30 suggestions per person per 10 minutes (an abuse guard); the copy sent is at most 1024 px.

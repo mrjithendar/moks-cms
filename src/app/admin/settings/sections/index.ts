@@ -6,6 +6,7 @@ import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
 import LiteLlmSection from "./litellm";
 import InvoicesSection from "./invoices";
+import MediaAltTextSection from "./media-alt-text";
 import MediaGenerationSection from "./media-generation";
 import PracticeSection from "./practice";
 import PromotionSection from "./promotion";
@@ -52,6 +53,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   llm: { render: LiteLlmSection },
   "media-generation": { render: MediaGenerationSection },
   "media-limits": { render: runtimeSection("media-limits") },
+  "media-alt-text": { render: MediaAltTextSection },
 
   "seo-agent": { render: SeoAgentSection },
   "content-fetching": { render: ContentFetchingSection },

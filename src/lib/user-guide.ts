@@ -164,7 +164,7 @@ const guides: GuideEntry[] = [
     title: "Media library",
     summary: "Upload images, video, audio and PDFs; see where each file is used.",
     href: "/admin/media",
-    keywords: ["images", "upload", "files", "video", "audio", "pdf", "r2", "storage", "generate image", "ai image", "generate video", "image generation", "unused", "bulk delete", "select"],
+    keywords: ["images", "upload", "files", "video", "audio", "pdf", "r2", "storage", "generate image", "ai image", "generate video", "image generation", "unused", "bulk delete", "select", "alt text", "suggest alt text", "accessibility", "vision"],
     body: [
       "Media keeps every uploaded file. Images are served in modern formats (AVIF/WebP) at the right size for each screen.",
       "Images up to 10 MB upload through the site; video, audio and PDFs up to 200 MB upload directly to storage.",
@@ -173,6 +173,9 @@ const guides: GuideEntry[] = [
       "Media → Generate makes images and short video clips with AI, through LiteLLM. Choose what it is for (featured image, illustration, diagram, social graphic, thumbnail, avatar, product, infographic, clip or your own), a style preset and the options the model offers, optionally start from an article's title, summary or whole text, and press Generate. The job runs in the background: you can leave the page. History shows every job with its prompt, state, time and results; open one to download, set as the featured image, generate again or reuse the request.",
       "With the SEO agent, the Visual crew plans the image, writes the model prompt, checks each image against the brief and writes the title, alt text, caption and tags from the finished picture. Without it, or with “Let the Visual crew write the prompt” unticked, your words are sent with the style preset and you write the alt text.",
       "Every kept image is in this library with its tags; Attachment details show how it was generated.",
+      "AI alt text: in an image's Attachment details, ✨ Suggest alt text asks a vision model to describe what is visible, in at most 125 characters, without “image of” and without naming anyone. The suggestion is shown for review: edit it if needed, then Accept and save (it goes into the Alt text field and is saved, keeping the title, caption, description and tags) or Reject. Nothing is saved until you accept.",
+      "For every public image missing alt text at once, an admin presses ✨ Suggest alt text for N images on the library page. It runs in the background in small batches (you can leave the page; Stop ends it after the image it is on) and its suggestions go to Media → Alt text suggestions, where each is accepted, edited or rejected. Private images are left out: suggest them one by one.",
+      "The model is the LiteLLM alias in Settings → AI & models → AI alt text (empty: the web app's default alias). It is used only when LiteLLM's model info says it reads images (supports_vision); otherwise the button says so and sends nothing. Each call is counted against this site's LiteLLM key and its budget; when the budget is used up, nothing is suggested and the message says so.",
     ],
   },
   {
@@ -1107,6 +1110,10 @@ const faqs: GuideEntry[] = [
   faq("faq-image-delete", "Content", "Why can't I delete an image from the media library?", [
     "A file that is still used by a post cannot be deleted. The media library shows where it is used; remove it from those posts first.",
   ], { href: "/admin/media", keywords: ["delete", "image", "media", "in use"] }),
+  faq("faq-alt-text-ai", "Content", "Can AI write alt text for images already in the media library?", [
+    "Yes, as a suggestion you review. Open an image in Media and press ✨ Suggest alt text, or (admins) suggest it for every public image missing alt text from the library page; those wait in Media → Alt text suggestions. Nothing is written to an image until someone accepts it.",
+    "If the button says the model cannot read images, choose a vision model's LiteLLM alias in Settings → AI & models → AI alt text, or set supports_vision in that model's info in LiteLLM.",
+  ], { href: "/admin/media/alt-text", keywords: ["alt text", "ai", "vision", "accessibility", "describe image", "suggest"] }),
   faq("faq-ai-publish", "Editorial & AI", "Does AI ever publish on its own?", [
     "No. AI-drafted articles and news wait in the review queues until a person approves them. Assistants connected through MCP can never approve or publish.",
     "The one automatic change is internal linking, when its weekly job is switched on, and it works within strict limits.",
