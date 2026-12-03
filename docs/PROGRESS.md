@@ -12,7 +12,8 @@
 - **Files.** `src/lib/infographics/jobs.ts` (new), `draft.ts`, `src/lib/media-gen/{jobs,callbacks,options}.ts`,
   `GenerateInfographicDialog.tsx`, `seo-agent/app/crews/visual.py`, `seo-agent/app/flows/media.py`, tests in
   `tests/infographics.test.ts` and `seo-agent/tests/test_media_flow.py`.
-- **After deploy.** The crewconfig files (jithendar.com `crewconfig/`) learn the new agent at the next *Write to Git*.
+- **After deploy.** Nothing to set up. jithendar.com `crewconfig/` holds no Visual crew or image_generation_flow files, so
+  crewconfig restores are not affected by the new agent.
 
 ## Content export and import: Markdown or JSON, drafts only (2026-12-03, owner plan P18, D-138)
 
