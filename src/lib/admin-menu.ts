@@ -10,7 +10,7 @@
  * lib/settings-areas.ts's categories (also pure).
  */
 
-import { SETTINGS_CATEGORIES, SETTINGS_PATH, settingsCategoryHref } from "./settings-areas";
+import { SETTINGS_CATEGORIES, SETTINGS_PATH, settingsCategoryHref, settingsGroupMeta } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -146,9 +146,12 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/database", { group: "tools" }],
   ["/admin/audit", { group: "tools" }],
 
-  // Settings: the overview, then every category (lib/settings-areas.ts), each opening its first section.
+  // Settings: the overview, then every category (lib/settings-areas.ts) grouped by parent heading.
   [SETTINGS_PATH, { group: "settings", title: "All settings" }],
-  ...SETTINGS_CATEGORIES.map((c): [string, Place] => [settingsCategoryHref(c.id), { group: "settings", title: c.label }]),
+  ...SETTINGS_CATEGORIES.map((c, i): [string, Place] => {
+    const firstInGroup = i === 0 || SETTINGS_CATEGORIES[i - 1]!.group !== c.group;
+    return [settingsCategoryHref(c.id), { group: "settings", title: c.label, ...(firstInGroup ? { heading: settingsGroupMeta(c.group).label } : {}) }];
+  }),
 ];
 
 /** The manual is help, not a place to work: it is drawn at the foot of the menu, outside the groups. */

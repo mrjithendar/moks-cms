@@ -20,6 +20,7 @@
 html {
   /* Anchor targets clear the sticky header (and the admin bar). */
   scroll-padding-top: calc(var(--spacing-chrome) + 1.5rem);
+  scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -194,6 +195,36 @@ dd {
   --line-strong: var(--color-slate-400);
   --surface-muted: var(--color-slate-100);
   --surface-sunken: var(--color-slate-200);
+}
+/* Anchor targets inside admin pages clear the sticky header, admin bar, and sticky section sub-headers. */
+[data-admin-shell] :where(section, h2, h3)[id] {
+  scroll-margin-top: calc(var(--spacing-chrome) + 5rem);
+}
+/* Subtle, thin scrollbars inside scrollable admin sidebars and settings sub-navs. */
+[data-admin-shell] :where(aside, nav) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+/* Subtle entrance animations for settings panels and sidebar flyouts (disabled automatically by prefers-reduced-motion). */
+@keyframes settings-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes admin-flyout-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 @variant dark {
   [data-admin-shell] {
