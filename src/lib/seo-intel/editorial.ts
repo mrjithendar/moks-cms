@@ -68,7 +68,7 @@ export function themesOfArticle(a: Article): Theme[] {
 }
 export const topicCovered = (topic: Topic, articles: Article[]) => articles.some((a) => topic.match.some((m) => hasTerm(`${articleText(a)} ${a.description}`, m)));
 
-function intentOf(q: string): "how-to" | "explainer" | "comparison" | "troubleshooting" | "reference" {
+export function intentOf(q: string): "how-to" | "explainer" | "comparison" | "troubleshooting" | "reference" {
   if (/^(how to|how do|how can)\b/.test(q)) return "how-to";
   if (/\bvs\.?\b|\bversus\b|\bcompar|\balternatives?\b/.test(q)) return "comparison";
   if (/\berror\b|\bfail|\bnot working\b|\bfix\b|\btroubleshoot/.test(q)) return "troubleshooting";
@@ -98,8 +98,142 @@ export function titleFor(q: string): string {
   return fitTitle(cap(clean) + ": a practical guide");
 }
 
-const STOP = new Set(["how", "to", "the", "and", "what", "is", "are", "a", "an", "for", "with", "in", "on", "of", "vs", "versus", "do", "i", "can", "why", "guide", "tutorial", "example"]);
-const queryTerms = (q: string) => lc(q).split(/[^a-z0-9.#+/-]+/).filter((w) => w.length > 1 && !STOP.has(w));
+const STOP = new Set(["how", "to", "the", "and", "what", "is", "are", "a", "an", "for", "with", "in", "on", "of", "vs", "versus", "do", "i", "can", "why", "guide", "tutorial", "example", "practical", "practice", "step", "by", "explanation", "differences", "when", "use", "each", "causes", "fixes", "new", "matters", "it"]);
+export const queryTerms = (q: string) => lc(q).split(/[^a-z0-9.#+/-]+/).filter((w) => w.length > 1 && !STOP.has(w));
+
+/** Normalised token set for cross-source deduplication and cannibalization hints (drops plural trailing 's'). */
+export function titleTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of queryTerms(text)) {
+    const stem = w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+    if (stem.length > 1 && !STOP.has(stem)) out.add(stem);
+  }
+  return out;
+}
+
+/** Similarity in [0, 1] between two article titles/topics based on meaningful shared terms. */
+export function titleSimilarity(a: string, b: string): number {
+  const sa = titleTokens(a);
+  const sb = titleTokens(b);
+  if (!sa.size || !sb.size) return 0;
+  let shared = 0;
+  for (const w of sa) if (sb.has(w)) shared++;
+  if (shared === 0) return 0;
+  const union = sa.size + sb.size - shared;
+  const jaccard = shared / union;
+  const minSize = Math.min(sa.size, sb.size);
+  // When every meaningful term of a 3+ term topic is inside the other title, treat it as high overlap.
+  const containment = minSize >= 3 && shared === minSize ? 0.85 : 0;
+  return Math.max(jaccard, containment);
+}
+
+/** Returns the first existing title that is near-duplicate of `candidate`, or null. */
+export function isNearDuplicateTitle(candidate: string, existingTitles: Iterable<string>, threshold = 0.65): string | null {
+  const ca = titleTokens(candidate);
+  if (ca.size < 2) return null;
+  for (const existing of existingTitles) {
+    const eb = titleTokens(existing);
+    if (eb.size < 2) continue;
+    let shared = 0;
+    for (const w of ca) if (eb.has(w)) shared++;
+    if (shared < 2) continue;
+    if (titleSimilarity(candidate, existing) >= threshold) return existing;
+  }
+  return null;
+}
+
+/** Up to 2 published articles with notable title overlap (cannibalization hint shown before drafting). */
+export function findSimilarTitles<T extends { id: string; title: string; path?: string | null }>(candidate: string, existing: T[], threshold = 0.5): (T & { score: number })[] {
+  const ca = titleTokens(candidate);
+  if (ca.size < 2) return [];
+  const matches: (T & { score: number })[] = [];
+  for (const item of existing) {
+    const eb = titleTokens(item.title);
+    let shared = 0;
+    for (const w of ca) if (eb.has(w)) shared++;
+    if (shared < 2) continue;
+    const score = titleSimilarity(candidate, item.title);
+    if (score >= threshold) matches.push({ ...item, score });
+  }
+  return matches.sort((a, b) => b.score - a.score).slice(0, 2);
+}
+
+/** Merge optional user-configured custom topics ("Cluster | Topic" or "Topic") into built-in themes. */
+export function themesWithCustom(customTopics: string[] = []): Theme[] {
+  if (!customTopics.length) return THEMES;
+  const copy: Theme[] = THEMES.map((theme) => ({ ...theme, topics: [...theme.topics] }));
+  const byCluster = new Map(copy.map((theme) => [lc(theme.cluster), theme]));
+  for (const raw of customTopics) {
+    const line = raw.trim();
+    if (!line) continue;
+    const sep = line.indexOf("|");
+    const clusterName = sep >= 0 ? line.slice(0, sep).trim() : "";
+    const topicName = (sep >= 0 ? line.slice(sep + 1) : line).trim();
+    if (topicName.length < 2) continue;
+    const target = (clusterName ? byCluster.get(lc(clusterName)) : null) ?? themeOf(topicName);
+    if (target) {
+      if (!target.topics.some((tp) => lc(tp.name) === lc(topicName))) {
+        target.topics.push(t(topicName, lc(topicName)));
+      }
+    } else {
+      const cluster = clusterName || "Custom topics";
+      let custom = byCluster.get(lc(cluster));
+      if (!custom) {
+        custom = {
+          cluster,
+          category: "devops-sre",
+          keywords: [lc(cluster)],
+          audience: "engineers working in this area",
+          diagram: "architecture and data flow",
+          code: "minimal runnable examples",
+          topics: [],
+        };
+        copy.push(custom);
+        byCluster.set(lc(cluster), custom);
+      }
+      if (!custom.topics.some((tp) => lc(tp.name) === lc(topicName))) {
+        custom.topics.push(t(topicName, lc(topicName)));
+      }
+    }
+  }
+  return copy;
+}
+
+/** Dynamic follow-up topic candidates from published tags/categories when built-in THEMES topics are exhausted. */
+export function dynamicFollowUpTopics(articles: Article[]): { cluster: string; category: string; audience: string; diagram: string; code: string; topic: Topic; count: number }[] {
+  const tagCounts = new Map<string, { raw: string; count: number; category: string }>();
+  for (const a of articles) {
+    for (const tag of a.tags) {
+      const clean = tag.trim();
+      const key = lc(clean);
+      if (clean.length < 2 || STOP.has(key)) continue;
+      const cur = tagCounts.get(key) ?? { raw: clean, count: 0, category: a.category };
+      cur.count++;
+      tagCounts.set(key, cur);
+    }
+  }
+  const out: { cluster: string; category: string; audience: string; diagram: string; code: string; topic: Topic; count: number }[] = [];
+  for (const entry of [...tagCounts.values()].sort((a, b) => a.count - b.count || a.raw.localeCompare(b.raw))) {
+    const label = entry.raw.charAt(0).toUpperCase() + entry.raw.slice(1);
+    const theme = themeOf(entry.raw);
+    const angles = [
+      `${label} troubleshooting and failure modes`,
+      `${label} performance tuning and trade-offs`,
+    ];
+    for (const name of angles) {
+      out.push({
+        cluster: theme?.cluster ?? label,
+        category: theme?.category ?? entry.category,
+        audience: theme?.audience ?? "engineers working with this technology",
+        diagram: theme?.diagram ?? "architecture and troubleshooting flow",
+        code: theme?.code ?? "minimal runnable examples",
+        topic: t(name, `${lc(entry.raw)} troubleshoot`, `${lc(entry.raw)} performance`, lc(name)),
+        count: entry.count,
+      });
+    }
+  }
+  return out;
+}
 
 /** Why a content-gap query should not become a calendar item (null: keep it). */
 export function skipMeasured(q: string, articles: Article[]): string | null {
@@ -113,7 +247,7 @@ export function skipMeasured(q: string, articles: Article[]): string | null {
   return null;
 }
 
-function outlineFor(intent: ReturnType<typeof intentOf>, topic: string): string[] {
+export function outlineFor(intent: ReturnType<typeof intentOf>, topic: string): string[] {
   switch (intent) {
     case "how-to":
       return ["What you will build and prerequisites", `Step-by-step: ${topic}`, "Verify it works", "Common mistakes", "Next steps"];
@@ -128,7 +262,7 @@ function outlineFor(intent: ReturnType<typeof intentOf>, topic: string): string[
   }
 }
 
-const relatedArticles = (articles: Article[], theme: Theme | null, terms: string[]) =>
+export const relatedArticles = (articles: Article[], theme: Theme | null, terms: string[]) =>
   articles
     .map((a) => ({ a, s: (theme && themesOfArticle(a).includes(theme) ? 1 : 0) + terms.filter((w) => hasTerm(articleText(a), w)).length }))
     .filter((x) => x.s > 0)
@@ -190,18 +324,23 @@ export async function generateEditorialSuggestions(db: Db, s: SeoSettings, d: An
 
   // Editorial ideas: one uncovered topic per theme, least-covered themes first. Speculative; no search data.
   const known = new Set(rowsOf<{ fingerprint: string | null }>(await db.execute(sql`select fingerprint from seo_editorial_calendar where fingerprint is not null`)).map((r) => r.fingerprint));
+  const activeTitles = rowsOf<{ title: string }>(await db.execute(sql`select title from seo_editorial_calendar where status <> 'dropped'`)).map((r) => r.title);
   const [{ n: open } = { n: 0 }] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where kind = 'editorial_idea' and status = 'suggested'`));
   let room = MAX_OPEN_IDEAS - Number(open);
-  const coverage = new Map(THEMES.map((theme) => [theme.cluster, 0]));
-  for (const a of d.articles) for (const theme of themesOfArticle(a)) coverage.set(theme.cluster, coverage.get(theme.cluster)! + 1);
-  const byCoverage = [...THEMES].sort((x, y) => coverage.get(x.cluster)! - coverage.get(y.cluster)!);
+  const themes = themesWithCustom(s.editorial?.customTopics);
+  const coverage = new Map(themes.map((theme) => [theme.cluster, 0]));
+  for (const a of d.articles) for (const theme of themesOfArticle(a)) if (coverage.has(theme.cluster)) coverage.set(theme.cluster, coverage.get(theme.cluster)! + 1);
+  const byCoverage = [...themes].sort((x, y) => coverage.get(x.cluster)! - coverage.get(y.cluster)!);
   for (const theme of byCoverage) {
     if (room <= 0) break;
     const topic = theme.topics.find((tp) => !known.has(fingerprint("editorial", "idea", theme.cluster, tp.name)) && !topicCovered(tp, d.articles));
     if (!topic) continue;
     const n = coverage.get(theme.cluster)!;
-    const made = await insert(fingerprint("editorial", "idea", theme.cluster, topic.name), {
-      title: fitTitle(`${topic.name}: a practical guide`),
+    const title = fitTitle(`${topic.name}: a practical guide`);
+    if (isNearDuplicateTitle(title, activeTitles)) continue;
+    const fp = fingerprint("editorial", "idea", theme.cluster, topic.name);
+    const made = await insert(fp, {
+      title,
       kind: "editorial_idea",
       category: theme.category,
       cluster: theme.cluster,
@@ -224,7 +363,50 @@ export async function generateEditorialSuggestions(db: Db, s: SeoSettings, d: An
         { metric: "published_articles_on_topic", period: "current", value: 0, source: "cms" },
       ],
     });
-    if (made) room--;
+    if (made) {
+      known.add(fp);
+      activeTitles.push(title);
+      room--;
+    }
+  }
+  // Dynamic fallback: once built-in + custom topics are exhausted, derive focused angles from published article tags.
+  if (room > 0) {
+    for (const dyn of dynamicFollowUpTopics(d.articles)) {
+      if (room <= 0) break;
+      const fp = fingerprint("editorial", "idea", dyn.cluster, dyn.topic.name);
+      if (known.has(fp) || topicCovered(dyn.topic, d.articles)) continue;
+      const title = fitTitle(dyn.topic.name);
+      if (isNearDuplicateTitle(title, activeTitles)) continue;
+      const made = await insert(fp, {
+        title,
+        kind: "editorial_idea",
+        category: dyn.category,
+        cluster: dyn.cluster,
+        score: 0.2,
+        band: "low",
+        brief: {
+          audience: dyn.audience,
+          intent: intentOf(dyn.topic.name),
+          supportingQueries: [],
+          gap: `Derived from the site's published articles on ${dyn.cluster} (${dyn.count} tagged); no published article covers ${dyn.topic.name} yet.`,
+          outline: outlineFor(intentOf(dyn.topic.name), dyn.topic.name),
+          codeExamples: [dyn.code],
+          diagrams: [dyn.diagram],
+          internalLinks: relatedArticles(d.articles, themeOf(dyn.cluster), dyn.topic.match),
+          readingTimeMinutes: 8,
+          notes: `Scope: ${dyn.topic.name} only. Link to existing ${dyn.cluster} posts instead of repeating fundamentals.`,
+        },
+        evidence: [
+          { metric: "published_articles_in_theme", period: "current", value: dyn.count, source: "cms" },
+          { metric: "published_articles_on_topic", period: "current", value: 0, source: "cms" },
+        ],
+      });
+      if (made) {
+        known.add(fp);
+        activeTitles.push(title);
+        room--;
+      }
+    }
   }
   return created;
 }
