@@ -69,6 +69,15 @@ DEFAULT_DOCS_ALLOWLIST = (
     "platform.claude.com",
     "docs.langchain.com",
     "man7.org",
+    "man.openbsd.org",
+    "www.openssh.com",
+    "manpages.debian.org",
+    "documentation.ubuntu.com",
+    "docs.redhat.com",
+    "wiki.archlinux.org",
+    "cert-manager.io",
+    "letsencrypt.org",
+    "datatracker.ietf.org",
     "www.freedesktop.org",
     "systemd.io",
     "docs.kernel.org",
@@ -209,6 +218,18 @@ class Settings:
     flow_pod_start_s: int = 600  # added to the flow's own limit for the Job's deadline: waiting for a node and starting
     flow_job_keep_s: int = 30  # a finished Job and its pod are removed this long after they end
     flow_job_ttl_s: int = 600  # Kubernetes removes a finished Job after this if the manager did not
+    # Ephemeral lab verification (namespace jithendar): short-lived Jobs spawned via seo-agent-manager for
+    # command fact-checking and redacted terminal PNG/GIF captures during new_article_flow.
+    lab_verification_enabled: bool = False
+    lab_manager_url: str = ""
+    lab_sandbox_job_template: str = ""
+    lab_k3s_ro_job_template: str = ""
+    lab_job_timeout_s: int = 45
+    lab_job_ttl_s: int = 60
+    lab_max_commands: int = 5
+    lab_max_gifs: int = 2
+    lab_callback_base_url: str = ""
+    require_grounding_sources: bool = False
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
     # The shared moks-rag service (app/moks_rag.py): off unless both the URL and the token are set. The agent writes
@@ -377,6 +398,16 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         flow_pod_start_s=max(60, _int("FLOW_POD_START_SECONDS", Settings.flow_pod_start_s, env)),
         flow_job_keep_s=_int("FLOW_JOB_KEEP_SECONDS", Settings.flow_job_keep_s, env),
         flow_job_ttl_s=max(60, _int("FLOW_JOB_TTL_SECONDS", Settings.flow_job_ttl_s, env)),
+        lab_verification_enabled=_bool("SEO_LAB_VERIFICATION_ENABLED", False, env),
+        lab_manager_url=env.get("SEO_LAB_MANAGER_URL", "").strip().rstrip("/"),
+        lab_sandbox_job_template=env.get("SEO_LAB_SANDBOX_JOB_TEMPLATE", "").strip(),
+        lab_k3s_ro_job_template=env.get("SEO_LAB_K3S_RO_JOB_TEMPLATE", "").strip(),
+        lab_job_timeout_s=max(5, min(180, _int("SEO_LAB_JOB_TIMEOUT_SECONDS", Settings.lab_job_timeout_s, env))),
+        lab_job_ttl_s=max(10, min(600, _int("SEO_LAB_JOB_TTL_SECONDS", Settings.lab_job_ttl_s, env))),
+        lab_max_commands=max(1, min(15, _int("SEO_LAB_MAX_COMMANDS", Settings.lab_max_commands, env))),
+        lab_max_gifs=max(0, min(5, _int("SEO_LAB_MAX_GIFS", Settings.lab_max_gifs, env))),
+        lab_callback_base_url=env.get("SEO_LAB_CALLBACK_BASE_URL", "").strip().rstrip("/"),
+        require_grounding_sources=_bool("SEO_REQUIRE_GROUNDING_SOURCES", False, env),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),
         rag_bearer_token=env.get("RAG_BEARER_TOKEN", "").strip(),

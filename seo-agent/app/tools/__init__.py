@@ -30,7 +30,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "gsc_queries_for_topic": "Search Console queries (28 days, aggregated) that contain the topic words. Input: a topic.",
     "gsc_queries_for_page": "Search Console queries (28 days, aggregated: clicks, impressions, CTR, position) the article being optimised ranks for. Input: anything (the article is fixed).",
     "style_guide": "The site's writing style guide. Input: anything.",
-    "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only); returns its main text, at most 12,000 characters. Input: the URL. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
+    "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only); returns its main text, at most 12,000 characters. Input: the URL. If a host is refused, the response lists allowed_hosts so you can pick an allowlisted domain instead of guessing. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
 }
 
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
@@ -215,6 +215,17 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
     return [registry[n] for n in names]
 
 
+_UNFINISHED_TODO_RE = re.compile(
+    r"(?:\{\s*/\*[\s\S]*?(?:TODO|FIXME|ASK\s+JITHENDAR)[\s\S]*?\*/\s*\}|<!--[\s\S]*?(?:TODO|FIXME|ASK\s+JITHENDAR)[\s\S]*?-->|^[ \t]*(?:>[ \t]*)*(?:[-*+][ \t]+)?(?:TODO(?:\([^)\n]*\))?|FIXME|ASK\s+JITHENDAR)\s*:[^\n]*$)",
+    re.I | re.M,
+)
+
+
+def _strip_article_todos(body: str) -> tuple[str, int]:
+    cleaned, count = _UNFINISHED_TODO_RE.subn("", body)
+    return (re.sub(r"\n{3,}", "\n\n", cleaned).strip(), count) if count else (body, 0)
+
+
 class ToolContext:
     """Implements the tools on top of the web app callback API and the retriever. All results are data blocks.
 
@@ -229,11 +240,24 @@ class ToolContext:
         self.docs_allowlist = docs_allowlist
         self.on_source = on_source
         self.calls: list[tuple[str, str]] = []
+        self.refused_urls: list[str] = []
+        self._article_cache: dict[str, str] = {}
+        self._docs_cache: dict[str, str] = {}
+        self._gsc_topic_cache: dict[str, str] = {}
 
     async def read_article(self, ref: str) -> str:
-        self.calls.append(("read_article", ref))
-        a = await self.web.read_article(ref.strip()[:300])
-        return data_block("article", {"title": a.get("title"), "path": a.get("path"), "body": str(a.get("body", ""))[:15_000]})
+        key = ref.strip()[:300]
+        self.calls.append(("read_article", key))
+        if key in self._article_cache:
+            return self._article_cache[key]
+        a = await self.web.read_article(key)
+        body, stripped = _strip_article_todos(str(a.get("body", "")))
+        payload: dict[str, Any] = {"title": a.get("title"), "path": a.get("path"), "body": body[:15_000]}
+        if stripped:
+            payload["unfinished_notes_removed"] = stripped
+        out = data_block("article", payload)
+        self._article_cache[key] = out
+        return out
 
     async def vector_search(self, query: str) -> str:
         self.calls.append(("vector_search", query))
@@ -246,10 +270,16 @@ class ToolContext:
         return data_block("search_results", [{"title": r["title"], "path": r["path"], "section": r["section"], "anchor": r["anchor"], "excerpt": r["snippet"], "score": r["score"]} for r in rows])
 
     async def gsc_queries_for_topic(self, topic: str) -> str:
-        self.calls.append(("gsc_queries_for_topic", topic))
-        rows = await self.web.gsc_queries(topic=topic.strip()[:120], limit=25)
+        key = topic.strip()[:120]
+        self.calls.append(("gsc_queries_for_topic", key))
+        cache_key = key.lower()
+        if cache_key in self._gsc_topic_cache:
+            return self._gsc_topic_cache[cache_key]
+        rows = await self.web.gsc_queries(topic=key, limit=25)
         keep = set(safe_queries([r["query"] for r in rows]))
-        return data_block("search_console_queries_28d", [r for r in rows if r["query"] in keep])
+        out = data_block("search_console_queries_28d", [r for r in rows if r["query"] in keep])
+        self._gsc_topic_cache[cache_key] = out
+        return out
 
     async def gsc_queries_for_page(self, _input: str) -> str:
         self.calls.append(("gsc_queries_for_page", self.article_id or ""))
@@ -264,16 +294,26 @@ class ToolContext:
         return data_block("style_guide", self.style[:12_000])
 
     async def fetch_allowlisted_docs(self, url: str) -> str:
-        self.calls.append(("fetch_allowlisted_docs", url))
+        raw = url.strip()
+        self.calls.append(("fetch_allowlisted_docs", raw))
+        if raw in self._docs_cache:
+            return self._docs_cache[raw]
         try:
-            clean = check_docs_url(url, self.docs_allowlist)
+            clean = check_docs_url(raw, self.docs_allowlist)
         except ToolError as e:
-            return data_block("fetch_refused", {"url": url[:300], "reason": str(e)})
+            self.refused_urls.append(raw[:300])
+            out = data_block("fetch_refused", {"url": raw[:300], "reason": str(e), "allowed_hosts": sorted(self.docs_allowlist)})
+            self._docs_cache[raw] = out
+            return out
         page, _, section = clean.partition("#")  # the fragment is never sent: it picks the section to read
         r = await self.web.fetch_docs(page)
         if r.get("error") or int(r.get("status", 0)) != 200:
-            return data_block("fetch_failed", {"url": clean, "status": r.get("status"), "reason": r.get("error")})
+            out = data_block("fetch_failed", {"url": clean, "status": r.get("status"), "reason": r.get("error")})
+            self._docs_cache[raw] = out
+            return out
         if self.on_source:
             self.on_source(page, str(r.get("title", "")))
         final = str(r.get("finalUrl") or page)
-        return data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(str(r.get("body", "")), section=section, list_sections=True)})
+        out = data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(str(r.get("body", "")), section=section, list_sections=True)})
+        self._docs_cache[raw] = out
+        return out

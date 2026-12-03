@@ -234,6 +234,11 @@ def target_keyword(brief: dict[str, Any]) -> str:
     return ""
 
 
+def _match_tokens(text: str) -> set[str]:
+    """Tokens with hyphenated compounds also split (`cert-manager` matches `cert manager`)."""
+    return tokens(text) | tokens(text.replace("-", " "))
+
+
 async def cannibalization(
     rag: RagClient,
     *,
@@ -251,14 +256,15 @@ async def cannibalization(
         return CannibalizationReport(keyword="", checked=False, flagged=False, error="no target keyword")
     query = kw if not topic.strip() or normalize(topic) == normalize(kw) else f"{kw}; {' '.join(topic.split())}"
     found = site_articles(await rag.query_cms(query, top_k=top_k * FETCH_FACTOR), site_url, exclude=exclude, limit=top_k)
-    kw_terms = tokens(kw)
+    raw_kw_terms = tokens(kw)
+    kw_terms = _match_tokens(kw)
     sims: list[float | None] = [None] * len(found)
     if embed is not None and min_similarity is not None and found:
         vecs = await embed([kw, *(f"{a.title}\n{a.heading}\n{a.text[:1500]}" for a in found)])
         sims = [round(_cosine(vecs[0], v), 4) for v in vecs[1:]]
     matches = []
     for a, sim in zip(found, sims, strict=True):
-        in_title = len(kw_terms) >= 2 and kw_terms <= tokens(a.title)
+        in_title = len(raw_kw_terms) >= 2 and kw_terms <= _match_tokens(a.title)
         same_kw = bool(a.target_keyword) and normalize(a.target_keyword) == normalize(kw)
         close = sim is not None and min_similarity is not None and sim >= min_similarity
         reasons = []

@@ -19,11 +19,12 @@ Best effort: without moks-rag, or when it fails, the step records why and the cr
 from __future__ import annotations
 
 import logging
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from crewai.flow import listen, or_, persist, router, start
 
 from .. import seo_intel, site_context
+from ..execution.lab import extract_verifiable_blocks, strip_verify_fence_attrs
 from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
@@ -128,7 +129,13 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
             if flags:  # an existing article already covers the keyword: a warning for the reviewer, never a block
                 have = {(f.get("claim"), f.get("reason")) for f in s.document.get("fact_check_flags") or []}
                 s.document["fact_check_flags"] = [*(s.document.get("fact_check_flags") or []), *(f for f in flags if (f["claim"], f["reason"]) not in have)]
-            s.crew = {"status": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls), "fetched_sources": r.fetched_sources, "config": getattr(r, "config", None)}
+            refused = list(getattr(r, "refused_sources", None) or [])
+            s.crew = {"status": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls), "fetched_sources": r.fetched_sources, "refused_sources": refused, "config": getattr(r, "config", None)}
+            if refused and not r.fetched_sources:
+                log.warning(
+                    f"No official documentation fetched ({count(len(refused), 'host refusal')}); check SEO_AGENT_DOCS_ALLOWLIST",
+                    extra={"event": "draft_no_sources", RUN_ONLY: {"refused_sources": refused[:15]}},
+                )
             doc = s.document
             log.info(
                 f"Draft written: “{doc.get('title', '')}”, {count(len(str(doc.get('body_mdx') or '').split()), 'word')}, {count(len(doc.get('fact_check_flags') or []), 'fact-check flag')}"
@@ -139,9 +146,84 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
 
     @router(draft)
     def after_draft(self) -> str:
-        return "to_paused" if self.state.outcome == "paused_budget" else "to_validate"
+        return "to_paused" if self.state.outcome == "paused_budget" else "to_verify"
 
-    @listen("to_validate")
+    @listen("to_verify")
+    async def verify_and_capture(self) -> None:
+        async with self.step("verify_and_capture") as rec:
+            s, st = self.state, self.deps.settings
+            doc = s.document or {}
+            body = str(doc.get("body_mdx") or "")
+            blocks = extract_verifiable_blocks(body, max_commands=st.lab_max_commands, max_gifs=st.lab_max_gifs)
+            clean_body = strip_verify_fence_attrs(body)
+            if clean_body != body:
+                doc["body_mdx"] = clean_body
+            if not st.lab_verification_enabled or not blocks:
+                rec.detail.update({"enabled": st.lab_verification_enabled, "blocks": len(blocks), "verified": 0})
+                return
+            lab_fn = self.deps.extra.get("lab_run")
+            if lab_fn is None and not st.lab_manager_url:
+                rec.detail.update({"enabled": True, "blocks": len(blocks), "skipped": "no_lab_manager_url"})
+                return
+            verified, failed, captures = 0, 0, 0
+            flags = list(doc.get("fact_check_flags") or [])
+            updated_body = str(doc.get("body_mdx") or "")
+            for blk in blocks:
+                try:
+                    res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
+                except Exception as e:
+                    failed += 1
+                    flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab verification failed: {type(e).__name__}: {str(e)[:200]}", "severity": "warning"})
+                    continue
+                rc = int(res.get("exit_code", 1))
+                if rc == 0:
+                    verified += 1
+                    media_b64 = res.get("media_b64")
+                    media_mime = res.get("media_mime")
+                    if media_b64 and media_mime in ("image/png", "image/gif"):
+                        ext = "gif" if media_mime == "image/gif" else "png"
+                        alt = f"Verified terminal output for {blk.command.splitlines()[0][:120]}"
+                        try:
+                            up = await self.deps.web.store_draft_media(
+                                s.draft_id,
+                                {"filename": f"lab-{blk.index}.{ext}", "alt": alt, "mimeType": media_mime, "data": media_b64, "command": blk.command[:500]},
+                            )
+                            src = str(up.get("src") or "")
+                            if src:
+                                captures += 1
+                                clean_block = strip_verify_fence_attrs(blk.full_match)
+                                img_md = f"\n\n![{alt}]({src})"
+                                if clean_block in updated_body:
+                                    updated_body = updated_body.replace(clean_block, clean_block + img_md, 1)
+                        except Exception as e:
+                            log.warning(f"Lab media upload failed for block {blk.index}: {e}", extra={"event": "lab_media_failed"})
+                else:
+                    failed += 1
+                    err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
+                    flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
+            doc["body_mdx"] = updated_body
+            doc["fact_check_flags"] = flags
+            rec.detail.update({"enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "captures": captures})
+            log.info(
+                f"Lab verification: {verified} verified, {failed} failed, {captures} terminal capture(s) uploaded",
+                extra={"event": "lab_verified", "verified": verified, "failed": failed, "captures": captures},
+            )
+
+    async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
+        import httpx
+
+        st = self.deps.settings
+        headers = {"Authorization": f"Bearer {st.agent_token}"} if st.agent_token else {}
+        async with httpx.AsyncClient(timeout=st.lab_job_timeout_s + 20) as client:
+            r = await client.post(
+                f"{st.lab_manager_url}/internal/lab/run",
+                json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},
+                headers=headers,
+            )
+            r.raise_for_status()
+            return dict(r.json())
+
+    @listen(verify_and_capture)
     async def validate_draft(self) -> None:
         async with self.step("validate_draft"):
             s = self.state
