@@ -300,6 +300,9 @@ def sample_report(period: str = "weekly") -> dict[str, Any]:
         "declining": [],
         "recommendations": {"pending": 7, "approved": 3, "implementedInPeriod": 2, "proposalsAcceptedInPeriod": 5},
         "nextActions": [{"action": "Rewrite title and meta"}],
+        # D-127: the web app's buildReport lists cornerstone articles due for a substantive update.
+        "cornerstoneStaleDays": 180,
+        "staleCornerstones": [{"id": "33333333-3333-4333-8333-333333333333", "title": "Kubernetes 1.30 upgrade guide", "page": "https://jithendar.com/blog/kubernetes-upgrade", "lastUpdated": "2026-03-01", "days": 252}],
         "sources": {"gsc": "Google Search Console", "ga4": "GA4"},
     }
 

@@ -8,7 +8,7 @@ import { listRecommendations, recommendationStatusCounts } from "@/lib/seo-intel
 
 export const metadata = { title: "Recommendations" };
 
-const CATEGORIES = ["low_ctr", "striking_distance", "content_decay", "content_gap", "internal_links", "outdated_tech", "quality"];
+const CATEGORIES = ["low_ctr", "striking_distance", "content_decay", "content_gap", "internal_links", "outdated_tech", "quality", "cornerstone_stale"];
 const label = (c: string) => c.replace(/_/g, " ");
 const fmtVal = (metric: string, v: number | null) => (v === null ? "—" : /ctr|change|overlap/.test(metric) && Math.abs(v) <= 1 ? `${(v * 100).toFixed(1)}%` : Number.isInteger(v) ? Intl.NumberFormat("en").format(v) : v.toFixed(2));
 

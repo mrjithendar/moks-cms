@@ -21,7 +21,7 @@ import { addDays } from "./sqlutil";
  */
 export const PROMPT_VERSION = "seo-rec-explain-v1";
 
-export type GenerateResult = { created: number; refreshed: number; skipped: number; linkSuggestions: number; editorial: number; automatic?: Record<string, number>; enriched: number; asOf: string | null };
+export type GenerateResult = { created: number; refreshed: number; skipped: number; retired?: number; linkSuggestions: number; editorial: number; automatic?: Record<string, number>; enriched: number; asOf: string | null };
 
 export async function generateRecommendations(opts: { llm?: boolean; now?: Date; llmDeps?: LlmDeps } = {}): Promise<GenerateResult> {
   const db = await getDb();
@@ -60,6 +60,7 @@ export async function generateRecommendations(opts: { llm?: boolean; now?: Date;
     await writeEvidence(db, row.id, c);
   }
   for (const [cat, n] of byCategory) recordSeoRecommendations(cat, n);
+  const retired = await retireCornerstoneReminders(db, candidates.filter((c) => c.category === "cornerstone_stale").map((c) => c.fingerprint));
 
   for (const l of linkSuggestions) {
     await db.execute(sql`
@@ -72,7 +73,25 @@ export async function generateRecommendations(opts: { llm?: boolean; now?: Date;
   // Calendar ideas from the AI (reader questions, Promotion ideas), the ML query clusters and Google Analytics.
   const automatic = await addAutomaticIdeas(db, data, now);
   const enriched = opts.llm === false ? 0 : await enrichRecommendations(db, s, 10, opts.llmDeps);
-  return { created, refreshed, skipped, linkSuggestions: linkSuggestions.length, editorial, automatic, enriched, asOf: data.asOf };
+  return { created, refreshed, skipped, retired, linkSuggestions: linkSuggestions.length, editorial, automatic, enriched, asOf: data.asOf };
+}
+
+/**
+ * D-127: a cornerstone reminder no longer applies once the article had a substantive update, stopped being a
+ * cornerstone, was unpublished or the setting changed. Unlike other findings it is a reminder, not evidence, so a
+ * pending one that this run did not produce again is removed: only while nobody has reviewed it and no SEO draft
+ * names it. Reviewed reminders stay with their decision.
+ */
+async function retireCornerstoneReminders(db: Db, current: string[]): Promise<number> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      delete from seo_recommendations r
+      where r.category = 'cornerstone_stale' and r.review_status = 'pending' and r.implementation_status = 'not_started'
+        and not (r.fingerprint = any(${`{${current.join(",")}}`}::text[]))
+        and not exists (select 1 from seo_drafts d where r.id = any(d.recommendation_ids) or r.id = any(d.pending_recommendation_ids))
+      returning r.id`),
+  );
+  return rows.length;
 }
 
 async function writeEvidence(db: Db, id: string, c: Candidate) {

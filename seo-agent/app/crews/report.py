@@ -204,6 +204,15 @@ def facts(report: dict[str, Any]) -> list[dict[str, str]]:
             add(f"technical issue {i.get('check')} ({i.get('severity')})", _num(i.get("count")))
     add("new opportunities", _num(len(report.get("newOpportunities") or [])))
     add("decay alerts", _num(len(report.get("decayAlerts") or [])))
+    # D-127: cornerstone articles due for a substantive update (only in reports made since; absent = not reported).
+    if "staleCornerstones" in report:
+        stale = report.get("staleCornerstones") or []
+        add("cornerstone articles to refresh", _num(len(stale)))
+        add("cornerstone reminder after days", _num(report.get("cornerstoneStaleDays")))
+        for i, a in enumerate(stale[:5], start=1):
+            name = a.get("title") or a.get("page")
+            add(f"cornerstone article {i}: {name} days since substantive update", _num(a.get("days")))
+            add(f"cornerstone article {i}: {name} last substantive update", a.get("lastUpdated"))
     return out
 
 
@@ -231,6 +240,8 @@ def names(report: dict[str, Any]) -> list[str]:
         for a in (report.get(key) or [])[:5]:
             found += [a.get("title"), a.get("page")]
     found += [i.get("check") for i in ((report.get("technical") or {}).get("top") or [])[:5]]
+    for a in (report.get("staleCornerstones") or [])[:5]:
+        found += [a.get("title"), a.get("page")]
     for a in (report.get("nextActions") or [])[:5]:
         found += re.findall(r"\"([^\"]+)\"", str(a.get("action") or ""))
     out = {n.strip() for n in found if isinstance(n, str) and any(ch.isdigit() for ch in n)}

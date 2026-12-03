@@ -4,6 +4,12 @@ One report system: `seo_reports` holds the weekly and monthly SEO briefings (`re
 the reports made in the CrewAI console (`request` set: any dates, categories, crews, flows, sources). Both are listed,
 downloaded and emailed the same way.
 
+The weekly and monthly briefings also list **cornerstone articles to refresh** (D-127): published cornerstone articles
+whose last substantive update is `thresholds.cornerstoneStaleDays` (180; 0 = off) or more days old, as of generation
+(`staleCornerstones`, `cornerstoneStaleDays` in the payload; `lib/seo-intel/reports.ts` `staleCornerstones`). The
+admin page, the email text, the CSV (`cornerstone_stale` rows) and the agent's PDF (`app/reports_pdf.py`) show them,
+and the agent's narrative facts include each one's days and date, so the briefing text may cite them.
+
 ## Flow of a console report
 
 ```

@@ -82,6 +82,8 @@ const settingsSchema = z.object({
     bandMedium: num(0, 1),
     /** Queries containing any of these terms are brand queries (excluded from low-CTR). */
     brandTerms: z.array(z.string().trim().toLowerCase().min(2).max(60)).max(20),
+    /** D-127: a cornerstone article without a substantive update for this many days is a reminder; 0 = no reminders. */
+    cornerstoneStaleDays: num(0, 3650),
   }),
   crawler: z.object({
     requestsPerSecond: num(0.1, 5),
@@ -131,6 +133,11 @@ const settingsSchema = z.object({
     minWordsBetween: num(0, 1000),
     maxInboundPerTargetPerRun: num(1, 50),
     minRelevance: num(0, 1),
+    /**
+     * D-127: added to a cornerstone target's priority after the relevance cut-off, so it reorders targets that already
+     * qualify and never lets one in. Empty (null) = no bonus; the owner sets the number.
+     */
+    cornerstoneBonus: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().min(0).max(1).nullable()),
     anchorMinWords: num(1, 6),
     anchorMaxWords: num(2, 10),
     /**
@@ -241,6 +248,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
     bandHigh: 0.66,
     bandMedium: 0.4,
     brandTerms: ["jithendar"],
+    cornerstoneStaleDays: 180,
   },
   crawler: { requestsPerSecond: 1, maxPages: 500, timeoutMs: 10_000, maxBytes: 2_000_000, maxRedirects: 5 },
   llm: { enabled: false, timeoutMs: 30_000, maxOutputTokens: 900, dailyRequestLimit: 100 },
@@ -261,6 +269,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
     minWordsBetween: 100,
     maxInboundPerTargetPerRun: 5,
     minRelevance: 0.12,
+    cornerstoneBonus: null,
     anchorMinWords: 2,
     anchorMaxWords: 6,
     auto: { enabled: true, weekday: 2, hourUtc: 9, maxArticlesPerRun: 5, maxExternalPerArticle: 2, cooldownDays: 30 },
