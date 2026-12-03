@@ -35,6 +35,10 @@ log = logging.getLogger("seo_agent.flows.x_topic_spikes")
 SKIP_OUTCOMES = frozenset({"disabled", "not_configured", "no_topics", "budget"})
 # Codes where X reached our request and charged it against our monthly budget (even on refusal).
 REQUEST_SENT_CODES = frozenset({"x_auth", "x_quota", "x_rate_limited", "x_bad_query", "x_api"})
+SOURCE_LABELS = {
+    "admin": "Admin settings (encrypted)",
+    "env": "deployment environment (X_BEARER_TOKEN)",
+}
 
 
 @persist(INSTANCE_ONLY)
@@ -102,19 +106,19 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
                 return
 
             self._topics = [{"label": str(t.get("label") or t["query"]), "query": str(t["query"])} for t in topics[:room]]
-            src_label = "Admin settings (encrypted)" if token_source == "admin" else "deployment environment (X_BEARER_TOKEN)" if token_source == "env" else "configured"
-            budget_label = f"{used:,} used this month (no cap)" if self._cap is None else f"{used:,} of {self._cap:,} requests used this month ({int(remaining):,} remaining)"
+            src_label = SOURCE_LABELS.get(str(token_source or ""), "configured")
+            budget_label = f"{used:,} used this month (no cap)" if self._cap is None else f"{used:,} of {self._cap:,} requests used this month ({int(remaining or 0):,} remaining)"
             threshold_label = (
                 "no spike ratio set (counts stored, no calendar ideas)"
                 if ratio is None
                 else f"spike at {ratio}× usual median" + (f", min {int(min_posts):,} posts/day" if min_posts is not None else "")
             )
             log.info(
-                f"Plan: check {count(len(self._topics), 'topic')} on X API v2 (counts only, never post text). Token: {src_label}. Threshold: {threshold_label}. Budget: {budget_label}"
+                f"Plan: check {count(len(self._topics), 'topic')} on X API v2 (counts only, never post text). Auth source: {src_label}. Threshold: {threshold_label}. Budget: {budget_label}"
                 + (f". {count(self._not_checked, 'topic')} deferred by the monthly cap" if self._not_checked else ""),
                 extra={
                     "event": "x_topics_plan",
-                    "token_source": token_source,
+                    "auth_source": token_source,
                     "topics_planned": len(self._topics),
                     "topics_total": len(topics),
                     "not_checked": self._not_checked,
@@ -129,7 +133,7 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
                 "topics_total": len(topics),
                 "topics_planned": len(self._topics),
                 "not_checked": self._not_checked,
-                "token_source": token_source,
+                "auth_source": token_source,
                 "used_before": used,
                 "cap": self._cap,
                 "spike_ratio": ratio,
@@ -234,7 +238,7 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
                         "status": "skipped",
                         "error": reason,
                         "errorCode": outcome,
-                        "flowRunId": str(s.run_id) if s.run_id else None,
+                        "flowRunId": s.id or None,
                         "slot": s.slot,
                         "trigger": "schedule" if s.slot else "manual",
                     }
@@ -270,7 +274,7 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
                     "status": job_status,
                     "error": " ".join(problems) if problems else None,
                     "errorCode": error_code,
-                    "flowRunId": str(s.run_id) if s.run_id else None,
+                    "flowRunId": s.id or None,
                     "slot": s.slot,
                     "trigger": "schedule" if s.slot else "manual",
                 }
