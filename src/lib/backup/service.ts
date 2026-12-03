@@ -545,7 +545,7 @@ async function runRestore(ctx: Ctx) {
   log.warn("site restored from a backup", { operation: "backup_restore", runId: run.id, name, safetyBackup: r.safetyBackup, tables: r.database ? Object.keys(r.database.tables).length : 0, filesRestored: r.uploads?.restored ?? 0 });
 }
 
-/** Every replica drops what it cached from the old database (content, categories, settings, integrations, practice, pages). */
+/** Every replica drops what it cached from the old database (content, categories, settings, integrations, practice, redirects, pages). */
 async function afterRestore() {
   const { invalidateContent } = await import("../content");
   const { KINDS, broadcastInvalidate, broadcastPagePurge } = await import("../cache-bus");

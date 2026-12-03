@@ -24,6 +24,17 @@ Canonical origin `https://jithendar.com` (`SITE_URL`); `http` → `https` and `w
 trailing slashes 308 to the slash-less URL; renamed slugs 308 to the new URL; removed WordPress URLs return 410.
 CSS, JavaScript, fonts and media are never blocked. Media responses (`/media/…`, `/_next/image`) carry no noindex.
 
+### Redirects and 410 Gone (D-122)
+
+The proxy (`src/proxy.ts`) answers, in this order: `config/gone.json` (410) and `config/redirects.json` (308) from the
+site folder, then the `redirect` table (308, or 410 for a row marked Gone), then the trailing-slash rule. A database
+row applies only while nothing is live at its path, so published content always wins. Rows come from renamed slugs
+and from **Admin → AI & SEO → Redirects** (`/admin/redirects`, `src/lib/redirect-manager.ts`), which refuses a
+redirect from a live address or one the site folder covers, refuses loops, removes chains by following the target and
+re-pointing older rows, accepts another site only with "External target" ticked, counts hits per row (written every
+10 s) and writes every change to the audit log. `redirectCovering()` / `pathsCoveredByRedirects()` there tell other
+features whether a rule answers a path.
+
 ## What the site provides
 
 - Metadata per page: unique title (SEO title override), description (meta description override), absolute canonical,
