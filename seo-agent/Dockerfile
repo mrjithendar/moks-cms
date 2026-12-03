@@ -38,26 +38,15 @@ ARG PYTHON_VERSION=3.13.17
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON_PREFERENCE=only-managed
 RUN uv python install --no-bin "$PYTHON_VERSION"
-WORKDIR /srv
-COPY pyproject.toml uv.lock ./
-# Exactly the locked versions, production dependencies only.
-RUN uv sync --frozen --no-dev --no-install-project --python "$PYTHON_VERSION"
-# The Chroma server parts of chromadb, which crewai pins and this service only imports: the same removal, for the same
-# advisories, as the moks-cms image (../Dockerfile, docs/seo/DECISIONS.md D-53).
-RUN sp="$(echo /srv/.venv/lib/python3.*/site-packages)" \
- && rm -rf "$sp/chromadb_rust_bindings" "$sp/chromadb/server" "$sp/chromadb/cli" "$sp/chromadb/app.py" \
-           "$sp/chromadb/auth/basic_authn" "$sp/chromadb/auth/simple_rbac_authz" /srv/.venv/bin/chroma \
- && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import crewai, chromadb.config" \
- && ! /srv/.venv/bin/python -c "import chromadb.server" 2>/dev/null
 
-# The same models at the same revisions and checksums as ../Dockerfile (seo-agent/tests/test_runner_image.py keeps the
-# two in step): nothing is downloaded when a pod starts.
+# Download and verify the ONNX models before copying pyproject.toml/uv.lock so dependency bumps never invalidate
+# the ~130 MB model layers (seo-agent/tests/test_reranker.py pins these revisions and checksums).
 ARG MODEL_REPO=BAAI/bge-small-en-v1.5
 ARG MODEL_REV=5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
 ARG MODEL_SHA256=828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35
 ARG TOKENIZER_SHA256=d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66
 RUN mkdir -p /models/bge-small-en-v1.5 \
- && /srv/.venv/bin/python -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/onnx/model.onnx', '/models/bge-small-en-v1.5/model.onnx'); u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/tokenizer.json', '/models/bge-small-en-v1.5/tokenizer.json')" \
+ && "$(uv python find "$PYTHON_VERSION")" -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/onnx/model.onnx', '/models/bge-small-en-v1.5/model.onnx'); u.urlretrieve('https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REV}/tokenizer.json', '/models/bge-small-en-v1.5/tokenizer.json')" \
  && echo "${MODEL_SHA256}  /models/bge-small-en-v1.5/model.onnx" | sha256sum -c - \
  && echo "${TOKENIZER_SHA256}  /models/bge-small-en-v1.5/tokenizer.json" | sha256sum -c -
 ARG RERANKER_REPO=cross-encoder/ms-marco-MiniLM-L6-v2
@@ -65,9 +54,21 @@ ARG RERANKER_REV=233902d25c440f23af6f7d6e94d2946bac0bee0a
 ARG RERANKER_FILE=onnx/model_qint8_arm64.onnx
 ARG RERANKER_SHA256=3573b6b9593cb2f75987a31815d409ca3dd8808629118fd20451bb1a5d90cec7
 RUN mkdir -p /models/ms-marco-MiniLM-L6-v2 \
- && /srv/.venv/bin/python -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/${RERANKER_FILE}', '/models/ms-marco-MiniLM-L6-v2/model.onnx'); u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/tokenizer.json', '/models/ms-marco-MiniLM-L6-v2/tokenizer.json')" \
+ && "$(uv python find "$PYTHON_VERSION")" -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/${RERANKER_FILE}', '/models/ms-marco-MiniLM-L6-v2/model.onnx'); u.urlretrieve('https://huggingface.co/${RERANKER_REPO}/resolve/${RERANKER_REV}/tokenizer.json', '/models/ms-marco-MiniLM-L6-v2/tokenizer.json')" \
  && echo "${RERANKER_SHA256}  /models/ms-marco-MiniLM-L6-v2/model.onnx" | sha256sum -c - \
  && echo "${TOKENIZER_SHA256}  /models/ms-marco-MiniLM-L6-v2/tokenizer.json" | sha256sum -c -
+
+WORKDIR /srv
+COPY pyproject.toml uv.lock ./
+# Exactly the locked versions, production dependencies only (uv download cache persists via BuildKit cache mount).
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project --python "$PYTHON_VERSION"
+# The Chroma server parts of chromadb, which crewai pins and this service only imports: the same removal, for the same
+# advisories, as the moks-cms image (../Dockerfile, docs/seo/DECISIONS.md D-53).
+RUN sp="$(echo /srv/.venv/lib/python3.*/site-packages)" \
+ && rm -rf "$sp/chromadb_rust_bindings" "$sp/chromadb/server" "$sp/chromadb/cli" "$sp/chromadb/app.py" \
+           "$sp/chromadb/auth/basic_authn" "$sp/chromadb/auth/simple_rbac_authz" /srv/.venv/bin/chroma \
+ && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import crewai, chromadb.config" \
+ && ! /srv/.venv/bin/python -c "import chromadb.server" 2>/dev/null
 
 # --- The image --------------------------------------------------------------------------------------------------------
 FROM base AS runtime

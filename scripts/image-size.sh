@@ -17,7 +17,8 @@ MAX_GROWTH="${MAX_GROWTH:-0.15}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 
 uncompressed="$(docker image inspect --format '{{.Size}}' "$IMAGE")"
-compressed="$(docker save "$IMAGE" | gzip -c | wc -c | tr -d ' ')"
+compressor="$(command -v pigz >/dev/null 2>&1 && echo pigz || echo gzip)"
+compressed="$(docker save "$IMAGE" | "$compressor" -c | wc -c | tr -d ' ')"
 mib() { awk -v b="$1" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; }
 
 read -r base_u base_c < <(python3 -c '
