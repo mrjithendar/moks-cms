@@ -105,10 +105,12 @@ async function seedEve(opts: { withPost?: boolean } = {}) {
   await x(sql`insert into revision (entity, entity_id, version, reason, payload, author_id) values ('post', ${postId}, 1, 'save', '{}', ${id})`);
   await x(sql`insert into autosave (entity, entity_id, user_id, base_version, payload) values ('post', ${postId}, ${id}, 1, '{}')`);
   await x(sql`insert into preview (token, kind, payload, user_id, expires_at) values ('preview-token', 'post', '{}', ${id}, now() + interval '1 hour')`);
-  await x(sql`insert into media (filename, content_type, storage_key, size_bytes, uploaded_by) values ('a.png', 'image/png', 'media-key-1', 1, ${id})`);
+  const [mediaRow] = await rows<{ id: string }>(sql`insert into media (filename, content_type, storage_key, size_bytes, uploaded_by) values ('a.png', 'image/png', 'media-key-1', 1, ${id}) returning id`);
   await x(sql`insert into site_image (path, served_path, storage_key, content_type, size_bytes, source_bytes, source_sha256, width, height, uploaded_by) values ('/images/a.png', '/images/a.png', 'site-key-1', 'image/png', 1, 1, 'x', 1, 1, ${id})`);
   await x(sql`insert into image_generation (user_id, model, aspect_ratio, image_size, prompt_sha256, prompt_chars, status) values (${id}, 'm', '1:1', '1K', 'x', 1, 'succeeded')`);
   await x(sql`insert into media_generation_job (kind, user_id, prompt) values ('image', ${id}, 'a lighthouse')`);
+  const [altRun] = await rows<{ id: string }>(sql`insert into media_alt_run (status, started_by) values ('done', ${id}) returning id`);
+  await x(sql`insert into media_alt_suggestion (media_id, suggestion, status, source, run_id, model, created_by, decided_by) values (${mediaRow!.id}, 'A lighthouse at dusk', 'accepted', 'bulk', ${altRun!.id}, 'vision', ${id}, ${id})`);
   await x(sql`insert into seo_editorial_calendar (title, kind, owner_id, scheduled_by) values ('Plan', 'new', ${id}, ${id})`);
   const [draft] = await rows<{ id: string }>(sql`insert into seo_drafts (article_id, collection, base_version, base_snapshot, decided_by, decided_by_id) values (${postId}, 'blog', 1, '{}', ${email}, ${id}) returning id`);
   await x(sql`insert into seo_draft_approvals (draft_id, approved_by, approved_by_id, accepted_change_ids, expires_at) values (${draft!.id}, ${email}, ${id}, '{}', now() + interval '1 day')`);
