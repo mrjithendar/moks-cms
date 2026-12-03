@@ -10,7 +10,7 @@ import { BulkPosts } from "./BulkPosts";
 
 export const metadata = { title: "Posts" };
 
-type Search = { q?: string; status?: string; collection?: string; page?: string; error?: string };
+type Search = { q?: string; status?: string; collection?: string; cornerstone?: string; page?: string; error?: string };
 const PAGE_SIZE = 25;
 const STATUSES = [
   ["", "All"],
@@ -26,7 +26,9 @@ const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 
 export default async function PostsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireRole("admin", "author");
-  const { q = "", status = "", collection = "", page: rawPage, error } = await searchParams;
+  const { q = "", status = "", collection = "", cornerstone: rawCornerstone, page: rawPage, error } = await searchParams;
+  // "1": cornerstone articles only (D-127); anything else lists every post.
+  const cornerstone = rawCornerstone === "1" ? "1" : "";
   const page = Math.max(1, Math.floor(Number(rawPage) || 1));
   const db = await getDb();
   const where = and(
@@ -34,6 +36,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     status === "trash" ? isNotNull(schema.post.deletedAt) : isNull(schema.post.deletedAt),
     status && status !== "trash" ? eq(schema.post.status, status) : undefined,
     collection ? eq(schema.post.collection, collection) : undefined,
+    cornerstone ? eq(schema.post.cornerstone, true) : undefined,
     q.trim() ? or(ilike(schema.post.title, like(q.trim())), ilike(schema.post.slug, like(q.trim()))) : undefined,
   );
   const [rows, [total], counts] = await Promise.all([
@@ -50,7 +53,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   ]);
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / PAGE_SIZE));
   const href = (over: Partial<Search>) => {
-    const p = new URLSearchParams(Object.entries({ q, status, collection, ...over }).filter(([, v]) => v) as [string, string][]);
+    const p = new URLSearchParams(Object.entries({ q, status, collection, cornerstone, ...over }).filter(([, v]) => v) as [string, string][]);
     const s = p.toString();
     return s ? `/admin/posts?${s}` : "/admin/posts";
   };
@@ -72,7 +75,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </nav>
-      <form className="mb-6 grid gap-3 sm:grid-cols-[1fr_180px_auto]">
+      <form className="mb-6 grid gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
         <input type="hidden" name="status" value={status} />
         <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" />
         <Select name="collection" defaultValue={collection} aria-label="Section">
@@ -80,6 +83,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <option value="blog">Articles</option>
           <option value="news">News</option>
           <option value="projects">Projects</option>
+        </Select>
+        <Select name="cornerstone" defaultValue={cornerstone} aria-label="Cornerstone">
+          <option value="">All posts</option>
+          <option value="1">Cornerstone only</option>
         </Select>
         <button type="submit" className="min-h-11 rounded-xl border border-line-strong px-4 text-sm font-semibold">Search</button>
       </form>
@@ -96,6 +103,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           saved: <LocalTime iso={(post.deletedAt ?? post.savedAt).toISOString()} />,
           scheduledFor: post.status === "scheduled" && post.publishedAt ? <LocalTime iso={post.publishedAt.toISOString()} /> : null,
           cover: post.featuredImage?.src ?? null,
+          cornerstone: post.cornerstone,
         }))}
       />
       {pages > 1 && (

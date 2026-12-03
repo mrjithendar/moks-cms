@@ -12,7 +12,7 @@ import type { SeoSettings } from "./settings";
  * never a traffic forecast or a ranking promise.
  */
 export type Evidence = { metric: string; period: string; value: number | null; valueText?: string; source: "gsc" | "ga4" | "cms" | "crawl" | "rule" | "model"; detail?: Record<string, unknown> };
-export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality";
+export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale";
 
 export type Candidate = {
   fingerprint: string;
@@ -323,9 +323,51 @@ export function contentRules(d: AnalysisData, s: SeoSettings, now = new Date()):
   return out;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * D-127: a cornerstone article (post.cornerstone) whose last substantive update is `thresholds.cornerstoneStaleDays` or
+ * more days old. "Substantive" is the post's update date (`updated_at`, falling back to `published_at`): it moves only
+ * when an editor ticks "Substantive update" or an approved SEO draft is published as substantive, never on autosaves
+ * or ordinary saves (`saved_at`). The fingerprint carries that date, so after a refresh the next reminder is a new one.
+ */
+export function cornerstoneStaleRule(d: AnalysisData, s: SeoSettings, now = new Date()): Candidate[] {
+  const staleDays = s.thresholds.cornerstoneStaleDays;
+  if (!staleDays) return [];
+  const out: Candidate[] = [];
+  for (const a of d.articles) {
+    const last = a.updatedAt ?? a.publishedAt;
+    if (!a.cornerstone || !last) continue;
+    const days = Math.floor((now.getTime() - last.getTime()) / DAY_MS);
+    if (days < staleDays) continue;
+    const lastDay = last.toISOString().slice(0, 10);
+    const metrics = d.pages.get(a.url);
+    out.push({
+      fingerprint: fingerprint("cornerstone_stale", a.id, lastDay),
+      category: "cornerstone_stale",
+      ruleKey: "cornerstone_stale.days_since_update",
+      articleId: a.id,
+      url: a.url,
+      query: null,
+      problem: `This cornerstone article has had no substantive update for ${days} days (last on ${lastDay}); the reminder comes after ${staleDays} days.`,
+      proposedAction: "Review it for accuracy and completeness: versions, commands, screenshots, examples and links. Make the updates it needs, then save with “Substantive update” ticked so its update date moves. Typo fixes are not a substantive update.",
+      evidence: [
+        { metric: "cornerstone", period: "content", value: null, valueText: "yes", source: "cms" },
+        { metric: "last_substantive_update", period: "content", value: null, valueText: lastDay, source: "cms", detail: { field: a.updatedAt ? "updatedAt" : "publishedAt" } },
+        { metric: "days_since_update", period: `${lastDay}..${now.toISOString().slice(0, 10)}`, value: days, source: "cms" },
+        { metric: "reminder_after_days", period: "setting", value: staleDays, source: "rule" },
+      ],
+      inputs: { relevance: 1, qualityGap: clamp01(days / (2 * staleDays)), effort: 0.4, ...(metrics ? { searchOpportunity: clamp01(Math.log10(1 + metrics.cur.impressions) / 5) } : {}) },
+      confidence: "high",
+      expectedImpact: "Keeps one of the site's key articles accurate for the readers it sends to other articles; freshness alone promises no ranking change.",
+    });
+  }
+  return out;
+}
+
 export function runRules(d: AnalysisData, s: SeoSettings, now = new Date()) {
   const links = internalLinkRule(d, s);
-  return { candidates: [...lowCtrRule(d, s), ...strikingDistanceRule(d, s), ...decayRule(d, s), ...contentGapRule(d, s), ...links.candidates, ...contentRules(d, s, now)], linkSuggestions: links.suggestions };
+  return { candidates: [...lowCtrRule(d, s), ...strikingDistanceRule(d, s), ...decayRule(d, s), ...contentGapRule(d, s), ...links.candidates, ...contentRules(d, s, now), ...cornerstoneStaleRule(d, s, now)], linkSuggestions: links.suggestions };
 }
 
 export type { Article };

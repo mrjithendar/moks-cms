@@ -10,7 +10,7 @@ import { LocalTime } from "@/components/LocalTime";
 import { Empty, Section } from "@/components/seo/ui";
 import { linkSuggestions } from "@/lib/seo-intel/content";
 import { linkProblems } from "@/lib/seo-intel/broken-links";
-import { linkReport } from "@/lib/seo-intel/internal-links";
+import { cornerstoneFirst, linkReport } from "@/lib/seo-intel/internal-links";
 import { listKeywords } from "@/lib/seo-intel/link-keywords";
 import { getSeoSettings } from "@/lib/seo-intel/settings";
 
@@ -21,7 +21,8 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
   const s = await getSeoSettings();
   const db = await getDb();
   const [r, v1, keywords, problems] = await Promise.all([linkReport(db, s), linkSuggestions(), listKeywords(db), linkProblems(db)]);
-  const rows = [...r.rows].sort((a, b) => (sort === "outbound" ? b.outbound - a.outbound : sort === "words" ? b.words - a.words : a.inbound - b.inbound));
+  // Cornerstone articles (D-127) first, then the chosen order.
+  const rows = [...r.rows].sort((a, b) => cornerstoneFirst(a, b) || (sort === "outbound" ? b.outbound - a.outbound : sort === "words" ? b.words - a.words : a.inbound - b.inbound));
   const L = s.links;
   return (
     <>
@@ -77,13 +78,13 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
         </Section>
       )}
 
-      <Section title="Link graph" description="Inbound = published articles linking here; outbound = internal links in the body; cap = 1 per configured words.">
+      <Section title="Link graph" description={`Cornerstone articles first. Inbound = published articles linking here; outbound = internal links in the body; cap = 1 per configured words. Cornerstone priority bonus as a link target: ${L.cornerstoneBonus ? `+${L.cornerstoneBonus}` : "none (empty in Settings)"}.`}>
         <nav aria-label="Sort" className="mb-2 flex gap-3 text-sm">{[["inbound", "Fewest inbound"], ["outbound", "Most outbound"], ["words", "Longest"]].map(([k, l]) => <Link key={k} href={`?sort=${k}`} aria-current={sort === k ? "true" : undefined} className={sort === k ? "font-semibold text-fg underline" : "text-fg-muted hover:underline"}>{l}</Link>)}</nav>
         {rows.length ? (
           <Table head={<tr><th className={th}>Article</th><th className={th}>Inbound</th><th className={th}>Outbound</th><th className={th}>Words</th><th className={th}>Cap</th></tr>}>
             {rows.map((row) => (
               <tr key={row.path}>
-                <td className={`${td} min-w-56 [overflow-wrap:anywhere]`}><Link className="underline" href={`/admin/posts/${row.id}/insights`}>{row.title}</Link><span className="block text-xs text-fg-subtle">{row.path}</span></td>
+                <td className={`${td} min-w-56 [overflow-wrap:anywhere]`}><Link className="underline" href={`/admin/posts/${row.id}/insights`}>{row.title}</Link>{row.cornerstone && <> <Badge t="violet">cornerstone</Badge></>}<span className="block text-xs text-fg-subtle">{row.path}</span></td>
                 <td className={`${td} tabular-nums`}>{row.inbound === 0 ? <Badge t="amber">0 · orphan</Badge> : row.inbound}</td>
                 <td className={`${td} tabular-nums`}>{row.overLinked ? <Badge t="red">{row.outbound} · over cap</Badge> : row.outbound}</td>
                 <td className={`${td} tabular-nums`}>{row.words.toLocaleString("en")}</td>

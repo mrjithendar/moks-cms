@@ -449,6 +449,10 @@ export function PostEditor({
               <input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} />
               <span>Hide from search engines (noindex; left out of sitemaps)</span>
             </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={v.cornerstone === true} onChange={(e) => set("cornerstone", e.target.checked)} />
+              <span>Cornerstone article: one of the site&apos;s key articles. Internal linking prefers it as a target, and you are reminded when it has not had a substantive update for a while. Readers do not see this.</span>
+            </label>
             <Field label="Canonical URL override" htmlFor="canonical" hint="Only when this post was first published elsewhere and should credit that URL. Leave empty otherwise.">
               <Input id="canonical" type="url" value={v.canonicalUrl ?? ""} onChange={(e) => set("canonicalUrl", e.target.value || null)} placeholder="https://…" />
             </Field>

@@ -18,11 +18,13 @@ import { siteOrigin } from "./urls";
  *   ≥ minWordsBetween words between new links;
  * - ≤ maxInboundPerTargetPerRun new inbound links to one target per rolling 7 days (one "weekly run");
  * - relevance (TF-IDF cosine on title/headings/body + shared Search Console queries + category + tags) must clear
- *   minRelevance; tutorial-path signals (series parts, prerequisite mentions) and orphan targets are preferred.
+ *   minRelevance; tutorial-path signals (series parts, prerequisite mentions) and orphan targets are preferred, and
+ *   cornerstone targets get the owner's `cornerstoneBonus` (D-127; empty = none). Every preference is added AFTER the
+ *   cut-off: it only reorders targets that already qualify, and every limit above still applies.
  * Anchors are phrases that already exist in the paragraph (2–6 words), never new sentences, and never the same
  * exact anchor another article already uses for that target.
  */
-export type LinkDoc = { id: string; path: string; title: string; body: string; category: string; tags: string[]; publishedAt: string | null; queries: string[] };
+export type LinkDoc = { id: string; path: string; title: string; body: string; category: string; tags: string[]; publishedAt: string | null; queries: string[]; cornerstone?: boolean };
 export type Limits = SeoSettings["links"];
 export type Planned = { target: string; targetTitle: string; anchor: string; blockId: string; headingPath: string; score: number; reasons: string[] };
 export type PlanResult = { planned: Planned[]; skipped: string | null; words: number; existing: number; cap: number };
@@ -179,7 +181,11 @@ export function planLinks(source: LinkDoc, corpus: LinkDoc[], graph: Graph, vect
       }
       const orphan = (graph.inbound.get(t.path) ?? 0) === 0;
       if (orphan) reasons.push("orphan: no other article links to it yet");
-      return { t, relevance, score: relevance + path + (orphan ? 0.1 : 0), orphan, reasons };
+      // D-127: the owner's priority for cornerstone articles (empty = none). Like the bonuses above it is not part of
+      // `relevance`, so the cut-off below is decided without it.
+      const cornerstone = t.cornerstone && limits.cornerstoneBonus ? limits.cornerstoneBonus : 0;
+      if (cornerstone > 0) reasons.push(`cornerstone article (priority +${cornerstone})`);
+      return { t, relevance, score: relevance + path + (orphan ? 0.1 : 0) + cornerstone, orphan, reasons };
     })
     .filter((c) => c.relevance >= limits.minRelevance)
     .sort((a, b) => Number(b.orphan) - Number(a.orphan) || b.score - a.score);
@@ -233,8 +239,8 @@ export function planLinks(source: LinkDoc, corpus: LinkDoc[], graph: Graph, vect
 
 export async function loadLinkCorpus(db: Db): Promise<LinkDoc[]> {
   const origin = siteOrigin().origin;
-  const posts = rowsOf<{ id: string; collection: string; slug: string; title: string; body: string; category: string; tags: string[] | null; published_at: string | null }>(
-    await db.execute(sql`select id, collection, slug, title, body, category, tags, published_at::text from post where deleted_at is null and status = 'published' and noindex = false and (canonical_url is null or canonical_url = '') and (published_at is null or published_at <= now())`),
+  const posts = rowsOf<{ id: string; collection: string; slug: string; title: string; body: string; category: string; tags: string[] | null; published_at: string | null; cornerstone: boolean }>(
+    await db.execute(sql`select id, collection, slug, title, body, category, tags, published_at::text, cornerstone from post where deleted_at is null and status = 'published' and noindex = false and (canonical_url is null or canonical_url = '') and (published_at is null or published_at <= now())`),
   );
   const q = rowsOf<{ page: string; query: string }>(
     await db.execute(sql`
@@ -247,7 +253,7 @@ export async function loadLinkCorpus(db: Db): Promise<LinkDoc[]> {
   for (const r of q) byPage.set(r.page, [...(byPage.get(r.page) ?? []), r.query]);
   return posts.map((p) => {
     const path = `/${p.collection}/${p.slug}`;
-    return { id: p.id, path, title: p.title, body: p.body ?? "", category: p.category, tags: p.tags ?? [], publishedAt: p.published_at, queries: byPage.get(`${origin}${path}`) ?? [] };
+    return { id: p.id, path, title: p.title, body: p.body ?? "", category: p.category, tags: p.tags ?? [], publishedAt: p.published_at, queries: byPage.get(`${origin}${path}`) ?? [], cornerstone: p.cornerstone === true };
   });
 }
 
@@ -288,7 +294,10 @@ export async function linkChangesFor(db: Db, s: SeoSettings, base: BaseSnapshot,
   }));
 }
 
-/** Internal Linking page: per-article inbound/outbound counts, orphans, over-linked, pending link changes. */
+/** The link graph lists cornerstone articles (D-127) before the others, whatever the order within each group. */
+export const cornerstoneFirst = (a: { cornerstone: boolean }, b: { cornerstone: boolean }) => Number(b.cornerstone) - Number(a.cornerstone);
+
+/** Internal Linking page: per-article inbound/outbound counts (cornerstone articles first), orphans, over-linked, pending link changes. */
 export async function linkReport(db: Db, s: SeoSettings) {
   const corpus = await loadLinkCorpus(db);
   const g = linkGraph(corpus);
@@ -296,7 +305,7 @@ export async function linkReport(db: Db, s: SeoSettings) {
     const words = proseWords(d.body);
     const out = internalLinksOf(d.body).length;
     const cap = Math.max(1, Math.floor(words / s.links.wordsPerLink));
-    return { id: d.id, path: d.path, title: d.title, inbound: g.inbound.get(d.path) ?? 0, outbound: out, uniqueOutbound: g.outbound.get(d.path)?.length ?? 0, words, cap, overLinked: out > cap };
+    return { id: d.id, path: d.path, title: d.title, cornerstone: d.cornerstone === true, inbound: g.inbound.get(d.path) ?? 0, outbound: out, uniqueOutbound: g.outbound.get(d.path)?.length ?? 0, words, cap, overLinked: out > cap };
   });
   const pending = rowsOf<{ draft_id: string; article_id: string; title: string; change: Change }>(
     await db.execute(sql`
@@ -306,7 +315,7 @@ export async function linkReport(db: Db, s: SeoSettings) {
       order by d.created_at desc limit 300`),
   ).map((r) => ({ ...r, change: (typeof r.change === "string" ? JSON.parse(r.change) : r.change) as Change }));
   return {
-    rows: rows.sort((a, b) => a.inbound - b.inbound || a.title.localeCompare(b.title)),
+    rows: rows.sort((a, b) => cornerstoneFirst(a, b) || a.inbound - b.inbound || a.title.localeCompare(b.title)),
     orphans: rows.filter((r) => r.inbound === 0),
     overLinked: rows.filter((r) => r.overLinked),
     pending,

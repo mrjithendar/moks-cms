@@ -374,6 +374,21 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "cornerstone",
+    kind: "guide",
+    section: "Content",
+    title: "Cornerstone articles",
+    summary: "Mark your key articles: internal linking prefers them, and you are reminded when they go stale.",
+    href: "/admin/posts?cornerstone=1",
+    keywords: ["cornerstone", "pillar", "key article", "stale", "refresh", "internal links", "priority", "yoast"],
+    body: [
+      "A cornerstone article is one of the site's most important articles: the guide you most want readers and search engines to reach. Tick Cornerstone article in the post editor, under Search appearance, and save. Readers do not see it.",
+      "Posts → Cornerstone only lists them, and the list marks each one. On Internal linking, the link graph shows cornerstone articles first.",
+      "Internal linking can prefer cornerstone articles as link targets: set the priority bonus in Settings → Search & SEO → Content & links (Cornerstone Bonus). It is empty at first, which means no bonus. The bonus only changes the order of articles that are already relevant enough and within every limit: an article below the relevance cut-off is never linked because it is a cornerstone.",
+      "When a cornerstone article has had no substantive update for 180 days (Settings → Search & SEO → Scoring & rules → Cornerstone Stale Days; 0 turns reminders off), it appears in Recommendations as cornerstone stale and in the weekly and monthly briefings. A substantive update is a save with Substantive update ticked (or an approved SEO draft published as one); typo fixes, ordinary saves and autosaves do not count. Once the article is updated, the next recommendations run removes the reminder unless someone already reviewed it.",
+    ],
+  },
+  {
     id: "ai-visibility",
     kind: "guide",
     section: "Insights",
