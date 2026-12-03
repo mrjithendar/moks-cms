@@ -8,6 +8,23 @@ import { BODY_FONTS, CODE_FONTS, DATE_FORMATS, defaultConfig, HEADER_PRESETS, HI
 import { AmountField, BannerField, Choice, ColorField, getIn, Grid, ImageField, LinkField, NumberField, Panel, TextField, Toggle, useEditor, useField } from "./fields";
 import { OptionalNumberField } from "./fields";
 import type { EditorContext as Ctx } from "./AppearanceEditor";
+import { SearchPreview } from "@/components/admin/editor/EditorChrome";
+import {
+  DESCRIPTION_TEMPLATE_MAX,
+  displayTitle,
+  PAGED_TYPES,
+  resolveDescription,
+  resolveTitle,
+  TEMPLATE_TYPE_LABELS,
+  TEMPLATE_TYPES,
+  TEMPLATE_VARIABLES,
+  TITLE_TEMPLATE_MAX,
+  VARIABLE_HELP,
+  variablesFor,
+  yearIn,
+  type TemplateSample,
+  type TemplateType,
+} from "@/lib/seo/title-templates";
 
 const opts = <T extends string | number>(o: Record<string, string> | [T, string][]) =>
   (Array.isArray(o) ? o : Object.entries(o)).map(([value, label]) => ({ value: value as T, label }));
@@ -441,13 +458,12 @@ export function SeoPanel({ ctx }: { ctx: Ctx }) {
         </Grid>
         <div className="rounded-lg border border-line p-4" aria-label="Search result preview">
           <p className="text-xs text-fg-subtle">Search result preview (article)</p>
-          <p className="mt-1 truncate text-lg text-accent-text">
-            Deploying a Next.js site to Kubernetes {c.seo?.titleSeparator} {c.general?.siteName}
-          </p>
+          <p className="mt-1 truncate text-lg text-accent-text">{articlePreviewTitle(c)}</p>
           <p className="line-clamp-2 text-sm text-fg-muted">{c.general?.description}</p>
         </div>
         <p className="text-sm text-fg-subtle">The default description is set in General; the default share image in Branding.</p>
       </Panel>
+      <TitleTemplatesPanel ctx={ctx} />
       <Panel title="Integrations (status)" description="These are configured outside the database, in Kubernetes Secrets and the public ConfigMap, so no key is stored or shown here.">
         <StatusRow ok={s.googleVerification > 0} label="Google Search Console verification" detail={s.googleVerification ? `${s.googleVerification} token(s) configured.` : "Not configured (DNS verification needs nothing here)."} />
         <StatusRow ok={s.bingVerification > 0} label="Bing Webmaster Tools verification" detail={s.bingVerification ? `${s.bingVerification} token(s) configured.` : "Not configured."} />
@@ -467,6 +483,81 @@ export function SeoPanel({ ctx }: { ctx: Ctx }) {
         <StatusRow ok={s.images} label="Image generation (LiteLLM)" detail={s.images ? "Configured." : "Not configured."} />
       </Panel>
     </>
+  );
+}
+
+/** The article line of the Titles and descriptions preview, through the Articles template when one is set. */
+function articlePreviewTitle(c: SiteConfig): string {
+  const v = { title: "Deploying a Next.js site to Kubernetes", site: c.general?.siteName ?? "", sep: c.seo?.titleSeparator ?? "|", year: yearIn(c.general?.timezone ?? "UTC") };
+  return displayTitle(resolveTitle(c.seo?.templates?.blog?.title ?? "", v), v);
+}
+
+const TEMPLATE_EXAMPLES: Record<TemplateType, string> = {
+  blog: "{title} {sep} {category} {sep} {site}",
+  news: "{title} {sep} {category} news {sep} {site}",
+  projects: "{title} {sep} Projects {sep} {site}",
+  pages: "{title} {sep} {site}",
+  category: "{category} articles {sep} {page} {sep} {site}",
+  tag: "{title} {sep} {page} {sep} {site}",
+  author: "{author} {sep} {page} {sep} {site}",
+  search: "Search {sep} {site}",
+};
+const varList = (type: TemplateType, field: "title" | "description") => variablesFor(type, field).map((v) => `{${v}}`).join(" ");
+
+/** Title and meta description templates per page type (D-126), each with a live search-result preview. */
+export function TitleTemplatesPanel({ ctx }: { ctx: Ctx }) {
+  return (
+    <Panel
+      title="Title and description templates"
+      description="Optional, per type of page. Empty uses the page's own title with the separator and site name, and its own description, as now. A post's or page's own SEO title and meta description always win over a template."
+    >
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        {TEMPLATE_VARIABLES.map((v) => (
+          <div key={v} className="contents">
+            <dt className="font-mono text-fg">{`{${v}}`}</dt>
+            <dd className="text-fg-muted">{VARIABLE_HELP[v]}{v === "description" ? " (descriptions only)" : ""}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-sm text-fg-subtle">
+        A part whose variables are empty (no topic, the first page) is left out with its separator. {"{site}"} is left out when the title would pass 60 characters. Page 2 onwards always gets its own title: without {"{page}"}, “(page 2)” follows the title.
+      </p>
+      <div className="space-y-3">
+        {TEMPLATE_TYPES.map((type) => (
+          <TemplateRow key={type} type={type} sample={ctx.titleSamples[type]} />
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function TemplateRow({ type, sample }: { type: TemplateType; sample: TemplateSample }) {
+  const { draft, issues } = useEditor();
+  const c = draft as SiteConfig;
+  const t = c.seo?.templates?.[type] ?? { title: "", description: "" };
+  const failing = issues.some((i) => i.path.startsWith(`seo.templates.${type}.`));
+  const values = { ...sample, site: c.general?.siteName ?? "", sep: c.seo?.titleSeparator ?? "|", year: yearIn(c.general?.timezone ?? "UTC") };
+  const title = displayTitle(resolveTitle(t.title, values), values);
+  const page2 = PAGED_TYPES.includes(type) ? displayTitle(resolveTitle(t.title, { ...values, page: 2 }), values) : null;
+  const status = failing ? "Needs attention" : t.title.trim() ? t.title : t.description.trim() ? "Description template" : "Default";
+  return (
+    // Not controlled: the owner opens and closes each type; an error is flagged in the summary instead.
+    <details className="rounded-lg border border-line">
+      <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+        <span className="font-medium text-fg">{TEMPLATE_TYPE_LABELS[type]}</span>
+        <span className={`min-w-0 truncate ${failing ? "text-red-700 dark:text-red-300" : t.title.trim() ? "font-mono text-xs text-fg-muted" : "text-fg-subtle"}`}>{status}</span>
+      </summary>
+      <div className="space-y-4 border-t border-line px-4 py-4">
+        <TextField path={`seo.templates.${type}.title`} label="Title template" max={TITLE_TEMPLATE_MAX} mono placeholder={`e.g. ${TEMPLATE_EXAMPLES[type]}`} hint={`Variables: ${varList(type, "title")}`} />
+        <TextField path={`seo.templates.${type}.description`} label="Meta description template" max={DESCRIPTION_TEMPLATE_MAX} multiline rows={2} mono placeholder="e.g. {description}" hint={`Variables: ${varList(type, "description")}`} />
+        <SearchPreview url={sample.url} title={title} description={resolveDescription(t.description, values)} absolute />
+        {page2 && (
+          <p className="text-sm text-fg-muted">
+            Page 2: <span className="text-fg">{page2}</span>
+          </p>
+        )}
+      </div>
+    </details>
   );
 }
 

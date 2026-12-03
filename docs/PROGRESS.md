@@ -190,7 +190,6 @@
 - **No migration, no setting.** Nothing to do after release.
 - **Not covered.** Pages have no bulk SEO view, and the page editor keeps its own copy of the same numbers. Locked posts
   (P16) are not considered yet.
-
 ## Crews and flows defined in YAML, at run time: objective, skills, step answers, Content labels (2026-12-02, owner request)
 
 - **What changed.** (1) A crew's **objective** (`crewai_crews.objective`) is now one line of every agent's system prompt:

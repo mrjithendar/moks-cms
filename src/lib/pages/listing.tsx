@@ -7,7 +7,8 @@ import { pageHref, Pagination } from "@/components/Pagination";
 import { absoluteUrl, site } from "@/config/site";
 import { paginate, parsePageParam, type Article, type Paged } from "@/lib/content";
 import { breadcrumbLd, type Crumb } from "@/lib/seo/jsonld";
-import { seoTitle, shareImages } from "@/lib/seo/metadata";
+import { pageMeta, shareImages } from "@/lib/seo/metadata";
+import { pagedTitle } from "@/lib/seo/title-templates";
 
 export type Listing = {
   title: string;
@@ -26,6 +27,8 @@ export type Listing = {
   pageSize?: number;
   /** Topic hubs (category pages): the most-referenced articles, shown above the latest on page 1. */
   featured?: Article[];
+  /** The title and description template this listing uses (Admin → Appearance, D-126), with its variables. */
+  template?: { type: "category" | "tag" | "author"; category?: string; author?: string };
 };
 
 export type PageParams = { params: Promise<{ n: string }> };
@@ -47,12 +50,21 @@ export function extraPageParams(articles: Article[], size?: number): { n: string
 
 export async function listingMetadata(listing: Listing, page = 1): Promise<Metadata> {
   const path = pageHref(listing.basePath, page);
-  const base = listing.seoTitle ?? listing.title;
-  const title = page > 1 ? `${base} (page ${page})` : base;
-  const description = listing.seoDescription ?? listing.description;
+  const title = pagedTitle(listing.seoTitle ?? listing.title, page);
+  // Page 2 onwards always has its own title, with or without a template (pagedTitle, renderTitleTemplate).
+  const meta = await pageMeta({
+    type: listing.template?.type,
+    title: listing.title,
+    description: listing.seoDescription ?? listing.description,
+    seoTitle: listing.seoTitle,
+    category: listing.template?.category,
+    author: listing.template?.author,
+    page,
+  });
+  const description = meta.description;
   const images = shareImages();
   return {
-    title: await seoTitle(title),
+    title: meta.title,
     description,
     alternates: {
       canonical: absoluteUrl(path),

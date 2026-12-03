@@ -9,6 +9,7 @@ import { AlertIcon, CheckIcon, ExternalIcon } from "@/components/icons";
 import { Alert, Button, inputClass, Spinner } from "@/components/ui/form";
 import type { MenuIconName } from "@/lib/admin-menu";
 import { defaultConfig, validateConfig, type SiteConfig } from "@/lib/site-config/schema";
+import type { TemplateSample, TemplateType } from "@/lib/seo/title-templates";
 import { summarizeChangesClient } from "./diff";
 import { discardDraftAction, publishAction, saveDraftAction, type Conflict } from "./actions";
 import { EditorContext, setIn } from "./fields";
@@ -22,6 +23,8 @@ export type EditorContext = {
   authors: { slug: string; name: string }[];
   pages: { path: string; title: string }[];
   samplePaths: { path: string; label: string }[];
+  /** One real page per title template type, for the previews in SEO & integrations. */
+  titleSamples: Record<TemplateType, TemplateSample>;
   published: SiteConfig;
   publishedVersion: number;
   publishedAt: string | null;

@@ -241,7 +241,10 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
     rows: [
       r("Homepage title", "Up to 70 characters."),
       r("Title separator", "|, ·, — or -."),
-      r("Search result preview", "How the homepage may look in Google."),
+      r("Search result preview", "How an article's title may look in Google, through the Articles template when one is set."),
+      r("Title and description templates", "Optional, for Articles, News, Projects, Pages, Topic pages, Tag pages, Author pages and the Search page, each with a search-result preview (and page 2 for listings). Empty: the page's title with the separator and site name, and its own description, as without templates. A post's or page's own SEO title and meta description always win.", "empty"),
+      r("Title template", "Variables {title}, {site}, {sep}, {year}, plus {category} and {author} for articles, {category} and {page} for topic pages, {page} for tag pages, {author} and {page} for author pages. Must include {title} (or {category} / {author} on their listings). Empty parts are left out with their separator; {site} is left out past 60 characters; page 2 onwards always differs. Up to 120 characters.", "empty"),
+      r("Meta description template", "The same variables, plus {description} (the page's own description). An unknown variable blocks publishing. Up to 300 characters.", "empty"),
       r("Google Search Console verification", "Status; tokens are set in Integrations."),
       r("Bing Webmaster Tools verification", "Status; tokens are set in Integrations."),
       r("Google Analytics 4", "Status; loads in production only, with Consent Mode."),

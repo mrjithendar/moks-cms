@@ -54,6 +54,9 @@ const collectionSeo: Record<Collection, { title: string; description: string }> 
   },
 };
 
+/** The search page's own title and description ({title} and {description} in its template). */
+export const SEARCH_PAGE = { title: "Search", description: "Search published articles, news and projects on Jithendar.com." };
+
 export async function collectionListing(collection: Collection): Promise<Listing> {
   const articles = await withPins(await getPublishedContent({ collection }));
   return {
@@ -87,6 +90,7 @@ export async function categoryListing(slug: string): Promise<Listing> {
     featured: hubFeatured(byDate, await getPublishedContent()),
     indexable: await isCategoryIndexable(slug),
     feedHref: `/category/${slug}/feed.xml`,
+    template: { type: "category", category: category.label },
   };
 }
 
@@ -127,6 +131,7 @@ export async function tagListing(slug: string): Promise<Listing> {
     crumbs: [home, { name: `#${tag.label}`, path: `/tag/${slug}` }],
     articles: await articlesWithTag(slug),
     indexable: false,
+    template: { type: "tag" },
   };
 }
 
@@ -144,5 +149,6 @@ export async function authorListing(slug: string): Promise<Listing> {
     articles,
     // An author page with no published work is thin content.
     indexable: articles.length > 0,
+    template: { type: "author", author: author.frontmatter.name },
   };
 }

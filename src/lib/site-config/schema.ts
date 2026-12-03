@@ -11,6 +11,7 @@ import { z } from "zod";
 import { AA, contrast, HEX, overlayContrast, readableOn } from "./color";
 import { checkCustomCss } from "./css";
 import { siteFile } from "@/config/site";
+import { DESCRIPTION_TEMPLATE_MAX, emptyTemplates, TEMPLATE_TYPES, TITLE_TEMPLATE_MAX, validateTemplate, type TemplateField, type TemplateType } from "@/lib/seo/title-templates";
 
 export const SCHEMA_VERSION = 1;
 
@@ -372,9 +373,18 @@ const media = z.object({
   galleryColumns: z.union([z.literal(2), z.literal(3), z.literal(4)]),
 });
 
+/** A title or meta description template: checked by the same validator the pages render with (D-126). */
+const templateText = (type: TemplateType, field: TemplateField) =>
+  text(field === "title" ? TITLE_TEMPLATE_MAX : DESCRIPTION_TEMPLATE_MAX).superRefine((v, ctx) => {
+    for (const message of validateTemplate(v, type, field)) ctx.addIssue({ code: "custom", message });
+  });
+const templatePair = (type: TemplateType) => z.object({ title: templateText(type, "title"), description: templateText(type, "description") });
+
 const seo = z.object({
   titleSeparator: z.enum(["|", "·", "—", "-"]),
   homeTitle: text(70, 10),
+  /** Per page type (lib/seo/title-templates.ts). Empty = the page's title and description as without templates. */
+  templates: z.object(Object.fromEntries(TEMPLATE_TYPES.map((t) => [t, templatePair(t)])) as Record<TemplateType, ReturnType<typeof templatePair>>),
 });
 
 const advanced = z.object({ customCss: z.object({ enabled: z.boolean(), css: z.string().max(10_000) }) });
@@ -722,7 +732,7 @@ export function defaultConfig(): SiteConfig {
       },
     },
     media: { imageRadius: "small", captionAlign: "center", galleryColumns: 3 },
-    seo: { titleSeparator: "|", homeTitle: "Jithendar.com: engineering insight on AI, cloud and Kubernetes" },
+    seo: { titleSeparator: "|", homeTitle: "Jithendar.com: engineering insight on AI, cloud and Kubernetes", templates: emptyTemplates() },
     advanced: { customCss: { enabled: false, css: "" } },
     hireMe: {
       enabled: true,

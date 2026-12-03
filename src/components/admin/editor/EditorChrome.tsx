@@ -86,12 +86,13 @@ export function SaveIndicator({ state, dirty, status }: { state: SaveState; dirt
 }
 
 /** Approximation of a search result; real engines choose their own titles and snippets. */
-export function SearchPreview({ url, title, description }: { url: string; title: string; description: string }) {
+/** `absolute`: `title` is the whole title (a title template's result); otherwise the site name is appended. */
+export function SearchPreview({ url, title, description, absolute = false }: { url: string; title: string; description: string; absolute?: boolean }) {
   return (
     <figure className="rounded-xl border border-line p-3 text-left">
       <figcaption className="mb-2 text-[11px] uppercase tracking-wide text-slate-400">Search result (approximation)</figcaption>
       <p className="truncate text-xs text-fg-muted">{url}</p>
-      <p className="mt-0.5 line-clamp-2 text-base text-[#1a0dab] dark:text-[#8ab4f8]">{title || "Title"} | Jithendar.com</p>
+      <p className="mt-0.5 line-clamp-2 text-base text-[#1a0dab] dark:text-[#8ab4f8]">{absolute ? title || "Title" : `${title || "Title"} | Jithendar.com`}</p>
       <p className="mt-0.5 line-clamp-2 text-sm text-fg-muted">{description || "Description"}</p>
     </figure>
   );

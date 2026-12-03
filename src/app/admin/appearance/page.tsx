@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { getCategories } from "@/lib/categories";
-import { getAuthors, getPages, getPublishedContent } from "@/lib/content";
+import { getAuthors, getPages, getPublishedContent, publishedTags, type Article, type Author, type Page } from "@/lib/content";
+import { siteUrl } from "@/config/site";
+import { authorListing, categoryListing, SEARCH_PAGE, tagListing } from "@/lib/pages/listings";
+import type { Listing } from "@/lib/pages/listing";
+import type { TemplateSample, TemplateType } from "@/lib/seo/title-templates";
 import { indexNowKey } from "@/lib/indexnow-key";
 import { activeProviders } from "@/lib/integrations";
 import { imageAlias } from "@/lib/media-gen/options";
@@ -48,6 +52,7 @@ export default async function AppearancePage({ searchParams }: { searchParams: P
       ...(pages[0] ? [{ path: pages[0].path, label: `Page: ${pages[0].frontmatter.title}` }] : []),
       { path: "/search", label: "Search" },
     ],
+    titleSamples: await titleSamples(articles, pages, categories, authors),
     published: published.config,
     publishedVersion: published.version,
     publishedAt: published.updatedAt?.toISOString() ?? null,
@@ -74,4 +79,33 @@ export default async function AppearancePage({ searchParams }: { searchParams: P
       initialSection={sp.section}
     />
   );
+}
+
+/**
+ * One real page of each type for the title template previews (SEO & integrations): its own title and description,
+ * topic and author, as the public page passes them to the template. A placeholder where the site has none yet.
+ */
+async function titleSamples(articles: Article[], pages: Page[], categories: { slug: string; label: string }[], authors: Author[]): Promise<Record<TemplateType, TemplateSample>> {
+  const host = new URL(siteUrl()).host;
+  const labels = new Map(categories.map((c) => [c.slug, c.label]));
+  const names = new Map(authors.map((a) => [a.slug, a.frontmatter.name]));
+  const placeholder = (path: string, title: string): TemplateSample => ({ url: `${host}${path}`, title, description: "The description written for this page in the editor appears here." });
+  const article = (collection: "blog" | "news" | "projects"): TemplateSample => {
+    const a = articles.find((x) => x.collection === collection);
+    if (!a) return { ...placeholder(`/${collection}/sample`, "A sample title"), category: categories[0]?.label, author: authors[0]?.frontmatter.name };
+    return { url: `${host}${a.path}`, title: a.frontmatter.title, description: a.frontmatter.description, category: labels.get(a.frontmatter.category) ?? a.frontmatter.category, author: names.get(a.frontmatter.author) };
+  };
+  const listing = (l: Listing, extra: Partial<TemplateSample> = {}): TemplateSample => ({ url: `${host}${l.basePath}`, title: l.title, description: l.seoDescription ?? l.description, ...extra });
+  const tag = (await publishedTags())[0];
+  const page = pages[0];
+  return {
+    blog: article("blog"),
+    news: article("news"),
+    projects: article("projects"),
+    pages: page ? { url: `${host}${page.path}`, title: page.frontmatter.title, description: page.frontmatter.description } : placeholder("/about", "About"),
+    category: categories[0] ? listing(await categoryListing(categories[0].slug), { category: categories[0].label }) : placeholder("/category/sample", "Sample topic"),
+    tag: tag ? listing(await tagListing(tag.slug)) : placeholder("/tag/sample", "#sample"),
+    author: authors[0] ? listing(await authorListing(authors[0].slug), { author: authors[0].frontmatter.name }) : placeholder("/authors/sample", "Author name"),
+    search: { url: `${host}/search`, ...SEARCH_PAGE },
+  };
 }

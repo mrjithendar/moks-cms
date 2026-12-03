@@ -577,6 +577,7 @@ const guides: GuideEntry[] = [
       "Change the public site without code: general details, branding (logos, favicon, share image), header, navigation menus, footer, typography and colours (with live contrast ratios), the homepage sections, blog listings and the Hire me page.",
       "Changes go into a private draft that you preview on the real pages, then publish explicitly. History lets you roll back, and settings can be exported and imported.",
       "General also holds the site's identity and turns comments, reader sign-up, the contact form, the public user guide and maintenance mode on or off. Settings → General shows these as readers see them now and links here to change them.",
+      "SEO & integrations holds the homepage title, the title separator and the title and description templates for each type of page, with a search-result preview of each.",
     ],
   },
   {
@@ -1267,6 +1268,12 @@ const faqs: GuideEntry[] = [
   faq("faq-public-guide", "Getting started", "Can readers see this guide?", [
     "Only if an admin turns on Appearance → General → Public user manual. It then appears at /user-manual for everyone, read-only and without any of your data. It is off by default.",
   ], { href: "/admin/appearance", keywords: ["public", "guide", "manual", "documentation", "share"] }),
+  faq("faq-title-templates", "Site settings", "How do I change how page titles and descriptions look in search results?", [
+    "Appearance → SEO & integrations → Title and description templates has a title template and a meta description template for each type of page: Articles, News, Projects, Pages, Topic pages, Tag pages, Author pages and the Search page. Each shows a search-result preview with one of your own pages, and listings also show their page 2. Publish to apply them.",
+    "Variables: {title} (the page's own title), {site} (the site name), {sep} (the title separator), {category} (the topic), {author}, {page} (“Page 2” and so on, empty on the first page), {year}, and in descriptions {description} (the page's own description). A variable a type does not have, or a misspelt one, is an error and blocks publishing. A title template must include {title} (topic and author pages may use {category} or {author}) so pages do not share a title.",
+    "A part whose variables are empty, such as a topic on a page or {page} on the first page, is left out with its separator: “{title} {sep} {page} {sep} {site}” is “Kubernetes | Jithendar.com” on page 1 and “Kubernetes | Page 2 | Jithendar.com” on page 2. {site} is left out when the title would be longer than 60 characters. Page 2 onwards always has its own title: without {page}, “(page 2)” follows the title.",
+    "An empty template changes nothing: the page's title, the separator and the site name, and the page's own description, as before. A post's or page's own SEO title and meta description (in the editor) always win over a template. The Articles, News and Projects listings keep their own search titles.",
+  ], { href: "/admin/appearance?section=seo", adminOnly: true, keywords: ["title template", "meta description template", "seo title", "page title", "separator", "search result", "snippet", "pagination", "page 2", "variables"] }),
   faq("faq-ai-model", "SEO agent, AI & ML", "Which AI models does the CMS use?", [
     "LiteLLM answers every model call (the aliases cms-claude-sonnet-latest for drafting and crews and ops-claude-haiku-latest for classifying; which model each points at is set in LiteLLM). Crews, content flows and writing profiles can name another alias. Images and video are made by LiteLLM's image and video models (the aliases moks-cms-image and moks-cms-video; Media → Generate and the editor). AI visibility asks the assistants you switch on, each through its own LiteLLM alias.",
   ], { href: "/admin/settings/ai?section=ai", adminOnly: true, keywords: ["model", "litellm", "alias", "claude", "gemini", "openai", "llm", "image model"] }),
