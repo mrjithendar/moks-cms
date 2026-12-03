@@ -141,7 +141,8 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   // Tools, as in WordPress: site health first, then import/export and the data tools, then the records.
   ["/admin/system", { group: "tools", title: "Site health" }],
   ["/admin/cache", { group: "tools" }],
-  ["/admin/backups", { group: "tools", title: "Backups (export / import)" }],
+  ["/admin/backups", { group: "tools", title: "Backups" }],
+  ["/admin/export", { group: "tools", title: "Export & import" }],
   ["/admin/sync", { group: "tools" }],
   ["/admin/database", { group: "tools" }],
   ["/admin/audit", { group: "tools" }],

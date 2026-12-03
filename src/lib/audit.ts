@@ -37,6 +37,8 @@ const SEVERITY: [string, Severity][] = [
   ["redirect.", "notice"],
   ["database.", "warning"],
   ["audit.export", "notice"],
+  // Tools → Export & import (D-138): the site's content leaves it, or arrives as drafts.
+  ["content.", "notice"],
   ["cache.purge.all", "notice"],
   ["cache.", "info"],
   ["privacy.erase_completed", "warning"],

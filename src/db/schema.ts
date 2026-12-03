@@ -829,6 +829,44 @@ export const backupRun = pgTable(
   (t) => [index("backup_run_started_idx").on(t.startedAt), index("backup_run_filename_idx").on(t.filename)],
 );
 
+/** Progress of a content export with media files (lib/content-export/jobs.ts), for the admin page. */
+export type ContentExportProgress = { phase?: string; message?: string; done?: number; total?: number; bytes?: number; at?: string };
+
+/**
+ * Content exports that include media files (D-138, migration 0065): built by a background job into the media bucket
+ * under jithendar/www/tmp/exports/, downloaded through a short-lived presigned link, deleted when they expire.
+ * pending → running → completed | failed | cancelled; completed → expired once the archive is deleted. Exports without
+ * media files are streamed to the browser and leave no row.
+ */
+export const contentExport = pgTable(
+  "content_export",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    status: text("status").$type<"pending" | "running" | "completed" | "failed" | "cancelled" | "expired">().notNull().default("pending"),
+    /** The validated export options (lib/content-export/format.ts exportOptions). */
+    options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
+    progress: jsonb("progress").$type<ContentExportProgress>().notNull().default({}),
+    /** The outcome: counts, warnings. */
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    objectKey: text("object_key"),
+    filename: text("filename"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    error: text("error"),
+    cancelRequested: boolean("cancel_requested").notNull().default(false),
+    attempts: integer("attempts").notNull().default(0),
+    /** The admin who asked (unlinked when the account is erased, docs/PRIVACY.md). */
+    requestedById: text("requested_by_id").references(() => user.id, { onDelete: "set null" }),
+    /** Their sign-in label at the time, as backup_run.triggered_by (an erasure replaces it with "erased user"). */
+    requestedBy: text("requested_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    /** When the archive is deleted and its link stops working. */
+    expiresAt: ts("expires_at"),
+  },
+  (t) => [index("content_export_created_idx").on(t.createdAt)],
+);
+
 // --- Python practice (/python-practice; see docs/PYTHON_PRACTICE.md) --------------------------------------
 // Users are the site's Better Auth users (no separate identity). Hidden test cases live in practice_test_case
 // and are read only by lib/practice/evaluator.ts and the admin editor (tests/practice-boundaries.test.ts).

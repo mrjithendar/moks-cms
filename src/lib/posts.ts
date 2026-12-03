@@ -323,16 +323,19 @@ export async function listPosts(actor: Actor, filter: { status?: string; collect
     .offset(filter.offset ?? 0);
 }
 
-export async function createPost(actor: Actor, raw: unknown, opts: { incompleteDrafts?: boolean } = {}): Promise<SavedPost> {
+/** `authorId`: an admin creating a post in another author's name (a content import, lib/content-export/import.ts). */
+export async function createPost(actor: Actor, raw: unknown, opts: { incompleteDrafts?: boolean; authorId?: string } = {}): Promise<SavedPost> {
   if (actor.role === "user") throw new PostError("Not allowed.", 403);
+  if (opts.authorId && opts.authorId !== actor.id && actor.role !== "admin") throw new PostError("Only admins can create a post in another author's name.", 403);
+  const authorId = opts.authorId ?? actor.id;
   const input = postInput.parse(raw);
   const pin = pinColumns(actor, raw, null);
-  const { data, warnings } = await validate(input, actor.id, undefined, opts.incompleteDrafts);
+  const { data, warnings } = await validate(input, authorId, undefined, opts.incompleteDrafts);
   const db = await getDb();
   let row: PostRow;
   try {
     row = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(schema.post).values({ ...toRow(input, data), ...pin, authorId: actor.id }).returning();
+      const [created] = await tx.insert(schema.post).values({ ...toRow(input, data), ...pin, authorId }).returning();
       await recordRevision(within(tx), "post", created!.id, created!.version, "create", snapshot(created!), actor.id);
       await audit(actor, "post.create", created!.id, { slug: created!.slug, status: created!.status }, { db: within(tx) });
       return created!;
