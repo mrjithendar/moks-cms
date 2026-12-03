@@ -4,7 +4,7 @@
 # Runs only as short-lived Jobs (`seo-lab-sandbox` / `seo-lab-k3s-ro`); never stays running.
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS runtime
 
-ARG TARGETARCH=amd64
+ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.32.3
 ARG HELM_VERSION=v3.17.2
 ARG FREEZE_VERSION=0.2.2
@@ -28,7 +28,7 @@ RUN set -eu; \
 
 # Install kubectl, helm, freeze (PNG screenshots), and agg (animated GIFs) in parallel for amd64/arm64.
 RUN set -eu; \
-    ARCH="${TARGETARCH}"; \
+    ARCH="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     FREEZE_ARCH=$([ "$ARCH" = "arm64" ] && echo "arm64" || echo "x86_64"); \
     AGG_ARCH=$([ "$ARCH" = "arm64" ] && echo "aarch64" || echo "x86_64"); \
     mkdir -p /tmp/dl-helm /tmp/dl-freeze; \
