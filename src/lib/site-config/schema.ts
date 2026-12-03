@@ -203,6 +203,8 @@ const footer = z.object({
   showSocial: z.boolean(),
   showRss: z.boolean(),
   showContact: z.boolean(),
+  /** A "Sitemap" link to the readers' sitemap (/sitemap) next to the policy links; also lists /sitemap in sitemap.xml. */
+  showSitemap: z.boolean(),
   copyright: text(160),
   background: z.enum(["muted", "canvas", "inverted", "image"]),
   image: banner,
@@ -621,6 +623,7 @@ export function defaultConfig(): SiteConfig {
       showSocial: true,
       showRss: true,
       showContact: false,
+      showSitemap: false,
       copyright: "© {year} {site}. Every article is reviewed by a human editor.",
       background: "muted",
       image: emptyBanner(),

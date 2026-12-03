@@ -75,7 +75,7 @@ const COLLECTIONS = new Set(["blog", "news", "projects"]);
 const NOT_PAGES = new Set([
   "admin", "api", "account", "login", "setup", "search", "media", "images", "authors", "category", "tag", "blog", "news", "projects",
   "feed", "page", "user-manual", "invoice", "_next", "hire-me", "preview", "python-practice", "ai-assistants", "forgot-password",
-  "reset-password", "mcp-oauth",
+  "reset-password", "mcp-oauth", "sitemap",
 ]);
 
 /** Pure: classify a pathname (no query, no host). Unknown or malformed paths are "other". */

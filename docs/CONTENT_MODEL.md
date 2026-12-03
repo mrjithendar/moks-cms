@@ -59,13 +59,13 @@ Values with no offset (`2026-10-27T10:30:00`) and date-only values (`2026-10-27`
 - `status` is `published`, **and**
 - `publishedAt` is at or before the current time.
 
-Everything else is invisible. Draft, review, archived and future-dated items return 404. They never appear in listings, category/tag pages, `sitemap.xml`, `news-sitemap.xml`, RSS feeds, the search index, related reading or JSON-LD.
+Everything else is invisible. Draft, review, archived and future-dated items return 404. They never appear in listings, category/tag pages, `sitemap.xml`, the readers' sitemap (`/sitemap`), `news-sitemap.xml`, RSS feeds, the search index, related reading or JSON-LD.
 
 **Scheduled publishing.** A merged item with a future `publishedAt` goes live on the first request after that time. Article pages revalidate every 5 minutes, so a 404 cached before go-live can last up to 5 minutes.
 
 ## Rendering and caching (SSG + ISR)
 
-Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, feeds, `sitemap.xml`,
+Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, feeds, `sitemap.xml`, `/sitemap`,
 `search-index.json`, the site Open Graph image) are **static pages with incremental regeneration**:
 
 - **Rendered once, served from memory.** The ISR page cache is `cache-handler.mjs` (`cacheHandler` in
