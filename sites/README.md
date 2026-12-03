@@ -10,7 +10,8 @@ moks-cms itself deploys nothing.
                    "aiCrawlers" sets robots.txt for AI crawlers: "search" (answer engines that cite pages:
                    OAI-SearchBot, Claude-SearchBot, PerplexityBot…) and "training" (GPTBot, ClaudeBot,
                    Google-Extended, CCBot…), each "allow" or "block" (src/lib/seo/ai-crawlers.ts)
-  config/          redirects.json ([{"source", "destination"}], 308), gone.json (paths answered with 410),
+  config/          redirects.json ([{"source", "destination"}], 308), gone.json (paths answered with 410): both
+                   answered before the database's redirects (Admin → Redirects lists them read-only, D-122),
                    hire-me-profile.json (/hire-me)
   content/         blog/ news/ projects/ pages/ authors/ (MDX), python-practice/
   public/images/   images the articles use, served as /images/…

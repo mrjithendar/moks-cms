@@ -28,6 +28,7 @@ export const SEO_GROUPS: { label: string; items: Section[] }[] = [
     label: "Site",
     items: [
       { href: "/admin/technical", label: "Technical health", icon: "wrench", hint: "Crawl, indexability, structured data" },
+      { href: "/admin/redirects", label: "Redirects", icon: "link", hint: "Old addresses → new ones, 410 Gone, hits per redirect" },
       { href: "/admin/calendar", label: "Editorial calendar", icon: "calendar", hint: "Planned and suggested articles" },
       { href: "/admin/promotion", label: "Promotion", icon: "bulb", hint: "Where to share articles, drafted posts, content ideas" },
       { href: "/admin/reports", label: "Reports", icon: "report", hint: "Weekly and monthly reports" },

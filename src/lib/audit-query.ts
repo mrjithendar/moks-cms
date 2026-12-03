@@ -7,7 +7,7 @@ import { SEVERITIES, type Severity } from "./audit";
 export const AUDIT_CATEGORIES = {
   auth: { label: "Sign-ins & accounts", prefixes: ["auth."] },
   users: { label: "Users & roles", prefixes: ["user.", "profile."] },
-  content: { label: "Posts, pages & comments", prefixes: ["post.", "page.", "comment.", "category.", "tag."] },
+  content: { label: "Posts, pages & comments", prefixes: ["post.", "page.", "comment.", "category.", "tag.", "redirect."] },
   media: { label: "Media", prefixes: ["media."] },
   settings: { label: "Settings & integrations", prefixes: ["site-config.", "integrations.", "storage.", "email.", "backup.", "apikey.", "database."] },
 } as const;

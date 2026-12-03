@@ -32,7 +32,7 @@ on restart (Prometheus `rate()`/`increase()` handle that).
 ## Cache bus and shared Valkey
 
 The cache bus clears the per-process caches on every site pod over Valkey pub/sub (`docs/redis-site-cachebus.md`).
-Labels are fixed: `kind` is one of `content`, `categories`, `settings`, `integrations`, `practice`; `role` is
+Labels are fixed: `kind` is one of `content`, `categories`, `settings`, `integrations`, `practice`, `redirects`; `role` is
 `publisher` or `subscriber`.
 
 | Metric | Read it as |

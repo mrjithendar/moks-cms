@@ -33,7 +33,7 @@ inventories mark *unverified* was inferred from code, not seen in the running si
 | Store | Holds | Edited in |
 |---|---|---|
 | `site_config` table (draft, published) | Appearance: identity, header, footer, homepage, blog, media display, Hire me, Settings → General | Appearance editor (needs **Publish**) |
-| `setting` table, one row per key: `runtime`, `integrations`, `email`, `storage.r2`, `backups`, `invoices`, `practice`, `seo`, `promotion`, `ask_blog`, `seo_agent`, `crewai-repository`, `news` | Everything else in the web admin (saved at once) | Settings, Tools, AI & SEO, Billing, Practice, Posts → Promotion |
+| `setting` table, one row per key: `runtime`, `integrations`, `email`, `storage.r2`, `backups`, `invoices`, `practice`, `seo`, `promotion`, `ask_blog`, `seo_agent`, `crewai-repository`, `news`, `robots` (D-124) | Everything else in the web admin (saved at once) | Settings, Tools, AI & SEO, Billing, Practice, Posts → Promotion |
 | Agent admin registry (`seo-agent/app/admin_settings`, 5 groups: agent-limits, retrieval, embeddings, mcp, knowledge-base) | 35 agent fields, through the agent's API | AI & SEO → Settings (4 of the 5 groups are drawn) |
 | Agent tables | LLM providers and models, the one LLM budget | AI & SEO → Settings → LLM providers & budget |
 | Records | Flow schedules, ML overrides, crews and their agents' models, content flows, profiles, skills | Their own pages |

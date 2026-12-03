@@ -33,6 +33,8 @@ const SEVERITY: [string, Severity][] = [
   ["backup.download", "warning"],
   ["backup.", "notice"],
   ["site-config.publish", "notice"],
+  // Admin → Redirects (D-122): a change moves or drops public addresses.
+  ["redirect.", "notice"],
   ["database.", "warning"],
   ["audit.export", "notice"],
   ["cache.purge.all", "notice"],

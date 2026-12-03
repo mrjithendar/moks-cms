@@ -59,7 +59,7 @@ export async function resolveArticleIds(db: Db, paths: string[]): Promise<Map<st
     await db.execute(sql`select id, collection, slug from post where deleted_at is null`),
   );
   const byPath = new Map(posts.map((p) => [`/${p.collection}/${p.slug}`, p.id]));
-  const redirects = rowsOf<{ from_path: string; to_path: string }>(await db.execute(sql`select from_path, to_path from redirect`));
+  const redirects = rowsOf<{ from_path: string; to_path: string }>(await db.execute(sql`select from_path, to_path from redirect where not gone`));
   const redirectMap = new Map(redirects.map((r) => [r.from_path.toLowerCase(), r.to_path.toLowerCase()]));
   for (const path of unique) {
     let target = path;
