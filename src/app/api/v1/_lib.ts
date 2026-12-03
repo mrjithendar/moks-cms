@@ -92,6 +92,9 @@ export function serialize(p: PostRow) {
     status: p.status,
     publishedAt: iso(p.publishedAt),
     updatedAt: iso(p.updatedAt),
+    /** Sticky post (D-128): when it was pinned (null = not pinned) and the optional end. Write with pinned / pinnedUntil. */
+    pinnedAt: iso(p.pinnedAt),
+    pinnedUntil: iso(p.pinnedUntil),
     canonicalUrl: p.canonicalUrl,
     featuredImage: p.featuredImage,
     sources: p.sources,

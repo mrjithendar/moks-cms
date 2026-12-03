@@ -5,6 +5,7 @@ import { getDb, schema, type Db } from "@/db";
 import { audit } from "./audit";
 import type { Role } from "./auth";
 import { invalidateContent } from "./content";
+import { pinActive } from "./content/pins";
 import { collectionSchema, isoDateTime } from "./content/schema";
 import { getCategoryMap } from "./categories";
 import { recordRedirect } from "./redirects";
@@ -55,6 +56,40 @@ export const postInput = z.object({
 export type PostInput = z.input<typeof postInput>;
 type ParsedInput = z.output<typeof postInput>;
 export type PostRow = typeof schema.post.$inferSelect;
+
+/**
+ * Sticky posts (D-128): what the editor and the API send to pin a post. Not frontmatter and not part of postInput (which
+ * drops these keys), so a save that does not send them leaves the pin as it is.
+ */
+const pinInput = z.object({ pinned: z.boolean().optional(), pinnedUntil: isoDateTime.nullish() });
+type PinColumns = { pinnedAt: Date | null; pinnedUntil: Date | null };
+/** Whole seconds: the editor round-trips times without milliseconds, which must not count as a change. */
+const seconds = (d: Date | null) => (d ? Math.floor(d.getTime() / 1000) : null);
+
+/**
+ * The pin columns after a save (D-128). Fields not sent keep their values. A new pin, or one renewed after it ended,
+ * takes the current time (pinned order: most recently pinned first); a pin in force keeps its time, so saving a pinned
+ * post never moves it. Only admins pin, unpin or change the end: they decide what listings lead with. Authors save their
+ * posts with the pin untouched. A new end must be in the future; a stored end that has passed never blocks a save.
+ */
+function pinColumns(actor: Actor, raw: unknown, current: PostRow | null, now = new Date()): PinColumns {
+  const parsed = pinInput.safeParse(typeof raw === "object" && raw ? raw : {});
+  if (!parsed.success) throw new PostError("The post is not valid.", 400, parsed.error.issues.map((i) => `${i.path.join(".") || "post"}: ${i.message}`));
+  const was: PinColumns = { pinnedAt: current?.pinnedAt ?? null, pinnedUntil: current?.pinnedUntil ?? null };
+  const pinned = parsed.data.pinned ?? was.pinnedAt !== null;
+  const sent = parsed.data.pinnedUntil;
+  const until = !pinned ? null : sent === undefined ? was.pinnedUntil : sent === null ? null : new Date(seconds(new Date(sent))! * 1000);
+  if (pinned === (was.pinnedAt !== null) && seconds(until) === seconds(was.pinnedUntil)) return was;
+  if (actor.role !== "admin") throw new PostError("Only admins can pin or unpin posts, or change when a pin ends.", 403);
+  if (until && until.getTime() <= now.getTime()) throw new PostError("The post is not valid.", 400, ["pinnedUntil: the pin must end in the future (leave it empty to keep the post pinned until you unpin it)"]);
+  const inForce = was.pinnedAt !== null && pinActive(was.pinnedAt, was.pinnedUntil, now);
+  return { pinnedAt: pinned ? (inForce ? was.pinnedAt : now) : null, pinnedUntil: until };
+}
+
+/** The pin or its end changed (D-128). */
+function pinChanged(before: PinColumns, after: PinColumns): boolean {
+  return seconds(before.pinnedAt) !== seconds(after.pinnedAt) || seconds(before.pinnedUntil) !== seconds(after.pinnedUntil);
+}
 
 export class PostError extends Error {
   constructor(
@@ -229,9 +264,11 @@ async function afterChange(before: PostRow | null, after: PostRow | null, opts: 
   invalidateContent();
   const visible = !(before && after && !visibleChange(before, after));
   // Cloudflare's copies of the post and the pages that list it (lib/cdn-purge.ts): when readers could see it before
-  // or can now. In the background; a save never waits for Cloudflare.
+  // or can now. In the background; a save never waits for Cloudflare. A pin (D-128) only reorders listings: it purges
+  // them too, but pings no search engine and syncs nothing to moks-rag.
   const live = [before, after].filter((r): r is PostRow => r !== null && visiblePath(r) !== null);
-  if (visible && live.length) queueCdnPurge({ posts: live.map((r) => ({ collection: r.collection, slug: r.slug, category: r.category, tags: r.tags, authorId: r.authorId })) });
+  const pinMoved = before !== null && after !== null && pinChanged(before, after);
+  if ((visible || pinMoved) && live.length) queueCdnPurge({ posts: live.map((r) => ({ collection: r.collection, slug: r.slug, category: r.category, tags: r.tags, authorId: r.authorId })) });
   // moks-rag (lib/rag/sync.ts): both addresses when it was or is now in the collection; the job, in the background,
   // indexes what readers see there or removes it. Draft saves queue nothing.
   if (visible && [before, after].some((r) => r !== null && syncable(r))) await queueRagSync([before, after].filter((r): r is PostRow => r !== null));
@@ -289,12 +326,13 @@ export async function listPosts(actor: Actor, filter: { status?: string; collect
 export async function createPost(actor: Actor, raw: unknown, opts: { incompleteDrafts?: boolean } = {}): Promise<SavedPost> {
   if (actor.role === "user") throw new PostError("Not allowed.", 403);
   const input = postInput.parse(raw);
+  const pin = pinColumns(actor, raw, null);
   const { data, warnings } = await validate(input, actor.id, undefined, opts.incompleteDrafts);
   const db = await getDb();
   let row: PostRow;
   try {
     row = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(schema.post).values({ ...toRow(input, data), authorId: actor.id }).returning();
+      const [created] = await tx.insert(schema.post).values({ ...toRow(input, data), ...pin, authorId: actor.id }).returning();
       await recordRevision(within(tx), "post", created!.id, created!.version, "create", snapshot(created!), actor.id);
       await audit(actor, "post.create", created!.id, { slug: created!.slug, status: created!.status }, { db: within(tx) });
       return created!;
@@ -328,6 +366,7 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
   const current = await getPostRow(actor, id);
   if (current.deletedAt) throw new PostError("This post is in the trash. Restore it first.", 409);
   if (opts.baseVersion !== undefined && opts.baseVersion !== current.version) throw new ConflictError({ version: current.version, savedAt: current.savedAt.toISOString() });
+  const pin = pinColumns(actor, patch, current);
   const iso = (d: Date | null) => (d ? toIsoOffset(d) : null);
   const merged = postInput.parse({
     ...current,
@@ -344,7 +383,7 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
     row = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(schema.post)
-        .set({ ...toRow(merged, data), version: current.version + 1 })
+        .set({ ...toRow(merged, data), ...pin, version: current.version + 1 })
         .where(and(eq(schema.post.id, id), eq(schema.post.version, current.version)))
         .returning();
       if (!updated) return undefined;
@@ -358,7 +397,8 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
       }
       await recordRevision(within(tx), "post", id, updated.version, opts.reason ?? (updated.status === "published" ? "update" : "save"), snapshot(updated), actor.id);
       await clearAutosave(actor, "post", id, within(tx));
-      await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version }, { db: within(tx) });
+      const pinNote = pinChanged(current, updated) ? { pin: updated.pinnedAt ? (updated.pinnedUntil ? `until ${updated.pinnedUntil.toISOString()}` : "pinned") : "unpinned" } : {};
+      await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version, ...pinNote }, { db: within(tx) });
       return updated;
     });
   } catch (error) {
@@ -471,7 +511,7 @@ export async function duplicatePost(actor: Actor, id: string): Promise<PostRow> 
   return db.transaction(async (tx) => {
     const [row] = await tx
       .insert(schema.post)
-      .values({ ...snapshot(src), id: undefined, slug, title, status: "draft", publishedAt: null, updatedAt: null, deletedAt: null, authorId: actor.id, createdAt: new Date(), savedAt: new Date(), corrections: [] })
+      .values({ ...snapshot(src), id: undefined, slug, title, status: "draft", publishedAt: null, updatedAt: null, deletedAt: null, authorId: actor.id, createdAt: new Date(), savedAt: new Date(), corrections: [], pinnedAt: null, pinnedUntil: null })
       .returning();
     await recordRevision(within(tx), "post", row!.id, row!.version, "duplicate", snapshot(row!), actor.id);
     await audit(actor, "post.duplicate", row!.id, { from: id, slug }, { db: within(tx) });

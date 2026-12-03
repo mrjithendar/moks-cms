@@ -3,6 +3,7 @@ import { findRedirect } from "@/lib/redirects";
 import { getCategoryMap } from "@/lib/categories";
 import { collectionLabels, type Collection } from "@/config/taxonomy";
 import { articlesInCategory, articlesWithTag, getAuthor, getPublishedContent, isCategoryIndexable, publishedTags, type Article } from "@/lib/content";
+import { pinnedFirst } from "@/lib/content/pins";
 import { getSiteConfig } from "@/lib/site-config";
 import type { Listing } from "./listing";
 
@@ -11,6 +12,21 @@ const home = { name: "Home", path: "/" };
 /** Articles per listing page (Admin → Appearance → Blog). */
 async function listingPageSize(): Promise<number> {
   return (await getSiteConfig()).config.blog.listing.pageSize;
+}
+
+/**
+ * Sticky posts (D-128): the listing order of the homepage lists and the collection and category pages. Pinned posts
+ * (at most Appearance → Blog & articles → "Pinned posts at the top", empty = all) come first, then the rest by date.
+ * Pagination runs on this combined order, so every post is on exactly one page. Tag and author pages, feeds and
+ * sitemaps keep date order.
+ */
+async function withPins(articles: Article[]): Promise<Article[]> {
+  return pinnedFirst(articles, (await getSiteConfig()).config.blog.listing.maxPinned);
+}
+
+/** A homepage list (Latest, Projects): the published posts of these collections, pinned posts first (D-128). */
+export async function homeListing(collections: readonly Collection[], maxPinned: number | null, now?: Date): Promise<Article[]> {
+  return pinnedFirst((await getPublishedContent({ now })).filter((a) => collections.includes(a.collection)), maxPinned, now);
 }
 
 export const collectionDescriptions: Record<Collection, string> = {
@@ -42,7 +58,7 @@ const collectionSeo: Record<Collection, { title: string; description: string }> 
 export const SEARCH_PAGE = { title: "Search", description: "Search published articles, news and projects on Jithendar.com." };
 
 export async function collectionListing(collection: Collection): Promise<Listing> {
-  const articles = await getPublishedContent({ collection });
+  const articles = await withPins(await getPublishedContent({ collection }));
   return {
     pageSize: await listingPageSize(),
     title: collectionLabels[collection],
@@ -63,15 +79,15 @@ export async function categoryListing(slug: string): Promise<Listing> {
     if (moved) permanentRedirect(moved);
     notFound();
   }
-  const articles = await articlesInCategory(slug);
+  const byDate = await articlesInCategory(slug);
   return {
     pageSize: await listingPageSize(),
     title: category.label,
     description: category.intro,
     basePath: `/category/${slug}`,
     crumbs: [home, { name: category.label, path: `/category/${slug}` }],
-    articles,
-    featured: hubFeatured(articles, await getPublishedContent()),
+    articles: await withPins(byDate),
+    featured: hubFeatured(byDate, await getPublishedContent()),
     indexable: await isCategoryIndexable(slug),
     feedHref: `/category/${slug}/feed.xml`,
     template: { type: "category", category: category.label },

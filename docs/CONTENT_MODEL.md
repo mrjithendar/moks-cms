@@ -61,6 +61,13 @@ Values with no offset (`2026-10-27T10:30:00`) and date-only values (`2026-10-27`
 
 Everything else is invisible. Draft, review, archived and future-dated items return 404. They never appear in listings, category/tag pages, `sitemap.xml`, the readers' sitemap (`/sitemap`), `news-sitemap.xml`, RSS feeds, the search index, related reading or JSON-LD.
 
+**Order.** `getPublishedContent()` is always newest first. Only the listing queries (`src/lib/pages/listings.ts`:
+collection and category pages and the homepage's Latest and Projects sections) put **pinned** posts first (D-128,
+`src/lib/content/pins.ts`): up to Appearance → Blog & articles → "Pinned posts at the top" (empty = all), most recently
+pinned first, then the rest by date. Pagination runs on that combined order, so each post is on exactly one page. A pin
+whose `pinned_until` has passed counts as not pinned. Feeds, sitemaps, the news sitemap, `llms.txt`, the search index,
+related reading, tag and author pages keep date order.
+
 **Scheduled publishing.** A merged item with a future `publishedAt` goes live on the first request after that time. Article pages revalidate every 5 minutes, so a 404 cached before go-live can last up to 5 minutes.
 
 ## Rendering and caching (SSG + ISR)

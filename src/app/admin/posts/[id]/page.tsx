@@ -57,6 +57,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
         userId={user.id}
         authorName={author?.name ?? "Unknown"}
         categories={categories}
+        canPin={user.role === "admin"}
           imageGeneration={imageGeneration}
       />
     </>

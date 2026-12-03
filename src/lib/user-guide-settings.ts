@@ -211,6 +211,8 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Excerpt lines (0 hides it)", "0–4."),
       r("Cover image shape", "16:9, 3:2, 4:3, square or no cover."),
       r("Topic / Article type (News, Tutorial…) / Date / Reading time", "What each listing card shows."),
+      r("Pinned posts at the top (at most)", "How many pinned posts go first on the homepage lists and on section and topic pages, most recently pinned first. Empty = no limit (every pinned post); pinned posts past the number are listed by date; 0 lists everything by date.", "empty (no limit)"),
+      r("“Pinned” label on cards", "A Pinned label on the cards of the pinned posts listed first.", "off"),
       r("Reading width", "Narrow, default or wide."),
       r("Body text size (desktop)", "16–19 px."),
       r("Breadcrumbs / Author in the byline / “Updated” date", "What an article page shows."),

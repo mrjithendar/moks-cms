@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/ui/form";
 import { UserAvatar } from "@/components/UserAvatar";
 import { getCategoryMap } from "@/lib/categories";
 import { getAuthor, getPublishedContent, type Article } from "@/lib/content";
+import { homeListing } from "@/lib/pages/listings";
 import { SECTION_TYPES, type Section, type SiteConfig } from "@/lib/site-config/schema";
 
 type Of<T extends Section["type"]> = Extract<Section, { type: T }>;
@@ -124,7 +125,8 @@ function Hero({ s }: { s: Of<"hero"> }) {
 }
 
 async function Latest({ s, ctx }: { s: Of<"latest">; ctx: Ctx }) {
-  const items = ctx.articles.filter((a) => s.collections.includes(a.collection)).slice(0, s.count);
+  // Pinned posts of these collections first, then the newest (D-128).
+  const items = (await homeListing(s.collections, ctx.config.blog.listing.maxPinned)).slice(0, s.count);
   const onlyBlog = s.collections.length === 1 ? `/${s.collections[0]}` : "/blog";
   return (
     <Shell s={s} label={s.heading}>
@@ -181,8 +183,8 @@ function Topics({ s }: { s: Of<"topics"> }) {
   );
 }
 
-function Projects({ s, ctx }: { s: Of<"projects">; ctx: Ctx }) {
-  const items = ctx.articles.filter((a) => a.collection === "projects").slice(0, s.count);
+async function Projects({ s, ctx }: { s: Of<"projects">; ctx: Ctx }) {
+  const items = (await homeListing(["projects"], ctx.config.blog.listing.maxPinned)).slice(0, s.count);
   if (items.length === 0) return null;
   return (
     <Shell s={s} label={s.heading}>

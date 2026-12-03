@@ -345,6 +345,10 @@ const blog = z.object({
     showReadingTime: z.boolean(),
     showCategory: z.boolean(),
     showType: z.boolean(),
+    /** Sticky posts (D-128): at most this many pinned posts go first in a listing; null = every pinned post, 0 = none. */
+    maxPinned: z.number().int("Use a whole number.").min(0, "Use 0 or more, or leave it empty for no limit.").nullable(),
+    /** A "Pinned" label on the cards of pinned posts listed first. */
+    showPinnedLabel: z.boolean(),
   }),
   article: z.object({
     width: z.enum(["narrow", "default", "wide"]),
@@ -711,7 +715,7 @@ export function defaultConfig(): SiteConfig {
       ],
     },
     blog: {
-      listing: { layout: "grid", columns: 3, pageSize: 12, excerptLines: 3, coverAspect: "16/9", showDate: true, showReadingTime: true, showCategory: true, showType: true },
+      listing: { layout: "grid", columns: 3, pageSize: 12, excerptLines: 3, coverAspect: "16/9", showDate: true, showReadingTime: true, showCategory: true, showType: true, maxPinned: null, showPinnedLabel: false },
       article: {
         width: "default",
         bodySize: 18,

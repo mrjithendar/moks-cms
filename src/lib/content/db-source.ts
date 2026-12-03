@@ -90,7 +90,9 @@ export async function loadContentFromDb(): Promise<ContentStore> {
       reportInvalidPost(row.id, row.status, parsed.success ? ["unknown author"] : parsed.error.issues.map((i) => i.message));
       continue;
     }
-    articles.push({ id: row.id, collection, slug: row.slug, path: `/${collection}/${row.slug}`, frontmatter: parsed.data, body: row.body, file: `db:post/${row.id}` });
+    // Sticky post (D-128): the listing layer decides whether the pin is still in force (lib/content/pins.ts).
+    const pin = row.pinnedAt ? { at: row.pinnedAt.toISOString(), ...(row.pinnedUntil ? { until: row.pinnedUntil.toISOString() } : {}) } : undefined;
+    articles.push({ id: row.id, collection, slug: row.slug, path: `/${collection}/${row.slug}`, frontmatter: parsed.data, body: row.body, file: `db:post/${row.id}`, ...(pin ? { pin } : {}) });
   }
 
   const pages = new Map<string, Page>();
