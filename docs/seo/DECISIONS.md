@@ -1520,37 +1520,56 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   restoring a page now purges both sitemaps too (it purged neither before).
 - **Open.** One page, no pagination: fine at today's size; split it (like `generateSitemaps()` for the XML) if the site
   ever holds thousands of articles.
-## D-122 Redirect manager: database redirects in the proxy, after the site folder's rules, live content first (plan P2, 2026-12-03)
+## D-127 Cornerstone articles: a flag on the post, a link priority after the cut-off, a stale reminder (owner plan 2026-12-03)
 
-- **Why.** The `redirect` table only held slug changes (`recordRedirect`), with no admin screen: an old address from
-  another site, or a page removed for good, needed a database insert or a change in the site repository. The owner's
-  plan (gap 1) asked for a page to list, search, add, edit and delete redirects, show the file-based ones read-only,
-  validate saves, count hits, offer 410 Gone per row and audit every change.
-- **Where requests are answered.** Before this, database redirects were looked up only by three pages after they found
-  no content (`/[page]`, `/<collection>/<slug>`, `/category/<slug>`), so an arbitrary old path could not redirect and a
-  page cannot answer 410 at all. The proxy (`src/proxy.ts`) now answers database rows too, from a per-process copy of
-  the table (`src/lib/redirects.ts`: one small query, kept 30 s and refreshed in the background like the maintenance
-  switch; dropped at once on a `redirects` or `content` cache-bus message, so every replica follows a change within
-  about a second). The pages' own lookup stays as a fallback.
-- **Precedence (today's order kept).** 1. `config/gone.json` (410), 2. `config/redirects.json` (308), 3. a database row
-  (308, or 410 for a Gone row), 4. the trailing-slash rule, 5. the app. A database row applies only while nothing is
-  live at its path (`src/lib/live-paths.ts`: a published post, a page, a category, a tag with posts, an author, a route
-  of the app, a file in public/), which is exactly what happened before, when only a page with no content looked the
-  row up. A staff member with the preview cookie is left to the pages, as before. `/admin`, `/api` and `/_next` are
-  never looked up.
-- **Validation** (`src/lib/redirect-manager.ts`, so a later REST API reuses it): the source is a path of this site
-  (an absolute address of this site is turned into its path), without query string; no redirect from a live address;
-  none where the site folder already has a rule (it would never answer); the target is a path unless "External target"
-  is ticked (then http(s) only, no credentials); no loops; no chains: a target that already redirects (in the table or
-  the site folder) is followed to its end, and rows that pointed at the source are re-pointed to the new target, as
-  `recordRedirect` does. A Gone row has no target (`to_path` is ''), no redirect may end at one, and marking a path
-  Gone while others redirect to it is refused.
-- **Hits.** Counted in memory by the proxy and written every 10 s as one `hits = hits + n` per row; a failed write is
-  logged and the counts dropped. The redirect response never waits for the database.
-- **Audit.** `redirect.create`, `redirect.update` (with `previousFrom` when the source changed, and the re-pointed
-  rows), `redirect.delete`, severity notice, in the same transaction as the change; they are in the audit log's
-  "Posts, pages & comments" filter.
-- **Menu.** AI & SEO → Authority & health → Redirects (`/admin/redirects`), admin-only like its neighbours. The page
-  itself does not need the SEO agent; its menu entry follows the module like the rest of the group.
-- **Migration 0049** adds `gone`, `hits`, `last_hit_at`, `updated_at`, `created_by` (constant defaults, no rewrite).
-  `to_path` stays NOT NULL so a replica still running the previous release reads a Gone row as "no redirect".
+- **Why.** The owner's SEO/CMS gap plan (item 10): mark the site's key articles so internal linking favours them and so
+  they are not left to go stale.
+- **The flag.** `post.cornerstone` (migration 0050, `boolean not null default false`), set in the post editor (Search
+  appearance → Cornerstone article). It is a row field, not frontmatter: readers never see it, it is not in the public
+  content schema, and changing only it is not a visible change (no Cloudflare purge, no IndexNow, no RAG sync). It is
+  saved through the normal save path (`updatePost`: permission, version check, revision, audit), so whoever may edit a
+  post may flag it, as with noindex. The posts list filters by it ("Cornerstone only") and marks such posts; the REST
+  API returns and accepts `cornerstone`.
+- **Link priority.** `links.cornerstoneBonus` (Settings → Search & SEO → Content & links) is added to a cornerstone
+  target's score after the relevance cut-off, like the series and orphan bonuses. It only reorders targets that already
+  qualify; it never lets a below-cut-off target in, and every limit still applies (docs/seo/INTERNAL_LINKING.md). It
+  starts empty (null) = no bonus: the owner sets the number (rule: no preset values). Orphans are still tried first. The
+  SEO settings form gained "optional numbers" (`OPTIONAL_NUMBERS` in settings-meta.ts): an empty field saves null, not 0.
+- **Stale reminder.** "Substantively updated" is the post's existing update date: `updated_at`, falling back to
+  `published_at`. It moves only when an editor ticks "Substantive update" when saving a published post, or when an
+  approved SEO draft is published as substantive; autosaves (the `autosave` table) and ordinary saves (`saved_at`)
+  never move it. A published cornerstone article whose date is `thresholds.cornerstoneStaleDays` (default 180, the
+  owner's number; 0 = off) or more days old is:
+  - a recommendation, category `cornerstone_stale` (rule `cornerstone_stale.days_since_update`; fingerprint includes
+    the date, so after a refresh the next reminder is a new one). Its AI draft category is `freshness`. A pending,
+    unreviewed reminder that a run no longer produces (the article was updated, unflagged, unpublished, or the setting
+    changed) is deleted by that run, unless an SEO draft names it; reviewed ones keep their decision.
+  - listed in the weekly and monthly briefings (`staleCornerstones`, `cornerstoneStaleDays` in the payload; computed
+    at generation, not limited to the period): admin report page, email text, CSV, and the agent's PDF and narrative
+    facts (seo-agent `reports_pdf.py`, `crews/report.py`). Briefings stored before this have no such list.
+- **Not changed.** The v1 related-article candidates (`internalLinkRule`), the 18-month `freshness` audit finding and
+  the ML priority model's category features (`seo_ml/priority.py`; a `cornerstone_stale` outcome has no category
+  one-hot, like any category the model was not trained on).
+## D-123 Bulk SEO editing saves each row like the editor's Update (owner plan P3, 2026-12-03)
+
+- **What.** Posts → Bulk SEO editing (`/admin/posts/seo`) is a table of posts with their SEO title, meta description
+  and noindex as fields that can be changed in place, filtered by missing SEO title, missing or short meta description,
+  noindex, section and category. Save sends the changed rows only.
+- **One save path.** `bulkSeoAction` (`src/app/admin/posts/actions.ts`) saves each row through `saveExisting`, the
+  same function the editor's Save draft / Update now calls (`updatePost` with the row's loaded version and
+  `incompleteDrafts`). So a bulk edit gets the editor's permission check (authors only their own posts), the same
+  validation (a published post's SEO title 10–110 characters, meta description 50–160; an incomplete draft is saved
+  with what to fix), the optimistic version check, and one transaction with a revision and an audit entry. There is no
+  second save path. The patch holds only the three SEO fields, so a row's other fields keep their stored values.
+- **Rows fail on their own.** A row that fails (a newer save elsewhere, an invalid value, no permission) is reported
+  with its reason; the other rows are still saved. The browser keeps the failed rows' edits. A version conflict offers
+  Load latest or Overwrite with mine, as the editor does; overwriting replaces only the SEO fields of the newer version.
+  A batch holds at most 200 rows, the same cap as the list's bulk status actions.
+- **"Short" is the SEO checks' number.** The editor's counter says 50–160 and validation refuses less than 50 on
+  anything but a draft, so on published posts a description under 50 cannot exist. The filter instead uses the
+  minimum the SEO checks flag: `DESCRIPTION_CHARS.min` (70) in `src/lib/seo-intel/technical.ts`, the same 70 the
+  article audit calls short. "Missing" is a post with no meta description of its own (the summary is used).
+- **One set of counters.** The numbers the post editor used inline (SEO title 110; summary and meta description
+  50–160) and its counter texts are in `src/lib/seo/field-limits.ts`, read by the editor and the bulk view. The numbers
+  did not change. The page editor still has its own copy.
+- **Not done.** Post locking (P16) will decide what a locked post does here. The view edits posts only, not pages.

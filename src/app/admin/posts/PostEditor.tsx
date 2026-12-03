@@ -14,6 +14,7 @@ import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/f
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import type { Source } from "@/db/schema";
 import { isoToIstInput, istInputToIso } from "@/lib/ist";
+import { DESCRIPTION_LENGTH, metaDescriptionCount, SEO_TITLE_MAX, seoTitleCount, summaryCount } from "@/lib/seo/field-limits";
 import type { PostFormValue } from "@/lib/post-form";
 import {
   autosavePostAction,
@@ -381,8 +382,8 @@ export function PostEditor({
           </Panel>
 
           <Panel title="Excerpt" open>
-            <Field label="Summary" htmlFor="description" hint={`${v.description.length}/160 (at least 50). Shown on cards, in feeds and as the default search snippet.`}>
-              <Textarea id="description" rows={3} maxLength={160} value={v.description} onChange={(e) => set("description", e.target.value)} />
+            <Field label="Summary" htmlFor="description" hint={`${summaryCount(v.description)}. Shown on cards, in feeds and as the default search snippet.`}>
+              <Textarea id="description" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.description} onChange={(e) => set("description", e.target.value)} />
             </Field>
           </Panel>
 
@@ -439,11 +440,11 @@ export function PostEditor({
 
           <Panel title="Search appearance" open>
             <SearchPreview url={`jithendar.com${publicPath}`} title={v.seoTitle || v.title} description={v.seoDescription || v.description} />
-            <Field label="SEO title (optional)" htmlFor="seoTitle" hint={`${(v.seoTitle ?? "").length} characters. Defaults to the post title.`}>
-              <Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={110} onChange={(e) => set("seoTitle", e.target.value || null)} />
+            <Field label="SEO title (optional)" htmlFor="seoTitle" hint={`${seoTitleCount(v.seoTitle)}. Defaults to the post title.`}>
+              <Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={SEO_TITLE_MAX} onChange={(e) => set("seoTitle", e.target.value || null)} />
             </Field>
-            <Field label="Meta description" optional htmlFor="seoDescription" hint={`${(v.seoDescription ?? "").length}/160 (50–160). Shown in search results; defaults to the summary.`}>
-              <Textarea id="seoDescription" rows={3} maxLength={160} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
+            <Field label="Meta description" optional htmlFor="seoDescription" hint={`${metaDescriptionCount(v.seoDescription)}. Shown in search results; defaults to the summary.`}>
+              <Textarea id="seoDescription" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
             </Field>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} />

@@ -2,8 +2,10 @@
 
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { editorActor, run, staffActor, type ActionResult } from "@/lib/admin";
+import { log } from "@/lib/log";
 import { rowToForm, type PostFormValue } from "@/lib/post-form";
 import {
   ConflictError,
@@ -17,6 +19,7 @@ import {
   restorePost,
   trashPost,
   updatePost,
+  type Actor,
   type PostRow,
 } from "@/lib/posts";
 import { clearAutosave, getRevision, listRevisions, saveAutosave } from "@/lib/revisions";
@@ -44,6 +47,18 @@ function failure(error: unknown): SaveResult {
 }
 
 /**
+ * The editor's Save draft / Update of an existing post: a scheduled or published post keeps its status (Update), a
+ * draft stays a draft and may be incomplete. Fields left out of `patch` keep their stored values. The bulk SEO view
+ * (bulkSeoAction) saves through here too, so both get the same permission, validation and version checks and record a
+ * revision the same way.
+ */
+function saveExisting(actor: Actor, id: string, patch: Partial<PostFormValue>, baseVersion?: number) {
+  return updatePost(actor, id, patch, { baseVersion, incompleteDrafts: true });
+}
+
+const savedMessage = (row: PostRow) => (row.status === "published" ? "Updated." : row.status === "scheduled" ? "Saved. Still scheduled." : "Draft saved.");
+
+/**
  * Commit the editor's value. "save" keeps the status (Save draft / Update), "publish" publishes now or
  * schedules (future date), "unpublish" returns it to draft. `baseVersion` guards against overwriting a
  * newer save from another tab or editor; pass the latest version to overwrite deliberately.
@@ -69,9 +84,8 @@ export async function savePostAction(id: string | null, data: PostFormValue, int
       const row = await updatePost(actor, id, { ...data, status: "draft" }, { baseVersion, reason: "unpublish", incompleteDrafts: true });
       return ok(row, "Switched to draft. It is no longer public.");
     }
-    // Saving a scheduled or published post keeps its status (Update); drafts stay drafts.
-    const row = await updatePost(actor, id, data, { baseVersion, incompleteDrafts: true });
-    return ok(row, row.status === "published" ? "Updated." : row.status === "scheduled" ? "Saved. Still scheduled." : "Draft saved.");
+    const row = await saveExisting(actor, id, data, baseVersion);
+    return ok(row, savedMessage(row));
   } catch (error) {
     return failure(error);
   } finally {
@@ -165,6 +179,55 @@ export async function bulkPosts(ids: string[], action: "publish" | "draft" | "ar
   }
   revalidatePath("/admin/posts");
   return failures.length ? { ok: false, error: `${rows.length - failures.length} done, ${failures.length} failed.`, issues: failures } : { ok: true, message: `${rows.length} updated.` };
+}
+
+/** One changed row of the bulk SEO view (admin/posts/seo): the version it was loaded at and its three search fields. */
+export type SeoEdit = { id: string; version: number; seoTitle: string | null; seoDescription: string | null; noindex: boolean };
+export type SeoRowResult =
+  | { id: string; ok: true; version: number; savedAt: string; message: string; warnings?: string[]; seoTitle: string | null; seoDescription: string | null; noindex: boolean }
+  | { id: string; ok: false; error: string; issues?: string[]; conflict?: { version: number; savedAt: string } };
+
+const seoEdits = z
+  .array(z.object({ id: z.string(), version: z.number().int().min(1), seoTitle: z.string().nullable(), seoDescription: z.string().nullable(), noindex: z.boolean() }))
+  .max(200, "Save at most 200 posts at a time.");
+
+/**
+ * Save the bulk SEO view's changed rows. Each row is saved on its own, exactly like the editor's Save / Update
+ * (saveExisting): permission (authors only their own posts), the same validation, the version the row was loaded at,
+ * and a revision. A row that fails (a newer save elsewhere, an invalid value, a post this account may not edit) is
+ * reported with its reason and the other rows are still saved.
+ */
+export async function bulkSeoAction(rows: SeoEdit[]): Promise<{ ok: true; rows: SeoRowResult[] } | { ok: false; error: string }> {
+  let actor: Actor;
+  try {
+    actor = await editorActor();
+  } catch (error) {
+    if (error instanceof PostError) return { ok: false, error: error.message };
+    throw error;
+  }
+  const parsed = seoEdits.safeParse(rows);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "The changes could not be read." };
+  const results: SeoRowResult[] = [];
+  try {
+    for (const edit of parsed.data) {
+      try {
+        const row = await saveExisting(actor, edit.id, { seoTitle: edit.seoTitle, seoDescription: edit.seoDescription, noindex: edit.noindex }, edit.version);
+        const saved = ok(row, savedMessage(row));
+        if (saved.ok) results.push({ ...saved, id: edit.id, seoTitle: row.seoTitle, seoDescription: row.seoDescription, noindex: row.noindex });
+      } catch (error) {
+        if (error instanceof PostError) {
+          const failed = failure(error);
+          if (!failed.ok) results.push({ ...failed, id: edit.id });
+        } else {
+          log.error("bulk SEO save failed", { err: error, postId: edit.id });
+          results.push({ id: edit.id, ok: false, error: "Something went wrong. The error has been logged." });
+        }
+      }
+    }
+  } finally {
+    revalidatePath("/admin/posts");
+  }
+  return { ok: true, rows: results };
 }
 
 /** Preview a post's committed version from the list (staff-only token, noindex, not cached). */
