@@ -312,6 +312,25 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "seo-robots",
+    area: areaOf("robots"),
+    title: "Robots.txt & AI crawlers",
+    description:
+      "Over the site's default (aiCrawlers in site.json, both allow). Saved together with Save, applied at once on every server; Cloudflare's copy of /robots.txt is purged when purging is on. Outside production robots.txt stays open to every crawler, whatever is set here.",
+    href: settingsHref("robots"),
+    rows: [
+      r("Answer engines (AI search and citations)", "Allow or block OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot and Perplexity-User. Blocking them takes the site out of AI answers.", "site default (site.json)"),
+      r("Model training", "Allow or block GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot and meta-externalagent. Blocking them does not affect search or AI answers.", "site default (site.json)"),
+      r("Per-crawler exceptions", "Allow or block one AI crawler whatever its group says.", "as its group"),
+      r(
+        "Extra robots.txt rules",
+        "User-agent, Allow, Disallow and Crawl-delay lines, # comments and blank lines, checked line by line (an error names its line). Rules for User-agent: * apply to every crawler, also to one with its own group. Rules that keep every crawler or a search engine (Googlebot, Bingbot, Applebot, DuckDuckBot, YandexBot) from the whole site or a sitemap need the confirmation box when they are first saved.",
+        "empty",
+      ),
+      r("Preview", "Exactly what /robots.txt serves in production once saved, updated as you type."),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",

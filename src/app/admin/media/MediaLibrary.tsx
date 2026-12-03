@@ -10,6 +10,7 @@ import { GeneratedInfo } from "@/components/admin/media-gen/GeneratedInfo";
 import { Alert, Button, buttonClass, Field, Input, Textarea } from "@/components/ui/form";
 import type { MediaUse } from "@/lib/media";
 import { bulkDeleteMediaAction, deleteMediaAction, mediaUsedInAction, saveMediaDetailsAction } from "./actions";
+import { AltTextSuggest } from "./AltTextSuggest";
 
 export type LibraryItem = {
   id: string;
@@ -222,6 +223,11 @@ export function MediaLibrary({
             setMessage({ tone: "success", text });
             router.refresh();
           }}
+          onAltSaved={(alt) => {
+            setOpen((o) => (o ? { ...o, alt } : o));
+            setMessage({ tone: "success", text: "Alt text saved." });
+            router.refresh();
+          }}
           onNavigate={(dir) => {
             const i = items.findIndex((x) => x.id === open.id);
             const next = items[i + dir];
@@ -259,6 +265,7 @@ function AttachmentDetails({
   limits,
   onClose,
   onChanged,
+  onAltSaved,
   onNavigate,
   hasPrev,
   hasNext,
@@ -267,6 +274,8 @@ function AttachmentDetails({
   limits: Limits;
   onClose: () => void;
   onChanged: (message: string) => void;
+  /** An AI alt text suggestion was accepted (and saved) for this item. */
+  onAltSaved: (alt: string) => void;
   onNavigate: (dir: -1 | 1) => void;
   hasPrev: boolean;
   hasNext: boolean;
@@ -368,6 +377,15 @@ function AttachmentDetails({
           <Field label="Alt text" htmlFor="d-alt" hint={item.kind === "images" ? "Required. Describe the purpose of the image for people who cannot see it; leave out “image of”." : "Optional description of the file."}>
             <Textarea id="d-alt" rows={2} maxLength={limits.alt} value={values.alt} onChange={set("alt")} aria-invalid={missingAlt({ ...item, alt: values.alt }) || undefined} />
           </Field>
+          {item.kind === "images" && (
+            <AltTextSuggest
+              mediaId={item.id}
+              onAccepted={(alt) => {
+                setValues((v) => ({ ...v, alt }));
+                onAltSaved(alt);
+              }}
+            />
+          )}
           <Field label="Title" htmlFor="d-title" optional hint="Shown in the library instead of the file name.">
             <Input id="d-title" maxLength={limits.title} value={values.title} onChange={set("title")} />
           </Field>

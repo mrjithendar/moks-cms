@@ -20,6 +20,8 @@ export type PostRowView = {
   saved: ReactNode;
   scheduledFor: ReactNode | null;
   cover: string | null;
+  /** One of the site's key articles (D-127). */
+  cornerstone?: boolean;
 };
 
 type Action = "publish" | "draft" | "archive" | "trash" | "restore" | "delete";
@@ -140,6 +142,7 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                       <span className="min-w-0 [overflow-wrap:anywhere]">{r.title}</span>
                     </Link>
                   )}
+                  {r.cornerstone && <span className="mt-1 inline-block rounded-full border border-line px-2 py-0.5 text-xs font-medium text-fg-muted">Cornerstone</span>}
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                     {trash ? (
                       <>

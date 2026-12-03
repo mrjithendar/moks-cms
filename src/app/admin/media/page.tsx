@@ -6,9 +6,11 @@ import { Alert, Button, Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { mediaSrc, mediaUsage, MEDIA_DETAIL_LIMITS } from "@/lib/media";
+import { altRunStatus } from "@/lib/media-gen/alt-text";
 import { requireRole } from "@/lib/session";
 import { MEDIA_KINDS, storageReady } from "@/lib/storage";
 import { uploadDestinations } from "@/lib/video-publish";
+import { AltTextBulk } from "./AltTextBulk";
 import { MediaLibrary, type LibraryItem } from "./MediaLibrary";
 import { MediaUploader } from "./MediaUploader";
 
@@ -35,10 +37,11 @@ const monthLabel = (ym: string) => new Date(`${ym}-15T00:00:00Z`).toLocaleDateSt
 
 /**
  * Media library, modelled on WordPress: grid or list view, filters by type, month and missing alt text, search,
- * attachment details (alt text, title, caption, description, where it is used), bulk delete, drag-and-drop upload.
+ * attachment details (alt text, title, caption, description, where it is used), bulk delete, drag-and-drop upload,
+ * AI alt text suggestions (one image, or every image missing it; D-132).
  */
 export default async function MediaPage({ searchParams }: { searchParams: FlashParams }) {
-  await requireRole("admin", "author");
+  const viewer = await requireRole("admin", "author");
   const sp = await searchParams;
   const kind = MEDIA_KINDS.find((k) => k === sp.kind);
   const month = sp.month && MONTH.test(sp.month) ? sp.month : undefined;
@@ -123,6 +126,8 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
     return qs ? `/admin/media?${qs}` : "/admin/media";
   };
   const noAlt = Number(totals?.noAlt ?? 0);
+  // AI alt text (D-132): the bulk run's progress and the review queue's size.
+  const altStatus = await altRunStatus();
 
   return (
     <>
@@ -164,6 +169,10 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
           </Alert>
         </div>
       )}
+
+      <div className="mb-6 empty:hidden">
+        <AltTextBulk initial={altStatus} isAdmin={viewer.role === "admin"} />
+      </div>
 
       <form className="mb-6 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3" role="search" aria-label="Filter media">
         {view === "list" && <input type="hidden" name="view" value="list" />}

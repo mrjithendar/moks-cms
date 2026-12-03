@@ -3,7 +3,9 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { readServiceAccount, SCOPES } from "./google/auth";
 import { googleJson } from "./google/http";
-import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerPolicy, type AiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
+import { isIndexableHost } from "@/config/site";
+import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerExceptions, aiCrawlerPolicy, type AiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
+import { effectiveAiCrawlerPolicy, servedRobotsTxt } from "@/lib/seo/robots-settings";
 import { parseRobots, robotsAllows, safeFetcher, type FetchResult, type PageFetcher, type Robots } from "./crawler";
 import type { RunContext, RunOutcome } from "./jobs";
 import { normalizeUrl, siteOrigin } from "./urls";
@@ -14,7 +16,9 @@ import { normalizeUrl, siteOrigin } from "./urls";
  * validity, Open Graph, viewport, indexability (meta robots, X-Robots-Tag, canonical conflicts), broken internal
  * links and orphaned pages; title and description length, thin content, pages that seem to need JavaScript to show
  * their text, slow responses, dead ends (no internal links), click depth from the home page, and AI-crawler access
- * (robots.txt against the site's policy, and the home page requested as each AI crawler). Optional: URL Inspection
+ * (robots.txt against the site's effective policy: site.json's default with Settings → Search & SEO → Robots.txt & AI
+ * crawlers laid over it, and the home page requested as each AI crawler), and whether the robots.txt served is the one
+ * those settings produce (a stale CDN copy or a rule in front of the site shows here). Optional: URL Inspection
  * (Google's last-known state) and PageSpeed Insights / CrUX.
  * Private paths are never crawled.
  */
@@ -247,12 +251,26 @@ export async function checkAiCrawlers(robots: Robots, origin: URL, policy: AiCra
       issues.push({ url: home, check: "ai_crawlers", severity: c.purpose === "search" ? "error" : "warning", message: `${c.token} (${c.vendor}) ${challenge(r) ? "got a bot challenge page" : r.status ? `got HTTP ${r.status}` : "was refused"} for the home page, while the audit crawler got 200: a CDN or firewall rule seems to block it even though robots.txt allows it. Check the CDN's AI crawler and bot settings. (Tested with its User-Agent from this server, not from ${c.vendor}'s addresses.)`, detail: { token: c.token, purpose: c.purpose, status: r.status, challenge: challenge(r) } });
     }
   }
-  issues.push({ url: robotsUrl, check: "ai_crawlers", severity: "info", message: `AI crawler policy: answer engines ${policy.search}, model training ${policy.training}. robots.txt allows ${allowedByRobots.length} of ${AI_CRAWLERS.length} known AI crawlers${allowedByRobots.length ? ` (${allowedByRobots.join(", ")})` : ""}.` });
+  const exceptions = aiCrawlerExceptions(policy).map((c) => `${c.token} ${policy.overrides![c.token]}`);
+  issues.push({ url: robotsUrl, check: "ai_crawlers", severity: "info", message: `AI crawler policy: answer engines ${policy.search}, model training ${policy.training}${exceptions.length ? ` (exceptions: ${exceptions.join(", ")})` : ""}. robots.txt allows ${allowedByRobots.length} of ${AI_CRAWLERS.length} known AI crawlers${allowedByRobots.length ? ` (${allowedByRobots.join(", ")})` : ""}.` });
   return issues;
 }
 
+/**
+ * The robots.txt served against the one the settings produce now (`expected`). Compared line by line, ignoring line
+ * endings and trailing spaces. Something in front of the site may add lines (Cloudflare's managed robots.txt does):
+ * then the expected lines are all there in order, and that is only noted.
+ */
+export function checkServedRobots(served: string, expected: string, robotsUrl: string): Issue[] {
+  const lines = (t: string) => t.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trimEnd()).join("\n").trim();
+  const [got, want] = [lines(served), lines(expected)];
+  if (got === want) return [];
+  if (got.includes(want)) return [{ url: robotsUrl, check: "robots_txt", severity: "info", message: "robots.txt has lines the site does not write (something in front of the site adds them, for example Cloudflare's managed robots.txt). The site's own rules are all there." }];
+  return [{ url: robotsUrl, check: "robots_txt", severity: "warning", message: "robots.txt is not the one the site's settings produce now (Settings → Search & SEO → Robots.txt & AI crawlers): a cached copy (the site lets caches such as Cloudflare keep it for an hour) or a rule in front of the site changed it. If it persists, purge /robots.txt in Tools → Cache." }];
+}
+
 /** Crawl (BFS from the sitemap and home page), politely and within limits. */
-export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages: number; requestsPerSecond: number; sleep?: (ms: number) => Promise<void>; aiPolicy?: AiCrawlerPolicy; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult> }) {
+export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages: number; requestsPerSecond: number; sleep?: (ms: number) => Promise<void>; aiPolicy?: AiCrawlerPolicy; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult>; expectedRobots?: string | null }) {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const gap = Math.ceil(1000 / opts.requestsPerSecond);
   const issues: Issue[] = [];
@@ -265,6 +283,7 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
     if (!robots.groups.length) issues.push({ url: robotsUrl, check: "robots_txt", severity: "warning", message: "robots.txt has no User-agent groups." });
     if (!robotsAllows(robots, "/", "googlebot")) issues.push({ url: robotsUrl, check: "robots_txt", severity: "error", message: "robots.txt disallows the home page for Googlebot." });
     if (!robots.sitemaps.length) issues.push({ url: robotsUrl, check: "robots_txt", severity: "info", message: "robots.txt advertises no Sitemap." });
+    if (opts.expectedRobots) issues.push(...checkServedRobots(robotsRes.body, opts.expectedRobots, robotsUrl));
   }
   const sitemapUrls = new Set<string>();
   const queue = robots.sitemaps.length ? [...robots.sitemaps] : [new URL("/sitemap.xml", origin).href];
@@ -366,8 +385,12 @@ async function pageSpeed(ctx: RunContext, urls: string[]): Promise<Issue[]> {
 
 // --- Job ----------------------------------------------------------------------------------------------------------
 
-/** `fetchAs` requests a URL with another User-Agent (AI-crawler access check); with a test `fetcher` and no `fetchAs`, that live check is skipped. */
-export type TechDeps = { fetcher?: PageFetcher; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult> };
+/**
+ * `fetchAs` requests a URL with another User-Agent (AI-crawler access check); with a test `fetcher` and no `fetchAs`,
+ * that live check is skipped. `expectedRobots`: the robots.txt the site should serve (default: what /robots.txt
+ * serves for this origin now; with a test `fetcher`, not checked).
+ */
+export type TechDeps = { fetcher?: PageFetcher; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult>; expectedRobots?: string | null };
 
 export async function runTechnicalScan(ctx: RunContext, deps: TechDeps = {}): Promise<RunOutcome> {
   const db = ctx.db;
@@ -378,7 +401,8 @@ export async function runTechnicalScan(ctx: RunContext, deps: TechDeps = {}): Pr
   const fetchAs = deps.fetchAs ?? (deps.fetcher ? undefined : (url: string, userAgent: string) => safeFetcher(origin, fetchOpts, { "User-Agent": userAgent })(url));
   const [scan] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_technical_scans (status) values ('running') returning id`));
   try {
-    const r = await crawl(fetcher, origin, { maxPages: c.maxPages, requestsPerSecond: c.requestsPerSecond, sleep: ctx.deps.sleep, fetchAs });
+    const expectedRobots = deps.expectedRobots !== undefined ? deps.expectedRobots : deps.fetcher ? null : await servedRobotsTxt(isIndexableHost(origin.host));
+    const r = await crawl(fetcher, origin, { maxPages: c.maxPages, requestsPerSecond: c.requestsPerSecond, sleep: ctx.deps.sleep, fetchAs, aiPolicy: await effectiveAiCrawlerPolicy(), expectedRobots });
     const top = rowsOf<{ page: string }>(await db.execute(sql`select page from seo_gsc_page_daily where date > current_date - 28 and search_type = 'web' group by page order by sum(clicks) desc limit 50`)).map((p) => p.page);
     const extra = [...(await urlInspection(ctx, top)), ...(await pageSpeed(ctx, top))];
     const issues = [...r.issues, ...extra];

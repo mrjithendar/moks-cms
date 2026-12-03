@@ -101,6 +101,7 @@ export function serialize(p: PostRow) {
     related: p.related,
     membersOnly: p.membersOnly,
     previewPercent: p.previewPercent,
+    cornerstone: p.cornerstone,
     authorId: p.authorId,
     createdAt: iso(p.createdAt),
     savedAt: iso(p.savedAt),

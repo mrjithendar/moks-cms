@@ -12,7 +12,8 @@ import { siteOrigin } from "./urls";
  * same 28 days a year earlier (year-over-year, when that history exists).
  */
 export type Metric = { clicks: number; impressions: number; position: number | null };
-export type Article = AuditInput & { url: string; path: string; status: string };
+/** `cornerstone`: one of the site's key articles (D-127); absent = not one. */
+export type Article = AuditInput & { url: string; path: string; status: string; cornerstone?: boolean };
 
 export type AnalysisData = {
   asOf: string | null;
@@ -35,7 +36,7 @@ export async function loadArticles(db: Db, opts: { includeDrafts?: boolean } = {
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       select id, collection, slug, title, description, body, category, tags, content_type, seo_title, seo_description, featured_image,
-        published_at, updated_at, noindex, canonical_url, status
+        published_at, updated_at, noindex, canonical_url, status, cornerstone
       from post where deleted_at is null ${opts.includeDrafts ? sql`` : sql`and status = 'published'`}`),
   );
   return rows.map((r) => {
@@ -58,6 +59,7 @@ export async function loadArticles(db: Db, opts: { includeDrafts?: boolean } = {
       noindex: Boolean(r.noindex),
       canonicalUrl: (r.canonical_url as string | null) ?? null,
       status: String(r.status),
+      cornerstone: r.cornerstone === true,
       path,
       url: `${origin.protocol}//${origin.host}${path}`,
     };

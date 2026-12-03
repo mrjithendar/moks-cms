@@ -164,7 +164,7 @@ const guides: GuideEntry[] = [
     title: "Media library",
     summary: "Upload images, video, audio and PDFs; see where each file is used.",
     href: "/admin/media",
-    keywords: ["images", "upload", "files", "video", "audio", "pdf", "r2", "storage", "generate image", "ai image", "generate video", "image generation", "unused", "bulk delete", "select"],
+    keywords: ["images", "upload", "files", "video", "audio", "pdf", "r2", "storage", "generate image", "ai image", "generate video", "image generation", "unused", "bulk delete", "select", "alt text", "suggest alt text", "accessibility", "vision"],
     body: [
       "Media keeps every uploaded file. Images are served in modern formats (AVIF/WebP) at the right size for each screen.",
       "Images up to 10 MB upload through the site; video, audio and PDFs up to 200 MB upload directly to storage.",
@@ -173,6 +173,9 @@ const guides: GuideEntry[] = [
       "Media → Generate makes images and short video clips with AI, through LiteLLM. Choose what it is for (featured image, illustration, diagram, social graphic, thumbnail, avatar, product, infographic, clip or your own), a style preset and the options the model offers, optionally start from an article's title, summary or whole text, and press Generate. The job runs in the background: you can leave the page. History shows every job with its prompt, state, time and results; open one to download, set as the featured image, generate again or reuse the request.",
       "With the SEO agent, the Visual crew plans the image, writes the model prompt, checks each image against the brief and writes the title, alt text, caption and tags from the finished picture. Without it, or with “Let the Visual crew write the prompt” unticked, your words are sent with the style preset and you write the alt text.",
       "Every kept image is in this library with its tags; Attachment details show how it was generated.",
+      "AI alt text: in an image's Attachment details, ✨ Suggest alt text asks a vision model to describe what is visible, in at most 125 characters, without “image of” and without naming anyone. The suggestion is shown for review: edit it if needed, then Accept and save (it goes into the Alt text field and is saved, keeping the title, caption, description and tags) or Reject. Nothing is saved until you accept.",
+      "For every public image missing alt text at once, an admin presses ✨ Suggest alt text for N images on the library page. It runs in the background in small batches (you can leave the page; Stop ends it after the image it is on) and its suggestions go to Media → Alt text suggestions, where each is accepted, edited or rejected. Private images are left out: suggest them one by one.",
+      "The model is the LiteLLM alias in Settings → AI & models → AI alt text (empty: the web app's default alias). It is used only when LiteLLM's model info says it reads images (supports_vision); otherwise the button says so and sends nothing. Each call is counted against this site's LiteLLM key and its budget; when the budget is used up, nothing is suggested and the message says so.",
     ],
   },
   {
@@ -357,6 +360,7 @@ const guides: GuideEntry[] = [
     body: [
       "Content audit lists every published article, weakest first. Hover, tap or focus a number to see the issues behind it.",
       "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data, broken links, orphan pages and more.",
+      "Its AI crawler check compares robots.txt with the policy in Settings → Search & SEO → Robots.txt & AI crawlers (site.json's default with your choices over it) and requests the home page as each allowed AI crawler; it also warns when the robots.txt served is not the one those settings produce, for example a stale cached copy.",
     ],
   },
   {
@@ -391,6 +395,21 @@ const guides: GuideEntry[] = [
     body: [
       "Internal linking shows how articles link to each other. A weekly job can add links on its own within strict limits; other link changes are reviewed as drafts.",
       "Backlinks lists sites linking to this one, from DataForSEO's weekly snapshot. It is DataForSEO's crawl, not Google's, so counts differ from Search Console.",
+    ],
+  },
+  {
+    id: "cornerstone",
+    kind: "guide",
+    section: "Content",
+    title: "Cornerstone articles",
+    summary: "Mark your key articles: internal linking prefers them, and you are reminded when they go stale.",
+    href: "/admin/posts?cornerstone=1",
+    keywords: ["cornerstone", "pillar", "key article", "stale", "refresh", "internal links", "priority", "yoast"],
+    body: [
+      "A cornerstone article is one of the site's most important articles: the guide you most want readers and search engines to reach. Tick Cornerstone article in the post editor, under Search appearance, and save. Readers do not see it.",
+      "Posts → Cornerstone only lists them, and the list marks each one. On Internal linking, the link graph shows cornerstone articles first.",
+      "Internal linking can prefer cornerstone articles as link targets: set the priority bonus in Settings → Search & SEO → Content & links (Cornerstone Bonus). It is empty at first, which means no bonus. The bonus only changes the order of articles that are already relevant enough and within every limit: an article below the relevance cut-off is never linked because it is a cornerstone.",
+      "When a cornerstone article has had no substantive update for 180 days (Settings → Search & SEO → Scoring & rules → Cornerstone Stale Days; 0 turns reminders off), it appears in Recommendations as cornerstone stale and in the weekly and monthly briefings. A substantive update is a save with Substantive update ticked (or an approved SEO draft published as one); typo fixes, ordinary saves and autosaves do not count. Once the article is updated, the next recommendations run removes the reminder unless someone already reviewed it.",
     ],
   },
   {
@@ -528,7 +547,7 @@ const guides: GuideEntry[] = [
       "- General settings: the site's identity, dates, contact details, features and maintenance mode as readers see them now, and the parts of Appearance. They are part of the site's design, so they are changed in Appearance and go live when it is published.",
       "- Users & access: social sign-in, human verification (Turnstile), members-only articles and profile pictures. Content & publishing: Promotion and IndexNow. Email: the provider and a test message. Media & storage: media storage, video destinations and moving media to R2.",
       "- Payments & bookings: Razorpay (with the webhook URL and its events for paid calls and invoices), Invoices (your business details and a new invoice's defaults) and Cal.com bookings (with the subscriber URL).",
-      "- AI & models: LiteLLM, AI & drafts, ML & retrieval, Image generation, Image limits and Video generation. SEO agent: Connection (where the agent is, and the connections), Agent limits, Run history, Content fetching and the Configuration repository. Assistants: Ask the Blog and MCP. Search & SEO: search engine verification, Search Console & GA4, then the SEO areas. The SEO agent's own sections are listed once it is set up (SEO agent → Connection is where it is set up).",
+      "- AI & models: LiteLLM, AI & drafts, ML & retrieval, Image generation, Image limits and Video generation. SEO agent: Connection (where the agent is, and the connections), Agent limits, Run history, Content fetching and the Configuration repository. Assistants: Ask the Blog and MCP. Search & SEO: search engine verification, Search Console & GA4, Robots.txt & AI crawlers, then the SEO areas. The SEO agent's own sections are listed once it is set up (SEO agent → Connection is where it is set up).",
       "- Integrations: Analytics & ads and Hybrid RAG. Practice settings: Python practice (execution, quotas, the AI tutor, the leaderboard, retention). System: Backups (schedule, encryption, bucket) and Cloudflare cache (zone, token, purge on publish).",
       "On a computer the categories are listed on the left and the open one shows its sections; on a tablet or phone a Category list and the section buttons are above the form. Each section saves on its own and returns to itself with a message; leaving a section with unsaved changes asks first. Old addresses (Integrations, Storage, Email, AI & SEO settings, Invoice settings) open the section that has their settings now.",
     ],
@@ -552,6 +571,23 @@ const guides: GuideEntry[] = [
       "- Image and video generation, in Settings → AI & models → Image & video generation: what the LiteLLM image and video models offer, and the style presets. The models and their keys are in LiteLLM's Admin UI. Generation limits caps images and videos per author per hour and per day, jobs at once, attempts and timeouts; where a clip can also play from is under Settings → Media & storage → Video destinations.",
       "- Hybrid RAG (moks-rag), in Settings → Integrations: keeps published posts in the shared RAG service so they can be searched by meaning. Publishing or updating a post sends it; unpublishing, trashing, deleting or marking it noindex removes it. Members-only posts send only their free preview. This runs in the background with retries, so saving never waits for it, and the page shows how many syncs went through or failed. It is off until a bearer token is saved (or set in the deployment). Reindex all posts sends every post again (the backfill, also after an import): with the SEO agent it runs as the Hybrid RAG reindex flow, whose run page (AI & SEO → Runs) shows what happened to each post; Test search tries a search over published posts.",
       "A value saved in these sections overrides the deployment's environment variable of the same name; an empty field uses the deployment's value. Search Console, GA4 and DataForSEO data connections are under Settings → Search & SEO → Data sources.",
+    ],
+  },
+  {
+    id: "robots-txt",
+    kind: "guide",
+    section: "Site settings",
+    title: "Robots.txt and AI crawlers",
+    summary: "Allow or block AI answer engines and model training, add robots.txt rules, and see the file before saving.",
+    href: "/admin/settings/seo?section=robots",
+    adminOnly: true,
+    keywords: ["robots.txt", "robots", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexity", "google-extended", "training", "block ai", "disallow", "crawl-delay", "user-agent", "llm crawlers"],
+    body: [
+      "Settings → Search & SEO → Robots.txt & AI crawlers decides what /robots.txt tells crawlers. Without a saved choice the site's default applies (aiCrawlers in site.json, both allow); a choice saved here wins and applies at once on every server, and Cloudflare's copy of /robots.txt is purged when purging is on (Settings → System → Cloudflare cache).",
+      "- Answer engines (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) fetch pages to answer a reader's question and cite them: blocking them takes the site out of AI answers. Model training (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, meta-externalagent) collects pages to train models: blocking them does not affect search or AI answers.",
+      "- Per-crawler exceptions allow or block one crawler whatever its group says, for example training blocked but GPTBot allowed.",
+      "- Extra robots.txt rules: User-agent, Allow, Disallow and Crawl-delay lines, # comments and blank lines. Each line is checked as you type and an error names its line. Rules for User-agent: * apply to every crawler, also to the AI crawlers and to a crawler that has its own group here; Sitemap lines are added by the site. Rules that would keep every crawler or a search engine (Googlebot, Bingbot, Applebot, DuckDuckBot, YandexBot) away from the whole site or a sitemap are saved only when you tick the confirmation, once.",
+      "The preview under the form is exactly the file production serves once you save. Outside production (a test or staging site) robots.txt always lets every crawler in and every page says noindex, whatever is set here. The weekly technical audit (Insights → Technical health) checks the served robots.txt against these settings.",
     ],
   },
   {
@@ -1094,6 +1130,10 @@ const faqs: GuideEntry[] = [
   faq("faq-image-delete", "Content", "Why can't I delete an image from the media library?", [
     "A file that is still used by a post cannot be deleted. The media library shows where it is used; remove it from those posts first.",
   ], { href: "/admin/media", keywords: ["delete", "image", "media", "in use"] }),
+  faq("faq-alt-text-ai", "Content", "Can AI write alt text for images already in the media library?", [
+    "Yes, as a suggestion you review. Open an image in Media and press ✨ Suggest alt text, or (admins) suggest it for every public image missing alt text from the library page; those wait in Media → Alt text suggestions. Nothing is written to an image until someone accepts it.",
+    "If the button says the model cannot read images, choose a vision model's LiteLLM alias in Settings → AI & models → AI alt text, or set supports_vision in that model's info in LiteLLM.",
+  ], { href: "/admin/media/alt-text", keywords: ["alt text", "ai", "vision", "accessibility", "describe image", "suggest"] }),
   faq("faq-ai-publish", "Editorial & AI", "Does AI ever publish on its own?", [
     "No. AI-drafted articles and news wait in the review queues until a person approves them. Assistants connected through MCP can never approve or publish.",
     "The one automatic change is internal linking, when its weekly job is switched on, and it works within strict limits.",

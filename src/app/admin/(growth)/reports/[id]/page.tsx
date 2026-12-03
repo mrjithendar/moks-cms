@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { PrintButton } from "@/components/seo/PrintButton";
@@ -50,6 +51,12 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           {rows.length ? <ul className="space-y-2 text-sm">{rows.map((o) => <li key={o.id}><strong>{o.category.replace(/_/g, " ")}</strong> ({o.band}): {o.problem} <span className="block text-fg-muted">→ {o.action}</span></li>)}</ul> : <Empty>None.</Empty>}
         </Section>
       ))}
+      {/* D-127; reports made before it have no such list. */}
+      {r.staleCornerstones !== undefined && (
+        <Section title="Cornerstone articles to refresh" description={r.cornerstoneStaleDays ? `Cornerstone articles without a substantive update for ${r.cornerstoneStaleDays} days or more, as of this report.` : "Reminders are off (Settings → Scoring & rules)."}>
+          {r.staleCornerstones.length ? <ul className="space-y-1 text-sm">{r.staleCornerstones.map((x) => <li key={x.id}><Link className="underline" href={`/admin/posts/${x.id}`}>{x.title}</Link>: last substantive update {x.lastUpdated} ({fmtInt(x.days)} days ago)</li>)}</ul> : <Empty>None.</Empty>}
+        </Section>
+      )}
       <Section title="Technical issues (latest scan)">
         {r.technical ? <ul className="text-sm">{r.technical.top.map((t) => <li key={`${t.check}-${t.severity}`}>{t.check.replace(/_/g, " ")} ({t.severity}): {t.count}</li>)}{!r.technical.top.length && <li>No errors or warnings.</li>}</ul> : <Empty>No technical scan yet.</Empty>}
       </Section>

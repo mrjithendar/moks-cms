@@ -29,6 +29,8 @@ export type PostFormValue = {
   membersOnly: boolean;
   /** null = the site default. */
   previewPercent: number | null;
+  /** One of the site's key articles (D-127); an editorial flag, not frontmatter. */
+  cornerstone: boolean;
 };
 
 type RowLike = Record<string, unknown>;
@@ -68,5 +70,6 @@ export function rowToForm(row: RowLike): PostFormValue {
     noindex: (row.noindex as boolean) ?? false,
     membersOnly: (row.membersOnly ?? row.members_only) === true,
     previewPercent: typeof (row.previewPercent ?? row.preview_percent) === "number" ? ((row.previewPercent ?? row.preview_percent) as number) : null,
+    cornerstone: row.cornerstone === true,
   };
 }

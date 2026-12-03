@@ -61,6 +61,7 @@ export function categoriesFor(rec: { category: string; evidenceMetrics?: string[
       return ["striking_expansion", "title_meta"];
     case "content_decay":
     case "outdated_tech":
+    case "cornerstone_stale":
       return ["freshness"];
     case "internal_links":
       return ["internal_links"];
