@@ -11,7 +11,8 @@ import { uploadMedia } from "@/app/admin/_actions/shared";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { editorExtensions, fidelity, isSafeUrl, ProtectedBlock } from "@/lib/editor/markdown";
 import { parseFaqSource } from "@/lib/mdx/faq";
-import { embedUrl } from "@/lib/mdx/shortcodes";
+import { embedUrl, isMediaSrc } from "@/lib/mdx/shortcodes";
+import { isoDuration, parseVideoDuration } from "@/lib/seo/video-duration";
 import { Dialog } from "../Dialog";
 import { EMPTY_FAQ, FaqDialog } from "./FaqDialog";
 import { GenerateImageDialog, type GenerateOptions } from "../GenerateImageDialog";
@@ -139,6 +140,30 @@ type AskRequest = { title: string; fields: { name: string; label: string; hint?:
 
 const insertShortcode = (e: Editor, source: string) => e.chain().focus().insertContent({ type: "protectedBlock", attrs: { source } }).run();
 const attr = (v: string) => v.replace(/["\n\r]/g, "'").trim();
+/** A free-text attribute that must also keep the directive on one `{…}` (the editor keeps `::name{…}` lines whole). */
+const textAttr = (v: string) => attr(v).replace(/[{}]/g, "");
+
+/** Optional video search fields of ::video and ::embed (D-133; lib/seo/video.ts): poster, title, description and duration. */
+const VIDEO_SEO_FIELDS = [
+  { name: "poster", label: "Poster image (optional)", hint: "A /media/… image from Admin → Media. Search engines need a thumbnail to list the video; YouTube, Cloudflare Stream and Mux supply their own.", placeholder: "/media/…" },
+  { name: "videoTitle", label: "Video title for search (optional)" },
+  { name: "description", label: "Video description for search (optional)", hint: "Empty: the article's summary." },
+  { name: "duration", label: "Duration (optional)", hint: "ISO 8601, e.g. PT1M30S for 1 minute 30 seconds.", placeholder: "PT1M30S" },
+];
+/** The attributes those fields add to the directive, or the error to show. `title: false`: the embed's own title field. */
+function videoSeoAttrs(v: Record<string, string>, opts: { title?: boolean } = {}): string | { error: string } {
+  const poster = v.poster?.trim() ?? "";
+  if (poster && !isMediaSrc(poster)) return { error: "The poster must be a /media/… image link from the media library." };
+  const duration = v.duration?.trim() ?? "";
+  const seconds = duration ? parseVideoDuration(duration) : null;
+  if (duration && seconds === null) return { error: "Write the duration as ISO 8601, e.g. PT1M30S (whole seconds, up to 8 hours)." };
+  return [
+    poster ? ` poster="${poster}"` : "",
+    opts.title !== false && v.videoTitle?.trim() ? ` title="${textAttr(v.videoTitle)}"` : "",
+    v.description?.trim() ? ` description="${textAttr(v.description)}"` : "",
+    seconds ? ` duration="${isoDuration(seconds)}"` : "",
+  ].join("");
+}
 
 export const BLOCKS: BlockDef[] = [
   { id: "p", label: "Paragraph", keywords: "text", run: (e) => e.chain().focus().setParagraph().run() },
@@ -194,10 +219,16 @@ export const BLOCKS: BlockDef[] = [
     run: (e, ui) =>
       ui.ask({
         title: "Embed a video",
-        fields: [{ name: "src", label: "Video or player URL", hint: "YouTube or Vimeo link, or a Cloudflare Stream, Mux or Bunny Stream player address.", placeholder: "https://www.youtube.com/watch?v=…" }, { name: "title", label: "Title (for screen readers)" }],
+        fields: [
+          { name: "src", label: "Video or player URL", hint: "YouTube or Vimeo link, or a Cloudflare Stream, Mux or Bunny Stream player address.", placeholder: "https://www.youtube.com/watch?v=…" },
+          { name: "title", label: "Title (for screen readers and search)" },
+          ...VIDEO_SEO_FIELDS.filter((f) => f.name !== "videoTitle"),
+        ],
         submit: (v) => {
           if (!embedUrl(v.src)) return "Only YouTube and Vimeo links and Cloudflare Stream, Mux or Bunny Stream player addresses are allowed.";
-          insertShortcode(e, `::embed{src="${attr(v.src!)}" title="${attr(v.title || "Video")}"}`);
+          const seo = videoSeoAttrs(v, { title: false });
+          if (typeof seo !== "string") return seo.error;
+          insertShortcode(e, `::embed{src="${attr(v.src!)}" title="${attr(v.title || "Video")}"${seo}}`);
           return null;
         },
       }),
@@ -209,12 +240,18 @@ export const BLOCKS: BlockDef[] = [
     run: (e, ui) =>
       ui.ask({
         title: "Uploaded video or audio",
-        fields: [{ name: "src", label: "Media link", hint: "Copy it from Admin → Media, e.g. /media/<id>/clip.mp4", placeholder: "/media/…" }, { name: "caption", label: "Caption (optional)" }],
+        fields: [
+          { name: "src", label: "Media link", hint: "Copy it from Admin → Media, e.g. /media/<id>/clip.mp4", placeholder: "/media/…" },
+          { name: "caption", label: "Caption (optional)" },
+          ...VIDEO_SEO_FIELDS.map((f) => ({ ...f, hint: [f.hint, "Video only."].filter(Boolean).join(" ") })),
+        ],
         submit: (v) => {
           const src = v.src?.trim() ?? "";
           if (!/^\/media\/[0-9a-f-]{36}\/[a-z0-9-]+\.[a-z0-9]{2,5}$/.test(src)) return "Paste a /media/… link from the media library.";
           const kind = /\.(mp3|m4a|ogg|wav)$/.test(src) ? "audio" : "video";
-          insertShortcode(e, `::${kind}{src="${src}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}}`);
+          const seo = kind === "video" ? videoSeoAttrs(v) : "";
+          if (typeof seo !== "string") return seo.error;
+          insertShortcode(e, `::${kind}{src="${src}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}${seo}}`);
           return null;
         },
       }),
@@ -581,9 +618,11 @@ export function BlockEditor({
 
   function insertVideo(v: InsertedVideo) {
     // An external player (Cloudflare Stream, Mux, Bunny Stream) is an embed; a file in the media library is a video.
+    // Video search (D-133): the clip's description and the length it was generated at go into the directive.
+    const seo = `${v.title ? ` description="${textAttr(v.title)}"` : ""}${v.seconds ? ` duration="${isoDuration(v.seconds)}"` : ""}`;
     const source = v.embed
-      ? `::embed{src="${v.src}" title="${attr(v.title || "Video")}" ratio="${v.ratio}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}}`
-      : `::video{src="${v.src}" ratio="${v.ratio}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}${v.loop ? ' loop="true"' : ""}}`;
+      ? `::embed{src="${v.src}" title="${attr(v.title || "Video")}" ratio="${v.ratio}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}${seo}}`
+      : `::video{src="${v.src}" ratio="${v.ratio}"${v.caption ? ` caption="${attr(v.caption)}"` : ""}${v.loop ? ' loop="true"' : ""}${seo}}`;
     if (mode === "source" || !editor) {
       const next = `${latest.current.trimEnd()}\n\n${source}\n`;
       latest.current = next;

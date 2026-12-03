@@ -40,7 +40,7 @@ function paged(base: string, n: number): string[] {
 
 /** Pure: every public path that shows this post or a list it is in. */
 export function relatedPostPaths(post: PostRef, counts: ListingCounts, authorSlug: string | null): string[] {
-  const out = new Set<string>(["/", `/${post.collection}/${post.slug}`, "/feed.xml", "/sitemap.xml", "/sitemap", "/search-index.json", "/llms.txt"]);
+  const out = new Set<string>(["/", `/${post.collection}/${post.slug}`, "/feed.xml", "/sitemap.xml", "/sitemap", "/video-sitemap.xml", "/search-index.json", "/llms.txt"]);
   if (post.collection === "news") {
     out.add("/news/feed.xml");
     out.add("/news-sitemap.xml");

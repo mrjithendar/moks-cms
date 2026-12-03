@@ -26,7 +26,7 @@ export type LinkStatus = "ok" | "redirect" | "broken" | "blocked" | "error" | "s
 export type Occurrence = { kind: "post" | "page"; id: string; title: string; path: string };
 
 /** App routes that exist without a post or page row. */
-const APP_ROUTES = [/^\/$/, /^\/(blog|news|projects)(\/page\/\d+)?$/, /^\/(authors|category|tag)\/[^/]+(\/page\/\d+)?$/, /^\/(search|feed\.xml|sitemap\.xml|news-sitemap\.xml|robots\.txt|contact|python-practice)(\/.*)?$/];
+const APP_ROUTES = [/^\/$/, /^\/(blog|news|projects)(\/page\/\d+)?$/, /^\/(authors|category|tag)\/[^/]+(\/page\/\d+)?$/, /^\/(search|feed\.xml|sitemap\.xml|news-sitemap\.xml|video-sitemap\.xml|robots\.txt|contact|python-practice)(\/.*)?$/];
 const ASSET = /^\/(media|images|_next)\//;
 
 /** Normalise a link: own-site absolute URLs become paths; fragments dropped; null for things we don't check. */

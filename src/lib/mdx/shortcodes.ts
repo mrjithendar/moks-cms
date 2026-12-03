@@ -23,6 +23,10 @@ import { FAQ_DEFAULT_TITLE, faqParts, type FaqFound } from "./faq";
  *
  * Video and audio must be uploads served from /media/. Embeds use the providers' privacy modes
  * (youtube-nocookie.com, Vimeo dnt=1), load lazily and are sandboxed.
+ *
+ * Video search (D-133): ::video and ::embed also take title="…", description="…" and duration="PT1M30S" (ISO 8601,
+ * whole seconds), and ::embed a poster="/media/<id>/still.jpg". They are not shown: lib/seo/video.ts reads them for
+ * the page's VideoObject markup and /video-sitemap.xml.
  */
 const CALLOUT_TYPES = new Set(["info", "tip", "warning", "danger"]);
 
@@ -43,6 +47,8 @@ function safeHref(href: string | null | undefined): string | null {
 const text = (value: string) => ({ type: "text", value });
 
 const MEDIA_SRC = /^\/media\/[0-9a-f-]{36}\/[a-z0-9-]+\.[a-z0-9]{2,5}$/;
+/** Whether a src/poster is in the form the media shortcodes accept (an upload served from /media/). */
+export const isMediaSrc = (src: string | null | undefined): src is string => MEDIA_SRC.test(src ?? "");
 /** ::video{… loop="true"}: starts by itself, muted, and repeats, like a GIF. The controls stay, so a reader can pause it. */
 const SILENT_LOOP = { autoPlay: true, muted: true, loop: true };
 const RATIOS: Record<string, string> = { "16:9": "ratio-16-9", "4:3": "ratio-4-3", "1:1": "ratio-1-1", "9:16": "ratio-9-16" };

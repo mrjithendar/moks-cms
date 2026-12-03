@@ -154,6 +154,7 @@ const guides: GuideEntry[] = [
     body: [
       "Markdown is the stored format. The visual editor is a view over it, so switching between Visual and Markdown never loses anything. If a document contains something the visual editor cannot show exactly, it opens in Markdown mode and says why.",
       "Insert blocks with + (searchable) or by typing / in an empty paragraph. Callouts, figures, galleries, buttons, embeds (YouTube and Vimeo), video, audio, details, an FAQ (questions and answers) and a table of contents are available as blocks.",
+      "Video blocks (an uploaded video or a video embed) also ask for a poster image, a title and description for search and a duration (ISO 8601, e.g. PT1M30S), all optional. They are not shown on the page: search engines read them from the article's video markup and /video-sitemap.xml.",
       "- Save: Ctrl/⌘ S",
       "- Undo / redo: Ctrl/⌘ Z / Ctrl/⌘ Shift Z",
       "- Move a block: Alt Shift ↑ / ↓",
@@ -422,6 +423,7 @@ const guides: GuideEntry[] = [
     body: [
       "Content audit lists every published article, weakest first. Hover, tap or focus a number to see the issues behind it.",
       "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data (including FAQPage that must match the page and custom JSON-LD that must follow the site's rules), broken links, orphan pages and more.",
+      "Videos: the content audit lists each video without a poster image (left out of the video sitemap, because search engines need a thumbnail) and each duration it cannot read. Technical health warns when robots.txt leaves out one of the site's sitemaps (sitemap.xml, news-sitemap.xml, video-sitemap.xml) and checks every video in the video sitemap for a thumbnail, title, description, file or player and a valid duration.",
       "Its AI crawler check compares robots.txt with the policy in Settings → Search & SEO → Robots.txt & AI crawlers (site.json's default with your choices over it) and requests the home page as each allowed AI crawler; it also warns when the robots.txt served is not the one those settings produce, for example a stale cached copy.",
     ],
   },
@@ -1294,6 +1296,12 @@ const faqs: GuideEntry[] = [
     "Left out of both: drafts, posts waiting for review or scheduled for later, the trash, posts and pages marked noindex, posts whose canonical URL points to another site, and topic pages too thin to be indexed (they show as plain headings). Members-only posts are listed, because readers see their free preview.",
     "The page is always there and search engines may index it. To link to it, turn on Appearance → Footer → Sitemap link and publish: the footer then shows Sitemap next to the policy links, and sitemap.xml lists /sitemap too. You can also add it to any menu.",
   ], { href: "/admin/appearance", keywords: ["sitemap", "html sitemap", "site map", "all pages", "archive", "index of articles", "footer link"] }),
+  faq("faq-video-seo", "Content", "How do videos in my articles show up in Google's video results?", [
+    "Every video an article shows (an uploaded video or a YouTube, Vimeo, Cloudflare Stream, Mux or Bunny Stream embed) gets VideoObject markup on the page and an entry in /video-sitemap.xml, which robots.txt lists. Both are made from the same list, so they always agree. Articles marked noindex, with a canonical URL on another site, or not published are left out; for a members-only article only the videos in its free preview count.",
+    "A video needs a thumbnail. An uploaded video needs a poster image (a /media/… image); a YouTube, Cloudflare Stream or Mux embed uses the service's own still image; Vimeo and Bunny Stream need a poster too. Videos without one are left out, and Content audit lists them.",
+    "Name: the video's title, else its caption, else the article title with the heading above the video. Description: the video's, else the article's summary. Upload date: the article's publish date. Duration: the one you enter (ISO 8601, e.g. PT1M30S; anything else is refused on save), else the length a generated clip was made at; it is never fetched from YouTube or the other services.",
+    "In Markdown: ::video{src=\"/media/…/clip.mp4\" poster=\"/media/…/still.jpg\" title=\"…\" description=\"…\" duration=\"PT1M30S\"}; ::embed takes the same poster, description and duration.",
+  ], { href: "/admin/posts", keywords: ["video", "video seo", "videoobject", "video sitemap", "poster", "thumbnail", "duration", "youtube", "structured data"] }),
   faq("faq-who-changed", "Operations", "How do I find out who changed something?", [
     "Admin → Audit log records every change made from the admin or the API, and every sign-in, with the person, time, IP and browser.",
   ], { href: "/admin/audit", adminOnly: true, keywords: ["who", "changed", "history", "audit"] }),

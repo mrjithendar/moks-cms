@@ -32,7 +32,8 @@ import { previewPercentFor, sitePreviewPercent, splitForMembers } from "@/lib/me
 import { canonicalFor } from "@/lib/seo/canonical";
 import { getSiteConfig } from "@/lib/site-config";
 import { ShareLinks } from "@/components/ShareLinks";
-import { articleLd, breadcrumbLd, customLd, faqPageLd } from "@/lib/seo/jsonld";
+import { articleLd, breadcrumbLd, customLd, faqPageLd, videoObjectLd } from "@/lib/seo/jsonld";
+import { articleSeoVideos } from "@/lib/seo/video-data";
 import { pageMeta, shareImages } from "@/lib/seo/metadata";
 
 export type SlugParams = { params: Promise<{ slug: string }> };
@@ -123,6 +124,8 @@ export async function ArticleView({
   const gated = Boolean(split?.rest);
   // `faq`: the FAQ blocks of exactly the body rendered here (the public preview of a members-only article), D-130.
   const { Content, headings, faq } = await compileMdx(gated ? split!.preview : article.body);
+  // VideoObject markup for the videos signed-out readers see (lib/seo/video.ts; /video-sitemap.xml lists the same).
+  const videoLd = article.preview ? [] : (await articleSeoVideos(article, gated ? split!.preview : article.body)).videos.map(videoObjectLd);
   const { config } = await getSiteConfig();
   // Presentation options (Admin → Appearance → Blog). Structured data below never depends on them.
   const a = config.blog.article;
@@ -154,7 +157,7 @@ export async function ArticleView({
   // The cover image is not shown on the article page (it stays in the editor, on cards and in social previews).
   return (
     <article>
-      {!article.preview && <JsonLd data={[articleLd(article, author, category?.label), breadcrumbLd(crumbs), ...(faqLd ? [faqLd] : [])]} />}
+      {!article.preview && <JsonLd data={[articleLd(article, author, category?.label), breadcrumbLd(crumbs), ...(faqLd ? [faqLd] : []), ...videoLd]} />}
       {!article.preview && custom.length > 0 && <JsonLd data={custom} custom />}
       {notice}
       <Container className="pt-8 sm:pt-12">

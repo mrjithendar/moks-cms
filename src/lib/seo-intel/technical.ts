@@ -7,6 +7,8 @@ import { isIndexableHost } from "@/config/site";
 import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerExceptions, aiCrawlerPolicy, type AiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
 import { effectiveAiCrawlerPolicy, servedRobotsTxt } from "@/lib/seo/robots-settings";
 import { structuredDataSummary, type LdProblem } from "@/lib/seo/structured-data-checks";
+import { ROBOTS_SITEMAPS } from "@/lib/seo/robots";
+import { MAX_VIDEO_SECONDS } from "@/lib/seo/video";
 import { parseRobots, robotsAllows, safeFetcher, type FetchResult, type PageFetcher, type Robots } from "./crawler";
 import type { RunContext, RunOutcome } from "./jobs";
 import { normalizeUrl, siteOrigin } from "./urls";
@@ -19,8 +21,10 @@ import { normalizeUrl, siteOrigin } from "./urls";
  * description length, thin content, pages that seem to need JavaScript to show their text, slow responses, dead ends
  * (no internal links), click depth from the home page, and AI-crawler access (robots.txt against the site's effective policy: site.json's default with Settings → Search & SEO → Robots.txt & AI
  * crawlers laid over it, and the home page requested as each AI crawler), and whether the robots.txt served is the one
- * those settings produce (a stale CDN copy or a rule in front of the site shows here). Optional: URL Inspection
- * (Google's last-known state) and PageSpeed Insights / CrUX.
+ * those settings produce (a stale CDN copy or a rule in front of the site shows here). Sitemaps: every one robots.txt
+ * lists, plus the site's own (sitemap.xml, news-sitemap.xml, video-sitemap.xml) when robots.txt leaves one out, and each
+ * <video:video> entry for Google's required fields (D-133). Optional: URL Inspection (Google's last-known state) and
+ * PageSpeed Insights / CrUX.
  * Private paths are never crawled.
  */
 export type Issue = { url: string; check: string; severity: "error" | "warning" | "info"; message: string; detail?: Record<string, unknown> };
@@ -140,6 +144,37 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
 export function parseSitemap(xml: string): { urls: string[]; sitemaps: string[] } {
   const locs = (tag: string) => [...xml.matchAll(new RegExp(`<${tag}>[\\s\\S]*?<loc>\\s*([^<]+?)\\s*</loc>`, "gi"))].map((m) => decode(m[1]!));
   return { urls: locs("url"), sitemaps: locs("sitemap") };
+}
+
+/**
+ * Google's video sitemap fields (D-133): every <video:video> needs a thumbnail, a title, a description and the file
+ * (content_loc) or a player (player_loc), as absolute https addresses, and a duration of 1–28,800 seconds when it has
+ * one. An entry that misses a required field is ignored by Google.
+ */
+export function checkVideoSitemap(xml: string, sitemapUrl: string): Issue[] {
+  const issues: Issue[] = [];
+  for (const u of xml.matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+    const loc = /<loc>\s*([^<]+?)\s*<\/loc>/i.exec(u[1]!)?.[1];
+    for (const v of u[1]!.matchAll(/<video:video>([\s\S]*?)<\/video:video>/gi)) {
+      const tag = (name: string) => {
+        const m = new RegExp(`<video:${name}>\\s*([\\s\\S]*?)\\s*</video:${name}>`, "i").exec(v[1]!);
+        return m ? decode(m[1]!.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, "$1")).trim() : "";
+      };
+      const url = loc ? decode(loc) : sitemapUrl;
+      const title = tag("title");
+      const what = title ? `The video “${title.slice(0, 80)}”` : "A video";
+      const missing = ["thumbnail_loc", "title", "description"].filter((t) => !tag(t));
+      if (!tag("content_loc") && !tag("player_loc")) missing.push("content_loc or player_loc");
+      if (missing.length) issues.push({ url, check: "video_sitemap", severity: "error", message: `${what} in the video sitemap has no ${missing.join(", ")}; Google ignores it.`, detail: { sitemap: sitemapUrl, missing } });
+      const notHttps = ["thumbnail_loc", "content_loc", "player_loc"].filter((t) => tag(t) && !/^https:\/\/[^\s]+$/i.test(tag(t)));
+      if (notHttps.length) issues.push({ url, check: "video_sitemap", severity: "warning", message: `${what} in the video sitemap has ${notHttps.join(", ")} that is not an absolute https address.`, detail: { sitemap: sitemapUrl, fields: notHttps } });
+      const duration = tag("duration");
+      if (duration && !(/^\d+$/.test(duration) && Number(duration) >= 1 && Number(duration) <= MAX_VIDEO_SECONDS)) {
+        issues.push({ url, check: "video_sitemap", severity: "warning", message: `${what} in the video sitemap has a duration of “${duration.slice(0, 20)}”; Google takes 1 to ${MAX_VIDEO_SECONDS} seconds.`, detail: { sitemap: sitemapUrl, duration } });
+      }
+    }
+  }
+  return issues;
 }
 
 const noindex = (p: PageInfo) => /noindex/i.test(p.metaRobots ?? "") || /noindex/i.test(p.xRobots ?? "");
@@ -292,7 +327,14 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
     if (opts.expectedRobots) issues.push(...checkServedRobots(robotsRes.body, opts.expectedRobots, robotsUrl));
   }
   const sitemapUrls = new Set<string>();
-  const queue = robots.sitemaps.length ? [...robots.sitemaps] : [new URL("/sitemap.xml", origin).href];
+  // The site's own sitemaps are checked even when robots.txt leaves one out (that is reported: crawlers find them there).
+  const own = ROBOTS_SITEMAPS.map((p) => new URL(p, origin).href);
+  const listed = new Set(robots.sitemaps.map((s) => normalizeUrl(s, origin)?.url ?? s));
+  const unlisted = own.filter((s) => !listed.has(normalizeUrl(s, origin)?.url ?? s));
+  if (robots.sitemaps.length) {
+    for (const s of unlisted) issues.push({ url: robotsUrl, check: "sitemap", severity: "warning", message: `robots.txt does not list the sitemap ${new URL(s).pathname}, which the site serves: crawlers look for sitemaps there.`, detail: { sitemap: s } });
+  }
+  const queue = [...robots.sitemaps, ...unlisted];
   const seenMaps = new Set<string>();
   while (queue.length && seenMaps.size < 20) {
     const sm = queue.shift()!;
@@ -306,6 +348,7 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
     }
     const parsed = parseSitemap(res.body);
     queue.push(...parsed.sitemaps);
+    if (/<video:video>/i.test(res.body)) issues.push(...checkVideoSitemap(res.body, sm));
     for (const u of parsed.urls) {
       const n = normalizeUrl(u, origin);
       if (!n || !n.internal || !u.startsWith("https://")) issues.push({ url: u, check: "sitemap_url", severity: "error", message: "Sitemap URL is not an absolute https URL on this site." });

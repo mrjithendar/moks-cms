@@ -98,6 +98,18 @@ describe("content fidelity (Markdown is canonical)", () => {
     expect(serializeMarkdown(doc)).toBe(md);
   });
 
+  it("keeps the video search attributes of ::video and ::embed exactly (D-133)", () => {
+    const videos = [
+      '::video{src="/media/11111111-1111-4111-8111-111111111111/clip.mp4" ratio="16:9" caption="Demo" loop="true" poster="/media/22222222-2222-4222-8222-222222222222/still.jpg" title="Install walkthrough" description="What it shows, with \'quotes\' & symbols." duration="PT1M30S"}',
+      '::embed{src="https://youtu.be/dQw4w9WgXcQ" title="Talk" poster="/media/22222222-2222-4222-8222-222222222222/still.jpg" description="The talk." duration="PT45M"}',
+    ];
+    const md = ["Intro.", ...videos, "Outro."].join("\n\n");
+    expect(fidelity(md)).toEqual({ lossless: true });
+    const doc = parseMarkdown(md);
+    expect(doc.content!.filter((n) => n.type === "protectedBlock").map((n) => n.attrs!.source)).toEqual(videos);
+    expect(serializeMarkdown(doc)).toBe(md);
+  });
+
   it("reports (never silently drops) content the visual editor cannot represent", () => {
     const r = fidelity("Inline <kbd>Ctrl</kbd> and <span style=\"color:red\">styled</span> HTML.");
     expect(r.lossless).toBe(false);
@@ -125,6 +137,14 @@ describe("unsafe links and stored XSS", () => {
     await expect(createPost(author, { ...base, body: "[click](javascript:alert(document.cookie))" })).rejects.toMatchObject({
       issues: expect.arrayContaining([expect.stringContaining("scheme that is not allowed")]),
     });
+  });
+
+  it("refuses to save a video duration that is not ISO 8601, and saves a valid one", async () => {
+    const video = (d: string) => `Intro.\n\n::embed{src="https://youtu.be/dQw4w9WgXcQ" title="Talk" duration="${d}"}`;
+    await expect(createPost(author, { ...base, body: video("1:30") })).rejects.toMatchObject({
+      issues: expect.arrayContaining(['body: the video on line 3 has duration="1:30"; use an ISO 8601 duration such as PT1M30S (hours, minutes and whole seconds, up to 8 hours)']),
+    });
+    await expect(createPost(author, { ...base, body: video("PT1M30S") })).resolves.toBeTruthy();
   });
 
   it("never renders scripts or script URLs, even from content saved before validation existed", async () => {

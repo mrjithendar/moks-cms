@@ -2008,3 +2008,47 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
 - **Who.** Whoever may edit it: `editorActor` (admins and authors, not demo or expired sessions), then `getPostRow`
   (authors: their own posts) or any page (as `savePage` allows). 30 suggestions per person per 10 minutes: an abuse
   window like the alt text button's, not a budget.
+## D-133 Video search: one extractor for VideoObject and /video-sitemap.xml; a video needs a thumbnail (owner plan P13, 2026-12-03)
+
+- **What the plan asked.** `VideoObject` JSON-LD for each video in an article (name, description, thumbnailUrl,
+  uploadDate, contentUrl or embedUrl; duration only when known); optional title, description and duration on the video
+  directive, and the duration from the video destination when it provides one; `/video-sitemap.xml` from the same data,
+  listed in robots.txt and in the technical audit's sitemap checks; videos without a poster skipped and reported in the
+  content audit; noindex and members-only-hidden content excluded.
+- **One extractor, two outputs.** `articleVideos()` in `src/lib/seo/video.ts` parses the Markdown with the renderer's
+  parser (GFM + directives) and its rules: a `::video` leaf directive whose src is an upload (`isMediaSrc`, exported
+  from `lib/mdx/shortcodes.ts`) and an `::embed` whose src `embedUrl()` accepts. Code blocks and text never count.
+  `seoVideos()` turns that list into the printed values; the article page (`lib/pages/article.tsx`, next to the article
+  and breadcrumb markup) and `videoSitemapPages()` (`lib/seo/video-data.ts`) both call it, with the same media facts,
+  so the markup and the sitemap cannot disagree (`tests/video-seo.test.ts` renders the page and compares).
+- **Which articles.** The sitemaps' own rule, `isListedArticle()` (published, self-canonical, not noindex; trashed posts
+  never load). Members-only articles have no hidden state (D-121): they are listed, and only the videos in the free
+  preview a signed-out reader gets count, the same `splitForMembers()` cut the page renders.
+- **Values.** name: the directive's `title` (the embed dialog's default "Video" is not a name), else its caption, else
+  the article title plus the heading the video sits under; two videos with the same name are numbered.
+  description: the directive's, else the article's summary. uploadDate: the article's `publishedAt` (with offset).
+  contentUrl: the upload's `/media/…` address; embedUrl: the player the page embeds, without autoplay/loop/muted.
+- **Thumbnail.** Google requires one. The directive's `poster` when it is a public image in the media library (the
+  page shows only those); else, for players whose still image has a documented address and needs no API call, that
+  address: YouTube `i.ytimg.com/vi/<id>/hqdefault.jpg`, Cloudflare Stream `…/<uid>/thumbnails/thumbnail.jpg`, Mux
+  `image.mux.com/<playbackId>/thumbnail.jpg`. Vimeo and Bunny Stream (its still lives on a pull-zone host the player
+  address does not name) need a poster. A video without a thumbnail is left out; one whose upload the page cannot play
+  (private, not ready, deleted) is left out too, as the page shows "Video unavailable".
+- **Duration.** The directive's `duration`, ISO 8601 time only, whole seconds, 1 s to 8 hours (Google's sitemap range):
+  the editor dialogs and the post save refuse anything else, the content audit reports it for content saved before.
+  Otherwise the length media generation stored for a generated clip kept in the library
+  (`image_generation.duration_seconds`, the length requested). The media library stores no duration for uploaded files
+  (reading MP4 headers would need a migration and a read of every file: not done), and no provider API (YouTube,
+  Vimeo, Stream, Mux, Bunny) is called at render time, so other videos have a duration only when it is written. The
+  generate dialog now writes `duration` and `description` into the directive it inserts, so a clip sent to a streaming
+  service keeps its length too. No migration.
+- **Sitemap and robots.** `src/app/video-sitemap.xml/route.ts`, ISR 300 s, Google's `xmlns:video` format (thumbnail,
+  title, description, content_loc or player_loc, duration in seconds, publication_date). Added to `ROBOTS_SITEMAPS`, so
+  robots.txt lists it and P4's confirmation guards it; to `APP_SEGMENTS`, the related Cloudflare purge paths, the SEO
+  publish revalidation and the known internal routes.
+- **Audits.** Technical audit: every sitemap robots.txt lists, plus the site's own three when robots.txt leaves one out
+  (a warning says which); `checkVideoSitemap()` reports each `<video:video>` without Google's required fields (error),
+  with a non-https address or a duration outside 1–28,800 s (warning). Content audit: `video_thumbnail` (each video
+  without a poster or provider still, on its line) and `video_duration` (warnings), with why/fix in the popover.
+- **Open.** The video sitemap is not resubmitted to Search Console on publish (Google reads it through robots.txt);
+  uploaded videos have no automatic poster frame or duration.

@@ -18,6 +18,7 @@ import { log } from "./log";
 import { queueRagSync, syncable } from "./rag/sync";
 import { pageNodeIds, parseCustomJsonLd } from "./seo/custom-jsonld";
 import { clearAutosave, recordRevision } from "./revisions";
+import { DURATION_HINT, videoProblems } from "./seo/video";
 
 export type Actor = { id: string; role: Role; label: string };
 
@@ -161,6 +162,7 @@ async function validate(input: ParsedInput, authorId: string, selfId?: string, i
   if (input.socialImage && !(await resolveImage(input.socialImage.src))) issues.push(`socialImage: ${input.socialImage.src} not found`);
   if (input.canonicalUrl && data(input).ownUrl === input.canonicalUrl) issues.push("canonicalUrl: leave empty when it is this post's own URL");
   for (const link of unsafeLinks(input.body)) issues.push(`body: link "${link}" uses a scheme that is not allowed`);
+  for (const v of videoProblems(input.body).badDuration) issues.push(`body: the video on line ${v.line} has duration="${v.durationText}"; use ${DURATION_HINT}`);
 
   // On a published post, a related post that is gone (deleted, or renamed) but was already on it is dropped with a note
   // instead of blocking every later edit (and every review-queue publish). A new reference to a post that does not

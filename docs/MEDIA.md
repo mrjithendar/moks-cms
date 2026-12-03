@@ -86,6 +86,16 @@ Components: `CoverImage` (cards, 16:9 crop around the author's focal point, `siz
 Fixed aspect-ratio frames (no layout shift), lazy iframes, sandboxed embeds, download fallbacks. Tables
 are wrapped in a focusable horizontal scroll region; code blocks scroll inside themselves.
 
+**Video search (D-133).** `::video` and `::embed` also take `title="…"`, `description="…"` and
+`duration="PT1M30S"` (ISO 8601, whole seconds, up to 8 hours; anything else is refused on save), and `::embed` a
+`poster="/media/<id>/still.jpg"`. They are not shown on the page: `src/lib/seo/video.ts` reads them for the article's
+`VideoObject` JSON-LD and `/video-sitemap.xml`. A video needs a thumbnail: the poster (a public image upload), or for
+YouTube, Cloudflare Stream and Mux the provider's own still at its documented address. Uploads without a poster,
+Vimeo and Bunny Stream without one are left out and listed by the content audit. Duration: the directive's, else
+`image_generation.duration_seconds` for a generated clip kept in the library (the length it was requested at); the
+media library stores no duration for uploaded files, and no provider API is called. The editor's video dialogs ask
+for these fields; a generated clip is inserted with its description and length.
+
 ## Generate image and video
 
 Background jobs through LiteLLM, by the SEO agent's Visual crew (D-112): see [MEDIA_GENERATION.md](MEDIA_GENERATION.md).

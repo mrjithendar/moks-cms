@@ -155,7 +155,7 @@ describe("robots.txt with extra rules", () => {
     expect(robotsAllows(r, "/drafts/public", "gptbot")).toBe(false);
     expect(txt).toContain("User-agent: ClaudeBot\nDisallow: /\nDisallow: /x/\n");
     expect(txt).toContain("# Other crawlers\nUser-agent: AhrefsBot\nAllow: /\nDisallow: /api/\nDisallow: /drafts/\nAllow: /drafts/public\nCrawl-delay: 10\n");
-    expect(txt.trimEnd().split("\n").slice(-2)).toEqual(ROBOTS_SITEMAPS.map((p) => `Sitemap: https://jithendar.com${p}`));
+    expect(txt.trimEnd().split("\n").slice(-ROBOTS_SITEMAPS.length)).toEqual(ROBOTS_SITEMAPS.map((p) => `Sitemap: https://jithendar.com${p}`));
   });
 
   it("drops the generated Allow: / where a group disallows /, so the block is not cancelled by the tie rule", () => {

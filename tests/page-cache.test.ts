@@ -150,6 +150,7 @@ describe("public routes are ISR, not per request", () => {
     "user-manual/print/page.tsx",
     "feed.xml/route.ts",
     "sitemap.ts",
+    "video-sitemap.xml/route.ts",
     "search-index.json/route.ts",
     "opengraph-image.tsx",
   ];

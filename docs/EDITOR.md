@@ -17,6 +17,10 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 - Shortcodes (`:::callout`, `:::figure`, `:::gallery`, `::button`, `::embed`, `::video`, `::audio`, `:::details`,
   `:::faq`, `::toc`), HTML comments and raw HTML/JSX blocks become **protected blocks**: shown as cards, edited as source,
   serialized byte for byte. Unknown shortcodes are preserved too (rendered as plain text on the site).
+  `::toc`), HTML comments and raw HTML/JSX blocks become **protected blocks**: shown as cards, edited as source,
+  serialized byte for byte. Unknown shortcodes are preserved too (rendered as plain text on the site). The video
+  search attributes of `::video`/`::embed` (`poster`, `title`, `description`, `duration`, D-133) round-trip the same
+  way (`tests/editor-workflow.test.ts`); the Insert dialogs for an uploaded video and a video embed ask for them.
 - Before opening visually, `fidelity()` round-trips the document. If anything meaningful would change (e.g. inline
   raw HTML), the editor opens in **Markdown** mode with the reason, and switching to visual asks first.
   All bundled content round-trips losslessly (tested).

@@ -23,7 +23,7 @@ import { parseExtraRules, rulesAllow, type ExtraRule, type RuleKey, type RulePro
  */
 
 /** The sitemaps production robots.txt advertises, in this order (paths on the site's origin). A new sitemap goes here. */
-export const ROBOTS_SITEMAPS: readonly string[] = ["/sitemap.xml", "/news-sitemap.xml"];
+export const ROBOTS_SITEMAPS: readonly string[] = ["/sitemap.xml", "/news-sitemap.xml", "/video-sitemap.xml"];
 
 /** Outside production: crawlable, no sitemaps, no settings (see above). */
 export const NON_PRODUCTION_ROBOTS = "User-agent: *\nAllow: /\n";

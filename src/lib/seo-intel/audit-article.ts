@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DURATION_HINT, videoProblems } from "@/lib/seo/video";
 
 /**
  * Content audit of one article (pure: no I/O). Checks structure and on-page signals that matter to readers and
@@ -125,6 +126,10 @@ export function auditArticle(a: AuditInput, ctx: { knownPaths?: Set<string>; now
   if (missingAlt.length) findings.push({ check: "alt_text", severity: "error", field: "body", message: `${missingAlt.length} image(s) without alt text.`, detail: { images: missingAlt.map((i) => i.src).slice(0, 10) } });
   if (a.featuredImage && !a.featuredImage.alt.trim()) findings.push({ check: "alt_text", severity: "error", field: "featuredImage", message: "The cover image has no alt text." });
   if (!a.featuredImage) findings.push({ check: "structured_data", severity: "info", field: "featuredImage", message: "No cover image: the article's JSON-LD and social cards have no image." });
+  // Video search (D-133): a video needs a thumbnail to be marked up and listed in /video-sitemap.xml.
+  const videos = videoProblems(a.body);
+  if (videos.noThumbnail.length) findings.push({ check: "video_thumbnail", severity: "warning", field: "body", message: `${videos.noThumbnail.length} video(s) without a poster image: left out of the video sitemap and the page's VideoObject markup, because search engines require a thumbnail.`, detail: { videos: videos.noThumbnail.map((v) => ({ src: v.src, line: v.line })).slice(0, 20) } });
+  if (videos.badDuration.length) findings.push({ check: "video_duration", severity: "warning", field: "body", message: `${videos.badDuration.length} video duration(s) not understood: use ${DURATION_HINT}.`, detail: { videos: videos.badDuration.map((v) => ({ src: v.src, line: v.line, duration: v.durationText })).slice(0, 20) } });
   if (internal.length === 0) findings.push({ check: "internal_links", severity: "warning", field: "body", message: "No internal links to other articles." });
   if (ctx.knownPaths) {
     const broken = [...new Set(internal)].filter((p) => !ctx.knownPaths!.has(p.toLowerCase().replace(/\/+$/, "") || "/") && !p.startsWith("/media/") && !p.startsWith("/images/"));

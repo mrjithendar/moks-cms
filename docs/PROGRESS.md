@@ -1,5 +1,40 @@
 # Progress log — jithendar.com
 
+## Video search: VideoObject markup and /video-sitemap.xml (2026-12-03, owner plan P13, D-133)
+
+- **What changed.** (1) Every video an article shows (`::video` uploads and `::embed` players: YouTube, Vimeo,
+  Cloudflare Stream, Mux, Bunny Stream) gets **`VideoObject` JSON-LD** on the page (name, description, thumbnailUrl,
+  uploadDate, contentUrl or embedUrl; duration only when known) and an entry in the new **`/video-sitemap.xml`**
+  (Google's `xmlns:video` format), both from one extractor (`articleVideos()` + `seoVideos()` in
+  `src/lib/seo/video.ts`), so they cannot disagree. Only articles the sitemaps list (`isListedArticle()`); a
+  members-only article contributes only the videos of its free preview. (2) The directives take optional `title`,
+  `description` and `duration` (ISO 8601, validated: the editor dialogs and the post save refuse anything else), and
+  `::embed` a `poster`. The duration otherwise comes from media generation's stored length for a generated clip; no
+  provider API is called. (3) A thumbnail is required: the poster (a public image upload) or, for YouTube, Cloudflare
+  Stream and Mux, the provider's still at its documented address. Videos without one are left out and the **content
+  audit** lists them (`video_thumbnail`, per video and line; `video_duration` for unreadable durations). (4)
+  robots.txt lists the video sitemap (`ROBOTS_SITEMAPS`); the **technical audit** checks the site's three sitemaps even
+  when robots.txt leaves one out (and warns), and checks every `<video:video>` for Google's required fields. (5) The
+  editor's *Uploaded video or audio* and *Video embed* dialogs ask for poster, title, description and duration; a
+  generated clip is inserted with its description and length. The editor keeps the new attributes byte for byte.
+- **Files.** New: `src/lib/seo/{video,video-data,video-duration}.ts`, `src/app/video-sitemap.xml/route.ts`,
+  `tests/video-seo.test.ts`. Changed: `src/lib/seo/{jsonld,robots}.ts`, `src/lib/pages/article.tsx`,
+  `src/lib/mdx/shortcodes.ts` (`isMediaSrc`, doc), `src/lib/posts.ts` (duration check on save),
+  `src/lib/seo-intel/{technical,audit-article,issue-details,publish,broken-links}.ts`, `src/lib/{live-paths,cdn-purge}.ts`,
+  `src/lib/content/links.ts`, `src/components/admin/editor/BlockEditor.tsx`, `src/components/admin/GenerateVideoDialog.tsx`,
+  `src/lib/user-guide.ts` (editor, content audit, FAQ *How do videos … show up in Google's video results?*),
+  `tests/{editor-workflow,page-cache,robots-settings}.test.*`. Docs: MEDIA (Video search), EDITOR, CONTENT_MODEL,
+  seo/DISCOVERY, D-133. No migration.
+- **Commands (local).** `vitest run --maxWorkers=2` (on fdac096): 173 files passed, 1 skipped (1961 tests passed, 1 skipped);
+  `tests/video-seo.test.ts` 16/16. `npm run typecheck`: pass. `npm run lint`: 0 errors (6 existing warnings in
+  `src/lib/reports/`). `npm run build`: not run locally (CI's image job builds the PR).
+- **Open issues / next.** Uploaded videos have no automatic poster frame or duration (the media library stores
+  neither; reading MP4 headers would need a migration). The video sitemap is not resubmitted to Search Console on
+  publish (Google reads it from robots.txt). Every generated clip has no poster yet, so it is listed by the content
+  audit until one is added.
+- **Manual steps.** Optional: submit `https://jithendar.com/video-sitemap.xml` in Search Console → Sitemaps (robots.txt
+  already lists it). To get a video listed, give it a poster image (Vimeo, Bunny Stream and uploads).
+
 ## Infographic drafts run on the Visual crew (2026-12-03, D-142)
 
 - **Why.** "Draft from the text" failed with "Request failed (502)": the web app's call stopped at its 1,200 output

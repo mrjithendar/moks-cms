@@ -4,6 +4,7 @@ import type { Article, Author } from "@/lib/content";
 import { faqItems, type FaqBlock } from "@/lib/mdx/faq-markup";
 import { canonicalFor } from "./canonical";
 import { ARTICLE_FRAGMENT, FAQ_FRAGMENT, pageNodeIds, parseCustomJsonLd, type PageIds } from "./custom-jsonld";
+import type { SeoVideo } from "./video";
 
 export type JsonLdObject = { "@context"?: "https://schema.org"; "@type": string | string[]; [key: string]: unknown };
 
@@ -139,4 +140,22 @@ export function articlePageIds(article: Pick<Article, "path" | "frontmatter">, a
 export function customLd(article: Article, author: Author): JsonLdObject[] {
   const r = parseCustomJsonLd(article.frontmatter.customJsonLd, articlePageIds(article, author));
   return r.ok ? r.nodes : [];
+}
+
+/**
+ * One video the article shows (lib/seo/video.ts decides which and with what values; /video-sitemap.xml lists the same).
+ * Google requires name, thumbnailUrl and uploadDate; contentUrl (an upload) or embedUrl (a player) says where it plays.
+ */
+export function videoObjectLd(video: SeoVideo): JsonLdObject {
+  return {
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    name: video.name,
+    description: video.description,
+    thumbnailUrl: [video.thumbnailUrl],
+    uploadDate: video.uploadDate,
+    ...(video.contentUrl ? { contentUrl: video.contentUrl } : {}),
+    ...(video.embedUrl ? { embedUrl: video.embedUrl } : {}),
+    ...(video.duration ? { duration: video.duration } : {}),
+  };
 }

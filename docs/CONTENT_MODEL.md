@@ -64,7 +64,7 @@ Values with no offset (`2026-10-27T10:30:00`) and date-only values (`2026-10-27`
 - `status` is `published`, **and**
 - `publishedAt` is at or before the current time.
 
-Everything else is invisible. Draft, review, archived and future-dated items return 404. They never appear in listings, category/tag pages, `sitemap.xml`, the readers' sitemap (`/sitemap`), `news-sitemap.xml`, RSS feeds, the search index, related reading or JSON-LD.
+Everything else is invisible. Draft, review, archived and future-dated items return 404. They never appear in listings, category/tag pages, `sitemap.xml`, the readers' sitemap (`/sitemap`), `news-sitemap.xml`, `video-sitemap.xml`, RSS feeds, the search index, related reading or JSON-LD.
 
 **Order.** `getPublishedContent()` is always newest first. Only the listing queries (`src/lib/pages/listings.ts`:
 collection and category pages and the homepage's Latest and Projects sections) put **pinned** posts first (D-128,
@@ -157,3 +157,7 @@ Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, f
 | Any page outside production or off `jithendar.com` | Never | `noindex, nofollow` meta tag + `X-Robots-Tag` header; `robots.txt` disallows all |
 
 `news-sitemap.xml` lists `news` and `analysis` items published within the last 48 hours (max 1,000). It is computed per request, so items age out without a rebuild.
+
+`video-sitemap.xml` (D-133) lists the articles `sitemap.xml` lists (`isListedArticle()`) that show at least one video
+with a thumbnail, with the same values as each page's `VideoObject` JSON-LD (`src/lib/seo/video.ts`); a members-only
+article contributes only the videos of its free preview. ISR, 300 s.

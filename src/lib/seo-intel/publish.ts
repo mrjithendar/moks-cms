@@ -42,7 +42,7 @@ function revalidate(path: string) {
   // replica; revalidatePath additionally drops any router cache for the page, the sitemap and the listings.
   void import("next/cache")
     .then(({ revalidatePath }) => {
-      for (const p of [path, `/${path.split("/")[1]}`, "/", "/sitemap.xml", "/news-sitemap.xml"]) {
+      for (const p of [path, `/${path.split("/")[1]}`, "/", "/sitemap.xml", "/news-sitemap.xml", "/video-sitemap.xml"]) {
         try {
           revalidatePath(p);
         } catch {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { saveGeneratedAlt, sendUploadedVideo } from "@/app/admin/_actions/shared";
 import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui/form";
+import { parseVideoDuration } from "@/lib/seo/video-duration";
 import { Dialog } from "./Dialog";
 import { isActive, mediaApi, useCapabilities, useJob, type OutputView } from "./media-gen/client";
 import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "./media-gen/GenerationForm";
@@ -10,8 +11,11 @@ import { JobProgress } from "./media-gen/JobProgress";
 import { JobResults } from "./media-gen/JobResults";
 
 export type GenerateVideoOptions = { enabled: boolean; reason?: string; destinations?: { id: string; label: string }[] };
-/** `embed`: `src` is an external player (::embed, playback options already in the address); otherwise a /media/… file (::video). */
-export type InsertedVideo = { src: string; ratio: string; caption: string; loop: boolean; embed: boolean; title: string };
+/**
+ * `embed`: `src` is an external player (::embed, playback options already in the address); otherwise a /media/… file
+ * (::video). `seconds`: the length the clip was generated at, when the request named one (written as duration=, D-133).
+ */
+export type InsertedVideo = { src: string; ratio: string; caption: string; loop: boolean; embed: boolean; title: string; seconds?: number | null };
 
 export function defaultVideoPrompt(title: string, hint: string): string {
   const parts = [`A short, looping explanatory animation for a technology article titled "${title.trim() || "Untitled"}".`, hint.trim() ? `It illustrates: ${hint.trim()}` : ""];
@@ -117,7 +121,8 @@ export function GenerateVideoDialog({
       embed = true;
     }
     setBusy(false);
-    onInsert({ src, ratio: ratioOfSize(clip, job?.request.size), caption: caption.trim(), loop, embed, title: text.trim() });
+    const seconds = parseVideoDuration(`PT${Number(job?.request.seconds) || 0}S`);
+    onInsert({ src, ratio: ratioOfSize(clip, job?.request.size), caption: caption.trim(), loop, embed, title: text.trim(), seconds });
   }
 
   const done = job && !isActive(job.status);

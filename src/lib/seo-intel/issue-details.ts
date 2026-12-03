@@ -25,6 +25,8 @@ export const CHECK_INFO: Record<string, Info> = {
   outdated_tech: { why: "Deprecated APIs and versions mislead readers.", fix: "Verify against upstream docs and update only what is outdated, citing the source.", fixCategory: "freshness" },
   indexability: { why: "Noindex or a foreign canonical keeps this URL out of results.", fix: "Check that it is intentional in the editor's SEO settings.", fixCategory: null },
   intent_match: { why: "The page shape does not match what searchers arriving here want.", fix: "Add steps, code or a comparison table that answers that intent.", fixCategory: "faq_headings" },
+  video_thumbnail: { why: "Search engines show a video only with a thumbnail: without one it is left out of the video sitemap and the VideoObject markup.", fix: 'Upload a still image to Media and add poster="/media/…" to the ::video or ::embed line (YouTube, Cloudflare Stream and Mux players need none).', fixCategory: null },
+  video_duration: { why: "A duration search engines cannot read is left out of the video markup.", fix: 'Write it as ISO 8601, e.g. duration="PT1M30S" for 1 minute 30 seconds, or remove it.', fixCategory: null },
 };
 const HEADING_CHECKS = new Set(["h1_in_body", "heading_skip", "structure"]);
 export const PENALTY = { error: 0.15, warning: 0.07, info: 0.02 } as const;
@@ -69,6 +71,11 @@ export function locate(f: Finding, audit: AuditResult, body: string): IssueDetai
       if (f.field === "featuredImage") return [{ ...base, line: null, location: "Cover image (editor sidebar)" }];
       const srcs = (f.detail?.images as string[] | undefined) ?? [];
       return srcs.flatMap((src) => find((l) => l.includes(`](${src}`) && /!\[\s*\]/.test(l)).map((n) => at(n, `image ${src}`)));
+    }
+    case "video_thumbnail":
+    case "video_duration": {
+      const videos = (f.detail?.videos as { src: string; line: number; duration?: string }[] | undefined) ?? [];
+      return videos.map((v) => at(v.line, f.check === "video_duration" ? `video ${v.src} · duration “${v.duration}”` : `video ${v.src}`));
     }
     case "broken_links": {
       const links = (f.detail?.links as string[] | undefined) ?? [];
