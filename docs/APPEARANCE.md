@@ -17,7 +17,7 @@ publishing; history with rollback; export/import. The old Admin → Settings pag
 | Homepage | Sections from a registry (introduction, latest articles, hand-picked articles, topics, projects, editorial standards, author bio, call to action, plain-text block): add, remove, reorder, hide, duplicate; headings, text, links, images; layouts; searchable pickers for articles and topics; spacing and background |
 | Blog & articles | Listing grid/list, cards per row, page size (6–24), excerpt lines, cover shape, which meta shows; article width and body size, breadcrumbs, author, updated date, reading time, cover, author card, table of contents (threshold, margin or inline), related articles (count), share links (X, LinkedIn, email, copy link) |
 | Media | Image corners in articles, caption alignment, gallery columns; storage status and links |
-| SEO & integrations | Homepage title, title separator, search-result preview; **status only** for Search Console/Bing verification, GA4, AdSense, ads.txt, consent default, IndexNow, Turnstile, email, social sign-in, Gemini |
+| SEO & integrations | Homepage title, title separator, search-result preview; title and meta description templates per page type with live previews (D-126, `src/lib/seo/title-templates.ts`); **status only** for Search Console/Bing verification, GA4, AdSense, ads.txt, consent default, IndexNow, Turnstile, email, social sign-in, Gemini |
 | Advanced | Restricted custom CSS with live checks |
 | Revision history | Published versions (who, when, note); load any into the draft or restore it live as a new version; export published/draft JSON; import with change summary; reset everything to defaults |
 

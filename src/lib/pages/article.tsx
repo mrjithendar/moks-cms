@@ -33,7 +33,7 @@ import { canonicalFor } from "@/lib/seo/canonical";
 import { getSiteConfig } from "@/lib/site-config";
 import { ShareLinks } from "@/components/ShareLinks";
 import { articleLd, breadcrumbLd } from "@/lib/seo/jsonld";
-import { seoTitle, shareImages } from "@/lib/seo/metadata";
+import { pageMeta, shareImages } from "@/lib/seo/metadata";
 
 export type SlugParams = { params: Promise<{ slug: string }> };
 
@@ -57,13 +57,24 @@ export async function articleMetadata(collection: Collection, { params }: SlugPa
   const canonical = canonicalFor(article);
   const cardImage = fm.socialImage ?? fm.featuredImage;
   const images = shareImages(cardImage && { url: absoluteUrl(cardImage.src), width: cardImage.width, height: cardImage.height, alt: cardImage.alt });
-  // Search results use the SEO overrides; social cards prefer their own, then the SEO ones.
+  const section = labelOf(await getCategoryMap(), fm.category);
+  // Search results use the SEO overrides, else the template for the collection (D-126); social cards prefer their
+  // own, then the SEO title and the meta description.
+  const meta = await pageMeta({
+    type: collection,
+    title: fm.title,
+    description: fm.description,
+    seoTitle: fm.seoTitle,
+    seoDescription: fm.seoDescription,
+    category: section,
+    author: author.frontmatter.name,
+  });
   const title = fm.seoTitle ?? fm.title;
-  const description = fm.seoDescription ?? fm.description;
+  const description = meta.description;
   const socialTitle = fm.socialTitle ?? title;
   const socialDescription = fm.socialDescription ?? description;
   return {
-    title: await seoTitle(title),
+    title: meta.title,
     description,
     alternates: { canonical },
     authors: [{ name: author.frontmatter.name, url: absoluteUrl(author.path) }],
@@ -77,7 +88,7 @@ export async function articleMetadata(collection: Collection, { params }: SlugPa
       publishedTime: fm.publishedAt,
       modifiedTime: fm.updatedAt,
       authors: [absoluteUrl(author.path)],
-      section: labelOf(await getCategoryMap(), fm.category),
+      section,
       tags: fm.tags,
       images: images.og,
     },

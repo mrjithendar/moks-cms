@@ -81,7 +81,7 @@ Everything below was read from the repository or queried read-only from the `mk4
 | GSC verification | `GOOGLE_SITE_VERIFICATION` meta tag, or DNS (recommended in docs). | `docs/SEO_ANALYTICS_ADS.md` |
 | robots.txt | Route handler; production disallows `/api/`, has one group per AI crawler (policy: site.json `aiCrawlers`, overridden in Settings → Search & SEO → Robots.txt & AI crawlers, D-124) plus the admin's extra rules, advertises both sitemaps. Outside production: `User-agent: * / Allow: /` only. | `src/app/robots.txt/route.ts`, `src/lib/seo/robots.ts`, `src/lib/seo/robots-settings.ts` |
 | Sitemaps | `/sitemap.xml` (+ image entries) and `/news-sitemap.xml`, per request, published + indexable only. | `src/app/sitemap.ts`, `src/lib/seo/sitemap.ts` |
-| Metadata | Per-page title/description/canonical/OG/Twitter with SEO overrides. | `src/lib/seo/metadata.ts` |
+| Metadata | Per-page title/description/canonical/OG/Twitter with SEO overrides; optional title and description templates per page type (D-126). | `src/lib/seo/metadata.ts`, `src/lib/seo/title-templates.ts` |
 | Structured data | `WebSite`, `Organization`, `Person`/`ProfilePage`, `BlogPosting`/`NewsArticle`, `BreadcrumbList`. | `src/lib/seo/jsonld.ts` |
 | IndexNow | Postgres job queue (not Google). | `src/lib/indexnow.ts` |
 | GSC / GA4 **data** APIs | **Not present.** No Search Console or Analytics Data API client, no service-account handling. | grep |

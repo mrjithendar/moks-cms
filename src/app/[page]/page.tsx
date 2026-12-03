@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { absoluteUrl, site } from "@/config/site";
 import { getPage } from "@/lib/content";
-import { seoTitle, shareImages } from "@/lib/seo/metadata";
+import { pageMeta, shareImages } from "@/lib/seo/metadata";
 import { ContactForm } from "@/components/ContactForm";
 import { PageView } from "@/lib/pages/page-view";
 import { getSettings } from "@/lib/settings";
@@ -33,10 +33,12 @@ async function load(slug: string) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { frontmatter: fm, path } = await load((await params).page);
   const title = fm.seoTitle ?? fm.title;
-  const description = fm.seoDescription ?? fm.description;
+  // The page's own SEO fields win; else the Pages template (D-126); else the page's title and description.
+  const meta = await pageMeta({ type: "pages", title: fm.title, description: fm.description, seoTitle: fm.seoTitle, seoDescription: fm.seoDescription });
+  const description = meta.description;
   const images = shareImages(fm.featuredImage && { url: absoluteUrl(fm.featuredImage.src), width: fm.featuredImage.width, height: fm.featuredImage.height, alt: fm.featuredImage.alt });
   return {
-    title: await seoTitle(title),
+    title: meta.title,
     description,
     alternates: { canonical: absoluteUrl(path) },
     openGraph: {
