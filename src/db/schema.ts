@@ -155,6 +155,8 @@ export const post = pgTable(
     /** Overrides for search results and social cards; empty → title/description/cover are used. */
     seoTitle: text("seo_title"),
     seoDescription: text("seo_description"),
+    /** Optional focus keyphrase the editor's live SEO analysis checks (D-134). Not shown to readers. */
+    focusKeyphrase: text("focus_keyphrase"),
     socialTitle: text("social_title"),
     socialDescription: text("social_description"),
     socialImage: jsonb("social_image").$type<FeaturedImage | null>(),

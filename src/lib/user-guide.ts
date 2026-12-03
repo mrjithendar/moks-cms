@@ -179,6 +179,22 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "seo-analysis",
+    kind: "guide",
+    section: "Content",
+    title: "SEO & readability in the editor",
+    summary: "Live checks while you write: focus keyphrase, search title and description, headings, links, images and readability.",
+    href: "/admin/posts",
+    keywords: ["seo", "readability", "keyphrase", "keyword", "focus keyword", "flesch", "passive voice", "checklist", "yoast", "pre-publish", "analysis"],
+    body: [
+      "The post editor's SEO & readability panel checks the post as you write. It updates when you pause typing (about half a second), so typing stays smooth on long articles. It uses the same rules as the content audit that runs after publishing, so the editor and Content audit agree.",
+      "Focus keyphrase (optional): the words you want the post to be found for. It is saved with the post and readers never see it. The panel checks that it appears in the title, the SEO title (or the title it defaults to), the meta description (or the summary), the URL slug, the first paragraph and at least one subheading. Matching ignores capitals and treats hyphens as spaces, so \"kubernetes ingress\" matches \"Kubernetes-Ingress\" and the slug kubernetes-ingress. Keyword density is not scored: repeating a phrase does not help.",
+      "SEO checks: search title length (20–60 characters), meta description length (70–160), one H1 (the title; use H2 and below in the text), heading order (no skipped levels), alt text on every image, internal and external links, and a cover image.",
+      "Readability checks, on the running text only (code, tables, HTML and blocks such as callouts are left out): sentences over 20 words (more than a quarter is flagged), paragraphs over 150 words, more than 300 words without a subheading, passive voice (more than one sentence in ten) and the Flesch reading ease (below 25 is flagged). They are English heuristics: treat them as hints, not rules.",
+      "Publish and Schedule first show this checklist with what needs attention. It is advice only: Publish anyway (or Schedule anyway) always goes ahead, and Update on a published post saves straight away.",
+    ],
+  },
+  {
     id: "pages",
     kind: "guide",
     section: "Content",
@@ -1251,6 +1267,9 @@ const faqs: GuideEntry[] = [
     "Custom structured data: in the editor's sidebar, Search appearance → Custom structured data (JSON-LD). Paste schema.org JSON for something the post shows that the site does not describe by itself: HowTo, SoftwareSourceCode, SoftwareApplication, WebApplication, Course, LearningResource, Event, Dataset, VideoObject, Review, ClaimReview, Product, Book, ItemList, DefinedTermSet or Quiz, up to 16 KB. The article, author, publisher, breadcrumbs and FAQ are built for you and cannot be added or overridden there, and the field says what is wrong as you type. A post with invalid custom JSON-LD cannot be published.",
     "The post's Insights (Structured data inputs), Technical health and the check after an SEO draft is published all verify both on the live page.",
   ], { href: "/admin/posts", keywords: ["faq", "questions", "answers", "faqpage", "schema", "structured data", "json-ld", "jsonld", "rich results", "howto", "schema.org"] }),
+  faq("faq-publish-checklist", "Content", "The publish checklist shows problems. Can I still publish?", [
+    "Yes. The checklist (the same checks as the editor's SEO & readability panel) only warns: press Publish anyway, or Keep editing to fix things first. Only real errors, such as a missing category or an image without alt text, stop a post from publishing, and the editor lists those after you press Publish.",
+  ], { href: "/admin/posts", keywords: ["publish", "checklist", "seo", "readability", "warning", "blocked", "anyway"] }),
   faq("faq-markdown", "Content", "Can I write in Markdown?", [
     "Yes. Markdown is the stored format; switch the editor to Markdown mode at any time and back to Visual without losing anything.",
   ], { href: "/admin/posts", keywords: ["markdown", "md", "source", "html"] }),

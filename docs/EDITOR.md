@@ -104,6 +104,12 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
   12 levels. Checked as you type, again when saving (a note on a draft; it blocks publishing) and when the page is
   rendered (an invalid value adds nothing). Emitted as its own `<script type="application/ld+json"
   data-jsonld="custom">`; the API and MDX frontmatter field is `customJsonLd`. Mark up only what the post shows.
+- **SEO & readability** (sidebar, D-134, [seo/LIVE_ANALYSIS.md](seo/LIVE_ANALYSIS.md)): an optional **focus keyphrase**
+  (saved with the post, API field `focusKeyphrase`, not frontmatter) and a live checklist: where the keyphrase appears
+  (title, SEO title, meta description, slug, first paragraph, a subheading; no density score), the content audit's own
+  checks (title and description length, one H1, heading order, alt text, internal links, cover image), external links
+  and readability (sentence and paragraph length, subheading spacing, passive voice, Flesch reading ease) on the prose
+  only. It re-runs 500 ms after typing stops, in an idle moment, so long articles stay smooth.
 - Focus mode hides the admin chrome; on phones the settings open as a full-screen drawer.
 
 ## Saving and publishing
@@ -116,6 +122,9 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 | Update | commits changes to a published post (until then the live version is unchanged) |
 | Switch to draft | unpublishes |
 
+- **Pre-publish checklist** (D-134): Publish and Schedule first open a dialog with the SEO & readability checks that
+  need attention (and the schedule time). It only warns: *Publish anyway* / *Schedule anyway* always proceeds; *Keep
+  editing* closes it. Update on a published post saves without it.
 - **Optimistic concurrency**: every commit carries the version it was based on; a newer save elsewhere returns a
   conflict with *Load latest* (your edits are kept as a recovery copy) or *Overwrite with mine* (the overwritten version
   stays in history).

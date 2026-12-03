@@ -106,6 +106,7 @@ export function serialize(p: PostRow) {
     previewPercent: p.previewPercent,
     cornerstone: p.cornerstone,
     customJsonLd: p.customJsonLd,
+    focusKeyphrase: p.focusKeyphrase,
     authorId: p.authorId,
     createdAt: iso(p.createdAt),
     savedAt: iso(p.savedAt),

@@ -18,6 +18,7 @@ import { log } from "./log";
 import { queueRagSync, syncable } from "./rag/sync";
 import { pageNodeIds, parseCustomJsonLd } from "./seo/custom-jsonld";
 import { clearAutosave, recordRevision } from "./revisions";
+import { FOCUS_KEYPHRASE_MAX } from "./seo/field-limits";
 
 export type Actor = { id: string; role: Role; label: string };
 
@@ -44,6 +45,8 @@ export const postInput = z.object({
   related: z.array(z.string()).default([]),
   seoTitle: z.string().nullish(),
   seoDescription: z.string().nullish(),
+  /** The editor's focus keyphrase (D-134). Stored on the row only: readers never see it, so it is not frontmatter. */
+  focusKeyphrase: z.string().max(FOCUS_KEYPHRASE_MAX, `The focus keyphrase can be at most ${FOCUS_KEYPHRASE_MAX} characters.`).nullish(),
   socialTitle: z.string().nullish(),
   socialDescription: z.string().nullish(),
   socialImage: z.object({ src: z.string(), alt: z.string(), width: z.number(), height: z.number(), focalX: z.number().min(0).max(100).optional(), focalY: z.number().min(0).max(100).optional() }).nullish(),
@@ -126,6 +129,7 @@ async function validate(input: ParsedInput, authorId: string, selfId?: string, i
   void _collection;
   void _body;
   void _cornerstone;
+  delete (frontmatter as { focusKeyphrase?: unknown }).focusKeyphrase; // D-134: editorial, not frontmatter
   const result = collectionSchema(input.collection).safeParse({
     ...frontmatter,
     author,
@@ -228,6 +232,7 @@ function toRow(input: ParsedInput, data: Awaited<ReturnType<typeof validate>>["d
     related: data.related,
     seoTitle: data.seoTitle ?? null,
     seoDescription: data.seoDescription ?? null,
+    focusKeyphrase: input.focusKeyphrase?.trim() || null,
     socialTitle: data.socialTitle ?? null,
     socialDescription: data.socialDescription ?? null,
     socialImage: data.socialImage ?? null,
