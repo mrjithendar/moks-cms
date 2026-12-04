@@ -11,13 +11,13 @@ import { AI_CRAWLERS, aiCrawlerPolicy, mergeAiCrawlerPolicy, type AiCrawlerDecis
 import { blockingKey, blockingMessage, buildRobotsTxt, checkRobotsSettings, NON_PRODUCTION_ROBOTS } from "./robots";
 
 /**
- * The admin's robots.txt settings (Settings → Editorial calendar → Robots.txt & AI crawlers, D-124): the AI crawler policy
+ * The admin's robots.txt settings (Settings → AI & SEO → Robots.txt & AI crawlers, D-124): the AI crawler policy
  * per purpose and per crawler, and extra robots.txt rules. One `setting` row, `robots`; without it (or with empty
  * fields) site.json's `aiCrawlers` and the built-in rules apply, as before.
  *
  * effectiveAiCrawlerPolicy() is THE policy (site.json's default with the admin's choice laid over it): /robots.txt, the
  * technical audit and anything else that states the policy read it here. A save applies on every replica at once
- * (cache-bus "integrations") and queues a Cloudflare purge of /robots.txt (per Settings → System → Cloudflare cache).
+ * (cache-bus "integrations") and queues a Cloudflare purge of /robots.txt (per Settings → System & operations → Cache purging).
  */
 const KEY = "robots";
 

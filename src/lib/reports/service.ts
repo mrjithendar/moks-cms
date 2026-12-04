@@ -274,7 +274,7 @@ async function storeFiles(db: Db, id: string, files: Partial<Record<FileKind, Bu
   const [row] = await q<{ tenant_id: string; site_id: string; created_at: string; title: string; period_start: string }>(db, sql`select tenant_id, site_id, created_at, title, period_start::text from seo_reports where id = ${id}`);
   if (!row) throw new ReportError("Report not found.", 404, "not_found");
   const { storageReady, putObject } = await import("../storage");
-  if (!(await storageReady())) return "Files are not stored: media storage (Cloudflare R2) is not configured (Settings → Storage). The report can still be viewed here.";
+  if (!(await storageReady())) return "Files are not stored: media storage (Cloudflare R2) is not configured (Settings → Integrations → Cloudflare R2 / Amazon S3). The report can still be viewed here.";
   const stored: Partial<Record<FileKind, StoredFile>> = {};
   const base = `${String(row.title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "report"}-${String(row.period_start).slice(0, 10)}`;
   for (const [kind, body] of Object.entries(files) as [FileKind, Buffer][]) {

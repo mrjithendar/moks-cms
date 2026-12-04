@@ -9,7 +9,7 @@ import { freshDb } from "./db-helpers";
 import { settingsInput } from "./seo-fixtures";
 
 /**
- * Settings → Editorial calendar → Robots.txt & AI crawlers (D-124): the AI crawler policy and extra robots.txt rules saved in
+ * Settings → AI & SEO → Robots.txt & AI crawlers (D-124): the AI crawler policy and extra robots.txt rules saved in
  * the admin over site.json's default. Precedence, the line-by-line validator, the confirmation for rules that block the
  * site or a sitemap, the live preview being the served file, robots.txt outside production, and the technical audit.
  */

@@ -102,7 +102,7 @@ export default async function CachePage({ searchParams }: { searchParams: FlashP
               <p className="mb-4 text-sm text-fg-muted">
                 Zone <code>{cf.zoneId}</code>. Purge this page and Purge all caches (above and in the admin bar) also purge Cloudflare.{" "}
                 Purge on publish: <strong className="text-fg">{POLICY_LABELS[cf.policy]}</strong>.{" "}
-                <Link href={settingsHref("cloudflare")} className="link">Change in Settings → System → Cloudflare cache</Link>.
+                <Link href={settingsHref("cloudflare-purge")} className="link">Change in Settings → System & operations → Cache purging</Link>; the zone and token are in <Link href={settingsHref("cloudflare")} className="link">Settings → Integrations → Cloudflare</Link>.
               </p>
               {cf.last && (
                 <p className="mb-4 text-sm text-fg-muted">
@@ -139,7 +139,7 @@ export default async function CachePage({ searchParams }: { searchParams: FlashP
           ) : (
             <p className="text-sm text-fg-muted">
               If Cloudflare is in front of the site, it keeps its own copies of pages. Save its zone ID and an API token (permission Zone → Cache Purge → Purge) in{" "}
-              <Link href={settingsHref("cloudflare")} className="link">Settings → System → Cloudflare cache</Link>, and the purges above, purge on publish and a custom purge reach Cloudflare too.
+              <Link href={settingsHref("cloudflare")} className="link">Settings → Integrations → Cloudflare</Link>, and the purges above, purge on publish and a custom purge reach Cloudflare too.
             </p>
           )}
         </Card>

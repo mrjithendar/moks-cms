@@ -5,12 +5,12 @@
  * on the page that owns that subject and saves only its own fields (lib/news/service.ts saveNewsSettings merges).
  *
  * - The switch (`enabled`): AI & SEO → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
- * - limits:   Settings → Editorial calendar → Agent limits.
+ * - limits:   Settings → AI & SEO → Agent limits.
  * - models:   Settings → Editorial calendar → AI & drafts.
  * - quality:  Settings → Editorial calendar → AI & drafts.
- * - ranking:  Settings → Editorial calendar → ML & retrieval.
+ * - ranking:  Settings → AI & SEO → ML & retrieval.
  * - fetching: AI & SEO → Content sources.
- * - logs:     Settings → Editorial calendar → Run history.
+ * - logs:     Settings → AI & SEO → Run history.
  *
  * The values themselves (and their defaults) are the row's, as before: nothing new is preset here.
  * Pure data, no I/O: the card (browser), the section files (server) and the tests import it.
@@ -31,7 +31,7 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
   limits: {
     id: "limits",
     title: "Content flow limits",
-    description: "Apply to every content flow together, on top of each flow's own caps. LLM spend has no cap here: LiteLLM's budgets apply (Settings → Editorial calendar → LiteLLM).",
+    description: "Apply to every content flow together, on top of each flow's own caps. LLM spend has no cap here: LiteLLM's budgets apply (Settings → Integrations → LiteLLM).",
     fields: [
       { key: "max_drafts_per_day", label: "Drafts per day (all content flows)", kind: "number" },
       { key: "draft_concurrency", label: "Drafts in parallel", kind: "number", hint: "1–4; each draft is one crew run" },

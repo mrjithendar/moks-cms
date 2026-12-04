@@ -21,11 +21,13 @@ const KINDS: { id: GuideKind; label: string }[] = [
 /** The guide section each category of the Settings area (lib/settings-areas.ts) belongs to. */
 const CATEGORY_SECTION: Record<SettingsCategoryId, string> = {
   general: "Site settings",
+  content: "Content",
+  "ai-seo": "SEO agent, AI & ML",
   access: "Site settings",
   email: "Site settings",
   storage: "Site settings",
   payments: "Community",
-  editorial: "SEO agent, AI & ML",
+  editorial: "Editorial & AI",
   integrations: "Site settings",
   practice: "Content",
   system: "Operations",

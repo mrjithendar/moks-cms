@@ -7,10 +7,10 @@ import { DATE_FORMATS } from "@/lib/site-config/schema";
 import { getDraft, getDraftConfig, getPublishedConfig } from "@/lib/site-config/store";
 
 /**
- * Settings → General. The site's identity, dates, contact, features and maintenance mode are part of the Appearance
+ * Settings → General & appearance. The site's identity, dates, contact, features and maintenance mode are part of the Appearance
  * draft (site_config: edited with a live preview, then published together with the rest of the design), so the
  * Appearance editor stays their one home and these sections link to it instead of drawing a second form for them.
- * Settings → General has opened Appearance → General since 2026-11-14; splitting it (docs/SETTINGS.md, decision D9) is
+ * Settings → General & appearance has opened Appearance → General since 2026-11-14; splitting it (docs/SETTINGS.md, decision D9) is
  * the owner's call.
  */
 

@@ -113,7 +113,7 @@ export function ReportForm({ options, defaults = {} }: { options: ReportOptions;
   return (
     <form onSubmit={submit} className="grid gap-5" aria-label="Generate a report">
       {!options.agentOn && <Alert tone="info">The SEO agent is off: the report will have every figure, finding and file except the AI analysis and the PDF, and will say so.</Alert>}
-      {!options.storageReady && <Alert tone="info">Media storage (Cloudflare R2) is not configured: the report can be viewed here, but no file can be stored or downloaded until it is (Settings → Storage).</Alert>}
+      {!options.storageReady && <Alert tone="info">Media storage (Cloudflare R2) is not configured: the report can be viewed here, but no file can be stored or downloaded until it is (Settings → Integrations → Cloudflare R2 / Amazon S3).</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={field}>
           Title (optional)
@@ -180,7 +180,7 @@ export function ReportForm({ options, defaults = {} }: { options: ReportOptions;
       <fieldset className={box}>
         <legend className="px-1 text-sm font-semibold text-fg">Email</legend>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} disabled={!options.mailConfigured} /> Email the report when it is ready</label>
-        {!options.mailConfigured && <p className="mt-1 text-xs text-fg-subtle">Email is not configured (Settings → Email).</p>}
+        {!options.mailConfigured && <p className="mt-1 text-xs text-fg-subtle">Email is not configured (Settings → Integrations → Email delivery).</p>}
         {email && (
           <div className="mt-3 grid gap-3">
             {options.recipients.length > 0 && (

@@ -86,22 +86,28 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
   it("gives every runtime-settings group its own section, and saving one returns to it", async () => {
     const { GROUPS, settingHref } = await import("@/lib/runtime-settings");
     for (const g of GROUPS) expect(settingHref(g.id), g.id).toBe(settingsHref(g.id));
-    expect(settingHref("razorpay")).toBe("/admin/settings/payments?section=razorpay");
-    expect(settingHref("calcom")).toBe("/admin/settings/payments?section=calcom");
+    expect(settingHref("razorpay")).toBe("/admin/settings/integrations?section=razorpay");
+    expect(settingHref("calcom")).toBe("/admin/settings/integrations?section=calcom");
     expect(read("src/app/admin/_actions/runtime-settings.ts")).toContain("flash(group ? settingHref(group.id)");
   });
 
   it("makes an address for a section and refuses an unknown one", () => {
-    expect(settingsHref("social")).toBe("/admin/settings/access?section=social");
-    expect(settingsHref("llm", "llm-budget")).toBe("/admin/settings/editorial?section=llm#llm-budget");
+    expect(settingsHref("social")).toBe("/admin/settings/integrations?section=social");
+    expect(settingsHref("llm", "llm-budget")).toBe("/admin/settings/integrations?section=llm#llm-budget");
     expect(() => settingsHref("nope")).toThrow(/Unknown settings section/);
   });
 
-  it("hides the SEO agent's sections while the agent is not set up (Editorial calendar keeps the web app's own)", () => {
+  it("hides the SEO agent's sections while the agent is not set up (each category keeps the web app's own)", () => {
     const without = visibleCategories({ seoAgent: false });
-    // LiteLLM, the agent's Connection (where it is set up), X, Reddit, search engines, robots, IndexNow, Hybrid RAG,
-    // image generation and the publishing policy are the web app's own: shown with or without the agent (D-149).
-    expect(without.find((c) => c.id === "editorial")!.sections.map((s) => s.id)).toEqual(["llm", "seo-agent", "x-api", "promotion", "verification", "search-console", "robots", "indexnow", "rag", "media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing"]);
+    const ids = (c: string) => without.find((x) => x.id === c)!.sections.map((s) => s.id);
+    // Image generation, the publishing policy, promotion and the history pages are the web app's own (D-149, D-154).
+    expect(ids("editorial")).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "promotion", "editorial-history"]);
+    // Robots, verification, IndexNow and the Hybrid RAG collection work without the agent.
+    expect(ids("ai-seo")).toEqual(["robots", "verification", "indexnow", "rag"]);
+    // Every connection is set up without the agent, the agent's own included; only its embeddings and repository wait.
+    expect(ids("integrations")).not.toContain("embeddings");
+    expect(ids("integrations")).not.toContain("crewai-repository");
+    for (const id of ["integration-directory", "search-console", "dataforseo", "llm", "seo-agent", "x-api", "rag-connection"]) expect(ids("integrations"), id).toContain(id);
     expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
     expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).toContain("/admin/settings/editorial");
     expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings", label: "All settings", section: "Settings" });
@@ -112,7 +118,9 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     expect(ids("adsense")).toEqual(["analytics"]);
     expect(ids("smtp")).toEqual(["email"]);
     expect(ids("razorpay")).toContain("razorpay");
-    expect(ids("payments webhook")).toEqual(["razorpay", "calcom"]);
+    expect(ids("payments webhook")).toEqual(["razorpay"]);
+    expect(ids("webhook")).toEqual(expect.arrayContaining(["razorpay", "calcom"]));
+    expect(ids("ollama")).toEqual(expect.arrayContaining(["llm", "embeddings"]));
     expect(ids("Largest side", { avatars: ["Largest side (px)"] })).toEqual(["avatars"]);
     expect(ids("  ")).toEqual([]);
   });
@@ -136,7 +144,7 @@ describe("one home per form", () => {
   it("links every settings address in the code to a section of its own category", () => {
     const bad: string[] = [];
     for (const f of [...files("src"), ...files("tests")]) {
-      for (const m of read(f).matchAll(/\/admin\/settings\/([a-z]+)\?section=([a-z0-9-]+)/g)) {
+      for (const m of read(f).matchAll(/\/admin\/settings\/([a-z-]+)\?section=([a-z0-9-]+)/g)) {
         const s = areas.settingsSection(m[2]!);
         if (!s || s.category !== m[1]) bad.push(`${f}: ${m[0]}`);
       }
@@ -158,7 +166,7 @@ describe("the Settings pages", () => {
       if (s.id === "move-media") continue; // listed only with media on the old S3 bucket; drawn below by address
       const html = await page(s.category, s.id);
       // A category of one section is one entry in the list: the category is the open one.
-      const single = SETTINGS_SECTIONS.filter((x) => x.category === s.category).length === 1;
+      const single = SETTINGS_SECTIONS.filter((x) => x.category === s.category && x.id !== "move-media").length === 1;
       const marked = single ? areas.settingsCategory(s.category)!.label : s.label;
       expect(html, s.id).toMatch(new RegExp(`aria-current="page"[^>]*>(<span[^>]*>)?${marked.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`));
       if (!single) for (const other of SETTINGS_SECTIONS.filter((x) => x.category === s.category && x.id !== "move-media")) expect(html, `${s.id} lists ${other.id}`).toContain(`href="${settingsHref(other.id).replace("&", "&amp;")}"`);
@@ -168,21 +176,21 @@ describe("the Settings pages", () => {
   }, 60_000);
 
   it("open a category on its first section, and send a section asked under another category to its own address", async () => {
-    expect(await page("access")).toMatch(/aria-current="page"[^>]*><span[^>]*>Social sign-in</);
-    await expect(page("access", "smtp-nope")).resolves.toMatch(/aria-current="page"[^>]*><span[^>]*>Social sign-in</);
+    expect(await page("access")).toMatch(/aria-current="page"[^>]*><span[^>]*>Sign-in &amp; registration</);
+    await expect(page("access", "smtp-nope")).resolves.toMatch(/aria-current="page"[^>]*><span[^>]*>Sign-in &amp; registration</);
     await expect(page("access", "razorpay")).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/settings/payments?section=razorpay"]);
+    expect(redirects).toEqual(["/admin/settings/integrations?section=razorpay"]);
     await expect(page("nope")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("say how to set up the SEO agent when one of its sections is opened while it is not set up", async () => {
     agentInstalled = false;
-    const html = await page("editorial", "mcp");
+    const html = await page("ai-seo", "mcp");
     expect(html).toContain("The SEO agent is not set up");
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
     expect(html).not.toContain("Admin server");
-    const ai = await page("editorial");
-    expect(ai).toMatch(/aria-current="page"[^>]*><span[^>]*>LiteLLM</); // the first section it can show
+    const ai = await page("ai-seo");
+    expect(ai).toMatch(/aria-current="page"[^>]*><span[^>]*>Robots.txt &amp; AI crawlers</); // the first section it can show
     expect(ai).not.toContain("LLM providers &amp; budget");
   });
 
@@ -198,23 +206,25 @@ describe("the Settings pages", () => {
 describe("old addresses", () => {
   it("send every old section to the section that has it now, keeping the rest of the query", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
-    expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/access?section=social");
-    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/editorial?section=rag&q=kubernetes+ingress");
+    expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/integrations?section=integration-directory");
+    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/ai-seo?section=rag&q=kubernetes+ingress");
     expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/editorial?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");
     expect(movedTo("/admin/invoices/settings", {})).toBe("/admin/settings/payments?section=invoices");
-    expect(movedTo("/admin/integrations", { section: "unknown" })).toBe("/admin/settings/access?section=social");
+    expect(movedTo("/admin/integrations", { section: "unknown" })).toBe("/admin/settings/integrations?section=integration-directory");
+    // "Data sources" opened on the Google properties, which are Search Console & GA4's now (D-154).
+    expect(movedTo("/admin/automation", { section: "data" })).toBe("/admin/settings/integrations?section=search-console");
     expect(() => movedTo("/admin/nope", {})).toThrow();
   });
 
   it("redirect from the old pages", async () => {
     const pages: [string, string, Record<string, string>, string][] = [
       ["/admin/integrations", "@/app/admin/integrations/page", { section: "analytics" }, "/admin/settings/integrations?section=analytics"],
-      ["/admin/storage", "@/app/admin/storage/page", {}, "/admin/settings/storage?section=media-storage"],
-      ["/admin/email", "@/app/admin/email/page", { section: "provider" }, "/admin/settings/email?section=email"],
+      ["/admin/storage", "@/app/admin/storage/page", {}, "/admin/settings/integrations?section=media-storage"],
+      ["/admin/email", "@/app/admin/email/page", { section: "provider" }, "/admin/settings/integrations?section=email"],
       ["/admin/invoices/settings", "@/app/admin/invoices/settings/page", {}, "/admin/settings/payments?section=invoices"],
-      ["/admin/automation", "@/app/admin/(growth)/automation/page", { section: "llm-budget", scope: "day" }, "/admin/settings/editorial?section=llm&scope=day"], // D-110: the budget card is gone, so no anchor
+      ["/admin/automation", "@/app/admin/(growth)/automation/page", { section: "llm-budget", scope: "day" }, "/admin/settings/integrations?section=llm&scope=day"], // D-110: the budget card is gone, so no anchor
     ];
     for (const [old, mod, query, to] of pages) {
       redirects.length = 0;
@@ -225,7 +235,7 @@ describe("old addresses", () => {
     redirects.length = 0;
     const Mcp = (await import("@/app/admin/(growth)/automation/mcp/page")).default as () => void;
     expect(() => Mcp()).toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/settings/editorial?section=mcp#mcp-clients-h"]);
+    expect(redirects).toEqual(["/admin/settings/ai-seo?section=mcp#mcp-clients-h"]);
     const Advanced = (await import("@/app/admin/advanced/page")).default as () => void;
     expect(() => Advanced()).toThrow("NEXT_REDIRECT");
     expect(redirects.at(-1)).toBe("/admin/settings");

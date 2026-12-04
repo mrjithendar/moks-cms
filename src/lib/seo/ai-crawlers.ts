@@ -7,7 +7,7 @@ import { siteFile as siteJson } from "@/config/site";
  * - `training`: collect pages for model training. Blocking these does not affect search or AI answers.
  *
  * The policy's default is per site (`aiCrawlers` in the site's site.json, both default "allow"); an admin can override
- * it in Settings → Editorial calendar → Robots.txt & AI crawlers, per purpose and per crawler (D-124; the admin's choice is
+ * it in Settings → AI & SEO → Robots.txt & AI crawlers, per purpose and per crawler (D-124; the admin's choice is
  * read by lib/seo/robots-settings.ts effectiveAiCrawlerPolicy(), the one place that merges the two). It is written
  * into robots.txt as one explicit group per crawler, so the technical audit can verify it and readers of robots.txt
  * see the intent.
@@ -50,7 +50,7 @@ export const aiCrawlerAllowed = (c: AiCrawler, policy: AiCrawlerPolicy) => (poli
 export const aiCrawlerByToken = (name: string): AiCrawler | undefined => AI_CRAWLERS.find((c) => c.token.toLowerCase() === name.trim().toLowerCase());
 
 /**
- * What an admin saved (Settings → Editorial calendar → Robots.txt & AI crawlers): per purpose "allow", "block" or empty
+ * What an admin saved (Settings → AI & SEO → Robots.txt & AI crawlers): per purpose "allow", "block" or empty
  * (the site.json default), and per-crawler exceptions by token.
  */
 export type AiCrawlerSetting = { search?: AiCrawlerDecision | ""; training?: AiCrawlerDecision | ""; overrides?: Partial<Record<string, AiCrawlerDecision>> };

@@ -9,15 +9,13 @@ import { settingsHref } from "@/lib/settings-areas";
 
 const pill = (s: string) => (s === "ok" || s === "connected" ? "ok" : s === "disconnected" || s === "not_configured" ? "not configured" : s === "stale" || s === "never_synced" ? "degraded" : "down");
 
-/** Search Console + GA4, shown as a section of Admin → Integrations. */
-export async function SeoIntegrations() {
-  const [d, settings] = await Promise.all([integrationsView(), getSeoSettings()]);
-  const [dfs, x] = await Promise.all([dataForSeoStatus(settings), xStatus(settings)]);
-  const dfsJobs = [
-    ["dataforseo_keywords", "Volume and difficulty", settings.dataforseo.keywordMetrics.enabled],
-    ["serp_ranks", "Live Google ranks (tracked keywords)", settings.dataforseo.rankTracking.enabled],
-    ["backlinks", "Backlinks", settings.dataforseo.backlinks.enabled],
-  ] as const;
+/**
+ * Settings → Integrations → Search Console & GA4: the service account, each property's state, sync health and the
+ * optional Google services. Until D-154 this was one component with DataForSEO and X topic spikes, which now head their
+ * own sections (DataForSeoStatus, XTopicSpikesStatus below).
+ */
+export async function GoogleConnection() {
+  const d = await integrationsView();
   return (
     <>
       <Section
@@ -57,14 +55,37 @@ export async function SeoIntegrations() {
           );
         })}
       </div>
+      <Section title="Optional services" description="Off by default. Neither is a paid service at this site's volume, but both stay off until enabled in Settings.">
+        <Card>
+          <ul className="space-y-2 text-sm">
+            <li><strong>URL Inspection API</strong>: {d.urlInspection.enabled ? `on (up to ${d.urlInspection.dailyLimit} URLs/day)` : "off"}. Results are Google&apos;s last-known state, not a live indexing guarantee. Needs Full user permission on the property.</li>
+            <li><strong>PageSpeed Insights / CrUX</strong>: {d.pageSpeed.enabled ? "on" : "off"}; API key {d.pageSpeed.keyConfigured ? "set" : "not set"} (PAGESPEED_API_KEY).</li>
+          </ul>
+        </Card>
+      </Section>
+    </>
+  );
+}
+
+/** Settings → Integrations → DataForSEO: whether the credentials are set, spend this month, and each job's last run. */
+export async function DataForSeoStatus() {
+  const settings = await getSeoSettings();
+  const dfs = await dataForSeoStatus(settings);
+  const dfsJobs = [
+    ["dataforseo_keywords", "Volume and difficulty", settings.dataforseo.keywordMetrics.enabled],
+    ["serp_ranks", "Live Google ranks (tracked keywords)", settings.dataforseo.rankTracking.enabled],
+    ["backlinks", "Backlinks", settings.dataforseo.backlinks.enabled],
+  ] as const;
+  return (
+    <>
       <Section
         title="DataForSEO"
-        description="Pay as you go: search volume and keyword difficulty, live Google rankings and backlinks. Credentials live only in the cluster Secret (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD); switches, market and the monthly cap are in Settings → Data sources. Setup: docs/seo/DATAFORSEO.md."
+        description="Pay as you go: search volume and keyword difficulty, live Google rankings and backlinks. Credentials live only in the cluster Secret (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD); the switches, market and monthly cap are below. Setup: docs/seo/DATAFORSEO.md."
       >
         <Card>
           <p className="flex flex-wrap items-center gap-2 text-sm text-fg">
             <StatusPill status={!dfs.credentials ? "not configured" : dfs.enabled ? "ok" : "degraded"} />
-            {!dfs.credentials ? "DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD are not set." : dfs.enabled ? "On." : "Credentials set; switched off in Settings."}
+            {!dfs.credentials ? "DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD are not set." : dfs.enabled ? "On." : "Credentials set; switched off below."}
             <span className="text-fg-muted">This month: ${dfs.spentUsd.toFixed(2)} of ${dfs.budgetUsd} cap.</span>
           </p>
           <ul className="mt-3 grid gap-2 text-sm">
@@ -83,19 +104,28 @@ export async function SeoIntegrations() {
           </ul>
         </Card>
       </Section>
+    </>
+  );
+}
+
+/** Settings → Editorial calendar → X topic spikes: the latest counts, the last run and Run now. */
+export async function XTopicSpikesStatus() {
+  const settings = await getSeoSettings();
+  const x = await xStatus(settings);
+  return (
+    <>
       <Section
         title="X topic spikes"
         description={
           <>
-            Once a day, how many posts on X matched each of your topics (X API, billed per request), and a calendar idea when one jumps. The bearer token is in <a className="text-accent-text underline" href={settingsHref("x-api")}>Integrations → X API</a>; topics, the hour, the spike ratio and the monthly cap in{" "}
-            <a className="text-accent-text underline" href={settingsHref("data")}>Data sources</a>. Setup: docs/seo/X_TOPICS.md.
+            Once a day, how many posts on X matched each of your topics (X API, billed per request), and a calendar idea when one jumps. The bearer token is in <a className="text-accent-text underline" href={settingsHref("x-api")}>Integrations → X API</a>; the topics, the hour, the spike ratio and the monthly cap are below. Setup: docs/seo/X_TOPICS.md.
           </>
         }
       >
         <Card>
           <p className="flex flex-wrap items-center gap-2 text-sm text-fg">
             <StatusPill status={!x.token ? "not configured" : x.enabled && x.topics ? "ok" : "degraded"} />
-            {!x.token ? "No bearer token yet." : !x.enabled ? "Token set; switched off in Data sources." : !x.topics ? "On, but no topics are set." : `On: ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.hourUtc === null ? "no scheduled hour (Run now only)" : `daily at ${String(x.hourUtc).padStart(2, "0")}:00 UTC`}, ${x.spikeRatio === null ? "no spike ratio (no calendar ideas)" : `spike at ${x.spikeRatio}× the usual`}.`}
+            {!x.token ? "No bearer token yet." : !x.enabled ? "Token set; switched off below." : !x.topics ? "On, but no topics are set." : `On: ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.hourUtc === null ? "no scheduled hour (Run now only)" : `daily at ${String(x.hourUtc).padStart(2, "0")}:00 UTC`}, ${x.spikeRatio === null ? "no spike ratio (no calendar ideas)" : `spike at ${x.spikeRatio}× the usual`}.`}
             <span className="text-fg-muted">This month: {x.used} request{x.used === 1 ? "" : "s"}{x.cap === null ? " (no cap)" : ` of ${x.cap}`}.</span>
           </p>
           {x.lastRun && (
@@ -159,14 +189,6 @@ export async function SeoIntegrations() {
             </Table>
           </div>
         )}
-      </Section>
-      <Section title="Optional services" description="Off by default. Neither is a paid service at this site's volume, but both stay off until enabled in Settings.">
-        <Card>
-          <ul className="space-y-2 text-sm">
-            <li><strong>URL Inspection API</strong>: {d.urlInspection.enabled ? `on (up to ${d.urlInspection.dailyLimit} URLs/day)` : "off"}. Results are Google&apos;s last-known state, not a live indexing guarantee. Needs Full user permission on the property.</li>
-            <li><strong>PageSpeed Insights / CrUX</strong>: {d.pageSpeed.enabled ? "on" : "off"}; API key {d.pageSpeed.keyConfigured ? "set" : "not set"} (PAGESPEED_API_KEY).</li>
-          </ul>
-        </Card>
       </Section>
     </>
   );

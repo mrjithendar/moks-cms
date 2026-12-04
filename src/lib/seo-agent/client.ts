@@ -50,7 +50,7 @@ export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech
 /** News desk flows a person may start (docs/news/ARCHITECTURE.md). The dispatcher is started by its CronJob only. */
 export type NewsFlowName = "news_job_flow" | "news_ingest_flow";
 
-export const DISABLED_MESSAGE = "The SEO agent is disabled: none was found. Add its endpoint under Admin → Settings → Editorial calendar → Connection.";
+export const DISABLED_MESSAGE = "The SEO agent is disabled: none was found. Add its endpoint under Admin → Settings → Integrations → SEO agent.";
 
 async function call<T>(method: string, path: string, body: unknown, deps: AgentDeps = {}, timeoutMs = 15_000): Promise<T> {
   const token = agentToken(deps.env);

@@ -85,7 +85,7 @@ export async function mediaExportAvailable(): Promise<boolean> {
   return storageReady().catch(() => false);
 }
 
-export const MEDIA_UNAVAILABLE = "Media files can be included only when media storage (Cloudflare R2 or Amazon S3) is set up, in Settings → Media & storage.";
+export const MEDIA_UNAVAILABLE = "Media files can be included only when media storage (Cloudflare R2 or Amazon S3) is set up, in Settings → Integrations → Cloudflare R2 / Amazon S3.";
 
 export async function requestExport(actor: Actor, raw: unknown): Promise<ContentExportRun> {
   admin(actor);

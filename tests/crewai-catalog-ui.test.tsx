@@ -181,7 +181,7 @@ describe("API routes", () => {
   it("GET /api/admin/capabilities says which modules this deployment has", async () => {
     const r = await capRoute.GET(req("/api/admin/capabilities"), p({}));
     const body = (await r.json()) as { modules: { id: string; installed: boolean; menuGroups: string[]; setupHref: string }[] };
-    expect(body.modules).toEqual([expect.objectContaining({ id: "seo-agent", installed: true, menuGroups: ["ai"], setupHref: "/admin/settings/editorial?section=seo-agent" })]);
+    expect(body.modules).toEqual([expect.objectContaining({ id: "seo-agent", installed: true, menuGroups: ["ai"], setupHref: "/admin/settings/integrations?section=seo-agent" })]);
   });
 });
 
@@ -217,7 +217,7 @@ describe("the SEO agent module", () => {
     clearAgentCache();
     const html = renderToStaticMarkup(await ModuleGate({ module: "seo-agent", children: <p>secret page</p> }));
     expect(html).toContain("SEO agent is not set up");
-    expect(html).toContain("/admin/settings/editorial?section=seo-agent");
+    expect(html).toContain("/admin/settings/integrations?section=seo-agent");
     expect(html).not.toContain("secret page");
     process.env.SEO_ORCHESTRATOR = "crewai";
     clearAgentCache();

@@ -32,12 +32,12 @@ export default async function SettingsOverviewPage({ searchParams }: { searchPar
     <>
       <AdminHeader
         title="Settings"
-        description="Every setting of the site, by category. Each section saves on its own and changes apply at once; the site's design and identity are edited in Appearance and go live when published."
+        description="Every setting of the site, by category. Each section saves on its own and changes apply at once; the site's design and identity are edited in Appearance and go live when published. Connections to outside services and their credentials are all in Integrations."
       />
       {!installed && (
         <Card className="mb-6">
           <p className="text-sm text-fg-muted">
-            The SEO agent is not set up, so its settings (LLM providers and budget, agent limits, Ask the Blog, MCP and the SEO areas) are not listed.{" "}
+            The SEO agent is not set up, so its settings (topic discovery, AI drafts, agent limits, run history, Ask the Blog, MCP, the SEO analysis areas, the embeddings provider and the configuration repository) are not listed.{" "}
             <Link href={settingsHref("seo-agent")} className="link">
               Set up the SEO agent
             </Link>
@@ -55,7 +55,7 @@ function fieldNames(): Record<string, string[]> {
   for (const g of settingsReference()) {
     const url = new URL(g.href, "http://x");
     const section = url.searchParams.get("section");
-    // Appearance's groups link into the editor: General is Settings → General → Site identity, the rest Appearance.
+    // Appearance's groups link into the editor: General is Settings → General & appearance → Site identity, the rest Appearance.
     const id = url.pathname === "/admin/appearance" ? (section === "general" ? "site" : "appearance") : section;
     if (!id) continue;
     (out[id] ??= []).push(g.title, ...g.rows.map((r) => r.name));

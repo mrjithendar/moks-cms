@@ -47,7 +47,7 @@ export default async function TechnicalPage({ searchParams }: { searchParams: Pr
           </Section>
         </>
       )}
-      <SettingsElsewhere href={settingsHref("robots")}>The AI crawler policy and the extra robots.txt rules this audit checks are in Settings → Editorial calendar → Robots.txt &amp; AI crawlers.</SettingsElsewhere>
+      <SettingsElsewhere href={settingsHref("robots")}>The AI crawler policy and the extra robots.txt rules this audit checks are in Settings → AI & SEO → Robots.txt &amp; AI crawlers.</SettingsElsewhere>
     </>
   );
 }

@@ -195,7 +195,7 @@ describe("X topic spikes job and UI", () => {
 
   it("renders X topic spikes with a multiline topics textarea and optional numeric fields in SettingsForm", async () => {
     const { SettingsForm } = await import("@/components/seo/SettingsForm");
-    const html = renderToStaticMarkup(<SettingsForm initial={publicSettings(DEFAULT_SEO_SETTINGS)} only="data" />);
+    const html = renderToStaticMarkup(<SettingsForm initial={publicSettings(DEFAULT_SEO_SETTINGS)} only="x-topic-spikes" />);
     expect(html).toContain("X topic spikes");
     expect(html).toContain("<textarea");
     expect(html).toContain('id="seo-x-topics"');

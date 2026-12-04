@@ -23,7 +23,7 @@ export function RagMlCard({ state }: { state: RagMlState }) {
         <span className="text-sm text-fg-muted">the shared Hybrid RAG service</span>
       </div>
       {state.status === "off" && (
-        <p className="mt-2 text-sm text-fg-muted">Hybrid RAG is not configured: save its bearer token in Settings → Editorial calendar → Hybrid RAG.</p>
+        <p className="mt-2 text-sm text-fg-muted">Hybrid RAG is not configured: save its bearer token in Settings → Integrations → MOKS RAG.</p>
       )}
       {state.status === "error" && (
         <p className="mt-2 text-sm text-fg-muted">

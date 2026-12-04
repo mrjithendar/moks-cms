@@ -142,7 +142,7 @@ export async function discoveryX(raw: unknown, deps: { fetchImpl?: typeof fetch;
   if (!usable(caps?.endpoints[endpoint])) throw new CallbackError(`X ${endpoint} is not open to this account (last check: ${caps?.endpoints[endpoint]?.state ?? "never checked"}). Check X access in Settings → Editorial calendar → Topic discovery.`, 409, "x_not_permitted");
   const { getSeoSettings } = await import("../seo-intel/settings");
   const cap = (await getSeoSettings()).x.monthlyRequestCap;
-  if (cap !== null && (await monthRequests(db, deps.now ?? new Date())) >= cap) throw new CallbackError("X's monthly request cap is reached (Settings → Editorial calendar → Data sources → X topic spikes).", 429, "x_budget");
+  if (cap !== null && (await monthRequests(db, deps.now ?? new Date())) >= cap) throw new CallbackError("X's monthly request cap is reached (Settings → Editorial calendar → X topic spikes).", 429, "x_budget");
   let sent = 0;
   const count = () => void (sent += 1);
   const f = deps.fetchImpl ?? fetch;

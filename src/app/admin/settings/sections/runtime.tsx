@@ -16,7 +16,7 @@ export const runtimeSection = (id: string) =>
     return RuntimeSettings({ ids: [id], layout: "section" });
   };
 
-/** Settings → Payments & bookings → Razorpay: the keys, and how to connect the webhook (was on Billing → Payments). */
+/** Settings → Integrations → Razorpay: the keys, and how to connect the webhook (was on Billing → Payments). */
 export async function RazorpaySection() {
   const webhook = absoluteUrl("/api/razorpay/webhook");
   return (
@@ -39,7 +39,7 @@ export async function RazorpaySection() {
   );
 }
 
-/** Settings → Payments & bookings → Cal.com bookings: the webhook secret, and how to connect it (was on Comments → Bookings). */
+/** Settings → Integrations → Cal.com: the webhook secret, and how to connect it (was on Comments → Bookings). */
 export async function CalcomSection() {
   const webhook = absoluteUrl("/api/cal/webhook");
   return (
@@ -59,7 +59,7 @@ export async function CalcomSection() {
   );
 }
 
-/** Settings → System → Cloudflare cache: zone, token and purge policy (was on Tools → Cache, where the purges still are). */
+/** Settings → Integrations → Cloudflare: zone and token (the purge policy is System & operations → Cache purging since D-154; was on Tools → Cache, where the purges still are). */
 export async function CloudflareSection() {
   return (
     <>

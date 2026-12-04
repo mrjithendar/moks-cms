@@ -25,7 +25,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return r.data;
 }
 
-const OFF = "Hybrid RAG is off: no bearer token is set (Admin → Settings → Editorial calendar → Hybrid RAG).";
+const OFF = "Hybrid RAG is off: no bearer token is set (Admin → Settings → Integrations → MOKS RAG).";
 
 export async function ragPostsCallback(): Promise<({ configured: true } & RagReindexPlan) | { configured: false; destination: null; posts: [] }> {
   const plan = await ragReindexPlan();

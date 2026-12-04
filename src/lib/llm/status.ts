@@ -3,7 +3,7 @@ import { checkLlm, llmConfig, llmMissing, llmUsage, type LlmConfig, type LlmHeal
 import { AgentError, getLlmStatus, type AgentLlmStatus } from "../seo-agent/client";
 
 /**
- * Settings → Editorial calendar → LiteLLM (D-110), and the alias pickers: what the web app and the SEO agent each see of
+ * Settings → Integrations → LiteLLM (D-110), and the alias pickers: what the web app and the SEO agent each see of
  * LiteLLM, read only. Budgets, models and provider keys are changed in LiteLLM's own Admin UI; nothing here holds or
  * shows a key (and never LiteLLM's master key).
  */

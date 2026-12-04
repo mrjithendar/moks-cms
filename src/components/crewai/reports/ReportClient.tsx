@@ -174,7 +174,7 @@ export function EmailDialog({ id, onSent }: { id: string; onSent?: () => void })
       {!preview && !msg && <div className="h-24 animate-pulse rounded-md bg-surface-sunken" aria-label="Loading the email preview" />}
       {preview && (
         <>
-          {!preview.mailConfigured && <Alert tone="info">Email is not configured (Settings → Email): nothing can be sent until it is.</Alert>}
+          {!preview.mailConfigured && <Alert tone="info">Email is not configured (Settings → Integrations → Email delivery): nothing can be sent until it is.</Alert>}
           {preview.configuredRecipients.length > 0 && (
             <fieldset className="flex flex-wrap gap-3">
               <legend className="mb-1 text-sm font-medium text-fg">Recipients</legend>

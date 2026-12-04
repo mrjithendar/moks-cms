@@ -5,12 +5,21 @@
 
 export type SettingsTab = { id: string; label: string; sections: string[]; description: string };
 
-/** Sections not listed here land in "Other", so a new settings section is never hidden. */
+/**
+ * Sections not listed here land in "Other", so a new settings section is never hidden. Each tab id is a section of the
+ * Settings area (lib/settings-areas.ts) that draws that tab alone. "Data sources" and "Content & links" were split by
+ * D-154: the Google properties belong to the Search Console & GA4 integration, DataForSEO is an integration of its own,
+ * X topic spikes and the calendar topics are Editorial calendar's, sync stays under System & operations.
+ */
 export const SETTINGS_TABS: SettingsTab[] = [
-  { id: "data", label: "Data sources", sections: ["google", "sync", "dataforseo", "x"], description: "Which Google properties are read, how far back, and how long data is kept; DataForSEO for volume, difficulty, live rankings and backlinks; X topic spikes for what people suddenly post about." },
+  { id: "search-console", label: "Google properties", sections: ["google"], description: "Which Search Console and GA4 properties are read, the search types, URL Inspection and PageSpeed." },
+  { id: "data", label: "Data sync", sections: ["sync"], description: "How far back Search Console and GA4 data is read, how long it is kept, and the request limits of one sync." },
+  { id: "dataforseo", label: "DataForSEO", sections: ["dataforseo"], description: "DataForSEO for search volume, keyword difficulty, live rankings and backlinks: the market, the monthly cap and the jobs." },
+  { id: "x-topic-spikes", label: "X topic spikes", sections: ["x"], description: "Once a day, how many posts on X matched each of your topics, and a calendar idea when one jumps." },
   { id: "schedules", label: "Schedules", sections: ["schedules"], description: "When the web worker runs each job (UTC). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & SEO → Flows → Schedules)." },
   { id: "scoring", label: "Scoring & rules", sections: ["weights", "thresholds"], description: "How recommendations are found and ranked (docs/seo/SCORING.md)." },
-  { id: "content", label: "Content & links", sections: ["keywords", "editorial", "links", "submission"], description: "Keyword opportunities, editorial calendar topics, internal-linking limits and search-engine submission." },
+  { id: "topics", label: "Topics & keywords", sections: ["keywords", "editorial"], description: "Keyword opportunities from search demand, and extra editorial calendar topics." },
+  { id: "content", label: "Internal links & submission", sections: ["links", "submission"], description: "Internal-linking limits and search-engine submission." },
   { id: "ai", label: "AI & drafts", sections: ["drafts", "llm", "aiVisibility"], description: "AI drafting through LiteLLM (always stops at human review), the optional explanation model, and AI visibility (are AI assistants citing the site?)." },
   { id: "crawler", label: "Crawler", sections: ["crawler"], description: "Limits for the technical SEO crawl of this site." },
   { id: "reports", label: "Reports", sections: ["reports"], description: "Report email (weekly and monthly briefings, and the reports made in the CrewAI console), the email template, attachments and download links, and how long console reports are kept." },
@@ -33,7 +42,7 @@ export const SECTION_LABELS: Record<string, string> = {
   editorial: "Editorial calendar topics (extra topics merged into the suggestion engine)",
   aiVisibility: "AI visibility (weekly prompts to AI assistants with web search; API keys only in the site's Secret)",
   dataforseo: "DataForSEO (pay as you go; credentials DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD in the site's Secret)",
-  x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Editorial calendar → X API)",
+  x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Integrations → X API)",
   runHistory: "Run history (CrewAI console: Admin → AI & SEO → CrewAI console)",
 };
 

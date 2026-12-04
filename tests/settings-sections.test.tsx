@@ -77,12 +77,12 @@ describe("the Settings area: categories and their sections, each rendered by the
       label: "Users & access",
       href: "/admin/settings/access",
       sections: [
-        { id: "social", label: "Social sign-in", href: "/admin/settings/access?section=social" },
-        { id: "turnstile", label: "Human verification", href: "/admin/settings/access?section=turnstile" },
-        { id: "members", label: "Members-only articles", href: "/admin/settings/access?section=members" },
+        { id: "social", label: "Social sign-in", href: "/admin/settings/integrations?section=social" },
+        { id: "turnstile", label: "Human verification", href: "/admin/settings/integrations?section=turnstile" },
+        { id: "members", label: "Members-only articles", href: "/admin/settings/content?section=members" },
       ],
     },
-    { id: "email", label: "Email", href: "/admin/settings/email", sections: [{ id: "email", label: "Provider", href: "/admin/settings/email?section=email" }] },
+    { id: "email", label: "Email", href: "/admin/settings/email", sections: [{ id: "email", label: "Provider", href: "/admin/settings/integrations?section=email" }] },
   ];
   const listLinks = () => [...container.querySelectorAll<HTMLAnchorElement>("nav > div:last-child a")];
   const pills = () => [...container.querySelectorAll<HTMLAnchorElement>('nav ul[aria-label="Users & access sections"] a')].slice(0, 3);
@@ -101,9 +101,9 @@ describe("the Settings area: categories and their sections, each rendered by the
       "/admin/settings",
       "/admin/settings/general",
       "/admin/settings/access",
-      "/admin/settings/access?section=social",
-      "/admin/settings/access?section=turnstile",
-      "/admin/settings/access?section=members",
+      "/admin/settings/integrations?section=social",
+      "/admin/settings/integrations?section=turnstile",
+      "/admin/settings/content?section=members",
       "/admin/settings/email",
     ]);
     expect(listLinks().map((a) => a.getAttribute("aria-current"))).toEqual([null, null, "true", "page", null, null, null]);
@@ -175,7 +175,7 @@ describe("the Settings area: categories and their sections, each rendered by the
   it("sends an old #tab-<id> link (AI & SEO settings were tabs once) on to its section, and ignores one that names no section", () => {
     window.history.replaceState(null, "", "/admin/settings/editorial#tab-runs");
     render(false, "seo-agent");
-    expect(replace).toHaveBeenCalledWith("/admin/settings/editorial?section=runs");
+    expect(replace).toHaveBeenCalledWith("/admin/settings/ai-seo?section=runs");
     replace.mockClear();
     act(() => root.unmount());
     root = createRoot(container);
@@ -185,7 +185,7 @@ describe("the Settings area: categories and their sections, each rendered by the
   });
 
   it("a link to one field scrolls to it and puts the cursor in it", () => {
-    window.history.replaceState(null, "", "/admin/settings/access?section=social#field-one");
+    window.history.replaceState(null, "", "/admin/settings/integrations?section=social#field-one");
     const scrolled = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scrolled;
     render();

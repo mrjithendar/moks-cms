@@ -230,7 +230,7 @@ function clientFor(c: R2Config): S3Client {
 
 async function requireR2(): Promise<{ c: R2Config; s3: S3Client }> {
   const c = await readR2Config();
-  if (!c?.verifiedAt) throw new PostError("Media storage (Cloudflare R2 or Amazon S3) is not configured. An admin must set it up under Admin → Settings → Storage first.", 409);
+  if (!c?.verifiedAt) throw new PostError("Media storage (Cloudflare R2 or Amazon S3) is not configured. An admin must set it up under Admin → Settings → Integrations → Cloudflare R2 / Amazon S3 first.", 409);
   return { c, s3: clientFor(c) };
 }
 

@@ -17,7 +17,7 @@ import { normalizeUrl, siteOrigin } from "./urls";
  * validity (and FAQPage matching the page, custom JSON-LD within the site's rules: D-130), Open Graph, viewport,
  * indexability (meta robots, X-Robots-Tag, canonical conflicts), broken internal links and orphaned pages; title and
  * description length, thin content, pages that seem to need JavaScript to show their text, slow responses, dead ends
- * (no internal links), click depth from the home page, and AI-crawler access (robots.txt against the site's effective policy: site.json's default with Settings → Editorial calendar → Robots.txt & AI
+ * (no internal links), click depth from the home page, and AI-crawler access (robots.txt against the site's effective policy: site.json's default with Settings → AI & SEO → Robots.txt & AI
  * crawlers laid over it, and the home page requested as each AI crawler), and whether the robots.txt served is the one
  * those settings produce (a stale CDN copy or a rule in front of the site shows here). Optional: URL Inspection
  * (Google's last-known state) and PageSpeed Insights / CrUX.
@@ -272,7 +272,7 @@ export function checkServedRobots(served: string, expected: string, robotsUrl: s
   const [got, want] = [lines(served), lines(expected)];
   if (got === want) return [];
   if (got.includes(want)) return [{ url: robotsUrl, check: "robots_txt", severity: "info", message: "robots.txt has lines the site does not write (something in front of the site adds them, for example Cloudflare's managed robots.txt). The site's own rules are all there." }];
-  return [{ url: robotsUrl, check: "robots_txt", severity: "warning", message: "robots.txt is not the one the site's settings produce now (Settings → Editorial calendar → Robots.txt & AI crawlers): a cached copy (the site lets caches such as Cloudflare keep it for an hour) or a rule in front of the site changed it. If it persists, purge /robots.txt in Tools → Cache." }];
+  return [{ url: robotsUrl, check: "robots_txt", severity: "warning", message: "robots.txt is not the one the site's settings produce now (Settings → AI & SEO → Robots.txt & AI crawlers): a cached copy (the site lets caches such as Cloudflare keep it for an hour) or a rule in front of the site changed it. If it persists, purge /robots.txt in Tools → Cache." }];
 }
 
 /** Crawl (BFS from the sitemap and home page), politely and within limits. */

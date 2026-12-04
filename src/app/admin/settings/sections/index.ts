@@ -1,6 +1,10 @@
 import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automation/sections";
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
 import BackupsSection from "./backups";
+import DataForSeoSection from "./dataforseo";
+import IntegrationDirectorySection from "./integration-directory";
+import { CommentsSection, ContentStructureSection, EditorialHistorySection, EmailSenderSection, SignInSection, TitleTemplatesSection } from "./overviews";
+import SearchConsoleSection from "./search-console";
 import EditorialPublishingSection from "./editorial-publishing";
 import TopicDiscoverySection from "./topic-discovery";
 import TopicRankingSection from "./topic-ranking";
@@ -21,7 +25,6 @@ import { CalcomSection, CloudflareSection, RazorpaySection, runtimeSection } fro
 import SeoAgentSection from "./seo-agent";
 import SocialSection from "./social";
 import { MediaStorageSection, moveMediaAvailable, MoveMediaSection } from "./storage";
-import { SeoIntegrations } from "@/components/seo/merged/SeoIntegrations";
 
 export type { SectionRender };
 
@@ -33,56 +36,78 @@ export type { SectionRender };
 export type SectionImpl = { render: SectionRender; available?: () => Promise<boolean> };
 
 export const SECTION_RENDERS: Record<string, SectionImpl> = {
+  // General & appearance
   site: { render: SiteSection },
   appearance: { render: AppearanceSection },
 
-  social: { render: SocialSection },
-  turnstile: { render: runtimeSection("turnstile") },
+  // Content & publishing
+  "content-structure": { render: ContentStructureSection },
   members: { render: runtimeSection("members") },
-  avatars: { render: runtimeSection("avatars") },
+  comments: { render: CommentsSection },
+  "title-templates": { render: TitleTemplatesSection },
 
-  promotion: { render: PromotionSection },
-  indexnow: { render: IndexNowSection },
-
-  email: { render: EmailProviderSection },
-  "email-test": { render: EmailTestSection },
-
-  "media-storage": { render: MediaStorageSection },
-  "video-destinations": { render: runtimeSection("video-destinations") },
-  "move-media": { render: MoveMediaSection, available: moveMediaAvailable },
-
-  razorpay: { render: RazorpaySection },
-  invoices: { render: InvoicesSection },
-  calcom: { render: CalcomSection },
-
-  "editorial-publishing": { render: EditorialPublishingSection },
+  // Editorial calendar
   "topic-discovery": { render: TopicDiscoverySection },
+  "content-fetching": { render: ContentFetchingSection },
   "topic-ranking": { render: TopicRankingSection },
   "research-checks": { render: ResearchChecksSection },
-  "draft-images": { render: DraftImagesSection },
-
-  llm: { render: LiteLlmSection },
   "media-generation": { render: MediaGenerationSection },
+  "draft-images": { render: DraftImagesSection },
   "media-limits": { render: runtimeSection("media-limits") },
   "media-ai-label": { render: runtimeSection("media-ai-label") },
   "media-alt-text": { render: MediaAltTextSection },
+  "editorial-publishing": { render: EditorialPublishingSection },
+  promotion: { render: PromotionSection },
+  "editorial-history": { render: EditorialHistorySection },
 
-  "seo-agent": { render: SeoAgentSection },
-  "content-fetching": { render: ContentFetchingSection },
-  "crewai-repository": { render: CrewaiRepositorySection },
-
-  verification: { render: runtimeSection("verification") },
-  "search-console": { render: () => SeoIntegrations() },
-  robots: { render: RobotsSection },
-
+  // Integrations: every connection and credential (D-154)
+  "integration-directory": { render: IntegrationDirectorySection },
+  "search-console": { render: SearchConsoleSection },
   analytics: { render: runtimeSection("analytics") },
-  rag: { render: RagSection },
   "x-api": { render: runtimeSection("x-api") },
+  llm: { render: LiteLlmSection },
+  "rag-connection": { render: runtimeSection("rag-connection") },
+  "seo-agent": { render: SeoAgentSection },
+  "crewai-repository": { render: CrewaiRepositorySection },
+  dataforseo: { render: DataForSeoSection },
+  cloudflare: { render: CloudflareSection },
+  "media-storage": { render: MediaStorageSection },
+  "cloudflare-stream": { render: runtimeSection("cloudflare-stream") },
+  mux: { render: runtimeSection("mux") },
+  "bunny-stream": { render: runtimeSection("bunny-stream") },
+  email: { render: EmailProviderSection },
+  razorpay: { render: RazorpaySection },
+  calcom: { render: CalcomSection },
+  social: { render: SocialSection },
+  turnstile: { render: runtimeSection("turnstile") },
 
+  // AI & SEO
+  robots: { render: RobotsSection },
+  verification: { render: runtimeSection("verification") },
+  indexnow: { render: IndexNowSection },
+  rag: { render: RagSection },
+
+  // Users & access
+  "sign-in": { render: SignInSection },
+  avatars: { render: runtimeSection("avatars") },
+
+  // Email & notifications
+  "email-sender": { render: EmailSenderSection },
+  "email-test": { render: EmailTestSection },
+
+  // Media & storage
+  "video-destinations": { render: runtimeSection("video-destinations") },
+  "move-media": { render: MoveMediaSection, available: moveMediaAvailable },
+
+  // Payments & bookings
+  invoices: { render: InvoicesSection },
+
+  // Python practice
   practice: { render: PracticeSection },
 
+  // System & operations
   backups: { render: BackupsSection },
-  cloudflare: { render: CloudflareSection },
+  "cloudflare-purge": { render: runtimeSection("cloudflare-purge") },
 
   // The SEO agent's own sections (AI & SEO → Settings until 2026-11-26).
   ...Object.fromEntries(Object.entries(AI_SEO_RENDERS).map(([id, render]) => [id, { render }])),

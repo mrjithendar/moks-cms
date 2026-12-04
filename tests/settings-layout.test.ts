@@ -34,7 +34,7 @@ describe("the Settings area's sections", () => {
     expect(read("src/components/admin/RuntimeSettings.tsx")).toContain('layout === "section"');
   });
 
-  it("MCP access is Settings → Editorial calendar → MCP; its old page sends you to the connected clients", () => {
+  it("MCP access is Settings → AI & SEO → MCP; its old page sends you to the connected clients", () => {
     expect(read("src/app/admin/(growth)/automation/sections/index.ts")).toContain("mcp: McpSection,");
     expect(read("src/app/admin/(growth)/automation/mcp/page.tsx")).toContain('redirect(settingsHref("mcp", "mcp-clients-h"))');
     expect(read("src/app/admin/(growth)/automation/sections/mcp.tsx")).toContain('<Section title="Connected clients" id="mcp-clients">');

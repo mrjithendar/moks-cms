@@ -14,9 +14,11 @@ import { PostError } from "@/lib/posts";
 import { RagError } from "@/lib/rag/client";
 import { queueRagReindex, ragStatus, searchPublished, type RagHit } from "@/lib/rag/sync";
 import { AgentError, kickoff } from "@/lib/seo-agent/client";
-import { settingsCategoryHref, settingsHref } from "@/lib/settings-areas";
+import { settingsHref } from "@/lib/settings-areas";
 
 const REINDEX_FLOW = "rag_reindex_flow";
+/** This section's page (its category's address), for the test search's GET form. */
+const SECTION_PATH = settingsHref("rag").split("?")[0]!;
 
 /**
  * Reindex all posts: with the SEO agent, its Hybrid RAG reindex flow (seo-agent app/flows/rag_reindex.py, D-107) syncs
@@ -58,8 +60,9 @@ async function lastReindex(): Promise<RunRow | null> {
 }
 
 /**
- * Settings → Editorial calendar → Hybrid RAG (Settings → Integrations until 2026-11-26): the connection (a runtime-settings
- * group), then lib/rag/sync.ts: where posts go, how the background sync is doing, the backfill and a test search.
+ * Settings → AI & SEO → Hybrid RAG: the collection (runtime-settings group "rag"), then lib/rag/sync.ts: where posts go,
+ * how the background sync is doing, the backfill and a test search. The connection (address, bearer token, service
+ * name) is Settings → Integrations → MOKS RAG since D-154 (group "rag-connection").
  */
 export default async function RagSection(query: Record<string, string | undefined> = {}) {
   const q = query.q?.trim().slice(0, 500) ?? "";
@@ -82,7 +85,7 @@ async function RagSync({ query }: { query: string }) {
       hits = await searchPublished(query, { limit: 10 });
     } catch (error) {
       searchError = error instanceof RagError ? error.message : "The search failed. The error has been logged.";
-      if (!(error instanceof RagError)) reportError("rag test search failed", error, { route: settingsCategoryHref("integrations"), dependency: "rag-api" });
+      if (!(error instanceof RagError)) reportError("rag test search failed", error, { route: SECTION_PATH, dependency: "rag-api" });
     }
   }
   return (
@@ -99,7 +102,9 @@ async function RagSync({ query }: { query: string }) {
             {status.lastDoneAt && <> Last sync {<LocalTime iso={status.lastDoneAt} />}.</>}
           </p>
         ) : (
-          <p className="mb-4 text-sm text-fg-muted">Off: nothing is sent until a bearer token is saved above or set as RAG_BEARER_TOKEN in the deployment.</p>
+          <p className="mb-4 text-sm text-fg-muted">
+            Off: nothing is sent until a bearer token is saved in <Link className="link" href={settingsHref("rag-connection")}>Integrations → MOKS RAG</Link> or set as RAG_BEARER_TOKEN in the deployment.
+          </p>
         )}
         {status.lastFailure && (jobs.failed ?? 0) > 0 && (
           <div className="mb-4">
@@ -128,7 +133,8 @@ async function RagSync({ query }: { query: string }) {
       </Card>
       <Card>
         <h3 className="mb-2 font-semibold text-fg">Test search</h3>
-        <form method="get" action={settingsCategoryHref("integrations")} className="flex flex-wrap items-end gap-2">
+        {/* The section's own page: a GET to another category was redirected without its ?q= (fixed with D-154). */}
+        <form method="get" action={SECTION_PATH} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="section" value="rag" />
           <div className="min-w-0 flex-1 basis-60">
             <Field label="Search published posts by meaning" htmlFor="rag-q" hint="Hybrid search (meaning and keywords) in the collection, published posts only. No AI answer is generated.">

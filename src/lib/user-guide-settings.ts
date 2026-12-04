@@ -232,7 +232,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Image corners", "Square, small or medium."),
       r("Captions", "Centred or left."),
       r("Gallery columns", "2, 3 or 4."),
-      r("Cloudflare R2 storage", "Status: uploads need storage configured (Settings → Storage)."),
+      r("Cloudflare R2 storage", "Status: uploads need storage configured (Settings → Integrations → Cloudflare R2 / Amazon S3)."),
     ],
   },
   {
@@ -500,7 +500,7 @@ const INVOICES: SettingsGroup = {
   ],
 };
 
-/** Settings → Practice → Python practice (lib/practice/settings.ts DEFAULT_SETTINGS; labels from app/admin/settings/sections/practice.tsx). */
+/** Settings → Python practice → Python practice (lib/practice/settings.ts DEFAULT_SETTINGS; labels from app/admin/settings/sections/practice.tsx). */
 function practiceGroup(): SettingsGroup {
   const on = (v: boolean) => (v ? "on" : "off");
   const d = PRACTICE;

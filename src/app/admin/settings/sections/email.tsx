@@ -4,7 +4,7 @@ import { emailSummary } from "@/lib/mail";
 import { requireRole } from "@/lib/session";
 import { EmailSettings } from "./EmailSettings";
 
-/** Settings → Email (its own page, /admin/email, until 2026-11-26): the provider and sender, or a test message. */
+/** Settings → Integrations → Email delivery and Email & notifications → Test message (Settings → Email until D-154; its own page, /admin/email, until 2026-11-26): the provider and sender, or a test message. */
 async function EmailPart({ part }: { part: "provider" | "test" }) {
   const me = await requireRole("admin");
   const e = await emailSummary();

@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/form";
 import { loadLlmStatus, type LlmStatusLoad } from "@/lib/llm/status";
 
 /**
- * Settings → Editorial calendar → LiteLLM (D-110; "LLM providers & budget" before it). LiteLLM is the site's only LLM gateway:
+ * Settings → Integrations → LiteLLM (D-110; "LLM providers & budget" before it). LiteLLM is the site's only LLM gateway:
  * it holds the providers, models, provider keys, routing and budgets. This page only shows what the web app and the SEO
  * agent each see of it (connection, aliases, their keys' and team's spend and budgets) and links to LiteLLM's own Admin
  * UI, where all of it is changed. No key is shown, and LiteLLM's master key is never used here.

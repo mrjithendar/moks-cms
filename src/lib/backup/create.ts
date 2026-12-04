@@ -111,7 +111,7 @@ export const REQUIRED_SECRETS: { name: string; where: string; why: string }[] = 
   { name: "SETTINGS_ENCRYPTION_KEY", where: "Secret jithendar-com-env", why: "opens encrypted archives, checks their signature and unseals the credentials the database stores; without the same key a restore needs every credential entered again" },
   { name: "BETTER_AUTH_SECRET", where: "Secret jithendar-com-env", why: "signs sign-in sessions" },
   { name: "DATABASE_URL", where: "Secret postgres-db-credentials (Terraform, miniKube repo)", why: "the database to restore into" },
-  { name: "R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (or S3_*)", where: "Secret jithendar-com-env, or Settings → Media & storage", why: "the bucket the media and the backups live in" },
+  { name: "R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (or S3_*)", where: "Secret jithendar-com-env, or Settings → Integrations → Cloudflare R2 / Amazon S3", why: "the bucket the media and the backups live in" },
   { name: "SEO_AGENT_CALLBACK_TOKEN, SEO_AGENT_TOKEN", where: "Secrets jithendar-com-env and seo-agent-env", why: "the web app and the SEO agent talk to each other" },
   { name: "ADMIN_BOOTSTRAP_TOKEN", where: "Secret jithendar-com-env", why: "the first admin of a new deployment (to sign in and restore)" },
   { name: "Provider and integration keys (Anthropic, Gemini, Google service account, Razorpay, Turnstile, email, Hybrid RAG, CrewAI repository token)", where: "Secrets, or the admin (Settings)", why: "redacted in the archive; a restore keeps those the site has now" },
@@ -172,7 +172,7 @@ export async function createBackup(opts: CreateOptions): Promise<CreateResult> {
     if (opts.cancelled?.()) throw new BackupCancelled("Cancelled by an admin.");
   };
   const c = await readBackupConfig();
-  if (!c.r2 || !c.r2.enabled) throw new BackupError("Turn on the backup destination first (Settings → System → Backups).");
+  if (!c.r2 || !c.r2.enabled) throw new BackupError("Turn on the backup destination first (Settings → System & operations → Backups).");
   const store = await backupStore(c.r2.bucket);
   const components = TYPE_COMPONENTS[opts.type];
   const withUploads = components.includes("uploads");
@@ -197,7 +197,7 @@ export async function createBackup(opts: CreateOptions): Promise<CreateResult> {
   const estimate = uploadBytes + dbBytes;
   const limit = c.maxSizeMb ? c.maxSizeMb * 1024 * 1024 : null;
   if (limit && estimate > limit) {
-    throw new BackupError(`Not started: the backup would be about ${mb(estimate)} (database ${mb(dbBytes)}, files ${mb(uploadBytes)}), more than the ${mb(limit)} allowed in Settings → System → Backups.`);
+    throw new BackupError(`Not started: the backup would be about ${mb(estimate)} (database ${mb(dbBytes)}, files ${mb(uploadBytes)}), more than the ${mb(limit)} allowed in Settings → System & operations → Backups.`);
   }
   if (estimate > MAX_ARCHIVE_BYTES) throw new BackupError(`Not started: about ${mb(estimate)} is more than one archive can hold (${mb(MAX_ARCHIVE_BYTES)}).`);
 
@@ -211,7 +211,7 @@ export async function createBackup(opts: CreateOptions): Promise<CreateResult> {
   const counted = new WritableStream<Uint8Array>({
     async write(chunk) {
       written += chunk.length;
-      if (limit && written > limit * 1.05) throw new BackupError(`Stopped: the archive passed the ${mb(limit)} allowed in Settings → System → Backups.`);
+      if (limit && written > limit * 1.05) throw new BackupError(`Stopped: the archive passed the ${mb(limit)} allowed in Settings → System & operations → Backups.`);
       await out.write(chunk);
     },
     close: () => out.close(),

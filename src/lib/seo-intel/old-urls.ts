@@ -2,10 +2,10 @@
 const MOVED: Record<string, string> = {
   "": "/admin",
   settings: "/admin/settings/editorial",
-  "settings/mcp": "/admin/settings/editorial?section=mcp",
+  "settings/mcp": "/admin/settings/ai-seo?section=mcp",
   pages: "/admin/page-insights",
   content: "/admin/content-audit",
-  integrations: "/admin/settings/editorial?section=search-console",
+  integrations: "/admin/settings/integrations?section=search-console",
 };
 
 export function seoRedirectTarget(rest: string[] = []): string {
