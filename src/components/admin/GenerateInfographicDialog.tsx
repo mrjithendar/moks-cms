@@ -14,6 +14,7 @@ const FIELD_NAMES: Record<LayoutId, { label: string; value: string | null; detai
   comparison: { label: "Criterion", value: "First option", detail: "Second option" },
   timeline: { label: "Date or version", value: "Tag (optional)", detail: "What happened" },
   checklist: { label: "Point", value: null, detail: "Why (optional)" },
+  architecture: { label: "Stage or group", value: "Components, separated by commas", detail: "What it does or passes on (optional)" },
 };
 
 /** The draft: the crew job's `brief` once it completes (D-142), or the direct call's answer (D-141). */
@@ -37,6 +38,7 @@ export function GenerateInfographicDialog({
   context,
   canDraft,
   defaultShape = "landscape",
+  defaultLayout = "auto",
   acceptLabel = "Insert infographic",
 }: {
   open: boolean;
@@ -51,9 +53,11 @@ export function GenerateInfographicDialog({
   /** The content can be drafted: by the Visual crew (SEO agent) or the web app's LiteLLM key. */
   canDraft: boolean;
   defaultShape?: ShapeId;
+  /** The layout to start with (an image plan's suggestion, D-143); "auto" lets the draft choose. */
+  defaultLayout?: LayoutId | "auto";
   acceptLabel?: string;
 }) {
-  const [layout, setLayout] = useState<LayoutId | "auto">("auto");
+  const [layout, setLayout] = useState<LayoutId | "auto">(defaultLayout);
   const [shape, setShape] = useState<ShapeId>(defaultShape);
   const [theme, setTheme] = useState<ThemeId>("light");
   const [focus, setFocus] = useState(hint ?? "");
@@ -78,6 +82,7 @@ export function GenerateInfographicDialog({
       setError(null);
       setFocus(hint ?? "");
       setShape(defaultShape);
+      setLayout(defaultLayout);
       setPreview(null);
       setJobId(null);
       setBusy(null);

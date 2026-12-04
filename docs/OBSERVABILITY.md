@@ -20,6 +20,12 @@ one page.
   (static files, internals) are `route="other"`.
 - `process_*`, `nodejs_heap_*`, `nodejs_eventloop_delay_{p99,max}_seconds`, `jithendar_build_info{version}`.
 - `jithendar_mail_sent_total{provider, outcome}`, `jithendar_comments_submitted_total{status}`.
+- Image and video generation (D-143, docs/MEDIA_GENERATION.md "Metrics"): `jithendar_media_backend_requests_total{endpoint,
+  outcome}` and `jithendar_media_backend_request_duration_seconds{endpoint}` per pod; from the database (cached 30 s)
+  `jithendar_media_jobs_active{kind}`, `jithendar_media_jobs_24h{kind, status}`, `jithendar_media_job_failures_24h{kind,
+  error_code}`, `jithendar_media_job_queue_wait_seconds_24h{kind, stat}`, `jithendar_media_job_run_seconds_24h{kind,
+  stat}`, `jithendar_media_job_restarts_24h{kind}`, `jithendar_media_job_retries_24h{kind}`,
+  `jithendar_media_cost_usd_24h{kind}`, `jithendar_media_ai_generated_files`, `jithendar_media_ai_generated_bytes`.
 - From the database at scrape time (cached 30 s): `jithendar_posts_published`, `jithendar_users`,
   `jithendar_comments_pending`, `jithendar_comments_reported`, `jithendar_jobs{status}`, `jithendar_database_up`.
 - Cache bus (`src/lib/cache-bus.ts`, see "Cache bus and shared Valkey" below): `cache_bus_published_total{kind}`,

@@ -259,7 +259,8 @@ export async function purgeStaleUploads(now = Date.now()): Promise<number> {
 
 // --- Reading ------------------------------------------------------------------------------------
 
-export type ResolvedImage = { src: string; width: number; height: number; svg: boolean };
+/** `aiGenerated`: set (true) only for an uploaded image an image model made (media.ai_generated, D-143). */
+export type ResolvedImage = { src: string; width: number; height: number; svg: boolean; aiGenerated?: boolean };
 
 /** Resolve a content image src (/images/... file on disk or in R2, or public /media/... upload) to its intrinsic size. */
 export async function resolveImage(src: string): Promise<ResolvedImage | undefined> {
@@ -267,11 +268,11 @@ export async function resolveImage(src: string): Promise<ResolvedImage | undefin
   if (m) {
     const db = await getDb();
     const [row] = await db
-      .select({ width: schema.media.width, height: schema.media.height, kind: schema.media.kind, status: schema.media.status, visibility: schema.media.visibility })
+      .select({ width: schema.media.width, height: schema.media.height, kind: schema.media.kind, status: schema.media.status, visibility: schema.media.visibility, aiGenerated: schema.media.aiGenerated })
       .from(schema.media)
       .where(eq(schema.media.id, m[1]!));
     if (!row || row.kind !== "images" || row.status !== "ready" || row.visibility !== "public" || !row.width || !row.height) return undefined;
-    return { src, width: row.width, height: row.height, svg: false };
+    return { src, width: row.width, height: row.height, svg: false, ...(row.aiGenerated ? { aiGenerated: true } : {}) };
   }
   // A file on disk (public/images/) wins, as it does when it is requested: Next serves public/ before any route.
   const local = readLocalImage(src);

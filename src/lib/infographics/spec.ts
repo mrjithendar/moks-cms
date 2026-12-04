@@ -6,10 +6,12 @@ import { z } from "zod";
  * the text: diffusion models misspell labels and invent figures, which a technology research publication cannot ship.
  *
  * This module is pure and client-safe: the dialog edits a spec with it, the server validates, checks and renders it.
- * - A spec is one of five layouts (key numbers, process, comparison, timeline, checklist), a shape (landscape 16:9,
- *   portrait 4:5, square) and a theme (light or dark).
+ * - A spec is one of six layouts (key numbers, process, comparison, timeline, checklist, and since D-143 architecture:
+ *   stages of named components joined by arrows), a shape (landscape 16:9, portrait 4:5, square) and a theme (light or
+ *   dark).
  * - Drafted from an article by a text model (lib/infographics/draft.ts), every figure in an item must appear in the
- *   article (checkFigures): an item with a number the article does not contain is dropped and the author is told.
+ *   article (checkFigures): an item with a number the article does not contain is dropped and the author is told. An
+ *   architecture diagram's components must be named in the article (checkNames): an unknown one is left out.
  * - The alt text and the longer text equivalent are written from the spec (altFor, textEquivalent), never guessed.
  */
 
@@ -19,6 +21,7 @@ export const LAYOUTS = [
   { id: "comparison", label: "Comparison", description: "Two options side by side, one row per criterion.", min: 2, max: 7 },
   { id: "timeline", label: "Timeline", description: "Dated events or releases, in order.", min: 2, max: 7 },
   { id: "checklist", label: "Checklist or takeaways", description: "Key points, recommendations or a checklist.", min: 2, max: 8 },
+  { id: "architecture", label: "Architecture or flow", description: "Stages or groups of named components, joined by arrows in order: a request path, a pipeline, a cluster or a RAG system.", min: 2, max: 6 },
 ] as const;
 export type LayoutId = (typeof LAYOUTS)[number]["id"];
 export const LAYOUT_IDS = LAYOUTS.map((l) => l.id) as [LayoutId, ...LayoutId[]];
@@ -42,12 +45,25 @@ export const THEME_IDS = Object.keys(THEMES) as [ThemeId, ...ThemeId[]];
 /** Character limits: what still fits the smallest shape at a readable size. The dialog's inputs use the same. */
 export const LIMITS = { title: 90, subtitle: 160, header: 32, label: 48, value: 60, detail: 140, source: 140 } as const;
 export const MAX_ITEMS = 8;
+/** Boxes drawn per architecture stage. */
+export const MAX_COMPONENTS = 4;
+
+/** An architecture stage's components: its value split at commas, at most MAX_COMPONENTS. */
+export function componentsOf(value: string): string[] {
+  return value
+    .split(/[,;]/)
+    .map((c) => c.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, MAX_COMPONENTS);
+}
 
 /**
  * One item. Its fields mean, by layout: key numbers: value = the figure, label = what it measures, detail = context;
  * process and timeline: label = the step or the date, value = a short tag (optional), detail = what happens;
  * comparison: label = the criterion, value = the first option, detail = the second; checklist: label = the point,
- * detail = why (optional).
+ * detail = why (optional); architecture: label = the stage or group, value = its components separated by commas (at
+ * most MAX_COMPONENTS, drawn as boxes), detail = what it does or passes on (optional). Stages are drawn in order, joined
+ * by arrows.
  */
 export type Item = { label: string; value: string; detail: string };
 export type InfographicSpec = {
@@ -173,6 +189,30 @@ export function checkFigures(spec: InfographicSpec, source: string): { spec: Inf
 
 const canonicalText = (s: string) => s.replace(/(\d),(?=\d{3}\b)/g, "$1");
 
+const squash = (s: string) => s.toLowerCase().replace(/[\s\u00a0]+/g, " ").trim();
+
+/**
+ * Architecture diagrams name real parts, so a drafted one may only name what the article names (like the Visual crew's
+ * checked_labels for a labelled cover): each component missing from `source` is left out of its stage, and a stage
+ * left with no component and a label the article does not contain either is dropped. Other layouts are unchanged.
+ */
+export function checkNames(spec: InfographicSpec, source: string): { spec: InfographicSpec; warnings: string[] } {
+  if (spec.layout !== "architecture") return { spec, warnings: [] };
+  const text = squash(source);
+  const has = (name: string) => text.includes(squash(name));
+  const warnings: string[] = [];
+  const items: Item[] = [];
+  for (const item of spec.items) {
+    const parts = componentsOf(item.value);
+    const known = parts.filter(has);
+    const unknown = parts.filter((p) => !has(p));
+    if (unknown.length) warnings.push(`Left out ${unknown.map((u) => `“${u}”`).join(", ")} from “${item.label || "a stage"}”: not named in the article.`);
+    if (!known.length && parts.length && !has(item.label)) continue;
+    items.push({ ...item, value: known.join(", ") });
+  }
+  return { spec: { ...spec, items }, warnings };
+}
+
 /** The figures in `text` that `source` does not contain, by the same rule (also the editors' SEO suggestions, D-131). */
 export function figuresMissing(text: string, source: string): string[] {
   const canonical = canonicalText(source);
@@ -181,7 +221,7 @@ export function figuresMissing(text: string, source: string): string[] {
 
 // --- Text equivalents -------------------------------------------------------------------------------------------------
 
-const NOUN: Record<LayoutId, string> = { stats: "Infographic of key numbers", process: "Process infographic", comparison: "Comparison infographic", timeline: "Timeline infographic", checklist: "Checklist infographic" };
+const NOUN: Record<LayoutId, string> = { stats: "Infographic of key numbers", process: "Process infographic", comparison: "Comparison infographic", timeline: "Timeline infographic", checklist: "Checklist infographic", architecture: "Architecture diagram" };
 
 function itemLine(spec: InfographicSpec, i: Item, n: number): string {
   switch (spec.layout) {
@@ -191,6 +231,8 @@ function itemLine(spec: InfographicSpec, i: Item, n: number): string {
       return `${i.label}: ${spec.headers[0] || "A"} ${i.value || "–"}, ${spec.headers[1] || "B"} ${i.detail || "–"}`;
     case "process":
       return `${n}. ${i.label}`;
+    case "architecture":
+      return componentsOf(i.value).length ? `${i.label} (${componentsOf(i.value).join(", ")})` : i.label;
     default:
       return i.label;
   }
@@ -199,7 +241,7 @@ function itemLine(spec: InfographicSpec, i: Item, n: number): string {
 /** Alt text: what the infographic is and its items, at most 300 characters (cut at a word). */
 export function altFor(spec: InfographicSpec): string {
   const head = `${NOUN[spec.layout]}: ${spec.title || "untitled"}.`;
-  const body = spec.items.map((i, k) => itemLine(spec, i, k + 1)).filter(Boolean).join("; ");
+  const body = spec.items.map((i, k) => itemLine(spec, i, k + 1)).filter(Boolean).join(spec.layout === "architecture" ? " → " : "; ");
   const full = body ? `${head} ${body}.` : head;
   if (full.length <= 300) return full;
   return `${full.slice(0, 298).replace(/[\s,;:]+\S*$/, "")}…`;
@@ -210,6 +252,7 @@ export function textEquivalent(spec: InfographicSpec): string {
   const lines = [spec.title, spec.subtitle, spec.layout === "comparison" ? `${spec.headers[0]} vs ${spec.headers[1]}` : ""].filter(Boolean);
   spec.items.forEach((i, k) => {
     if (spec.layout === "comparison") lines.push(`- ${i.label}: ${spec.headers[0]}: ${i.value}; ${spec.headers[1]}: ${i.detail}`);
+    else if (spec.layout === "architecture") lines.push(`${k + 1}. ${[i.label, componentsOf(i.value).join(", "), i.detail].filter(Boolean).join(" — ")}${k < spec.items.length - 1 ? " →" : ""}`);
     else lines.push(`${spec.layout === "process" ? `${k + 1}.` : "-"} ${[spec.layout === "stats" ? i.value : "", i.label, spec.layout !== "stats" ? i.value : "", i.detail].filter(Boolean).join(" — ")}`);
   });
   if (spec.source) lines.push(`Source: ${spec.source}`);

@@ -125,13 +125,37 @@ and is cut at a sentence if the rewrite still fails; the crew's avoid list is ke
 without "(e.g. …)" asides, because image models tend to draw what a prompt names. "Improve my prompt with AI" off skips
 all of this and sends the person's words.
 
+## Plan images (D-143)
+
+🧭 in the post and page editors' toolbar works out, from the text being written (saved or not), where a visual would
+help, and lists it: one suggestion per top-level section at most, each with the reason, and every section it leaves out
+with its reason. No model is called for the plan (`src/lib/media-gen/plan.ts`, pure):
+
+| The section has | Suggested | Made by |
+|---|---|---|
+| system terms and an architecture heading ("Architecture", "How it works", "Pipeline"…), or many terms | Architecture diagram | the site draws it (infographic layout `architecture`), with the article's own names |
+| 3+ numbered steps | Process infographic | drawn |
+| a heading that compares options (no table) | Comparison infographic | drawn |
+| dates or versions in order | Timeline infographic | drawn |
+| 4+ figures | Key numbers infographic | drawn |
+| 250+ words and none of the above | one illustration (News illustration for news) | the image model, through the Visual crew |
+| no cover | a cover | the image model |
+
+It never suggests replacing a cover, and skips short sections (under 80 words), sections that already have an image,
+figure, gallery or video, sections with a table, a second drawing of the same layout, an illustration straight after
+another, and more than about one visual per 350 words (sections that already have one count). Starting a suggestion
+opens the usual Generate image or Make an infographic dialog with the section as its focus; what the author accepts
+(with its alt text) goes at the end of that section, found by its heading, in both the visual and the Markdown mode.
+The post or page changes only when it is saved.
+
 ## Infographics (D-141)
 
 Infographics are **drawn by the web app**, not by the image model, so every label and number is exactly what the
 author wrote. In the post and page editors: 📊 in the toolbar or Insert → *Infographic* (inline; portrait by default),
 and *Make an infographic cover* under Featured image (landscape).
 
-1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, or "Choose for me"),
+1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, architecture or flow,
+   or "Choose for me"),
    a shape (16:9 1600×900, 4:5 1080×1350, 1:1 1080×1080) and light or dark colours.
 2. **✨ Draft from the text** (the SEO agent, or LiteLLM): reads the article's current text (saved or not) and an
    optional focus (prefilled with the selected text or the current section). With the SEO agent (D-142) the **Visual
@@ -152,8 +176,26 @@ and *Make an infographic cover* under Featured image (landscape).
 | Preview and keep | `src/lib/infographics/service.ts`, `src/app/api/admin/media-gen/infographics/` |
 | Dialog | `src/components/admin/GenerateInfographicDialog.tsx` |
 
+**Architecture or flow** (D-143) is the exact technical diagram: stages joined by arrows, left to right on a wide shape
+and top to bottom on a tall one. Each stage has a name, up to four components (comma-separated, one box each) and an
+optional note. A drafted diagram keeps only the components the article names (`checkNames`); the rest are listed as
+left out. The spec is the editable source (Mermaid is not rendered: it needs a browser to lay out).
+
 Limits: 20 drafts per author per 10 minutes, 60 previews per 5 minutes. Only Latin text renders offline (other scripts
 and emoji make next/og fetch a font).
+
+## Pages, news and labels (D-143)
+
+- **Pages.** A job can be for a static page (`pageSlug`, column `media_generation_job.page_slug`): the crew then reads
+  the page's title, description and text as the article, and History can be filtered by page. A job is for a post or a
+  page, never both. The page editor sends it for saved pages.
+- **News illustration** (purpose `news`): an editorial illustration (Editorial look) that must never pass for a
+  photograph of a real event or person; the Photorealistic and Cinematic looks are refused for it. Plan images
+  suggests it for news stories.
+- **“AI-generated” label.** `media.ai_generated` is true for images and videos a model made (a kept generation, a news
+  desk AI cover; migration 0067 filled it for existing rows). Readers see a small "AI-generated" label on such images in
+  articles and pages (`ContentImage`) and on listing cards (`CoverImage`). Drawn infographics and uploads are never
+  labelled. Settings → AI & models → AI image labels (`MEDIA_AI_LABEL_OFF`) switches it off.
 
 ## Storage
 
@@ -170,6 +212,28 @@ site, jobs at once per author and (optionally) for the site, attempts, timeouts.
 requests, files, sizes, duration, attempts, and LiteLLM's reported cost when it reports one (image calls usually do;
 video often does not). Budgets in money are LiteLLM's.
 
+## Metrics (D-143)
+
+Per pod, around every call to LiteLLM's media API: `jithendar_media_backend_requests_total{endpoint, outcome}` and
+`jithendar_media_backend_request_duration_seconds{endpoint}` (endpoint `images`, `edits`, `videos`, `video_status`,
+`video_content`, `model_info`; outcome `ok` or the error code). From the database, the same on every replica:
+`jithendar_media_jobs_active{kind}`, `jithendar_media_jobs_24h{kind, status}`, `jithendar_media_job_failures_24h{kind,
+error_code}`, `jithendar_media_job_queue_wait_seconds_24h{kind, stat}` and `jithendar_media_job_run_seconds_24h{kind,
+stat}` (avg, max), `jithendar_media_job_restarts_24h{kind}`, `jithendar_media_job_retries_24h{kind}`,
+`jithendar_media_cost_usd_24h{kind}`, `jithendar_media_ai_generated_files` and `_bytes`. Logs carry the job id; the
+crew's spans and model calls are in AI & SEO → Runs and Jaeger. No prompt, key, user or job id is a label.
+
+## Review 2026-12-03 (D-143)
+
+An owner brief asked for a complete image generation platform through LiteLLM. What already met it: LiteLLM as the only
+gateway with the alias's mode checked and no provider key in the CMS (D-110/D-112); background jobs on the Visual crew,
+one pod per run on the Ubuntu 26.04 crews image (D-114/D-117), with cancel, dedupe, limits, restarts and attempts;
+review and alt text from the image; R2 storage with usage tracking, AVIF/WebP variants when served and expiring
+temporary results; covers and inline images in the post, page and news editors; drawn infographics (D-141/D-142);
+audit logging. What D-143 added is listed above. Known limits: no Mermaid or SVG export; generation of several
+suggestions at once is not offered (one image at a time); the news desk's legacy cover path
+(`/news/images/generate`, used only by the retired per-story news flows' desk code) still calls LiteLLM directly.
+
 ## Where the code is
 
 | Concern | Where |
@@ -178,11 +242,14 @@ video often does not). Budgets in money are LiteLLM's.
 | Options from LiteLLM, limits, presets | `src/lib/media-gen/capabilities.ts`, `catalog.ts` |
 | Generation service (call, validate, store, keep) | `src/lib/media-gen/service.ts` |
 | Jobs, watchdog, history, featured image | `src/lib/media-gen/jobs.ts`, `direct.ts`, `usage.ts` |
+| Image plans (D-143) | `src/lib/media-gen/plan.ts`, `src/components/admin/media-gen/ImagePlanDialog.tsx`, `editor/BlockEditor.tsx` |
+| AI labels (D-143) | `src/lib/media-gen/labels.ts`, `src/components/ContentImage.tsx`, `CoverImage.tsx`, `src/lib/content/db-source.ts` |
+| Metrics (D-143) | `src/lib/metrics.ts` (`recordMediaBackend`, `mediaGauges`) |
 | Agent callbacks | `src/lib/media-gen/callbacks.ts` (routes in `src/lib/seo-agent/internal-server.ts`) |
 | Admin API | `src/app/api/admin/media-gen/…` |
 | UI | `src/app/admin/media/generate/`, `src/components/admin/media-gen/`, `GenerateImageDialog.tsx`, `GenerateVideoDialog.tsx`, Settings section `media-generation` |
 | Crew and flows | `seo-agent/app/crews/visual.py`, `seo-agent/app/flows/media.py` |
-| Schema | migration `0047_media_generation_jobs.sql` |
+| Schema | migrations `0047_media_generation_jobs.sql`, `0066_media_job_infographic.sql`, `0067_media_ai_generated.sql` |
 
 ## Troubleshooting
 

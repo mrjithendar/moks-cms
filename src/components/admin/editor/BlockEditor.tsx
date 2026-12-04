@@ -9,6 +9,9 @@ import { Markdown } from "@tiptap/markdown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadMedia } from "@/app/admin/_actions/shared";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import type { FeaturedImage } from "@/db/schema";
+import type { LayoutId } from "@/lib/infographics/spec";
+import { insertAtSectionEnd, planImages, sectionEndIndex, type Block, type ContentKind, type PlanSlot, type SectionTarget } from "@/lib/media-gen/plan";
 import { editorExtensions, fidelity, isSafeUrl, ProtectedBlock } from "@/lib/editor/markdown";
 import { parseFaqSource } from "@/lib/mdx/faq";
 import { embedUrl } from "@/lib/mdx/shortcodes";
@@ -17,6 +20,7 @@ import { EMPTY_FAQ, FaqDialog } from "./FaqDialog";
 import { GenerateImageDialog, type GenerateOptions } from "../GenerateImageDialog";
 import { GenerateInfographicDialog } from "../GenerateInfographicDialog";
 import { GenerateVideoDialog, type InsertedVideo } from "../GenerateVideoDialog";
+import { ImagePlanDialog } from "../media-gen/ImagePlanDialog";
 import { MediaPicker } from "../MediaPicker";
 
 /* ---------------------------------------------------------------------------------------------
@@ -252,11 +256,13 @@ function Tool({ label, active, onClick, children, disabled }: { label: string; a
   );
 }
 
-/** The two "Generate" buttons; each is shown disabled with the reason as its tooltip when it is not configured. */
-type GenerateTools = { image: { enabled: boolean; reason?: string }; video?: { enabled: boolean; reason?: string }; infographic?: { enabled: boolean; reason?: string }; onImage: () => void; onVideo: () => void; onInfographic: () => void };
-function GenerateTools({ image, video, infographic, onImage, onVideo, onInfographic }: GenerateTools) {
+/** The "Generate" buttons; each is shown disabled with the reason as its tooltip when it is not configured. */
+type GenerateTools = { image: { enabled: boolean; reason?: string }; video?: { enabled: boolean; reason?: string }; infographic?: { enabled: boolean; reason?: string }; onImage: () => void; onVideo: () => void; onInfographic: () => void; onPlan?: () => void };
+function GenerateTools({ image, video, infographic, onImage, onVideo, onInfographic, onPlan }: GenerateTools) {
+  const canPlan = image.enabled || Boolean(infographic?.enabled);
   return (
     <>
+      {onPlan && <Tool label={canPlan ? "Plan images: where an image, a diagram or an infographic would help this text (D-143)" : (image.reason ?? "Image generation is not configured.")} onClick={onPlan} disabled={!canPlan}>🧭</Tool>}
       <Tool label={image.enabled ? "Generate an image with AI for the selected text or this section" : (image.reason ?? "Image generation is not configured.")} onClick={onImage} disabled={!image.enabled}>✨🖼</Tool>
       {infographic && <Tool label={infographic.enabled ? "Make an infographic (exact words and numbers) from the selected text, this section or the whole text" : (infographic.reason ?? "Infographics are not available here.")} onClick={onInfographic} disabled={!infographic.enabled}>📊</Tool>}
       {video && <Tool label={video.enabled ? "Generate a short video or GIF-style loop with AI for the selected text or this section" : (video.reason ?? "Video generation is not configured.")} onClick={onVideo} disabled={!video.enabled}>✨🎬</Tool>}
@@ -373,6 +379,24 @@ async function pixelSize(url: string): Promise<{ width: number; height: number }
   return { width: img.naturalWidth, height: img.naturalHeight };
 }
 
+/**
+ * "Plan images" (D-143): what the text is (an article, a news story or a page), whether it has a cover, and how to set
+ * one. Without it the editor offers no plan.
+ */
+export type ImagePlanOptions = { kind: ContentKind; hasCover: boolean; setCover: (image: FeaturedImage) => void };
+
+/** Where a section ends among the document's top-level blocks (lib/media-gen/plan.ts), as a document position. */
+function sectionPos(e: Editor, target: SectionTarget): number | null {
+  const blocks: Block[] = [];
+  const offsets: number[] = [];
+  e.state.doc.forEach((node, offset) => {
+    offsets.push(offset);
+    blocks.push(node.type.name === "heading" ? { heading: { level: Number(node.attrs.level), text: node.textContent } } : {});
+  });
+  const at = sectionEndIndex(blocks, target);
+  return at === null ? null : at < offsets.length ? offsets[at]! : e.state.doc.content.size;
+}
+
 export function BlockEditor({
   value,
   onChange,
@@ -385,15 +409,19 @@ export function BlockEditor({
   mediaContext: string;
   placeholder?: string;
   /** "Generate image" (toolbar, slash command and image picker) and "Generate video": background jobs through LiteLLM. */
-  generate?: GenerateOptions & { title: string; summary: string };
+  generate?: GenerateOptions & { title: string; summary: string; plan?: ImagePlanOptions };
 }) {
   const check = useMemo(() => fidelity(value), []); // eslint-disable-line react-hooks/exhaustive-deps -- checked once, on open
   const [mode, setMode] = useState<Mode>(check.lossless ? "visual" : "source");
   const [picker, setPicker] = useState(false);
   /** Open "Generate" dialog. `hint` is set for in-article generation (the selection or section); the picker's own button has none. */
-  const [generating, setGenerating] = useState<{ kind: "image" | "video"; hint?: string } | null>(null);
-  /** Open "Make an infographic" dialog, with the selection or section as its focus (D-141). */
-  const [infographic, setInfographic] = useState<{ hint: string } | null>(null);
+  const [generating, setGenerating] = useState<{ kind: "image" | "video"; hint?: string; purpose?: string } | null>(null);
+  /** Open "Make an infographic" dialog, with the selection or section as its focus (D-141), and a plan's layout (D-143). */
+  const [infographic, setInfographic] = useState<{ hint: string; layout?: LayoutId } | null>(null);
+  /** "Plan images" (D-143): the list is open; suggestions made in this session; the one being made now. */
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planDone, setPlanDone] = useState<ReadonlySet<string>>(() => new Set());
+  const [slot, setSlot] = useState<PlanSlot | null>(null);
   /** The FAQ block's form, for a new block (D-130). */
   const [faqOpen, setFaqOpen] = useState(false);
   /** `file` is set for a pasted or dropped image: it is uploaded (with the alt text) when the author clicks Insert. */
@@ -421,9 +449,27 @@ export function BlockEditor({
     openPastedRef.current = openPasted;
   });
 
-  function closeImageDialog() {
+  function closeImageDialog(inserted = false) {
     if (imageDialog?.file) URL.revokeObjectURL(imageDialog.src);
     setImageDialog(null);
+    if (slot) slotEnded(inserted);
+  }
+
+  /** The plan's suggestion is done (made, or given up): back to the plan, which reflects the text as it is now. */
+  function slotEnded(made: boolean) {
+    if (!slot) return;
+    if (made) setPlanDone((d) => new Set(d).add(slot.id));
+    setSlot(null);
+    setPlanOpen(true);
+  }
+
+  /** Start one of the plan's suggestions in the usual dialog, with its section as the focus. */
+  function startSlot(s: PlanSlot) {
+    setPlanOpen(false);
+    setPasteError(null);
+    setSlot(s);
+    if (s.type === "drawn") setInfographic({ hint: s.focus, layout: s.layout });
+    else setGenerating({ kind: "image", hint: s.placement.kind === "cover" ? undefined : s.focus, purpose: s.purpose });
   }
 
   async function confirmImage(img: { src: string; alt: string; caption: string; align: string; size: string }): Promise<string | null> {
@@ -437,7 +483,7 @@ export function BlockEditor({
       if (!r.ok) return r.error;
       insertImage({ ...img, src: r.src });
     } else insertImage(img);
-    closeImageDialog();
+    closeImageDialog(true);
     return null;
   }
 
@@ -455,6 +501,14 @@ export function BlockEditor({
     setPasteError(null);
     setInfographic({ hint: generationHint() });
   }
+  function openPlan() {
+    if (!generate?.plan) return;
+    setPasteError(null);
+    setPlanOpen(true);
+  }
+  // The plan is worked out from the text as it is now, while the list is shown (no model, no cost).
+  const plan = planOpen && generate?.plan ? planImages({ title: generate.title, summary: generate.summary, body: value, hasCover: generate.plan.hasCover, kind: generate.plan.kind }) : null;
+
   const ui: InserterUi = { pickImage: () => setPicker(true), generateImage: () => openGenerate("image"), generateVideo: () => openGenerate("video"), infographic: openInfographic, faq: () => setFaqOpen(true), ask: (q) => setAsk({ ...q, values: {} }) };
   const uiRef = useRef(ui);
   useEffect(() => {
@@ -594,10 +648,19 @@ export function BlockEditor({
   function insertImage(img: { src: string; alt: string; caption: string; align: string; size: string }) {
     if (!editor) return;
     const md = `![${img.alt.replace(/[\][\n]/g, "")}](${img.src})`;
+    const figure = img.caption || img.align !== "center" || img.size !== "large" ? `:::figure{caption="${attr(img.caption)}" align="${img.align}" size="${img.size}"}\n${md}\n:::` : null;
+    // A plan's suggestion (D-143) goes at the end of its section, wherever the cursor is.
+    const target = slot?.placement.kind === "section" ? slot.placement : null;
     if (mode === "source") {
-      const next = `${latest.current.trimEnd()}\n\n${img.caption || img.align !== "center" || img.size !== "large" ? `:::figure{caption="${attr(img.caption)}" align="${img.align}" size="${img.size}"}\n${md}\n:::` : md}\n`;
+      const placed = target ? insertAtSectionEnd(latest.current, target, figure ?? md) : null;
+      const next = placed ?? `${latest.current.trimEnd()}\n\n${figure ?? md}\n`;
       latest.current = next;
       onChange(next);
+      return;
+    }
+    const at = target ? sectionPos(editor, target) : null;
+    if (at !== null) {
+      editor.chain().focus().insertContentAt(at, figure ? { type: "protectedBlock", attrs: { source: figure } } : { type: "image", attrs: { src: img.src, alt: img.alt } }).run();
     } else if (img.caption || img.align !== "center" || img.size !== "large") {
       insertShortcode(editor, `:::figure{caption="${attr(img.caption)}" align="${img.align}" size="${img.size}"}\n${md}\n:::`);
     } else {
@@ -634,11 +697,11 @@ export function BlockEditor({
           </div>
           <div className="min-w-0 flex-1">
             {mode === "visual" && editor && <Toolbar editor={editor} onInsert={() => setInserter(true)} onLink={setLink} onImage={() => setPicker(true)} onImageAlt={setImageAlt}
-              generate={generate && { image: generate, video: generate.video, infographic: generate.infographic, onImage: () => openGenerate("image"), onVideo: () => openGenerate("video"), onInfographic: openInfographic }} />}
+              generate={generate && { image: generate, video: generate.video, infographic: generate.infographic, onImage: () => openGenerate("image"), onVideo: () => openGenerate("video"), onInfographic: openInfographic, onPlan: generate.plan ? openPlan : undefined }} />}
             {mode === "source" && (
               <div className="flex gap-1">
                 <Tool label="Insert image" onClick={() => setPicker(true)}>🖼</Tool>
-                {generate && <GenerateTools image={generate} video={generate.video} infographic={generate.infographic} onImage={() => openGenerate("image")} onVideo={() => openGenerate("video")} onInfographic={openInfographic} />}
+                {generate && <GenerateTools image={generate} video={generate.video} infographic={generate.infographic} onImage={() => openGenerate("image")} onVideo={() => openGenerate("video")} onInfographic={openInfographic} onPlan={generate.plan ? openPlan : undefined} />}
               </div>
             )}
           </div>
@@ -693,21 +756,32 @@ export function BlockEditor({
         generate={generate && { enabled: generate.enabled, reason: generate.reason, onClick: () => { setPicker(false); setGenerating({ kind: "image", hint: generationHint() }); } }}
         onSelect={(item) => { setPicker(false); setImageDialog({ src: item.src, alt: item.alt, width: item.width, height: item.height }); }} />
       {generate && (
-        <GenerateImageDialog open={generating?.kind === "image"} onClose={() => setGenerating(null)} title={generate.title} summary={generate.summary} context={mediaContext}
-          options={generate} replacing={false} acceptLabel="Insert image" hint={generating?.hint}
-          onAccept={(img) => { setGenerating(null); setImageDialog({ src: img.src, alt: img.alt, width: img.width, height: img.height }); }} />
+        <GenerateImageDialog open={generating?.kind === "image"} onClose={() => { setGenerating(null); slotEnded(false); }} title={generate.title} summary={generate.summary} context={mediaContext}
+          options={generate} replacing={slot?.placement.kind === "cover" && generate.plan?.hasCover === true} acceptLabel={slot?.placement.kind === "cover" ? "Use as cover" : "Insert image"} hint={generating?.hint} purpose={generating?.purpose}
+          onAccept={(img) => {
+            setGenerating(null);
+            if (slot?.placement.kind === "cover" && generate.plan) {
+              generate.plan.setCover(img);
+              slotEnded(true);
+            } else setImageDialog({ src: img.src, alt: img.alt, width: img.width, height: img.height });
+          }} />
       )}
       {generate?.infographic?.enabled && (
-        <GenerateInfographicDialog open={Boolean(infographic)} onClose={() => setInfographic(null)} title={generate.title} summary={generate.summary} body={value} hint={infographic?.hint} context={mediaContext}
-          canDraft={generate.infographic.draft} defaultShape="portrait"
+        <GenerateInfographicDialog open={Boolean(infographic)} onClose={() => { setInfographic(null); slotEnded(false); }} title={generate.title} summary={generate.summary} body={value} hint={infographic?.hint} context={mediaContext}
+          canDraft={generate.infographic.draft} defaultShape={infographic?.layout === "architecture" ? "landscape" : "portrait"} defaultLayout={infographic?.layout ?? "auto"}
           onAccept={(img) => { setInfographic(null); setImageDialog({ src: img.src, alt: img.alt, width: img.width, height: img.height }); }} />
+      )}
+      {plan && (
+        <ImagePlanDialog open={planOpen} onClose={() => setPlanOpen(false)} plan={plan} done={planDone} onStart={startSlot}
+          canImage={{ enabled: Boolean(generate?.enabled), reason: generate?.reason }}
+          canDraw={{ enabled: Boolean(generate?.infographic?.enabled), reason: generate?.infographic?.reason ?? "Infographics are not available here." }} />
       )}
       {generate?.video && (
         <GenerateVideoDialog open={generating?.kind === "video"} onClose={() => setGenerating(null)} title={generate.title} hint={generating?.hint ?? ""} context={mediaContext}
           options={generate.video} postId={generate.postId} onInsert={(v) => { setGenerating(null); insertVideo(v); }} />
       )}
       {faqOpen && <FaqDialog initial={EMPTY_FAQ} applyLabel="Insert" onClose={() => setFaqOpen(false)} onApply={(source) => { setFaqOpen(false); if (editor) insertShortcode(editor, source); }} />}
-      {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={closeImageDialog} onInsert={confirmImage} />}
+      {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={() => closeImageDialog()} onInsert={confirmImage} />}
 
       {ask && (
         <Dialog open onClose={() => setAsk(null)} title={ask.title} size="md"

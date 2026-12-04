@@ -1,6 +1,6 @@
 import "server-only";
 import type { CSSProperties, ReactNode } from "react";
-import { layoutOf, SHAPES, THEMES, type InfographicSpec, type Item } from "./spec";
+import { componentsOf, layoutOf, SHAPES, THEMES, type InfographicSpec, type Item } from "./spec";
 
 /**
  * Draw an infographic spec (lib/infographics/spec.ts) into a PNG with next/og (Satori + Resvg): the same renderer as
@@ -157,6 +157,65 @@ function Checklist({ spec, c }: { spec: InfographicSpec; c: Ctx }) {
   );
 }
 
+/** An arrow as inline SVG (Satori draws SVG paths; it does not draw border triangles): right, or down when stacked. */
+function Arrow({ c, down }: { c: Ctx; down: boolean }) {
+  const len = 56 * c.s;
+  const wide = 30 * c.s;
+  const bar = 6 * c.s;
+  const head = 20 * c.s;
+  const m = wide / 2;
+  const d = `M0 ${m - bar / 2} H${len - head} V0 L${len} ${m} L${len - head} ${wide} V${m + bar / 2} H0 Z`;
+  return (
+    <div style={box({ alignItems: "center", justifyContent: "center", width: down ? "100%" : len, minWidth: down ? 0 : len, height: down ? len : "auto", minHeight: down ? len : 0 })}>
+      <svg width={down ? wide : len} height={down ? len : wide} viewBox={down ? `0 0 ${wide} ${len}` : `0 0 ${len} ${wide}`}>
+        <path d={d} fill={c.t.accent} transform={down ? `rotate(90 ${wide / 2} ${wide / 2})` : undefined} />
+      </svg>
+    </div>
+  );
+}
+
+/** One component: a rounded box with its name, exactly as written. */
+function Component({ name, c, size }: { name: string; c: Ctx; size: number }) {
+  return (
+    <div style={box({ alignItems: "center", justifyContent: "center", background: c.t.card, border: `${2 * c.s}px solid ${c.t.line}`, borderLeft: `${6 * c.s}px solid ${c.t.accent}`, borderRadius: 12 * c.s, padding: `${12 * c.s}px ${14 * c.s}px`, fontSize: size, fontWeight: 700, lineHeight: 1.15, textAlign: "center", overflow: "hidden" })}>
+      {name}
+    </div>
+  );
+}
+
+/**
+ * Architecture or flow (D-143): each item is a stage (its label as a header), its components as boxes, and its detail
+ * as a short note; stages are joined by arrows. Side by side on a wide shape, stacked otherwise, each stage as tall as
+ * its content and the whole centred. The names are the spec's words only, so the diagram says exactly what the
+ * article says.
+ */
+function Architecture({ spec, c }: { spec: InfographicSpec; c: Ctx }) {
+  const n = spec.items.length;
+  const down = !c.wide;
+  const name = (down ? (n > 4 ? 21 : 25) : n > 4 ? 19 : n > 3 ? 22 : 27) * c.s;
+  const stage = (i: Item, k: number) => {
+    const parts = componentsOf(i.value);
+    return (
+      <div key={`s${k}`} style={box({ flexDirection: "column", flexGrow: down ? 0 : 1, flexShrink: 1, flexBasis: down ? "auto" : 0, minWidth: 0, background: c.t.accentSoft, border: `${2 * c.s}px solid ${c.t.line}`, borderRadius: 18 * c.s, padding: `${14 * c.s}px ${14 * c.s}px ${8 * c.s}px` })}>
+        <Text style={{ fontSize: (n > 4 ? 17 : 20) * c.s, fontWeight: 800, color: c.t.accent, textTransform: "uppercase", letterSpacing: 1.5, lineHeight: 1.2, marginBottom: 12 * c.s }}>{i.label}</Text>
+        <div style={box({ flexDirection: down ? "row" : "column", flexWrap: down ? "wrap" : "nowrap" })}>
+          {(parts.length ? parts : [i.label]).map((p, j) => (
+            <div key={j} style={box({ flexDirection: "column", marginBottom: 10 * c.s, marginRight: down ? 10 * c.s : 0 })}>
+              <Component name={p} c={c} size={name} />
+            </div>
+          ))}
+        </div>
+        {i.detail ? <Text style={{ fontSize: (n > 4 ? 16 : 19) * c.s, color: c.t.muted, lineHeight: 1.3, marginBottom: 8 * c.s }}>{i.detail}</Text> : null}
+      </div>
+    );
+  };
+  return (
+    <div style={box({ flexDirection: down ? "column" : "row", alignItems: down ? "stretch" : "center", justifyContent: "center", width: "100%", height: "100%" })}>
+      {spec.items.flatMap((i, k) => [stage(i, k), ...(k < n - 1 ? [<Arrow key={`a${k}`} c={c} down={down} />] : [])])}
+    </div>
+  );
+}
+
 /** The infographic as a React tree for next/og. Exported for tests. */
 export function Infographic({ spec, siteName }: { spec: InfographicSpec; siteName: string }) {
   const t = THEMES[spec.theme];
@@ -164,7 +223,17 @@ export function Infographic({ spec, siteName }: { spec: InfographicSpec; siteNam
   const c: Ctx = { t, s: wide ? 1 : 0.92, wide };
   const s = c.s;
   const body =
-    spec.layout === "stats" ? <Stats spec={spec} c={c} /> : spec.layout === "comparison" ? <Comparison spec={spec} c={c} /> : spec.layout === "checklist" ? <Checklist spec={spec} c={c} /> : <Steps spec={spec} c={c} timeline={spec.layout === "timeline"} />;
+    spec.layout === "stats" ? (
+      <Stats spec={spec} c={c} />
+    ) : spec.layout === "comparison" ? (
+      <Comparison spec={spec} c={c} />
+    ) : spec.layout === "checklist" ? (
+      <Checklist spec={spec} c={c} />
+    ) : spec.layout === "architecture" ? (
+      <Architecture spec={spec} c={c} />
+    ) : (
+      <Steps spec={spec} c={c} timeline={spec.layout === "timeline"} />
+    );
   return (
     <div style={box({ width: "100%", height: "100%", flexDirection: "column", background: t.bg, color: t.text, padding: `${54 * s}px ${64 * s}px ${40 * s}px`, fontFamily: "sans-serif" })}>
       <div style={box({ flexDirection: "column" })}>

@@ -192,6 +192,87 @@ function renderSeo(): string[] {
   return [r.syncSuccess, r.syncFailure, r.syncDuration, r.apiRequests, r.apiErrors, r.recommendations, r.llmRequests, r.llmErrors, r.contentAudits].map((m) => m.render());
 }
 
+// --- Image and video generation (lib/media-gen, D-112 / D-143) -------------------------------------------------------
+// Per-pod counters of the calls to LiteLLM's media API; the job queue's state comes from the database (mediaGauges).
+// Labels: endpoint (fixed list) and outcome ("ok" or a MediaGenError code). Never a prompt, a model key or a job id.
+
+type MediaRegistry = { requests: Counter; duration: Histogram };
+const gm = globalThis as unknown as { __mediaMetrics?: MediaRegistry };
+function mediaRegistry(): MediaRegistry {
+  gm.__mediaMetrics ??= {
+    requests: new Counter("jithendar_media_backend_requests_total", "Requests to LiteLLM's image and video API, by endpoint and outcome (ok, or the error code)."),
+    duration: new Histogram("jithendar_media_backend_request_duration_seconds", "Time LiteLLM took to answer an image or video request, by endpoint.", [0.5, 1, 2.5, 5, 10, 20, 30, 60, 90, 180]),
+  };
+  return gm.__mediaMetrics;
+}
+
+const MEDIA_ENDPOINTS = new Set(["images", "edits", "videos", "video_status", "video_content", "model_info"]);
+
+export function recordMediaBackend(endpoint: string, outcome: string, seconds: number) {
+  const r = mediaRegistry();
+  const e = MEDIA_ENDPOINTS.has(endpoint) ? endpoint : "other";
+  r.requests.inc({ endpoint: e, outcome: safe(outcome) });
+  r.duration.observe({ endpoint: e }, seconds);
+}
+
+function renderMedia(): string[] {
+  const r = mediaRegistry();
+  return [r.requests.render(), r.duration.render()];
+}
+
+/**
+ * The generation queue from the database (the same on every replica, survives restarts): jobs now waiting or running,
+ * and over the last 24 hours by status, failures by code, the wait for a runner and the run time (average and
+ * maximum), runner restarts, extra attempts and what LiteLLM said it cost; plus the AI-generated files kept. Separate
+ * try, so a database without these tables does not mark the database as down.
+ */
+async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>, sql: typeof import("drizzle-orm").sql, rowsOf: typeof import("@/db/rows").rowsOf): Promise<string> {
+  const out: string[] = [];
+  try {
+    const byStatus = rowsOf<{ kind: string; status: string; n: number }>(await db.execute(sql`select kind, status, count(*)::int as n from media_generation_job where created_at > now() - interval '24 hours' group by kind, status`));
+    const failures = rowsOf<{ kind: string; code: string; n: number }>(
+      await db.execute(sql`select kind, coalesce(error_code, 'unknown') as code, count(*)::int as n from media_generation_job where status = 'failed' and created_at > now() - interval '24 hours' group by 1, 2`),
+    );
+    const kinds = rowsOf<{ kind: string; active: number; wait_avg: number | null; wait_max: number | null; run_avg: number | null; run_max: number | null; restarts: number; retries: number; cost: number }>(
+      await db.execute(sql`
+        select kind,
+          count(*) filter (where status in ('pending', 'queued', 'running', 'reviewing'))::int as active,
+          avg(extract(epoch from started_at - created_at)) filter (where recent and started_at is not null)::float8 as wait_avg,
+          max(extract(epoch from started_at - created_at)) filter (where recent and started_at is not null)::float8 as wait_max,
+          avg(extract(epoch from completed_at - started_at)) filter (where recent and status = 'completed' and started_at is not null)::float8 as run_avg,
+          max(extract(epoch from completed_at - started_at)) filter (where recent and status = 'completed' and started_at is not null)::float8 as run_max,
+          coalesce(sum(greatest(dispatches - 1, 0)) filter (where recent), 0)::int as restarts,
+          coalesce(sum(greatest(attempts - 1, 0)) filter (where recent), 0)::int as retries,
+          coalesce(sum((usage->>'costUsd')::numeric) filter (where recent), 0)::float8 as cost
+        from (select *, created_at > now() - interval '24 hours' as recent from media_generation_job) j
+        group by kind`),
+    );
+    const k = (kind: string) => ({ kind: safe(kind) });
+    out.push(
+      gauge("jithendar_media_jobs_active", "Image, video and infographic jobs waiting for or with a runner now, by kind (from the database).", kinds.map((r) => ({ labels: k(r.kind), value: Number(r.active) }))),
+      gauge("jithendar_media_jobs_24h", "Generation jobs created in the last 24 hours, by kind and status (from the database).", byStatus.map((r) => ({ labels: { ...k(r.kind), status: safe(r.status) }, value: Number(r.n) }))),
+      gauge("jithendar_media_job_failures_24h", "Generation jobs that failed in the last 24 hours, by kind and error code (from the database).", failures.map((r) => ({ labels: { ...k(r.kind), error_code: safe(r.code) }, value: Number(r.n) }))),
+      gauge("jithendar_media_job_queue_wait_seconds_24h", "Wait from request to the runner's start, jobs of the last 24 hours, by kind and stat (avg, max).", kinds.flatMap((r) => [{ labels: { ...k(r.kind), stat: "avg" }, value: Number(r.wait_avg ?? 0) }, { labels: { ...k(r.kind), stat: "max" }, value: Number(r.wait_max ?? 0) }])),
+      gauge("jithendar_media_job_run_seconds_24h", "Run time of jobs completed in the last 24 hours, by kind and stat (avg, max).", kinds.flatMap((r) => [{ labels: { ...k(r.kind), stat: "avg" }, value: Number(r.run_avg ?? 0) }, { labels: { ...k(r.kind), stat: "max" }, value: Number(r.run_max ?? 0) }])),
+      gauge("jithendar_media_job_restarts_24h", "Times a job of the last 24 hours was handed to a runner again after its runner stopped reporting, by kind.", kinds.map((r) => ({ labels: k(r.kind), value: Number(r.restarts) }))),
+      gauge("jithendar_media_job_retries_24h", "Extra generation attempts (the reviewer turned every image down) in jobs of the last 24 hours, by kind.", kinds.map((r) => ({ labels: k(r.kind), value: Number(r.retries) }))),
+      gauge("jithendar_media_cost_usd_24h", "What LiteLLM reported the last 24 hours' generation jobs cost, by kind (only calls it priced).", kinds.map((r) => ({ labels: k(r.kind), value: Number(r.cost) }))),
+    );
+  } catch {
+    return "";
+  }
+  try {
+    const [m] = rowsOf<{ n: number; bytes: number }>(await db.execute(sql`select count(*)::int as n, coalesce(sum(size_bytes), 0)::float8 as bytes from media where ai_generated`));
+    out.push(
+      gauge("jithendar_media_ai_generated_files", "Images and videos in the media library made by an image or video model.", [{ value: Number(m?.n ?? 0) }]),
+      gauge("jithendar_media_ai_generated_bytes", "Storage those files use in the media library (originals; variants are made when served).", [{ value: Number(m?.bytes ?? 0) }]),
+    );
+  } catch {
+    /* before migration 0067 */
+  }
+  return out.join("\n");
+}
+
 /** The minimal SpanProcessor shape (avoids depending on @opentelemetry/sdk-trace-base directly). */
 type EndedSpan = { attributes: Record<string, unknown>; duration: [number, number] };
 export const metricsSpanProcessor = {
@@ -231,7 +312,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = `${text}\n${await seoGauges(db, sql, rowsOf)}`;
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -370,6 +451,7 @@ export async function renderMetrics(): Promise<string> {
     r.mail.render(),
     r.comments.render(),
     ...renderSeo(),
+    ...renderMedia(),
     ...renderCacheBus(),
     ...renderPageCache(),
     await databaseGauges(),

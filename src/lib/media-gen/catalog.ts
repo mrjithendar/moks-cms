@@ -35,6 +35,16 @@ export type Purpose = {
 export const PURPOSES: Purpose[] = [
   { id: "featured", label: "Featured image", kinds: ["image"], aspect: 16 / 9, preset: "explainer", description: "The cover of an article: at the top of the post, in listings and in link previews.", guidance: "Show what the article is actually about, at a glance and even as a small thumbnail. Leave a calm margin. Words only where the look has labels, and then the article's own names." },
   { id: "illustration", label: "Article illustration", kinds: ["image"], aspect: 3 / 2, preset: "flat-illustration", description: "An image inside the article that explains one idea or section.", guidance: "Explain the one idea of the section visually, simply enough to grasp in two seconds. No text or labels." },
+  {
+    id: "news",
+    label: "News illustration",
+    kinds: ["image"],
+    aspect: 16 / 9,
+    preset: "editorial",
+    description: "An editorial illustration for a news story: clearly an illustration, never a photograph of the event.",
+    guidance:
+      "Illustrate what the story is about (the technology, the system, the change) as a conceptual editorial illustration. It must read as an illustration at a glance, never as a photograph of a real event, place or person: no photorealism, no real people or their likeness, no logos or brand marks, no fake screenshots, documents or headlines. No text.",
+  },
   { id: "architecture", label: "Technical architecture illustration", kinds: ["image"], aspect: 16 / 9, preset: "isometric", description: "Systems, services and how they connect, as an illustration (not an exact diagram).", guidance: "Components as distinct objects connected by clear flows; consistent iconography; no text, labels, logos or vendor marks (models garble text and logos are trademarks). Say in the alt text that it is an illustration, not a reference diagram." },
   { id: "diagram", label: "Kubernetes and cloud diagram", kinds: ["image"], aspect: 16 / 9, preset: "technical", description: "Clusters, nodes, pods, networks and cloud services, drawn as a clean conceptual picture.", guidance: "Containers, nodes and networks as simple geometric shapes with arrows; no readable text, product logos or official icons. For an exact diagram with labels, use a diagram tool instead." },
   { id: "social", label: "Social media graphic", kinds: ["image"], aspect: 1, preset: "corporate-tech", description: "A square image for posts that link to an article.", guidance: "Bold, simple, readable at phone size; one subject, strong contrast. No text in the image (the post carries the words)." },

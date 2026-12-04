@@ -354,7 +354,7 @@ export async function newsStoreMedia(body: unknown) {
     out[k] = r.src;
     if (k === "hero") hero = { id: r.id, src: r.src };
     // The CMS record says what the image is: AI-generated or a template cover, and whether it is decorative.
-    await db.execute(sql`update media set description = ${`${b.aiGenerated ? `AI-generated image (${b.provider}).` : "Generated template cover (not AI)."}${b.decorative ? " Decorative." : ""} News desk article ${b.articleId}.`}, title = ${`News cover ${k}`} where id = ${r.id}`);
+    await db.execute(sql`update media set description = ${`${b.aiGenerated ? `AI-generated image (${b.provider}).` : "Generated template cover (not AI)."}${b.decorative ? " Decorative." : ""} News desk article ${b.articleId}.`}, title = ${`News cover ${k}`}, ai_generated = ${b.aiGenerated} where id = ${r.id}`);
   }
   if (!hero) throw new CallbackError("No hero image in the upload.", 400, "invalid");
   return { mediaId: hero.id, src: hero.src, variants: out };

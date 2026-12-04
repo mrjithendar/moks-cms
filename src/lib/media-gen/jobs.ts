@@ -46,6 +46,8 @@ const PENDING_GIVE_UP_MS = 15 * 60_000;
 const IMAGE_STALE_MS = 10 * 60_000;
 const VIDEO_STALE_EXTRA_MS = 5 * 60_000;
 const PROMPT_MIN = 10;
+/** Looks that read as real photographs or film footage: refused for news (D-143). */
+const PHOTO_LOOKS = new Set(["photorealistic", "cinematic"]);
 const PROMPT_MAX = 4_000;
 
 const control = z.string().trim().max(200).optional();
@@ -63,6 +65,13 @@ export const jobInput = z.object({
   seconds: z.string().trim().max(4).optional(),
   referenceMediaId: z.string().uuid().optional(),
   postId: z.string().uuid().optional(),
+  /** A static page (D-143): its text is the brief's article, like a post's. A job is for a post or a page, not both. */
+  pageSlug: z
+    .string()
+    .trim()
+    .max(100)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .optional(),
   source: z.enum(["prompt", "title", "summary", "content"]).default("prompt"),
   /** crew: the Visual crew writes the brief and the prompt; direct: the prompt as written (plus the preset). */
   mode: z.enum(["crew", "direct"]).default("crew"),
@@ -105,6 +114,13 @@ async function articleOf(postId: string) {
   return p && !p.deletedAt ? p : null;
 }
 
+/** A static page as the brief's article (D-143): the same fields a post gives. */
+async function pageOf(slug: string) {
+  const db = await getDb();
+  const [p] = await db.select({ slug: schema.page.slug, title: schema.page.title, description: schema.page.description, body: schema.page.body, deletedAt: schema.page.deletedAt }).from(schema.page).where(eq(schema.page.slug, slug));
+  return p && !p.deletedAt ? p : null;
+}
+
 /** Markdown/MDX to plain text, for the brief (never shown as HTML). */
 export function plainText(md: string, max = 6_000): string {
   return md
@@ -140,6 +156,8 @@ function validate(input: JobInput, caps: MediaCapabilities, article: { title: st
   }
   const preset = input.preset ? (caps.presets.find((p) => p.id === input.preset) ?? null) : null;
   if (input.preset && !preset) throw new PostError(`The style preset “${input.preset}” is not available.`, 400);
+  // D-143: a news illustration must never pass for a photograph of a real event (or a still from footage of one).
+  if (purpose.id === "news" && preset && PHOTO_LOOKS.has(preset.id)) throw new PostError(`A news illustration must not look like a photograph: choose another look than “${preset.label}”.`, 400);
   const c = kc.controls as { sizes: string[]; quality?: string[]; outputFormat?: string[]; background?: boolean; reference: boolean; maxCount?: number; seconds?: string[] };
   const size = input.size ?? nearestSize(c.sizes, purpose.aspect);
   if (size && !c.sizes.includes(size)) throw new PostError(`Choose one of the sizes this model offers: ${c.sizes.join(", ")}.`, 400);
@@ -203,9 +221,11 @@ export async function createJob(starter: Starter, raw: unknown, deps: JobDeps = 
   const input = parsed.data;
   const caps = deps.caps ?? (await mediaCapabilities({ env: deps.env }));
   // Its text goes into the brief and the prompt: only for a post the person may open (authors: their own).
+  if (input.postId && input.pageSlug) throw new PostError("A generation is for an article or a page, not both.", 400);
   if (input.postId && starter.kind === "person") await (await import("../posts")).getPostRow(starter.actor, input.postId);
-  const article = input.postId ? await articleOf(input.postId) : null;
+  const article = input.postId ? await articleOf(input.postId) : input.pageSlug ? await pageOf(input.pageSlug) : null;
   if (input.postId && !article) throw new PostError("That article no longer exists.", 404);
+  if (input.pageSlug && !article) throw new PostError("That page no longer exists (save it first).", 404);
   const { request, preset, count } = validate(input, caps, article);
   const now = deps.now ?? Date.now();
   const userId = starter.kind === "person" ? starter.actor.id : null;
@@ -236,6 +256,7 @@ export async function createJob(starter: Starter, raw: unknown, deps: JobDeps = 
         prompt,
         request,
         postId: input.postId ?? null,
+        pageSlug: input.pageSlug ?? null,
         source: input.source,
         mode,
         // A direct job runs in this app's queue, not as a flow.
@@ -259,7 +280,7 @@ export async function createJob(starter: Starter, raw: unknown, deps: JobDeps = 
     throw e;
   }
   if (!row) throw new Error("job not recorded");
-  if (starter.kind === "person") await audit(starter.actor, "media.generate.job", row.id, { kind: row.kind, purpose: row.purpose, preset: row.preset, count, mode, postId: row.postId });
+  if (starter.kind === "person") await audit(starter.actor, "media.generate.job", row.id, { kind: row.kind, purpose: row.purpose, preset: row.preset, count, mode, postId: row.postId, pageSlug: row.pageSlug });
   log.info("media generation job created", { jobId: row.id, kind: row.kind, mode, purpose: row.purpose, count, triggeredBy: row.triggeredBy });
   if (!fromFlow) {
     try {
@@ -430,6 +451,7 @@ export async function retryJob(actor: Actor, id: string, deps: JobDeps = {}): Pr
       seconds: r.seconds,
       referenceMediaId: r.referenceMediaId,
       postId: job.postId ?? undefined,
+      pageSlug: job.pageSlug ?? undefined,
       source: job.source,
       mode: job.mode,
       review: r.review !== false,
@@ -484,6 +506,7 @@ export type JobView = {
   preset: string | null;
   request: Record<string, unknown>;
   postId: string | null;
+  pageSlug: string | null;
   source: string;
   mode: "crew" | "direct";
   flow: string | null;
@@ -545,6 +568,7 @@ export function view(j: JobRow, outputs: OutputRow[], media: Map<string, { src: 
     preset: j.preset,
     request: j.request,
     postId: j.postId,
+    pageSlug: j.pageSlug ?? null,
     source: j.source,
     mode: j.mode === "direct" ? "direct" : "crew",
     flow: j.flow,
@@ -596,7 +620,7 @@ function listItem(row: JobRow, thumbnails: string[] = []): JobListItem {
   return { ...(item as Omit<JobView, "outputs" | "brief" | "request">), thumbnails };
 }
 
-export async function listJobs(actor: Actor, filter: { kind?: string; postId?: string; mine?: boolean; status?: string; limit?: number; before?: string } = {}): Promise<JobListItem[]> {
+export async function listJobs(actor: Actor, filter: { kind?: string; postId?: string; pageSlug?: string; mine?: boolean; status?: string; limit?: number; before?: string } = {}): Promise<JobListItem[]> {
   if (!staff(actor)) throw new PostError("Not allowed.", 403);
   const db = await getDb();
   const where: SQL[] = [];
@@ -605,6 +629,7 @@ export async function listJobs(actor: Actor, filter: { kind?: string; postId?: s
   if (filter.kind === "image" || filter.kind === "video" || filter.kind === "infographic") where.push(eq(schema.mediaGenerationJob.kind, filter.kind));
   else where.push(inArray(schema.mediaGenerationJob.kind, ["image", "video"]));
   if (filter.postId && /^[0-9a-f-]{36}$/.test(filter.postId)) where.push(eq(schema.mediaGenerationJob.postId, filter.postId));
+  if (filter.pageSlug && /^[a-z0-9-]{1,100}$/.test(filter.pageSlug)) where.push(eq(schema.mediaGenerationJob.pageSlug, filter.pageSlug));
   if (filter.status === "active") where.push(inArray(schema.mediaGenerationJob.status, [...ACTIVE]));
   else if (filter.status && ([...ACTIVE, ...DONE] as string[]).includes(filter.status)) where.push(eq(schema.mediaGenerationJob.status, filter.status));
   if (filter.before && !Number.isNaN(Date.parse(filter.before))) where.push(lt(schema.mediaGenerationJob.createdAt, new Date(filter.before)));

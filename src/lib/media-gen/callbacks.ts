@@ -56,9 +56,12 @@ export async function mediaJobForAgent(jobId: string, run: string | null) {
   return guarded(async () => {
     const j = await jobForRun(id(jobId), run);
     const db = await getDb();
-    const [p] = j.postId
+    const [post] = j.postId
       ? await db.select({ id: schema.post.id, title: schema.post.title, description: schema.post.description, body: schema.post.body, category: schema.post.category, tags: schema.post.tags }).from(schema.post).where(eq(schema.post.id, j.postId))
       : [];
+    // A static page's job (D-143) reads the page like an article: title, description and text (no category or tags).
+    const [page] = !post && j.pageSlug ? await db.select({ title: schema.page.title, description: schema.page.description, body: schema.page.body }).from(schema.page).where(eq(schema.page.slug, j.pageSlug)) : [];
+    const p = post ?? (page ? { ...page, category: null, tags: [] as string[] } : undefined);
     const env = await (await import("../runtime-settings")).effectiveEnv();
     const caps = await mediaCapabilities({ env, storage: true });
     const purpose = purposeById(j.purpose);

@@ -60,7 +60,7 @@ export function initialValues(over: Partial<FormValues> = {}): FormValues {
 }
 
 /** The request body for POST /api/admin/media-gen/jobs: only what the model offers is sent. */
-export function requestBody(v: FormValues, caps: MediaCapabilities, extra: { postId?: string | null; context?: string; title?: string } = {}) {
+export function requestBody(v: FormValues, caps: MediaCapabilities, extra: { postId?: string | null; pageSlug?: string | null; context?: string; title?: string } = {}) {
   const c = v.kind === "image" ? caps.image.controls : caps.video.controls;
   if (!c) throw new Error((v.kind === "image" ? caps.image.reason : caps.video.reason) ?? "Not available.");
   const img = v.kind === "image" ? caps.image.controls : null;
@@ -89,6 +89,8 @@ export function requestBody(v: FormValues, caps: MediaCapabilities, extra: { pos
     palette: v.palette || undefined,
     avoid: v.avoid || undefined,
     postId: extra.postId || undefined,
+    // A job is for a post or a page (D-143), never both.
+    pageSlug: extra.postId ? undefined : extra.pageSlug || undefined,
     context: extra.context,
     title: extra.title,
   };
