@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { AdminHeader, Card, Stat, Table, td, th } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { filterFrom } from "@/lib/news/analytics-filter";
@@ -61,7 +61,7 @@ export default async function ContentAnalyticsPage({ searchParams }: { searchPar
   return (
     <>
       <AdminHeader title="Content analytics" description={`What content flows drafted in the last ${f.days} days and how it did: your own review decisions, and Search Console / GA4 data once it is published.`} />
-      <CalendarViews current="seo" sub="analytics" />
+      <SeoWorkspace current="analytics">
       <form method="get" className="mb-8 flex flex-wrap items-end gap-3" aria-label="Filters">
         <label className="grid gap-1 text-xs text-fg-subtle">Period
           <select name="days" defaultValue={String(f.days)} className={sel}>{ANALYTICS_PERIODS.map((d) => <option key={d} value={d}>{d === 365 ? "Last year" : `Last ${d} days`}</option>)}</select>
@@ -151,6 +151,7 @@ export default async function ContentAnalyticsPage({ searchParams }: { searchPar
           )}
         </section>
       </div>
+      </SeoWorkspace>
     </>
   );
 }

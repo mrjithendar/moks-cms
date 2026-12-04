@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminHeader, StatusPill } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
+import { FilterBar } from "@/components/seo/FilterBar";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { RecommendationItem } from "@/components/seo/RecommendationItem";
 import { TrendChart } from "@/components/seo/TrendChart";
@@ -11,6 +12,9 @@ export const metadata = { title: "Recommendations" };
 
 const CATEGORIES = ["low_ctr", "striking_distance", "content_decay", "content_gap", "internal_links", "outdated_tech", "quality", "cornerstone_stale", "content_update", "cannibalization"];
 const label = (c: string) => c.replace(/_/g, " ");
+/** The category as a filter chip. */
+const CATEGORY_LABEL: Record<string, string> = { low_ctr: "Low CTR", striking_distance: "Striking distance", content_decay: "Content decay", content_gap: "Content gap", internal_links: "Internal links", outdated_tech: "Outdated tech", quality: "Quality", cornerstone_stale: "Stale cornerstone", content_update: "Content update", cannibalization: "Cannibalization" };
+const STATUSES = ["pending", "approved", "rejected", "all"] as const;
 const fmtVal = (metric: string, v: number | null) => (v === null ? "—" : /ctr|change|overlap/.test(metric) && Math.abs(v) <= 1 ? `${(v * 100).toFixed(1)}%` : Number.isInteger(v) ? Intl.NumberFormat("en").format(v) : v.toFixed(2));
 
 export default async function RecommendationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -26,14 +30,15 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         description="Rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations (when enabled) are labelled and must be verified."
         actions={<ApiButton url="/api/admin/seo/recommendations/generate" label="Generate now" variant="primary" />}
       />
-      <CalendarViews current="seo" sub="recommendations" />
-      <nav aria-label="Filter recommendations" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        <span className="text-fg-subtle">Status:</span>
-        {["pending", "approved", "rejected", "all"].map((s) => <Link key={s} href={filterLink("status", s)} aria-current={status === s ? "true" : undefined} className={status === s ? "font-semibold text-fg" : "underline"}>{s} <span className="tabular-nums text-fg-subtle">({counts[s as keyof typeof counts] ?? 0})</span></Link>)}
-        <span className="text-fg-subtle">Category:</span>
-        <Link href={filterLink("category", "")} className={!sp.category ? "font-semibold text-fg" : "underline"}>all</Link>
-        {CATEGORIES.map((c) => <Link key={c} href={filterLink("category", c)} aria-current={sp.category === c ? "true" : undefined} className={sp.category === c ? "font-semibold text-fg" : "underline"}>{label(c)}</Link>)}
-      </nav>
+      <SeoWorkspace current="recommendations">
+      {/* Status and category narrow the list (D-168: a filter bar, not another row of tabs). */}
+      <FilterBar
+        label="Filter recommendations"
+        groups={[
+          { label: "Status", options: STATUSES.map((s) => ({ label: s[0]!.toUpperCase() + s.slice(1), href: filterLink("status", s), active: status === s, count: counts[s as keyof typeof counts] ?? 0 })) },
+          { label: "Category", options: [{ label: "All", href: filterLink("category", ""), active: !sp.category }, ...CATEGORIES.map((c) => ({ label: CATEGORY_LABEL[c] ?? label(c), href: filterLink("category", c), active: sp.category === c }))] },
+        ]}
+      />
       {d.rows.length === 0 ? <Empty>No recommendations here. Run &ldquo;Generate now&rdquo; after Search Console has synced (content rules also work without Google data).</Empty> : (
         <ol className="space-y-4">
           {d.rows.map((r) => {
@@ -84,6 +89,7 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         </ol>
       )}
       <Pager total={d.total} limit={25} offset={Number(sp.offset) || 0} base={base} />
+      </SeoWorkspace>
     </>
   );
 }

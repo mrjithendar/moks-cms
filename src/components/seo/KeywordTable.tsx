@@ -73,7 +73,7 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
       case "query":
         return (
           <span className="flex flex-wrap items-center gap-1.5">
-            {r.articleId ? <Link data-primary href={`/admin/posts/${r.articleId}/insights`} className="font-medium text-fg hover:underline [overflow-wrap:anywhere]">{r.query}</Link> : <span data-primary className="font-medium text-fg [overflow-wrap:anywhere]">{r.query}</span>}
+            {r.articleId ? <Link data-primary href={`/admin/posts/${r.articleId}/insights`} className="font-medium text-fg hover:underline break-words">{r.query}</Link> : <span data-primary className="font-medium text-fg break-words">{r.query}</span>}
             {r.brand && <Badge>Brand</Badge>}
             {r.tracked && <Badge t="blue">Tracked</Badge>}
           </span>
@@ -154,7 +154,8 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
           <tbody ref={ref} className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.query} data-row tabIndex={0} className="group outline-none hover:bg-surface-muted focus:bg-accent-soft/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
-                {cols.map((c) => <td key={c.key} className={`px-3 ${pad} align-middle text-fg-muted ${c.numeric ? "text-right tabular-nums" : ""}`}>{cell(r, c.key)}</td>)}
+                {/* The query keeps a readable width (D-168: the table sits beside the SEO list); words break only when longer than it. */}
+                {cols.map((c) => <td key={c.key} className={`px-3 ${pad} align-middle text-fg-muted ${c.numeric ? "text-right tabular-nums" : ""} ${c.key === "query" ? "min-w-40" : ""}`}>{cell(r, c.key)}</td>)}
                 <td className={`px-3 ${pad}`}><div className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"><Actions r={r} view={view} days={days} onDone={setMsg} /></div></td>
               </tr>
             ))}
