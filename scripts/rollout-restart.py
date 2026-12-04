@@ -37,6 +37,12 @@ Run = Callable[[list[str]], subprocess.CompletedProcess]
 Say = Callable[[str], None]
 
 
+def say_now(text: str) -> None:
+    # Flushed line by line: in CI stdout is a pipe, and buffered output showed every restart at the time the step ended
+    # (2026-12-04), which hid that the web app had restarted before the release it should have pulled was published.
+    print(text, flush=True)
+
+
 def kubectl(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run([os.environ.get("KUBECTL", "kubectl"), *args], capture_output=True, text=True, check=False)
 
@@ -115,7 +121,7 @@ class Result:
         return "\n".join(lines) + "\n"
 
 
-def restart_all(namespace: str, first: list[str], timeout: str, run: Run = kubectl, say: Say = print) -> Result:
+def restart_all(namespace: str, first: list[str], timeout: str, run: Run = kubectl, say: Say = say_now) -> Result:
     result = Result(namespace)
 
     def echo(*texts: str | None) -> None:  # kubectl's own output, when it has any
