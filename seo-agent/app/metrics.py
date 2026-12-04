@@ -12,6 +12,7 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 REGISTRY = CollectorRegistry(auto_describe=True)
 
 FLOWS = {
+    "editorial_discovery_flow",
     "gsc_sync_flow",
     "ga4_sync_flow",
     "tech_audit_flow",

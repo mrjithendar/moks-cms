@@ -37,6 +37,7 @@ from ..state import (
 from .backup import BackupFlow
 from .crew_test import CrewTestFlow, CrewTestInput
 from .custom import CustomFlow, CustomFlowInput
+from .editorial_discovery import EditorialDiscoveryFlow, EditorialDiscoveryInput
 from .jobs import Ga4SyncFlow, GscSyncFlow, TechAuditFlow
 from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
 from .media import ImageGenerationFlow, VideoGenerationFlow
@@ -105,6 +106,8 @@ SPECS: dict[str, FlowSpec] = {
     # Promotion (docs/seo/PROMOTION.md): one run per article (or one site-wide run); ideas are site-wide.
     "promotion_flow": FlowSpec("promotion_flow", PromotionFlow.create, PromotionInput, lambda i: str(i.get("article_id") or "site")),
     "content_ideas_flow": FlowSpec("content_ideas_flow", ContentIdeasFlow.create, NoInput, _site),
+    # Topic discovery (D-150): X, news, Search Console and ideas into topic candidates. One run at a time.
+    "editorial_discovery_flow": FlowSpec("editorial_discovery_flow", EditorialDiscoveryFlow.create, EditorialDiscoveryInput, _site),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
@@ -118,7 +121,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -194,6 +197,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "gsc_sync_flow": {"label": "Search Console sync", "categories": ["seo", "automation"], "start": "manual", "description": "Imports Google Search Console data."},
     "ga4_sync_flow": {"label": "GA4 sync", "categories": ["seo", "automation"], "start": "manual", "description": "Imports Google Analytics 4 data."},
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
+    "editorial_discovery_flow": {"label": "Topic discovery", "categories": ["content", "research"], "start": "schedule", "description": "Finds topics for the editorial calendar: X trends and searches (only the endpoints the account may call), the content sources' stories, Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},

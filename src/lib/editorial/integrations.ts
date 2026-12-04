@@ -107,8 +107,8 @@ export async function integrationStatuses(): Promise<IntegrationStatus[]> {
       state: !x.token ? "not configured" : failed ? "degraded" : "ok",
       detail: !x.token ? "No bearer token (Settings → Editorial calendar → X API)." : `${x.enabled ? "X topic spikes on" : "X topic spikes off"}, ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.used} request${x.used === 1 ? "" : "s"} this month${x.cap ? ` of ${x.cap}` : ""}.${failed && last?.error ? ` Last run failed: ${last.error}` : ""}`,
       lastSuccessAt: last && last.status !== "failed" ? iso(last.finished_at) : null,
-      // Which endpoints the account may call is checked by the capability probe (topic discovery); a test spends requests.
-      testable: false,
+      // Test = the capability probe (D-150): one request per endpoint, counted against the monthly cap.
+      testable: Boolean(x.token),
     });
   }
 
@@ -196,7 +196,19 @@ async function runTest(id: IntegrationId, deps: TestDeps): Promise<{ ok: boolean
       const r = await (await import("../seo-intel/promotion/reddit")).testReddit(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {});
       return { ok: r.ok, detail: r.message };
     }
-    case "x-api":
-      return { ok: false, detail: "The X API is checked by the capability probe (which endpoints this account may call), not by a test request." };
+    case "x-api": {
+      // Which endpoints this account may call (four requests, counted against X's monthly cap).
+      const { xToken } = await import("../seo-intel/x-topics");
+      const env = deps.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
+      const token = xToken(env);
+      if (!token) return { ok: false, detail: "No X bearer token is set." };
+      const { probeXCapabilities } = await import("./x-api");
+      const { X_ENDPOINT_LABELS } = await import("./discovery-policy");
+      const caps = await probeXCapabilities(token, { fetchImpl: deps.fetchImpl });
+      const entries = Object.entries(caps.endpoints);
+      const open = entries.filter(([, c]) => c?.state === "available" || c?.state === "rate_limited").map(([k]) => X_ENDPOINT_LABELS[k as keyof typeof X_ENDPOINT_LABELS].split(" (")[0]);
+      const refused = entries.find(([, c]) => c?.state === "unauthorized");
+      return refused ? { ok: false, detail: refused[1]!.detail } : { ok: open.length > 0, detail: open.length ? `Open to this account: ${open.join(", ")}. Others: ${entries.filter(([, c]) => !(c?.state === "available" || c?.state === "rate_limited")).map(([k, c]) => `${k} ${c?.state}`).join(", ") || "none"}.` : "No discovery endpoint is open to this account." };
+    }
   }
 }

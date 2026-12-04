@@ -82,6 +82,12 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.x_topics_plan()
     await web.x_topics_check("Kubernetes", "kubernetes")
     await web.x_topics_finish({"spikes": [], "requestsSent": 0, "checked": 0, "refused": [], "notChecked": 0, "status": "succeeded"})
+    # topic discovery (D-150)
+    await web.editorial_discovery_plan()
+    await web.editorial_discovery_x({"kind": "trends", "runId": "run-1", "woeid": 1})
+    await web.editorial_discovery_seo_signals()
+    await web.editorial_discovery_candidates({"runId": "run-1", "candidates": []})
+    await web.editorial_discovery_finish({"runId": "run-1", "status": "succeeded"})
     # promotion
     await web.promo_collect(UUID, 3)
     await web.promo_save_drafts(UUID, [], "run-1")

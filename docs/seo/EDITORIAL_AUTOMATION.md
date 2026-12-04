@@ -81,3 +81,20 @@ Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, 
   `seo.calendar.publish_failed`.
 - Roll back: pause first (the pre-D-148 code schedules every dated item by itself), then the app, then
   `src/db/rollback/0068_editorial_automation.down.sql`.
+
+## Topic discovery (D-150)
+
+`editorial_discovery_flow` (agent; Settings → Editorial calendar → Topic discovery; Run now or a schedule):
+
+| Step | Source | Notes |
+|---|---|---|
+| plan | `GET /editorial/discovery/plan` | switch, X token set (never the token), last capability check, monthly budget, sources, open topics |
+| x | `POST /editorial/discovery/x` | trends per WOEID; per query post counts (velocity) + recent search (engagement); only usable endpoints; refusal stops X for the run |
+| news | content sources | same ingest as news_ingest_flow, then recent clusters (new / update candidate) |
+| seo | `GET /editorial/discovery/seo-signals` | Search Console gaps (Content & links thresholds), content ideas |
+| merge | in the agent | same words; then cosine ≥ the model's `cluster_join_cosine`; against open topics (`mergeInto`); site match via retriever |
+| store | `POST /editorial/discovery/candidates`, `/finish` | `seo_topic_candidates` (status discovered), `seo_sync_jobs` row `editorial_discovery` |
+
+X capability states: available, rate_limited, not_permitted, needs_user_context, no_credits, unauthorized, error
+(setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
+checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `seo_trend_snapshots` (no post text).
