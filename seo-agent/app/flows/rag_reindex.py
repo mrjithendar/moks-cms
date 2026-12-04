@@ -3,7 +3,7 @@
     plan (GET /rag/posts: where the posts go, what happens to each one and why) → index (each post readers can see,
     one at a time) → remove (every other post) → finish (the totals; the run fails when a post could not be synced)
 
-Admin → Settings → Integrations → Hybrid RAG → Reindex all posts starts it; so can Run with parameters and a schedule.
+Admin → Settings → Editorial calendar → Hybrid RAG → Reindex all posts starts it; so can Run with parameters and a schedule.
 
 The web app does the writing: it builds each post's document (a members-only post sends its free preview, noindex
 posts are left out: moks-cms src/lib/rag/sync.ts) and sends it with its own token (POST /rag/posts/sync runs the code
@@ -94,7 +94,7 @@ class RagReindexFlow(SeoFlow[RagReindexState]):
                 s.outcome = "not_configured"
                 rec.detail["reason"] = "no RAG bearer token in the web app"
                 log.info(
-                    "Hybrid RAG is off in the web app (no bearer token under Settings → Integrations → Hybrid RAG): nothing to send",
+                    "Hybrid RAG is off in the web app (no bearer token under Settings → Editorial calendar → Hybrid RAG): nothing to send",
                     extra={"event": "rag_reindex_not_configured"},
                 )
                 return
@@ -291,7 +291,7 @@ class RagReindexFlow(SeoFlow[RagReindexState]):
         n = int(q.get("queued") or 0)
         log.warning(
             f"Stopped at {where}. Handed the {count(len(refs), 'post')} not done yet (this one included) to the web app's background sync: "
-            f"{n:,} queued{f', {len(refs) - n:,} already waiting' if n < len(refs) else ''}. It retries them with its backoff (1, 2, 4 … 60 minutes); Settings → Integrations → Hybrid RAG shows how it goes",
+            f"{n:,} queued{f', {len(refs) - n:,} already waiting' if n < len(refs) else ''}. It retries them with its backoff (1, 2, 4 … 60 minutes); Settings → Editorial calendar → Hybrid RAG shows how it goes",
             extra={"event": "rag_reindex_stopped", "left": len(refs), "queued": n},
         )
         self.state.result.update(left=len(refs), handed_over=n)

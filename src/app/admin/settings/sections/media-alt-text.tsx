@@ -4,7 +4,7 @@ import { Card, StatusPill } from "@/components/admin/ui";
 import { visionModel } from "@/lib/media-gen/alt-text";
 
 /**
- * Settings → AI & models → AI alt text (D-132): the vision model alias (a runtime setting), and what LiteLLM says about
+ * Settings → Editorial calendar → AI alt text (D-132): the vision model alias (a runtime setting), and what LiteLLM says about
  * it, so an admin sees whether Suggest alt text can work before anyone presses it.
  */
 export default async function MediaAltTextSection() {

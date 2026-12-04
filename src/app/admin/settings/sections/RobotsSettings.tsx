@@ -15,7 +15,7 @@ const cap = (d: string) => d.charAt(0).toUpperCase() + d.slice(1);
 const tokens = (p: AiCrawlerPurpose) => AI_CRAWLERS.filter((c) => c.purpose === p).map((c) => c.token).join(", ");
 
 /**
- * Settings → Search & SEO → Robots.txt & AI crawlers (D-124). The preview is buildRobotsTxt() with the same inputs the
+ * Settings → Editorial calendar → Robots.txt & AI crawlers (D-124). The preview is buildRobotsTxt() with the same inputs the
  * route uses (site.json's policy merged with the form's choices, the extra rules, this site's origin), so it is the
  * file production serves after saving; the errors and the blocks that need confirming are checkRobotsSettings(), which
  * the save runs again on the server.

@@ -9,7 +9,7 @@ import { settingsCategoryHref } from "@/lib/settings-areas";
 
 export type RobotsFormState = { ok?: string; error?: string; issues?: string[]; confirmedBlocking?: string[] };
 
-/** Settings → Search & SEO → Robots.txt & AI crawlers (RobotsSettings.tsx). Admins only; the checks are saveRobotsSettings's. */
+/** Settings → Editorial calendar → Robots.txt & AI crawlers (RobotsSettings.tsx). Admins only; the checks are saveRobotsSettings's. */
 export async function saveRobotsAction(_prev: RobotsFormState, form: FormData): Promise<RobotsFormState> {
   const actor = await adminActor();
   const text = (k: string) => String(form.get(k) ?? "");
@@ -21,7 +21,7 @@ export async function saveRobotsAction(_prev: RobotsFormState, form: FormData): 
       extraRules: text("extraRules"),
       confirmBlocking: form.get("confirmBlocking") === "true",
     });
-    revalidatePath(settingsCategoryHref("seo"));
+    revalidatePath(settingsCategoryHref("editorial"));
     return { ok: "Saved. /robots.txt serves it now; Cloudflare's copy is purged when purging is on (Settings → System → Cloudflare cache).", confirmedBlocking: saved.confirmedBlocking };
   } catch (error) {
     if (error instanceof PostError) return { error: error.message, issues: error.issues };

@@ -93,19 +93,17 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
 
   it("makes an address for a section and refuses an unknown one", () => {
     expect(settingsHref("social")).toBe("/admin/settings/access?section=social");
-    expect(settingsHref("llm", "llm-budget")).toBe("/admin/settings/ai?section=llm#llm-budget");
+    expect(settingsHref("llm", "llm-budget")).toBe("/admin/settings/editorial?section=llm#llm-budget");
     expect(() => settingsHref("nope")).toThrow(/Unknown settings section/);
   });
 
-  it("hides the SEO agent's sections, and a category with nothing else, while the agent is not set up", () => {
+  it("hides the SEO agent's sections while the agent is not set up (Editorial calendar keeps the web app's own)", () => {
     const without = visibleCategories({ seoAgent: false });
-    expect(without.map((c) => c.id)).not.toContain("assistants");
-    // LiteLLM's section is the web app's own (D-110): shown with or without the agent.
-    expect(without.find((c) => c.id === "ai")!.sections.map((s) => s.id)).toEqual(["llm", "media-generation", "media-limits", "media-ai-label", "media-alt-text"]);
-    expect(without.find((c) => c.id === "agent")!.sections.map((s) => s.id)).toEqual(["seo-agent"]); // where it is set up
-    expect(without.find((c) => c.id === "seo")!.sections.map((s) => s.id)).toEqual(["verification", "search-console", "robots"]);
+    // LiteLLM, the agent's Connection (where it is set up), X, Reddit, search engines, robots, IndexNow, Hybrid RAG,
+    // image generation and the publishing policy are the web app's own: shown with or without the agent (D-149).
+    expect(without.find((c) => c.id === "editorial")!.sections.map((s) => s.id)).toEqual(["llm", "seo-agent", "x-api", "promotion", "verification", "search-console", "robots", "indexnow", "rag", "media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing"]);
     expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
-    expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).not.toContain("/admin/settings/assistants");
+    expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).toContain("/admin/settings/editorial");
     expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings", label: "All settings", section: "Settings" });
   });
 
@@ -179,11 +177,11 @@ describe("the Settings pages", () => {
 
   it("say how to set up the SEO agent when one of its sections is opened while it is not set up", async () => {
     agentInstalled = false;
-    const html = await page("assistants", "mcp");
+    const html = await page("editorial", "mcp");
     expect(html).toContain("The SEO agent is not set up");
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
     expect(html).not.toContain("Admin server");
-    const ai = await page("ai");
+    const ai = await page("editorial");
     expect(ai).toMatch(/aria-current="page"[^>]*><span[^>]*>LiteLLM</); // the first section it can show
     expect(ai).not.toContain("LLM providers &amp; budget");
   });
@@ -201,8 +199,8 @@ describe("old addresses", () => {
   it("send every old section to the section that has it now, keeping the rest of the query", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
     expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/access?section=social");
-    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/integrations?section=rag&q=kubernetes+ingress");
-    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/ai?section=media-generation");
+    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/editorial?section=rag&q=kubernetes+ingress");
+    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/editorial?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");
     expect(movedTo("/admin/invoices/settings", {})).toBe("/admin/settings/payments?section=invoices");
@@ -216,7 +214,7 @@ describe("old addresses", () => {
       ["/admin/storage", "@/app/admin/storage/page", {}, "/admin/settings/storage?section=media-storage"],
       ["/admin/email", "@/app/admin/email/page", { section: "provider" }, "/admin/settings/email?section=email"],
       ["/admin/invoices/settings", "@/app/admin/invoices/settings/page", {}, "/admin/settings/payments?section=invoices"],
-      ["/admin/automation", "@/app/admin/(growth)/automation/page", { section: "llm-budget", scope: "day" }, "/admin/settings/ai?section=llm&scope=day"], // D-110: the budget card is gone, so no anchor
+      ["/admin/automation", "@/app/admin/(growth)/automation/page", { section: "llm-budget", scope: "day" }, "/admin/settings/editorial?section=llm&scope=day"], // D-110: the budget card is gone, so no anchor
     ];
     for (const [old, mod, query, to] of pages) {
       redirects.length = 0;
@@ -227,7 +225,7 @@ describe("old addresses", () => {
     redirects.length = 0;
     const Mcp = (await import("@/app/admin/(growth)/automation/mcp/page")).default as () => void;
     expect(() => Mcp()).toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/settings/assistants?section=mcp#mcp-clients-h"]);
+    expect(redirects).toEqual(["/admin/settings/editorial?section=mcp#mcp-clients-h"]);
     const Advanced = (await import("@/app/admin/advanced/page")).default as () => void;
     expect(() => Advanced()).toThrow("NEXT_REDIRECT");
     expect(redirects.at(-1)).toBe("/admin/settings");

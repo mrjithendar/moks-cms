@@ -1,6 +1,6 @@
 """The prompt review stage (D-116): before a crew starts, one model call reads its tasks and notes how to make them clearer.
 
-Off until CREW_PROMPT_REVIEW_MODEL names a LiteLLM alias (Settings → AI & models → AI & drafts, or the deployment). The
+Off until CREW_PROMPT_REVIEW_MODEL names a LiteLLM alias (Settings → Editorial calendar → AI & drafts, or the deployment). The
 alias decides which provider and model answer, an OpenAI one for example, as for every call (D-110).
 
 - Every crew starts in crews/common.py `run_crew`, so this covers the built-in and the custom crews.

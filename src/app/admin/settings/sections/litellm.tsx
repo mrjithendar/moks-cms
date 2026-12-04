@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/form";
 import { loadLlmStatus, type LlmStatusLoad } from "@/lib/llm/status";
 
 /**
- * Settings → AI & models → LiteLLM (D-110; "LLM providers & budget" before it). LiteLLM is the site's only LLM gateway:
+ * Settings → Editorial calendar → LiteLLM (D-110; "LLM providers & budget" before it). LiteLLM is the site's only LLM gateway:
  * it holds the providers, models, provider keys, routing and budgets. This page only shows what the web app and the SEO
  * agent each see of it (connection, aliases, their keys' and team's spend and budgets) and links to LiteLLM's own Admin
  * UI, where all of it is changed. No key is shown, and LiteLLM's master key is never used here.
@@ -77,7 +77,7 @@ export function LiteLlmCard({ load }: { load: LlmStatusLoad }) {
     <Card className="mb-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="min-w-0 max-w-3xl text-sm text-fg-muted">
-          Every model call of this site goes through LiteLLM. It chooses the provider and model behind each alias, holds the provider keys and enforces the budgets: change them there. Spend can trail the last calls by up to a minute. Image and video generation are not model calls through LiteLLM (Settings → AI &amp; models → Image generation, Video generation).
+          Every model call of this site goes through LiteLLM. It chooses the provider and model behind each alias, holds the provider keys and enforces the budgets: change them there. Spend can trail the last calls by up to a minute. Image and video generation are not model calls through LiteLLM (Settings → Editorial calendar → Image generation, Video generation).
         </p>
         {load.uiUrl && (
           <a href={load.uiUrl} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-semibold link">

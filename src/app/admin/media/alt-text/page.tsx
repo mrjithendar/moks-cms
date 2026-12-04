@@ -44,7 +44,7 @@ export default async function AltTextPage({ searchParams }: { searchParams: Flas
           <>
             Alt text a vision model suggested for images in the media library. Nothing is written to an image until you accept: check that the text describes what is visible, in at most 125 characters, and names no one. The model is set in{" "}
             <Link href={settingsHref("media-alt-text")} className="link">
-              Settings → AI &amp; models → AI alt text
+              Settings → Editorial calendar → AI alt text
             </Link>
             .
           </>

@@ -178,7 +178,7 @@ class MoksRagIndex:
             raise RuntimeError("the web app is not configured")
         plan = await self.web.rag_posts()
         if not plan.get("configured"):
-            raise RuntimeError("Hybrid RAG is off in the web app: no bearer token under Settings → Integrations → Hybrid RAG")
+            raise RuntimeError("Hybrid RAG is off in the web app: no bearer token under Settings → Editorial calendar → Hybrid RAG")
         posts = [p for p in (plan.get("posts") or []) if isinstance(p, dict) and p.get("collection") and p.get("slug")]
         if article_ids:
             self._articles_cache = None

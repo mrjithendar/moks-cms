@@ -101,7 +101,7 @@ export async function dashboardData(user: { id: string; role: string }) {
         { label: "Email", ok: email.active !== "disabled" || email.envFallback, detail: email.envFallback ? "SMTP (deployment)" : email.active === "disabled" ? "Disabled" : email.active.toUpperCase(), href: "/admin/settings/email?section=email" },
         { label: "Turnstile", ok: Boolean(turnstile.siteKey && turnstile.secret), detail: turnstile.production ? "Production keys" : "Test keys", href: "/admin/settings/access?section=turnstile" },
         { label: "Social sign-in", ok: providers.length > 0, detail: providers.length ? providers.map((x) => (x === "github" ? "GitHub" : "Google")).join(", ") : "Off", href: "/admin/settings/access?section=social" },
-        { label: "Image generation", ok: Boolean(imageModel), detail: imageModel ? `LiteLLM: ${imageModel}` : "Off", href: "/admin/settings/ai?section=media-generation" },
+        { label: "Image generation", ok: Boolean(imageModel), detail: imageModel ? `LiteLLM: ${imageModel}` : "Off", href: "/admin/settings/editorial?section=media-generation" },
         {
           label: "Backups",
           ok: lastBackup?.status === "completed",

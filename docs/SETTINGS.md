@@ -7,16 +7,19 @@ The reorganization itself comes after the decisions at the end, in small pull re
 
 **Status 2026-11-26 (D-106):** decision D2 is done for the admin: every setting is in one Settings area,
 `/admin/settings`, in 13 categories (the 14 below, with "SEO agent", "Assistants" and "Content flows" folded into
-Settings → SEO agent, Assistants and AI & models, and System holding Backups and the Cloudflare cache). The forms moved
+Settings → Editorial calendar, Assistants and AI & models, and System holding Backups and the Cloudflare cache). The forms moved
 unchanged (same actions, stores and values); old addresses redirect. Where each section lives is
 `src/lib/settings-areas.ts`. Fixed on the way: P1.10 (a runtime group's save returns to its section) and the duplicate
 SEO agent endpoint card (P2). Still open, as before: D1, D3–D13, so every behaviour problem in section 3 except those
 two, and the Appearance General split (D9): Settings → General shows those values and links to Appearance. The menu
 paths in the detail files below are those before D-106.
 
-**2026-12-04 (D-148):** a 14th category, Settings → Editorial calendar, holds the editorial automation (setting key
+**2026-12-04 (D-148, D-149):** Settings → Editorial calendar holds the editorial automation (setting key
 `editorial_automation`: publishing policy, emergency pause, limits, publishing times, preparation lead; every number
-empty by default). It is not yet in the detail files below.
+empty by default) and, since D-149, **every AI & SEO section**: the categories AI & models, SEO agent, Assistants, Search &
+SEO and Content & publishing were merged into it (Hybrid RAG and X API came from Integrations), under nine headings
+(`EDITORIAL_SUBGROUPS`). Section ids, stores and values are unchanged; old category addresses redirect
+(`CATEGORY_ALIASES`). Nine categories remain. The detail files below still use the pre-D-106 menu paths.
 
 The full tables (every field, its storage, default, unit, precedence, reader `file:line`) are in:
 
@@ -79,10 +82,10 @@ environment.md flag 6, seo-agent.md F1):
 | 4 | **Email & notifications** | Settings → Email | Provider, test message, and every recipient list (reports, draft digest) |
 | 5 | **Media & storage** | Settings → Media & storage | R2/S3, video destinations, Cloudflare Stream; image display stays in Appearance |
 | 6 | **Payments & bookings** | Settings → Payments | Razorpay (Billing → Payments), invoice settings (`/admin/invoices/settings`, not in the menu), Cal.com (Comments → Bookings), paid-call prices (Hire me) |
-| 7 | **Search & SEO** | Settings → Search & SEO, **reachable without the SEO agent** | GSC/GA4 properties, sync, scoring, crawler, reports, DataForSEO, keyword refresh times (today all behind the agent's module gate although the web worker uses them when the agent is off) |
+| 7 | **Search & SEO** | Settings → Editorial calendar, **reachable without the SEO agent** | GSC/GA4 properties, sync, scoring, crawler, reports, DataForSEO, keyword refresh times (today all behind the agent's module gate although the web worker uses them when the agent is off) |
 | 8 | **AI models, keys & spend** | Settings → AI | One list of providers and keys (the agent's LLM providers) used by everything: Gemini images and video, SEO enrichment, the practice tutor, crews, news, Ask. One model picker. **One "Spend & limits" page** with the one LLM budget and every other cap side by side |
 | 9 | **SEO agent** | AI & SEO → Settings | Endpoint (once, not twice), agent limits and timeouts, run history, retrieval and embeddings, **knowledge base (moks-rag)** (registered but drawn nowhere today), schedules (one page: flow schedules) |
-| 10 | **Assistants** | AI & SEO → Settings → Assistants | Ask the Blog **with** its retrieval knobs (today split into ML & retrieval), MCP with **one** switch per server that both containers read |
+| 10 | **Assistants** | AI & SEO → Settings → Editorial calendar | Ask the Blog **with** its retrieval knobs (today split into ML & retrieval), MCP with **one** switch per server that both containers read |
 | 11 | **Content flows (news desk)** | AI & SEO → Settings → Content flows | The `news` settings, image provider (once: per profile, with one default), content-flow limits (today under "Agent limits") and log retention (today under "Run history") |
 | 12 | **Practice** | Settings → Practice | The 24 settings of the Practice page's last card; its tutor uses category 8's keys and budget |
 | 13 | **Integrations** | Settings → Integrations | Analytics & ads, search engine verification, Hybrid RAG (moks-rag), CrewAI configuration repository, and **all Cloudflare credentials** (today on Cache, Integrations and Media & storage) |

@@ -59,7 +59,7 @@ export default async function ArticleIndexPage() {
         <Card className="mb-6 border-amber-500/40">
           <p className="font-semibold">This site is not sending posts to the article index</p>
           <p className="mt-1 text-sm text-fg-subtle">
-            No bearer token is set under <Link className={linkCls} href={rag}>Settings → Integrations → Hybrid RAG</Link>, so publishing a post does not index it.
+            No bearer token is set under <Link className={linkCls} href={rag}>Settings → Editorial calendar → Hybrid RAG</Link>, so publishing a post does not index it.
           </p>
         </Card>
       )}
@@ -79,7 +79,7 @@ export default async function ArticleIndexPage() {
         <p className="font-semibold">Where things are</p>
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-fg-subtle">
           <li>
-            Search the index and send every post again: <Link className={linkCls} href={rag}>Settings → Integrations → Hybrid RAG</Link> (Test search, Reindex all posts).
+            Search the index and send every post again: <Link className={linkCls} href={rag}>Settings → Editorial calendar → Hybrid RAG</Link> (Test search, Reindex all posts).
           </li>
           <li>
             A post is indexed when it is published or updated, and removed when it is unpublished, trashed or set to noindex. Members-only posts contribute only their free preview.

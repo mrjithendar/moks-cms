@@ -258,7 +258,7 @@ export async function addXSpikeIdeas(db: Db, spikes: XSpikeIdea[]): Promise<numb
         codeExamples: theme ? [theme.code] : [],
         diagrams: theme ? [theme.diagram] : [],
         readingTimeMinutes: 8,
-        notes: "Added by X topic spikes (Settings → Search & SEO → Data sources).",
+        notes: "Added by X topic spikes (Settings → Editorial calendar → Data sources).",
       },
       evidence: [
         { metric: "x_posts", period: "1d", value: s.posts, valueText: s.day, source: "x" },

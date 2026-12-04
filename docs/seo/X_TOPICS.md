@@ -7,9 +7,9 @@ no post text is ever read — counts only.
 
 Code: `src/lib/seo-intel/x-topics.ts`, `src/lib/seo-intel/x-topics-callbacks.ts`, `seo-agent/app/flows/x_topic_spikes.py`,
 `src/app/api/admin/seo/x-topics/run/route.ts`, `src/lib/seo-intel/calendar-auto.ts` (`addXSpikeIdeas`). Table: migration
-`0053_seo_x_topic_counts.sql`. Token: **Settings → Integrations → X API** (`X_BEARER_TOKEN`). Topics and thresholds:
-**Settings → Search & SEO → Data sources → X topic spikes**. Status, **Run now** and link to the latest CrewAI run log:
-**Settings → Search & SEO → Search Console & GA4 → X topic spikes**.
+`0053_seo_x_topic_counts.sql`. Token: **Settings → Editorial calendar → X API** (`X_BEARER_TOKEN`). Topics and thresholds:
+**Settings → Editorial calendar → Data sources → X topic spikes**. Status, **Run now** and link to the latest CrewAI run log:
+**Settings → Editorial calendar → Search Console & GA4 → X topic spikes**.
 
 ## Execution & detailed logs
 
@@ -54,14 +54,14 @@ Without the SEO agent, the web worker falls back to the in-process `x_topic_coun
 
 1. In `console.x.com`, open your app → **Keys and tokens** → copy the app-only **Bearer Token** (the OAuth 2.0 Client
    ID/Secret and Consumer API keys are not used). Set a spending limit under **Billing**.
-2. Save the token in **Settings → Integrations → X API** (`X_BEARER_TOKEN`, encrypted in the database, never shown
+2. Save the token in **Settings → Editorial calendar → X API** (`X_BEARER_TOKEN`, encrypted in the database, never shown
    again), or provide `X_BEARER_TOKEN` in the deployment environment.
-3. Open **Settings → Search & SEO → Data sources → X topic spikes**:
+3. Open **Settings → Editorial calendar → Data sources → X topic spikes**:
    - Tick **Enabled**.
    - Enter one topic per line under **Topics** (e.g. `Kubernetes | kubernetes OR k8s -is:retweet lang:en`).
    - Set **Hour Utc** (`0–23`) for a daily check, or leave empty for **Run now** only.
    - Set **Spike Ratio** (e.g. `2` for double the recent median) and optionally **Min Posts** and **Monthly Request Cap**.
-4. Open **Settings → Search & SEO → Search Console & GA4 → X topic spikes** to view monthly request usage, latest counts,
+4. Open **Settings → Editorial calendar → Search Console & GA4 → X topic spikes** to view monthly request usage, latest counts,
    or trigger **Run now**.
 
 Rollback: untick **Enabled** (nothing more is sent). The table is dropped only by the manual rollback

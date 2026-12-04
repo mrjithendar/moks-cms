@@ -39,7 +39,7 @@ Secrets (never in Git), created once by `scripts/create-secrets.sh`:
 
 Back up `SETTINGS_ENCRYPTION_KEY` outside the cluster, next to (never inside) your site backups: it decrypts the stored storage, email, social sign-in and Gemini credentials, opens encrypted backups and verifies their signature. Site backups and recovering a fresh deployment from one: [BACKUPS.md](BACKUPS.md).
 Image and video generation go through LiteLLM ([MEDIA_GENERATION.md](MEDIA_GENERATION.md)); its limits (`MEDIA_*`)
-are set in Settings → AI & models → Generation limits or as env values.
+are set in Settings → Editorial calendar → Generation limits or as env values.
 Public identifiers for search engines, GA4, AdSense, ads.txt and IndexNow live in the optional ConfigMap
 `jithendar-com-public` (`scripts/set-public-config.sh`; see `docs/SEO_ANALYTICS_ADS.md`). The site runs without it.
 Scheduled publishing and IndexNow retries run inside the site pods (no extra workload; `docs/EDITOR.md`). Media architecture,

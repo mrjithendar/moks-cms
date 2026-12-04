@@ -43,7 +43,7 @@ Preferred (added to the score after the cut-off, so they never let an irrelevant
 - **Orphan rescue**: targets with zero inbound links are tried first (+0.10), still within every limit above.
 - **Cornerstone articles** (D-127): a target flagged as a cornerstone article in the post editor (Search appearance →
   Cornerstone article) gets `cornerstoneBonus` added to its score. The setting starts **empty, which means no bonus**;
-  the owner chooses the number (Settings → Search & SEO → Content & links → Internal linking limits). For scale:
+  the owner chooses the number (Settings → Editorial calendar → Content & links → Internal linking limits). For scale:
   relevance is 0–1 and the cut-off 0.12, a series part adds 0.15, an orphan 0.10.
 
 ### What the cornerstone bonus can and cannot do

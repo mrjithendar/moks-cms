@@ -88,7 +88,7 @@ function Model({ title, caps }: { title: string; caps: KindCapabilities<object> 
   );
 }
 
-/** Settings → AI & models → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
+/** Settings → Editorial calendar → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
 export default async function MediaGenerationSection() {
   const [caps, all] = await Promise.all([mediaCapabilities(), presets()]);
   return (

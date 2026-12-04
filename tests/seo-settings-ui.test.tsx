@@ -6,7 +6,7 @@ import { freshDb } from "./db-helpers";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ getAll: () => [] }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }), usePathname: () => "/admin/settings/seo", useSearchParams: () => new URLSearchParams(), redirect: () => {}, notFound: () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }), usePathname: () => "/admin/settings/editorial", useSearchParams: () => new URLSearchParams(), redirect: () => {}, notFound: () => {} }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 const admin: SessionUser = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", emailVerified: true, image: null, sessionCreatedAt: new Date() };
 vi.mock("@/lib/session", () => ({ getSessionUser: async () => admin, requireRole: async () => admin, requireUser: async () => admin }));
@@ -59,11 +59,11 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
   it("SEO agent opens on Connection: the agent's endpoint and the connections; every section of the category is listed; no secret values", async () => {
     vi.stubEnv("PAGESPEED_API_KEY", "pk-secret-value");
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-secret-value");
-    const html = await page("agent");
+    const html = await page("editorial", "seo-agent");
     expect(html).toContain("SEO agent");
     expect(html).toContain("Connections");
     expect(html).toContain("PageSpeed Insights / CrUX");
-    for (const id of ["seo-agent", "agent-limits", "runs", "content-fetching", "crewai-repository"]) expect(html, id).toContain(`href="/admin/settings/agent?section=${id}"`);
+    for (const id of ["seo-agent", "agent-limits", "runs", "content-fetching", "crewai-repository"]) expect(html, id).toContain(`href="/admin/settings/editorial?section=${id}"`);
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>Connection</);
     expect(html).not.toContain("All changes saved"); // no settings form: that is another section
     expect(html).not.toContain("pk-secret-value");
@@ -71,14 +71,14 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
   });
 
   it("shows one area of the SEO settings as a section of its own, without the tab strip", async () => {
-    const html = await page("seo", "data");
+    const html = await page("editorial", "data");
     expect(html).toContain("Google properties");
     expect(html).toContain("All changes saved");
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("Scoring weights"); // another area's card
     expect(html).not.toContain("Connections"); // another section
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>Data sources/);
-    expect(await page("seo", "no-such-section")).toContain("Search engine verification"); // an unknown section opens the first
+    expect(await page("editorial", "no-such-section")).toMatch(/aria-current="page"[^>]*><span[^>]*>LiteLLM</); // an unknown section opens the first
   });
 
   it("the form on its own still has the tab strip and every area", async () => {
@@ -98,7 +98,7 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
     for (const id of ["agent-limits", "ask-the-blog", "ml", "mcp"]) expect(ids).toContain(id);
     // D-110: LiteLLM's section is the web app's own (it shows the web app's keys too), shown with or without the agent.
     expect(ids).not.toContain("llm");
-    expect(settingsSection("llm")).toMatchObject({ label: "LiteLLM", category: "ai" });
+    expect(settingsSection("llm")).toMatchObject({ label: "LiteLLM", category: "editorial", subgroup: "automation" });
     expect(settingsSection("llm")?.module).toBeUndefined();
     for (const old of ["overview", "llm-providers", "llm-budget", "mcp-access"]) expect(ids, old).not.toContain(old); // merged; lib/settings-areas.ts OLD_ADDRESSES
     for (const t of meta.SETTINGS_TABS) expect(ids, t.id).toContain(t.id); // an old #tab-<id> link maps onto ?section=<id>
@@ -110,23 +110,23 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
 
   it("an old address, or an id from before a merge, is sent on to the section that has it now", async () => {
     const { movedTo } = await import("@/lib/settings-areas");
-    expect(movedTo("/admin/automation", { section: "llm-budget", scope: "day" })).toBe("/admin/settings/ai?section=llm&scope=day");
-    expect(movedTo("/admin/automation", { section: "llm-providers" })).toBe("/admin/settings/ai?section=llm");
-    expect(movedTo("/admin/automation", { section: "mcp-access" })).toBe("/admin/settings/assistants?section=mcp#mcp-clients-h");
-    expect(movedTo("/admin/automation", { section: "overview" })).toBe("/admin/settings/agent?section=seo-agent");
-    expect(movedTo("/admin/automation", {})).toBe("/admin/settings/agent?section=seo-agent");
-    expect(movedTo("/admin/automation", { section: "data" })).toBe("/admin/settings/seo?section=data");
+    expect(movedTo("/admin/automation", { section: "llm-budget", scope: "day" })).toBe("/admin/settings/editorial?section=llm&scope=day");
+    expect(movedTo("/admin/automation", { section: "llm-providers" })).toBe("/admin/settings/editorial?section=llm");
+    expect(movedTo("/admin/automation", { section: "mcp-access" })).toBe("/admin/settings/editorial?section=mcp#mcp-clients-h");
+    expect(movedTo("/admin/automation", { section: "overview" })).toBe("/admin/settings/editorial?section=seo-agent");
+    expect(movedTo("/admin/automation", {})).toBe("/admin/settings/editorial?section=seo-agent");
+    expect(movedTo("/admin/automation", { section: "data" })).toBe("/admin/settings/editorial?section=data");
   });
 
   it("LiteLLM shows each side's connection and says what to set; no budget, provider or key form is left; MCP has the servers, the clients and their settings", async () => {
-    const llm = await page("ai", "llm");
+    const llm = await page("editorial", "llm");
     expect(llm).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>LiteLLM/);
     expect(llm).toContain("Web app");
     expect(llm).toContain("SEO agent");
     expect(llm).toContain("Not configured");
     expect(llm).toContain("LITELLM_BASE_URL");
     for (const gone of ['id="llm-budget"', 'id="llm-providers"', "LLM usage this month", 'type="password"']) expect(llm, gone).not.toContain(gone);
-    const mcp = await page("assistants", "mcp");
+    const mcp = await page("editorial", "mcp");
     expect(mcp).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>MCP</);
     expect(mcp).toContain("Admin server");
     expect(mcp).toContain('id="mcp-clients-h"');

@@ -5,7 +5,7 @@ import { moduleState } from "@/lib/modules";
 import { agentStatus } from "@/lib/seo-agent/endpoint";
 
 /**
- * Settings → SEO agent → Connection: where the SEO agent is and whether it answers, then what the site is connected to.
+ * Settings → Editorial calendar → Connection: where the SEO agent is and whether it answers, then what the site is connected to.
  * One section since 2026-11-26: the agent's endpoint card was drawn twice before (Settings → Integrations → SEO agent,
  * and AI & SEO → Settings → Overview with the connections). This section is shown whether or not the agent is set up,
  * because it is where it is set up (lib/modules.ts SEO_AGENT_SETUP).

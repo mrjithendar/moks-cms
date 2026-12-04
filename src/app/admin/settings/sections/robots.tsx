@@ -6,7 +6,7 @@ import { robotsSettings } from "@/lib/seo/robots-settings";
 import { RobotsSettings } from "./RobotsSettings";
 
 /**
- * Settings → Search & SEO → Robots.txt & AI crawlers (D-124): the AI crawler policy (per purpose and per crawler) and
+ * Settings → Editorial calendar → Robots.txt & AI crawlers (D-124): the AI crawler policy (per purpose and per crawler) and
  * extra robots.txt rules, over site.json's default, with a live preview of the file. Saved by robots-actions.ts.
  */
 export default async function RobotsSection() {

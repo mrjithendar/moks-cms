@@ -20,15 +20,10 @@ import type { MenuIconName } from "./admin-menu";
 export type SettingsCategoryId =
   | "general"
   | "access"
-  | "publishing"
   | "email"
   | "storage"
   | "payments"
   | "editorial"
-  | "ai"
-  | "agent"
-  | "assistants"
-  | "seo"
   | "integrations"
   | "practice"
   | "system";
@@ -61,26 +56,43 @@ export type SettingsSectionDef = {
   keywords?: string[];
   /** Drawn only while this optional module is set up (lib/modules.ts); the SEO agent owns these settings. */
   module?: "seo-agent";
+  /** The heading a section is listed under inside its category (Editorial calendar's nine headings, D-149). */
+  subgroup?: EditorialSubgroup;
   /** Pin to the Frequently used strip at the top of the Settings overview. */
   pinned?: boolean;
 };
 
 export const SETTINGS_PATH = "/admin/settings";
 
+/**
+ * Settings → Editorial calendar holds every AI & SEO setting (D-149, owner brief 2026-12-04), listed under these
+ * headings in this order. Sections keep their ids and stores; only their place changed.
+ */
+export const EDITORIAL_SUBGROUPS = [
+  { id: "automation", label: "General automation" },
+  { id: "social", label: "Social media and trend sources" },
+  { id: "news", label: "News discovery" },
+  { id: "seo", label: "SEO and keyword research" },
+  { id: "ml", label: "ML and topic ranking" },
+  { id: "articles", label: "Article generation" },
+  { id: "images", label: "Image generation" },
+  { id: "publishing", label: "Publishing and scheduling" },
+  { id: "monitoring", label: "Notifications and monitoring" },
+] as const;
+export type EditorialSubgroup = (typeof EDITORIAL_SUBGROUPS)[number]["id"];
+const SUBGROUP_LABEL = new Map<string, string>(EDITORIAL_SUBGROUPS.map((g) => [g.id, g.label]));
+/** The heading of a subgroup id ("" when it has none). */
+export const subgroupLabel = (id: string | undefined) => (id ? (SUBGROUP_LABEL.get(id) ?? "") : "");
+
 /** In menu and list order. */
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "general", label: "General", description: "The site's name, tagline, time zone, contact details and look. They are part of the site's design: edited in Appearance, then published.", group: "core", icon: "settings" },
   { id: "access", label: "Users & access", description: "How readers and staff sign in, human verification, members-only articles and profile pictures.", group: "core", icon: "users" },
-  { id: "publishing", label: "Content & publishing", description: "Promotion of published articles and instant indexing by search engines.", group: "core", icon: "posts" },
   { id: "email", label: "Email", description: "Outgoing email: the provider and sender, and a test message.", group: "delivery", icon: "inbox" },
   { id: "storage", label: "Media & storage", description: "Where media, invoices, backups and generated videos are stored.", group: "delivery", icon: "media" },
   { id: "payments", label: "Payments & bookings", description: "Razorpay for paid calls and invoices, invoice details, and Cal.com bookings.", group: "delivery", icon: "billing" },
-  { id: "editorial", label: "Editorial calendar", description: "What the editorial automation may do: the publishing policy, the emergency pause, publishing limits and times, and when writing starts.", group: "ai-search", icon: "editorial" },
-  { id: "ai", label: "AI & models", description: "LiteLLM (the LLM gateway), AI drafting, ML and retrieval, and image and video generation.", group: "ai-search", icon: "ai" },
-  { id: "agent", label: "SEO agent", description: "The SEO agent that runs the crews and flows: where it is, its limits, run history, content fetching and the CrewAI configuration repository.", group: "ai-search", icon: "editorial" },
-  { id: "assistants", label: "Assistants", description: "Ask the Blog, and the MCP servers that let AI assistants reach the site.", group: "ai-search", icon: "comments" },
-  { id: "seo", label: "Search & SEO", description: "Search engine verification, Search Console and GA4, and the SEO settings by area.", group: "ai-search", icon: "insights" },
-  { id: "integrations", label: "Integrations", description: "Analytics and ads, and the shared Hybrid RAG service.", group: "extensions", icon: "more" },
+  { id: "editorial", label: "Editorial calendar", description: "Every AI and SEO setting in one place: the LLM gateway and the SEO agent, trend and news sources, SEO data, ML, article and image generation, publishing and reports. Connection status and tests are at the top.", group: "ai-search", icon: "editorial" },
+  { id: "integrations", label: "Integrations", description: "Analytics, ads, consent and Reader Revenue Manager.", group: "extensions", icon: "more" },
   { id: "practice", label: "Practice", description: "Python practice: code execution, quotas, the AI tutor and retention.", group: "extensions", icon: "practice" },
   { id: "system", label: "System", description: "Backups and the Cloudflare cache in front of the site.", group: "extensions", icon: "tools" },
 ];
@@ -120,9 +132,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "members", label: "Members-only articles", category: "access", description: "How much of a members-only article everyone can read.", keywords: ["paywall", "preview", "members"] },
   { id: "avatars", label: "Profile pictures", category: "access", description: "Upload size and dimension limits for profile pictures.", keywords: ["avatar", "photo", "upload"] },
 
-  { id: "promotion", label: "Promotion", category: "publishing", description: "Channels, subreddits, link tags and limits for promoting articles, and the Reddit connection.", keywords: ["reddit", "utm", "share", "social posts"] },
-  { id: "indexnow", label: "IndexNow", category: "publishing", description: "Tell Bing and other IndexNow engines as soon as a post changes.", keywords: ["bing", "yandex", "indexing", "instant indexing"] },
-
   { id: "email", label: "Provider", category: "email", description: "The email provider and the sender address.", keywords: ["smtp", "ses", "resend", "postmark", "sender", "from address", "mail"], pinned: true },
   { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
 
@@ -134,38 +143,36 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "invoices", label: "Invoices", category: "payments", description: "Who invoices are from, and what a new invoice starts with.", keywords: ["invoice", "tax", "gst", "vat", "currency", "billing", "business"] },
   { id: "calcom", label: "Cal.com bookings", category: "payments", description: "The webhook secret that lets Cal.com bookings arrive here.", keywords: ["cal.com", "bookings", "calendar", "webhook", "meetings"] },
 
-  { id: "editorial-publishing", label: "Publishing and scheduling", category: "editorial", description: "The publishing policy (automatic, approval, drafts only), the emergency pause, publishing limits and times, and the preparation lead.", keywords: ["publishing policy", "auto publish", "automatic publishing", "approval", "pause", "emergency stop", "limits", "per day", "per week", "publishing times", "schedule", "preparation", "news", "editorial calendar"], pinned: true },
-
-  { id: "llm", label: "LiteLLM", category: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"], pinned: true },
-  { id: "ai", label: "AI & drafts", category: "ai", description: "AI drafting, models and quality gates for content flows, AI visibility and the crew prompt review.", keywords: ["drafts", "claude", "writer model", "quality", "prompt review", "openai"], module: AGENT },
-  { id: "ml", label: "ML & retrieval", category: "ai", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
-  { id: "media-generation", label: "Image & video generation", category: "ai", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
-  { id: "media-limits", label: "Generation limits", category: "ai", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
-  { id: "media-ai-label", label: "AI image labels", category: "ai", description: "Whether the site marks images made by an image model as “AI-generated” for readers.", keywords: ["ai-generated", "label", "disclosure", "transparency", "news", "illustration", "generated images"] },
-  { id: "media-alt-text", label: "AI alt text", category: "ai", description: "The vision model that suggests alt text for images in the media library, and whether it can read images.", keywords: ["alt text", "alternative text", "accessibility", "vision", "describe image", "screen reader", "media library"] },
-
-  { id: "seo-agent", label: "Connection", category: "agent", description: "Where the SEO agent is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "status", "connections"] },
-  { id: "agent-limits", label: "Agent limits", category: "agent", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits"], module: AGENT },
-  { id: "runs", label: "Run history", category: "agent", description: "How long runs and logs are kept.", keywords: ["retention", "logs", "history"], module: AGENT },
-  { id: "content-fetching", label: "Content fetching", category: "agent", description: "How content sources are fetched for the content flows.", keywords: ["sources", "feeds", "rss", "fetch"], module: AGENT },
-  { id: "crewai-repository", label: "Configuration repository", category: "agent", description: "The GitHub repository that holds the CrewAI configuration as files.", keywords: ["github", "git", "crewconfig", "token", "repository"], module: AGENT },
-
-  { id: "ask-the-blog", label: "Ask the Blog", category: "assistants", description: "The reader assistant that answers from the site's articles.", keywords: ["ask", "chat", "assistant", "rag"], module: AGENT },
-  { id: "mcp", label: "MCP", category: "assistants", description: "The MCP servers, their connected clients and access.", keywords: ["mcp", "claude desktop", "oauth", "clients", "tools"], module: AGENT },
-
-  { id: "verification", label: "Search engine verification", category: "seo", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
-  { id: "search-console", label: "Search Console & GA4", category: "seo", description: "Whether Search Console and GA4 data can be read.", keywords: ["gsc", "ga4", "google analytics", "service account"] },
-  { id: "robots", label: "Robots.txt & AI crawlers", category: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"], pinned: true },
-  { id: "data", label: "Data sources", category: "seo", description: "Search Console and GA4 properties, PageSpeed, DataForSEO, X topic spikes and sync.", keywords: ["property", "pagespeed", "dataforseo", "sync", "x", "twitter", "trends", "topic spikes"], module: AGENT },
-  { id: "schedules", label: "Schedules", category: "seo", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily"], module: AGENT },
-  { id: "scoring", label: "Scoring & rules", category: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules"], module: AGENT },
-  { id: "content", label: "Content & links", category: "seo", description: "Content audit, internal linking and URL submission.", keywords: ["internal links", "audit", "url inspection", "indexnow", "submission"], module: AGENT },
-  { id: "crawler", label: "Crawler", category: "seo", description: "The technical-health crawler.", keywords: ["crawl", "technical health", "user agent"], module: AGENT },
-  { id: "reports", label: "Reports", category: "seo", description: "The SEO-AI reports and who receives them.", keywords: ["email report", "recipients", "weekly"], module: AGENT },
+  { id: "llm", label: "LiteLLM", category: "editorial", subgroup: "automation", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"], pinned: true },
+  { id: "seo-agent", label: "Connection", category: "editorial", subgroup: "automation", description: "Where the SEO agent is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "status", "connections"] },
+  { id: "agent-limits", label: "Agent limits", category: "editorial", subgroup: "automation", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits"], module: AGENT },
+  { id: "runs", label: "Run history", category: "editorial", subgroup: "automation", description: "How long runs and logs are kept.", keywords: ["retention", "logs", "history"], module: AGENT },
+  { id: "crewai-repository", label: "Configuration repository", category: "editorial", subgroup: "automation", description: "The GitHub repository that holds the CrewAI configuration as files.", keywords: ["github", "git", "crewconfig", "token", "repository"], module: AGENT },
+  { id: "mcp", label: "MCP", category: "editorial", subgroup: "automation", description: "The MCP servers, their connected clients and access.", keywords: ["mcp", "claude desktop", "oauth", "clients", "tools"], module: AGENT },
+  { id: "ask-the-blog", label: "Ask the Blog", category: "editorial", subgroup: "automation", description: "The reader assistant that answers from the site's articles.", keywords: ["ask", "chat", "assistant", "rag"], module: AGENT },
+  { id: "x-api", label: "X API", category: "editorial", subgroup: "social", description: "The X (Twitter) bearer token that X topic spikes count posts with.", keywords: ["x", "twitter", "bearer token", "trends", "topic spikes"] },
+  { id: "promotion", label: "Promotion", category: "editorial", subgroup: "social", description: "Channels, subreddits, link tags and limits for promoting articles, and the Reddit connection.", keywords: ["reddit", "utm", "share", "social posts"] },
+  { id: "content-fetching", label: "Content fetching", category: "editorial", subgroup: "news", description: "How content sources are fetched for the content flows.", keywords: ["sources", "feeds", "rss", "fetch"], module: AGENT },
+  { id: "verification", label: "Search engine verification", category: "editorial", subgroup: "seo", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
+  { id: "search-console", label: "Search Console & GA4", category: "editorial", subgroup: "seo", description: "Whether Search Console and GA4 data can be read.", keywords: ["gsc", "ga4", "google analytics", "service account"] },
+  { id: "robots", label: "Robots.txt & AI crawlers", category: "editorial", subgroup: "seo", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay"], pinned: true },
+  { id: "data", label: "Data sources", category: "editorial", subgroup: "seo", description: "Search Console and GA4 properties, PageSpeed, DataForSEO, X topic spikes and sync.", keywords: ["property", "pagespeed", "dataforseo", "sync", "x", "twitter", "trends", "topic spikes"], module: AGENT },
+  { id: "scoring", label: "Scoring & rules", category: "editorial", subgroup: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules"], module: AGENT },
+  { id: "content", label: "Content & links", category: "editorial", subgroup: "seo", description: "Content audit, internal linking and URL submission.", keywords: ["internal links", "audit", "url inspection", "indexnow", "submission"], module: AGENT },
+  { id: "crawler", label: "Crawler", category: "editorial", subgroup: "seo", description: "The technical-health crawler.", keywords: ["crawl", "technical health", "user agent"], module: AGENT },
+  { id: "indexnow", label: "IndexNow", category: "editorial", subgroup: "seo", description: "Tell Bing and other IndexNow engines as soon as a post changes.", keywords: ["bing", "yandex", "indexing", "instant indexing"] },
+  { id: "ml", label: "ML & retrieval", category: "editorial", subgroup: "ml", description: "Machine-learning models, retrieval and embeddings.", keywords: ["machine learning", "embeddings", "retrieval", "ranking"], module: AGENT },
+  { id: "rag", label: "Hybrid RAG", category: "editorial", subgroup: "ml", description: "The shared moks-rag service that indexes published posts.", keywords: ["moks-rag", "rag", "search", "embeddings", "reindex"] },
+  { id: "ai", label: "AI & drafts", category: "editorial", subgroup: "articles", description: "AI drafting, models and quality gates for content flows, AI visibility and the crew prompt review.", keywords: ["drafts", "claude", "writer model", "quality", "prompt review", "openai"], module: AGENT },
+  { id: "media-generation", label: "Image & video generation", category: "editorial", subgroup: "images", description: "The LiteLLM models behind “Generate”, what they offer, and the style presets.", keywords: ["images", "video", "cover image", "ai images", "litellm", "presets", "styles", "gemini"] },
+  { id: "media-limits", label: "Generation limits", category: "editorial", subgroup: "images", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
+  { id: "media-ai-label", label: "AI image labels", category: "editorial", subgroup: "images", description: "Whether the site marks images made by an image model as “AI-generated” for readers.", keywords: ["ai-generated", "label", "disclosure", "transparency", "news", "illustration", "generated images"] },
+  { id: "media-alt-text", label: "AI alt text", category: "editorial", subgroup: "images", description: "The vision model that suggests alt text for images in the media library, and whether it can read images.", keywords: ["alt text", "alternative text", "accessibility", "vision", "describe image", "screen reader", "media library"] },
+  { id: "editorial-publishing", label: "Publishing and scheduling", category: "editorial", subgroup: "publishing", description: "The publishing policy (automatic, approval, drafts only), the emergency pause, publishing limits and times, and the preparation lead.", keywords: ["publishing policy", "auto publish", "automatic publishing", "approval", "pause", "emergency stop", "limits", "per day", "per week", "publishing times", "schedule", "preparation", "news", "editorial calendar"], pinned: true },
+  { id: "schedules", label: "Schedules", category: "editorial", subgroup: "publishing", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily"], module: AGENT },
+  { id: "reports", label: "Reports", category: "editorial", subgroup: "monitoring", description: "The SEO-AI reports and who receives them.", keywords: ["email report", "recipients", "weekly"], module: AGENT },
 
   { id: "analytics", label: "Analytics & ads", category: "integrations", description: "GA4 measurement, AdSense, consent, ads.txt and Reader Revenue Manager.", keywords: ["ga4", "adsense", "ads", "consent", "ads.txt", "reader revenue manager", "google analytics"], pinned: true },
-  { id: "rag", label: "Hybrid RAG", category: "integrations", description: "The shared moks-rag service that indexes published posts.", keywords: ["moks-rag", "rag", "search", "embeddings", "reindex"] },
-  { id: "x-api", label: "X API", category: "integrations", description: "The X (Twitter) bearer token that X topic spikes count posts with.", keywords: ["x", "twitter", "bearer token", "trends", "topic spikes"] },
 
   { id: "practice", label: "Python practice", category: "practice", description: "Code execution, quotas, the AI tutor, the leaderboard and retention.", keywords: ["executor", "runtimes", "tutor", "quotas", "leaderboard"] },
 
@@ -181,6 +188,22 @@ const RENAMED_SECTIONS: Record<string, string> = { gemini: "media-generation", "
 
 export const settingsSection = (id: string): SettingsSectionDef | undefined => BY_ID.get(RENAMED_SECTIONS[id] ?? id);
 export const settingsCategory = (id: string): SettingsCategory | undefined => CATEGORY_BY_ID.get(id as SettingsCategoryId);
+
+/**
+ * Categories merged into Editorial calendar on 2026-12-04 (D-149): their addresses (bookmarks, e-mails, MCP
+ * documentation links, the guide) open Editorial calendar with the same query, and the section then opens.
+ */
+export const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategoryId>> = { ai: "editorial", agent: "editorial", assistants: "editorial", seo: "editorial", publishing: "editorial" };
+
+/** Where an old category address goes now (keeping its query), or null when it is not an old category. */
+export function aliasedCategoryHref(id: string, query: Record<string, string | string[] | undefined>): string | null {
+  const to = CATEGORY_ALIASES[id];
+  if (!to) return null;
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) for (const one of v === undefined ? [] : Array.isArray(v) ? v : [v]) params.append(k, one);
+  const q = params.toString();
+  return `${settingsCategoryHref(to)}${q ? `?${q}` : ""}`;
+}
 
 /** The address of a category: `/admin/settings/access`. */
 export const settingsCategoryHref = (id: SettingsCategoryId) => `${SETTINGS_PATH}/${id}`;

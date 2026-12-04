@@ -2,7 +2,7 @@
 -- rollback of the code (the earlier release still calls Gemini directly and reads its settings from `integrations`).
 -- - The jobs are dropped; the generated images and videos stay in the media library (media rows and their objects).
 -- - The Gemini integration's archived options come back into `integrations` WITHOUT the key (it was never archived):
---   paste the key again in Settings → AI & models → Image generation, or set GEMINI_API_KEY.
+--   paste the key again in Settings → Editorial calendar → Image generation, or set GEMINI_API_KEY.
 -- - The MEDIA_* runtime values are not renamed back: the earlier release reads GEMINI_*; set them again there.
 -- - llm_config_archive is kept (0045, D-110, uses it too).
 ALTER TABLE "image_generation" DROP CONSTRAINT IF EXISTS "image_generation_job_id_media_generation_job_id_fk";--> statement-breakpoint

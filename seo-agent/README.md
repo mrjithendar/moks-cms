@@ -193,7 +193,7 @@ This service provides what that catalogue runs and shows:
 ## The reranker and PyTorch
 
 Search can reorder its passages with a cross-encoder (`app/reranker.py`): cross-encoder/ms-marco-MiniLM-L6-v2, int8
-ONNX, baked into the image. It is **off** until **Rerank passages** is switched on in Admin → Settings → AI & models → ML &
+ONNX, baked into the image. It is **off** until **Rerank passages** is switched on in Admin → Settings → Editorial calendar → ML &
 retrieval (Retrieval), which applies at once. The same group holds its limits, all 0 (no limit) until you set them: passages it
 reads, a time limit, and reranks at once; plus its CPU threads (on restart). Whatever goes wrong (no model, too slow,
 busy, a failure), the search returns the order it has without it. `seo_rag_rerank_total{outcome}` counts what

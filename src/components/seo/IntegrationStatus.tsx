@@ -24,7 +24,7 @@ export async function loadConnections(env: Record<string, string | undefined> = 
   const rows: ConnectionRow[] = [];
   for (const p of ["gsc", "ga4"] as const) {
     const st = iv.status[p];
-    rows.push({ key: p, name: p === "gsc" ? "Search Console" : "Google Analytics 4", status: sourcePill(st.state), detail: st.message, href: "/admin/settings/seo?section=search-console" });
+    rows.push({ key: p, name: p === "gsc" ? "Search Console" : "Google Analytics 4", status: sourcePill(st.state), detail: st.message, href: "/admin/settings/editorial?section=search-console" });
   }
   const ps = { enabled: iv.pageSpeed.enabled, keyConfigured: Boolean(env.PAGESPEED_API_KEY?.trim()) };
   rows.push({
@@ -44,7 +44,7 @@ export async function loadConnections(env: Record<string, string | undefined> = 
     key: "litellm",
     name: "LiteLLM (model gateway)",
     status: llm ? "configured" : "not configured",
-    detail: llm ? `Endpoint set; aliases ${llm.model} and ${llm.modelFast}. Models, keys and budgets are LiteLLM's (Settings → AI & models → LiteLLM).` : "LITELLM_BASE_URL and LITELLM_API_KEY are not set: drafting and intent labelling use rules only.",
+    detail: llm ? `Endpoint set; aliases ${llm.model} and ${llm.modelFast}. Models, keys and budgets are LiteLLM's (Settings → Editorial calendar → LiteLLM).` : "LITELLM_BASE_URL and LITELLM_API_KEY are not set: drafting and intent labelling use rules only.",
   });
   // The only line that may probe the network: the agent's status (cached per process; endpoint.ts).
   const st = await agentStatus(env === process.env ? {} : { env });
