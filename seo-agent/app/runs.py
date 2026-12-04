@@ -625,7 +625,8 @@ class FlowRunner:
         if spec is None:
             await self._finish(run_id, name, "failed", None, error=f"this release has no flow named {name}")
             return "failed"
-        stored = row.get("definition") if isinstance(row.get("definition"), dict) else {}
+        definition = row.get("definition")
+        stored: dict[str, Any] = definition if isinstance(definition, dict) else {}
         task = self._start(spec, run_id, dict(row.get("inputs") or {}), str(row.get("triggered_by") or "manual"), claim=True, parent=tracing.valid_traceparent(stored.get("traceparent")))
         await asyncio.wait([task])
         error = None if task.cancelled() else task.exception()
