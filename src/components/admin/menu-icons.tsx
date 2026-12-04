@@ -27,6 +27,13 @@ const PATHS: Record<MenuIconName, string[]> = {
   pin: ["M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"],
   plug: ["M9 3.5V8M15 3.5V8", "M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z", "M12 17v3.5"],
   more: ["M5 12h.01M12 12h.01M19 12h.01"],
+  search: ["M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z", "M15.5 15.5 20 20"],
+  send: ["M4 12 20 4l-4 16-4.5-6.5z", "M11.5 13.5 20 4"],
+  megaphone: ["M4 10v4h3l8 4.5v-13L7 10z", "M18 9.5a3.5 3.5 0 0 1 0 5", "M7 14l1 5h2.5l-1-4.5"],
+  history: ["M12 21a9 9 0 1 0-8.5-6", "M3.5 20v-5h5", "M12 7.5V12l3 2"],
+  rss: ["M5 19h.01", "M5 12.5a6.5 6.5 0 0 1 6.5 6.5", "M5 5.5A13.5 13.5 0 0 1 18.5 19"],
+  tag: ["M3.5 12.4V4h8.4l8.6 8.6-8.4 8.4z", "M8 8.5h.01"],
+  profile: ["M4 5h16v14H4z", "M9 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M6 16.5a3 3 0 0 1 6 0", "M14 9h3.5M14 12.5h3.5"],
 };
 
 export function MenuGlyph({ name, filled = false, ...props }: SVGProps<SVGSVGElement> & { name: MenuIconName; filled?: boolean }) {

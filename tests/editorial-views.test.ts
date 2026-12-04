@@ -193,25 +193,76 @@ describe("one row of calendar tabs", () => {
     expect(day).not.toContain(">Mon<"); // one column, no weekday header
   });
 
-  it("Settings has its own row (Content settings, sources, topics, profiles) and SEO another (keywords and content tools)", async () => {
+  it("Settings is one workspace: a vertical list of groups beside the open group's sections, no rows of tabs (D-166)", async () => {
     const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
+    const nav = (html: string) => html.match(/<nav aria-label="Content settings"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
+    const listed = (html: string) => [...nav(html).split('lg:block')[1]!.matchAll(/<a [^>]*href="([^"]+)"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)<\/span>/g)].map((m) => m[2]!.replace("&amp;", "&"));
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
     expect(tabsOf(html).current).toBe("Settings");
-    const row = html.match(/<nav aria-label="Editorial calendar settings"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
-    expect([...row.matchAll(/<a [^>]*>([^<]+)</g)].map((m) => m[1]!.replace("&amp;", "&"))).toEqual(["Content settings", "Content sources", "Content topics", "Profiles & playground"]);
-    expect(row).toMatch(/aria-current="page"[^>]*>Content settings/);
-    // Inside it, everything is tabbed: the settings groups (without the SEO agent, its groups are not listed), then
-    // the open group's sections, one form at a time.
-    const groups = html.match(/<nav aria-label="Content settings groups"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
-    expect(groups).toMatch(/aria-current="page"[^>]*>Article generation/);
-    expect(groups).toContain("Content &amp; publishing");
-    expect(html).toMatch(/<nav aria-label="Article generation settings"/);
-    const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ section: "comments" }) }));
-    expect(content.match(/<nav aria-label="Content settings groups"[^>]*>([\s\S]*?)<\/nav>/)![1]).toMatch(/aria-current="page"[^>]*>Content &amp; publishing/);
-    expect(content).toMatch(/<nav aria-label="Content &amp; publishing settings"[\s\S]*?aria-current="page"[^>]*>Comments &amp; moderation/);
+    // No tab row below the calendar's own: not the old Settings row, not the groups, not the sections.
+    expect(html).not.toContain('aria-label="Editorial calendar settings"');
+    expect(html).not.toContain('aria-label="Content settings groups"');
+    expect(html.match(/<nav /g)).toHaveLength(2); // the calendar's views, and the content settings list
+    expect(listed(html)).toEqual(["Topic discovery", "Editorial planning", "Article generation", "Publishing & scheduling", "Promotion", "Reports & history", "Content & publishing", "Content sources", "Content topics", "Profiles & playground"]);
+    // On a phone: one select with the same groups.
+    expect(nav(html).match(/<option /g)).toHaveLength(10);
+    // Without the SEO agent its own groups have nothing to show, so the page opens on the first group that has.
+    expect(nav(html)).toMatch(/aria-current="page"[^>]*>[\s\S]*?Article generation/);
+    expect(html).toContain("<h2");
+    expect(html).toMatch(/<h2[^>]*>Article generation<\/h2>/);
+    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(html, label).toContain(label);
+    // The open group's sections are listed under it, as links to where each is drawn.
+    expect(nav(html)).toContain('href="#section-media-limits"');
+    expect(html).toContain('id="section-media-limits"');
+    // An agent-only group says why it is empty.
+    const discovery = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "discovery" }) }));
+    expect(discovery).toContain("Every setting of this group belongs to the SEO agent, which is not set up.");
+    // ?tab= (the D-159 address) still opens a group; ?section= opens its group and shows a saved form's message there.
+    const old = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ tab: "publishing" }) }));
+    expect(nav(old)).toMatch(/aria-current="page"[^>]*>[\s\S]*?Publishing &amp; scheduling/);
+    const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ section: "comments", ok: "Comments saved." }) }));
+    expect(nav(content)).toMatch(/aria-current="page"[^>]*>[\s\S]*?Content &amp; publishing/);
+    expect(nav(content)).toMatch(/aria-current="location"[^>]*>Comments &amp; moderation/);
+    const comments = content.match(/<section id="section-comments"[\s\S]*?<\/section>/)![0];
+    expect(comments).toContain("Comments saved.");
+    expect(content.split("Comments saved.")).toHaveLength(2); // shown once, in its section
+    // Every section of the group is drawn, each title once (a section that draws its own heading gets no second one).
+    for (const label of ["Content types &amp; defaults", "Members-only articles", "Comments &amp; moderation", "Titles &amp; meta templates"]) {
+      expect(content.match(new RegExp(`<h[23][^>]*>${label}</h[23]>`, "g")), label).toHaveLength(1);
+    }
     // The only home of these settings (D-164): no link out to the Settings area.
     expect(content).not.toContain("/admin/settings/content");
     expect(content).not.toContain("Open in Settings");
+    // No element id twice on a page that stacks sections.
+    for (const page of [html, content, old]) {
+      const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
+      expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    }
+  });
+
+  it("Content sources, Content topics and Profiles & playground are groups of the same workspace (D-166)", async () => {
+    const pages = [
+      ["sources", "Content sources"],
+      ["topics", "Content topics"],
+      ["profiles", "Profiles &amp; playground"],
+    ] as const;
+    for (const [dir, label] of pages) {
+      const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/content/${dir}/page`)).default as unknown as () => Promise<React.ReactElement>;
+      const html = renderToStaticMarkup(await P());
+      expect(tabsOf(html).current, dir).toBe("Settings");
+      expect(html, dir).not.toContain('aria-label="Editorial calendar settings"');
+      expect(html.match(/<nav aria-label="Content settings"[^>]*>([\s\S]*?)<\/nav>/)![1], dir).toMatch(new RegExp(`aria-current="page"[^>]*>[\\s\\S]*?${label}`));
+      expect(html, dir).toMatch(new RegExp(`<h2[^>]*>${label}</h2>`));
+    }
+    // Profiles: writing and image profiles one after the other, no tabs.
+    const Profiles = (await import("@/app/admin/(growth)/content/profiles/page")).default as unknown as () => Promise<React.ReactElement>;
+    const profiles = renderToStaticMarkup(await Profiles());
+    expect(profiles).not.toContain('role="tablist"');
+    expect(profiles).toMatch(/<h3[^>]*>Writing profiles<\/h3>[\s\S]*<h3[^>]*>Image profiles<\/h3>/);
+    expect(profiles.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
+  });
+
+  it("the SEO tab keeps its own row of tabs", async () => {
     const Audit = (await import("@/app/admin/(growth)/content-audit/page")).default as unknown as Page;
     const audit = renderToStaticMarkup(await Audit({ searchParams: Promise.resolve({}) }));
     expect(tabsOf(audit).current).toBe("SEO");
