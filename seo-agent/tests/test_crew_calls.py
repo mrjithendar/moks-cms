@@ -64,6 +64,35 @@ async def test_gateway_sends_turns_and_stop_and_drops_a_refused_stop() -> None:
     assert text == "ok" and "stop" in bodies[1] and "stop" not in bodies[2]
 
 
+async def test_a_tool_agents_conversation_is_cached_up_to_its_last_turn() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+
+    gw = GatewayLlm(Gateway("http://litellm.test:4000/v1", "sk-k"), UsageLedger(MemorySpendStore()), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    turns = [("user", "task"), ("assistant", "Thought: search"), ("user", "Observation: found")]
+    await gw.text(CallSpec("m", "crew", "v1", ["sys"], "flat", turns=turns, stop=["\nObservation:"], cache_conversation=True))
+    msgs = bodies[0]["messages"]
+    assert msgs[-1]["content"] == [{"type": "text", "text": "Observation: found", "cache_control": {"type": "ephemeral"}}]
+    assert [m["content"] for m in msgs[1:-1]] == ["task", "Thought: search"]  # earlier turns as sent before: the prefix matches
+    assert json.dumps(bodies[0]).count("cache_control") == 2  # the system prompt's and this one (Anthropic allows 4)
+
+    await gw.text(CallSpec("m", "crew", "v1", ["sys"], "the task", stop=["\nObservation:"], cache_conversation=True))
+    assert bodies[1]["messages"][-1]["content"][0]["cache_control"] == {"type": "ephemeral"}  # an agent's first call too
+    await gw.text(CallSpec("m", "draft", "v1", ["sys"], "one question"))
+    assert bodies[2]["messages"][-1]["content"] == "one question"  # a one-off call writes no cache it would never read
+
+
+async def test_tool_agents_ask_for_the_conversation_cache(llm: FakeLlm, web: FakeWebApp) -> None:
+    web.docs[DOC_URL] = "<p>cert-manager renews certificates before they expire.</p>"
+    llm.queue("crew", *scripted(final_json([DOC_URL])))
+    await crew_with(llm, web).run(BRIEF)
+    assert llm.calls and all(c.cache_conversation == bool(c.stop) for c in llm.calls)
+    assert any(c.cache_conversation for c in llm.calls)
+
+
 @pytest.mark.parametrize("text", [
     "uses: actions/checkout@v4.2.2", "go install golang.org/x/vuln/cmd/govulncheck@v1.1.3", "git@github.com:org/repo.git",
     "ssh deploy@10.0.0.5", "systemctl status getty@tty1.service", "email: you@example.com", "admin@kubernetes.example",

@@ -181,6 +181,9 @@ class CallSpec:
     # these instead of `user`, which stays the flattened text (run history, estimates, the test model).
     turns: list[tuple[str, str]] = field(default_factory=list)
     stop: list[str] = field(default_factory=list)  # the model stops before any of these (a tool agent's "\nObservation:")
+    # A tool agent's loop: each call resends the whole conversation and adds a turn. The gateway also marks the last
+    # message for prompt caching, so the next call reads all of it from the cache (llm_gateway.py _body).
+    cache_conversation: bool = False
 
     @property
     def input_chars(self) -> int:
