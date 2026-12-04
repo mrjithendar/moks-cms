@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/form";
 import { listCandidates } from "@/lib/editorial/discovery";
 import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
+import { getValidationSettings } from "@/lib/editorial/validation";
 
 export const metadata = { title: "Topic discovery" };
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const status = STATUSES.some((s) => s.id === sp.status) ? sp.status! : "discovered";
   const tz = editorialTimeZone();
-  const [runs, topics] = await Promise.all([discoveryRuns(15), listCandidates({ status, limit: 200 })]);
+  const [runs, topics, validation] = await Promise.all([discoveryRuns(15), listCandidates({ status, limit: 200 }), getValidationSettings()]);
+  const research = validation.enabled && validation.research;
   const sorted = status === "discovered" || status === "selected" ? [...topics].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) : topics;
   return (
     <>
@@ -146,6 +148,24 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                       .
                     </p>
                   )}
+                  {t.validation?.research?.facts?.length ? (
+                    <details className="text-xs text-fg-muted">
+                      <summary className="cursor-pointer">What the research checked ({t.validation.research.facts.length})</summary>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                        {t.validation.research.facts.map((f, i) => (
+                          <li key={i} className="[overflow-wrap:anywhere]">{f}</li>
+                        ))}
+                        {(t.validation.research.caveats ?? []).map((f, i) => (
+                          <li key={`c${i}`} className="[overflow-wrap:anywhere]">To check: {f}</li>
+                        ))}
+                      </ul>
+                      {t.validation.research.runId && (
+                        <Link className="underline" href={`/admin/crewai/runs/${t.validation.research.runId}`}>
+                          research run
+                        </Link>
+                      )}
+                    </details>
+                  ) : null}
                   {t.validation?.override && <p className="text-xs text-fg-subtle">Added anyway by {t.validation.override.by}{t.validation.override.reason ? `: ${t.validation.override.reason}` : ""}.</p>}
                   {t.summary && <p className="text-sm text-fg-subtle">{t.summary.slice(0, 300)}</p>}
                 </div>
@@ -154,6 +174,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                     <>
                       <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "select" }} label="Select" confirm="Plan this topic and add it to the editorial calendar?" />
                       <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />
+                      {research && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "check" }} label="Check" variant="ghost" confirm="Have the Topic validation crew research this topic now? Nothing is planned." followHref />}
                     </>
                   )}
                   {t.status === "rejected" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}

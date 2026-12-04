@@ -9,7 +9,7 @@ import { CallbackError } from "../seo-agent/callbacks";
 import { intentOf, isNearDuplicateTitle, themeOf } from "../seo-intel/editorial";
 import { DEFAULT_RANKING_SETTINGS, rankingSettingsSchema, type RankingSettings, type TopicModel } from "./ranking-policy";
 import { batchOf, computeFactors, explain, scoreTopic, type Factors, type KeywordMetrics, type Score, type TopicContext, type TopicInput } from "./ranking-score";
-import { OUTCOMES, storedVerdict, validationGate, type Outcome, type Override, type Verdict } from "./validation";
+import { getValidationSettings, OUTCOMES, storedVerdict, validationGate, type Outcome, type Override, type Verdict } from "./validation";
 
 /**
  * Topic ranking and selection (D-151). The web app scores discovered topics (cheap: database reads and arithmetic),
@@ -73,7 +73,9 @@ export async function activeTopicModel(db?: Db): Promise<TopicModel | null> {
   return m ? { version: Number(m.version), coefficients: m.coefficients, intercept: Number(m.intercept), means: m.means ?? {}, metrics: m.metrics ?? {}, nSamples: Number(m.n_samples) } : null;
 }
 
-type CandidateRow = { id: string; title: string; summary: string; keywords: string[] | string | null; category: string | null; time_sensitive: boolean; sources: unknown; signals: Record<string, unknown> | null; site_match: { path?: string; title?: string; score?: number } | null; status: string; first_seen_at: string; score: number | null; validation: { outcome?: Outcome; reason?: string; override?: Override } | null };
+/** The research part of a topic's verdict (D-162, validationResultCallback). */
+type ResearchNote = { outcome?: string; reason?: string; premise?: string | null; facts?: string[]; caveats?: string[] };
+type CandidateRow = { id: string; title: string; summary: string; keywords: string[] | string | null; category: string | null; time_sensitive: boolean; sources: unknown; signals: Record<string, unknown> | null; site_match: { path?: string; title?: string; score?: number } | null; status: string; first_seen_at: string; score: number | null; validation: { outcome?: Outcome; reason?: string; override?: Override; research?: ResearchNote } | null };
 
 const asList = (v: string[] | string | null): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.replace(/^\{|\}$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).filter(Boolean) : []);
 const textArray = (xs: string[]) => `{${xs.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
@@ -91,8 +93,11 @@ function categoryOf(c: { category: string | null; title: string; keywords: strin
 
 export type RankedTopic = { id: string; title: string; summary: string; keywords: string[]; category: string | null; timeSensitive: boolean; sources: unknown[]; signals: Record<string, unknown>; siteMatch: CandidateRow["site_match"]; status: string; factors: Factors; score: Score; intent: string | null; metrics: KeywordMetrics[]; explanation: string; validation: CandidateRow["validation"] };
 
-/** Score every open topic (discovered or selected-but-not-planned) and store score, factors and explanation. */
-export async function scoreCandidates(opts: { ids?: string[]; now?: Date } = {}, db?: Db): Promise<RankedTopic[]> {
+/**
+ * Score every open topic (discovered or selected-but-not-planned) and store score, factors and explanation. `persist:
+ * false` scores without storing (topic validation reads a selected topic without replacing its explanation).
+ */
+export async function scoreCandidates(opts: { ids?: string[]; now?: Date; persist?: boolean } = {}, db?: Db): Promise<RankedTopic[]> {
   db ??= await getDb();
   const settings = await getRankingSettings();
   const model = settings.useModel ? await activeTopicModel(db) : null;
@@ -149,7 +154,8 @@ export async function scoreCandidates(opts: { ids?: string[]; now?: Date } = {},
     const factors = computeFactors(p.topic, p.ctx, batch, settings);
     const score = scoreTopic(factors, settings, model);
     const explanation = explain(score);
-    await db.execute(sql`
+    if (opts.persist !== false)
+      await db.execute(sql`
       update seo_topic_candidates set score = ${score.score}, factors = ${JSON.stringify({ values: factors, contributions: score.contributions, missing: score.missing, weighted: score.weighted, intent: p.ctx.intent })}::jsonb,
         explanation = ${explanation}, model_version = ${score.method}, category = coalesce(category, ${p.topic.category}), updated_at = now()
       where id = ${p.row.id}`);
@@ -245,6 +251,24 @@ export async function decideTopic(id: string, decision: "reject" | "restore", re
   await audit({ id: actor.id, label: actor.label }, `editorial.topic.${decision}`, id, { reason: reason || null });
 }
 
+/** A topic as the planning crew (and the Topic validation crew) take it: its evidence, without the signal history. */
+export const plannerTopic = (t: RankedTopic) => ({
+  id: t.id,
+  title: t.title,
+  summary: t.summary,
+  keywords: t.keywords,
+  category: t.category,
+  timeSensitive: t.timeSensitive,
+  intent: t.intent,
+  score: t.score.score,
+  method: t.score.method,
+  explanation: t.explanation,
+  sources: t.sources.slice(0, 12),
+  signals: Object.fromEntries(Object.entries(t.signals).filter(([k]) => k !== "history")),
+  siteMatch: t.siteMatch,
+  keywordMetrics: t.metrics.slice(0, 8),
+});
+
 // --- Callbacks --------------------------------------------------------------------------------------------------
 
 const scoreBody = z.object({ runId: z.string().min(1).max(100), candidateIds: z.array(z.string().uuid()).max(50).default([]), actor: z.string().max(200).nullable().optional() });
@@ -264,26 +288,13 @@ export async function rankingScoreCallback(raw: unknown) {
   }
   const pool = picked.size ? ranked.filter((t) => picked.has(t.id)) : ranked;
   const { selected, decisions, validated } = await shortlist(pool, picked, r.data.actor || "a person", db);
-  const settings = await getRankingSettings();
+  const [settings, validation] = await Promise.all([getRankingSettings(), getValidationSettings(db)]);
   log.info("topics ranked", { operation: "editorial_ranking", outcome: `${selected.length} selected of ${ranked.length}`, ...(validated ? { validated } : {}) });
   return {
     ranked: ranked.length,
-    selected: selected.map((t) => ({
-      id: t.id,
-      title: t.title,
-      summary: t.summary,
-      keywords: t.keywords,
-      category: t.category,
-      timeSensitive: t.timeSensitive,
-      intent: t.intent,
-      score: t.score.score,
-      method: t.score.method,
-      explanation: t.explanation,
-      sources: t.sources.slice(0, 12),
-      signals: Object.fromEntries(Object.entries(t.signals).filter(([k]) => k !== "history")),
-      siteMatch: t.siteMatch,
-      keywordMetrics: t.metrics.slice(0, 8),
-    })),
+    selected: selected.map(plannerTopic),
+    // D-162: the selection run hands the selected topics to topic_validation_flow (research, then planning).
+    research: validation.enabled && validation.research,
     decisions: decisions.length,
     // Topic validation (D-161): null when it is off; else how many topics got each outcome and what happened to each.
     validation: validated && {
@@ -314,6 +325,12 @@ const planBody = z.object({
   /** The plan came from the deterministic fallback, not the planning crew (the crew failed or is off). */
   fallback: z.boolean().default(false),
 });
+
+/** The research's confirmed facts and caveats, as notes for the writer ("" when there is no research). */
+function researchNotes(r: ResearchNote | undefined): string {
+  if (!r) return "";
+  return [r.facts?.length ? `Checked before planning: ${r.facts.join("; ")}` : "", r.caveats?.length ? `Do not claim without checking: ${r.caveats.join("; ")}` : ""].filter(Boolean).join("\n");
+}
 
 /**
  * POST /editorial/ranking/plan — a planned topic becomes an editorial calendar entry with a proposed publication time
@@ -352,7 +369,8 @@ export async function rankingPlanCallback(raw: unknown, now = new Date()) {
       title: plan.title,
       ...(category ? { category } : {}),
       ...(slot ? { targetDate: cal.istDateOf(slot.toISOString()), targetTime: cal.istTimeOf(slot.toISOString()) } : {}),
-      notes: plan.seoOpportunity,
+      // What the Topic validation crew checked (D-162) reaches the writer: the brief's notes.
+      notes: [plan.seoOpportunity, researchNotes(c.validation?.research)].filter(Boolean).join("\n\n").slice(0, 2000),
     },
     {
       fingerprint: `topic:${candidateId}`,
@@ -377,7 +395,7 @@ export async function rankingPlanCallback(raw: unknown, now = new Date()) {
         collection: timeSensitive ? "news" : "blog",
         tags: [...new Set([plan.primaryKeyword, ...plan.secondaryKeywords].filter(Boolean))].slice(0, 6),
         sources: sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || "" })),
-        topic: { candidateId, score: c.score, method: c.model_version, explanation: c.explanation, factors: (c.factors as { values?: unknown } | null)?.values ?? null, sourceKinds: [...new Set((Array.isArray(c.sources) ? (c.sources as { kind?: string }[]) : []).map((s) => s.kind))], planned: fallback ? "fallback" : "planning crew", runId, validation: c.validation?.outcome ? { outcome: c.validation.outcome, reason: c.validation.reason ?? "" } : null },
+        topic: { candidateId, score: c.score, method: c.model_version, explanation: c.explanation, factors: (c.factors as { values?: unknown } | null)?.values ?? null, sourceKinds: [...new Set((Array.isArray(c.sources) ? (c.sources as { kind?: string }[]) : []).map((s) => s.kind))], planned: fallback ? "fallback" : "planning crew", runId, validation: c.validation?.outcome ? { outcome: c.validation.outcome, reason: c.validation.reason ?? "", ...(c.validation.research ? { research: { outcome: c.validation.research.outcome ?? "", reason: c.validation.research.reason ?? "", premise: c.validation.research.premise ?? null } } : {}) } : null },
         assignedFlow: "new_article_flow",
       },
       evidence,

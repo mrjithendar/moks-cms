@@ -1,7 +1,11 @@
 """editorial_selection_flow (D-151): ranked topics → planned editorial calendar entries.
 
     score  (POST /editorial/ranking/score: the web app scores every open topic with the owner's weights or the
-            evaluated topic model and selects by the owner's rules, or takes the topics a person picked)
+            evaluated topic model and selects by the owner's rules, or takes the topics a person picked; with topic
+            validation on, its cheap checks run there first, D-161)
+      → research (D-162) with "Research each topic before it is planned" on: the selected topics are handed to
+               topic_validation_flow, which researches each one and plans and adds only the valid ones; this run
+               ends here
       → plan   the Editorial planning crew proposes each selected topic's title, keywords, intent, outline, gap and
                SEO opportunity from the topic's own evidence; a topic the crew does not plan gets the deterministic
                fallback plan (its own words, marked as such)
@@ -20,12 +24,10 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import Field, PrivateAttr
 
-from .. import metrics
-from ..crews.planning import PlanningCrew, fallback_plan
 from ..runs import INSTANCE_ONLY
 from ..state import RunState, _In
-from ..webapp import WebAppError
 from .base import SeoFlow
+from .topic_planning import add_to_calendar, on_calendar, plan_topics
 
 log = logging.getLogger("seo_agent.flows.editorial_selection")
 
@@ -52,6 +54,7 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
     _selected: list[dict[str, Any]] = PrivateAttr(default_factory=list)
     _categories: list[str] = PrivateAttr(default_factory=list)
     _plans: dict[str, dict[str, Any]] = PrivateAttr(default_factory=dict)
+    _research: bool = PrivateAttr(default=False)
 
     @start()
     async def score(self) -> None:
@@ -60,6 +63,7 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
             r = await self.retry(partial(self.deps.web.editorial_ranking_score, {"runId": s.id, "candidateIds": list(s.candidate_ids), "actor": s.actor}))
             self._selected = [t for t in r.get("selected") or [] if isinstance(t, dict) and t.get("id")]
             self._categories = [str(c) for c in r.get("categories") or []]
+            self._research = bool(r.get("research"))
             rec.detail.update({"ranked": r.get("ranked"), "selected": len(self._selected), "weights_set": r.get("weightsSet")})
             # Topic validation (D-161, web app): what the gate did with the topics the rules would have selected.
             v = r.get("validation")
@@ -68,7 +72,10 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
                 rec.detail.update({"validation": counts})
                 log.info(
                     "Topic validation: %d valid, %d sent to Content audit (an article already ranks for it), %d to Technical SEO (articles compete), %d rejected",
-                    counts["valid"], counts["update_existing"], counts["technical"], counts["rejected"],
+                    counts["valid"],
+                    counts["update_existing"],
+                    counts["technical"],
+                    counts["rejected"],
                     extra={"event": "selection_validation", **counts},
                 )
                 for t in v.get("topics") or []:
@@ -82,41 +89,43 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
                 log.info("No topic selected (%s)", why, extra={"event": "selection_none"})
 
     @listen(score)
+    async def research(self) -> None:
+        """D-162: with research on, topic_validation_flow checks, plans and adds the selected topics; this run stops."""
+        s = self.state
+        if s.outcome == "nothing_selected" or not self._research:
+            return
+        async with self.step("research") as rec:
+            ids = [str(t["id"]) for t in self._selected]
+            try:
+                child = await self.deps.runner.kickoff("topic_validation_flow", {"candidate_ids": ids, "plan": True, "actor": s.actor}, triggered_by="flow", actor="editorial_selection_flow")
+            except Exception as e:  # e.g. the flow is switched off: nothing is planned unchecked
+                s.outcome = "research_not_started"
+                s.errors.append(f"topic validation not started: {type(e).__name__}: {str(e)[:200]}")
+                rec.detail.update({"topics": len(ids), "error": s.errors[-1]})
+                log.warning("Topic validation did not start (%s): the %d selected topics stay selected, unplanned, for the next run", str(e)[:200], len(ids), extra={"event": "selection_research_not_started"})
+                return
+            s.outcome = "sent_to_validation"
+            s.result = {"selected": len(ids), "validation_run": child.get("run_id")}
+            rec.detail.update({"topics": len(ids), "validation_run": child.get("run_id")})
+            log.info("%d selected topics sent to topic validation (run %s): it researches each one and plans only the valid ones", len(ids), child.get("run_id"), extra={"event": "selection_research"})
+
+    @listen(research)
     async def plan(self) -> None:
         s = self.state
-        if s.outcome == "nothing_selected":
+        if s.outcome in ("nothing_selected", "sent_to_validation", "research_not_started"):
             return
         async with self.step("plan") as rec:
-            crew = self.deps.planning_crew() if self.deps.planning_crew else PlanningCrew(self.deps.settings, self.deps.llm, self.deps.web, self.deps.retriever)
-            try:
-                res = await crew.plan(self._selected, self._categories)
-                self._plans = res.plans
-                s.add_cost(res.cost_usd, res.tokens)
-                rec.detail.update({"status": res.status, "planned": len(res.plans), "reason": res.reason})
-                if res.status != "completed":
-                    s.errors.append(f"planning crew: {res.reason or res.status}"[:300])
-            except Exception as e:  # the crew failing never loses the selection: every topic gets the fallback plan
-                s.errors.append(f"planning crew: {type(e).__name__}: {str(e)[:300]}")
-                log.warning("The planning crew failed: %s", e, extra={"event": "selection_crew_failed"})
+            self._plans, facts = await plan_topics(self, self._selected, self._categories)
+            rec.detail.update(facts)
 
     @listen(plan)
     async def calendar(self) -> None:
         s = self.state
+        if s.outcome in ("sent_to_validation", "research_not_started"):
+            return
         async with self.step("calendar") as rec:
             if s.outcome != "nothing_selected":
-                for t in self._selected:
-                    tid = str(t["id"])
-                    plan = self._plans.get(tid)
-                    body = {"runId": s.id, "candidateId": tid, "plan": plan or fallback_plan(t), "fallback": plan is None}
-                    try:
-                        r = await self.retry(partial(self.deps.web.editorial_ranking_plan, body))
-                        s.children.append({"candidate_id": tid, "title": body["plan"]["title"], "calendar_id": r.get("calendarId"), "target": f"{r.get('targetDate') or ''} {r.get('targetTime') or ''}".strip() or None, "drafting": bool(r.get("drafting")), "fallback": plan is None, "outcome": "existing" if r.get("existing") else "scheduled"})
-                    except WebAppError as e:
-                        s.errors.append(f"topic {tid}: {e.message}"[:300])
-                        s.children.append({"candidate_id": tid, "title": body["plan"]["title"], "fallback": plan is None, "outcome": "failed", "error": e.message[:300]})
-                for c in s.children:
-                    metrics.EDITORIAL_PLANNED.labels(planned_by="fallback" if c.get("fallback") else "crew", outcome=str(c.get("outcome"))).inc()
-                done = sum(1 for c in s.children if c.get("outcome") in ("scheduled", "existing"))
-                s.outcome = "planned" if done else "failed"
-            s.result = {"selected": len(self._selected), "planned_by_crew": len(self._plans), "on_calendar": sum(1 for c in s.children if c.get("outcome") in ("scheduled", "existing"))}
+                s.children = await add_to_calendar(self, self._selected, self._plans)
+                s.outcome = "planned" if on_calendar(s.children) else "failed"
+            s.result = {"selected": len(self._selected), "planned_by_crew": len(self._plans), "on_calendar": on_calendar(s.children)}
             rec.detail.update(s.result)

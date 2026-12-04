@@ -117,6 +117,9 @@ class WebApp(Protocol):
     # Topic ranking (moks-cms src/lib/editorial/ranking.ts, D-151)
     async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # Topic validation (moks-cms src/lib/editorial/validation.ts, D-162)
+    async def editorial_validation_topics(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_validation_result(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # SEO feedback loop (moks-cms src/lib/editorial/feedback.ts, D-156)
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_feedback_model(self, body: dict[str, Any]) -> dict[str, Any]: ...
@@ -412,6 +415,14 @@ class HttpWebApp:
     async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]:
         """A planned topic becomes a calendar entry: {calendarId, existing, targetDate, targetTime, drafting}."""
         return dict(await self._req("POST", "/editorial/ranking/plan", json=body, timeout=60.0))
+
+    async def editorial_validation_topics(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The topics to check, scored, with what the planner needs: {topics, categories, researchRules, skipped}."""
+        return dict(await self._req("POST", "/editorial/validation/topics", json=body, timeout=60.0))
+
+    async def editorial_validation_result(self, body: dict[str, Any]) -> dict[str, Any]:
+        """One topic's research outcome, stored and routed: {status, recommendationId}."""
+        return dict(await self._req("POST", "/editorial/validation/result", json=body, timeout=60.0))
 
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]:
         """Record due outcomes, then the training rows: {tracked, added, measured, factors, weights, rows}."""

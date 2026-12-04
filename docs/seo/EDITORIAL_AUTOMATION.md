@@ -122,6 +122,30 @@ The topic keeps the verdict (`validation`, `validated_at`, `recommendation_id`);
 anyway: `POST /api/admin/editorial/topics/{id}` `{"action": "override", "reason": "…"}` (audit
 `editorial.topic.override`), then selection runs for it. Metric `moks_editorial_topic_validation_total{outcome}`.
 
+## Topic research (D-162)
+
+With "Research each topic before it is planned" (setting `editorial_validation.research`), a selection run that has
+selected topics hands them to `topic_validation_flow` and stops; that flow plans only the valid ones.
+
+| Step | What |
+|---|---|
+| load | `POST /editorial/validation/topics`: the topics (scored, not stored), their queries, the categories, the research minimums |
+| context | moks-rag: passages of the site's articles, the articles that may already cover the keyword (cannibalization check), the author's repositories when `RAG_REPOS_COLLECTION` is set |
+| review | Topic validation crew, one topic per run: premise, substance, verdict, facts and caveats (tools: vector_search, read_article, fetch_allowlisted_docs) |
+| report | code rules (`decide`) → `POST /editorial/validation/result` |
+| plan | plan on: the valid topics → planning crew → calendar (as selection does) |
+
+| Outcome | Rule | Topic |
+|---|---|---|
+| valid | verdict valid, premise not false, sources at or above Research checks' minimum | stays selected (planned when the flow plans) |
+| update_existing | verdict update_existing, or substance section, with a published article named (else the flagged overlap) | routed: `content_update` recommendation, rule `content_update.topic_research` |
+| rejected | premise false, verdict reject, or fewer independent sources than the minimum | rejected |
+| held | no finished review, an unknown verdict, or no article named | unchanged: checked again at the next run |
+
+The research (`validation.research`: outcome, reason, premise, facts, caveats, sources, run) is shown on Topics; its
+facts and caveats are added to the calendar entry's notes, which the Editorial crew reads. Topics → Check runs the flow on
+one topic with `plan: false`. Metric `seo_editorial_topic_research_total{outcome}`.
+
 ## Images in drafts (D-153)
 
 `checkImages` in pipeline.ts: the first time an item is `article_drafted`, `requestPipelineImages` asks for the owner's

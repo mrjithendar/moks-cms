@@ -239,6 +239,9 @@ class Settings:
     rag_bearer_token: str = ""
     rag_seo_collection: str = "seo_intel"
     rag_cms_collection: str = "cms_content"
+    # The author's GitHub repositories' documents (moks-rag's repo index, D-162): read by topic validation to check
+    # claims about the author's own systems. "" = not used (rag-api must also let this agent's token read it).
+    rag_repos_collection: str = ""
     rag_timeout_s: float = 120.0  # ingest: rag-api embeds every chunk on CPU before it answers (its own limit is 120 s)
     rag_query_timeout_s: float = 20.0  # one query: one embedding and a Qdrant search
     # The cannibalization check's semantic part (app/site_context.py): an existing article at least this similar to
@@ -421,6 +424,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         rag_bearer_token=env.get("RAG_BEARER_TOKEN", "").strip(),
         rag_seo_collection=_collection(env.get("RAG_SEO_COLLECTION", ""), Settings.rag_seo_collection),
         rag_cms_collection=_collection(env.get("RAG_CMS_COLLECTION", ""), Settings.rag_cms_collection),
+        rag_repos_collection=_collection(env.get("RAG_REPOS_COLLECTION", ""), Settings.rag_repos_collection),
         rag_timeout_s=max(5.0, min(600.0, _float("RAG_TIMEOUT_SECONDS", Settings.rag_timeout_s, env))),
         rag_query_timeout_s=max(2.0, min(120.0, _float("RAG_QUERY_TIMEOUT_SECONDS", Settings.rag_query_timeout_s, env))),
         rag_cannibalization_min_similarity=_optional_score(env.get("RAG_CANNIBALIZATION_MIN_SIMILARITY", "")),

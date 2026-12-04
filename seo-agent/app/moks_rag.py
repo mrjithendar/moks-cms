@@ -21,7 +21,8 @@ The contract (moks-rag/app/src/rag_api/main.py and models.py):
 
 The bearer token is shared by every caller of rag-api and opens every collection; X-Service-Name only labels rag-api's
 logs. So this client refuses, before sending anything, a write (ingest, delete) to any collection but the agent's own,
-and a query of any collection but the two it is configured with.
+and a query of any collection but the two it is configured with (and the repo index, read-only, when
+RAG_REPOS_COLLECTION names it: topic validation, D-162).
 
 Retries: connection errors, timeouts, 408/425/429 and 5xx, with exponential backoff (a Retry-After of up to 30 s
 replaces the backoff). Anything else (401, 404, 422) raises at once. One JSON log line per request, after its
@@ -103,6 +104,7 @@ class RagClient:
     token: str
     seo_collection: str = "seo_intel"
     cms_collection: str = "cms_content"
+    repos_collection: str = ""  # the repo index (RAG_REPOS_COLLECTION); "" = never queried
     timeout_s: float = 120.0
     query_timeout_s: float = 20.0
     attempts: int = 3
@@ -126,6 +128,7 @@ class RagClient:
             settings.rag_bearer_token,
             seo_collection=settings.rag_seo_collection,
             cms_collection=settings.rag_cms_collection,
+            repos_collection=getattr(settings, "rag_repos_collection", ""),
             timeout_s=settings.rag_timeout_s,
             query_timeout_s=settings.rag_query_timeout_s,
             **kw,
@@ -177,8 +180,9 @@ class RagClient:
         """Hybrid (dense + sparse, RRF) search of one collection. Sources only: rag-api's own answer is never asked for.
         `min_dense_score` is rag-api's cosine floor for this search; None leaves it to rag-api (its default, or its
         min_dense_score model when one is active)."""
-        if collection not in (self.seo_collection, self.cms_collection):
-            raise RagWriteRefused("query", collection, (self.seo_collection, self.cms_collection))
+        readable = tuple(c for c in (self.seo_collection, self.cms_collection, self.repos_collection) if c)
+        if collection not in readable:
+            raise RagWriteRefused("query", collection, readable)
         q = " ".join(query.split())[:MAX_QUERY_CHARS]
         if not q:
             return []
@@ -192,6 +196,12 @@ class RagClient:
 
     async def query_seo(self, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None) -> list[RagChunk]:
         return await self.query(self.seo_collection, query, top_k=top_k, filters=filters)
+
+    async def query_repos(self, query: str, *, top_k: int = 5) -> list[RagChunk]:
+        """The author's repositories' documents (D-162). Refused when RAG_REPOS_COLLECTION is not set."""
+        if not self.repos_collection:
+            raise RagWriteRefused("query", "(repos)", (self.seo_collection, self.cms_collection))
+        return await self.query(self.repos_collection, query, top_k=top_k)
 
     async def query_cms(self, query: str, *, top_k: int = 5, filters: dict[str, str | int | float | bool] | None = None, min_dense_score: float | None = None) -> list[RagChunk]:
         return await self.query(self.cms_collection, query, top_k=top_k, filters=filters, min_dense_score=min_dense_score)

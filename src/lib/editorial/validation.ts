@@ -29,6 +29,8 @@ export const VALIDATION_SETTINGS_KEY = "editorial_validation";
 const optionalInt = (max: number) => z.union([z.number().int().min(1).max(max), z.null()]);
 export const validationSettingsSchema = z.object({
   enabled: z.boolean(),
+  /** D-162: the topics the checks pass are researched by the Topic validation crew (topic_validation_flow) before planning. */
+  research: z.boolean(),
   demand: z.object({
     minImpressions: optionalInt(100_000_000),
     minSearchVolume: optionalInt(100_000_000),
@@ -36,7 +38,7 @@ export const validationSettingsSchema = z.object({
   }),
 });
 export type ValidationSettings = z.infer<typeof validationSettingsSchema>;
-export const DEFAULT_VALIDATION_SETTINGS: ValidationSettings = { enabled: false, demand: { minImpressions: null, minSearchVolume: null, whenNoData: "pass" } };
+export const DEFAULT_VALIDATION_SETTINGS: ValidationSettings = { enabled: false, research: false, demand: { minImpressions: null, minSearchVolume: null, whenNoData: "pass" } };
 
 function merge(raw: unknown): ValidationSettings {
   const v = (raw && typeof raw === "object" ? raw : {}) as Partial<ValidationSettings>;
@@ -353,17 +355,27 @@ export async function validationGate(db: Db): Promise<Gate | null> {
         if (r.status === "created") recordSeoRecommendations(c.category, 1);
       }
       const status = recommendationId ? "routed" : "rejected";
-      await db.execute(sql`
-        update seo_topic_candidates set status = ${status}, decided_at = now(), validation = ${JSON.stringify(storedVerdict(v))}::jsonb, validated_at = now(),
-          recommendation_id = ${recommendationId}, explanation = ${explanation}, updated_at = now()
-        where id = ${t.id} and status in ('discovered', 'selected')`);
-      // The content idea it came from is handled: it is not suggested again.
-      const ideas = (t.sources as { kind?: string; ref?: string }[]).filter((s) => s?.kind === "content_idea" && typeof s.ref === "string" && UUID_RE.test(s.ref)).map((s) => s.ref!);
-      if (ideas.length) await db.execute(sql`update seo_content_ideas set status = 'dismissed', updated_at = now() where id = any(${`{${ideas.join(",")}}`}::uuid[]) and status in ('new', 'saved')`);
-      if (recommendationId) await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { outcome: v.outcome, recommendationId, article: v.target?.path ?? null, query: v.target?.query ?? null });
+      await settleTopic(db, t, { status, validation: storedVerdict(v), recommendationId, explanation, audit: { outcome: v.outcome, recommendationId, article: v.target?.path ?? null, query: v.target?.query ?? null } });
       return { status, recommendationId };
     },
   };
+}
+
+/**
+ * A topic that will not be planned: routed (its recommendation holds the suggestion) or rejected, with its verdict.
+ * `merge` adds the verdict's keys to what the topic already has (research after the cheap checks) instead of replacing
+ * it. The content idea it came from is dismissed (not suggested again); a routed topic is audited.
+ */
+async function settleTopic(db: Db, t: { id: string; sources: unknown[] }, o: { status: "routed" | "rejected"; validation: Record<string, unknown>; merge?: boolean; recommendationId: string | null; explanation: string; audit: Record<string, unknown> }) {
+  const v = JSON.stringify(o.validation);
+  await db.execute(sql`
+    update seo_topic_candidates set status = ${o.status}, decided_at = now(), validated_at = now(),
+      validation = ${o.merge ? sql`coalesce(validation, '{}'::jsonb) || ${v}::jsonb` : sql`${v}::jsonb`},
+      recommendation_id = ${o.recommendationId}, explanation = ${o.explanation}, updated_at = now()
+    where id = ${t.id} and status in ('discovered', 'selected')`);
+  const ideas = (t.sources as { kind?: string; ref?: string }[]).filter((s) => s?.kind === "content_idea" && typeof s.ref === "string" && UUID_RE.test(s.ref)).map((s) => s.ref!);
+  if (ideas.length) await db.execute(sql`update seo_content_ideas set status = 'dismissed', updated_at = now() where id = any(${`{${ideas.join(",")}}`}::uuid[]) and status in ('new', 'saved')`);
+  if (o.status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, o.audit);
 }
 
 /**
@@ -389,4 +401,128 @@ export async function technicalSuggestions(limit = 50, db?: Db) {
   return rowsOf<{ id: string; query: string | null; url: string | null; problem: string; proposed_action: string; created_at: string }>(
     await db.execute(sql`select id, query, url, problem, proposed_action, created_at from seo_recommendations where rule_key = 'cannibalization.topic_validation' and review_status = 'pending' order by priority_score desc, created_at desc limit ${limit}`),
   ).map((r) => ({ id: String(r.id), query: r.query, url: r.url, problem: r.problem, proposedAction: r.proposed_action, createdAt: new Date(String(r.created_at)).toISOString() }));
+}
+
+// --- Research (D-162): topic_validation_flow's callbacks -------------------------------------------------------------
+
+const topicsBody = z.object({ runId: z.string().min(1).max(100), candidateIds: z.array(z.string().uuid()).min(1).max(20) });
+
+/**
+ * POST /editorial/validation/topics — the topics to research, scored (not stored: a selected topic keeps its
+ * explanation), in the shape the planner takes, with their queries, the categories and the owner's research minimums.
+ * Topics no longer open (planned, routed, rejected) are skipped.
+ */
+export async function validationTopicsCallback(raw: unknown) {
+  const r = topicsBody.safeParse(raw ?? {});
+  if (!r.success) throw new CallbackError(`Invalid request: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  const db = await getDb();
+  const [{ scoreCandidates, plannerTopic }, { getResearchSettings }] = await Promise.all([import("./ranking"), import("./research")]);
+  const ranked = await scoreCandidates({ ids: r.data.candidateIds, persist: false }, db);
+  const open = ranked.filter((t) => t.status === "discovered" || t.status === "selected");
+  return {
+    topics: open.map((t) => ({ ...plannerTopic(t), status: t.status, queries: topicQueries(t) })),
+    skipped: r.data.candidateIds.filter((id) => !open.some((t) => t.id === id)),
+    categories: rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort`)).map((c) => c.slug),
+    researchRules: await getResearchSettings(),
+  };
+}
+
+const check = z.object({ key: z.string().trim().min(1).max(40), result: z.enum(["pass", "fail", "skipped", "warning"]), detail: z.string().trim().max(600) });
+const resultBody = z.object({
+  runId: z.string().min(1).max(100),
+  candidateId: z.string().uuid(),
+  outcome: z.enum(["valid", "update_existing", "rejected", "held"]),
+  reason: z.string().trim().min(1).max(1200),
+  premise: z.enum(["true", "false", "unclear"]).optional(),
+  substance: z.enum(["article", "section"]).optional(),
+  targetPath: z.string().trim().max(300).optional(),
+  sectionHeading: z.string().trim().max(200).default(""),
+  facts: z.array(z.string().trim().min(1).max(400)).max(8).default([]),
+  caveats: z.array(z.string().trim().min(1).max(400)).max(8).default([]),
+  sources: z.array(z.string().url().max(500)).max(20).default([]),
+  checks: z.array(check).max(10).default([]),
+});
+export type ResearchResult = z.output<typeof resultBody>;
+
+/** A published article by its site path ("/blog/slug"), or null. */
+async function articleAt(db: Db, path: string | undefined): Promise<(ArticleRef & { url: string }) | null> {
+  const m = /^\/([a-z0-9][a-z0-9-]{0,60})\/([a-z0-9][a-z0-9-]{0,200})$/.exec((path ?? "").trim().replace(/\/+$/, ""));
+  if (!m) return null;
+  const [row] = rowsOf<{ id: string; title: string }>(await db.execute(sql`select id, title from post where collection = ${m[1]} and slug = ${m[2]} and status = 'published' and deleted_at is null limit 1`));
+  if (!row) return null;
+  const origin = siteOrigin();
+  return { id: String(row.id), title: String(row.title), path: `/${m[1]}/${m[2]}`, url: `${origin.protocol}//${origin.host}/${m[1]}/${m[2]}` };
+}
+
+/** The Content audit recommendation a researched topic becomes when an existing article should answer it (pure). */
+export function researchRecommendation(t: { id: string; title: string; keywords: string[] }, a: ArticleRef & { url: string }, r: Pick<ResearchResult, "runId" | "reason" | "sectionHeading" | "facts" | "caveats" | "premise" | "substance" | "sources">): Candidate {
+  const query = (t.keywords[0] ?? t.title).toLowerCase();
+  const action = [
+    r.sectionHeading ? `Add or update the section “${r.sectionHeading}” so the article answers “${query}”.` : `Answer “${query}” on this article: a clearly headed section, and an update of any part that is out of date.`,
+    r.facts.length ? `Checked facts: ${r.facts.join("; ")}` : "",
+    r.caveats.length ? `Check before claiming: ${r.caveats.join("; ")}` : "",
+  ].filter(Boolean);
+  return {
+    fingerprint: fingerprint("content_update", a.url, queryKey(query)),
+    category: "content_update",
+    ruleKey: "content_update.topic_research",
+    articleId: a.id,
+    url: a.url,
+    query,
+    problem: `The topic “${t.title}” was not added to the editorial calendar: the Topic validation crew found that this article should answer it instead. ${r.reason}`.slice(0, 2000),
+    proposedAction: action.join(" ").slice(0, 3000),
+    evidence: [
+      { metric: "topic", period: "current", value: null, valueText: t.title, source: "rule", detail: { candidateId: t.id } },
+      { metric: "research", period: "current", value: null, valueText: r.reason.slice(0, 500), source: "model", detail: { runId: r.runId, premise: r.premise ?? null, substance: r.substance ?? null, sources: r.sources.slice(0, 10) } },
+    ],
+    inputs: { relevance: 1, effort: 0.3 },
+    confidence: "medium",
+    expectedImpact: "Answering the topic in the article that already covers it keeps one strong page instead of two that split the readers; not a forecast.",
+  };
+}
+
+/**
+ * POST /editorial/validation/result — one topic's research outcome (topic_validation_flow), stored on the topic
+ * (`validation.research`) and acted on:
+ * - valid / held: the topic stays as it is (a selected one is then planned by the flow, or checked again next run);
+ * - update_existing: a content_update recommendation on the article it named (Content audit); the topic is routed. An
+ *   article that is not a published one of this site holds the topic instead;
+ * - rejected: rejected with the reason.
+ * Its content idea is dismissed when it is routed or rejected. Returns the topic's status and the stored outcome.
+ */
+export async function validationResultCallback(raw: unknown) {
+  const p = resultBody.safeParse(raw ?? {});
+  if (!p.success) throw new CallbackError(`Invalid request: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  const b = p.data;
+  const db = await getDb();
+  const [c] = rowsOf<{ id: string; title: string; keywords: string[] | string | null; sources: unknown; status: string }>(await db.execute(sql`select id, title, keywords, sources, status from seo_topic_candidates where id = ${b.candidateId}`));
+  if (!c) throw new CallbackError("Topic not found.", 404, "not_found");
+  if (c.status !== "discovered" && c.status !== "selected") throw new CallbackError(`This topic is ${c.status}: it was decided elsewhere.`, 409, "conflict");
+  const keywords = Array.isArray(c.keywords) ? c.keywords : typeof c.keywords === "string" ? c.keywords.replace(/^\{|\}$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).filter(Boolean) : [];
+  const sources = Array.isArray(c.sources) ? c.sources : [];
+  let outcome = b.outcome;
+  let reason = b.reason;
+  const target = outcome === "update_existing" ? await articleAt(db, b.targetPath) : null;
+  if (outcome === "update_existing" && !target) {
+    outcome = "held";
+    reason = `Held: the review says ${b.targetPath ? `${b.targetPath} should answer it, but that is not a published article of this site` : "an existing article should answer it, but names none"}. A person decides (Topics).`;
+  }
+  const research = { outcome, reason, premise: b.premise ?? null, substance: b.substance ?? null, targetPath: target?.path ?? null, sectionHeading: b.sectionHeading, facts: b.facts, caveats: b.caveats, sources: b.sources, checks: b.checks, runId: b.runId, at: new Date().toISOString() };
+  if (outcome === "valid" || outcome === "held") {
+    await db.execute(sql`
+      update seo_topic_candidates set validation = coalesce(validation, '{}'::jsonb) || ${JSON.stringify({ research })}::jsonb, validated_at = now(),
+        explanation = ${reason}, updated_at = now()
+      where id = ${c.id}`);
+    return { status: c.status, outcome, reason, recommendationId: null };
+  }
+  if (outcome === "update_existing" && target) {
+    const [{ getSeoSettings }, { storeCandidate }] = await Promise.all([import("../seo-intel/settings"), import("../seo-intel/recommendations")]);
+    const candidate = researchRecommendation({ id: c.id, title: c.title, keywords }, target, b);
+    const r = await storeCandidate(db, candidate, await getSeoSettings(), new Date().toISOString().slice(0, 10));
+    if (r.status === "created") recordSeoRecommendations(candidate.category, 1);
+    await settleTopic(db, { id: c.id, sources }, { status: "routed", validation: { research, target: { path: target.path, articleId: target.id, title: target.title }, outcome: "update_existing", reason }, merge: true, recommendationId: r.id, explanation: reason, audit: { outcome, recommendationId: r.id, article: target.path, by: "research" } });
+    return { status: "routed", outcome, reason, recommendationId: r.id };
+  }
+  await settleTopic(db, { id: c.id, sources }, { status: "rejected", validation: { research, outcome: "rejected", reason }, merge: true, recommendationId: null, explanation: reason, audit: {} });
+  return { status: "rejected", outcome, reason, recommendationId: null };
 }

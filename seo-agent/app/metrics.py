@@ -39,7 +39,7 @@ FLOWS = {
     "image_generation_flow",
     "video_generation_flow",
 }
-CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning"}
+CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning", "topic_validation"}
 PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", "classify", "ml_label", "news.crew", "news.classify", "news.vision", "news.style", "news.playground", "crew.prompt_review", "news.crew.prompt_review", "other"}
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
@@ -141,6 +141,7 @@ NEWS_JOB_CONSECUTIVE_FAILURES = Gauge("news_job_consecutive_failures", "Consecut
 EDITORIAL_TOPIC_SOURCES = {"x_trend", "x_search", "news", "gsc_gap", "content_idea"}
 EDITORIAL_TOPICS_FOUND = Counter("seo_editorial_topics_found_total", "Topics a discovery run stored, by source (a topic found in several places counts once for each).", ["source"], registry=REGISTRY)
 EDITORIAL_RESEARCH_GATE = Counter("seo_editorial_research_gate_total", "Research checks before writing (each attempt), by result: passed, insufficient, exempt (first-hand article or revision).", ["result"], registry=REGISTRY)
+EDITORIAL_TOPIC_RESEARCH = Counter("seo_editorial_topic_research_total", "Topics the Topic validation crew checked before planning (D-162), by outcome: valid, update_existing, rejected, held (the review did not finish).", ["outcome"], registry=REGISTRY)
 EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Selected topics sent to the calendar, by who planned them (crew, fallback) and outcome (scheduled, existing, failed).", ["planned_by", "outcome"], registry=REGISTRY)
 EDITORIAL_TOPIC_MODEL = Counter("seo_editorial_topic_model_trainings_total", "SEO feedback runs, by result: activated, not_better, collecting_data.", ["result"], registry=REGISTRY)
 
