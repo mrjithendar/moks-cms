@@ -9,6 +9,7 @@ import EditorialPublishingSection from "./editorial-publishing";
 import TopicDiscoverySection from "./topic-discovery";
 import TopicRankingSection from "./topic-ranking";
 import ResearchChecksSection from "./research-checks";
+import TopicValidationSection from "./topic-validation";
 import DraftImagesSection from "./draft-images";
 import { EmailProviderSection, EmailTestSection } from "./email";
 import { AppearanceSection, SiteSection } from "./general";
@@ -51,6 +52,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "content-fetching": { render: ContentFetchingSection },
   "topic-ranking": { render: TopicRankingSection },
   "research-checks": { render: ResearchChecksSection },
+  "topic-validation": { render: TopicValidationSection },
   "media-generation": { render: MediaGenerationSection },
   "draft-images": { render: DraftImagesSection },
   "media-limits": { render: runtimeSection("media-limits") },

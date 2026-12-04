@@ -99,6 +99,29 @@ X capability states: available, rate_limited, not_permitted, needs_user_context,
 (setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
 checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `seo_trend_snapshots` (no post text).
 
+## Topic validation (D-161)
+
+A quality gate inside `shortlist` (lib/editorial/validation.ts): a topic that passes the owner's selection rules, or
+that a person picked, is checked before it is selected. Settings → Editorial calendar → Topic validation; off by default.
+
+| Check | How | Outcome |
+|---|---|---|
+| Search Console | the topic's queries (title, keywords, idea target query, gap queries) matched with the site's queries over 28 days, word order and stop words ignored | one article in the top 20 → `update_existing`; two or more → `technical`; none → passes |
+| Demand | Search Console impressions or search volume ≥ the owner's minimum (either one); both empty = not checked | below → `rejected`; no data → the owner's choice |
+| News | time-sensitive topics skip both | `valid` |
+| Add anyway | a person's override on the topic | `valid`, recorded |
+
+| Outcome | Topic status | Where it shows |
+|---|---|---|
+| `valid` | `selected` (then planned) | the brief's `topic.validation` |
+| `update_existing` | `routed` | `content_update` recommendation on the article: Content audit (Open recs), Recommendations |
+| `technical` | `routed` | `cannibalization` recommendation: Technical SEO → From topic validation, Recommendations |
+| `rejected` | `rejected` | Topics → Rejected, with the reason |
+
+The topic keeps the verdict (`validation`, `validated_at`, `recommendation_id`); its content idea is dismissed. Add
+anyway: `POST /api/admin/editorial/topics/{id}` `{"action": "override", "reason": "…"}` (audit
+`editorial.topic.override`), then selection runs for it. Metric `moks_editorial_topic_validation_total{outcome}`.
+
 ## Images in drafts (D-153)
 
 `checkImages` in pipeline.ts: the first time an item is `article_drafted`, `requestPipelineImages` asks for the owner's

@@ -61,9 +61,24 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
             self._selected = [t for t in r.get("selected") or [] if isinstance(t, dict) and t.get("id")]
             self._categories = [str(c) for c in r.get("categories") or []]
             rec.detail.update({"ranked": r.get("ranked"), "selected": len(self._selected), "weights_set": r.get("weightsSet")})
+            # Topic validation (D-161, web app): what the gate did with the topics the rules would have selected.
+            v = r.get("validation")
+            if isinstance(v, dict):
+                counts = {k: int(v.get(k) or 0) for k in ("valid", "update_existing", "technical", "rejected")}
+                rec.detail.update({"validation": counts})
+                log.info(
+                    "Topic validation: %d valid, %d sent to Content audit (an article already ranks for it), %d to Technical SEO (articles compete), %d rejected",
+                    counts["valid"], counts["update_existing"], counts["technical"], counts["rejected"],
+                    extra={"event": "selection_validation", **counts},
+                )
+                for t in v.get("topics") or []:
+                    if isinstance(t, dict) and t.get("outcome") != "valid":
+                        log.info("“%s”: %s", str(t.get("title") or "")[:200], str(t.get("reason") or "")[:500], extra={"event": "selection_validation_topic", "outcome": str(t.get("outcome") or "")})
             if not self._selected:
                 s.outcome = "nothing_selected"
                 why = "no topic reached your minimum score" if r.get("weightsSet") else "no weights are set, so topics are only ranked"
+                if isinstance(v, dict) and any(int(v.get(k) or 0) for k in ("update_existing", "technical", "rejected")):
+                    why = "topic validation sent every topic that passed your rules elsewhere or rejected it"
                 log.info("No topic selected (%s)", why, extra={"event": "selection_none"})
 
     @listen(score)

@@ -29,35 +29,20 @@ export async function generateRecommendations(opts: { llm?: boolean; now?: Date;
   const now = opts.now ?? new Date();
   const data = await loadAnalysisData(db);
   const { candidates, linkSuggestions } = runRules(data, s, now);
-  const bands = { high: s.thresholds.bandHigh, medium: s.thresholds.bandMedium };
   const analysisDate = data.asOf ?? now.toISOString().slice(0, 10);
   let created = 0;
   let refreshed = 0;
   let skipped = 0;
   const byCategory = new Map<string, number>();
   for (const c of candidates) {
-    const sc = scoreOf(c.inputs, s.weights, bands);
-    const [existing] = rowsOf<{ id: string; review_status: string }>(await db.execute(sql`select id, review_status from seo_recommendations where fingerprint = ${c.fingerprint}`));
-    if (existing && existing.review_status !== "pending") {
+    const r = await storeCandidate(db, c, s, analysisDate);
+    if (r.status === "reviewed") {
       skipped++;
       continue;
     }
-    const scoreInputs = { inputs: sc.inputs, used: sc.used, missing: sc.missing, renormalized: sc.renormalized, weights: sc.weights };
-    const [row] = rowsOf<{ id: string; inserted: boolean }>(
-      await db.execute(sql`
-        insert into seo_recommendations (fingerprint, article_id, url, query, category, rule_key, problem, proposed_action, analysis_date, priority_score, priority_band, score_inputs, confidence, expected_impact)
-        values (${c.fingerprint}, ${c.articleId}, ${c.url}, ${c.query}, ${c.category}, ${c.ruleKey}, ${c.problem}, ${c.proposedAction}, ${analysisDate}, ${sc.score}, ${sc.band}, ${JSON.stringify(scoreInputs)}::jsonb, ${c.confidence}, ${c.expectedImpact})
-        on conflict (fingerprint) do update set article_id = excluded.article_id, url = excluded.url, rule_key = excluded.rule_key, problem = excluded.problem,
-          proposed_action = excluded.proposed_action, analysis_date = excluded.analysis_date, priority_score = excluded.priority_score, priority_band = excluded.priority_band,
-          score_inputs = excluded.score_inputs, confidence = excluded.confidence, expected_impact = excluded.expected_impact, updated_at = now()
-        where seo_recommendations.review_status = 'pending'
-        returning id, (xmax = 0) as inserted`),
-    );
-    if (!row) continue;
-    if (row.inserted) created++;
+    if (r.status === "created") created++;
     else refreshed++;
     byCategory.set(c.category, (byCategory.get(c.category) ?? 0) + 1);
-    await writeEvidence(db, row.id, c);
   }
   for (const [cat, n] of byCategory) recordSeoRecommendations(cat, n);
   const retired = await retireCornerstoneReminders(db, candidates.filter((c) => c.category === "cornerstone_stale").map((c) => c.fingerprint));
@@ -92,6 +77,32 @@ async function retireCornerstoneReminders(db: Db, current: string[]): Promise<nu
       returning r.id`),
   );
   return rows.length;
+}
+
+/**
+ * One candidate → a new pending recommendation, or a refresh of the pending one with the same fingerprint (new evidence
+ * and score). One a person already reviewed (approved, rejected, implemented) is left as it was: `reviewed`, with its id.
+ */
+export async function storeCandidate(db: Db, c: Candidate, s: SeoSettings, analysisDate: string): Promise<{ id: string; status: "created" | "refreshed" | "reviewed" }> {
+  const sc = scoreOf(c.inputs, s.weights, { high: s.thresholds.bandHigh, medium: s.thresholds.bandMedium });
+  const existing = async () => rowsOf<{ id: string; review_status: string }>(await db.execute(sql`select id, review_status from seo_recommendations where fingerprint = ${c.fingerprint}`))[0];
+  const before = await existing();
+  if (before && before.review_status !== "pending") return { id: before.id, status: "reviewed" };
+  const scoreInputs = { inputs: sc.inputs, used: sc.used, missing: sc.missing, renormalized: sc.renormalized, weights: sc.weights };
+  const [row] = rowsOf<{ id: string; inserted: boolean }>(
+    await db.execute(sql`
+      insert into seo_recommendations (fingerprint, article_id, url, query, category, rule_key, problem, proposed_action, analysis_date, priority_score, priority_band, score_inputs, confidence, expected_impact)
+      values (${c.fingerprint}, ${c.articleId}, ${c.url}, ${c.query}, ${c.category}, ${c.ruleKey}, ${c.problem}, ${c.proposedAction}, ${analysisDate}, ${sc.score}, ${sc.band}, ${JSON.stringify(scoreInputs)}::jsonb, ${c.confidence}, ${c.expectedImpact})
+      on conflict (fingerprint) do update set article_id = excluded.article_id, url = excluded.url, rule_key = excluded.rule_key, problem = excluded.problem,
+        proposed_action = excluded.proposed_action, analysis_date = excluded.analysis_date, priority_score = excluded.priority_score, priority_band = excluded.priority_band,
+        score_inputs = excluded.score_inputs, confidence = excluded.confidence, expected_impact = excluded.expected_impact, updated_at = now()
+      where seo_recommendations.review_status = 'pending'
+      returning id, (xmax = 0) as inserted`),
+  );
+  // No row: someone reviewed it between the two statements.
+  if (!row) return { id: (await existing())!.id, status: "reviewed" };
+  await writeEvidence(db, row.id, c);
+  return { id: row.id, status: row.inserted ? "created" : "refreshed" };
 }
 
 async function writeEvidence(db: Db, id: string, c: Candidate) {

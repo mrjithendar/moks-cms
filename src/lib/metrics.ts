@@ -335,13 +335,13 @@ async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>,
 export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
 const EDITORIAL_FAILED = ["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"];
 const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", ...EDITORIAL_FAILED];
-const TOPIC_STATUSES = ["discovered", "selected", "rejected", "scheduled", "expired"];
+const TOPIC_STATUSES = ["discovered", "selected", "rejected", "scheduled", "expired", "routed"];
 const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];
 const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_context", "no_credits", "unauthorized", "error"];
 const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery"]);
 const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
 
-type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter };
+type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter };
 const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };
 function editorialRegistry(): EditorialRegistry {
   ged.__editorialMetrics ??= {
@@ -352,6 +352,7 @@ function editorialRegistry(): EditorialRegistry {
     images: new Counter("moks_editorial_pipeline_images_total", "Article images and infographics of calendar drafts, by kind and status (requested, inserted, failed)."),
     xRequests: new Counter("moks_editorial_x_requests_total", "Requests to the X API for topic discovery and the capability check, by endpoint and outcome."),
     outcomes: new Counter("moks_editorial_outcome_windows_total", "Outcome windows of calendar articles measured, by window (d7, d28, d56)."),
+    validation: new Counter("moks_editorial_topic_validation_total", "Topics the validation gate decided before planning, by outcome (valid, update_existing, technical, rejected)."),
   };
   return ged.__editorialMetrics;
 }
@@ -364,6 +365,11 @@ export function recordEditorialTick(outcome: "ok" | "error", seconds: number, do
   const r = editorialRegistry();
   r.tick.observe({ outcome }, seconds);
   for (const action of ["drafted", "advanced", "scheduled"] as const) if (done?.[action]) r.tickItems.inc({ action }, done[action]);
+}
+
+/** D-161: one topic decided by the validation gate. */
+export function recordEditorialTopicValidation(outcome: string) {
+  editorialRegistry().validation.inc({ outcome: oneOf(outcome, ["valid", "update_existing", "technical", "rejected"]) });
 }
 
 export function recordEditorialPublishHeld() {

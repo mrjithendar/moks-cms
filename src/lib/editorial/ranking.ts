@@ -9,6 +9,7 @@ import { CallbackError } from "../seo-agent/callbacks";
 import { intentOf, isNearDuplicateTitle, themeOf } from "../seo-intel/editorial";
 import { DEFAULT_RANKING_SETTINGS, rankingSettingsSchema, type RankingSettings, type TopicModel } from "./ranking-policy";
 import { batchOf, computeFactors, explain, scoreTopic, type Factors, type KeywordMetrics, type Score, type TopicContext, type TopicInput } from "./ranking-score";
+import { OUTCOMES, storedVerdict, validationGate, type Outcome, type Override, type Verdict } from "./validation";
 
 /**
  * Topic ranking and selection (D-151). The web app scores discovered topics (cheap: database reads and arithmetic),
@@ -72,7 +73,7 @@ export async function activeTopicModel(db?: Db): Promise<TopicModel | null> {
   return m ? { version: Number(m.version), coefficients: m.coefficients, intercept: Number(m.intercept), means: m.means ?? {}, metrics: m.metrics ?? {}, nSamples: Number(m.n_samples) } : null;
 }
 
-type CandidateRow = { id: string; title: string; summary: string; keywords: string[] | string | null; category: string | null; time_sensitive: boolean; sources: unknown; signals: Record<string, unknown> | null; site_match: { path?: string; title?: string; score?: number } | null; status: string; first_seen_at: string; score: number | null };
+type CandidateRow = { id: string; title: string; summary: string; keywords: string[] | string | null; category: string | null; time_sensitive: boolean; sources: unknown; signals: Record<string, unknown> | null; site_match: { path?: string; title?: string; score?: number } | null; status: string; first_seen_at: string; score: number | null; validation: { outcome?: Outcome; reason?: string; override?: Override } | null };
 
 const asList = (v: string[] | string | null): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.replace(/^\{|\}$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).filter(Boolean) : []);
 const textArray = (xs: string[]) => `{${xs.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
@@ -88,7 +89,7 @@ function categoryOf(c: { category: string | null; title: string; keywords: strin
   return themeOf(`${c.title} ${c.keywords.join(" ")}`)?.category ?? null;
 }
 
-export type RankedTopic = { id: string; title: string; summary: string; keywords: string[]; category: string | null; timeSensitive: boolean; sources: unknown[]; signals: Record<string, unknown>; siteMatch: CandidateRow["site_match"]; status: string; factors: Factors; score: Score; intent: string | null; metrics: KeywordMetrics[]; explanation: string };
+export type RankedTopic = { id: string; title: string; summary: string; keywords: string[]; category: string | null; timeSensitive: boolean; sources: unknown[]; signals: Record<string, unknown>; siteMatch: CandidateRow["site_match"]; status: string; factors: Factors; score: Score; intent: string | null; metrics: KeywordMetrics[]; explanation: string; validation: CandidateRow["validation"] };
 
 /** Score every open topic (discovered or selected-but-not-planned) and store score, factors and explanation. */
 export async function scoreCandidates(opts: { ids?: string[]; now?: Date } = {}, db?: Db): Promise<RankedTopic[]> {
@@ -152,7 +153,7 @@ export async function scoreCandidates(opts: { ids?: string[]; now?: Date } = {},
       update seo_topic_candidates set score = ${score.score}, factors = ${JSON.stringify({ values: factors, contributions: score.contributions, missing: score.missing, weighted: score.weighted, intent: p.ctx.intent })}::jsonb,
         explanation = ${explanation}, model_version = ${score.method}, category = coalesce(category, ${p.topic.category}), updated_at = now()
       where id = ${p.row.id}`);
-    out.push({ id: p.row.id, title: p.row.title, summary: p.row.summary, keywords: p.keywords, category: p.topic.category, timeSensitive: p.row.time_sensitive, sources: Array.isArray(p.row.sources) ? p.row.sources : [], signals: p.topic.signals, siteMatch: p.row.site_match, status: p.row.status, factors, score, intent: p.ctx.intent, metrics: p.ctx.metrics, explanation });
+    out.push({ id: p.row.id, title: p.row.title, summary: p.row.summary, keywords: p.keywords, category: p.topic.category, timeSensitive: p.row.time_sensitive, sources: Array.isArray(p.row.sources) ? p.row.sources : [], signals: p.topic.signals, siteMatch: p.row.site_match, status: p.row.status, factors, score, intent: p.ctx.intent, metrics: p.ctx.metrics, explanation, validation: p.row.validation ?? null });
   }
   return out.sort((a, b) => (b.score.score ?? -1) - (a.score.score ?? -1));
 }
@@ -167,17 +168,22 @@ async function takenTitles(db: Db): Promise<string[]> {
   return rows.map((r) => r.title);
 }
 
-export type Decision = { id: string; decision: "selected" | "rejected" | "kept"; reason: string };
+export type Decision = { id: string; decision: "selected" | "rejected" | "kept" | "routed"; reason: string; validation?: { outcome: Outcome; reason: string } };
 
 /**
  * Select by the owner's rules: allowed categories, not a repeat of an open entry or a recent article, not already
  * covered by the site (unless time-sensitive), at or above the minimum score, at most maxPerRun. `picked`: topics a
- * person selected, which skip the score rules (never the repeat check). Returns the decisions and the selected topics.
+ * person selected, which skip the score rules (never the repeat check). With topic validation on (D-161), a topic
+ * that passes those rules is validated before it is selected (picked ones too, unless a person pressed Add anyway):
+ * one that is not valid becomes a recommendation (routed) or is rejected, and does not count towards maxPerRun.
+ * Returns the decisions, the selected topics and, with validation on, how many topics got each outcome.
  */
-export async function shortlist(ranked: RankedTopic[], picked: Set<string>, actorLabel: string, db?: Db): Promise<{ selected: RankedTopic[]; decisions: Decision[] }> {
+export async function shortlist(ranked: RankedTopic[], picked: Set<string>, actorLabel: string, db?: Db): Promise<{ selected: RankedTopic[]; decisions: Decision[]; validated: Record<Outcome, number> | null }> {
   db ??= await getDb();
   const settings = await getRankingSettings();
   const titles = await takenTitles(db);
+  const gate = await validationGate(db);
+  const validated = gate ? (Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<Outcome, number>) : null;
   const decisions: Decision[] = [];
   const selected: RankedTopic[] = [];
   for (const t of ranked) {
@@ -203,13 +209,28 @@ export async function shortlist(ranked: RankedTopic[], picked: Set<string>, acto
       decisions.push({ id: t.id, decision: reject ? "rejected" : "kept", reason });
       continue;
     }
-    const why = explain(t.score, isPicked ? `Selected by ${actorLabel}.` : "Selected: at or above your minimum score.");
-    await db.execute(sql`update seo_topic_candidates set status = 'selected', decided_at = now(), selected_by = ${isPicked ? actorLabel : "editorial-automation"}, explanation = ${why}, updated_at = now() where id = ${t.id}`);
+    let verdict: Verdict | null = null;
+    if (gate && validated) {
+      verdict = await gate.check(t);
+      validated[verdict.outcome]++;
+      if (verdict.outcome !== "valid") {
+        const why = explain(t.score, verdict.reason);
+        const r = await gate.apply(t, verdict, why);
+        decisions.push({ id: t.id, decision: r.status, reason: verdict.reason, validation: { outcome: verdict.outcome, reason: verdict.reason } });
+        continue;
+      }
+    }
+    const chosen = isPicked ? `Selected by ${actorLabel}.` : "Selected: at or above your minimum score.";
+    const why = explain(t.score, verdict ? `${chosen} ${verdict.reason}` : chosen);
+    await db.execute(sql`
+      update seo_topic_candidates set status = 'selected', decided_at = now(), selected_by = ${isPicked ? actorLabel : "editorial-automation"}, explanation = ${why},
+        validation = coalesce(${verdict ? JSON.stringify(storedVerdict(verdict)) : null}::jsonb, validation), validated_at = case when ${verdict !== null} then now() else validated_at end, updated_at = now()
+      where id = ${t.id}`);
     titles.push(t.title);
-    selected.push({ ...t, status: "selected", explanation: why });
-    decisions.push({ id: t.id, decision: "selected", reason: why });
+    selected.push({ ...t, status: "selected", explanation: why, validation: verdict ? { outcome: verdict.outcome, reason: verdict.reason, override: verdict.override } : t.validation });
+    decisions.push({ id: t.id, decision: "selected", reason: why, ...(verdict ? { validation: { outcome: verdict.outcome, reason: verdict.reason } } : {}) });
   }
-  return { selected, decisions };
+  return { selected, decisions, validated };
 }
 
 /** A person rejects a topic (with a reason) or puts a rejected one back to discovered. */
@@ -242,9 +263,9 @@ export async function rankingScoreCallback(raw: unknown) {
     ranked.push(...(await scoreCandidates({ ids: extra }, db)));
   }
   const pool = picked.size ? ranked.filter((t) => picked.has(t.id)) : ranked;
-  const { selected, decisions } = await shortlist(pool, picked, r.data.actor || "a person", db);
+  const { selected, decisions, validated } = await shortlist(pool, picked, r.data.actor || "a person", db);
   const settings = await getRankingSettings();
-  log.info("topics ranked", { operation: "editorial_ranking", outcome: `${selected.length} selected of ${ranked.length}` });
+  log.info("topics ranked", { operation: "editorial_ranking", outcome: `${selected.length} selected of ${ranked.length}`, ...(validated ? { validated } : {}) });
   return {
     ranked: ranked.length,
     selected: selected.map((t) => ({
@@ -264,6 +285,11 @@ export async function rankingScoreCallback(raw: unknown) {
       keywordMetrics: t.metrics.slice(0, 8),
     })),
     decisions: decisions.length,
+    // Topic validation (D-161): null when it is off; else how many topics got each outcome and what happened to each.
+    validation: validated && {
+      ...validated,
+      topics: decisions.flatMap((d) => (d.validation ? [{ id: d.id, title: pool.find((t) => t.id === d.id)?.title ?? "", ...d.validation }] : [])).slice(0, 20),
+    },
     weightsSet: Object.values(settings.weights).some((w) => w !== null),
     categories: rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort`)).map((c) => c.slug),
   };
@@ -351,7 +377,7 @@ export async function rankingPlanCallback(raw: unknown, now = new Date()) {
         collection: timeSensitive ? "news" : "blog",
         tags: [...new Set([plan.primaryKeyword, ...plan.secondaryKeywords].filter(Boolean))].slice(0, 6),
         sources: sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || "" })),
-        topic: { candidateId, score: c.score, method: c.model_version, explanation: c.explanation, factors: (c.factors as { values?: unknown } | null)?.values ?? null, sourceKinds: [...new Set((Array.isArray(c.sources) ? (c.sources as { kind?: string }[]) : []).map((s) => s.kind))], planned: fallback ? "fallback" : "planning crew", runId },
+        topic: { candidateId, score: c.score, method: c.model_version, explanation: c.explanation, factors: (c.factors as { values?: unknown } | null)?.values ?? null, sourceKinds: [...new Set((Array.isArray(c.sources) ? (c.sources as { kind?: string }[]) : []).map((s) => s.kind))], planned: fallback ? "fallback" : "planning crew", runId, validation: c.validation?.outcome ? { outcome: c.validation.outcome, reason: c.validation.reason ?? "" } : null },
         assignedFlow: "new_article_flow",
       },
       evidence,

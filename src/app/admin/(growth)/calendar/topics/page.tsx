@@ -14,11 +14,15 @@ const STATUSES = [
   { id: "discovered", label: "Discovered" },
   { id: "selected", label: "Selected" },
   { id: "scheduled", label: "On the calendar" },
+  { id: "routed", label: "Update instead" },
   { id: "rejected", label: "Rejected" },
 ] as const;
 const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea" };
 
 const when = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
+
+/** Where a routed topic's suggestion is (D-161): Content audit for an article to update, Technical SEO when articles compete. */
+const routedTo = (outcome: string | undefined) => (outcome === "technical" ? { href: "/admin/technical#topic-validation-h", label: "Technical SEO" } : { href: "/admin/content-audit", label: "Content audit" });
 
 /** Editorial calendar → Topics (D-155): topic discovery history, and every topic found by status, scored and explained. */
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -39,6 +43,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
             </Link>
             <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("secondary")}>
               Ranking
+            </Link>
+            <Link href={calendarSettingsHref("topic-validation")} className={buttonClass("ghost")}>
+              Validation
             </Link>
           </span>
         }
@@ -121,6 +128,25 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                     ))}
                   </p>
                   {t.explanation && <p className="text-sm text-fg-muted">{t.explanation}</p>}
+                  {t.status === "routed" && (
+                    <p className="text-sm">
+                      Suggested in{" "}
+                      <Link className="underline" href={routedTo(t.validation?.outcome).href}>
+                        {routedTo(t.validation?.outcome).label}
+                      </Link>
+                      {t.validation?.target?.path && (
+                        <>
+                          {" "}
+                          for{" "}
+                          <a className="underline" href={t.validation.target.path} target="_blank" rel="noopener noreferrer">
+                            {t.validation.target.path}
+                          </a>
+                        </>
+                      )}
+                      .
+                    </p>
+                  )}
+                  {t.validation?.override && <p className="text-xs text-fg-subtle">Added anyway by {t.validation.override.by}{t.validation.override.reason ? `: ${t.validation.override.reason}` : ""}.</p>}
                   {t.summary && <p className="text-sm text-fg-subtle">{t.summary.slice(0, 300)}</p>}
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
@@ -131,6 +157,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                     </>
                   )}
                   {t.status === "rejected" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}
+                  {(t.status === "routed" || t.status === "rejected") && t.validation?.outcome && t.validation.outcome !== "valid" && (
+                    <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "override" }} label="Add anyway" variant="ghost" confirm="Skip topic validation for this topic, plan it and add it to the editorial calendar?" followHref />
+                  )}
                 </div>
               </li>
             ))}
