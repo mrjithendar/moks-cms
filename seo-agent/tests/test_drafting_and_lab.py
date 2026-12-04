@@ -423,9 +423,63 @@ async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: p
     messages = [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_nothing_marked"]
     assert messages == [
         "Lab verification ran nothing: the writer marked no command for the lab (2 shell blocks in the draft, none marked). "
-        "It marks only safe commands the lab can run: self-contained Linux and SSH tools, openssl, helm or read-only kubectl, without internet access"
+        "It marks only safe commands the lab can run: self-contained commands using bash, coreutils, curl, jq, openssl, ssh, ssh-keygen, sshd, "
+        "python3, kubectl v1.32.3, helm v3.17.2, terraform 1.17.3, tofu 1.13.11, or read-only kubectl, without internet access"
     ]
     assert flow.state.document["fact_check_flags"] == []
+
+
+async def test_a_tool_the_lab_lacks_is_a_warning_not_a_fact_check_error(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
+    """The Terraform calendar draft of 2026-12-04: "terraform: command not found" failed validation with 2 errors."""
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command.startswith("terraform"):
+            return {"exit_code": 127, "stdout": "", "stderr": "/bin/bash: line 1: terraform: command not found\n", "media_mime": None, "media_b64": None}
+        return {"exit_code": 0, "stdout": "OpenSSL 3.5.0", "stderr": "", "media_mime": None, "media_b64": None}
+
+    body = '## Check\n\n```bash verify="sandbox"\nterraform version\n```\n\n```bash verify="sandbox"\nterraform plan -help\n```\n\n```bash verify="sandbox"\nopenssl version\n```'
+    flow = _lab_flow(web, body, lab_run=lab)
+    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
+        await flow.verify_and_capture()
+    reason = "Not verified: the lab has no terraform (its tools are listed in seo-agent/app/data/lab_tools.toml)"
+    assert flow.state.document["fact_check_flags"] == [
+        {"claim": "terraform version", "reason": reason, "severity": "warning"},
+        {"claim": "terraform plan -help", "reason": reason, "severity": "warning"},
+    ]
+    done = [r for r in caplog.records if getattr(r, "event", None) == "lab_verified"]
+    assert [r.getMessage() for r in done] == [
+        "Lab verification: 1 verified, 0 failed, 2 not verified, 0 terminal capture(s) uploaded. "
+        "The lab has no terraform: add it to seo-agent/app/data/lab_tools.toml to check such commands"
+    ]
+    assert done[0].missing_tools == ["terraform"]
+
+
+async def test_a_lab_pod_that_never_answers_is_a_warning(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 124, "stdout": "", "stderr": "ephemeral lab job timed out after 45s", "media_mime": None, "media_b64": None, "timed_out": True}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify_and_capture()
+    assert [(f["claim"], f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
+        ("sshd -t", "Not verified: the lab did not answer within 45 s", "warning"),
+        ("ssh-keygen -l -f key.pub", "Not verified: the lab did not answer within 45 s", "warning"),
+    ]
+
+
+async def test_the_lab_manager_marks_its_own_timeout(tmp_path) -> None:
+    template = tmp_path / "sandbox.yaml"
+    template.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"name": "lab", "image": "moks-cms-lab:test"}]}}}}), encoding="utf-8")
+
+    class Kube:
+        async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
+            return None
+
+        async def delete_job(self, namespace: str, name: str) -> None:
+            return None
+
+    mgr = LabManager(Kube(), namespace="jithendar", sandbox_template_path=str(template), k3s_ro_template_path="", callback_base_url="http://seo-agent:8080", timeout_s=0)  # type: ignore[arg-type]
+    res = await mgr.run(mode="sandbox", command="sleep 60")
+    assert res["exit_code"] == 124 and res["timed_out"] is True
 
 
 async def test_a_draft_without_shell_blocks_and_a_lab_that_is_off_say_so(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:

@@ -1,0 +1,45 @@
+# The ephemeral lab's tools (D-158). This one list drives four things:
+#   1. Dockerfile.lab installs every [tools.<name>] below (app/execution/lab_tools.py install). It downloads the file
+#      for the image's architecture, refuses it unless its sha256 matches, and puts the binary on PATH as <name>.
+#   2. CI's smoke test runs every tool's `check` in the built image and expects the listed version in its output.
+#   3. The article writer is told exactly which commands the sandbox has (crews/editorial.py).
+#   4. new_article_flow's run log says the same when the writer marked nothing.
+#
+# To add a tool: one [tools.<name>] table, named after its command, with the version, the download URL (`{version}` and
+# `{arch}` are filled in; `arch` is amd64 or arm64), `member` (the binary's path inside a .tar.gz or .zip download; leave
+# it out when the download is the binary itself) and the sha256 of each architecture's download, taken from the
+# project's published checksums. Merge, and CI releases a new lab image; lab Jobs always pull the newest one.
+#
+# A marked command whose tool is not here is not a fact-check error: the draft gets a warning naming the missing tool.
+# The sandbox has no internet access, so a tool helps only with what it does offline: `terraform version`,
+# `terraform fmt` or `helm template` of a local chart work, `terraform init`/`plan` against real providers do not.
+
+# Commands from the image's Ubuntu packages (the apt-get line in Dockerfile.lab). bash and coreutils are always there.
+base_commands = ["curl", "jq", "openssl", "ssh", "ssh-keygen", "sshd", "python3"]
+
+[tools.kubectl]
+version = "v1.32.3"
+check = "kubectl version --client"
+url = "https://dl.k8s.io/release/{version}/bin/linux/{arch}/kubectl"
+sha256 = { amd64 = "ab209d0c5134b61486a0486585604a616a5bb2fc07df46d304b3c95817b2d79f", arm64 = "6c2c91e760efbf3fa111a5f0b99ba8975fb1c58bb3974eca88b6134bcf3717e2" }
+
+[tools.helm]
+version = "v3.17.2"
+check = "helm version --short"
+url = "https://get.helm.sh/helm-{version}-linux-{arch}.tar.gz"
+member = "linux-{arch}/helm"
+sha256 = { amd64 = "90c28792a1eb5fb0b50028e39ebf826531ebfcf73f599050dbd79bab2f277241", arm64 = "d78d76ec7625a94991e887ac049d93f44bd70e4876200b945f813c9e1ed1df7c" }
+
+[tools.terraform]
+version = "1.17.3"
+check = "terraform version"
+url = "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_{arch}.zip"
+member = "terraform"
+sha256 = { amd64 = "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510", arm64 = "f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db" }
+
+[tools.tofu]
+version = "1.13.11"
+check = "tofu version"
+url = "https://github.com/opentofu/opentofu/releases/download/v{version}/tofu_{version}_linux_{arch}.tar.gz"
+member = "tofu"
+sha256 = { amd64 = "a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44", arm64 = "f161e2190a1b1c743748bc73acb2a0d9f139e01334d10fbf5213ced0cf7484aa" }

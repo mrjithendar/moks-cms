@@ -25,7 +25,13 @@ describe("changed-images", () => {
 
   it("sends Dockerfile.lab to lab and shared lab runner code to crews + lab", () => {
     expect(images("seo-agent/Dockerfile.lab")).toEqual({ website: false, crews: false, lab: true });
-    for (const p of ["seo-agent/app/lab_runner.py", "seo-agent/app/execution/lab.py", "seo-agent/app/tools/__init__.py"]) {
+    for (const p of [
+      "seo-agent/app/lab_runner.py",
+      "seo-agent/app/execution/lab.py",
+      "seo-agent/app/execution/lab_tools.py",
+      "seo-agent/app/data/lab_tools.toml",
+      "seo-agent/app/tools/__init__.py",
+    ]) {
       expect(images(p), p).toEqual({ website: false, crews: true, lab: true });
     }
   });
