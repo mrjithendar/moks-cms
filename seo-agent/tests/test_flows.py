@@ -280,6 +280,36 @@ async def test_new_article_flow_saves_a_draft(llm, web) -> None:
     assert r["outputs"]["outcome"] == "draft_ready" and web.drafts[DRAFT]["kind"] == "new_article" and web.published == []
 
 
+async def test_new_article_flow_flags_each_documentation_site_the_crew_was_refused(llm, web) -> None:
+    """Run #17 (vLLM): three Kubernetes pages fetched, docs.vllm.ai refused, and no warning, because the warning only
+    came when nothing at all was fetched (D-145)."""
+    from app.crews.editorial import CrewResult
+    from app.schemas import NewArticleDraft
+
+    refused = ["https://docs.vllm.ai/en/stable/", "https://docs.vllm.ai/en/latest/serving/", "https://github.com/vllm-project/vllm"]
+
+    class Ed:
+        async def run(self, brief: dict[str, Any], **kw: Any) -> CrewResult:
+            d = NewArticleDraft(title="Serving models with vLLM", slug_suggestion="vllm", meta_description="m" * 130, outline=["a"], body_mdx="## a\n\nb")
+            return CrewResult(d, "completed", 9000, 0.05, [], ["https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/"], refused_sources=refused)
+
+    c = memory_container(settings(), llm=llm, web=web, editorial_crew=lambda: Ed())
+    r = await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
+    assert r["outputs"]["outcome"] == "draft_ready"
+    flags = [f for f in web.drafts[DRAFT]["document"]["fact_check_flags"] if f["claim"].startswith("Documentation not read")]
+    assert [f["claim"] for f in flags] == ["Documentation not read: docs.vllm.ai", "Documentation not read: github.com"]
+    assert all(f["severity"] == "warning" and "Extra documentation sites agents may read" in f["reason"] for f in flags)
+
+
+def test_refused_hosts_beyond_five_share_one_flag() -> None:
+    from app.flows.new_article import refused_host_flags, refused_hosts
+
+    hosts = refused_hosts([f"https://docs{i}.example.org/x" for i in range(7)] + ["https://docs0.example.org/y", "not a url"])
+    assert hosts == [f"docs{i}.example.org" for i in range(7)]
+    flags = refused_host_flags(hosts)
+    assert len(flags) == 6 and flags[-1]["reason"].startswith("2 more sites refused: docs5.example.org, docs6.example.org")
+
+
 # --- report_flow ---------------------------------------------------------------------------------------------------
 
 

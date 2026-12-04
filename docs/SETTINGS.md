@@ -98,7 +98,8 @@ Evidence (`file:line`) is in the detail files; the number in brackets is the fla
 3. **`NEWS_IMAGE_PROVIDER=template` silently overrides the admin's cover provider**; the warning only appears when the
    web container has the variable, which it never does. [seo-agent F4, environment 2]
 4. **The docs allowlist can only shrink**: the admin field changes the agent's check, but the web's fetcher keeps its
-   own env/default list, so an added host is still refused. [seo-agent F2]
+   own env/default list, so an added host is still refused. [seo-agent F2] **Fixed in D-145**: the field adds hosts, and
+   the web's fetcher reads them from the agent.
 5. **The "Shared knowledge base" agent group has no page**, so semantic cannibalization stays off and the moks-rag
    timeouts have no UI, though the agent README points to it. [seo-agent F3, admin-ui 15]
 6. **Every Search & SEO setting is unreachable while the SEO agent is not installed**, yet the web worker runs all

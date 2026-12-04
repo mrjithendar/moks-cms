@@ -29,7 +29,7 @@ from app.admin_settings import (
 from app.admin_settings.groups import agent_limits
 from app.admin_settings.registry import NEVER, Field, Group, Invalid, check_registry, clean, never, to_env
 from app.admin_settings.store import overlay, plan_save
-from app.config import Settings, load_settings
+from app.config import DEFAULT_DOCS_ALLOWLIST, Settings, load_settings
 
 KEY = {"SEO_AGENT_SETTINGS_KEY": "k" * 40}
 SECRET_GROUP = Group("test-secrets", "Test secrets", "", (Field("EMBEDDINGS_API_KEY", "embeddings_api_key", "Embeddings key", "", "secret", apply="restart"),))
@@ -124,9 +124,10 @@ def test_a_saved_value_that_no_longer_fits_its_field_is_skipped_not_applied(capl
 def test_live_fields_change_on_the_shared_settings_object_and_restart_fields_wait() -> None:
     running = load_settings({})
     held_by_a_crew = running  # crews and flows keep a reference, not a copy
-    changed = apply_live(running, rows(CREW_MAX_ITER=8, SEO_FLOW_TIMEOUT_SECONDS=900, SEO_AGENT_DOCS_ALLOWLIST=["kubernetes.io"]), {})
+    changed = apply_live(running, rows(CREW_MAX_ITER=8, SEO_FLOW_TIMEOUT_SECONDS=900, SEO_AGENT_DOCS_ALLOWLIST=["docs.vllm.ai"]), {})
     assert sorted(changed) == ["CREW_MAX_ITER", "SEO_AGENT_DOCS_ALLOWLIST"]
-    assert held_by_a_crew.crew_max_iter == 8 and held_by_a_crew.docs_allowlist == ("kubernetes.io",)
+    assert held_by_a_crew.crew_max_iter == 8 and held_by_a_crew.docs_extra_hosts == ("docs.vllm.ai",)
+    assert held_by_a_crew.docs_allowlist == (*DEFAULT_DOCS_ALLOWLIST, "docs.vllm.ai")  # added to the built-in list, at once (D-145)
     assert running.flow_timeout_s == Settings.flow_timeout_s
     assert apply_live(running, {}, {}) and running.crew_max_iter == Settings.crew_max_iter  # cleared: back to the default
     assert apply_live(running, {}, {}) == []
