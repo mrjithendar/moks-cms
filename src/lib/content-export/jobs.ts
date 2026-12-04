@@ -214,7 +214,7 @@ function cancelCheck(id: string) {
 
 async function finish(id: string, values: Partial<typeof schema.contentExport.$inferInsert>) {
   const db = await getDb();
-  await db.update(schema.contentExport).set({ ...values, finishedAt: new Date() }).where(eq(schema.contentExport.id, id));
+  await db.update(schema.contentExport).set({ finishedAt: new Date(), ...values }).where(eq(schema.contentExport.id, id));
 }
 
 const safeMessage = (e: unknown) => (e instanceof PostError || e instanceof ExportCancelled ? e.message : `Unexpected error: ${String((e as Error)?.message ?? e).slice(0, 300)}`);
@@ -273,11 +273,13 @@ async function buildArchive(run: ContentExportRun, progress: (p: ExportProgress)
     throw error;
   }
   const { size } = sink.result();
+  // One clock reading for both: finish() reading its own let the kept day come out a millisecond short.
   const finishedAt = new Date();
   await finish(run.id, {
     status: "completed",
     sizeBytes: size,
     error: null,
+    finishedAt,
     expiresAt: new Date(finishedAt.getTime() + ARCHIVE_KEEP_MS),
     progress: { phase: "done", message: "Ready to download", done: 1, total: 1, at: finishedAt.toISOString() },
     detail: { counts: result.manifest.counts, warnings: result.warnings.slice(0, 50), warningCount: result.warnings.length },
