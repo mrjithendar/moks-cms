@@ -49,6 +49,7 @@ from .news import (
     NEWS_INPUTS,
     NewsIngestFlow,
     NewsJobFlow,
+    NewsTrainFlow,
 )
 from .optimize_article import OptimizeArticleFlow
 from .promotion import ContentIdeasFlow, PromotionFlow
@@ -117,6 +118,7 @@ SPECS: dict[str, FlowSpec] = {
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
+    "news_train_flow": FlowSpec("news_train_flow", NewsTrainFlow.create, NEWS_INPUTS["news_train_flow"], _site),
     # CrewAI console (D-98): a crew configuration's test run on an earlier run's inputs. One at a time per crew.
     "crew_test_flow": FlowSpec("crew_test_flow", CrewTestFlow.create, CrewTestInput, lambda i: f"crew:{i['crew']}"),
     # Custom flows made in the admin (crew-jobs plan PR 6): one interpreter, one active run per custom flow.
@@ -127,7 +129,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -210,6 +212,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},
     "news_ingest_flow": {"label": "Content ingest", "categories": ["content", "automation"], "start": "manual", "description": "Fetches and stores items from the content sources."},
+    "news_train_flow": {"label": "News topic training", "categories": ["ai", "content"], "start": "manual", "description": "Retrains the topic classifier news ingest uses to file stories under the content topics, from labelled items (Claude bootstrap labels and editors' category corrections), and the ranker once there are enough review decisions. A new model serves only when it scores better on the same hold-out. Model calls only when Bootstrap labels is asked for. Content topics → Retrain now starts it."},
     "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Rebuilds the article search index the agents and Ask the Blog use."},
     "seo_intel_sync_flow": {"label": "SEO knowledge sync", "categories": ["ai", "seo"], "start": "manual", "description": "Sends the keyword clusters and Search Console performance to the shared knowledge base (moks-rag, collection seo_intel) the agents ground new articles in."},
     "rag_reindex_flow": {"label": "Hybrid RAG reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → AI & SEO → Hybrid RAG → Reindex all posts starts it."},

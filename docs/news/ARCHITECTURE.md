@@ -44,7 +44,7 @@ flowchart LR
 ```
 
 Other flows: `news_ingest_flow` ("test source" / fetch now), `news_image_flow` (regenerate a cover from review),
-`news_train_flow` (weekly: classifier + ranker), `news_style_review_flow` (weekly: proposes a writing-profile version),
+`news_train_flow` (classifier + ranker; on demand from Content topics, or an admin's schedule), `news_style_review_flow` (weekly: proposes a writing-profile version),
 `news_playground_flow` (profile A/B; saves nothing). None of them references `publish_flow` or the web app's publish
 callback; a static test and a runtime test check that (`tests/test_news_flows.py`).
 

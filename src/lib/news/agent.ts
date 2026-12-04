@@ -8,10 +8,10 @@ import { newsDeskState, newsDeskStateText } from "./schema";
 import { getNewsSettings, NewsError } from "./service";
 
 /**
- * Admin actions that start news discovery flows in the seo-agent (`news_job_flow`, `news_ingest_flow`).
- * Legacy per-story news flows (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_train_flow`,
- * `news_style_review_flow`, `news_playground_flow`) were removed in favour of the unified Editorial Calendar pipeline
- * (`new_article_flow` + `image_generation_flow`).
+ * Admin actions that start news flows in the seo-agent: discovery (`news_job_flow`, `news_ingest_flow`) and the topic
+ * classifier's training (`news_train_flow`, which ingest's classify step serves). Legacy per-story news flows
+ * (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_style_review_flow`, `news_playground_flow`) were
+ * removed in favour of the unified Editorial Calendar pipeline (`new_article_flow` + `image_generation_flow`).
  */
 async function start(flow: NewsFlowName, inputs: Record<string, unknown>, actor: string, deps?: AgentDeps) {
   const state = newsDeskState(await getNewsSettings().catch(() => null), deps?.env);
@@ -28,6 +28,8 @@ export const runJob = (jobId: string, actor: string, opts: { dryRun?: boolean; l
   start("news_job_flow", { job_id: jobId, dry_run: Boolean(opts.dryRun), llm: opts.llm ?? true, trigger: opts.dryRun ? "dry_run" : "manual", actor }, actor, deps);
 export const retryRun = (jobId: string, runId: string, actor: string, deps?: AgentDeps) => start("news_job_flow", { job_id: jobId, retry_of: runId, trigger: "retry", actor }, actor, deps);
 export const testSources = (sourceIds: string[], actor: string, deps?: AgentDeps) => start("news_ingest_flow", { source_ids: sourceIds, force: true, actor }, actor, deps);
+/** Content topics → Retrain now / Bootstrap labels with Claude: retrains the topic classifier (bootstrap labels first). */
+export const train = (bootstrap: boolean, actor: string, deps?: AgentDeps) => start("news_train_flow", { bootstrap, actor }, actor, deps);
 
 /** Featured image regeneration now uses the unified `image_generation_flow`. */
 export async function regenerateImage(articleId: string, actor: string, opts: { prompt?: string; provider?: "template" | "litellm" | null } = {}) {
@@ -56,10 +58,6 @@ export async function regenerateImage(articleId: string, actor: string, opts: { 
 
 const REMOVED_MSG = "This legacy news flow was removed. News topics now run through the Editorial Calendar (`new_article_flow` + `image_generation_flow`).";
 
-export const train = async (...args: [boolean, string, AgentDeps?]) => {
-  void args;
-  throw new NewsError(REMOVED_MSG, 410);
-};
 export const styleReview = async (...args: [string | null, string, AgentDeps?]) => {
   void args;
   throw new NewsError(REMOVED_MSG, 410);

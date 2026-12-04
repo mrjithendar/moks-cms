@@ -233,7 +233,7 @@ describe("Run with parameters", () => {
     for (const name of ["publish_flow", "new_article_flow", "crew_test_flow"]) {
       expect((await flowRoute.POST(req(`/api/admin/crewai/flows/${name}`, "POST", { inputs: {} }), p({ name }))).status, name).toBe(409);
     }
-    for (const retired of ["news_dispatch_flow", "news_draft_flow", "news_image_flow", "news_train_flow", "news_style_review_flow", "news_playground_flow"]) {
+    for (const retired of ["news_dispatch_flow", "news_draft_flow", "news_image_flow", "news_style_review_flow", "news_playground_flow"]) {
       expect((await flowRoute.POST(req(`/api/admin/crewai/flows/${retired}`, "POST", { inputs: {} }), p({ name: retired }))).status, retired).toBe(404);
     }
     expect((await flowRoute.POST(req("/api/admin/crewai/flows/nope_flow", "POST", { inputs: {} }), p({ name: "nope_flow" }))).status).toBe(404);
