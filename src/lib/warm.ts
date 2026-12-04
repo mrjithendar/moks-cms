@@ -9,8 +9,21 @@ import { getSettings } from "./settings";
 export async function warmCaches() {
   const started = Date.now();
   const [articles, pages] = await Promise.all([getPublishedContent(), getPages(), getSettings(), getCategories()]);
-  for (const body of [...articles.map((a) => a.body), ...pages.map((p) => p.body)]) await compileMdx(body);
+  await compileBodies([...articles.map((a) => a.body), ...pages.map((p) => p.body)]);
   log.info("caches warmed", { articles: articles.length, pages: pages.length, ms: Date.now() - started });
+}
+
+/**
+ * Compile bodies one by one and give the event loop a turn after each. Compiling is CPU work chained on promises
+ * only, so a plain `for … await` never lets the server read a socket: on 2026-12-04 the ~100 bodies of jithendar.com
+ * took 45-60 s on Contabo, /api/health went unanswered all that time, and the liveness probe (3 × 20 s) killed the
+ * pod over and over (CrashLoopBackOff) just as the warm-up finished.
+ */
+export async function compileBodies(bodies: string[], compile: (body: string) => Promise<unknown> = compileMdx) {
+  for (const body of bodies) {
+    await compile(body);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
 }
 
 /**
