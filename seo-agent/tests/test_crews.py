@@ -84,6 +84,28 @@ async def test_token_cap_returns_a_partial_draft_marked_incomplete(web: FakeWebA
     assert len(llm.calls) == 2  # stopped, not looping
 
 
+async def test_cache_reads_do_not_count_toward_the_token_cap(web: FakeWebApp) -> None:
+    """D-160: each call re-reads 20,000 cached tokens and adds 2,000 new ones. The cap (8,000) counts only the new
+    ones, so all four agents finish; the run still reports every token."""
+    llm = FakeLlm(UsageLedger(MemorySpendStore()), tokens=(1500, 500), cache_read_tokens=20_000)
+    llm.queue("crew", *scripted(final_json([])))
+    r = await crew_with(llm, web, crew_max_tokens_per_run=8000).run(BRIEF)
+    assert r.status == "completed" and not r.draft.incomplete and r.draft.meta_description
+    assert len(llm.calls) == 4 and r.tokens == 4 * 22_000
+
+
+def test_crew_run_checks_the_cap_against_tokens_without_cache_reads() -> None:
+    from app.llm import TokenCapExceeded, Usage
+
+    run = CrewRun(max_tokens=10_000)
+    run.add(Usage("m", input_tokens=10, output_tokens=2000, cache_read_tokens=50_000, cache_write_tokens=3000))
+    run.check()  # 5,010 counted: under the cap
+    assert (run.tokens, run.capped_tokens) == (55_010, 5010)
+    run.add(Usage("m", input_tokens=10, output_tokens=5000, cache_read_tokens=53_000))
+    with pytest.raises(TokenCapExceeded, match="crew token cap 10000 reached"):
+        run.check()
+
+
 META = {"title": "Rotate cert-manager certificates", "meta_description": "How cert-manager renews certificates, how to force a rotation and how to check that your ingress serves the new certificate."}
 
 

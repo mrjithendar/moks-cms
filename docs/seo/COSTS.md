@@ -70,7 +70,9 @@ per draft). v3's graph path had used ~$3–4.5 a month.
 2. **Ask the Blog:** `ASK_BLOG_DAILY_BUDGET_USD` (default $1), separate (public spend never pauses drafting). The public
    MCP `ask_blog` counts against it too.
 3. **Per crew run:** `CREW_MAX_TOKENS_PER_RUN` (300k), `CREW_TIMEOUT_SECONDS` (1200), `CREW_MAX_ITER` (4; per agent
-   `SEO_CREW_MAX_ITERS`), `CREW_MAX_RPM` (20). Hitting one gives a partial result marked incomplete.
+   `SEO_CREW_MAX_ITERS`), `CREW_MAX_RPM` (20). Hitting one gives a partial result marked incomplete. The token cap
+   counts input, cache writes and output, not cache reads (D-160): an agent's tenth call re-reads its first nine from
+   the cache, which costs about a tenth of fresh input. The run history and `seo_crew_tokens_total` still count every token.
 4. **Per flow run:** `SEO_FLOW_TIMEOUT_SECONDS` (2700); one active run per flow + target; weekly fan-out ≤ 2 at once.
 5. **MCP:** `kickoff_flow` ≤ 10 per hour per client; per-token and per-IP limits; Kong limits.
 6. **Alerts:** `SeoLlmBudget80` (≥ 80 %) and `SeoLlmBudgetReached` (100 %).
