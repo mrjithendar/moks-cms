@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { askState } from "@/lib/seo-agent/ask-settings";
@@ -12,20 +12,13 @@ import { askGapClusters } from "@/lib/seo-agent/gaps";
 import { KeywordTable } from "@/components/seo/KeywordTable";
 import { FilterChips, SavedViews } from "@/components/seo/table-kit";
 import { Empty, Pager, Section } from "@/components/seo/ui";
-import { cannibalization, clusterSummary, contentGaps, INTENTS, keywordTable, parseKwParams, sparklines, VIEWS, type View } from "@/lib/seo-intel/keywords";
+import { cannibalization, clusterSummary, contentGaps, INTENTS, keywordTable, parseKwParams, sparklines } from "@/lib/seo-intel/keywords";
+import { KEYWORD_VIEWS } from "@/lib/seo-workspace";
 
 export const metadata = { title: "Keywords" };
 
-const VIEW_LABEL: Record<View, [string, string]> = {
-  all: ["All queries", "Every query with impressions in the period."],
-  striking: ["Striking distance", "Positions 4–20, sorted by click gap: a modest improvement moves them onto page one or up it."],
-  low_ctr: ["Low CTR", "Position ≤ 5 but CTR far below your site's curve: a title/meta job."],
-  rising: ["Rising", "Impressions grew strongly against the previous period."],
-  new: ["New", "Queries first seen in this period."],
-  lost: ["Lost / declining", "Gone from results, or fell several positions."],
-  cannibalization: ["Cannibalization", "One query, two or more of your pages getting impressions. Fix by consolidating, differentiating or linking — never by deleting."],
-  gaps: ["Content gaps", "Query clusters with demand but no page that ranks well (best position > 15)."],
-};
+/** Each view's name and what it shows (lib/seo-workspace.ts: they are the SEO workspace's list, D-168). */
+const VIEW = new Map(KEYWORD_VIEWS.map((v) => [v.id, v]));
 const CHIP: Record<string, (v: string) => string> = {
   posMin: (v) => `Position ≥ ${v}`, posMax: (v) => `Position ≤ ${v}`, imprMin: (v) => `Impressions ≥ ${v}`, intent: (v) => `Intent: ${v}`, cluster: (v) => `Cluster #${v}`,
   device: (v) => `Device: ${v}`, country: (v) => `Country: ${v.toUpperCase()}`, brand: (v) => (v === "brand" ? "Brand only" : v === "non_brand" ? "Non-brand" : "All"), q: (v) => `Contains “${v}”`, tracked: () => "Tracked only",
@@ -67,15 +60,13 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
       <AdminHeader
         title="Keyword opportunities"
         description="From your Search Console data; anonymised queries are not included, so totals are partial. Volume and keyword difficulty (KD) come from DataForSEO when it is configured (Settings → Data sources) and show — otherwise."
-        actions={<Link href="/admin/keywords/tracked" className="inline-flex min-h-9 items-center rounded-md border border-line-strong px-3 text-sm">Tracked keywords</Link>}
       />
-      <CalendarViews current="seo" sub="keywords" />
-      <nav aria-label="Opportunity views" className="-mx-1 mb-4 overflow-x-auto pb-1">
-        <ul className="flex min-w-max gap-1 px-1">
-          {VIEWS.map((v) => <li key={v}><Link href={link({ view: v, sort: undefined })} aria-current={p.view === v ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium md:min-h-9 ${p.view === v ? "bg-accent-soft text-accent-text" : "text-fg-muted hover:bg-surface-sunken hover:text-fg"}`}>{VIEW_LABEL[v][0]}</Link></li>)}
-        </ul>
-      </nav>
-      <p className="mb-4 text-sm text-fg-muted">{VIEW_LABEL[p.view][1]}</p>
+      {/* The views are the SEO workspace's list (D-168): switching keeps these filters. */}
+      <SeoWorkspace current={`view-${p.view}`} filters={base}>
+      <div className="mb-4 min-w-0">
+        <h2 className="text-xl font-semibold tracking-tight text-fg">{VIEW.get(p.view)!.label}</h2>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{VIEW.get(p.view)!.description}</p>
+      </div>
 
       <form method="get" aria-label="Filters" className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3">
         <input type="hidden" name="view" value={p.view} />
@@ -176,6 +167,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
           ) : <Empty>No unanswered reader questions{" "}(Ask the Blog is {askOn ? "on" : "off"}).</Empty>}
         </Section>
       )}
+      </SeoWorkspace>
     </>
   );
 }

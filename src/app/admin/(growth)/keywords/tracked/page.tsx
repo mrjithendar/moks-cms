@@ -1,9 +1,8 @@
 import { sql } from "drizzle-orm";
-import Link from "next/link";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { TrendLine } from "@/components/seo/Charts";
@@ -44,11 +43,10 @@ export default async function TrackedPage() {
         actions={
           <span className="flex flex-wrap gap-2">
             {live && <ApiButton url="/api/admin/seo/dataforseo/run" body={{ job: "serp_ranks" }} label="Check live ranks now" confirm={`Buy a live Google check for ${queries.length} keyword(s)? Spend so far this month: $${dfs.spentUsd.toFixed(2)} of $${dfs.budgetUsd}.`} />}
-            <Link href="/admin/keywords" className="inline-flex min-h-9 items-center rounded-md border border-line-strong px-3 text-sm">All keywords</Link>
           </span>
         }
       />
-      <CalendarViews current="seo" sub="keywords" />
+      <SeoWorkspace current="tracked">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <TrackKeywordForm />
         {!live && <p className="text-xs text-fg-subtle">Live Google ranks are off: {!dfs.credentials ? "DataForSEO credentials are not set" : !dfs.enabled ? "DataForSEO is switched off in Settings → Data sources" : "rank tracking is switched off"}.</p>}
@@ -91,6 +89,7 @@ export default async function TrackedPage() {
           })}
         </ul>
       ) : <Empty>No tracked keywords yet. Track one above, or use “Track” on any row of Keyword opportunities.</Empty>}
+      </SeoWorkspace>
     </>
   );
 }

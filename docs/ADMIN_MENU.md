@@ -50,8 +50,8 @@ single page.
 | | Practice | Python practice |
 
 The calendar page's own tabs follow the same split: `Scheduled · Unscheduled · Published · All | Pipeline · Topics ·
-Results · SEO · Settings`, where SEO has a second row (Keywords, Recommendations, Content audit, Internal linking,
-Content analytics). Settings has no row of tabs since D-166: it is one workspace with a vertical list of groups (below).
+Results · SEO · Settings`, and no tab has a second row: Settings (D-166) and SEO (D-168) are workspaces with a vertical
+list beside the page (below).
 `src/components/editorial/CalendarViews.tsx`.
 
 Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups
@@ -179,7 +179,7 @@ then the groups; then one tab per section, one form at a time).
 - **Profiles & playground:** writing profiles (with the A/B playground), then image profiles, each with the content
   flows that use it; they were two tabs of one editor.
 - The Newsroom-era tab strip above /admin/content/* (`ContentNav`) is gone; Content flows is a button on Content
-  sources, and Content analytics is under the calendar's SEO tab.
+  sources, and Content analytics is an entry of the calendar's SEO list.
 
 | Group | Sections (lib/settings-areas.ts ids) or page | Before D-166 |
 |---|---|---|
@@ -196,3 +196,28 @@ then the groups; then one tab per section, one form at a time).
 
 The SEO agent's sections (all of Topic discovery and Editorial planning, `research-checks`, `ai`, `draft-images` and
 `reports`) are listed only while the agent is set up, as before.
+
+## Editorial calendar → SEO (D-168)
+
+The keyword views and the content SEO tools in one workspace, like Settings: the calendar's tabs (SEO open), a vertical
+list on the left (`src/lib/seo-workspace.ts`, drawn by `components/editorial/SeoWorkspace.tsx`), the open page on the
+right. Before D-168 the SEO tab had a second row of tabs (Keywords · Recommendations · Content audit · Internal
+linking · Content analytics) and Keywords a third (its eight views); Recommendations' status and category and Content
+audit's Articles / News were rows of links or tabs too.
+
+| Heading | Entry | Address |
+|---|---|---|
+| Keywords | All queries, Striking distance, Low CTR, Rising, New, Lost / declining, Cannibalization, Content gaps | `/admin/keywords?view=<view>` (All queries: no view); switching keeps the filters, drops page and sort |
+| | Tracked keywords | `/admin/keywords/tracked` |
+| Content | Recommendations | `/admin/recommendations` |
+| | Content audit | `/admin/content-audit` (`?tab=news` for news) |
+| | Internal linking | `/admin/links` |
+| | Content analytics | `/admin/content/analytics` |
+
+- Every page keeps its header, filters and lists. The open keyword view heads the content column with what it shows.
+- Filters that narrow a list are a filter bar of chips above it (`components/seo/FilterBar.tsx`): Recommendations'
+  Status (with counts) and Category, Content audit's Collection (Articles / News). Never another row of tabs.
+- The list and the phone `<select>` are the same component as Settings' (`components/editorial/WorkspaceNav.tsx`,
+  `WorkspaceLayout`), sticky from `lg`.
+- The header buttons "Tracked keywords" (Keywords) and "All keywords" (Tracked keywords) are gone: both are entries of
+  the list.
