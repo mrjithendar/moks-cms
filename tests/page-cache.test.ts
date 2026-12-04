@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import PageCacheHandler, { pageCacheState } from "../cache-handler.mjs";
 import { broadcastInvalidate } from "@/lib/cache-bus";
 import { clearPageCache, onPageCacheCleared, pageCacheStats } from "@/lib/page-cache";
-import { sitemapPaths, warmPages } from "@/lib/warm";
+import { compileBodies, sitemapPaths, warmPages } from "@/lib/warm";
 import { recordPageWarmup, renderPageCache } from "@/lib/metrics";
 
 const page = (html: string) => ({ kind: "APP_PAGE", html, rscData: Buffer.from(html), headers: {}, status: 200 });
@@ -119,6 +119,15 @@ describe("page warm-up (lib/warm.ts)", () => {
 
   it("fails when the sitemap does not answer", async () => {
     await expect(warmPages(async () => ({ status: 503, body: "" }))).rejects.toThrow(/sitemap answered 503/);
+  });
+
+  it("answers requests between two compiled bodies, not only after the last one", async () => {
+    // A probe that arrives during the cache warm-up stands for /api/health: it must not wait for every body.
+    const order: string[] = [];
+    const warming = compileBodies(["a", "b", "c"], async (body) => void order.push(body));
+    setImmediate(() => order.push("probe"));
+    await warming;
+    expect(order).toEqual(["a", "probe", "b", "c"]);
   });
 });
 
