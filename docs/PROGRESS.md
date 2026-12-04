@@ -28,6 +28,15 @@
     `app/metrics.py`.
   - Tests: `tests/editorial-ranking.test.ts`; agent `tests/test_editorial_selection.py`, `test_editorial_discovery.py`,
     `test_skills.py`, `test_contract.py`, `test_tools_api.py`.
+- **Also fixed.** master's seo-agent CI since #295: `test_console.py` (Postgres-only, skipped locally until now)
+  compares the default schedules with CRON_FLOWS. The discovery and selection flows have no default schedule by
+  design, so they are left out of that comparison.
+- **Commands (local, rebased on f1f196c9).**
+  - `vitest run`: 2051 passed. 1 failed: `site-files`, known local-only with `SITE_CONFIG_DIR`.
+  - `tsc`: pass.
+  - seo-agent `pytest` with `SEO_AGENT_TEST_DATABASE_URL` (local Postgres + pgvector): 883 passed. 7 failed: the
+    known LightGBM tests (no `libomp` here).
+  - `ruff` and `mypy app`: clean.
 - **Manual steps.**
   1. After the release, deploy jithendar.com with restart=crews.
   2. Set weights and, if wanted, a minimum score in Settings → Editorial calendar → Topic ranking, then press Score
