@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Topic ranking settings (D-151), with no server dependencies so the settings form can use them. Stored in the
- * `setting` table (key "editorial_ranking") by ranking.ts; Settings → Editorial calendar → Topic ranking.
+ * `setting` table (key "editorial_ranking") by ranking.ts; Editorial calendar → Settings → Topic ranking.
  *
  * Nothing is decided for the owner: every weight starts empty (that factor is not used), the minimum score starts empty
  * (nothing is selected automatically: topics are only ranked, a person selects), and so do the caps and priorities.

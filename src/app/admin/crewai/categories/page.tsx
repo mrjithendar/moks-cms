@@ -4,7 +4,7 @@ import { listCategories } from "@/lib/crewai/catalog";
 
 export const metadata = { title: "Categories" };
 
-/** AI & SEO → Categories: what crews and flows are filed under, for finding and filtering them (never how they run). */
+/** AI & automation → Categories: what crews and flows are filed under, for finding and filtering them (never how they run). */
 export default async function CrewaiCategoriesPage() {
   return (
     <>

@@ -10,7 +10,7 @@ type Settings = { enabled: boolean; research: boolean; demand: { minImpressions:
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Settings → Editorial calendar → Topic validation (D-161): the quality gate between topic selection and the calendar.
+ * Editorial calendar → Settings → Topic validation (D-161): the quality gate between topic selection and the calendar.
  * A topic an existing article already ranks for becomes a Content audit suggestion on that article (two or more
  * competing articles: Technical SEO) instead of a calendar entry; one below the owner's demand minimum is rejected.
  */

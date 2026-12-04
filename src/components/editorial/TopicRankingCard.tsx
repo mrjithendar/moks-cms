@@ -14,7 +14,7 @@ const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Settings → Editorial calendar → Topic ranking (D-151). Every weight starts empty (that factor is not used); with no
+ * Editorial calendar → Settings → Topic ranking (D-151). Every weight starts empty (that factor is not used); with no
  * minimum score nothing is selected automatically and a person selects topics from the list. Select sends the topic
  * to the Editorial planning crew and onto the calendar; Reject keeps it out (with a reason).
  */

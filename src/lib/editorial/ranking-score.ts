@@ -140,7 +140,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 /** One plain sentence: what drove the score, what was missing, and the decision's reason when there is one. */
 export function explain(s: Score, decision?: string): string {
-  if (s.score === null) return `Not scored: no factor has both a weight and a value${s.unweighted.length === 12 ? " (set the weights in Settings → Editorial calendar → Topic ranking)" : ""}.${decision ? ` ${decision}` : ""}`;
+  if (s.score === null) return `Not scored: no factor has both a weight and a value${s.unweighted.length === 12 ? " (set the weights in Editorial calendar → Settings → Topic ranking)" : ""}.${decision ? ` ${decision}` : ""}`;
   const top = s.contributions.slice(0, 3).map((c) => `${FACTOR_INFO[c.factor].label.toLowerCase()} ${pct(c.value)}`).join(", ");
   const missing = s.missing.length ? ` No data for ${s.missing.map((m) => FACTOR_INFO[m].label.toLowerCase()).join(", ")}.` : "";
   const via = s.method === "weights" ? "" : ` Scored by the topic ${s.method}${s.weighted !== null ? ` (weights alone: ${pct(s.weighted)})` : ""}.`;

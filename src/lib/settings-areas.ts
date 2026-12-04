@@ -269,14 +269,48 @@ export const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategoryId>> = { 
 export function aliasedCategoryHref(id: string, query: Record<string, string | string[] | undefined>): string | null {
   const to = CATEGORY_ALIASES[id];
   if (!to) return null;
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) for (const one of v === undefined ? [] : Array.isArray(v) ? v : [v]) params.append(k, one);
-  const q = params.toString();
-  return `${settingsCategoryHref(to)}${q ? `?${q}` : ""}`;
+  return withQuery(settingsCategoryHref(to), query);
 }
 
-/** The address of a category: `/admin/settings/access`. */
-export const settingsCategoryHref = (id: SettingsCategoryId) => `${SETTINGS_PATH}/${id}`;
+/** `href` with `query` added to the query it already has (the values of `query` win). */
+function withQuery(href: string, query: Record<string, string | string[] | undefined>): string {
+  const [path, search = ""] = href.split("?", 2) as [string, string | undefined];
+  const params = new URLSearchParams(search);
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined) continue;
+    params.delete(k);
+    for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
+  }
+  const q = params.toString();
+  return `${path}${q ? `?${q}` : ""}`;
+}
+
+/**
+ * Where an address of the Settings area for a content category goes now (D-164): its tab of Calendar → Content
+ * settings, with the same query (`?section=`, and `?ok=` / `?error=` after a form saved), so old links, bookmarks and
+ * every form's redirect still open the right section. Null for a category that stays in Settings.
+ */
+export function calendarSettingsTarget(id: SettingsCategoryId, query: Record<string, string | string[] | undefined>): string | null {
+  if (!settingsKeptInCalendar(id)) return null;
+  return withQuery(query.section ? CALENDAR_SETTINGS_PATH : settingsCategoryHref(id), query);
+}
+
+/**
+ * Content settings live in the Editorial calendar only (owner, 2026-12-04, D-164: "all content-related settings live
+ * exclusively inside an Editorial Calendar section; Admin Settings must be a completely separate area"). Editorial
+ * calendar and Content & publishing are tabs of Calendar → Content settings (`/admin/calendar/settings`, D-159): the
+ * Settings area does not list them, and their old addresses (`/admin/settings/editorial|content`) open the calendar.
+ */
+export const CALENDAR_SETTINGS_PATH = "/admin/calendar/settings";
+export const CALENDAR_SETTINGS_CATEGORIES: readonly SettingsCategoryId[] = ["editorial", "content"];
+export const settingsKeptInCalendar = (id: SettingsCategoryId) => CALENDAR_SETTINGS_CATEGORIES.includes(id);
+
+/** A category's page: `/admin/settings/<id>`, or its tab of Calendar → Content settings for the content categories. */
+export const settingsCategoryHref = (id: SettingsCategoryId) =>
+  settingsKeptInCalendar(id) ? (id === "editorial" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}?tab=${id}`) : `${SETTINGS_PATH}/${id}`;
+
+/** The page that opens one section of a category with `?section=<id>` (no query of its own). */
+const sectionPage = (category: SettingsCategoryId) => (settingsKeptInCalendar(category) ? CALENDAR_SETTINGS_PATH : `${SETTINGS_PATH}/${category}`);
 
 /**
  * The address of a section, and optionally of an element in it: `/admin/settings/integrations?section=social#…`. Throws for
@@ -285,7 +319,7 @@ export const settingsCategoryHref = (id: SettingsCategoryId) => `${SETTINGS_PATH
 export function settingsHref(id: string, anchor?: string): string {
   const s = BY_ID.get(id);
   if (!s) throw new Error(`Unknown settings section ${id}`);
-  return `${settingsCategoryHref(s.category)}?section=${encodeURIComponent(id)}${anchor ? `#${anchor}` : ""}`;
+  return `${sectionPage(s.category)}?section=${encodeURIComponent(id)}${anchor ? `#${anchor}` : ""}`;
 }
 
 /** What a person can see: the module's sections only while it is set up. */
@@ -296,9 +330,14 @@ export const sectionVisible = (s: SettingsSectionDef, v: SettingsVisibility) => 
 /** The sections of a category, in order, that are visible. */
 export const sectionsOf = (category: SettingsCategoryId, v: SettingsVisibility) => SETTINGS_SECTIONS.filter((s) => s.category === category && sectionVisible(s, v));
 
-/** The categories with at least one visible section, each with its visible sections. */
+/**
+ * The Settings area's categories with at least one visible section, each with its visible sections. The content
+ * categories are the calendar's (CALENDAR_SETTINGS_CATEGORIES) and are not listed in Settings.
+ */
 export function visibleCategories(v: SettingsVisibility): (SettingsCategory & { sections: SettingsSectionDef[] })[] {
-  return SETTINGS_CATEGORIES.map((c) => ({ ...c, sections: sectionsOf(c.id, v) })).filter((c) => c.sections.length > 0);
+  return SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id))
+    .map((c) => ({ ...c, sections: sectionsOf(c.id, v) }))
+    .filter((c) => c.sections.length > 0);
 }
 
 /** The menu's Settings group: the overview, then one entry per visible category. */
@@ -381,7 +420,7 @@ export function movedTo(oldPath: string, query: Record<string, string | string[]
     for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
   }
   const anchor = OLD_ANCHORS[old];
-  return `${settingsCategoryHref(BY_ID.get(id)!.category)}?${params.toString()}${anchor ? `#${anchor}` : ""}`;
+  return `${sectionPage(BY_ID.get(id)!.category)}?${params.toString()}${anchor ? `#${anchor}` : ""}`;
 }
 
 // --- Search -------------------------------------------------------------------------------------------------------

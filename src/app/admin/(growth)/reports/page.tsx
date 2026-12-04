@@ -38,7 +38,7 @@ export default async function ReportsPage() {
         <p className="text-sm">
           Email: {mail ? "configured" : <>not configured (<Link className="link" href="/admin/settings/integrations?section=email">Settings → Integrations → Email delivery</Link>): nothing is sent until it is</>}.
           {" "}Briefings are sent automatically {s.reports.emailEnabled && s.reports.recipients.length ? `to ${s.reports.recipients.join(", ")}` : "to nobody (switch email on and add recipients)"}.
-          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Settings → Editorial calendar → Reports</Link>.
+          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial calendar → Settings → Reports</Link>.
         </p>
       </Card>
       <Section title="Reports" description="The newest first. Email sends to the recipients you choose, with the PDF attached when it fits or a download link.">

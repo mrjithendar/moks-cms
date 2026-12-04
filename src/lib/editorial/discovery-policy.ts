@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Topic discovery settings (D-150), with no server dependencies so the settings form can use them. Stored in the
- * `setting` table (key "editorial_discovery") by discovery.ts; Settings → Editorial calendar → Topic discovery.
+ * `setting` table (key "editorial_discovery") by discovery.ts; Editorial calendar → Settings → Topic discovery.
  *
  * Discovery is off until an admin switches it on. Every number starts empty: empty means "not applied" for a filter
  * and "the API's minimum" for the sample size. X requests also count towards X topic spikes' monthly request cap.

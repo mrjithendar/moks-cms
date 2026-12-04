@@ -25,7 +25,7 @@ async function indexNowAction(form: FormData) {
   });
 }
 
-/** Settings → Editorial calendar → IndexNow (Settings → Integrations until 2026-11-26). */
+/** Editorial calendar → Settings → IndexNow (Settings → Integrations until 2026-11-26). */
 export default async function IndexNowSection() {
   const indexNow = await indexNowSummary();
   const origin = siteUrl();

@@ -16,7 +16,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   { id: "data", label: "Data sync", sections: ["sync"], description: "How far back Search Console and GA4 data is read, how long it is kept, and the request limits of one sync." },
   { id: "dataforseo", label: "DataForSEO", sections: ["dataforseo"], description: "DataForSEO for search volume, keyword difficulty, live rankings and backlinks: the market, the monthly cap and the jobs." },
   { id: "x-topic-spikes", label: "X topic spikes", sections: ["x"], description: "Once a day, how many posts on X matched each of your topics, and a calendar idea when one jumps." },
-  { id: "schedules", label: "Schedules", sections: ["schedules"], description: "When the web worker runs each job (UTC). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & SEO → Flows → Schedules)." },
+  { id: "schedules", label: "Schedules", sections: ["schedules"], description: "When the web worker runs each job (UTC). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & automation → Flows → Schedules)." },
   { id: "scoring", label: "Scoring & rules", sections: ["weights", "thresholds"], description: "How recommendations are found and ranked (docs/seo/SCORING.md)." },
   { id: "topics", label: "Topics & keywords", sections: ["keywords", "editorial"], description: "Keyword opportunities from search demand, and extra editorial calendar topics." },
   { id: "content", label: "Internal links & submission", sections: ["links", "submission"], description: "Internal-linking limits and search-engine submission." },
@@ -43,7 +43,7 @@ export const SECTION_LABELS: Record<string, string> = {
   aiVisibility: "AI visibility (weekly prompts to AI assistants with web search; API keys only in the site's Secret)",
   dataforseo: "DataForSEO (pay as you go; credentials DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD in the site's Secret)",
   x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Integrations → X API)",
-  runHistory: "Run history (CrewAI console: Admin → AI & SEO → CrewAI console)",
+  runHistory: "Run history (CrewAI console: Admin → AI & automation → CrewAI console)",
 };
 
 /** One line of help per field that isn't self-explanatory, keyed by its dotted path. */

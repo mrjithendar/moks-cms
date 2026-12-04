@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/form";
 
 export type CalendarBrief = {
+  /** The search query the article should rank for (Keywords → Plan in calendar, the planning crew, or typed here). */
+  primaryKeyword?: string;
   gap?: string;
   audience?: string;
   intent?: string;
@@ -203,6 +205,7 @@ export function CalendarItemFields({
           )}
         </summary>
         <dl className="mt-3 grid grid-cols-1 items-start gap-x-4 gap-y-2 sm:grid-cols-[9rem_minmax(0,1fr)] [&>dt]:pt-1.5">
+          <dt className={label}>Target keyword</dt><dd><Line name="Target keyword" value={brief.primaryKeyword ?? ""} placeholder="The search query it should rank for" onSave={b("primaryKeyword")} /></dd>
           <dt className={label}>Gap</dt><dd><Lines name="Gap" value={brief.gap ? [brief.gap] : []} placeholder="Why this article" onSave={(v) => b("gap")(v.join(" "))} /></dd>
           <dt className={label}>Audience</dt><dd><Line name="Audience" value={brief.audience ?? ""} placeholder="Who it's for" onSave={b("audience")} /></dd>
           <dt className={label}>Intent</dt><dd><Line name="Intent" value={brief.intent ?? ""} placeholder="informational, how-to…" onSave={b("intent")} /></dd>

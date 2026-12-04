@@ -35,12 +35,24 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   ]);
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
-  // (its group, order and short name) is in lib/admin-menu.ts; `section` is only the group of a page that file does
-  // not know yet.
+  // (Editorial calendar or Admin settings, its group, order and short name) is in lib/admin-menu.ts; `section` is only
+  // the group of a page that file does not know yet.
   const items: NavItem[] = [
-    { href: "/admin", label: "Dashboard", section: "Overview" },
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
-    // Content: what is published.
+    // Editorial calendar (D-164): planning, writing and measuring content. The calendar's views, review and promotion,
+    // and every content setting (Content settings; Content sources, Content topics and Profiles & playground are its
+    // tabs, lib/admin-menu.ts MENU_HOMES).
+    ...(isAdmin
+      ? [
+          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial calendar" },
+          { href: "/admin/calendar/pipeline", label: "Calendar pipeline", section: "Editorial calendar" },
+          { href: "/admin/calendar/topics", label: "Calendar topics", section: "Editorial calendar" },
+          { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial calendar" },
+          { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial calendar" },
+          { href: "/admin/promotion", label: "Promotion", section: "Editorial calendar" },
+          { href: "/admin/calendar/settings", label: "Content settings", section: "Editorial calendar" },
+        ]
+      : []),
     { href: "/admin/posts", label: "Posts", section: "Content" },
     { href: "/admin/posts/new", label: "New post", section: "Content" },
     { href: "/admin/pages", label: "Pages", section: "Content" },
@@ -49,29 +61,26 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/media/generate", label: "Generate media", section: "Content" },
     { href: "/admin/categories", label: "Categories", section: "Content" },
     { href: "/admin/tags", label: "Tags", section: "Content" },
-    { href: "/admin/practice", label: "Python practice", section: "Content" },
-    // Editorial & AI: planning and AI-drafted work waiting for a person.
+    // Keywords and the SEO tools: what content to write or improve, from search and audience data.
     ...(isAdmin
       ? [
-          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial & AI" },
-          { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial & AI" },
-          { href: "/admin/promotion", label: "Promotion", section: "Editorial & AI" },
-        ]
-      : []),
-    // Insights: search and audience data.
-    ...(isAdmin
-      ? [
-          { href: "/admin/search", label: "Search performance", section: "Insights" },
-          { href: "/admin/analytics", label: "Visitor analytics", section: "Insights" },
-          { href: "/admin/page-insights", label: "Page insights", section: "Insights" },
-          // Content sources, content topics, profiles, content analytics, keywords, recommendations, content audit and
-          // internal linking are tabs of Editorial calendar → Settings (owner, 2026-12-04), not menu entries
-          // (lib/admin-menu.ts MENU_HOMES marks the calendar as current there).
-          { href: "/admin/backlinks", label: "Backlinks", section: "Insights" },
-          { href: "/admin/ai-visibility", label: "AI visibility", section: "Insights" },
-          { href: "/admin/technical", label: "Technical health", section: "Insights" },
-          { href: "/admin/redirects", label: "Redirects", section: "Insights" },
-          { href: "/admin/reports", label: "SEO-AI reports", section: "Insights" },
+          { href: "/admin/keywords", label: "Keywords", section: "SEO" },
+          { href: "/admin/keywords?view=striking", label: "Striking distance keywords", section: "SEO" },
+          { href: "/admin/keywords?view=gaps", label: "Content gaps", section: "SEO" },
+          { href: "/admin/keywords?view=cannibalization", label: "Keyword cannibalization", section: "SEO" },
+          { href: "/admin/keywords/tracked", label: "Tracked keywords", section: "SEO" },
+          { href: "/admin/recommendations", label: "Recommendations", section: "SEO" },
+          { href: "/admin/content-audit", label: "Content audit", section: "SEO" },
+          { href: "/admin/links", label: "Internal linking", section: "SEO" },
+          { href: "/admin/content/analytics", label: "Content analytics", section: "SEO" },
+          { href: "/admin/search", label: "Search performance", section: "SEO" },
+          { href: "/admin/analytics", label: "Visitor analytics", section: "SEO" },
+          { href: "/admin/page-insights", label: "Page insights", section: "SEO" },
+          { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
+          { href: "/admin/technical", label: "Technical health", section: "SEO" },
+          { href: "/admin/backlinks", label: "Backlinks", section: "SEO" },
+          { href: "/admin/ai-visibility", label: "AI visibility", section: "SEO" },
+          { href: "/admin/redirects", label: "Redirects", section: "SEO" },
         ]
       : []),
     // Community: people who write to you or book a call.
@@ -80,41 +89,43 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       ? [
           { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Community" },
           { href: "/admin/bookings", label: "Bookings", section: "Community" },
-          { href: "/admin/payments", label: "Payments", section: "Community" },
-          { href: "/admin/invoices", label: "Invoices", section: "Community" },
           // The /hire-me page is built in (not under Pages); its settings are a section of Appearance.
           { href: "/admin/appearance?section=hireMe", label: "Hire me page", section: "Community" },
         ]
       : []),
-    // Site settings and operations (admins only).
+    // Admin settings (D-164): how the site and the admin are run. No content creation, editing or SEO tools here.
+    { href: "/admin", label: "Dashboard", section: "Overview" },
+    { href: "/admin/practice", label: "Python practice", section: "Practice" },
     ...(isAdmin
       ? [
+          { href: "/admin/payments", label: "Payments", section: "Billing" },
+          { href: "/admin/invoices", label: "Invoices", section: "Billing" },
           { href: "/admin/appearance", label: "Appearance", section: "Site settings" },
           // Sections of Appearance that people look for by name.
           { href: "/admin/appearance?section=navigation", label: "Menus", section: "Site settings" },
           { href: "/admin/appearance?section=homepage", label: "Homepage", section: "Site settings" },
           { href: "/admin/appearance?section=theme", label: "Typography & colours", section: "Site settings" },
-          { href: "/admin/crewai", label: "CrewAI console", section: "Site settings" },
-          { href: "/admin/crewai/flows", label: "Flows", section: "Site settings" },
-          { href: "/admin/crewai/runs", label: "Flow runs", section: "Site settings" },
-          { href: "/admin/crewai/crews", label: "Crews", section: "Site settings" },
-          { href: "/admin/crewai/reports", label: "CrewAI reports", section: "Site settings" },
-          { href: "/admin/crewai/categories", label: "Crew and flow categories", section: "Site settings" },
-          { href: "/admin/crewai/config", label: "CrewAI import / export", section: "Site settings" },
-          { href: "/admin/automation/skills", label: "Skills", section: "Site settings" },
+          { href: "/admin/crewai", label: "CrewAI console", section: "AI & automation" },
+          { href: "/admin/crewai/flows", label: "Flows", section: "AI & automation" },
+          { href: "/admin/crewai/runs", label: "Flow runs", section: "AI & automation" },
+          { href: "/admin/crewai/crews", label: "Crews", section: "AI & automation" },
+          { href: "/admin/crewai/reports", label: "CrewAI reports", section: "AI & automation" },
+          { href: "/admin/crewai/categories", label: "Crew and flow categories", section: "AI & automation" },
+          { href: "/admin/crewai/config", label: "CrewAI import / export", section: "AI & automation" },
+          { href: "/admin/automation/skills", label: "Skills", section: "AI & automation" },
+          { href: "/admin/models", label: "ML models", section: "AI & automation" },
+          { href: "/admin/article-index", label: "Article index", section: "AI & automation" },
           { href: "/admin/users", label: "Users", section: "Site settings" },
           { href: "/admin/privacy", label: "Privacy requests", section: "Site settings" },
           { href: "/admin/system", label: "System status", section: "Operations" },
           { href: "/admin/cache", label: "Cache", section: "Operations" },
           { href: "/admin/sync", label: "Data sync", section: "Operations" },
-          { href: "/admin/models", label: "ML models", section: "Operations" },
           { href: "/admin/backups", label: "Backups", section: "Operations" },
           { href: "/admin/export", label: "Export & import", section: "Operations" },
           { href: "/admin/database", label: "Database", section: "Operations" },
-          { href: "/admin/article-index", label: "Article index", section: "Operations" },
           { href: "/admin/audit", label: "Audit log", section: "Operations" },
-          // Every setting, in one place (lib/settings-areas.ts): the overview and its categories. The SEO agent's
-          // categories only while the agent is set up, as its menu.
+          // The site's settings (lib/settings-areas.ts): the overview and its categories, except the content
+          // settings, which are the calendar's (above). The SEO agent's categories only while the agent is set up.
           ...settingsMenuItems({ seoAgent: modules.some((m) => m.id === "seo-agent" && m.installed) }),
         ]
       : []),

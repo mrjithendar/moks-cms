@@ -337,7 +337,7 @@ function readme(config: CrewConfig, meta: ManifestMeta, items: Files): string {
     "content source, and, read-only, the tools and prompt guardrails they run with. This folder is the source the site's",
     "configuration is restored from after a deployment, and every change to it is a reviewed commit.",
     "",
-    "Written by the CMS (AI & SEO → Configuration → Export, or Write to repository). Edit the files here or in the admin's",
+    "Written by the CMS (AI & automation → Configuration → Export, or Write to repository). Edit the files here or in the admin's",
     "repository editor; the CMS rewrites `manifest.json`, this README and `schemas/` on its next write.",
     "",
     "| File | What | Items | On import |",

@@ -6,10 +6,18 @@ import { Button } from "@/components/ui/form";
 
 type CategoryOption = { slug: string; label: string };
 
-export function NewCalendarItem({ categories = [], today }: { categories?: CategoryOption[]; today?: string }) {
+/** A title from a search query, for an item planned from Keywords (the person edits it before adding). */
+const titleFor = (query: string) => (query.length >= 5 ? query.charAt(0).toUpperCase() + query.slice(1) : "");
+
+/**
+ * The calendar's "Add an item" form. `keyword` (from Keywords → Plan in calendar, `?keyword=`) starts it with that
+ * query as the target keyword and a title made from it.
+ */
+export function NewCalendarItem({ categories = [], today, keyword: planned = "" }: { categories?: CategoryOption[]; today?: string; keyword?: string }) {
   const router = useRouter();
   const titleRef = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(titleFor(planned));
+  const [keyword, setKeyword] = useState(planned);
   const [category, setCategory] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -49,6 +57,7 @@ export function NewCalendarItem({ categories = [], today }: { categories?: Categ
               ...(category ? { category } : {}),
               ...(date ? { targetDate: date, ...(time ? { targetTime: time } : {}) } : {}),
               ...(notes ? { notes } : {}),
+              ...(keyword.trim() ? { primaryKeyword: keyword.trim() } : {}),
             }),
           });
           const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; draft?: unknown; draftError?: string };
@@ -59,6 +68,7 @@ export function NewCalendarItem({ categories = [], today }: { categories?: Categ
             setDate("");
             setTime("");
             setNotes("");
+            setKeyword("");
             setMsg({ ok: true, text: data.draftError ?? (data.draft ? "Added. Draft and featured image are being generated, and the post will auto-schedule for your chosen slot." : "Added.") });
             router.refresh();
           }
@@ -88,6 +98,10 @@ export function NewCalendarItem({ categories = [], today }: { categories?: Categ
           <input type="date" min={today} className={input} value={date} onChange={(e) => { setDate(e.target.value); if (!e.target.value) setTime(""); }} />
           <input type="time" aria-label="Target time (IST)" title={date ? "Optional time of day, India Standard Time" : "Choose a date first"} className={`${input} max-w-28`} value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
         </span>
+      </label>
+      <label className="grid gap-1 text-xs text-fg-subtle sm:col-span-3">
+        Target keyword (optional)
+        <input className={input} maxLength={120} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="The search query it should rank for, e.g. a query from Keywords" />
       </label>
       <label className="grid gap-1 text-xs text-fg-subtle sm:col-span-3">
         Notes

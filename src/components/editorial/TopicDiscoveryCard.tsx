@@ -25,7 +25,7 @@ const fmt = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleStr
 type Run = { status: string; at: string; error: string | null; topics: number | null; created: number | null; updated: number | null };
 
 /**
- * Settings → Editorial calendar → Topic discovery (D-150): the switch, the sources (X trends and searches, the content
+ * Editorial calendar → Settings → Topic discovery (D-150): the switch, the sources (X trends and searches, the content
  * sources, Search Console gaps and content ideas), the spam filters that need a number (each applies only when set),
  * which X endpoints this account may call (Check X access), Run now and the last runs. Nothing is ranked or put on the
  * calendar from here.
@@ -85,7 +85,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
             <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} className="mt-1" />
             <span>
               <span className="block font-medium text-fg">Discover topics</span>
-              <span className="block text-fg-muted">The Topic discovery flow gathers topics from the sources below and keeps them with their measurements. It runs when you press Run now, or on a schedule you add in AI &amp; SEO → Schedules (flow Topic discovery). Nothing is written, scheduled or published by discovery itself.</span>
+              <span className="block text-fg-muted">The Topic discovery flow gathers topics from the sources below and keeps them with their measurements. It runs when you press Run now, or on a schedule you add in AI &amp; automation → Schedules (flow Topic discovery). Nothing is written, scheduled or published by discovery itself.</span>
             </span>
           </label>
         </Card>

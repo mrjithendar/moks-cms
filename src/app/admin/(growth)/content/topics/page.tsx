@@ -8,7 +8,7 @@ import { listTopics } from "@/lib/news/service";
 
 export const metadata = { title: "Content topics" };
 
-/** AI & SEO → Topics: the content topics every crew job classifies items into, each mapped to one of the site's categories. */
+/** Editorial calendar → Settings → Content topics: the content topics every crew job classifies items into, each mapped to one of the site's categories. */
 export default async function ContentTopicsPage() {
   const db = await getDb();
   const topics = await listTopics();

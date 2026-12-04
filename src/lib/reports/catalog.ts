@@ -51,7 +51,7 @@ export const SOURCES: SourceDef[] = [
   { key: "gsc_queries", label: "Google Search Console (queries)", tables: ["seo_gsc_query_daily"], empty: "nothing synced from Search Console yet", external: true },
   { key: "ga4", label: "Google Analytics 4", tables: ["seo_ga4_page_daily"], empty: "nothing synced from Google Analytics 4 yet (Settings → Integrations → Search Console & GA4)", external: true },
   { key: "recommendations", label: "SEO recommendations", tables: ["seo_recommendations"], empty: "no recommendation yet" },
-  { key: "tracked_keywords", label: "Tracked keywords and rankings", tables: ["seo_tracked_keywords", "seo_serp_ranks"], empty: "no tracked keyword (AI & SEO → Keywords) or no DataForSEO ranking yet", external: true },
+  { key: "tracked_keywords", label: "Tracked keywords and rankings", tables: ["seo_tracked_keywords", "seo_serp_ranks"], empty: "no tracked keyword (Editorial calendar → Keywords) or no DataForSEO ranking yet", external: true },
   { key: "posts", label: "Posts", tables: ["post"], empty: "no post yet" },
   { key: "drafts", label: "AI drafts", tables: ["seo_drafts"], empty: "no AI draft yet" },
   { key: "news", label: "Content flow runs and articles", tables: ["news_runs", "news_articles"], empty: "no content flow has run yet" },

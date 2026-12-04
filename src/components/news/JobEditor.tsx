@@ -173,7 +173,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
           {tab === "Sources" && (
             <>
               <p className="text-sm text-fg-muted">No selection = every enabled source. Sources are fetched once per interval and shared by all content flows.</p>
-              {checks("source_ids", sources, "No content sources yet (AI & SEO → Content sources).")}
+              {checks("source_ids", sources, "No content sources yet (Editorial calendar → Settings → Content sources).")}
             </>
           )}
           {tab === "Selection & ML" && (
@@ -271,7 +271,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
           )}
           {tab === "Quality" && (
             <>
-              <p className="text-sm text-fg-muted">Every draft this flow writes is checked against these before it reaches the review queue. Leave a field empty to use the shared value (Settings → Editorial calendar → AI &amp; drafts → Quality gates).</p>
+              <p className="text-sm text-fg-muted">Every draft this flow writes is checked against these before it reaches the review queue. Leave a field empty to use the shared value (Editorial calendar → Settings → AI &amp; drafts → Quality gates).</p>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {QUALITY_FIELDS.map(([k, label, step]) => {
                   const q = c.quality ?? {};

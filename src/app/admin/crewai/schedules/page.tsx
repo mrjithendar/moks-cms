@@ -5,7 +5,7 @@ import { FlowSchedules } from "@/components/crewai/FlowSchedules";
 export const metadata = { title: "Schedules" };
 
 /**
- * AI & SEO → Flows → Schedules: when the built-in flows and the custom flows run (components/crewai/FlowSchedules.tsx).
+ * AI & automation → Flows → Schedules: when the built-in flows and the custom flows run (components/crewai/FlowSchedules.tsx).
  * The "system jobs" of the Jobs page from 2026-11-21 to 2026-11-23. ?flow= narrows it to one flow.
  */
 export default async function SchedulesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {

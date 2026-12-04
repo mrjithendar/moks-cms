@@ -9,7 +9,7 @@ import { agentCrews } from "@/lib/crewai/catalogue";
 export const metadata = { title: "Crews" };
 
 /**
- * AI & SEO → Crews: every crew in one list (D-100), filtered, sorted and paged on the server (lib/crewai/catalog.ts).
+ * AI & automation → Crews: every crew in one list (D-100), filtered, sorted and paged on the server (lib/crewai/catalog.ts).
  * There are no built-in and custom crews: any crew can be edited, duplicated, switched off or deleted; categories and
  * tags only organise them. Crews the agent reports that the list does not have yet are added as it opens.
  */

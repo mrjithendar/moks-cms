@@ -181,7 +181,7 @@ describe("API routes", () => {
   it("GET /api/admin/capabilities says which modules this deployment has", async () => {
     const r = await capRoute.GET(req("/api/admin/capabilities"), p({}));
     const body = (await r.json()) as { modules: { id: string; installed: boolean; menuGroups: string[]; setupHref: string }[] };
-    expect(body.modules).toEqual([expect.objectContaining({ id: "seo-agent", installed: true, menuGroups: ["ai"], setupHref: "/admin/settings/integrations?section=seo-agent" })]);
+    expect(body.modules).toEqual([expect.objectContaining({ id: "seo-agent", installed: true, menuGroups: ["ai", "keywords", "seo"], setupHref: "/admin/settings/integrations?section=seo-agent" })]);
   });
 });
 
@@ -196,20 +196,25 @@ describe("the SEO agent module", () => {
     expect((await modules.moduleState("seo-agent", { status: async () => { throw new Error("boom"); } })).installed).toBe(false);
   });
 
-  it("hides the AI & SEO menu, and only it, when the module is missing", () => {
+  it("hides its menus (AI & automation, Keywords, SEO tools), and only them, when the module is missing", () => {
     const items = [
       { href: "/admin/posts", label: "Posts", section: "Content" },
-      { href: "/admin/crewai/flows", label: "Flows", section: "Site settings" },
-      { href: "/admin/search", label: "Search performance", section: "Insights" },
-      { href: "/admin/crewai/config", label: "CrewAI import / export", section: "Site settings" },
+      { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial calendar" },
+      { href: "/admin/crewai/flows", label: "Flows", section: "AI & automation" },
+      { href: "/admin/search", label: "Search performance", section: "SEO" },
+      { href: "/admin/keywords?view=gaps", label: "Content gaps", section: "SEO" },
+      { href: "/admin/crewai/config", label: "CrewAI import / export", section: "AI & automation" },
       // Settings stays: the agent's own categories are left out of it by lib/settings-areas.ts settingsMenuItems.
-      { href: "/admin/settings/editorial", label: "SEO agent settings", section: "Settings" },
+      { href: "/admin/settings/integrations", label: "Integrations settings", section: "Settings" },
     ];
-    const missing = [{ id: "seo-agent" as const, label: "SEO agent", installed: false, available: false, version: null, reason: "", menuGroups: ["ai"], setupHref: "" }];
-    expect(modules.menuForModules(items, missing).map((i) => i.href)).toEqual(["/admin/posts", "/admin/settings/editorial"]);
-    expect(modules.menuForModules(items, [{ ...missing[0]!, installed: true }])).toHaveLength(5);
+    const missing = [{ id: "seo-agent" as const, label: "SEO agent", installed: false, available: false, version: null, reason: "", menuGroups: ["ai", "keywords", "seo"], setupHref: "" }];
+    expect(modules.menuForModules(items, missing).map((i) => i.href)).toEqual(["/admin/posts", "/admin/calendar", "/admin/settings/integrations"]);
+    expect(modules.menuForModules(items, [{ ...missing[0]!, installed: true }])).toHaveLength(7);
     expect(modules.moduleOfPath("/admin/crewai/runs/abc")).toBe("seo-agent");
+    expect(modules.moduleOfPath("/admin/keywords/tracked")).toBe("seo-agent");
+    expect(modules.moduleOfPath("/admin/technical")).toBe("seo-agent");
     expect(modules.moduleOfPath("/admin/posts/new")).toBeNull();
+    expect(modules.moduleOfPath("/admin/calendar/settings")).toBeNull();
   });
 
   it("its pages say how to set it up instead of rendering, when it is missing", async () => {

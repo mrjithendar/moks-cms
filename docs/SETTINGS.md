@@ -30,6 +30,13 @@ AI & SEO the product-level AI and SEO settings. No value, store or action change
 document tabs were split where they mixed a credential with a policy. Where every section went is the mapping in
 section 4 below; the decision is D-154 in `docs/seo/DECISIONS.md`.
 
+**2026-12-04 (D-164):** the content settings left the Settings area. **Editorial calendar** and **Content &
+publishing** are edited only in the Editorial calendar, Calendar → Content settings (`/admin/calendar/settings`, tabbed
+by group and section, D-159): `settingsHref()` gives that address for their sections, every form saves back there, and
+`/admin/settings/editorial` and `/admin/settings/content` redirect there with their query. Settings (under Admin
+settings in the menu) lists the other nine categories and points to the calendar. The categories, their sections, ids,
+stores and values are unchanged (`CALENDAR_SETTINGS_CATEGORIES` in `src/lib/settings-areas.ts`).
+
 The full tables (every field, its storage, default, unit, precedence, reader `file:line`) are in:
 
 | File | What | Rows |

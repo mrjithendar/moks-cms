@@ -8,7 +8,7 @@ import type { SeoSettings } from "./settings";
 /**
  * X topic spikes (D-140, docs/seo/X_TOPICS.md): which of the publication's topics people suddenly post about on X.
  *
- * Once a day (Settings → Editorial calendar → X topic spikes) the job asks X how many posts matched each
+ * Once a day (Editorial calendar → Settings → X topic spikes) the job asks X how many posts matched each
  * topic's search query on each of the last seven days (X API v2 `GET /2/tweets/counts/recent`, `granularity=day`, one
  * request per topic, billed per request). The latest complete UTC day is compared with the median of the complete days
  * before it; when that ratio reaches the owner's spike ratio (and the day has at least the owner's minimum posts), the
@@ -134,9 +134,9 @@ async function save(db: Db, t: XTopic, s: DaySpike, spike: boolean, days: DayCou
 /** The scheduled (or "Run now") job: count every topic, store the result, add calendar ideas for spikes. */
 export async function runXTopicCounts(ctx: RunContext): Promise<RunOutcome> {
   const x = ctx.settings.x;
-  if (!x.enabled) throw new SkipRun("X topic spikes are switched off (Settings → Editorial calendar → X topic spikes).", "disabled");
+  if (!x.enabled) throw new SkipRun("X topic spikes are switched off (Editorial calendar → Settings → X topic spikes).", "disabled");
   const topics = x.topics.map(parseTopic);
-  if (!topics.length) throw new SkipRun("No X topics are set (Settings → Editorial calendar → X topic spikes).", "no_topics");
+  if (!topics.length) throw new SkipRun("No X topics are set (Editorial calendar → Settings → X topic spikes).", "no_topics");
   const env = ctx.deps.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
   const token = xToken(env);
   if (!token) throw new SkipRun("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "not_configured");
@@ -252,7 +252,7 @@ export async function xTopicCheckOne(
   const db = await getDb();
   const { getSeoSettings } = await import("./settings");
   const settings = await getSeoSettings();
-  if (!settings.x.enabled) throw new XApiError("X topic spikes are switched off (Settings → Editorial calendar → X topic spikes).", "off");
+  if (!settings.x.enabled) throw new XApiError("X topic spikes are switched off (Editorial calendar → Settings → X topic spikes).", "off");
   const env = opts.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
   const token = xToken(env);
   if (!token) throw new XApiError("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "off");

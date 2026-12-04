@@ -9,7 +9,7 @@ import { agentFlows } from "@/lib/crewai/catalogue";
 export const metadata = { title: "Flows" };
 
 /**
- * AI & SEO → Flows: every flow in one list (D-100). There are no system, custom, content or SEO kinds of flow any
+ * AI & automation → Flows: every flow in one list (D-100). There are no system, custom, content or SEO kinds of flow any
  * more: each is a workflow with categories and tags, edited, duplicated, switched off or deleted the same way, and run
  * by the same engine (lib/crewai/catalog.ts). The old ?kind= addresses become category filters.
  */

@@ -22,7 +22,7 @@ const PAGE = 50;
 export default async function CrewaiRunsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const content = sp.content && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.content) ? sp.content.toLowerCase() : null;
-  // ?item=<catalogue key> (a flow of AI & SEO → Flows), or ?item=flow:<agent flow> for runs of a flow not listed there.
+  // ?item=<catalogue key> (a flow of AI & automation → Flows), or ?item=flow:<agent flow> for runs of a flow not listed there.
   const agentFlow = sp.item?.startsWith("flow:") ? sp.item.slice(5) : null;
   const filter = { flow: sp.flow ?? agentFlow, content, status: sp.status ?? null, trigger: sp.trigger ?? null, q: sp.q ?? null, item: agentFlow ? null : (sp.item ?? null), category: sp.category ?? null, crew: sp.crew ?? null, from: sp.from ?? null, to: sp.to ?? null };
   const [runs, seen, contentFlow, catalogFlows, catalogCrews, cats] = await Promise.all([

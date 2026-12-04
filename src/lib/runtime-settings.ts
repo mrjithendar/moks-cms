@@ -198,7 +198,7 @@ export const GROUPS: Group[] = [
     id: "x-api",
     title: "X API",
     description:
-      "Lets topic discovery and X topic spikes (Settings → Editorial calendar) read X for the publication's topics. console.x.com → your app → Keys and tokens → Bearer Token (app-only; the OAuth 2.0 Client ID and Secret are not used). X bills each request to the developer account's credits; set a spending limit there. Only post counts are read, never post text.",
+      "Lets topic discovery and X topic spikes (Editorial calendar → Settings) read X for the publication's topics. console.x.com → your app → Keys and tokens → Bearer Token (app-only; the OAuth 2.0 Client ID and Secret are not used). X bills each request to the developer account's credits; set a spending limit there. Only post counts are read, never post text.",
     fields: [{ env: "X_BEARER_TOKEN", label: "Bearer token", type: "secret", pattern: /^$|^[\x21-\x7e]{30,400}$/, hint: "Never shown again after saving. Regenerating it in the X console makes the saved one stop working." }],
   },
   {

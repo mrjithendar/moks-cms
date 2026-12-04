@@ -46,7 +46,7 @@ const EditIn = ({ href, children }: { href: string; children: ReactNode }) => (
 
 // --- Content & publishing -----------------------------------------------------------------------------------------
 
-/** Settings → Content & publishing → Content types & defaults. */
+/** Editorial calendar → Settings → Content & publishing → Content types & defaults. */
 export async function ContentStructureSection() {
   const categories = await getCategories().catch(() => []);
   return (
@@ -98,7 +98,7 @@ export async function ContentStructureSection() {
   );
 }
 
-/** Settings → Content & publishing → Comments & moderation (Appearance → General holds them, published with the design). */
+/** Editorial calendar → Settings → Content & publishing → Comments & moderation (Appearance → General holds them, published with the design). */
 export async function CommentsSection() {
   const g = (await getPublishedConfig()).config.general;
   return (
@@ -123,7 +123,7 @@ export async function CommentsSection() {
   );
 }
 
-/** Settings → Content & publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
+/** Editorial calendar → Settings → Content & publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
 export async function TitleTemplatesSection() {
   const seo = (await getPublishedConfig()).config.seo;
   return (
@@ -175,7 +175,7 @@ const HISTORY: { href: string; label: string; description: string }[] = [
   { href: "/admin/audit", label: "Audit log", description: "Who did what: publishing, scheduling, pausing and settings changes." },
 ];
 
-/** Settings → Editorial calendar → History: where each part of the workflow keeps its history (records pages). */
+/** Editorial calendar → Settings → History: where each part of the workflow keeps its history (records pages). */
 export function EditorialHistorySection() {
   return (
     <section aria-labelledby="editorial-history-title" className="space-y-4">

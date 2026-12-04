@@ -34,7 +34,7 @@ export function CategoryChips({ slugs, categories, linkBase }: { slugs: string[]
 }
 
 /**
- * The rows of AI & SEO → Crews or → Flows: one layout for both. Name and description, categories and tags, on/off,
+ * The rows of AI & automation → Crews or → Flows: one layout for both. Name and description, categories and tags, on/off,
  * runs and the last run, when it changed, and the same actions menu (open, switch, duplicate, delete or restore).
  * A list on phones, columns from the medium breakpoint; no card per row.
  */

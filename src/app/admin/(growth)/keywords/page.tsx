@@ -69,7 +69,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
         description="From your Search Console data; anonymised queries are not included, so totals are partial. Volume and keyword difficulty (KD) come from DataForSEO when it is configured (Settings → Data sources) and show — otherwise."
         actions={<Link href="/admin/keywords/tracked" className="inline-flex min-h-9 items-center rounded-md border border-line-strong px-3 text-sm">Tracked keywords</Link>}
       />
-      <CalendarViews current="settings" sub="keywords" />
+      <CalendarViews current="seo" sub="keywords" />
       <nav aria-label="Opportunity views" className="-mx-1 mb-4 overflow-x-auto pb-1">
         <ul className="flex min-w-max gap-1 px-1">
           {VIEWS.map((v) => <li key={v}><Link href={link({ view: v, sort: undefined })} aria-current={p.view === v ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium md:min-h-9 ${p.view === v ? "bg-accent-soft text-accent-text" : "text-fg-muted hover:bg-surface-sunken hover:text-fg"}`}>{VIEW_LABEL[v][0]}</Link></li>)}

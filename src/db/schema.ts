@@ -778,7 +778,7 @@ export const category = pgTable("category", {
 
 /**
  * Permanent redirects (old path → new path): recorded when a post, page or category slug changes, and managed in
- * Admin → AI & SEO → Redirects (D-122, lib/redirect-manager.ts). A `gone` row answers 410 Gone instead (to_path '').
+ * Admin → Editorial calendar → SEO tools → Redirects (D-122, lib/redirect-manager.ts). A `gone` row answers 410 Gone instead (to_path '').
  */
 export const redirect = pgTable("redirect", {
   fromPath: text("from_path").primaryKey(),

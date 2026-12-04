@@ -33,7 +33,8 @@ describe("Editorial calendar, AI & SEO and Integrations (D-149, regrouped by D-1
     // The alias keeps the query; the category page then sends ?section=llm on to Integrations (its own category).
     expect(areas.aliasedCategoryHref("ai", { section: "llm", scope: "day" })).toBe(`${areas.settingsCategoryHref("ai-seo")}?section=llm&scope=day`);
     expect(areas.aliasedCategoryHref("seo", {})).toBe("/admin/settings/ai-seo");
-    expect(areas.aliasedCategoryHref("publishing", {})).toBe("/admin/settings/content");
+    expect(areas.aliasedCategoryHref("publishing", {})).toBe("/admin/calendar/settings?tab=content"); // Content & publishing is the calendar's (D-164)
+    expect(areas.aliasedCategoryHref("publishing", { section: "comments" })).toBe("/admin/calendar/settings?tab=content&section=comments");
     expect(areas.aliasedCategoryHref("general", {})).toBeNull();
     for (const gone of ["ai", "agent", "assistants", "seo", "publishing"]) expect(areas.settingsCategory(gone), gone).toBeUndefined();
     expect(areas.settingsHref("mcp", "mcp-clients-h")).toBe("/admin/settings/ai-seo?section=mcp#mcp-clients-h");

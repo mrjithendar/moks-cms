@@ -22,7 +22,7 @@ export async function startManualBackup(type: "full" | "database", actor: Actor)
       const r = await kickoff("backup_flow", { type }, { actor: actor.label });
       // The agent runs one backup_flow at a time and answers with that one. A run still reporting the last backup makes
       // no new one, so say so rather than show it as the answer to this click.
-      if (r.existing) throw new PostError("The Website backup flow is still running, so no new backup was started. See AI & SEO → Runs, and try again when it has finished.", 409);
+      if (r.existing) throw new PostError("The Website backup flow is still running, so no new backup was started. See AI & automation → Runs, and try again when it has finished.", 409);
       await audit(actor, "backup.request", r.run_id, { type, trigger: "manual", flow: "backup_flow" });
       return { via: "crewai", runId: r.run_id };
     } catch (error) {

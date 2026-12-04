@@ -38,7 +38,10 @@ vi.mock("@/lib/modules", async (orig) => ({
 }));
 
 const areas = await import("@/lib/settings-areas");
-const { SETTINGS_CATEGORIES, SETTINGS_SECTIONS, settingsHref, movedTo, OLD_ADDRESSES, visibleCategories, settingsMenuItems, searchSettings } = areas;
+const { SETTINGS_CATEGORIES, SETTINGS_SECTIONS, settingsHref, movedTo, OLD_ADDRESSES, visibleCategories, settingsMenuItems, searchSettings, settingsKeptInCalendar, sectionsOf } = areas;
+/** The categories the Settings area lists: all but the content ones, which are the Editorial calendar's (D-164). */
+const IN_SETTINGS = SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id));
+const SETTINGS_AREA_SECTIONS = SETTINGS_SECTIONS.filter((s) => !settingsKeptInCalendar(s.category));
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f: string) => readFileSync(path.join(ROOT, f), "utf8");
@@ -93,6 +96,11 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
 
   it("makes an address for a section and refuses an unknown one", () => {
     expect(settingsHref("social")).toBe("/admin/settings/integrations?section=social");
+    // The content settings open in the Editorial calendar (D-164).
+    expect(settingsHref("topics")).toBe("/admin/calendar/settings?section=topics");
+    expect(settingsHref("comments")).toBe("/admin/calendar/settings?section=comments");
+    expect(areas.settingsCategoryHref("editorial")).toBe("/admin/calendar/settings");
+    expect(areas.settingsCategoryHref("content")).toBe("/admin/calendar/settings?tab=content");
     expect(settingsHref("llm", "llm-budget")).toBe("/admin/settings/integrations?section=llm#llm-budget");
     expect(() => settingsHref("nope")).toThrow(/Unknown settings section/);
   });
@@ -101,15 +109,18 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     const without = visibleCategories({ seoAgent: false });
     const ids = (c: string) => without.find((x) => x.id === c)!.sections.map((s) => s.id);
     // Image generation, the publishing policy, promotion and the history pages are the web app's own (D-149, D-154).
-    expect(ids("editorial")).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "promotion", "editorial-history"]);
+    // Editorial calendar is the calendar's (D-164): not in the Settings area's list, drawn by the calendar's page.
+    expect(without.some((c) => c.id === "editorial" || c.id === "content")).toBe(false);
+    expect(sectionsOf("editorial", { seoAgent: false }).map((s) => s.id)).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "promotion", "editorial-history"]);
     // Robots, verification, IndexNow and the Hybrid RAG collection work without the agent.
     expect(ids("ai-seo")).toEqual(["robots", "verification", "indexnow", "rag"]);
     // Every connection is set up without the agent, the agent's own included; only its embeddings and repository wait.
     expect(ids("integrations")).not.toContain("embeddings");
     expect(ids("integrations")).not.toContain("crewai-repository");
     for (const id of ["integration-directory", "search-console", "dataforseo", "llm", "seo-agent", "x-api", "rag-connection"]) expect(ids("integrations"), id).toContain(id);
-    expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
-    expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).toContain("/admin/settings/editorial");
+    expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(IN_SETTINGS.map((c) => c.id));
+    expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).toContain("/admin/settings/integrations");
+    expect(settingsMenuItems({ seoAgent: true }).map((i) => i.href).filter((h) => /editorial|content|calendar/.test(h))).toEqual([]);
     expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings", label: "All settings", section: "Settings" });
   });
 
@@ -156,13 +167,15 @@ describe("one home per form", () => {
     const { MENU_PLACES } = await import("@/lib/admin-menu");
     const settingsPages = MENU_PLACES.filter(([href]) => /^\/admin\/(settings|integrations|storage|email|automation(\?|$)|invoices\/settings)/.test(href));
     for (const [href, place] of settingsPages) expect(place.group, href).toBe("settings");
-    expect(MENU_PLACES.filter(([, p]) => p.group === "settings").map(([href]) => href)).toEqual(["/admin/settings", ...SETTINGS_CATEGORIES.map((c) => `/admin/settings/${c.id}`)]);
+    expect(MENU_PLACES.filter(([, p]) => p.group === "settings").map(([href]) => href)).toEqual(["/admin/settings", ...IN_SETTINGS.map((c) => `/admin/settings/${c.id}`)]);
+    // The content settings: one entry, in the Editorial calendar's Calendar group (D-164).
+    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings"))).toEqual([["/admin/calendar/settings", expect.objectContaining({ group: "calendar" })]]);
   });
 });
 
 describe("the Settings pages", () => {
   it("draw every section under its category: the open one marked, the category's others listed, no error", async () => {
-    for (const s of SETTINGS_SECTIONS) {
+    for (const s of SETTINGS_AREA_SECTIONS) {
       if (s.id === "move-media") continue; // listed only with media on the old S3 bucket; drawn below by address
       const html = await page(s.category, s.id);
       // A category of one section is one entry in the list: the category is the open one.
@@ -170,7 +183,8 @@ describe("the Settings pages", () => {
       const marked = single ? areas.settingsCategory(s.category)!.label : s.label;
       expect(html, s.id).toMatch(new RegExp(`aria-current="page"[^>]*>(<span[^>]*>)?${marked.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`));
       if (!single) for (const other of SETTINGS_SECTIONS.filter((x) => x.category === s.category && x.id !== "move-media")) expect(html, `${s.id} lists ${other.id}`).toContain(`href="${settingsHref(other.id).replace("&", "&amp;")}"`);
-      for (const c of SETTINGS_CATEGORIES) expect(html, `${s.id} lists ${c.id}`).toContain(`href="/admin/settings/${c.id}"`);
+      for (const c of IN_SETTINGS) expect(html, `${s.id} lists ${c.id}`).toContain(`href="/admin/settings/${c.id}"`);
+      expect(html, s.id).not.toContain('href="/admin/settings/editorial"');
     }
     expect(await page("storage", "move-media")).toContain("Move existing media from S3 to R2");
   }, 60_000);
@@ -197,10 +211,32 @@ describe("the Settings pages", () => {
   it("show every category with its sections on the overview, and the field names for its search", async () => {
     const Page = (await import("@/app/admin/settings/page")).default as unknown as (p: { searchParams: Promise<{ q?: string }> }) => Promise<React.ReactElement>;
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
-    for (const c of SETTINGS_CATEGORIES) expect(html, c.id).toContain(`href="/admin/settings/${c.id}"`);
-    for (const s of SETTINGS_SECTIONS) expect(html, s.id).toContain(`href="${settingsHref(s.id)}"`);
+    for (const c of IN_SETTINGS) expect(html, c.id).toContain(`href="/admin/settings/${c.id}"`);
+    for (const s of SETTINGS_AREA_SECTIONS) expect(html, s.id).toContain(`href="${settingsHref(s.id)}"`);
     expect(html).toContain("Search settings");
+    // The content settings are not listed: one pointer to the calendar.
+    expect(html).not.toContain("/admin/settings/editorial");
+    expect(html).not.toContain(`href="${settingsHref("topics")}"`);
+    expect(html).toContain('href="/admin/calendar/settings"');
   });
+
+  it("send the content settings' addresses to the Editorial calendar, with their query (D-164)", async () => {
+    await expect(page("editorial", "topics")).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/calendar/settings?section=topics"]);
+    redirects.length = 0;
+    await expect(page("content")).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/calendar/settings?tab=content"]);
+    // A form's redirect after saving (flash) keeps its message.
+    expect(areas.calendarSettingsTarget("editorial", { section: "editorial-publishing", ok: "Saved." })).toBe("/admin/calendar/settings?section=editorial-publishing&ok=Saved.");
+    expect(areas.calendarSettingsTarget("content", { tab: "x" })).toBe("/admin/calendar/settings?tab=x");
+    expect(areas.calendarSettingsTarget("integrations", {})).toBeNull();
+    // Every content section is drawn by the calendar's Content settings page, the open one marked.
+    const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category))) {
+      const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ section: s.id }) }));
+      expect(html, s.id).toMatch(new RegExp(`<h2[^>]*>${s.label.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h2>`));
+    }
+  }, 60_000);
 });
 
 describe("old addresses", () => {
@@ -208,7 +244,7 @@ describe("old addresses", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
     expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/integrations?section=integration-directory");
     expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/ai-seo?section=rag&q=kubernetes+ingress");
-    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/settings/editorial?section=media-generation");
+    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/calendar/settings?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");
     expect(movedTo("/admin/invoices/settings", {})).toBe("/admin/settings/payments?section=invoices");

@@ -58,12 +58,14 @@ describe("old crew jobs addresses", () => {
 });
 
 describe("the menu", () => {
-  it("has no Newsroom group and no jobs; flows, runs and crews sit under AI & SEO, content under the editorial calendar", () => {
+  it("has no Newsroom group and no jobs; flows, runs and crews sit under AI & automation, content under the editorial calendar", () => {
     expect(MENU_GROUPS.map((g) => g.id)).not.toContain("newsroom");
     const place = new Map(MENU_PLACES);
     for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews"]) expect(place.get(href)?.group, href).toBe("ai");
     // Tabs of Editorial calendar → Settings since 2026-12-04, not menu entries.
-    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles", "/admin/content/analytics"]) expect(place.has(href), href).toBe(false);
+    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) expect(place.has(href), href).toBe(false);
+    // Content analytics is an SEO tool of the Editorial calendar since D-164.
+    expect(place.get("/admin/content/analytics")?.group).toBe("seo");
     expect(MENU_PLACES.some(([href]) => href.startsWith("/admin/news") || href.startsWith("/admin/crewai/jobs"))).toBe(false);
     expect(MENU_PLACES.some(([, p]) => /\bjobs?\b/i.test(`${p.title ?? ""} ${p.heading ?? ""}`))).toBe(false);
   });
@@ -72,8 +74,9 @@ describe("the menu", () => {
     expect(MENU_PLACES.some(([href]) => href === "/admin/crewai/schedules")).toBe(false);
   });
 
-  it("follows WordPress's order: content menus, plugin-like menus, then Appearance, Users, Tools, Settings", () => {
-    expect(MENU_GROUPS.map((g) => g.label)).toEqual(["Dashboard", "Posts", "Media", "Pages", "Comments", "AI & SEO", "Billing", "Practice", "Appearance", "Users", "Tools", "Settings"]);
+  it("has two parts: Editorial calendar (content and SEO), then Admin settings (how the site is run), D-164", () => {
+    expect(MENU_GROUPS.filter((g) => g.section === "editorial").map((g) => g.label)).toEqual(["Calendar", "Posts", "Keywords", "Media", "Pages", "Comments", "SEO tools"]);
+    expect(MENU_GROUPS.filter((g) => g.section === "admin").map((g) => g.label)).toEqual(["Dashboard", "Users", "Billing", "Appearance", "Tools", "AI & automation", "Settings", "Practice"]);
   });
 });
 

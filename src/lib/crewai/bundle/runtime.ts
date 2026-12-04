@@ -52,7 +52,7 @@ export type ExportReport = {
 };
 
 const NOT_COVERED = [
-  { component: "content profiles (writing and image)", reason: "Content flows name them by key (writing_profile_key, image_profile_key); they are edited under AI & SEO → Content → Profiles and are not part of the bundle yet. An import refuses a content flow whose profile this site lacks." },
+  { component: "content profiles (writing and image)", reason: "Content flows name them by key (writing_profile_key, image_profile_key); they are edited under Editorial calendar → Settings → Profiles and are not part of the bundle yet. An import refuses a content flow whose profile this site lacks." },
   { component: "LLM providers, models, keys and budgets", reason: "They live in LiteLLM (D-110): crews and flows name LiteLLM aliases only." },
   { component: "the agent's settings", reason: "Runtime limits: set per site in Settings." },
   { component: "run history, drafts and model state", reason: "Runtime data, not configuration." },

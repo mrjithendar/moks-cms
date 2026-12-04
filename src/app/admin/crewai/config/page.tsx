@@ -23,10 +23,10 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 
 /**
- * AI & SEO → Configuration (D-101): the CrewAI configuration as files in the site's repository (crewconfig/). Overview:
+ * AI & automation → Configuration (D-101): the CrewAI configuration as files in the site's repository (crewconfig/). Overview:
  * what runs, its version, Git revision, drift, and the two directions between the site and Git. Repository: browse,
  * edit, validate, history, compare, revert. Import / export: a bundle as a file. History: every import and export, with
- * rollback. The repository and its token are set in Settings → Editorial calendar → Configuration repository (a tab here until
+ * rollback. The repository and its token are set in Editorial calendar → Settings → Configuration repository (a tab here until
  * 2026-11-26; ?tab=settings is sent there).
  */
 export default async function CrewaiConfigPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -60,7 +60,7 @@ export default async function CrewaiConfigPage({ searchParams }: { searchParams:
         </ul>
       </nav>
       {status && <Overview status={status} configured={summary.configured} mode={summary.mode} webUrl={summary.webUrl} ready={ready} />}
-      {tab === "repository" && (summary.configured ? <RepoBrowser webUrl={summary.webUrl} /> : <Card><p className="text-sm text-fg-muted">Set up the repository first, in <Link href={settingsHref("crewai-repository")} className="link">Settings → Editorial calendar → Configuration repository</Link>.</p></Card>)}
+      {tab === "repository" && (summary.configured ? <RepoBrowser webUrl={summary.webUrl} /> : <Card><p className="text-sm text-fg-muted">Set up the repository first, in <Link href={settingsHref("crewai-repository")} className="link">Editorial calendar → Settings → Configuration repository</Link>.</p></Card>)}
       {tab === "transfer" && <BundleTransfer disabled={!ready} />}
       {tab === "history" && <History ready={ready} items={syncs} />}
     </>

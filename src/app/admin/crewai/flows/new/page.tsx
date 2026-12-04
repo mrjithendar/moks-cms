@@ -7,7 +7,7 @@ import { agentCrews, agentFlows } from "@/lib/crewai/catalogue";
 
 export const metadata = { title: "New flow" };
 
-/** AI & SEO → Flows → New flow: a flow of steps from scratch (or duplicate any flow, built-in ones too, from its page). */
+/** AI & automation → Flows → New flow: a flow of steps from scratch (or duplicate any flow, built-in ones too, from its page). */
 export default async function NewFlowPage() {
   const [crews, flows, categories] = await Promise.all([agentCrews(), agentFlows(), listCategories()]);
   const options = await builderOptions(crews, flows);

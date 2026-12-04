@@ -9,34 +9,50 @@ content a content flow writes, under AI & SEO (no jobs since 2026-11-23: flows a
 since 2026-11-26** (D-106): every setting is under Settings, by category; no other group lists a settings page. Since 2026-12-04 (D-149) the AI & models, SEO agent, Assistants, Search & SEO and Content & publishing categories
 are one category, **Editorial calendar** (nine headings inside it); their old addresses redirect.
 
+**Two parts since 2026-12-04 (D-164)** (owner brief: "content planning and SEO live together; admin configuration
+stays separate"): **Editorial calendar** (open) and **Admin settings** (closed until opened). Every content page and
+every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
+was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
+
 ## What a person sees
 
-One entry per area of work, each with an icon, and **every entry opens a submenu**, even one with a single page.
+Two part headings, each opening and closing the groups under it. A person's choice is kept in the preferences cookie
+(`admin_nav`, `sections`), so the server draws the menu as it was left; the part holding the current page is always
+open while they are there (closing it there is allowed and remembered). A closed part shows the total of its badges.
+In the narrow menu (icons only) both parts are open, their headings for screen readers only, with a line between them.
+
+Inside a part, one entry per area of work, each with an icon, and **every entry opens a submenu**, even one with a
+single page.
 
 - **Tablet and desktop (768 px and wider; the sidebar is beside the page):** pointing at an entry, or clicking it,
   opens its pages in a panel beside the sidebar, one entry at a time. Nothing expands inside the sidebar. The panel
   stays open for 200 ms after the pointer leaves, so it can be reached across the gap; Escape, a click elsewhere or
   scrolling the sidebar closes it. The entry holding the current page is highlighted.
-- **Phone:** the Menu button opens the list; an entry expands and collapses in place, the current page's entry is
-  open, and the browser remembers which entries were opened.
+- **Phone:** the Menu button opens the list; parts and entries expand and collapse in place, the current page's entry
+  is open, and the browser remembers which entries were opened.
 
-| Entry | Pages |
-|---|---|
-| Dashboard | Home |
-| — | |
-| Posts | All posts, Add new post, Categories, Tags. **Editorial:** Editorial calendar, Review queue, Promotion |
-| Media | Library |
-| Pages | All pages, Add new page, Hire me page |
-| Comments | All comments, Messages, Bookings |
-| — | |
-| AI & SEO (only while the SEO agent module is set up, D-100) | **Flows & crews:** CrewAI console, Flows (every flow in one list; Schedules from there), Runs, Crews (every crew in one list), Categories, Skills, Configuration (crewconfig/ in Git, import / export, history; D-101). **Content:** Content sources, Topics, Profiles & playground, Content analytics, Keywords, Recommendations, Content audit, Internal linking. **Traffic:** Search performance, Visitor analytics, Page insights, Reports. **Authority & health:** Backlinks, AI visibility, Technical health, Redirects (`/admin/redirects`, D-122; the page works without the agent, only its menu entry follows the module). **Models & data:** ML models, Article index (replaced LanceDB 2026-11-26, D-103; `/admin/lancedb` redirects). Its settings are in Settings since 2026-11-26 (D-106) |
-| Billing | Invoices, Payments |
-| Practice | Python practice |
-| — | |
-| Appearance | Customise, Menus, Homepage, Typography & colours |
-| Users | All users, Privacy requests (personal-data exports and erasures, D-139), Profile, API keys ("Your account" for someone without the Users page) |
-| Tools | Site health (was System status), Cache, Backups, Export & import, Data sync, Database, Audit log |
-| Settings | All settings (with Frequently used shortcuts and grouped directory), then categories under four headings: **Core & site** (General, Users & access, Content & publishing), **Delivery & commerce** (Email, Media & storage, Payments & bookings), **AI & search** (AI & models, SEO agent, Assistants while the SEO agent is set up, Search & SEO), **Extensions & system** (Integrations, Practice, System) |
+| Part | Entry | Pages |
+|---|---|---|
+| Editorial calendar | Calendar | Calendar, Pipeline, Topics, Results. **Review & promote:** Review queue, Promotion. **Settings:** Content settings (`/admin/calendar/settings`: the Editorial calendar and Content & publishing settings, their only home; Content sources, Content topics and Profiles & playground are its tabs) |
+| | Posts | All posts, Add new post, Categories, Tags |
+| | Keywords (SEO agent module) | Keyword opportunities, Striking distance (`?view=striking`), Content gaps (`?view=gaps`), Cannibalization (`?view=cannibalization`), Tracked keywords |
+| | Media | Library, Generate |
+| | Pages | All pages, Add new page, Hire me page |
+| | Comments | All comments, Messages, Bookings |
+| | SEO tools (SEO agent module) | **Content:** Recommendations, Content audit, Internal linking, Content analytics. **Traffic:** Search performance, Visitor analytics, Page insights, SEO-AI reports. **Authority & health:** Technical health, Backlinks, AI visibility, Redirects (`/admin/redirects`, D-122; the page works without the agent, only its menu entry follows the module) |
+| Admin settings | Dashboard | Home |
+| | Users | All users, Privacy requests (personal-data exports and erasures, D-139), Profile, API keys ("Your account" for someone without the Users page) |
+| | Billing | Invoices, Payments |
+| | Appearance | Customise, Menus, Homepage, Typography & colours |
+| | Tools | Site health (was System status), Cache, Backups, Export & import, Data sync, Database, Audit log |
+| | AI & automation (SEO agent module, D-100; "AI & SEO" until D-164) | **Flows & crews:** CrewAI console, Flows (every flow in one list; Schedules from there), Runs, Crews (every crew in one list), CrewAI reports, Categories, Skills, Configuration (crewconfig/ in Git, import / export, history; D-101). **Models & data:** ML models, Article index (replaced LanceDB 2026-11-26, D-103; `/admin/lancedb` redirects) |
+| | Settings | All settings, then the categories under their headings, except Editorial calendar and Content & publishing (the calendar's since D-164) |
+| | Practice | Python practice |
+
+The calendar page's own tabs follow the same split: `Scheduled · Unscheduled · Published · All | Pipeline · Topics ·
+Results · SEO · Settings`, where SEO has a second row (Keywords, Recommendations, Content audit, Internal linking,
+Content analytics) and Settings has one (Content settings, Content sources, Content topics, Profiles & playground).
+`src/components/editorial/CalendarViews.tsx`.
 
 Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups
 the categories into collapsible cards and searches across section names, keywords and fields; a category's page
@@ -102,20 +118,24 @@ the editor once it is live), the Comments, Messages and Review queue counts, **C
   phone the setting changes nothing.
 - An entry shows the total of its badges while its pages are not shown; in the narrow menu a dot marks an entry with
   something waiting.
-- Authors see only what they may open: Dashboard, Posts, Media, Pages, Community (Comments), Practice and Your account.
+- Authors see only what they may open: under Editorial calendar, Posts, Media, Pages and Comments; under Admin
+  settings, Dashboard, Your account and Practice.
 
 ## How it is built
 
 | Concern | File |
 |---|---|
 | Which pages a person may see, and the badge counts | `src/app/admin/layout.tsx` (the `items` list) |
-| Where each page sits: entry, order, short name, sub-heading | `src/lib/admin-menu.ts` (`MENU_GROUPS`, `MENU_PLACES`, `arrangeMenu`) |
+| Where each page sits: part, entry, order, short name, sub-heading | `src/lib/admin-menu.ts` (`MENU_SECTIONS`, `MENU_GROUPS`, `MENU_PLACES`, `arrangeMenu`) |
+| Content settings live in the calendar | `src/lib/settings-areas.ts` (`CALENDAR_SETTINGS_CATEGORIES`, `settingsHref`, `calendarSettingsTarget`) |
 | Current page, filter, preferences cookie | `src/lib/admin-menu.ts` (`currentOf`, `filterMenu`, `readNavPrefs`) |
 | The sidebar | `src/components/admin/AdminNav.tsx` (`AdminSidebar`), icons in `menu-icons.tsx` |
 | Tests | `tests/admin-nav.test.tsx` |
 
-**Adding a page:** add it to `items` in the layout (role, badge) and give it a place in `MENU_PLACES`. A page without
-a place is not lost: it shows in an entry named after its `section`, after the known entries, and
+**Adding a page:** add it to `items` in the layout (role, badge) and give it a place in `MENU_PLACES` (its group says
+which part it is in). A content or SEO page belongs in Editorial calendar, never in Admin settings
+(`tests/admin-nav.test.tsx` checks the obvious ones). A page without a place is not lost: it shows in an entry named
+after its `section`, at the end of Admin settings, and
 `tests/admin-nav.test.tsx` fails until it has a place. `tests/user-guide.test.ts` still requires a guide entry for it.
 
 **What is remembered, and where:**

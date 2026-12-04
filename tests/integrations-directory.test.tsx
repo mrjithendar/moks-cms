@@ -114,8 +114,14 @@ describe("states, tests and pages", () => {
   const env = { ...process.env };
   type PageFn = (props: { params: Promise<{ category: string }>; searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
   const page = async (category: string, section?: string) => {
+    const query = Promise.resolve<Record<string, string>>(section ? { section } : {});
+    // The content settings are drawn by the Editorial calendar's Content settings page (D-164).
+    if (areas.settingsKeptInCalendar(category as Parameters<typeof areas.settingsKeptInCalendar>[0])) {
+      const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+      return renderToStaticMarkup(await Calendar({ searchParams: query }));
+    }
     const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
-    return renderToStaticMarkup(await Page({ params: Promise.resolve({ category }), searchParams: Promise.resolve<Record<string, string>>(section ? { section } : {}) }));
+    return renderToStaticMarkup(await Page({ params: Promise.resolve({ category }), searchParams: query }));
   };
 
   beforeAll(async () => {

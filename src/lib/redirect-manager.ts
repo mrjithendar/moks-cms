@@ -10,7 +10,7 @@ import { PostError, type Actor } from "./posts";
 import { invalidateRedirects, normalizeRequestPath } from "./redirects";
 
 /**
- * The redirect manager (Admin → AI & SEO → Redirects, D-122): validation, saving and listing of the `redirect` table,
+ * The redirect manager (Admin → Editorial calendar → SEO tools → Redirects, D-122): validation, saving and listing of the `redirect` table,
  * and the site folder's read-only rules. The admin page's server actions call this; a later REST API can too (every
  * rule is checked here, not in the action).
  *

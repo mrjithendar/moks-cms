@@ -68,7 +68,7 @@ export const jobConfigSchema = z
       .max(2)
       .refine((v) => new Set(v).size === v.length, "list sources and ideas at most once each")
       .default(["sources"]),
-    // The job's own quality-gate values, by field; a field left out uses the shared value (Settings → Editorial calendar → AI &
+    // The job's own quality-gate values, by field; a field left out uses the shared value (Editorial calendar → Settings → AI &
     // drafts → Quality gates). Checked against the gates' own ranges when parsed (qualitySchema, below).
     quality: z
       .record(z.string(), z.number())
@@ -164,7 +164,7 @@ export const qualitySchema = z
 
 /**
  * Setting row `news`: the content flows' shared settings (where each is edited: lib/news/settings-fields.ts). `enabled` is the
- * content flows' switch (AI & SEO → Flows; it was the news desk's switch in the Newsroom, then "Jobs on"). It is absent until an admin first
+ * content flows' switch (AI & automation → Flows; it was the news desk's switch in the Newsroom, then "Jobs on"). It is absent until an admin first
  * saves it; until then the deployment's NEWS_DESK_ENABLED decides, as before (see newsDeskState). `paused` is the
  * earlier pause box: it is still honoured when a row has it, and the form now writes it as false.
  */
@@ -213,7 +213,7 @@ export function newsDeskState(settings: Pick<NewsSettings, "enabled" | "paused">
   return { on: false, by: "default", envValue };
 }
 
-/** What the admin sees for a state (AI & SEO → Flows): one sentence, and whether the switch can change it. */
+/** What the admin sees for a state (AI & automation → Flows): one sentence, and whether the switch can change it. */
 export function newsDeskStateText(st: NewsDeskState): string {
   if (st.by === "deployment_off") return "Switched off by the deployment: NEWS_DESK_ENABLED is false. Remove NEWS_DESK_ENABLED from the ConfigMaps to control content flows here.";
   if (st.by === "admin") return st.on ? "Content flows are on." : "Content flows are switched off.";

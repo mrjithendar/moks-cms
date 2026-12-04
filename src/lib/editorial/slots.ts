@@ -2,7 +2,7 @@ import { addLocalDays, zonedParts, zonedToUtc, zonedWeekStart } from "./zoned";
 
 /**
  * Publication slots for the editorial calendar (D-148): pure, so the scheduling rules are tested without a database.
- * Every limit is the admin's (Settings → Editorial calendar → Publishing and scheduling); null means no limit.
+ * Every limit is the admin's (Editorial calendar → Settings → Publishing and scheduling); null means no limit.
  */
 export type SlotRules = {
   /** The site's time zone: days, weeks and publishing times are local to it. */

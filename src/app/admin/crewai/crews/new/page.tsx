@@ -5,7 +5,7 @@ import { listCategories } from "@/lib/crewai/catalog";
 
 export const metadata = { title: "New crew" };
 
-/** AI & SEO → Crews → New crew: a crew from scratch (or duplicate any crew from its page or the list). */
+/** AI & automation → Crews → New crew: a crew from scratch (or duplicate any crew from its page or the list). */
 export default async function NewCrewPage() {
   return (
     <>

@@ -1,7 +1,7 @@
 import type { AnalyticsFilter } from "./service";
 
 /**
- * Content analytics filters from the address (AI & SEO → Content analytics). Anything that is not one of the known
+ * Content analytics filters from the address (Editorial calendar → SEO tools → Content analytics). Anything that is not one of the known
  * shapes is ignored, so a link can never put arbitrary text into a query. Pure: the page and the tests import it.
  */
 const PERIODS = [7, 30, 90, 365];

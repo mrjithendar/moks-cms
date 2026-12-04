@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, CloseIcon, MenuIcon, SearchIcon } from "@/components/icons";
-import { arrangeMenu, currentOf, filterMenu, MAX_PINS, NAV_PREFS_COOKIE, writeNavPrefs, type MenuEntry, type MenuGroup, type NavItem, type NavPrefs } from "@/lib/admin-menu";
+import { arrangeMenu, currentOf, filterMenu, MAX_PINS, NAV_PREFS_COOKIE, writeNavPrefs, type MenuEntry, type MenuGroup, type MenuSection, type MenuSectionId, type NavItem, type NavPrefs } from "@/lib/admin-menu";
 import { MenuGlyph } from "./menu-icons";
 
 export type { NavItem };
@@ -67,6 +67,10 @@ function Badge({ n, what, className = "" }: { n: number; what: string; className
 /**
  * The admin sidebar: the menu, grouped the way lib/admin-menu.ts arranges it.
  *
+ * - Two parts (D-164), each a heading that opens and closes its groups: Editorial calendar (open) and Admin settings
+ *   (closed until opened). What a person opened or closed is kept in the preferences cookie; the part holding the
+ *   current page is opened when they go there. A closed part shows the total of its badges. In the narrow menu both
+ *   parts are open, with a line between them.
  * - Every group opens a submenu. On tablets and larger screens (sidebar beside the page) the submenu is a panel beside
  *   the sidebar, opened by hovering or clicking the group, one at a time; nothing expands inside the sidebar. On a
  *   phone (behind the "Menu" button) groups expand and collapse in place; the current page's group is open, and which
@@ -88,10 +92,14 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   const all = menu.groups.flatMap((g) => g.items);
   const current = currentOf(menu.help ? [...all, menu.help] : all, pathname, query);
   const here = menu.groups.find((g) => g.items.some((i) => i === current))?.id;
+  const hereSection = menu.groups.find((g) => g.id === here)?.section;
 
   const [open, setOpen] = useState(false);
   const [rail, setRail] = useState(prefs?.rail ?? false);
   const [pins, setPins] = useState<string[]>(prefs?.pins ?? []);
+  const [sectionChoice, setSectionChoice] = useState<NonNullable<NavPrefs["sections"]>>(prefs?.sections ?? {});
+  // The part holding the current page is open while a person is there, whatever they chose before (not remembered).
+  const [shownHere, setShownHere] = useState<MenuSectionId | undefined>(hereSection);
   const [text, setText] = useState("");
   const [flyout, setFlyout] = useState<{ id: string; top: number; left: number } | null>(null);
   const nav = useRef<HTMLElement>(null);
@@ -116,6 +124,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
     setOpen(false);
     setFlyout(null);
     setText("");
+    setShownHere(hereSection);
     if (here && !expanded.has(here)) setExpanded(new Set([...expanded, here]));
   }
   // An open flyout closes on a click elsewhere and on Escape.
@@ -183,16 +192,26 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   const toggleRail = () => {
     setRail(!rail);
     setFlyout(null);
-    savePrefs({ rail: !rail, pins });
+    savePrefs({ rail: !rail, pins, sections: sectionChoice });
   };
   const togglePin = (href: string) => {
     const next = pins.includes(href) ? pins.filter((p) => p !== href) : [...pins, href].slice(-MAX_PINS);
     setPins(next);
-    savePrefs({ rail, pins: next });
+    savePrefs({ rail, pins: next, sections: sectionChoice });
+  };
+  // In the narrow menu beside the page both parts are open: icons only, nothing to read in a heading.
+  const sectionOpen = (s: MenuSection) => (rail && wide) || s.id === shownHere || (sectionChoice[s.id] ?? s.open);
+  const toggleSection = (s: MenuSection) => {
+    const wasOpen = sectionOpen(s);
+    const next = { ...sectionChoice, [s.id]: !wasOpen };
+    setSectionChoice(next);
+    if (wasOpen && shownHere === s.id) setShownHere(undefined);
+    setFlyout(null);
+    savePrefs({ rail, pins, sections: next });
   };
 
   const pinned = pins.map((href) => all.find((i) => i.href === href)).filter((i): i is MenuEntry => !!i);
-  const groups: MenuGroup[] = pinned.length > 0 ? [{ id: PINNED, label: "Pinned", icon: "pin", items: pinned, badge: 0 }, ...menu.groups] : menu.groups;
+  const pinnedGroup: MenuGroup | null = pinned.length > 0 ? { id: PINNED, label: "Pinned", icon: "pin", items: pinned, badge: 0, section: "editorial" } : null;
   const matches = text.trim() ? filterMenu(menu, text) : null;
   const pending = all.reduce((n, i) => n + (i.badge ?? 0), 0);
   const onFilter = (e: FormEvent) => {
@@ -203,6 +222,64 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   // In the narrow menu a label is for screen readers only, and the row centres its icon.
   const label = rail ? "md:sr-only" : "";
   const row = rail ? `flex ${ROW} md:justify-center md:px-0` : `flex ${ROW}`;
+
+  const renderGroup = (g: MenuGroup) => {
+    const id = `admin-nav-${g.id}`;
+    // Beside the page: a group opens as a panel next to the sidebar, one at a time. On a phone: in place.
+    const floating = wide && !listed(g) && flyout?.id === g.id;
+    const isOpen = listed(g) || (wide ? floating : expanded.has(g.id));
+    const holdsCurrent = g.id === here || (g.id === PINNED && g.items.some((i) => i === current));
+    return (
+      <li key={g.id} data-group={g.id} className="relative" onMouseEnter={(e) => onHover(g, e.currentTarget)} onMouseLeave={onLeave}>
+        <button type="button" onClick={(e) => onGroup(g, e.currentTarget)} aria-expanded={isOpen} aria-controls={id} title={rail ? g.label : undefined} className={`${row} ${holdsCurrent ? "text-fg hover:bg-surface-sunken md:bg-accent-soft md:text-accent-text" : IDLE}`}>
+          <MenuGlyph name={g.icon} className="h-5 w-5 shrink-0" />
+          <span className={`min-w-0 flex-1 truncate ${label}`}>{g.label}</span>
+          {!isOpen && <Badge n={g.badge} what="need attention" className={rail ? "md:hidden" : ""} />}
+          {!listed(g) && <ChevronDown className={`h-4 w-4 shrink-0 text-fg-subtle transition-transform ${isOpen ? "rotate-180" : ""} md:-rotate-90 ${rail ? "md:hidden" : ""}`} />}
+        </button>
+        {rail && g.badge > 0 && <span className="pointer-events-none absolute right-2 top-1.5 hidden h-2 w-2 rounded-full bg-accent md:block" />}
+        <ul
+          id={id}
+          hidden={!isOpen}
+          style={floating && flyout ? { top: flyout.top, left: flyout.left } : undefined}
+          className={`mb-1 mt-0.5 space-y-0.5 ${floating ? "md:fixed md:z-40 md:m-0 md:max-h-[80dvh] md:w-64 md:overflow-y-auto md:overscroll-contain md:scroll-smooth md:rounded-xl md:border md:border-line-strong md:bg-surface md:p-2 md:shadow-xl motion-safe:md:animate-[admin-flyout-in_140ms_ease-out]" : ""}`}
+        >
+          {floating && <li className="hidden px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle md:block">{g.label}</li>}
+          {g.items.map((item) => {
+            const active = item === current;
+            const isPinned = pins.includes(item.href);
+            const name = g.id === PINNED ? item.label : item.title;
+            return (
+              <li key={item.href} className="group">
+                {item.heading && g.id !== PINNED && <p className={`pb-0.5 pt-2 text-[0.6875rem] font-semibold uppercase tracking-wide text-fg-subtle ${floating ? "pl-11 md:pl-3" : "pl-11"}`}>{item.heading}</p>}
+                <div className="flex items-center gap-1">
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md py-1.5 pr-2 text-sm font-medium transition-colors ${floating ? "pl-11 md:pl-3" : "pl-11"} ${active ? ACTIVE : IDLE}`}
+                  >
+                    <span className="min-w-0 truncate">{name}</span>
+                    <Badge n={item.badge ?? 0} what="pending" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => togglePin(item.href)}
+                    aria-pressed={isPinned}
+                    aria-label={isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
+                    title={isPinned ? "Unpin" : "Pin to the top of the menu"}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-opacity hover:bg-surface-sunken ${isPinned ? "text-accent-text" : "text-fg-subtle md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"}`}
+                  >
+                    <MenuGlyph name="pin" filled={isPinned} className="h-4 w-4" />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </li>
+    );
+  };
+  const LIST = "grid gap-1 sm:grid-cols-2 sm:gap-x-4 md:grid-cols-1";
 
   return (
     <aside
@@ -267,67 +344,31 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                 )}
               </div>
             ) : (
-              <ul className="grid gap-1 sm:grid-cols-2 sm:gap-x-4 md:grid-cols-1">
-                {groups.map((g) => {
-                  const id = `admin-nav-${g.id}`;
-                  // Beside the page: a group opens as a panel next to the sidebar, one at a time. On a phone: in place.
-                  const floating = wide && !listed(g) && flyout?.id === g.id;
-                  const isOpen = listed(g) || (wide ? floating : expanded.has(g.id));
-                  const holdsCurrent = g.id === here || (g.id === PINNED && g.items.some((i) => i === current));
+              <div className="space-y-3">
+                {pinnedGroup && <ul className={LIST}>{renderGroup(pinnedGroup)}</ul>}
+                {menu.sections.map((sec, i) => {
+                  const partOpen = sectionOpen(sec);
+                  const id = `admin-nav-part-${sec.id}`;
                   return (
-                    <Fragment key={g.id}>
-                    {g.separator && <li aria-hidden="true" data-separator className="col-span-full my-1.5 border-t border-line" />}
-                    <li data-group={g.id} className="relative" onMouseEnter={(e) => onHover(g, e.currentTarget)} onMouseLeave={onLeave}>
-                      <button type="button" onClick={(e) => onGroup(g, e.currentTarget)} aria-expanded={isOpen} aria-controls={id} title={rail ? g.label : undefined} className={`${row} ${holdsCurrent ? "text-fg hover:bg-surface-sunken md:bg-accent-soft md:text-accent-text" : IDLE}`}>
-                        <MenuGlyph name={g.icon} className="h-5 w-5 shrink-0" />
-                        <span className={`min-w-0 flex-1 truncate ${label}`}>{g.label}</span>
-                        {!isOpen && <Badge n={g.badge} what="need attention" className={rail ? "md:hidden" : ""} />}
-                        {!listed(g) && <ChevronDown className={`h-4 w-4 shrink-0 text-fg-subtle transition-transform ${isOpen ? "rotate-180" : ""} md:-rotate-90 ${rail ? "md:hidden" : ""}`} />}
-                      </button>
-                      {rail && g.badge > 0 && <span className="pointer-events-none absolute right-2 top-1.5 hidden h-2 w-2 rounded-full bg-accent md:block" />}
-                      <ul
-                        id={id}
-                        hidden={!isOpen}
-                        style={floating && flyout ? { top: flyout.top, left: flyout.left } : undefined}
-                        className={`mb-1 mt-0.5 space-y-0.5 ${floating ? "md:fixed md:z-40 md:m-0 md:max-h-[80dvh] md:w-64 md:overflow-y-auto md:overscroll-contain md:scroll-smooth md:rounded-xl md:border md:border-line-strong md:bg-surface md:p-2 md:shadow-xl motion-safe:md:animate-[admin-flyout-in_140ms_ease-out]" : ""}`}
+                    <div key={sec.id} data-section={sec.id} className={i > 0 || pinnedGroup ? "border-t border-line pt-3" : ""}>
+                      <button
+                        type="button"
+                        onClick={() => toggleSection(sec)}
+                        aria-expanded={partOpen}
+                        aria-controls={id}
+                        className={`flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-[0.08em] transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${sec.id === hereSection ? "text-fg" : "text-fg-subtle"} ${rail ? "md:sr-only" : ""}`}
                       >
-                        {floating && <li className="hidden px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle md:block">{g.label}</li>}
-                        {g.items.map((item) => {
-                          const active = item === current;
-                          const isPinned = pins.includes(item.href);
-                          const name = g.id === PINNED ? item.label : item.title;
-                          return (
-                            <li key={item.href} className="group">
-                              {item.heading && g.id !== PINNED && <p className={`pb-0.5 pt-2 text-[0.6875rem] font-semibold uppercase tracking-wide text-fg-subtle ${floating ? "pl-11 md:pl-3" : "pl-11"}`}>{item.heading}</p>}
-                              <div className="flex items-center gap-1">
-                                <Link
-                                  href={item.href}
-                                  aria-current={active ? "page" : undefined}
-                                  className={`flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md py-1.5 pr-2 text-sm font-medium transition-colors ${floating ? "pl-11 md:pl-3" : "pl-11"} ${active ? ACTIVE : IDLE}`}
-                                >
-                                  <span className="min-w-0 truncate">{name}</span>
-                                  <Badge n={item.badge ?? 0} what="pending" />
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => togglePin(item.href)}
-                                  aria-pressed={isPinned}
-                                  aria-label={isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
-                                  title={isPinned ? "Unpin" : "Pin to the top of the menu"}
-                                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-opacity hover:bg-surface-sunken ${isPinned ? "text-accent-text" : "text-fg-subtle md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"}`}
-                                >
-                                  <MenuGlyph name="pin" filled={isPinned} className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </li>
-                          );
-                        })}
+                        <span className="min-w-0 flex-1 truncate">{sec.label}</span>
+                        {!partOpen && <Badge n={sec.badge} what="need attention" />}
+                        <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${partOpen ? "" : "-rotate-90"}`} />
+                      </button>
+                      <ul id={id} hidden={!partOpen} className={`mt-1 ${LIST}`}>
+                        {sec.groups.map(renderGroup)}
                       </ul>
-                    </li>
-                    </Fragment>
+                    </div>
                   );
                 })}
-              </ul>
+              </div>
             )}
 
             <div className="mt-3 space-y-1 border-t border-line pt-3">

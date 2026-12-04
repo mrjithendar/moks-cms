@@ -384,7 +384,7 @@ async function makeRoomForNews(db: Db, item: ReadyRow, earliest: Date, slot: Dat
  */
 export function waitingNote(settings: EditorialSettings, item: { schedule_origin: string | null; target_date: string | null; brief: Record<string, unknown> | null }): string | null {
   if (item.schedule_origin === "person") return "Ready. A person controls this item's schedule: press Schedule to publish it.";
-  if (settings.policy === null) return "Ready. No publishing policy is chosen yet (Settings → Editorial calendar), so nothing is scheduled automatically.";
+  if (settings.policy === null) return "Ready. No publishing policy is chosen yet (Editorial calendar → Settings), so nothing is scheduled automatically.";
   if (settings.policy === "drafts") return "Ready. The publishing policy is drafts only: review it and press Schedule to publish.";
   if (settings.policy === "approval") return "Waiting for approval: review the draft and press Schedule.";
   if (settings.paused) return `Automatic publishing is paused${settings.pauseReason ? `: ${settings.pauseReason}` : ""}.`;

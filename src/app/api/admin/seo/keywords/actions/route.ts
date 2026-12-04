@@ -40,7 +40,8 @@ export const POST = seoRoute("keywords-action", { mutating: true, rate: { max: 6
     const s = await getSeoSettings();
     const title = b.query.length >= 5 ? b.query.charAt(0).toUpperCase() + b.query.slice(1) : `Article: ${b.query}`;
     const [dup] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where lower(title) = lower(${title}) limit 1`));
-    const itemId = dup?.id ?? (await createItem({ title, notes: `From Keyword opportunities (Search Console): ${b.evidence ?? b.query}`.slice(0, 2000) }));
+    // The query is the item's target keyword (D-164), so the writer aims at it and the calendar shows it.
+    const itemId = dup?.id ?? (await createItem({ title, notes: `From Keyword opportunities (Search Console): ${b.evidence ?? b.query}`.slice(0, 2000), primaryKeyword: b.query.trim().slice(0, 120) }));
     // The CMS draft is created only when "new article" drafting is enabled (off by default); it is a draft, never published.
     const draft = s.drafts.autoEligible.new_article && !dup ? await createDraftFromItem(itemId, ctx.actor) : null;
     await ctx.audit("keywords.draft_new_article", itemId, { query: b.query, draft: Boolean(draft) });

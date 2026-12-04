@@ -77,7 +77,7 @@ export function LiteLlmCard({ load }: { load: LlmStatusLoad }) {
     <Card className="mb-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="min-w-0 max-w-3xl text-sm text-fg-muted">
-          Every model call of this site goes through LiteLLM. It chooses the provider and model behind each alias, holds the provider keys and enforces the budgets: change them there. Spend can trail the last calls by up to a minute. Image and video generation are not model calls through LiteLLM (Settings → Editorial calendar → Image generation, Video generation).
+          Every model call of this site goes through LiteLLM. It chooses the provider and model behind each alias, holds the provider keys and enforces the budgets: change them there. Spend can trail the last calls by up to a minute. Image and video generation are not model calls through LiteLLM (Editorial calendar → Settings → Image generation, Video generation).
         </p>
         {load.uiUrl && (
           <a href={load.uiUrl} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-semibold link">

@@ -88,7 +88,7 @@ function Model({ title, caps }: { title: string; caps: KindCapabilities<object> 
   );
 }
 
-/** Settings → Editorial calendar → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
+/** Editorial calendar → Settings → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
 export default async function MediaGenerationSection() {
   const [caps, all] = await Promise.all([mediaCapabilities(), presets()]);
   return (
@@ -102,7 +102,7 @@ export default async function MediaGenerationSection() {
             <Link href={settingsHref("media-limits")} className="link">
               Generation limits
             </Link>
-            ; the crew that writes prompts and reviews images is AI &amp; SEO → Crews → Visual crew.
+            ; the crew that writes prompts and reviews images is AI &amp; automation → Crews → Visual crew.
           </>
         }
       />

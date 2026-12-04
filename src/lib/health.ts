@@ -211,7 +211,7 @@ export async function contentFlowsProbe(): Promise<Probe> {
   const last72 = `last 72 h: ${runs} content flow run(s), ${Number(wrote?.drafted ?? 0)} draft(s) from ${selected} selected of ${scored} scored stories`;
   const detail = `on · last 24 h: ${total} run(s), ${failed} failed · ${last72}`;
   if (total > 0 && failed / total > 0.5) return { status: "degraded", detail };
-  if (runs >= 2 && scored > 0 && selected === 0) return { status: "degraded", detail: `${detail} · every run selected nothing: open the latest run in AI & SEO → Runs for the reasons` };
+  if (runs >= 2 && scored > 0 && selected === 0) return { status: "degraded", detail: `${detail} · every run selected nothing: open the latest run in AI & automation → Runs for the reasons` };
   return { status: "ok", detail };
 }
 
@@ -291,7 +291,7 @@ function extraChecks(): Promise<Check>[] {
       const { newsDeskState } = await import("./news/schema");
       const { getNewsSettings } = await import("./news/service");
       const desk = newsDeskState(await getNewsSettings().catch(() => null));
-      if (!desk.on) return { status: "not configured", detail: desk.by === "deployment_off" ? "switched off by the deployment (NEWS_DESK_ENABLED=false)" : "switched off (AI & SEO → Flows)" };
+      if (!desk.on) return { status: "not configured", detail: desk.by === "deployment_off" ? "switched off by the deployment (NEWS_DESK_ENABLED=false)" : "switched off (AI & automation → Flows)" };
       return contentFlowsProbe();
     }),
     timed("Editorial calendar", { group: "Publishing", href: "/admin/calendar?due=past" }, () => calendarProbe()),

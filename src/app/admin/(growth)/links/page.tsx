@@ -31,7 +31,7 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
         title="Internal linking"
         description={`A weekly job adds and publishes links on its own (${s.links.auto.enabled ? `on: up to ${s.links.auto.maxArticlesPerRun} articles a week, ≤ ${s.links.auto.maxExternalPerArticle} nofollow docs links each` : "off"}); other link changes are reviewed in drafts. Limits: ≤ ${L.maxNewPerDraft} new links per draft, total ≤ 1 per ${L.wordsPerLink} words, ≥ ${L.minWordsBetween} words apart, ≤ ${L.maxInboundPerTargetPerRun} new inbound per target per week, relevance ≥ ${L.minRelevance}. Never in headings, code, captions, the first sentence or existing links. Tune them in Settings (docs/seo/INTERNAL_LINKING.md).`}
       />
-      <CalendarViews current="settings" sub="links" />
+      <CalendarViews current="seo" sub="links" />
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         {[["Published articles", r.rows.length], ["Orphans (no inbound)", r.orphans.length], ["Over the density cap", r.overLinked.length], ["Pending link changes", r.pending.filter((p) => p.change.decision === "pending").length]].map(([label, n]) => (
           <Card key={String(label)} className="!p-4"><p className="text-sm text-fg-subtle">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums text-fg">{n}</p></Card>
