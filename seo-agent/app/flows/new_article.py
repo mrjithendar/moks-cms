@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from crewai.flow import listen, or_, persist, router, start
 
 from .. import seo_intel, site_context
+from ..crews.research_gate import GATE_MARKER
 from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, strip_verify_fence_attrs
 from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
@@ -152,6 +153,14 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                 log.warning(f"Paused: the LLM budget is reached ({e.detail}). The draft is marked failed; run it again when there is budget", extra={"event": "draft_budget"})
                 return
             s.add_cost(r.cost_usd, r.tokens)
+            gate = str(r.draft.incomplete_reason or "") if r.status == "incomplete" else ""
+            if GATE_MARKER in gate:
+                # The research gate (D-152) stopped the crew before writing: nothing unsupported was written.
+                s.outcome = "research_failed"
+                s.errors.append(gate[gate.index(GATE_MARKER) :][:1000])
+                s.crew = {"status": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls), "fetched_sources": r.fetched_sources, "refused_sources": list(getattr(r, "refused_sources", None) or [])}
+                log.warning(f"Research was not enough to write from: {s.errors[-1]}", extra={"event": "draft_research_failed"})
+                return
             s.document = r.draft.model_dump()
             flags = (s.rag or {}).get("flags") or []
             if flags:  # an existing article already covers the keyword: a warning for the reviewer, never a block
@@ -181,6 +190,8 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
 
     @router(draft)
     def after_draft(self) -> str:
+        if self.state.outcome == "research_failed":
+            return "to_research_failed"
         return "to_paused" if self.state.outcome == "paused_budget" else "to_verify"
 
     @listen("to_verify")
@@ -324,7 +335,7 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
             await self.retry(lambda: self.deps.web.save_draft(s.draft_id, {"kind": "new_article", "document": doc, "changes": r.get("changes") or [], "flags": r.get("flags") or [], "summary": f"New article: {doc.get('title', '')}", "model": self._body_model(), "promptVersion": (s.crew.get("config") or {}).get("prompt_version") or PROMPT_VERSION, "threadId": s.draft_id, "runId": s.id}))
             s.feedback = s.validator_feedback = None
             s.outcome = "draft_ready"
-            log.info(f"Saved for review: draft {s.draft_id} “{doc.get('title', '')}” waits in the review queue (nothing is published without a person)", extra={"event": "draft_saved", "draft_id": s.draft_id})
+            log.info(f"Saved: draft {s.draft_id} “{doc.get('title', '')}” goes into its post; the owner's publishing policy decides what happens next", extra={"event": "draft_saved", "draft_id": s.draft_id})
 
     def _body_model(self) -> str:
         """The model recorded on the draft: the one that wrote the body (per-run override, SEO_CREW_MODELS, default)."""
@@ -340,6 +351,14 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
             s.errors.append(reason)
             s.outcome = "generation_failed"
             log.warning(f"Gave up after {count(s.attempts, 'attempt')}: {reason}. The draft is marked failed in the review queue", extra={"event": "draft_failed"})
+
+    @listen("to_research_failed")
+    async def research_failed(self) -> None:
+        async with self.step("research_failed"):
+            s = self.state
+            why = (s.errors[-1] if s.errors else GATE_MARKER).replace(f"{GATE_MARKER}: ", "")
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", f"Research insufficient: {why}"[:1000]))
+            log.warning("The draft is marked research failed; nothing was written. Add sources (or the documentation sites) and generate it again", extra={"event": "draft_marked_research_failed"})
 
     @listen("to_paused")
     async def paused(self) -> None:

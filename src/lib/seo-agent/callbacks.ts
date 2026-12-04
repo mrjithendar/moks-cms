@@ -142,6 +142,13 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
   for (const f of (Array.isArray(doc.fact_check_flags) ? doc.fact_check_flags : []) as { claim?: string; reason?: string; severity?: string }[]) {
     flags.push({ code: "needs_fact_check", severity: f.severity === "error" ? "error" : "warning", message: `${String(f.claim ?? "").slice(0, 160)}: ${String(f.reason ?? "").slice(0, 500)}` });
   }
+  // An entry planned from a ranked topic (D-151/D-152): its primary keyword belongs in the title or meta description.
+  const [planned] = rowsOf<{ brief: { primaryKeyword?: string } | null }>(await db.execute(sql`select brief from seo_editorial_calendar where post_id = ${articleId} and status <> 'dropped' limit 1`));
+  const keyword = String(planned?.brief?.primaryKeyword ?? "").trim().toLowerCase();
+  if (keyword && title && !title.toLowerCase().includes(keyword) && !meta.toLowerCase().includes(keyword)) {
+    flags.push({ code: "primary_keyword", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" is in neither the title nor the meta description.` });
+  }
+  if (keyword && body.trim() && !body.toLowerCase().includes(keyword)) flags.push({ code: "primary_keyword_body", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" does not appear in the article.` });
   if (doc.incomplete) flags.push({ code: "incomplete", severity: "error", message: `The crew stopped early: ${String(doc.incomplete_reason ?? "limit reached")}. Regenerate or finish it in the editor.` });
   return { errors, flags, changes: [] as Change[] };
 }
@@ -263,7 +270,9 @@ export async function setDraftStatus(draftId: string, body: unknown) {
   const calendarId = typeof d.calendar_id === "string" ? d.calendar_id : null;
   if (calendarId && b.status !== "superseded") {
     const { moveTo } = await import("../editorial/pipeline");
-    if (b.status === "generation_failed") await moveTo(calendarId, "generation_failed", { actor: "new_article_flow", db, note: b.reason ?? "The SEO agent could not write the draft.", detail: { draftId } });
+    const { RESEARCH_FAILED_PREFIX } = await import("../editorial/research");
+    if (b.status === "generation_failed" && b.reason?.startsWith(RESEARCH_FAILED_PREFIX)) await moveTo(calendarId, "research_failed", { actor: "new_article_flow", db, note: b.reason, detail: { draftId } });
+    else if (b.status === "generation_failed") await moveTo(calendarId, "generation_failed", { actor: "new_article_flow", db, note: b.reason ?? "The SEO agent could not write the draft.", detail: { draftId } });
     else await moveTo(calendarId, "article_research", { actor: "new_article_flow", db, note: null, detail: { draftId } });
   }
   return { ok: true };
@@ -470,8 +479,10 @@ export async function calendarBrief(calendarId: string) {
     const ml = await mlIntentFor(db, brief.supportingQueries.map(String));
     if (ml) Object.assign(brief, { intent: ml.intent, intentSource: ml.label });
   }
+  // The research gate's minimums (D-152), never the stored brief's.
+  const researchRules = await (await import("../editorial/research")).getResearchSettings().catch(() => ({ minSources: null, minSourcesNews: null }));
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
-  return { ...brief, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
+  return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }
 
 /** Each example article is cut to this many characters (two examples ≈ 7k tokens for the writer). */

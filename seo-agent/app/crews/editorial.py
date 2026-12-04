@@ -61,6 +61,7 @@ from ..tools import ToolContext, data_block
 from . import config as crew_config
 from .common import UNTRUSTED, AgentDef, CrewRun, build_agents, feedback_section, make_crew, run_crew, task_raw
 from .config import CrewDef, TaskDef
+from .research_gate import GATE_RETRIES, make_guardrail
 from .skills import editorial_tags
 
 PROMPT_VERSION = "seo-crew-v7"
@@ -92,6 +93,17 @@ RESEARCH_TASK = (
     "2. fetch_allowlisted_docs: the official documentation for every tool, command and feature in the outline. Open the specific pages (install, configuration reference, CLI reference, release notes), not only the landing page; if a host is refused, check the allowed_hosts list returned in the refusal rather than guessing unlisted domains. A long page is cut and ends with the anchors of its later sections: fetch the same URL with the anchor you need (url#anchor) rather than another page.\n"
     "Report, per outline section, as short bullets: the facts the writer needs with their source URL, the exact commands, flags, defaults and current version numbers as written in the source, and the known limits and common failure modes. Distinguish partial coverage from sections with no source. End with the list of every official source URL you retrieved.\n"
     "Keep the notes compact, about 1,500 words in total and never more than 3,000: they are notes for the writer, not a copy of the documentation. Quote a command or config snippet only when the article will use it, and only the lines that matter; summarise everything else in one line with its URL. Stop fetching once each outline section has sufficient verified coverage."
+)
+# Code-owned (D-152), added to every saved version of the task: what is confirmed, reported or unconfirmed, with dates.
+CLAIMS_RULE_RESEARCH = (
+    "For each fact note how it is supported: [confirmed] (an official source, or two independent sources), [reported] (one "
+    "secondary source, name it) or [unconfirmed] (a claim, rumour or allegation). Give the publication or release date of "
+    "each source when the page shows one. For news, say what is confirmed and what is still only reported."
+)
+CLAIMS_RULE_WRITE = (
+    "State [confirmed] facts plainly; attribute [reported] ones (\"according to …\", with the date); leave out [unconfirmed] "
+    "claims or present them clearly as unconfirmed. Keep opinion and analysis recognisably your own (\"in my view\", "
+    "\"what this means\"), never as reporting. Never copy a source's wording: summarise in your own words and link it."
 )
 FACT_CHECK_MARKER = "NEEDS_FACT_CHECK:"
 NOTES_RULE = (
@@ -558,9 +570,16 @@ class EditorialCrew:
             current = current_draft_block(brief)
             check = "\n\nThe article already has a draft that will be revised: research the outline as usual, so the writer can check its commands, versions and facts." if current else ""
             rag = rag_sections(rag_context)
-            research = Task(description=f"{cfg.instructions('research')}{check}\n\n{b}{notes}{rag['research']}", expected_output=cfg.expected_output("research"), agent=agents["researcher"])
+            # The research gate (D-152): the writer starts only when enough independent sources were read.
+            research = Task(
+                description=f"{cfg.instructions('research')}\n{CLAIMS_RULE_RESEARCH}{check}\n\n{b}{notes}{rag['research']}",
+                expected_output=cfg.expected_output("research"),
+                agent=agents["researcher"],
+                guardrail=make_guardrail(fetched, brief),
+                guardrail_max_retries=GATE_RETRIES,
+            )
             key = "revise" if current else "write"
-            write = Task(description=f"{cfg.instructions(key)}{lab_hint}\n{NOTES_RULE}\n\n{b}{notes}{current}\n\n{style}{examples}{rag['write']}{fb}", expected_output=cfg.expected_output(key), agent=agents["writer"], context=[research])
+            write = Task(description=f"{cfg.instructions(key)}{lab_hint}\n{NOTES_RULE}\n{CLAIMS_RULE_WRITE}\n\n{b}{notes}{current}\n\n{style}{examples}{rag['write']}{fb}", expected_output=cfg.expected_output(key), agent=agents["writer"], context=[research])
             review = Task(
                 description=f"{cfg.instructions('review')}{notes}\n\n{REVIEW_CONTRACT}",
                 expected_output=cfg.expected_output("review"),

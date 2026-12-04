@@ -1,0 +1,76 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Card } from "@/components/admin/ui";
+import { Alert, Button, Field, Input } from "@/components/ui/form";
+
+const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
+
+/**
+ * Settings → Editorial calendar → Research checks (D-152): how many independent sources the Editorial crew's research
+ * must have read before it writes. When research falls short the crew stops before writing and the calendar item
+ * shows "Research failed" with what was missing.
+ */
+export function ResearchChecksCard({ initial }: { initial: { minSources: number | null; minSourcesNews: number | null } }) {
+  const router = useRouter();
+  const [minSources, setMinSources] = useState(initial.minSources?.toString() ?? "");
+  const [minNews, setMinNews] = useState(initial.minSourcesNews?.toString() ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews) }) });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
+      if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
+      else {
+        setMsg({ ok: true, text: "Saved. The next draft uses it." });
+        router.refresh();
+      }
+    } catch {
+      setMsg({ ok: false, text: "Could not reach the server." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-6">
+      <Card>
+        <fieldset className="space-y-4">
+          <legend className="text-base font-semibold text-fg">Before writing</legend>
+          <p className="text-sm text-fg-muted">
+            The researcher marks each fact as confirmed (an official source, or two independent sources), reported (one secondary source) or unconfirmed, with its date, and the writer presents them that way. Before the writer starts, the research must have read enough independent sources (distinct sites; for news, the outlets that reported it count too). If it has not, the researcher tries once more; if it still falls short, nothing is written and the calendar item shows <strong>Research failed</strong> with what was missing. Articles built on your own first-hand notes, and revisions of an existing draft, are not held to a minimum.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Independent sources for an article" htmlFor="min-sources" optional hint="Empty: no minimum (the reviewer still flags unsourced claims).">
+              <Input id="min-sources" type="number" inputMode="numeric" min={1} max={20} value={minSources} onChange={(e) => setMinSources(e.target.value)} />
+            </Field>
+            <Field label="Independent sources for time-sensitive news" htmlFor="min-news" optional hint="Empty: the article minimum, and at least one: news is never written from nothing.">
+              <Input id="min-news" type="number" inputMode="numeric" min={1} max={20} value={minNews} onChange={(e) => setMinNews(e.target.value)} />
+            </Field>
+          </div>
+        </fieldset>
+      </Card>
+      {msg && (
+        <Alert tone={msg.ok ? "success" : "error"}>
+          {msg.text}
+          {msg.issues?.length ? (
+            <ul className="mt-1 list-disc pl-5">
+              {msg.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Alert>
+      )}
+      <Button type="submit" disabled={busy}>
+        {busy ? "Saving…" : "Save research checks"}
+      </Button>
+    </form>
+  );
+}
