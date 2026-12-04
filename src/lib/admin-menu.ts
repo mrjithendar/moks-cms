@@ -34,7 +34,15 @@ export type MenuIconName =
   | "help"
   | "pin"
   | "plug"
-  | "more";
+  | "more"
+  // Editorial calendar → Settings groups (lib/content-settings.ts).
+  | "search"
+  | "send"
+  | "megaphone"
+  | "history"
+  | "rss"
+  | "tag"
+  | "profile";
 
 export type MenuSectionId = "editorial" | "admin";
 

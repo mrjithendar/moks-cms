@@ -76,7 +76,9 @@ describe("content profiles & playground (crew-jobs plan PR 5)", () => {
     await svc.createJob(admin, { name: "Daily news" });
     await svc.createJob(admin, { name: "Weekly article", config: { output: "article" } });
     const html = renderToStaticMarkup(await ProfilesPage());
-    expect(html).toContain("Which content flows write with each profile");
+    // One list per kind, under writing profiles and under image profiles (D-166: they were two tabs).
+    expect(html).toContain("Which content flows write with each writing profile");
+    expect(html).toContain("Which content flows write with each image profile");
     expect(html).toContain("news-default</code><span class=\"text-fg-muted\"> · Daily news (news stories), Weekly article (blog articles)");
     expect(html).toContain("Weekly article (writes blog articles)</option>");
   });

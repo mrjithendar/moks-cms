@@ -34,7 +34,12 @@ export type { SectionRender };
  * by app/admin/settings/[category]/page.tsx with the address's query, so a render may be async; only the open section
  * is rendered. `available`: listed only while it has something to do.
  */
-export type SectionImpl = { render: SectionRender; available?: () => Promise<boolean> };
+export type SectionImpl = {
+  render: SectionRender;
+  available?: () => Promise<boolean>;
+  /** It draws its own heading (SectionHeading, with the section's label), so a page that stacks sections adds none (D-166). */
+  ownHeading?: true;
+};
 
 export const SECTION_RENDERS: Record<string, SectionImpl> = {
   // General & appearance
@@ -42,25 +47,25 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   appearance: { render: AppearanceSection },
 
   // Content & publishing
-  "content-structure": { render: ContentStructureSection },
-  members: { render: runtimeSection("members") },
-  comments: { render: CommentsSection },
-  "title-templates": { render: TitleTemplatesSection },
+  "content-structure": { render: ContentStructureSection, ownHeading: true },
+  members: { render: runtimeSection("members"), ownHeading: true },
+  comments: { render: CommentsSection, ownHeading: true },
+  "title-templates": { render: TitleTemplatesSection, ownHeading: true },
 
   // Editorial calendar
   "topic-discovery": { render: TopicDiscoverySection },
-  "content-fetching": { render: ContentFetchingSection },
+  "content-fetching": { render: ContentFetchingSection, ownHeading: true },
   "topic-ranking": { render: TopicRankingSection },
   "research-checks": { render: ResearchChecksSection },
   "topic-validation": { render: TopicValidationSection },
-  "media-generation": { render: MediaGenerationSection },
+  "media-generation": { render: MediaGenerationSection, ownHeading: true },
   "draft-images": { render: DraftImagesSection },
-  "media-limits": { render: runtimeSection("media-limits") },
-  "media-ai-label": { render: runtimeSection("media-ai-label") },
-  "media-alt-text": { render: MediaAltTextSection },
+  "media-limits": { render: runtimeSection("media-limits"), ownHeading: true },
+  "media-ai-label": { render: runtimeSection("media-ai-label"), ownHeading: true },
+  "media-alt-text": { render: MediaAltTextSection, ownHeading: true },
   "editorial-publishing": { render: EditorialPublishingSection },
-  promotion: { render: PromotionSection },
-  "editorial-history": { render: EditorialHistorySection },
+  promotion: { render: PromotionSection, ownHeading: true },
+  "editorial-history": { render: EditorialHistorySection, ownHeading: true },
 
   // Integrations: every connection and credential (D-154)
   "integration-directory": { render: IntegrationDirectorySection },
@@ -112,5 +117,6 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "cloudflare-purge": { render: runtimeSection("cloudflare-purge") },
 
   // The SEO agent's own sections (AI & SEO → Settings until 2026-11-26).
-  ...Object.fromEntries(Object.entries(AI_SEO_RENDERS).map(([id, render]) => [id, { render }])),
+  // X topic spikes starts with the status card's own heading (components/seo/merged/SeoIntegrations.tsx).
+  ...Object.fromEntries(Object.entries(AI_SEO_RENDERS).map(([id, render]): [string, SectionImpl] => [id, id === "x-topic-spikes" ? { render, ownHeading: true } : { render }])),
 };

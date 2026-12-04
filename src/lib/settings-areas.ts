@@ -307,7 +307,7 @@ export const settingsKeptInCalendar = (id: SettingsCategoryId) => CALENDAR_SETTI
 
 /** A category's page: `/admin/settings/<id>`, or its tab of Calendar → Content settings for the content categories. */
 export const settingsCategoryHref = (id: SettingsCategoryId) =>
-  settingsKeptInCalendar(id) ? (id === "editorial" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}?tab=${id}`) : `${SETTINGS_PATH}/${id}`;
+  settingsKeptInCalendar(id) ? (id === "editorial" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}?group=${id}`) : `${SETTINGS_PATH}/${id}`;
 
 /** The page that opens one section of a category with `?section=<id>` (no query of its own). */
 const sectionPage = (category: SettingsCategoryId) => (settingsKeptInCalendar(category) ? CALENDAR_SETTINGS_PATH : `${SETTINGS_PATH}/${category}`);

@@ -51,7 +51,7 @@ single page.
 
 The calendar page's own tabs follow the same split: `Scheduled · Unscheduled · Published · All | Pipeline · Topics ·
 Results · SEO · Settings`, where SEO has a second row (Keywords, Recommendations, Content audit, Internal linking,
-Content analytics) and Settings has one (Content settings, Content sources, Content topics, Profiles & playground).
+Content analytics). Settings has no row of tabs since D-166: it is one workspace with a vertical list of groups (below).
 `src/components/editorial/CalendarViews.tsx`.
 
 Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups
@@ -154,3 +154,45 @@ that page and query, and then wins over the plain link to the same page.
 tags, on/off, last run, sort, pages), with the same filter bar and the same actions for every row. AI & SEO is drawn
 only while the SEO agent module is set up (`lib/modules.ts`, `menuForModules` in `app/admin/layout.tsx`); its pages
 show a set-up notice otherwise, and the agent is set up under Settings → Editorial calendar → Connection.
+
+## Editorial calendar → Settings (D-166)
+
+One workspace for every content setting: the calendar's own tabs at the top (Settings open), a vertical list of groups
+on the left, and the open group on the right with all its sections one after the other. Before D-166 the same page had
+three rows of tabs below the calendar's (Content settings / Content sources / Content topics / Profiles & playground;
+then the groups; then one tab per section, one form at a time).
+
+- **Groups** (`src/lib/content-settings.ts`, the one list): under "Editorial workflow" the six headings of the
+  Editorial calendar settings category (`SETTINGS_SUBGROUPS.editorial`); under "Content" the Content & publishing
+  category, then Content sources, Content topics and Profiles & playground, which manage records and keep their own
+  pages (`/admin/content/sources|topics|profiles`), drawn in the same workspace. A new section of either category
+  appears in its group by itself; a test fails if a content setting has no group or two.
+- **Addresses:** `/admin/calendar/settings?group=<id>` opens a group (`?tab=<id>`, the D-159 address, still works);
+  `?section=<id>` (what `settingsHref()` and every form's redirect use) opens the group holding it, scrolls to it and
+  shows the saved message there. Without a group the page opens on the first group with something to show (without the
+  SEO agent, its own groups say why they are empty). `?group=sources|topics|profiles` opens those pages.
+- **Layout:** from `lg` a sticky, independently scrolling list (13 rem, 15.5 rem from `xl`) with the open group's
+  sections under it as links to where each is drawn; below `lg` one `<select>` of the groups. Each section has one
+  heading: the page's, or its own when its render draws one (`SectionImpl.ownHeading`); a group of one section shows
+  one heading for both. Unsaved changes in a form (`useUnsavedChanges`) make leaving the group ask first, as in the
+  Settings area.
+- **Profiles & playground:** writing profiles (with the A/B playground), then image profiles, each with the content
+  flows that use it; they were two tabs of one editor.
+- The Newsroom-era tab strip above /admin/content/* (`ContentNav`) is gone; Content flows is a button on Content
+  sources, and Content analytics is under the calendar's SEO tab.
+
+| Group | Sections (lib/settings-areas.ts ids) or page | Before D-166 |
+|---|---|---|
+| Topic discovery | `topic-discovery`, `x-topic-spikes`, `content-fetching` | Content settings → Topic discovery → 3 tabs |
+| Editorial planning | `topics`, `topic-ranking`, `topic-validation` | Content settings → Editorial planning → 3 tabs |
+| Article generation | `research-checks`, `ai`, `media-generation`, `draft-images`, `media-limits`, `media-ai-label`, `media-alt-text` | Content settings → Article generation → 7 tabs |
+| Publishing & scheduling | `editorial-publishing` | Content settings → Publishing & scheduling |
+| Promotion | `promotion` | Content settings → Promotion |
+| Reports & history | `reports`, `editorial-history` | Content settings → Reports & history → 2 tabs |
+| Content & publishing | `content-structure`, `members`, `comments`, `title-templates` | Content settings → Content & publishing → 4 tabs |
+| Content sources | page `/admin/content/sources` | Settings row → Content sources |
+| Content topics | page `/admin/content/topics` | Settings row → Content topics |
+| Profiles & playground | page `/admin/content/profiles` (writing, then image profiles) | Settings row → Profiles & playground (Writing / Image tabs) |
+
+The SEO agent's sections (all of Topic discovery and Editorial planning, `research-checks`, `ai`, `draft-images` and
+`reports`) are listed only while the agent is set up, as before.

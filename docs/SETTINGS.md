@@ -31,8 +31,8 @@ document tabs were split where they mixed a credential with a policy. Where ever
 section 4 below; the decision is D-154 in `docs/seo/DECISIONS.md`.
 
 **2026-12-04 (D-164):** the content settings left the Settings area. **Editorial calendar** and **Content &
-publishing** are edited only in the Editorial calendar, Calendar → Content settings (`/admin/calendar/settings`, tabbed
-by group and section, D-159): `settingsHref()` gives that address for their sections, every form saves back there, and
+publishing** are edited only in the Editorial calendar, Calendar → Content settings (`/admin/calendar/settings`, a
+vertical list of groups with each group's sections one after the other since D-166; tabbed by group and section before): `settingsHref()` gives that address for their sections, every form saves back there, and
 `/admin/settings/editorial` and `/admin/settings/content` redirect there with their query. Settings (under Admin
 settings in the menu) lists the other nine categories and points to the calendar. The categories, their sections, ids,
 stores and values are unchanged (`CALENDAR_SETTINGS_CATEGORIES` in `src/lib/settings-areas.ts`).

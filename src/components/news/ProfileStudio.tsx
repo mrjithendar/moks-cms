@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Alert, Button, Input, Select, Textarea } from "@/components/ui/form";
 import { AliasPicker } from "@/components/seo/AliasPicker";
 import { api, usd, when } from "./api";
@@ -13,11 +13,14 @@ type PlayResult = { a?: { version: number; title: string; body_mdx: string; dek:
 
 const W_FIELDS = ["system_style", "structure_template", "tone", "audience"] as const;
 
-/** Writing and image profiles: versions (active / proposed / archived), editor (always a new version), and the A/B playground. */
-export function ProfileStudio({ writing, image, jobs, clusters }: { writing: Profile[]; image: Profile[]; jobs: Opt[]; clusters: Opt[] }) {
+/**
+ * The writing or the image profiles (`kind`): versions (active / proposed / archived), editor (always a new version),
+ * and, for writing profiles, the A/B playground. The page draws one for each kind, one after the other (D-166; they
+ * were two tabs of one before).
+ */
+export function ProfileStudio({ kind, profiles: rows, jobs, clusters }: { kind: "writing" | "image"; profiles: Profile[]; jobs: Opt[]; clusters: Opt[] }) {
   const router = useRouter();
-  const [kind, setKind] = useState<"writing" | "image">("writing");
-  const rows = kind === "writing" ? writing : image;
+  const ids = useId();
   const keys = useMemo(() => [...new Set(rows.map((r) => r.key))], [rows]);
   const [key, setKey] = useState(keys[0] ?? "news-default");
   const versions = rows.filter((r) => r.key === key);
@@ -90,22 +93,15 @@ export function ProfileStudio({ writing, image, jobs, clusters }: { writing: Pro
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end gap-3">
-        <div role="tablist" className="flex gap-1">
-          {(["writing", "image"] as const).map((k) => (
-            <button key={k} role="tab" aria-selected={kind === k} type="button" onClick={() => { setKind(k); setDraft(null); setKey((k === "writing" ? writing : image)[0]?.key ?? ""); }} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${kind === k ? "bg-accent text-white" : "bg-surface-muted text-fg-muted"}`}>
-              {k === "writing" ? "Writing profiles" : "Image profiles"}
-            </button>
-          ))}
-        </div>
-        <Field label="Profile"><Select value={key} onChange={(e) => setKey(e.target.value)}>{keys.map((k) => <option key={k}>{k}</option>)}</Select></Field>
+        <Field label={kind === "writing" ? "Writing profile" : "Image profile"}><Select value={key} onChange={(e) => setKey(e.target.value)}>{keys.map((k) => <option key={k}>{k}</option>)}</Select></Field>
         <Button variant="secondary" onClick={() => start(active)}>Edit (new version)</Button>
         <Button variant="ghost" onClick={() => start(undefined)}>New profile</Button>
       </div>
       {msg && <Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert>}
 
       {draft && (
-        <section aria-labelledby="ed" className="space-y-4 rounded-xl border border-line p-4">
-          <h2 id="ed" className="text-sm font-semibold">{draft.version ? `New version of ${String(draft.key)} (from v${String(draft.version)})` : "New profile"}</h2>
+        <section aria-labelledby={`${ids}-ed`} className="space-y-4 rounded-xl border border-line p-4">
+          <h4 id={`${ids}-ed`} className="text-sm font-semibold">{draft.version ? `New version of ${String(draft.key)} (from v${String(draft.version)})` : "New profile"}</h4>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Key" hint="lower-case, dashes"><Input value={String(draft.key ?? "")} disabled={Boolean(draft.version)} onChange={(e) => setDraft({ ...draft, key: e.target.value })} /></Field>
             <Field label="Name"><Input value={String(draft.name ?? "")} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
@@ -143,8 +139,8 @@ export function ProfileStudio({ writing, image, jobs, clusters }: { writing: Pro
         </section>
       )}
 
-      <section aria-labelledby="vers">
-        <h2 id="vers" className="mb-3 text-sm font-semibold">Versions of {key}</h2>
+      <section aria-labelledby={`${ids}-vers`}>
+        <h4 id={`${ids}-vers`} className="mb-3 text-sm font-semibold">Versions of {key}</h4>
         <ol className="space-y-3">
           {versions.map((v) => (
             <li key={v.version} className={`rounded-xl border p-4 text-sm ${v.status === "proposed" ? "border-violet-300 dark:border-violet-500/40" : "border-line"}`}>
@@ -166,8 +162,8 @@ export function ProfileStudio({ writing, image, jobs, clusters }: { writing: Pro
       </section>
 
       {kind === "writing" && (
-        <section aria-labelledby="pg" className="space-y-4 rounded-xl border border-line p-4">
-          <h2 id="pg" className="text-sm font-semibold">Playground (A/B)</h2>
+        <section aria-labelledby={`${ids}-pg`} className="space-y-4 rounded-xl border border-line p-4">
+          <h4 id={`${ids}-pg`} className="text-sm font-semibold">Playground (A/B)</h4>
           <p className="text-xs text-fg-subtle">Runs the News Desk Crew on a recent story with version A (and B). Costs tokens (shown) from the content flow&apos;s budget; nothing is saved to the review queue unless you click “Save as draft”.</p>
           <div className="grid gap-4 sm:grid-cols-4">
             <Field label="Content flow" hint="The trial writes the way this content flow does: a news story or a blog article, with the flow's models. Its budget applies."><Select value={play.jobId} onChange={(e) => setPlay({ ...play, jobId: e.target.value })}>{jobs.map((j) => <option key={j.value} value={j.value}>{j.label}</option>)}</Select></Field>
