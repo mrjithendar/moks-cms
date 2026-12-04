@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import Field, PrivateAttr
 
+from .. import metrics
 from ..runs import INSTANCE_ONLY
 from ..seo_ml import topics
 from ..state import RunState, _In
@@ -73,9 +74,11 @@ class EditorialFeedbackFlow(SeoFlow[EditorialFeedbackState]):
             if s.outcome == "collecting_data":
                 s.result = {**base, "model": None}
                 rec.detail.update(s.result)
+                metrics.EDITORIAL_TOPIC_MODEL.labels(result="collecting_data").inc()
                 return
             body = {"runId": s.id, "passed": bool(t["passed"]), "coefficients": t["coefficients"], "intercept": t["intercept"], "means": t["means"], "metrics": t["metrics"], "nSamples": t["nSamples"], "note": str(t.get("note") or "")[:1000]}
             r = await self.retry(partial(self.deps.web.editorial_feedback_model, body))
             s.outcome = "activated" if r.get("active") else "not_better"
+            metrics.EDITORIAL_TOPIC_MODEL.labels(result=s.outcome).inc()
             s.result = {**base, "model": f"v{r.get('version')}", "active": bool(r.get("active")), "previous": r.get("previous"), "auc_model": t["metrics"].get("auc_model"), "auc_weights": t["metrics"].get("auc_weights")}
             rec.detail.update(s.result)

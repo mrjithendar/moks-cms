@@ -27,6 +27,17 @@ one page.
   `moks_media_infographic_render_duration_seconds` per pod; from the database `moks_media_jobs_active`,
   `moks_media_oldest_active_job_seconds`, `moks_media_worker_pods_active`, `moks_media_ai_generated_files` and `_bytes`.
   Dashboard *MOKS-CMS – AI Media Generation*; alerts group `moks-cms-media` (k8s-deployments).
+- Editorial automation (D-157, docs/seo/EDITORIAL_AUTOMATION.md "Metrics, logs and traces"): per pod
+  `moks_editorial_transitions_total{state}`, `moks_editorial_tick_duration_seconds{outcome}`,
+  `moks_editorial_tick_items_total{action}`, `moks_editorial_publish_held_total`,
+  `moks_editorial_pipeline_images_total{kind,status}`, `moks_editorial_x_requests_total{endpoint,outcome}`,
+  `moks_editorial_outcome_windows_total{window}`. From the database: `moks_editorial_items{state}`,
+  `moks_editorial_oldest_item_seconds{state}`, `moks_editorial_topics{status}`, `moks_editorial_automation_paused`,
+  `moks_editorial_publishing_policy{policy}`, `moks_editorial_discovery_last_success_timestamp_seconds`,
+  `moks_editorial_discovery_consecutive_failures`, `moks_editorial_x_endpoint_state{endpoint,state}`,
+  `moks_editorial_x_requests_month`, `moks_editorial_topic_model_{active,version}`,
+  `moks_editorial_topic_model_auc{scorer}`, `moks_editorial_outcome_{articles,measured}`,
+  `moks_editorial_outcome_clicks_28d_avg{source}`. Dashboard *MOKS-CMS – Editorial AI Automation*.
 - From the database at scrape time (cached 30 s): `jithendar_posts_published`, `jithendar_users`,
   `jithendar_comments_pending`, `jithendar_comments_reported`, `jithendar_jobs{status}`, `jithendar_database_up`.
 - Cache bus (`src/lib/cache-bus.ts`, see "Cache bus and shared Valkey" below): `cache_bus_published_total{kind}`,

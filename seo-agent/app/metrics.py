@@ -135,6 +135,18 @@ NEWS_MODEL_AUC = Gauge("news_model_auc", "Held-out AUC (ranker) / macro F1 (clas
 NEWS_BUDGET_RATIO = Gauge("news_budget_used_ratio", "News spend / cap for the current period.", ["scope"], registry=REGISTRY)
 NEWS_SOURCE_FAILING_SINCE = Gauge("news_source_failing_seconds", "Seconds since the longest-failing enabled source last succeeded (0 = all healthy).", registry=REGISTRY)
 NEWS_JOB_CONSECUTIVE_FAILURES = Gauge("news_job_consecutive_failures", "Consecutive failed runs per job.", ["news_job"], registry=REGISTRY)
+
+# Editorial automation (moks-cms D-150 to D-157). Fixed label sets; a run pod's counts reach the manager (D-114).
+EDITORIAL_TOPIC_SOURCES = {"x_trend", "x_search", "news", "gsc_gap", "content_idea"}
+EDITORIAL_TOPICS_FOUND = Counter("seo_editorial_topics_found_total", "Topics a discovery run stored, by source (a topic found in several places counts once for each).", ["source"], registry=REGISTRY)
+EDITORIAL_RESEARCH_GATE = Counter("seo_editorial_research_gate_total", "Research checks before writing (each attempt), by result: passed, insufficient, exempt (first-hand article or revision).", ["result"], registry=REGISTRY)
+EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Selected topics sent to the calendar, by who planned them (crew, fallback) and outcome (scheduled, existing, failed).", ["planned_by", "outcome"], registry=REGISTRY)
+EDITORIAL_TOPIC_MODEL = Counter("seo_editorial_topic_model_trainings_total", "SEO feedback runs, by result: activated, not_better, collecting_data.", ["result"], registry=REGISTRY)
+
+
+def topic_source_label(source: str) -> str:
+    return source if source in EDITORIAL_TOPIC_SOURCES else "other"
+
 NEWS_JOB_LAST_DRAFT = Gauge("news_job_last_draft_timestamp_seconds", "Last draft that reached review, per job.", ["news_job"], registry=REGISTRY)
 NEWS_QUALITY_FAILURE_RATIO = Gauge("news_quality_failure_ratio_7d", "Share of drafts failing quality over 7 days.", registry=REGISTRY)
 

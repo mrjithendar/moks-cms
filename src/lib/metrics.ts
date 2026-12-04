@@ -327,6 +327,147 @@ async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>,
   return out.join("\n");
 }
 
+// --- Editorial automation (D-148 to D-157) ----------------------------------------------------------------------------
+// Counters from the replica that did the work (the worker runs the editorial tick; X requests are sent from the discovery
+// callbacks); gauges from the database at scrape time, the same on every replica. Fixed label sets only.
+
+/** lib/editorial/pipeline.ts PIPELINE_STATES (tests/editorial-metrics.test.ts keeps the two equal). */
+export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
+const EDITORIAL_FAILED = ["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"];
+const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", ...EDITORIAL_FAILED];
+const TOPIC_STATUSES = ["discovered", "selected", "rejected", "scheduled", "expired"];
+const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];
+const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_context", "no_credits", "unauthorized", "error"];
+const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery"]);
+const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
+
+type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter };
+const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };
+function editorialRegistry(): EditorialRegistry {
+  ged.__editorialMetrics ??= {
+    transitions: new Counter("moks_editorial_transitions_total", "Calendar items that entered a pipeline state, by state."),
+    tick: new Histogram("moks_editorial_tick_duration_seconds", "One editorial tick (start due drafts, images, checks, publishing policy), by outcome.", [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30]),
+    tickItems: new Counter("moks_editorial_tick_items_total", "What editorial ticks did, by action (drafted = writing started, advanced = moved a step, scheduled = given a publication time)."),
+    held: new Counter("moks_editorial_publish_held_total", "Calendar posts not published at their time because a publishing check failed."),
+    images: new Counter("moks_editorial_pipeline_images_total", "Article images and infographics of calendar drafts, by kind and status (requested, inserted, failed)."),
+    xRequests: new Counter("moks_editorial_x_requests_total", "Requests to the X API for topic discovery and the capability check, by endpoint and outcome."),
+    outcomes: new Counter("moks_editorial_outcome_windows_total", "Outcome windows of calendar articles measured, by window (d7, d28, d56)."),
+  };
+  return ged.__editorialMetrics;
+}
+
+export function recordEditorialTransition(state: string) {
+  editorialRegistry().transitions.inc({ state: oneOf(state, EDITORIAL_STATES) });
+}
+
+export function recordEditorialTick(outcome: "ok" | "error", seconds: number, done?: { drafted: number; advanced: number; scheduled: number }) {
+  const r = editorialRegistry();
+  r.tick.observe({ outcome }, seconds);
+  for (const action of ["drafted", "advanced", "scheduled"] as const) if (done?.[action]) r.tickItems.inc({ action }, done[action]);
+}
+
+export function recordEditorialPublishHeld() {
+  editorialRegistry().held.inc();
+}
+
+export function recordEditorialImage(kind: string, status: "requested" | "inserted" | "failed", n = 1) {
+  if (n > 0) editorialRegistry().images.inc({ kind: oneOf(kind, ["article", "infographic"]), status }, n);
+}
+
+/** outcome: ok, or the XApiError code (auth, quota, rate_limited, bad_query, api, network). */
+export function recordXRequest(endpoint: string, outcome: string) {
+  editorialRegistry().xRequests.inc({ endpoint: oneOf(endpoint, X_ENDPOINT_IDS), outcome: oneOf(outcome, ["ok", "auth", "quota", "rate_limited", "bad_query", "api", "network"]) });
+}
+
+export function recordEditorialOutcomeWindow(window: string, n = 1) {
+  if (n > 0) editorialRegistry().outcomes.inc({ window: oneOf(window, ["d7", "d28", "d56"]) }, n);
+}
+
+function renderEditorial(): string[] {
+  const r = editorialRegistry();
+  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes].map((m) => m.render());
+}
+
+/**
+ * From the database: items per pipeline state and how long the oldest has waited in each open state; topics per status;
+ * the pause switch and publishing policy; discovery health; X requests this month and what each endpoint answered at
+ * the last check; the topic model; measured outcome windows and 28-day clicks by topic source. Separate try per group,
+ * so a database before these migrations does not hide the rest.
+ */
+async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>, sql: typeof import("drizzle-orm").sql, rowsOf: typeof import("@/db/rows").rowsOf): Promise<string> {
+  const out: string[] = [];
+  try {
+    const items = rowsOf<{ state: string; n: number; oldest: number }>(
+      await db.execute(sql`select pipeline_state as state, count(*)::int as n, coalesce(extract(epoch from now() - min(pipeline_at)), 0)::float8 as oldest from seo_editorial_calendar where status <> 'dropped' group by 1`),
+    );
+    const by = (s: string) => items.find((i) => i.state === s);
+    out.push(
+      gauge("moks_editorial_items", "Editorial calendar items now, by pipeline state (dropped items excluded).", EDITORIAL_STATES.map((s) => ({ labels: { state: s }, value: Number(by(s)?.n ?? 0) }))),
+      gauge("moks_editorial_oldest_item_seconds", "How long the oldest item has been in each open or failed state (0 = none): a stuck step.", EDITORIAL_OPEN.map((s) => ({ labels: { state: s }, value: Number(by(s)?.oldest ?? 0) }))),
+    );
+  } catch {
+    return "";
+  }
+  try {
+    const topics = rowsOf<{ status: string; n: number }>(await db.execute(sql`select status, count(*)::int as n from seo_topic_candidates group by 1`));
+    out.push(gauge("moks_editorial_topics", "Discovered topics now, by status.", TOPIC_STATUSES.map((s) => ({ labels: { status: s }, value: Number(topics.find((t) => t.status === s)?.n ?? 0) }))));
+    const [d] = rowsOf<{ last: number | null; failures: number }>(
+      await db.execute(sql`
+        select (select extract(epoch from max(coalesce(finished_at, started_at)))::float8 from seo_sync_jobs where job_type = 'editorial_discovery' and status in ('succeeded', 'partial')) as last,
+          (select count(*)::int from seo_sync_jobs j where j.job_type = 'editorial_discovery' and j.status = 'failed'
+             and j.started_at > coalesce((select max(started_at) from seo_sync_jobs s where s.job_type = 'editorial_discovery' and s.status in ('succeeded', 'partial')), 'epoch'::timestamptz)) as failures`),
+    );
+    out.push(
+      gauge("moks_editorial_discovery_last_success_timestamp_seconds", "Unix time of the last successful topic discovery run (0 = never).", [{ value: Number(d?.last ?? 0) }]),
+      gauge("moks_editorial_discovery_consecutive_failures", "Failed topic discovery runs since the last successful one.", [{ value: Number(d?.failures ?? 0) }]),
+    );
+  } catch {
+    /* before migration 0069 */
+  }
+  try {
+    const settings = rowsOf<{ key: string; value: Record<string, unknown> }>(await db.execute(sql`select key, value from setting where key in ('editorial_automation', 'x_api_capabilities')`));
+    const auto = settings.find((s) => s.key === "editorial_automation")?.value ?? {};
+    const caps = (settings.find((s) => s.key === "x_api_capabilities")?.value ?? {}) as { endpoints?: Record<string, { state?: string } | undefined> };
+    out.push(
+      gauge("moks_editorial_automation_paused", "1 while the editorial automation is paused (emergency pause).", [{ value: auto.paused === true ? 1 : 0 }]),
+      gauge("moks_editorial_publishing_policy", "1 for the publishing policy the admin chose (all 0: none chosen, nothing is published automatically).", ["auto", "approval", "drafts"].map((p) => ({ labels: { policy: p }, value: auto.policy === p ? 1 : 0 }))),
+      gauge("moks_editorial_x_endpoint_state", "1 for what each X discovery endpoint answered at the last capability check (all 0: never checked).", X_ENDPOINT_IDS.flatMap((e) => X_STATES.map((s) => ({ labels: { endpoint: e, state: s }, value: caps.endpoints?.[e]?.state === s ? 1 : 0 })))),
+    );
+    const [x] = rowsOf<{ n: number }>(await db.execute(sql`select coalesce(sum(api_requests), 0)::int as n from seo_sync_jobs where job_type in ('x_topic_counts', 'x_discovery', 'x_capabilities') and started_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'`));
+    out.push(gauge("moks_editorial_x_requests_month", "Requests sent to X this calendar month (UTC) by topic discovery, topic spikes and the capability check.", [{ value: Number(x?.n ?? 0) }]));
+  } catch {
+    /* no settings */
+  }
+  try {
+    const [m] = rowsOf<{ version: number; active: boolean; auc_model: number | null; auc_weights: number | null; n: number }>(
+      await db.execute(sql`select version, active, (metrics->>'auc_model')::float8 as auc_model, (metrics->>'auc_weights')::float8 as auc_weights, n_samples as n from seo_topic_models order by version desc limit 1`),
+    );
+    out.push(
+      gauge("moks_editorial_topic_model_active", "1 when a topic model is active (it beat the owner's weights on held-out articles).", [{ value: m?.active ? 1 : 0 }]),
+      gauge("moks_editorial_topic_model_version", "Version of the latest topic model (0 = none).", [{ value: Number(m?.version ?? 0) }]),
+    );
+    if (m && m.auc_model !== null && m.auc_weights !== null)
+      out.push(gauge("moks_editorial_topic_model_auc", "Held-out ROC AUC of the latest topic model and of the owner's weights on the same articles.", [{ labels: { scorer: "model" }, value: Number(m.auc_model) }, { labels: { scorer: "weights" }, value: Number(m.auc_weights) }]));
+    const [w] = rowsOf<{ articles: number; d7: number; d28: number; d56: number }>(
+      await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56 from seo_topic_outcomes`),
+    );
+    out.push(
+      gauge("moks_editorial_outcome_articles", "Published calendar articles tracked by the SEO feedback loop.", [{ value: Number(w?.articles ?? 0) }]),
+      gauge("moks_editorial_outcome_measured", "Calendar articles with a measured window, by window.", ["d7", "d28", "d56"].map((k) => ({ labels: { window: k }, value: Number(w?.[k as "d7"] ?? 0) }))),
+    );
+    const src = rowsOf<{ source: string; n: number; clicks: number }>(
+      await db.execute(sql`
+        select s as source, count(*)::int as n, avg((o.d28->>'clicks')::float8)::float8 as clicks
+        from seo_topic_outcomes o cross join lateral unnest(case when cardinality(o.source_kinds) > 0 then o.source_kinds else array[coalesce(o.source, 'manual')] end) s
+        where o.d28 is not null group by 1`),
+    );
+    if (src.length) out.push(gauge("moks_editorial_outcome_clicks_28d_avg", "Mean Search Console clicks in the first 28 days of calendar articles, by where the topic was found.", src.map((r) => ({ labels: { source: oneOf(r.source, TOPIC_SOURCES) }, value: Math.round(Number(r.clicks) * 100) / 100 }))));
+  } catch {
+    /* before migrations 0070 and 0071 */
+  }
+  return out.join("\n");
+}
+
 /** The minimal SpanProcessor shape (avoids depending on @opentelemetry/sdk-trace-base directly). */
 type EndedSpan = { attributes: Record<string, unknown>; duration: [number, number] };
 export const metricsSpanProcessor = {
@@ -366,7 +507,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -506,6 +647,7 @@ export async function renderMetrics(): Promise<string> {
     r.comments.render(),
     ...renderSeo(),
     ...renderMedia(),
+    ...renderEditorial(),
     ...renderCacheBus(),
     ...renderPageCache(),
     await databaseGauges(),

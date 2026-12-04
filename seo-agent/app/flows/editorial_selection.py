@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import Field, PrivateAttr
 
+from .. import metrics
 from ..crews.planning import PlanningCrew, fallback_plan
 from ..runs import INSTANCE_ONLY
 from ..state import RunState, _In
@@ -97,7 +98,9 @@ class EditorialSelectionFlow(SeoFlow[EditorialSelectionState]):
                         s.children.append({"candidate_id": tid, "title": body["plan"]["title"], "calendar_id": r.get("calendarId"), "target": f"{r.get('targetDate') or ''} {r.get('targetTime') or ''}".strip() or None, "drafting": bool(r.get("drafting")), "fallback": plan is None, "outcome": "existing" if r.get("existing") else "scheduled"})
                     except WebAppError as e:
                         s.errors.append(f"topic {tid}: {e.message}"[:300])
-                        s.children.append({"candidate_id": tid, "title": body["plan"]["title"], "outcome": "failed", "error": e.message[:300]})
+                        s.children.append({"candidate_id": tid, "title": body["plan"]["title"], "fallback": plan is None, "outcome": "failed", "error": e.message[:300]})
+                for c in s.children:
+                    metrics.EDITORIAL_PLANNED.labels(planned_by="fallback" if c.get("fallback") else "crew", outcome=str(c.get("outcome"))).inc()
                 done = sum(1 for c in s.children if c.get("outcome") in ("scheduled", "existing"))
                 s.outcome = "planned" if done else "failed"
             s.result = {"selected": len(self._selected), "planned_by_crew": len(self._plans), "on_calendar": sum(1 for c in s.children if c.get("outcome") in ("scheduled", "existing"))}

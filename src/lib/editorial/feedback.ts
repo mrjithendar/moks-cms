@@ -4,6 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
+import { recordEditorialOutcomeWindow } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { addDays } from "../seo-intel/sqlutil";
 import { FACTORS, type Factor } from "./ranking-policy";
@@ -112,6 +113,7 @@ export async function captureTopicOutcomes(now = new Date(), db?: Db): Promise<{
         if (end > through.gsc || (through.ga4 && end > through.ga4)) continue;
         const m = await measure(db, r.post_id, start, end, Boolean(through.ga4));
         await db.execute(sql`update seo_topic_outcomes set ${sql.raw(w.key)} = ${JSON.stringify(m)}::jsonb, updated_at = now() where calendar_id = ${r.calendar_id}`);
+        recordEditorialOutcomeWindow(w.key);
         measured++;
       }
     }

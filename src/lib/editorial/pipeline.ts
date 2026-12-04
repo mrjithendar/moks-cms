@@ -4,6 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { site } from "@/config/site";
 import { audit } from "../audit";
 import { log } from "../log";
+import { recordEditorialTransition } from "../metrics";
 import { publishIssues, publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { getEditorialSettings, type EditorialSettings } from "./settings";
@@ -124,6 +125,7 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
     insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
     values (${id}, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb)`);
   log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
+  recordEditorialTransition(state);
   return true;
 }
 

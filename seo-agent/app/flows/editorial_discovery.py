@@ -27,6 +27,7 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import Field, PrivateAttr
 
+from .. import metrics
 from ..calibration import calibration_for
 from ..news import desk as nd
 from ..runs import INSTANCE_ONLY
@@ -355,6 +356,9 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
                     updated += int(r.get("updated") or 0)
             if s.outcome != "disabled":
                 s.outcome = "topics_found" if self._topics else "nothing_found"
+                for t in self._topics:
+                    for kind in {str(src.get("kind") or "") for src in t.get("sources") or [] if isinstance(src, dict)}:
+                        metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             status = "skipped" if s.outcome == "disabled" else ("partial" if s.errors else "succeeded")
             await self.retry(lambda: self.deps.web.editorial_discovery_finish({"runId": s.id, "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts}))
             s.result = {"topics": len(self._topics), "created": created, "updated": updated, **self._counts, **({"x_stopped": self._x_stopped} if self._x_stopped else {})}

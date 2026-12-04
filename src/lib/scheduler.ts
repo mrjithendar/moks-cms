@@ -74,11 +74,19 @@ async function retentionTick(now: Date) {
  * images, checks and the admin's publishing policy. Database work only: writing and images run in the agent's pods.
  */
 async function editorialTick(now: Date) {
+  const [{ recordEditorialTick }, { withSpan }] = await Promise.all([import("./metrics"), import("./trace")]);
+  const started = performance.now();
   try {
     const { editorialTick: tick } = await import("./editorial/pipeline");
-    const r = await tick(now);
+    const r = await withSpan("editorial.tick", {}, async (span) => {
+      const done = await tick(now);
+      span.setAttributes({ "editorial.drafted": done.drafted, "editorial.advanced": done.advanced, "editorial.scheduled": done.scheduled });
+      return done;
+    });
+    recordEditorialTick("ok", (performance.now() - started) / 1000, r);
     if (r.drafted || r.scheduled) log.info("editorial pipeline", { operation: "editorial_tick", ...r });
   } catch (error) {
+    recordEditorialTick("error", (performance.now() - started) / 1000);
     log.warn("editorial tick failed", { operation: "editorial_tick", err: error });
   }
 }

@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
+import { recordXRequest } from "../metrics";
 import { XApiError } from "../seo-intel/x-topics";
 import { X_ENDPOINTS, type XCapabilities, type XCapability, type XCapabilityState, type XEndpoint } from "./discovery-policy";
 
@@ -48,6 +49,9 @@ function xReason(body: unknown, status: number): string {
   return String(b.detail ?? b.errors?.[0]?.message ?? b.title ?? `HTTP ${status}`).slice(0, 300);
 }
 
+/** A probe's answer as the request counter's outcome (the same codes XApiError uses for discovery requests). */
+const PROBE_OUTCOME: Record<XCapabilityState, string> = { available: "ok", rate_limited: "rate_limited", no_credits: "quota", unauthorized: "auth", not_permitted: "auth", needs_user_context: "auth", error: "api" };
+
 /** What one probe answer means (pure). */
 export function classifyProbe(status: number, body: unknown): { state: XCapabilityState; detail: string } {
   const b = (body ?? {}) as { title?: string; reason?: string; type?: string };
@@ -80,8 +84,10 @@ export async function probeXCapabilities(token: string, opts: { fetchImpl?: Fetc
       sent++;
       const c = classifyProbe(res.status, await readJson(res));
       endpoints[id] = { ...c, httpStatus: res.status, rateLimit: rateLimitOf(res) };
+      recordXRequest(id, PROBE_OUTCOME[c.state]);
     } catch (e) {
       endpoints[id] = { state: "error", httpStatus: null, detail: `X request failed: ${(e as Error).message}`.slice(0, 300), rateLimit: null };
+      recordXRequest(id, "network");
     }
   }
   const caps: XCapabilities = { checkedAt: (opts.now ?? new Date()).toISOString(), endpoints };
@@ -183,16 +189,34 @@ function throwFor(status: number, body: unknown): never {
   throw new XApiError(`X HTTP ${status}: ${reason}`, "api");
 }
 
+/** Which discovery endpoint a request URL is (for the request counter). */
+export function endpointOf(url: string): XEndpoint | "other" {
+  const path = new URL(url).pathname;
+  if (path.endsWith("/tweets/counts/recent")) return "counts_recent";
+  if (path.endsWith("/tweets/search/recent")) return "search_recent";
+  if (path.includes("/trends/by/woeid/")) return "trends_by_woeid";
+  if (path.endsWith("/users/personalized_trends")) return "personalized_trends";
+  return "other";
+}
+
 async function xGet(token: string, url: string, f: Fetch, sent: () => void): Promise<unknown> {
+  const endpoint = endpointOf(url);
   let res: Response;
   try {
     res = await f(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
   } catch (e) {
+    recordXRequest(endpoint, "network");
     throw new XApiError(`X request failed: ${(e as Error).message}`.slice(0, 300), "network");
   }
   sent();
   const body = await readJson(res);
-  if (!res.ok) throwFor(res.status, body);
+  try {
+    if (!res.ok) throwFor(res.status, body);
+  } catch (e) {
+    recordXRequest(endpoint, e instanceof XApiError ? e.code : "api");
+    throw e;
+  }
+  recordXRequest(endpoint, "ok");
   return body;
 }
 
