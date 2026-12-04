@@ -261,6 +261,7 @@ through `app/rag_index.py`, and the agent's own pgvector index is gone.
 | `RAG_API_URL` | empty (off) | `http://rag-api.rag.svc.cluster.local:8000` on mk4 |
 | `RAG_BEARER_TOKEN` | empty (off) | rag-api's shared token, from a Kubernetes Secret |
 | `RAG_SEO_COLLECTION` / `RAG_CMS_COLLECTION` | `seo_intel` / `cms_content` | |
+| `RAG_REPOS_COLLECTION` | empty (not read) | the repo index (`github_repos`) topic validation reads (D-162); rag-api must let this agent's token read it |
 | `RAG_TIMEOUT_SECONDS` / `RAG_QUERY_TIMEOUT_SECONDS` | 120 / 20 | per attempt; 3 attempts on connection errors, timeouts, 429 and 5xx |
 | `RAG_CANNIBALIZATION_MIN_SIMILARITY` | empty (not used) | Admin → Settings → Shared knowledge base |
 

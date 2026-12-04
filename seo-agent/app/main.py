@@ -57,6 +57,7 @@ from .crews.optimization import OptimizationCrew
 from .crews.planning import PlanningCrew
 from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
+from .crews.topic_validation import TopicValidationCrew
 from .embeddings import HashEmbeddings
 from .execution.kube import Kube, KubeError
 from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError, lab_run_token
@@ -198,6 +199,7 @@ def _crews(deps: Deps) -> None:
     deps.report_crew = deps.report_crew or (lambda: ReportCrew(s, llm, web, ret))
     deps.promotion_crew = deps.promotion_crew or (lambda: PromotionCrew(s, llm, web, ret))
     deps.planning_crew = deps.planning_crew or (lambda: PlanningCrew(s, llm, web, ret))
+    deps.topic_validation_crew = deps.topic_validation_crew or (lambda: TopicValidationCrew(s, llm, web, ret))
 
 
 def _ml(deps: Deps, store: Any, embeddings: Any) -> None:

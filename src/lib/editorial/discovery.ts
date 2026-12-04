@@ -316,7 +316,14 @@ export type TopicCandidate = {
   calendarId: string | null;
   explanation: string | null;
   /** Topic validation (D-161): the gate's last verdict, and the recommendation a routed topic became. */
-  validation: { outcome?: string; reason?: string; target?: { path?: string; articleId?: string | null } | null; override?: { by: string; at: string; reason: string } } | null;
+  validation: {
+    outcome?: string;
+    reason?: string;
+    target?: { path?: string; articleId?: string | null } | null;
+    override?: { by: string; at: string; reason: string };
+    /** D-162: what the Topic validation crew found. */
+    research?: { outcome?: string; reason?: string; facts?: string[]; caveats?: string[]; runId?: string };
+  } | null;
   recommendationId: string | null;
 };
 

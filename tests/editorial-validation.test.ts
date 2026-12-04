@@ -15,7 +15,7 @@ const policy = await import("@/lib/editorial/ranking-policy");
 const ranking = await import("@/lib/editorial/ranking");
 const discovery = await import("@/lib/editorial/discovery");
 
-const ON: import("@/lib/editorial/validation").ValidationSettings = { enabled: true, demand: { minImpressions: null, minSearchVolume: null, whenNoData: "pass" } };
+const ON: import("@/lib/editorial/validation").ValidationSettings = { enabled: true, research: false, demand: { minImpressions: null, minSearchVolume: null, whenNoData: "pass" } };
 const A = (id: string, p: string) => [`https://jithendar.com${p}`, { id, title: `Article ${id}`, path: p }] as const;
 const articles = new Map([A("p1", "/projects/nextjs-site-on-kubernetes"), A("p2", "/blog/traefik-minikube-architecture-implementation")]);
 const row = (page: string, query: string, impressions: number, position: number | null, clicks = 0) => ({ page: `https://jithendar.com${page}`, query, impressions, clicks, position });
@@ -224,5 +224,73 @@ describe("the gate in selection", () => {
     expect(rowsOf<{ status: string }>(await db.execute(sql`select status from seo_topic_candidates`)).map((r) => r.status)).toEqual(["rejected"]);
     expect(rowsOf<{ c: string }>(await db.execute(sql`select column_name as c from information_schema.columns where table_name = 'seo_topic_candidates' and column_name in ('validation', 'validated_at', 'recommendation_id')`))).toEqual([]);
     await expect(db.execute(sql`update seo_topic_candidates set status = 'routed'`)).rejects.toThrow();
+  });
+});
+
+// --- Research (D-162) ------------------------------------------------------------------------------------------------
+
+describe("research results from topic_validation_flow", () => {
+  /** A selected topic nothing ranks for yet (the cheap checks pass), with the Traefik project page published. */
+  async function selected() {
+    const { postId } = await seed();
+    await discovery.saveCandidates({ runId: "r1", candidates: [{ title: "Gateway API migration from Ingress", summary: "Moving routes to Gateway API.", keywords: ["gateway api migration"], category: "kubernetes", sources: [{ kind: "content_idea", ref: "00000000-0000-4000-8000-000000000001" }], signals: { site_covered: false } }] });
+    await v.saveValidationSettings({ ...ON, research: true }, "admin");
+    const gateway = (await discovery.listCandidates({})).find((t) => t.title.startsWith("Gateway"))!.id;
+    const r = await ranking.rankingScoreCallback({ runId: "s1", candidateIds: [gateway], actor: "admin@example.com" });
+    return { r, gateway, postId };
+  }
+  const result = (candidateId: string, over: Record<string, unknown>) => v.validationResultCallback({ runId: "v1", candidateId, outcome: "valid", reason: "Gateway API is GA in Kubernetes and the site has no migration guide.", ...over });
+
+  it("tells the selection run to hand over, and serves the topics without replacing their explanation", async () => {
+    const { r, gateway } = await selected();
+    expect(r).toMatchObject({ research: true, selected: [{ id: gateway }] });
+    const before = await topic(gateway);
+    const t = await v.validationTopicsCallback({ runId: "v1", candidateIds: [gateway, "11111111-1111-4111-8111-111111111111"] });
+    expect(t.topics).toHaveLength(1);
+    expect(t.topics[0]).toMatchObject({ id: gateway, status: "selected", title: "Gateway API migration from Ingress", queries: expect.arrayContaining(["gateway api migration"]) });
+    expect(t.skipped).toEqual(["11111111-1111-4111-8111-111111111111"]);
+    expect(t.researchRules).toEqual({ minSources: null, minSourcesNews: null });
+    expect((await topic(gateway)).explanation).toBe(before.explanation);
+  });
+
+  it("keeps a valid topic selected with what was checked, and the plan carries it to the writer", async () => {
+    const { gateway } = await selected();
+    const out = await result(gateway, { premise: "true", facts: ["Gateway API v1.0 is GA (https://gateway-api.sigs.k8s.io/)"], caveats: ["Which controller the site runs"], sources: ["https://gateway-api.sigs.k8s.io/"] });
+    expect(out).toMatchObject({ status: "selected", outcome: "valid", recommendationId: null });
+    expect(await topic(gateway)).toMatchObject({ status: "selected", explanation: "Gateway API is GA in Kubernetes and the site has no migration guide.", validation: { outcome: "valid", research: { outcome: "valid", premise: "true", runId: "v1" } } });
+    const plan = await ranking.rankingPlanCallback({ runId: "v1", candidateId: gateway, plan: { title: "Migrate from Ingress to Gateway API", seoOpportunity: "No guide on the site yet." } });
+    const [item] = rowsOf<{ brief: { notes: string; topic: { validation: { research: { outcome: string } } } } }>(await db.execute(sql`select brief from seo_editorial_calendar where id = ${plan.calendarId}`));
+    expect(item!.brief.notes).toBe("No guide on the site yet.\n\nChecked before planning: Gateway API v1.0 is GA (https://gateway-api.sigs.k8s.io/)\nDo not claim without checking: Which controller the site runs");
+    expect(item!.brief.topic.validation.research.outcome).toBe("valid");
+  });
+
+  it("routes a topic the review says an existing article should answer to that article (Content audit)", async () => {
+    const { gateway, postId } = await selected();
+    const out = await result(gateway, { outcome: "update_existing", reason: "The project page already explains the ingress; add a Gateway API section.", targetPath: "/projects/nextjs-site-on-kubernetes", sectionHeading: "Moving to Gateway API", facts: ["The site runs Istio (kubernetes/README.md)"] });
+    expect(out).toMatchObject({ status: "routed", outcome: "update_existing" });
+    expect(await topic(gateway)).toMatchObject({ status: "routed", recommendation_id: out.recommendationId, validation: { outcome: "update_existing", target: { path: "/projects/nextjs-site-on-kubernetes", articleId: postId }, research: { outcome: "update_existing" } } });
+    const [rec] = rowsOf<{ category: string; rule_key: string; article_id: string; proposed_action: string }>(await db.execute(sql`select category, rule_key, article_id, proposed_action from seo_recommendations where id = ${out.recommendationId}`));
+    expect(rec).toMatchObject({ category: "content_update", rule_key: "content_update.topic_research", article_id: postId });
+    expect(rec!.proposed_action).toBe("Add or update the section “Moving to Gateway API” so the article answers “gateway api migration”. Checked facts: The site runs Istio (kubernetes/README.md)");
+    const evidence = rowsOf<{ metric: string; source: string }>(await db.execute(sql`select metric, source from seo_recommendation_evidence e join seo_recommendations r on r.id = e.recommendation_id where r.id = ${out.recommendationId} order by metric`));
+    expect(evidence).toEqual([{ metric: "research", source: "model" }, { metric: "topic", source: "rule" }]);
+  });
+
+  it("holds the topic when the article the review named is not a published one", async () => {
+    const { gateway } = await selected();
+    const out = await result(gateway, { outcome: "update_existing", reason: "Update the old guide.", targetPath: "/blog/does-not-exist" });
+    expect(out).toMatchObject({ status: "selected", outcome: "held", reason: expect.stringMatching(/^Held: the review says \/blog\/does-not-exist should answer it, but that is not a published article/) });
+    expect(await topic(gateway)).toMatchObject({ status: "selected", recommendation_id: null, validation: { research: { outcome: "held" } } });
+  });
+
+  it("rejects with the reason, closes the content idea, and refuses a second result", async () => {
+    const { gateway } = await selected();
+    await db.execute(sql`insert into seo_content_ideas (id, fingerprint, title) values ('00000000-0000-4000-8000-000000000001', 'fp-gw', 'Gateway API')`);
+    const out = await result(gateway, { outcome: "rejected", reason: "Rejected after research: the premise is false (Ingress is not removed in Kubernetes 1.36).", premise: "false" });
+    expect(out).toMatchObject({ status: "rejected", outcome: "rejected" });
+    expect(await topic(gateway)).toMatchObject({ status: "rejected", explanation: "Rejected after research: the premise is false (Ingress is not removed in Kubernetes 1.36).", validation: { outcome: "rejected", research: { premise: "false" } } });
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from seo_content_ideas where fingerprint = 'fp-gw'`))[0]!.status).toBe("dismissed");
+    await expect(result(gateway, {})).rejects.toMatchObject({ status: 409 });
+    await expect(v.validationResultCallback({ runId: "v1", candidateId: gateway, outcome: "maybe", reason: "x" })).rejects.toMatchObject({ status: 400 });
   });
 });

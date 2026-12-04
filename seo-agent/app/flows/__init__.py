@@ -57,6 +57,8 @@ from .publish import PublishFlow
 from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .seo_intel import SeoIntelSyncFlow
+from .topic_validation import TopicValidationFlow, TopicValidationInput
+from .topic_validation import lock_target as _topics
 from .weekly import WeeklyRecommendationsFlow
 from .x_topic_spikes import XTopicSpikesFlow
 
@@ -113,6 +115,8 @@ SPECS: dict[str, FlowSpec] = {
     "editorial_discovery_flow": FlowSpec("editorial_discovery_flow", EditorialDiscoveryFlow.create, EditorialDiscoveryInput, _site),
     # Topic selection (D-151): score, select, plan (Editorial planning crew), calendar entries. One run at a time.
     "editorial_selection_flow": FlowSpec("editorial_selection_flow", EditorialSelectionFlow.create, EditorialSelectionInput, _site),
+    # Topic validation (D-162): research the selected topics, plan only the valid ones. One run per set of topics.
+    "topic_validation_flow": FlowSpec("topic_validation_flow", TopicValidationFlow.create, TopicValidationInput, _topics),
     # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
     "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
@@ -207,6 +211,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
     "editorial_discovery_flow": {"label": "Topic discovery", "categories": ["content", "research"], "start": "schedule", "description": "Finds topics for the editorial calendar: X trends and searches (only the endpoints the account may call), the content sources' stories, Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published."},
     "editorial_selection_flow": {"label": "Topic selection", "categories": ["content", "research"], "start": "schedule", "description": "Scores the discovered topics (the owner's weights, or the evaluated topic model), selects by the owner's rules or the topics a person picked, has the Editorial planning crew plan each one, and adds it to the editorial calendar with a proposed publication time. Nothing is published."},
+    "topic_validation_flow": {"label": "Topic validation", "categories": ["content", "research"], "start": "manual", "description": "Researches each selected topic before it is planned: the Topic validation crew checks its premise against the site's articles, the author's repositories and official documentation, and whether a new article is needed. Valid topics are planned and added to the editorial calendar; one an existing article should answer becomes a Content audit suggestion; the rest are rejected or held, with the reason. Nothing is published."},
     "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at selection against what the articles achieved. A model is activated only when it ranks held-out articles better than the owner's weights; topic ranking uses it only when the owner switches it on. No model call; nothing is changed or published."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
