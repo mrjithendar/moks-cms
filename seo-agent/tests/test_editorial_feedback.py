@@ -97,3 +97,16 @@ async def test_collecting_data_stores_nothing(llm: Any) -> None:
     r = await run(memory_container(settings(), llm=llm, web=web))
     assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "collecting_data"
     assert web.stored == [] and r["outputs"]["result"]["model"] is None
+
+
+def _count(name: str, **labels: str) -> float:
+    from app.metrics import REGISTRY
+
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+async def test_counts_trainings_by_result(llm: Any) -> None:
+    before = _count("seo_editorial_topic_model_trainings_total", result="collecting_data")
+    web = FeedbackWeb(training={"tracked": 3, "added": 0, "measured": 0, "factors": FACTORS, "weights": NO_WEIGHTS, "rows": rows(3)})
+    await run(memory_container(settings(), llm=llm, web=web))
+    assert _count("seo_editorial_topic_model_trainings_total", result="collecting_data") == before + 1

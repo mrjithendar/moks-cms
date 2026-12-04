@@ -42,12 +42,20 @@ def test_the_guardrail_answers_crewai_and_the_rules_are_in_the_prompts() -> None
     class Out:
         raw = "Bullets with [confirmed] facts"
 
+    from app.metrics import REGISTRY
+
+    def n(result: str) -> float:
+        return REGISTRY.get_sample_value("seo_editorial_research_gate_total", {"result": result}) or 0.0
+
+    before = {r: n(r) for r in ("passed", "insufficient", "exempt")}
     fetched: list[str] = []
     g = make_guardrail(fetched, {"intent": "news"})
     assert g(Out())[0] is False
     fetched.append(DOCS[0])  # the crew's fetch callback fills the same list during the run
     ok, out = g(Out())
     assert ok is True and out.raw == Out.raw
+    assert make_guardrail([], {"authorNotes": "I ran this myself."})(Out())[0] is True
+    assert {r: n(r) - before[r] for r in before} == {"passed": 1, "insufficient": 1, "exempt": 1}
     assert "[confirmed]" in CLAIMS_RULE_RESEARCH and "[unconfirmed]" in CLAIMS_RULE_WRITE
 
 

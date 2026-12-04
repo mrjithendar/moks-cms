@@ -109,3 +109,16 @@ async def test_one_topic_failing_on_the_web_side_does_not_stop_the_others(llm: A
 def test_fallback_plan_uses_only_the_topics_words() -> None:
     p = fallback_plan(TOPICS[0])
     assert p == {"title": "Kubernetes 1.36 released", "primaryKeyword": "kubernetes 1.36", "secondaryKeywords": ["kubernetes"], "intent": "explainer", "outline": [], "gapAnalysis": "", "seoOpportunity": "Score 82%, mostly trend velocity 100%.", "category": "kubernetes"}
+
+
+async def test_counts_planned_topics_by_planner_and_outcome(llm: Any) -> None:
+    from app.metrics import REGISTRY
+
+    def n(planned_by: str, outcome: str) -> float:
+        return REGISTRY.get_sample_value("seo_editorial_topics_planned_total", {"planned_by": planned_by, "outcome": outcome}) or 0.0
+
+    crew_before, failed_before = n("crew", "scheduled"), n("crew", "failed")
+    web = RankingWeb(plan_errors={TOPICS[0]["id"]: WebAppError(409, "This topic is rejected, not selected.", "conflict")})
+    await run(memory_container(settings(), llm=llm, web=web, planning_crew=lambda: FakePlanningCrew()))
+    assert n("crew", "scheduled") == crew_before + 1 and n("crew", "failed") == failed_before + 1
+

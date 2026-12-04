@@ -78,7 +78,10 @@ def make_guardrail(fetched: list[str], brief: dict[str, Any]):
 
     # No return annotation: CrewAI accepts only the exact `Tuple[bool, Any]` and this module's annotations are strings.
     def guardrail(output: Any):
+        from .. import metrics
+
         ok, reason = check_research(str(getattr(output, "raw", "") or ""), fetched, brief)
+        metrics.EDITORIAL_RESEARCH_GATE.labels(result=("exempt" if exempt(brief) else "passed") if ok else "insufficient").inc()
         return (True, output) if ok else (False, reason)
 
     return guardrail
