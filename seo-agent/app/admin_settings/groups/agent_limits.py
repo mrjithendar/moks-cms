@@ -39,7 +39,7 @@ GROUP = Group(
             "CREW_MAX_TOKENS_PER_RUN",
             "crew_max_tokens_per_run",
             "Tokens per crew run",
-            "A crew run stops as incomplete once it has used this many tokens.",
+            "A crew run stops as incomplete once it has used this many tokens. Cache reads (a prompt the model already read earlier in the run, at about a tenth of the price) do not count; the run history still shows every token.",
             "integer",
             unit="tokens",
             min=1000,

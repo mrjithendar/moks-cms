@@ -148,7 +148,7 @@ class Settings:
     llm_model: str = "cms-claude-sonnet-latest"
     llm_model_fast: str = "ops-claude-haiku-latest"
     ask_enabled: bool = False
-    crew_max_tokens_per_run: int = 150_000  # ≈ a normal 4-agent run is ~80k (docs/seo/COSTS.md)
+    crew_max_tokens_per_run: int = 150_000  # ≈ a normal 4-agent run is ~80k (docs/seo/COSTS.md); cache reads not counted (D-160)
     crew_timeout_s: int = 600
     crew_max_iter: int = 4
     crew_max_rpm: int = 20

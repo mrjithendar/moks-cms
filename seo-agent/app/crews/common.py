@@ -5,8 +5,9 @@
   else, and the stable prefix (the untrusted-data rule + CrewAI's per-agent system prompt) is sent as a cached system
   block. The agent's `model` is a LiteLLM alias. CrewAI's own provider clients are not used.
 - Limits (D-57): sequential process, no delegation, no memory/planning/knowledge, no code execution; per agent
-  `max_iter`, `max_execution_time`, `max_rpm`; per run `CREW_MAX_TOKENS_PER_RUN` (checked before every call) and
-  `CREW_TIMEOUT_SECONDS` (wall clock). Hitting a limit returns a partial result marked incomplete; nothing loops.
+  `max_iter`, `max_execution_time`, `max_rpm`; per run `CREW_MAX_TOKENS_PER_RUN` (checked before every call; cache
+  reads do not count, D-160: `Usage.capped_tokens`) and `CREW_TIMEOUT_SECONDS` (wall clock). Hitting a limit returns a
+  partial result marked incomplete; nothing loops. `CrewRun.tokens` is still every token (run history, metrics).
 - Cancellation: the crew runs in an executor thread, which asyncio cannot stop. When the flow task is cancelled
   (reject/regenerate → `cancel_for_draft`, the runner's wall clock) or the crew's own wall clock fires, the run is
   marked cancelled and its in-flight model call is cancelled; the adapter refuses every later call, so the thread
@@ -98,7 +99,8 @@ class CrewBudgetExceeded(BudgetExceeded):
 @dataclass
 class CrewRun:
     max_tokens: int
-    tokens: int = 0
+    tokens: int = 0  # every token, cache reads included: what the run history, metrics and logs report
+    capped_tokens: int = 0  # what max_tokens is checked against: every token but cache reads (Usage.capped_tokens)
     cost_usd: float = 0.0
     calls: int = 0
     cancelled: bool = False
@@ -119,12 +121,13 @@ class CrewRun:
             raise CrewCancelled("crew run cancelled (wall-clock limit or cancelled run)")
         if self.failure is not None:
             raise CrewAborted(f"crew stopped after an invalid model answer: {self.failure}")
-        if self.tokens >= self.max_tokens:
+        if self.capped_tokens >= self.max_tokens:
             raise TokenCapExceeded(f"crew token cap {self.max_tokens} reached")
 
     def add(self, u: Usage) -> None:
         with self.lock:
             self.tokens += u.total_tokens
+            self.capped_tokens += u.capped_tokens
             self.cost_usd += u.cost_usd()
             self.calls += 1
 
@@ -562,7 +565,7 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
             watch.close_unfinished(reason or final)
         tool_calls = len(tools_ctx.calls)
         used = sorted({ref for refs in run.skills_used.values() for ref in refs})
-        attrs = {"crew.status": final, "crew.reason": (reason or "")[:300] or None, "crew.tokens": run.tokens, "crew.cost_usd": cost, "crew.tasks_done": watch.completed, "crew.tasks": len(watch.tasks), "crew.tool_calls": tool_calls, "crew.skills": ",".join(used)[:500] or None}
+        attrs = {"crew.status": final, "crew.reason": (reason or "")[:300] or None, "crew.tokens": run.tokens, "crew.capped_tokens": run.capped_tokens, "crew.cost_usd": cost, "crew.tasks_done": watch.completed, "crew.tasks": len(watch.tasks), "crew.tool_calls": tool_calls, "crew.skills": ",".join(used)[:500] or None}
         tracing_annotate(attrs, error=final if final not in ("completed",) else None)
         lbl = metrics.crew_label(name)
         metrics.CREW_RUNS.labels(crew=lbl, status=final).inc()
@@ -577,7 +580,7 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
         log.log(
             logging.INFO if final == "completed" else logging.WARNING,
             said,
-            extra={"event": "crew_finished", "crew": name, "status": final, "reason": (reason or "")[:300] or None, "seconds": round(seconds, 3), "tokens": run.tokens, "cost_usd": cost, "tasks_done": watch.completed, "tasks": len(watch.tasks), "tool_calls": tool_calls, "run_id": run.run_id, "skills": dict(run.skills_used), "skill_tags": sorted(run.tags)},
+            extra={"event": "crew_finished", "crew": name, "status": final, "reason": (reason or "")[:300] or None, "seconds": round(seconds, 3), "tokens": run.tokens, "capped_tokens": run.capped_tokens, "cost_usd": cost, "tasks_done": watch.completed, "tasks": len(watch.tasks), "tool_calls": tool_calls, "run_id": run.run_id, "skills": dict(run.skills_used), "skill_tags": sorted(run.tags)},
         )
 
     with span(f"crew.{name}", {"crew": name, "run_id": run.run_id or ""}):

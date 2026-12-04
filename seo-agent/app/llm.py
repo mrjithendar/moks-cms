@@ -49,6 +49,14 @@ class Usage:
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens + self.cache_read_tokens + self.cache_write_tokens
 
+    @property
+    def capped_tokens(self) -> int:
+        """What a crew's token cap counts (CREW_MAX_TOKENS_PER_RUN, D-160): every token but cache reads. A cache read is
+        a prompt prefix the model already read in an earlier call (billed at about a tenth of the input price); an agent
+        that calls the model ten times re-reads its own growing transcript each time, so counting the reads made the cap
+        grow with the square of the transcript instead of with the work done."""
+        return self.input_tokens + self.output_tokens + self.cache_write_tokens
+
     def cost_usd(self) -> float:
         """The cost LiteLLM reported, or 0 when it reported none. Never computed here."""
         return max(0.0, self.cost) if self.cost is not None and math.isfinite(self.cost) else 0.0
@@ -253,10 +261,11 @@ class FakeLlm:
     Every call is recorded through the UsageLedger like a real one, with `tokens` and `cost` (what LiteLLM would have
     reported for the call; the fake's own number, nothing is priced)."""
 
-    def __init__(self, ledger: UsageLedger, answers: dict[str, list[Any]] | None = None, tokens: tuple[int, int] = (1200, 300), cost: float | None = 0.0054):
+    def __init__(self, ledger: UsageLedger, answers: dict[str, list[Any]] | None = None, tokens: tuple[int, int] = (1200, 300), cost: float | None = 0.0054, cache_read_tokens: int = 0):
         self.ledger = ledger
         self.answers: dict[str, deque[Any]] = {k: deque(v) for k, v in (answers or {}).items()}
         self.tokens = tokens
+        self.cache_read_tokens = cache_read_tokens
         self.cost = cost
         self.calls: list[CallSpec] = []
 
@@ -273,7 +282,7 @@ class FakeLlm:
         return item(spec) if callable(item) and not isinstance(item, type) else item
 
     def _usage(self, spec: CallSpec) -> Usage:
-        return Usage(spec.model, input_tokens=self.tokens[0], output_tokens=self.tokens[1], request_id=f"fake_{len(self.calls)}", cost=self.cost)
+        return Usage(spec.model, input_tokens=self.tokens[0], output_tokens=self.tokens[1], cache_read_tokens=self.cache_read_tokens, request_id=f"fake_{len(self.calls)}", cost=self.cost)
 
     async def structured(self, spec: CallSpec, schema: type[T]) -> tuple[T, Usage]:
         self.calls.append(spec)
