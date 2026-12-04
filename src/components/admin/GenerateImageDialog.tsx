@@ -2,24 +2,22 @@
 
 import { useState } from "react";
 import { saveGeneratedAlt } from "@/app/admin/_actions/shared";
-import { Alert, Button, Field, Input, Spinner } from "@/components/ui/form";
+import { Alert, Button, Field, Input, Spinner, Textarea } from "@/components/ui/form";
 import type { FeaturedImage } from "@/db/schema";
+import { defaultPrompt, inlinePrompt, simpleRequest } from "@/lib/media-gen/simple";
 import { Dialog } from "./Dialog";
 import { mediaApi, useCapabilities, useJob, isActive, type OutputView } from "./media-gen/client";
-import { purposeById } from "@/lib/media-gen/catalog";
-import { rememberEnhancement, rememberedEnhancement, withEnhancement } from "./media-gen/enhancement";
-import { canSubmit, GenerationForm, initialValues, requestBody, type FormValues } from "./media-gen/GenerationForm";
 import { JobProgress } from "./media-gen/JobProgress";
 import { JobResults } from "./media-gen/JobResults";
 
 export type GenerateOptions = {
   enabled: boolean;
   reason?: string;
-  /** The saved post being edited: generation can then start from the article. */
+  /** The saved post being edited: the job is linked to it. */
   postId?: string | null;
-  /** The saved static page being edited (D-143): the job is linked to it and the crew reads its text. */
+  /** The saved static page being edited (D-143): the job is linked to it. */
   pageSlug?: string | null;
-  /** The article's section headings (sectionHeadings): in the prompt when it is used as written. */
+  /** The article's section headings (sectionHeadings). Not part of the prompt since 2026-12-04 (they came out as posters). */
   sections?: string[];
   /** "Generate video" (GenerateVideoDialog); absent on surfaces that only take images. */
   video?: { enabled: boolean; reason?: string; destinations?: { id: string; label: string }[] };
@@ -32,25 +30,11 @@ export type GenerateOptions = {
   body?: string;
 };
 
-/**
- * The prompt a cover starts from when it cannot start from a saved article (a page, or a post not saved yet): its
- * title, summary and `##` section headings, so the model names what the content covers instead of guessing.
- */
-export function defaultPrompt(title: string, summary: string, sections: string[] = []): string {
-  const heads = sections.filter(Boolean);
-  const parts = [`A cover illustration for a technology article titled "${title.trim() || "Untitled"}".`, summary.trim(), heads.length ? `Its sections: ${heads.join("; ")}.` : ""];
-  return parts.filter(Boolean).join(" ");
-}
-
-/** Prompt for an image inside the article: about the text being illustrated, not the whole post. */
-export function inlinePrompt(title: string, hint: string): string {
-  const parts = [`An illustration for a section of a technology article titled "${title.trim() || "Untitled"}".`, hint.trim() ? `The section is about: ${hint.trim()}` : ""];
-  return parts.filter(Boolean).join(" ");
-}
+export { defaultPrompt, inlinePrompt, SIMPLE_ASPECT, simpleRequest } from "@/lib/media-gen/simple";
 
 /**
- * Generate images in the background, choose one, then Use as cover / Insert. The job keeps running if the dialog is
- * closed; every image it keeps is in the media library. The post changes only when the author saves it.
+ * Generate an image in the background from one prompt box, then Use as cover / Insert. The job keeps running if the
+ * dialog is closed; the image it keeps is in the media library. The post changes only when the author saves it.
  */
 export function GenerateImageDialog({
   open,
@@ -77,31 +61,12 @@ export function GenerateImageDialog({
   acceptLabel?: string;
   /** In-article images: the selected text or section to illustrate. Set (even empty) to use the in-article prompt. */
   hint?: string;
-  /** The image type to start with (an image plan's suggestion, D-143); default: a cover, or an illustration with a hint. */
+  /** What the image is for (recorded on the job; an image plan's suggestion, D-143); default: a cover, or an illustration with a hint. */
   purpose?: string;
 }) {
-  const fromArticle = hint === undefined && Boolean(options.postId);
   const purposeId = purpose ?? (hint === undefined ? "featured" : "illustration");
-  const article = options.postId ? { title, summary, sections: options.sections } : null;
-  // "Improve my prompt with AI" starts as the person last left it in this browser (on by default).
-  const start = (): FormValues =>
-    withEnhancement(
-      initialValues({
-        purpose: purposeId,
-        // The purpose's look is chosen visibly, so it also applies when the prompt is used as written (Explainer for covers).
-        preset: purposeById(purposeId).preset ?? "",
-        source: fromArticle ? "summary" : "prompt",
-        prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary, options.sections)) : inlinePrompt(title, hint),
-        // One image unless the person asks for more ("Number of images"; owner request 2026-12-01).
-      }),
-      rememberedEnhancement(),
-      article,
-    );
-  const [values, setValues] = useState<FormValues>(start);
-  const change = (v: FormValues) => {
-    if (v.enhance !== values.enhance) rememberEnhancement(v.enhance);
-    setValues(v);
-  };
+  const start = () => (hint === undefined ? defaultPrompt(title, summary) : inlinePrompt(title, hint));
+  const [prompt, setPrompt] = useState(start);
   const [jobId, setJobId] = useState<string | null>(null);
   const [choice, setChoice] = useState<{ id: string; alt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,12 +74,12 @@ export function GenerateImageDialog({
   const { caps, error: capsError } = useCapabilities(open);
   const { job, error: jobError, refresh } = useJob(open ? jobId : null);
 
-  // Each time the dialog opens, start from the article's current title and summary.
+  // Each time the dialog opens, start again from the article's current title and summary.
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setValues(start());
+      setPrompt(start());
       setJobId(null);
       setChoice(null);
       setError(null);
@@ -130,7 +95,7 @@ export function GenerateImageDialog({
     setBusy(true);
     setError(null);
     try {
-      const r = await mediaApi<{ job: { id: string }; existing: boolean }>("/jobs", "POST", requestBody(values, caps, { postId: options.postId, pageSlug: options.pageSlug, context }));
+      const r = await mediaApi<{ job: { id: string }; existing: boolean }>("/jobs", "POST", simpleRequest(prompt, caps, { purpose: purposeId, postId: options.postId, pageSlug: options.pageSlug, context }));
       setJobId(r.job.id);
       setChoice(null);
     } catch (e) {
@@ -167,7 +132,7 @@ export function GenerateImageDialog({
       {jobId && done ? (
         <>
           <Button type="button" variant="secondary" onClick={() => setJobId(null)} disabled={busy}>
-            Change the request
+            Edit the prompt
           </Button>
           <Button type="button" variant="secondary" onClick={generate} disabled={busy || !caps}>
             Generate again
@@ -180,7 +145,7 @@ export function GenerateImageDialog({
         </>
       ) : (
         !jobId && (
-          <Button type="button" onClick={generate} disabled={busy || !canSubmit(values, caps, Boolean(options.postId))}>
+          <Button type="button" onClick={generate} disabled={busy || !caps?.image.enabled || prompt.trim().length < 10}>
             {busy ? "Starting…" : "Generate"}
           </Button>
         )
@@ -194,12 +159,14 @@ export function GenerateImageDialog({
         {(error || capsError || jobError) && <Alert>{error ?? capsError ?? jobError}</Alert>}
         {!jobId && !caps && !capsError && (
           <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-            <Spinner /> Asking LiteLLM what the image model offers…
+            <Spinner /> Getting ready…
           </p>
         )}
         {!jobId && caps && !caps.image.enabled && <Alert tone="info">{caps.image.reason}</Alert>}
         {!jobId && caps?.image.enabled && (
-          <GenerationForm values={values} onChange={change} caps={caps} article={article} disabled={busy} idPrefix="dlg-img" fixedPurpose={false} compact />
+          <Field label="Describe the image" htmlFor="gen-prompt" hint={`Prefilled from the title and ${hint === undefined ? "summary" : "the text you selected or the section you are in"}. Edit it freely: it is sent to the image model as written. One 16:9 image.`}>
+            <Textarea id="gen-prompt" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={4000} disabled={busy} data-autofocus />
+          </Field>
         )}
         {jobId && job && <JobProgress job={job} onChanged={refresh} />}
         {running && !job && (

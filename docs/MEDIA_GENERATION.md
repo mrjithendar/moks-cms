@@ -52,6 +52,21 @@ guessed from a model's name; you declare it:
 Check each option once with your model: what LiteLLM passes on differs by provider. A slow model or several large
 images may also need a longer "Image request timeout" (Generation limits; 90 s per request unless set).
 
+## The editor's Generate (D-146, 2026-12-04)
+
+The ✨ Generate buttons in the post and page editors (the cover, an image in the text, a Plan images suggestion) and the
+automatic cover of a calendar draft send one simple request (`src/lib/media-gen/simple.ts`): **one prompt box**,
+prefilled with the title and summary and a plain style line (*"Editorial cover illustration for a technology article
+titled "…". <summary>. Clean, modern, professional style suitable for a blog header. No text, letters, logos or
+watermarks."*), sent **as written**, **one 16:9 image**, no style preset, no prompt rewriting, no review. The job still
+runs in image_generation_flow through LiteLLM, and the flow writes the alt text from the finished image.
+
+Why: the covers the owner liked (2026-11) came from the same model (Gemini 3.1 Flash Image at 1K) with exactly that
+prompt at 16:9 (1376×768). Since 2026-12-01 the prompt also carried the article's section headings and a look with
+labels, and the model drew posters of headings with misspelled words, at 3:2. For a Gemini model LiteLLM's exact 16:9
+size is offered (`1376x768`, see `media_controls` below; an admin's own `sizes` still win). Every option (looks,
+purposes, "Improve my prompt with AI", review, count, shape) stays in **Media → Generate**.
+
 ## How a job runs
 
 ```
@@ -151,8 +166,8 @@ The post or page changes only when it is saved.
 ## Infographics (D-141)
 
 Infographics are **drawn by the web app**, not by the image model, so every label and number is exactly what the
-author wrote. In the post and page editors: 📊 in the toolbar or Insert → *Infographic* (inline; portrait by default),
-and *Make an infographic cover* under Featured image (landscape).
+author wrote. In the post and page editors: 📊 in the toolbar or Insert → *Infographic* (inline; portrait by default).
+(The Featured image panel's *Make an infographic cover* / *Use an infographic instead* was removed on 2026-12-04, D-146.)
 
 1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, architecture or flow,
    or "Choose for me"),

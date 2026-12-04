@@ -33,6 +33,8 @@ const { mediaJobHandler } = await import("@/lib/media-gen/direct");
 const { aiLabelsOn, mediaIdOf } = await import("@/lib/media-gen/labels");
 const { resolveImage, storeUpload } = await import("@/lib/media");
 const { requestBody, initialValues } = await import("@/components/admin/media-gen/GenerationForm");
+const { defaultPrompt, simpleRequest } = await import("@/components/admin/GenerateImageDialog");
+const { imageControls } = await import("@/lib/media-gen/capabilities");
 
 const admin: Actor = { id: "admin", role: "admin", label: "admin@example.com" };
 const author: Actor = { id: "author", role: "author", label: "a@example.com" };
@@ -264,6 +266,34 @@ describe("jobs for static pages", () => {
     const v = initialValues({ prompt: PROMPT });
     expect(requestBody(v, caps, { pageSlug: "platform" })).toMatchObject({ pageSlug: "platform", source: "prompt" });
     expect(requestBody(v, caps, { pageSlug: "platform", postId: "0f8fad5b-d9cb-469f-a165-70867728950e" }).pageSlug).toBeUndefined();
+  });
+});
+
+// Owner 2026-12-04: "not satisfied", "10 days back images were good", "I don't want a bunch of options". The November
+// covers were the same model (Gemini 3.1 Flash Image, 1K) with one plain prompt at 16:9; the dialog is back to that.
+describe("the editor's simple Generate", () => {
+  it("offers Gemini's own sizes, 16:9 first, when LiteLLM says the alias is a Gemini model", () => {
+    const info = { alias: "moks-cms-image", mode: "image_generation", model: "gemini/gemini-3.1-flash-image", supportedEndpoints: [], supportedModalities: [], supportsVision: false, controls: null, outputCostPerImage: null };
+    expect(imageControls(info).sizes).toEqual(["1376x768", "1024x1024", "768x1376", "1264x848", "848x1264"]);
+    expect(imageControls(info).aspects[0]).toEqual({ size: "1376x768", label: "16:9" });
+    expect(imageControls({ ...info, model: "openai/gpt-image-1" }).sizes).toEqual(["1024x1024", "1536x1024", "1024x1536"]);
+    expect(imageControls({ ...info, controls: { sizes: ["1024x1024"] } }).sizes).toEqual(["1024x1024"]); // an admin's list wins
+  });
+
+  it("sends the prompt as written: one 16:9 image, no preset, no rewriting, no review", async () => {
+    await db.insert(schema.authorProfile).values({ userId: "author", slug: "writer", displayName: "A" });
+    const [p] = await db.insert(schema.post).values({ collection: "news", slug: "x9g", title: "Graviton5 X9g and X9gd Instances", description: "Up to 3 TiB of DDR5 on Arm.", body: "## Sizes\nText.", category: "kubernetes", contentType: "news", authorId: "author", status: "draft" }).returning();
+    const { caps } = await deps();
+    const prompt = defaultPrompt(p!.title, p!.description);
+    const body = simpleRequest(prompt, caps, { purpose: "featured", postId: p!.id, pageSlug: "ignored", context: "posts/news/x9g" });
+    expect(body).toMatchObject({ purpose: "featured", source: "prompt", size: "1376x768", count: 1, mode: "crew", enhance: false, review: false, pageSlug: undefined });
+    const { job } = await jobs.createJob(person(author), body, await deps());
+    expect(job).toMatchObject({ preset: null, postId: p!.id, requestedCount: 1, request: expect.objectContaining({ size: "1376x768", enhance: false, review: false }) });
+    await db.update(schema.mediaGenerationJob).set({ status: "queued", runId: "run-1" }).where(eq(schema.mediaGenerationJob.id, job.id));
+    const forAgent = await callbacks.mediaJobForAgent(job.id, "run-1");
+    // What the image model gets: the words, then only the logo rule. No look, no section headings, no labels.
+    expect(forAgent.asWritten).toBe(`${prompt} Avoid: logos, brand marks, mascots.`);
+    expect(forAgent).toMatchObject({ enhance: false, review: false, count: 1, size: "1376x768" });
   });
 });
 

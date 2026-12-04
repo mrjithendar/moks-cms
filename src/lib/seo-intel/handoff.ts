@@ -41,7 +41,7 @@ export function cleanCrewBody(raw: string): string {
   return inner.join("\n").trim();
 }
 
-type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
+type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
 
 const asObj = (v: unknown): Record<string, unknown> | null => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : (v as Record<string, unknown> | null));
 
@@ -52,7 +52,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const [r] = rowsOf<HandoffRow>(
     await db.execute(sql`
       select d.id, d.article_id, d.collection, d.kind, d.status, d.calendar_id, d.document, d.base_snapshot,
-        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description,
+        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title,
         p.featured_image as p_featured_image,
         p.author_id, u.role as author_role, u.email as author_email
       from seo_drafts d join post p on p.id = d.article_id join "user" u on u.id = p.author_id
@@ -76,15 +76,14 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   await db.execute(sql`update seo_drafts set status = 'superseded', summary = ${`Moved into the CMS editor (post version ${row.version}).`}, updated_at = now() where id = ${draftId} and status = 'ready_for_review'`);
   await db.execute(sql`update seo_editorial_calendar set status = 'in_review', updated_at = now() where id = ${r.calendar_id} and status in ('approved', 'drafting')`);
 
-  // Automatically generate a featured cover image via `image_generation_flow` when the post has none yet.
+  // Automatically generate a featured cover image via `image_generation_flow` when the post has none yet: the same
+  // simple request as the editor's Generate (lib/media-gen/simple.ts, owner 2026-12-04), one 16:9 image from the title
+  // and summary as written.
   let imageJobId: string | null = null;
   if (!r.p_featured_image) {
     try {
-      const { createJob } = await import("../media-gen/jobs");
-      const created = await createJob(
-        { kind: "person", actor },
-        { kind: "image", purpose: "featured", source: "summary", prompt: "", postId: r.article_id, count: 1, mode: "crew", review: true, enhance: true },
-      );
+      const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
+      const created = await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(title || r.p_title, meta || r.p_description), null, { purpose: "featured", postId: r.article_id }));
       imageJobId = created.job.id;
     } catch (err) {
       log.warn("automatic featured image generation skipped", { operation: "seo_handoff_image", articleId: r.article_id, err });
