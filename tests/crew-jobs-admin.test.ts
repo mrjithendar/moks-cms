@@ -58,10 +58,12 @@ describe("old crew jobs addresses", () => {
 });
 
 describe("the menu", () => {
-  it("has no Newsroom group and no jobs; flows, runs, crews and content sit under AI & SEO", () => {
+  it("has no Newsroom group and no jobs; flows, runs and crews sit under AI & SEO, content under the editorial calendar", () => {
     expect(MENU_GROUPS.map((g) => g.id)).not.toContain("newsroom");
     const place = new Map(MENU_PLACES);
-    for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews", "/admin/content/sources", "/admin/content/topics", "/admin/content/profiles", "/admin/content/analytics"]) expect(place.get(href)?.group, href).toBe("ai");
+    for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews"]) expect(place.get(href)?.group, href).toBe("ai");
+    // Tabs of Editorial calendar → Settings since 2026-12-04, not menu entries.
+    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles", "/admin/content/analytics"]) expect(place.has(href), href).toBe(false);
     expect(MENU_PLACES.some(([href]) => href.startsWith("/admin/news") || href.startsWith("/admin/crewai/jobs"))).toBe(false);
     expect(MENU_PLACES.some(([, p]) => /\bjobs?\b/i.test(`${p.title ?? ""} ${p.heading ?? ""}`))).toBe(false);
   });

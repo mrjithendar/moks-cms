@@ -11,7 +11,7 @@ import { CalendarItemFields, type CalendarBrief } from "@/components/seo/Calenda
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { AutomationBanner } from "@/components/editorial/AutomationBanner";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { CalendarViews, calendarSettingsHref, type CalendarPhaseTab } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
@@ -20,7 +20,6 @@ import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
-import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Editorial calendar" };
 
@@ -54,6 +53,15 @@ function gridChipClass(i: CalendarItem): string {
   return GRID_CHIP.planned;
 }
 
+/** The ?phase= value for a phase filter: Scheduled (the landing tab) needs none, every phase ("") is "all". */
+const phaseParam = (phase: string) => (phase === "scheduled" ? "" : phase || "all");
+
+const EMPTY_TAB: Record<string, string> = {
+  scheduled: "No item has a date yet. Give an unscheduled item a date with Schedule, or add one below.",
+  unscheduled: "Every item has a date.",
+  published: "No calendar item is published yet.",
+};
+
 /** "past": dated items whose date has passed while their post is not scheduled (System status links here). */
 const DUE = { past: "Past their date" } as const;
 type Filters = { phase: string; source: string; category: string; cluster: string; draft: string; due: string; q: string; sort: Sort };
@@ -61,7 +69,8 @@ type Filters = { phase: string; source: string; category: string; cluster: strin
 function readFilters(sp: Record<string, string | undefined>): Filters {
   const pick = (v: string | undefined, allowed: readonly string[]) => (v && allowed.includes(v) ? v : "");
   return {
-    phase: pick(sp.phase, PHASES),
+    // Scheduled is the landing tab; "" (shown as ?phase=all) is every phase.
+    phase: sp.phase === "all" ? "" : pick(sp.phase, PHASES) || "scheduled",
     source: pick(sp.source, Object.keys(SOURCE_LABEL)),
     category: (sp.category ?? "").slice(0, 60),
     cluster: (sp.cluster ?? "").slice(0, 200),
@@ -360,9 +369,14 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   const keep = (over: Record<string, string>) => {
     const q = new URLSearchParams();
-    for (const [k, v] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...f, ...over })) if (v && !(k === "sort" && v === "date")) q.set(k, v);
+    for (const [k, raw] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...f, ...over })) {
+      const v = k === "phase" ? phaseParam(raw) : raw;
+      if (v && !(k === "sort" && v === "date")) q.set(k, v);
+    }
     return `?${q.toString()}`;
   };
+  const phaseHrefs = Object.fromEntries((["", ...PHASES] as const).map((p) => [p || "all", keep({ phase: p })]));
+  const phaseCounts = Object.fromEntries((["", ...PHASES] as const).map((p) => [p || "all", counts[p || "all"]]));
   const filtered = !!(f.source || f.category || f.cluster || f.draft || f.due || f.q);
   const select = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
 
@@ -371,23 +385,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       <AdminHeader
         title="Editorial calendar"
         description="Plan blog and news items. The SEO agent writes each draft (new_article_flow) and its cover (image_generation_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
-        actions={<Link href={settingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
+        actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
-      <CalendarViews current="calendar" />
-      <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={settingsHref("editorial-publishing")} />
-
-      <nav aria-label="Phase" className="mb-4 flex flex-wrap gap-1 border-b border-line">
-        {(["", ...PHASES] as const).map((p) => (
-          <Link
-            key={p || "all"}
-            href={keep({ phase: p })}
-            aria-current={f.phase === p ? "page" : undefined}
-            className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium capitalize ${f.phase === p ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
-          >
-            {p || "All"} <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-xs tabular-nums text-fg-muted">{counts[p || "all"]}</span>
-          </Link>
-        ))}
-      </nav>
+      <CalendarViews current={(f.phase || "all") as CalendarPhaseTab} hrefs={phaseHrefs} counts={phaseCounts} />
+      <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={calendarSettingsHref("editorial-publishing")} />
 
       <CalendarWritingPoller items={writingItems} />
 
@@ -408,7 +409,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="view" value={view} />
           {sp.month && <input type="hidden" name="month" value={sp.month} />}
           {sp.week && <input type="hidden" name="week" value={sp.week} />}
-          {f.phase && <input type="hidden" name="phase" value={f.phase} />}
+          {phaseParam(f.phase) && <input type="hidden" name="phase" value={phaseParam(f.phase)} />}
           <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">
             Search
             <input type="search" name="q" defaultValue={f.q} placeholder="Title, cluster or category" className={select} />
@@ -434,9 +435,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               {Object.entries(DUE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
+          <label className="grid max-w-full grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-fg-muted">
             Category
-            <select name="category" defaultValue={f.category} className={select}>
+            {/* A long category name must not widen the page on a phone. */}
+            <select name="category" defaultValue={f.category} className={`${select} max-w-full`}>
               <option value="">Any category</option>
               {categories.map((c) => {
                 const lbl = categoryOptions.find((o) => o.slug === c)?.label;
@@ -464,6 +466,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
 
+      {/* Unscheduled items have no date, so the Unscheduled tab has no month or week grid. */}
+      {f.phase !== "unscheduled" && (
       <Section title={view === "month" ? `Calendar · ${month}` : `Calendar · ${range.from} – ${range.to}`}>
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span><strong className="font-semibold text-fg tabular-nums">{scheduledThisWeek}</strong> scheduled this week</span>
@@ -560,8 +564,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           })}
         </ol>
       </Section>
+      )}
 
-      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Click a calendar chip or expand an item to edit its brief, generate or improve its draft, and schedule it.">
+      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description={`${f.phase === "unscheduled" ? "Expand an item" : "Click a calendar chip or expand an item"} to edit its brief, generate or improve its draft, and schedule it.`}>
         <CalendarBulkBar
           visibleIds={shown.map((i) => i.id)}
           categories={categoryOptions.map((c) => ({ value: c.slug, label: c.label }))}
@@ -583,7 +588,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             ))}
           </div>
         ) : (
-          <Empty>{filtered || f.phase ? "No item matches these filters." : "The calendar is empty. Add an idea below."}</Empty>
+          <Empty>{filtered ? "No item matches these filters." : EMPTY_TAB[f.phase] ?? "The calendar is empty. Add an idea below."}</Empty>
         )}
       </Section>
 

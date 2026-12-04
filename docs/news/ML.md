@@ -67,7 +67,7 @@ through the SEO optimisation flow). When pgvector is not available, novelty is 1
   LLM cap); its cost is booked to the job or ingest run.
 - Bootstrap: "Bootstrap labels with Claude" (the button's name; it uses the same fast model) labels up to 1,000 recent
   items once (≈ 50 calls of 20 items).
-- Training: `news_train_flow`, on demand (AI & SEO → Content topics → *Retrain now*; restored 2026-12-04 after #273
+- Training: `news_train_flow`, on demand (Editorial calendar → Settings → Content topics → *Retrain now*; restored 2026-12-04 after #273
   removed it) or on a schedule an admin adds under Flows → Schedules (none is built in), from the LLM's labels plus the
   owner's category corrections (human labels win).
   1. Grouped hold-out: ≈ 20 % of the rows, whole clusters at a time (two reports of one story never sit on both sides).

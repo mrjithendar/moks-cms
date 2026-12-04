@@ -1,6 +1,6 @@
 # Sources
 
-AI & SEO → Content sources. A source is a feed or official API content flows read (for news and for other content); nothing is hard-coded.
+Editorial calendar → Settings → Content sources (`/admin/content/sources`; under AI & SEO until 2026-12-04). A source is a feed or official API content flows read (for news and for other content); nothing is hard-coded.
 
 ## Types
 

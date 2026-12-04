@@ -64,14 +64,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/search", label: "Search performance", section: "Insights" },
           { href: "/admin/analytics", label: "Visitor analytics", section: "Insights" },
           { href: "/admin/page-insights", label: "Page insights", section: "Insights" },
-          { href: "/admin/content/sources", label: "Content sources", section: "Insights" },
-          { href: "/admin/content/topics", label: "Content topics", section: "Insights" },
-          { href: "/admin/content/profiles", label: "Content profiles & playground", section: "Insights" },
-          { href: "/admin/content/analytics", label: "Content analytics", section: "Insights" },
-          { href: "/admin/keywords", label: "Keywords", section: "Insights" },
-          { href: "/admin/recommendations", label: "Recommendations", section: "Insights" },
-          { href: "/admin/content-audit", label: "Content audit", section: "Insights" },
-          { href: "/admin/links", label: "Internal linking", section: "Insights" },
+          // Content sources, content topics, profiles, content analytics, keywords, recommendations, content audit and
+          // internal linking are tabs of Editorial calendar → Settings (owner, 2026-12-04), not menu entries
+          // (lib/admin-menu.ts MENU_HOMES marks the calendar as current there).
           { href: "/admin/backlinks", label: "Backlinks", section: "Insights" },
           { href: "/admin/ai-visibility", label: "AI visibility", section: "Insights" },
           { href: "/admin/technical", label: "Technical health", section: "Insights" },

@@ -94,9 +94,11 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/messages", { group: "comments" }],
   ["/admin/bookings", { group: "comments" }],
 
-  // The flows (content flows, custom and built-in) and the crews they run, their runs, what they write from, the models
-  // and data, and what the site measures (traffic, content, authority). No jobs since 2026-11-23: a crew job is a content
-  // flow, under Flows. Its settings are in Settings (AI & models, SEO agent, Assistants, Search & SEO) since 2026-11-26.
+  // The flows (content flows, custom and built-in) and the crews they run, their runs, the models and data, and what
+  // the site measures (traffic, authority). No jobs since 2026-11-23: a crew job is a content flow, under Flows. Its
+  // settings are in Settings (AI & models, SEO agent, Assistants, Search & SEO) since 2026-11-26. The content pages
+  // (sources, topics, profiles, analytics, keywords, recommendations, audit, internal linking) are tabs of Editorial
+  // calendar → Settings since 2026-12-04 (MENU_HOMES).
   ["/admin/crewai", { group: "ai", title: "CrewAI console", heading: "Flows & crews" }],
   ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
   ["/admin/crewai/runs", { group: "ai", title: "Runs" }],
@@ -105,14 +107,6 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/crewai/categories", { group: "ai", title: "Categories" }],
   ["/admin/automation/skills", { group: "ai" }],
   ["/admin/crewai/config", { group: "ai", title: "Configuration" }],
-  ["/admin/content/sources", { group: "ai", title: "Content sources", heading: "Content" }],
-  ["/admin/content/topics", { group: "ai", title: "Topics" }],
-  ["/admin/content/profiles", { group: "ai", title: "Profiles & playground" }],
-  ["/admin/content/analytics", { group: "ai", title: "Content analytics" }],
-  ["/admin/keywords", { group: "ai" }],
-  ["/admin/recommendations", { group: "ai" }],
-  ["/admin/content-audit", { group: "ai" }],
-  ["/admin/links", { group: "ai" }],
   ["/admin/search", { group: "ai", heading: "Traffic" }],
   ["/admin/analytics", { group: "ai" }],
   ["/admin/page-insights", { group: "ai" }],
@@ -249,7 +243,22 @@ function fit(item: NavItem, pathname: string, query: Query): number {
   return path.length * 2 + 1;
 }
 
-/** The one current page among `items`, or undefined when the address is none of them. */
+/**
+ * Pages that are tabs of another page instead of menu entries: while one is open, the menu marks its home as current.
+ * Editorial calendar → Settings holds the content pages that were under AI & SEO → Content (owner, 2026-12-04).
+ */
+export const MENU_HOMES: [path: string, home: string][] = [
+  ["/admin/content/sources", "/admin/calendar"],
+  ["/admin/content/topics", "/admin/calendar"],
+  ["/admin/content/profiles", "/admin/calendar"],
+  ["/admin/content/analytics", "/admin/calendar"],
+  ["/admin/keywords", "/admin/calendar"],
+  ["/admin/recommendations", "/admin/calendar"],
+  ["/admin/content-audit", "/admin/calendar"],
+  ["/admin/links", "/admin/calendar"],
+];
+
+/** The one current page among `items`, or undefined when the address is none of them (nor a tab of one: MENU_HOMES). */
 export function currentOf<T extends NavItem>(items: T[], pathname: string, query?: Query): T | undefined {
   let best: T | undefined;
   let bestFit = -1;
@@ -260,7 +269,9 @@ export function currentOf<T extends NavItem>(items: T[], pathname: string, query
       bestFit = f;
     }
   }
-  return best;
+  if (best) return best;
+  const home = MENU_HOMES.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1];
+  return home ? items.find((i) => i.href === home) : undefined;
 }
 
 // --- Filter ---------------------------------------------------------------------------------------------------------

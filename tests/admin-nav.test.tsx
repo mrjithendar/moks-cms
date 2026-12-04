@@ -9,7 +9,7 @@ import type { NavItem, NavPrefs } from "@/lib/admin-menu";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let pathname = "/admin/keywords";
+let pathname = "/admin/backlinks";
 let search = "";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ usePathname: () => pathname, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push }) }));
@@ -27,7 +27,7 @@ const ITEMS: NavItem[] = [
   { href: "/admin/media", label: "Media", section: "Content" },
   { href: "/admin/categories", label: "Categories", section: "Content" },
   { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial & AI" },
-  { href: "/admin/keywords", label: "Keywords", section: "Insights" },
+  { href: "/admin/backlinks", label: "Backlinks", section: "Insights" },
   { href: "/admin/search", label: "Search performance", section: "Insights" },
   { href: "/admin/comments", label: "Comments", badge: 4, section: "Community" },
   { href: "/admin/messages", label: "Messages", badge: 2, section: "Community" },
@@ -67,7 +67,7 @@ let written = "";
 const cookie = () => readNavPrefs(new RegExp(`^${NAV_PREFS_COOKIE}=([^;]+)`).exec(written)?.[1]);
 
 beforeEach(() => {
-  pathname = "/admin/keywords";
+  pathname = "/admin/backlinks";
   search = "";
   wideScreen = true;
   push.mockClear();
@@ -95,10 +95,10 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(by.posts!.items.map((i) => i.title)).toEqual(["All posts", "Add new post", "Categories", "Review queue"]);
     expect(by.posts!.items.map((i) => i.label)).toEqual(["Posts", "New post", "Categories", "Review queue"]);
     expect(by.posts!.items.map((i) => i.heading)).toEqual([undefined, undefined, undefined, "Editorial"]); // the editorial pages sit under Posts
-    // AI & SEO: flows and crews, content, what the site measures; a sub-heading sits on the first page under it. Its
+    // AI & SEO: flows and crews, what the site measures (the content pages are tabs of Editorial calendar → Settings); a sub-heading sits on the first page under it. Its
     // settings are in Settings since 2026-11-26.
     expect(by.ai!.label).toBe("AI & SEO");
-    expect(by.ai!.items.map((i) => [i.title, i.heading])).toEqual([["Skills", "Flows & crews"], ["Keywords", "Content"], ["Search performance", "Traffic"]]);
+    expect(by.ai!.items.map((i) => [i.title, i.heading])).toEqual([["Skills", "Flows & crews"], ["Search performance", "Traffic"], ["Backlinks", "Authority & health"]]);
     expect(by.comments!.items.map((i) => i.title)).toEqual(["All comments", "Messages", "Bookings"]);
     expect(by.appearance!.items.map((i) => i.title)).toEqual(["Customise", "Typography & colours"]);
     expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General & appearance", "Editorial calendar"]); // every setting, by category
@@ -149,19 +149,25 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=footer"))?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/appearance")?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/nowhere")).toBeUndefined();
+    // A page that is a tab of another (MENU_HOMES: the content pages under Editorial calendar → Settings) marks that page.
+    const tabs = [...ITEMS, { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial & AI" }];
+    expect(currentOf(tabs, "/admin/keywords/tracked")?.href).toBe("/admin/calendar");
+    expect(currentOf(tabs, "/admin/content/sources")?.href).toBe("/admin/calendar");
+    expect(currentOf(tabs, "/admin/links")?.href).toBe("/admin/calendar");
+    expect(currentOf(tabs, "/admin/linkset")).toBeUndefined();
   });
 
   it("filters by every word typed, across names, short names, sub-headings and groups", () => {
     const menu = arrangeMenu(ITEMS);
     const found = (text: string) => filterMenu(menu, text).map((m) => m.entry.label);
-    expect(found("key")).toEqual(["Keywords"]);
+    expect(found("back")).toEqual(["Backlinks"]);
     expect(found("add new")).toEqual(["New post"]);
     expect(found("traffic")).toEqual(["Search performance"]);
     expect(found("comments")).toEqual(["Comments", "Messages", "Bookings"]);
     expect(found("HELP")).toEqual(["User manual"]);
     expect(found("  ")).toEqual([]);
     expect(found("zzz")).toEqual([]);
-    expect(filterMenu(menu, "key")[0]!.group).toBe("AI & SEO");
+    expect(filterMenu(menu, "back")[0]!.group).toBe("AI & SEO");
     expect(found("settings editorial")).toEqual(["Editorial calendar settings"]); // found by its group and name
   });
 
@@ -185,7 +191,7 @@ describe("admin sidebar", () => {
     expect(list("dashboard").querySelector("a")!.getAttribute("href")).toBe("/admin");
     // The group holding the current page is marked.
     expect(header("ai").className).toContain("md:bg-accent-soft");
-    expect(currentLink()!.textContent).toBe("Keywords");
+    expect(currentLink()!.textContent).toBe("Backlinks");
 
     act(() => header("posts").click());
     expect(header("posts").getAttribute("aria-expanded")).toBe("true");
@@ -301,15 +307,15 @@ describe("admin sidebar", () => {
 
   it("filters the menu by name; Enter opens the first match and Escape clears", () => {
     render();
-    type("key");
+    type("back");
     expect(container.querySelector("[data-group]")).toBeNull();
     const results = [...container.querySelectorAll("[data-results] a")];
-    expect(results.map((a) => a.getAttribute("href"))).toEqual(["/admin/keywords"]);
+    expect(results.map((a) => a.getAttribute("href"))).toEqual(["/admin/backlinks"]);
     expect(results[0]!.textContent).toContain("AI & SEO");
     act(() => {
       container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    expect(push).toHaveBeenCalledWith("/admin/keywords");
+    expect(push).toHaveBeenCalledWith("/admin/backlinks");
 
     type("zzz");
     expect(container.querySelector("[data-results]")!.textContent).toContain("No page matches");
@@ -339,8 +345,8 @@ describe("admin sidebar", () => {
   });
 
   it("starts with the pins the server read from the cookie", () => {
-    render({ rail: false, pins: ["/admin/keywords", "/admin/gone", "/admin/messages"] });
-    expect([...list("pinned").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Keywords", "Messages2 pending"]);
+    render({ rail: false, pins: ["/admin/backlinks", "/admin/gone", "/admin/messages"] });
+    expect([...list("pinned").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Backlinks", "Messages2 pending"]);
     expect(list("pinned").hidden).toBe(false);
   });
 
@@ -379,7 +385,7 @@ describe("admin sidebar", () => {
     });
     expect(list("appearance").hidden).toBe(true); // no hover menus on a phone
     const menuButton = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-controls") === "admin-nav")!;
-    expect(menuButton.textContent).toContain("Menu · Keywords");
+    expect(menuButton.textContent).toContain("Menu · Backlinks");
     expect(menuButton.textContent).toContain("9"); // 3 + 4 + 2 waiting
   });
 

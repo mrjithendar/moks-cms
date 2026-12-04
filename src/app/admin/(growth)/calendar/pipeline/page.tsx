@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { AutomationOverview } from "@/components/editorial/AutomationOverview";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { automationOverview, pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
-import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Editorial pipeline" };
 export const dynamic = "force-dynamic";
@@ -30,7 +29,7 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
-            <Link className="hover:underline" href={`/admin/calendar#item-${r.id}`}>
+            <Link className="hover:underline" href={`/admin/calendar?phase=all#item-${r.id}`}>
               {r.title}
             </Link>
           </p>
@@ -87,7 +86,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const [overview, rows] = await Promise.all([automationOverview(days), pipelineRows()]);
   return (
     <>
-      <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={settingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
+      <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
       <CalendarViews current="pipeline" />
       <AutomationOverview o={overview} timeZone={tz} windows={WINDOWS.map((d) => ({ days: d, href: `/admin/calendar/pipeline?days=${d}` }))} />
       <div className="space-y-6">

@@ -138,7 +138,7 @@ export function CalendarItemCard({
               {title}
             </button>
             {!open && (
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <div className="flex max-w-full flex-wrap items-center gap-1.5">
                 {["none", "outline", "failed"].includes(draft) && (
                   <ApiButton url={`${base}/draft`} label={draft === "failed" ? "Retry draft" : "Generate"} variant="secondary" confirm={draft === "none" ? undefined : "Start the SEO agent on this draft?"} />
                 )}
