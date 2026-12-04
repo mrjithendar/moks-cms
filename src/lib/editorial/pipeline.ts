@@ -1,0 +1,474 @@
+import { sql } from "drizzle-orm";
+import { getDb, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { site } from "@/config/site";
+import { audit } from "../audit";
+import { log } from "../log";
+import { publishIssues, publishPost, updatePost, PostError, type Actor } from "../posts";
+import { OUTLINE_MARKER } from "../seo-intel/calendar";
+import { getEditorialSettings, type EditorialSettings } from "./settings";
+import { conflictAt, findSlot, type SlotRules } from "./slots";
+import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
+
+/**
+ * The editorial pipeline (D-148). Every calendar item carries a state:
+ *
+ *   topic_selected → calendar_created → article_research → article_drafted → images_generated → content_validated
+ *     → scheduled → published
+ *   failures: research_failed, generation_failed, image_generation_failed, validation_failed, publish_failed, cancelled
+ *
+ * Writing and images run in the SEO agent's flow pods (new_article_flow, image_generation_flow); this module only
+ * moves items between states, short database work the web app's worker tick can do. What happens after
+ * `content_validated` is the admin's publishing policy (settings.ts): nothing schedules itself unless the admin chose
+ * "Fully automated publishing", and the emergency pause stops that too.
+ *
+ * `schedule_origin` says who controls an item's schedule: null (nobody yet: automation may schedule it), "automation"
+ * (the policy scheduled it), "person" (a person scheduled or unscheduled it: automation leaves it alone).
+ */
+export const PIPELINE_STATES = [
+  "topic_selected",
+  "calendar_created",
+  "article_research",
+  "article_drafted",
+  "images_generated",
+  "content_validated",
+  "scheduled",
+  "published",
+  "research_failed",
+  "generation_failed",
+  "image_generation_failed",
+  "validation_failed",
+  "publish_failed",
+  "cancelled",
+] as const;
+export type PipelineState = (typeof PIPELINE_STATES)[number];
+
+export const FAILED_STATES: ReadonlySet<PipelineState> = new Set(["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"]);
+
+export const STATE_LABELS: Record<PipelineState, string> = {
+  topic_selected: "Topic selected",
+  calendar_created: "Planned",
+  article_research: "Researching and writing",
+  article_drafted: "Drafted, images pending",
+  images_generated: "Images ready, checking",
+  content_validated: "Validated",
+  scheduled: "Scheduled",
+  published: "Published",
+  research_failed: "Research failed",
+  generation_failed: "Writing failed",
+  image_generation_failed: "Image failed",
+  validation_failed: "Validation failed",
+  publish_failed: "Publishing failed",
+  cancelled: "Cancelled",
+};
+
+/** Who records automatic changes in the history and the audit log. */
+export const AUTOMATION = "editorial-automation";
+
+/** A scheduled time must be at least this far ahead, so it never means "publish now" (same as calendar-schedule.ts). */
+export const MIN_LEAD_MS = 2 * 60_000;
+/** The time of day used when an item has a date but no time and no publishing times are set (calendar-schedule.ts). */
+export const DEFAULT_TIME = "09:00";
+/** Publishing a post failed (a database error, not a check): retried this many times, waiting longer each time. */
+export const MAX_PUBLISH_ATTEMPTS = 5;
+const BACKOFF_BASE_MS = 60_000;
+/** Items moved per tick at most, so one tick stays short (the next tick takes the rest). */
+const TICK_BATCH = 20;
+
+/** The editorial time zone: the site's (site.json `timeZone`), Asia/Kolkata when it is missing or unknown. */
+export function editorialTimeZone(): string {
+  return validTimeZone(site.timeZone) ?? "Asia/Kolkata";
+}
+
+/** The instant an item with this date and optional time publishes, in the editorial time zone. */
+export function publishAtOf(date: string, time: string | null, tz = editorialTimeZone()): Date {
+  return zonedToUtc(date, time ?? DEFAULT_TIME, tz);
+}
+
+/** News and trend items are time-sensitive: written at once, scheduled first, allowed to move evergreen items. */
+export function isTimeSensitive(brief: Record<string, unknown> | null | undefined): boolean {
+  const b = brief ?? {};
+  return b.intent === "news" || b.collection === "news" || b.source === "news" || b.source === "x";
+}
+
+export function slotRules(settings: EditorialSettings, tz = editorialTimeZone()): SlotRules {
+  return { tz, perDay: settings.limits.perDay, perWeek: settings.limits.perWeek, minGapMinutes: settings.limits.minGapMinutes, times: settings.times };
+}
+
+/** Backoff after `attempts` failed publish attempts: 1, 2, 4, 8 minutes. */
+export const publishBackoffMs = (attempts: number) => BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1);
+
+type MoveOpts = { note?: string | null; actor: string; detail?: Record<string, unknown>; from?: readonly PipelineState[]; db?: Db };
+
+/**
+ * Move an item to `state` and record the change in its history. With `from`, only when the item is in one of those
+ * states (returns false otherwise). Moving to the state it is already in only updates the note (no history row).
+ */
+export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): Promise<boolean> {
+  const db = opts.db ?? (await getDb());
+  const [cur] = rowsOf<{ pipeline_state: PipelineState; pipeline_note: string | null }>(await db.execute(sql`select pipeline_state, pipeline_note from seo_editorial_calendar where id = ${id}`));
+  if (!cur) return false;
+  if (opts.from && !opts.from.includes(cur.pipeline_state)) return false;
+  const note = opts.note === undefined ? null : opts.note;
+  if (cur.pipeline_state === state) {
+    if ((cur.pipeline_note ?? null) !== note) await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${note} where id = ${id} and pipeline_state = ${state}`);
+    return true;
+  }
+  const moved = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_editorial_calendar set pipeline_state = ${state}, pipeline_note = ${note}, pipeline_at = now(), updated_at = now()
+      where id = ${id} and pipeline_state = ${cur.pipeline_state} returning id`),
+  );
+  if (!moved.length) return false; // another replica moved it first
+  await db.execute(sql`
+    insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
+    values (${id}, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb)`);
+  log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
+  return true;
+}
+
+/** The note of an item without changing its state (e.g. "waiting for images"). */
+async function noteOn(db: Db, id: string, note: string | null) {
+  await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${note} where id = ${id} and pipeline_note is distinct from ${note}`);
+}
+
+export type CalendarEvent = { id: number; state: PipelineState; fromState: PipelineState | null; note: string | null; actor: string; detail: Record<string, unknown>; at: string };
+
+/** An item's history, newest first. */
+export async function listEvents(id: string, limit = 50): Promise<CalendarEvent[]> {
+  const db = await getDb();
+  const rows = rowsOf<{ id: string; state: PipelineState; from_state: PipelineState | null; note: string | null; actor: string; detail: unknown; at: string }>(
+    await db.execute(sql`select id, state, from_state, note, actor, detail, at from seo_calendar_events where calendar_id = ${id} order by at desc, id desc limit ${limit}`),
+  );
+  return rows.map((r) => ({ id: Number(r.id), state: r.state, fromState: r.from_state, note: r.note, actor: r.actor, detail: (typeof r.detail === "string" ? JSON.parse(r.detail) : r.detail) as Record<string, unknown>, at: new Date(r.at).toISOString() }));
+}
+
+/**
+ * The user automatic writes are made as: the item's owner or the post's author when they are staff, else the first
+ * admin. Labelled "editorial-automation" in the audit log, so automatic changes are told apart from people's.
+ */
+export async function automationActor(db: Db, preferIds: (string | null | undefined)[] = []): Promise<Actor> {
+  for (const id of preferIds.filter((x): x is string => typeof x === "string" && x.length > 0)) {
+    const [u] = rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where id = ${id} and role in ('admin', 'author')`));
+    if (u) return { id: u.id, role: "admin", label: AUTOMATION };
+  }
+  const [admin] = rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where role = 'admin' order by created_at limit 1`));
+  if (!admin) throw new Error("No admin user exists to act for the editorial automation.");
+  return { id: admin.id, role: "admin", label: AUTOMATION };
+}
+
+/** Publication times already taken around `from` (scheduled and published posts), except `exceptPostId`. */
+async function takenTimes(db: Db, from: Date, exceptPostId: string | null): Promise<Date[]> {
+  const rows = rowsOf<{ at: string }>(
+    await db.execute(sql`
+      select published_at as at from post
+      where deleted_at is null and status in ('scheduled', 'published') and published_at is not null
+        and published_at >= ${new Date(from.getTime() - 8 * 86_400_000).toISOString()}
+        and (${exceptPostId}::uuid is null or id <> ${exceptPostId}::uuid)`),
+  );
+  return rows.map((r) => new Date(r.at));
+}
+
+/**
+ * The earliest time the item may publish: its planned date and time when set (the first publishing time of that day
+ * when it has no time and publishing times are set), never sooner than MIN_LEAD_MS from now.
+ */
+export function earliestFor(item: { target_date: string | null; target_time: string | null }, settings: EditorialSettings, now: Date, tz = editorialTimeZone()): Date {
+  const floor = new Date(now.getTime() + MIN_LEAD_MS);
+  if (!item.target_date) return floor;
+  const day = String(item.target_date).slice(0, 10);
+  const time = item.target_time ? String(item.target_time).slice(0, 5) : ([...settings.times].sort()[0] ?? DEFAULT_TIME);
+  const planned = zonedToUtc(day, time, tz);
+  return planned.getTime() > floor.getTime() ? planned : floor;
+}
+
+/** A slot for an item under the admin's limits (no item is moved), or null when none fits within the horizon. */
+export async function proposeSlot(settings: EditorialSettings, earliest: Date, exceptPostId: string | null = null, db?: Db): Promise<Date | null> {
+  db ??= await getDb();
+  return findSlot(earliest, await takenTimes(db, earliest, exceptPostId), slotRules(settings));
+}
+
+type ReadyRow = {
+  id: string;
+  title: string;
+  pipeline_state: PipelineState;
+  pipeline_at: string;
+  post_id: string;
+  target_date: string | null;
+  target_time: string | null;
+  brief: Record<string, unknown> | null;
+  owner_id: string | null;
+  schedule_origin: string | null;
+  priority_score: number;
+  post_status: string;
+  post_author: string;
+  post_saved_at: string;
+  featured: boolean;
+  outline: boolean;
+  generating: boolean;
+  agent_errors: number;
+};
+
+const readySelect = () => sql`
+  select c.id, c.title, c.pipeline_state, c.pipeline_at, c.post_id, c.target_date::text as target_date, c.target_time::text as target_time, c.brief, c.owner_id,
+    c.schedule_origin, c.priority_score, p.status as post_status, p.author_id as post_author, p.saved_at as post_saved_at,
+    (p.featured_image is not null) as featured, (ltrim(p.body) like ${`${OUTLINE_MARKER}%`}) as outline,
+    exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating') as generating,
+    coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
+      where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
+        and f->>'severity' = 'error'), 0) as agent_errors
+  from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null`;
+
+/** Images: done when the post has its cover and no image job for it is still running. */
+async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>): Promise<void> {
+  const [jobs] = rowsOf<{ active: number; failed_featured: string | null; any_featured: boolean }>(
+    await db.execute(sql`
+      select count(*) filter (where status in ('pending', 'queued', 'running', 'reviewing'))::int as active,
+        (select coalesce(error_message, status) from media_generation_job where post_id = ${item.post_id} and purpose = 'featured' order by created_at desc limit 1) as failed_featured,
+        bool_or(purpose = 'featured') as any_featured
+      from media_generation_job where post_id = ${item.post_id}`),
+  );
+  const active = Number(jobs?.active ?? 0);
+  if (active > 0) return noteOn(db, item.id, `Waiting for ${active} image job${active === 1 ? "" : "s"}.`);
+  if (item.featured) {
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: null });
+    return;
+  }
+  const last = jobs?.failed_featured ?? null;
+  if (jobs?.any_featured && last && !["completed"].includes(last)) {
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be generated: ${last}`.slice(0, 500) });
+    return;
+  }
+  if (jobs?.any_featured) {
+    // The cover job finished but kept no image (nothing attached): treat as a failure a person can retry.
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: "The cover image job finished without a kept image." });
+    return;
+  }
+  // No cover job yet (a draft from before D-148, or one written into a post by hand): start one.
+  try {
+    const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
+    const [post] = rowsOf<{ title: string; description: string }>(await db.execute(sql`select title, description from post where id = ${item.post_id}`));
+    await createJob({ kind: "person", actor: await actor() }, simpleRequest(defaultPrompt(post?.title ?? item.title, post?.description ?? ""), null, { purpose: "featured", postId: item.post_id }));
+    await noteOn(db, item.id, "Cover image requested.");
+  } catch (err) {
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
+  }
+}
+
+/** Content: the same checks as publishing, no fact-check errors and no outline left. */
+async function validate(db: Db, item: ReadyRow): Promise<void> {
+  const issues: string[] = [];
+  if (item.outline) issues.push("The draft is still the generated outline.");
+  if (item.agent_errors > 0) issues.push(`The draft has ${item.agent_errors} fact-check error(s).`);
+  if (!item.featured) issues.push("The post has no cover image.");
+  issues.push(...(await publishIssues(item.post_id)));
+  if (issues.length) await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: issues.join(" · ").slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
+  else await moveTo(item.id, "content_validated", { actor: AUTOMATION, db, note: null });
+}
+
+/**
+ * Schedule a validated item under the policy "auto": the earliest slot the limits allow. Time-sensitive news that
+ * finds its slot taken by evergreen items automation scheduled moves the earliest such item to its next free slot.
+ */
+async function scheduleAutomatically(db: Db, item: ReadyRow, settings: EditorialSettings, now: Date, actor: Actor): Promise<void> {
+  const tz = editorialTimeZone();
+  const rules = slotRules(settings, tz);
+  const earliest = earliestFor(item, settings, now, tz);
+  const taken = await takenTimes(db, earliest, item.post_id);
+  let when = findSlot(earliest, taken, rules);
+  let moved: { id: string; to: Date | null } | null = null;
+  if (isTimeSensitive(item.brief) && (!when || when.getTime() - earliest.getTime() > 60_000)) {
+    moved = await makeRoomForNews(db, item, earliest, when, taken, rules, now, actor);
+    if (moved) when = (await takenAfterMove(db, item, earliest, rules)) ?? when;
+  }
+  if (!when) return noteOn(db, item.id, `No free publication slot within the limits for the next 90 days.`);
+  try {
+    await publishPost(actor, item.post_id, { publishedAt: when.toISOString() }, {}, now);
+  } catch (e) {
+    if (e instanceof PostError) {
+      await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: `Not scheduled: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000) });
+      return;
+    }
+    throw e;
+  }
+  const local = zonedParts(when, tz);
+  await db.execute(sql`
+    update seo_editorial_calendar set target_date = ${local.date}::date, target_time = ${local.time}::time, schedule_origin = 'automation',
+      scheduled_by = null, schedule_note = null, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now()
+    where id = ${item.id}`);
+  await moveTo(item.id, "scheduled", { actor: AUTOMATION, db, note: null, detail: { publishAt: when.toISOString(), ...(moved ? { movedItem: moved.id } : {}) } });
+  await audit({ id: null, label: AUTOMATION }, "seo.calendar.auto_schedule", item.id, { postId: item.post_id, publishAt: when.toISOString(), policy: "auto", ...(moved ? { movedItem: moved.id, movedTo: moved.to?.toISOString() ?? null } : {}) });
+}
+
+/** After moving an evergreen item, the slot the news item gets (recomputed against the new taken times). */
+async function takenAfterMove(db: Db, item: ReadyRow, earliest: Date, rules: SlotRules): Promise<Date | null> {
+  return findSlot(earliest, await takenTimes(db, earliest, item.post_id), rules);
+}
+
+/**
+ * Time-sensitive news first: the earliest evergreen item automation scheduled in [earliest, slot) whose time the news
+ * item could take is moved to its own next free slot (or back to unscheduled when it has none). Items a person
+ * scheduled are never moved. Returns the moved item, or null when none could be moved.
+ */
+async function makeRoomForNews(db: Db, item: ReadyRow, earliest: Date, slot: Date | null, taken: Date[], rules: SlotRules, now: Date, actor: Actor) {
+  const until = slot ?? new Date(earliest.getTime() + 90 * 86_400_000);
+  const candidates = rowsOf<{ id: string; post_id: string; at: string; brief: Record<string, unknown> | null }>(
+    await db.execute(sql`
+      select c.id, c.post_id, p.published_at as at, c.brief from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null
+      where c.schedule_origin = 'automation' and c.pipeline_state = 'scheduled' and p.status = 'scheduled'
+        and p.published_at >= ${earliest.toISOString()} and p.published_at < ${until.toISOString()} and c.id <> ${item.id}
+      order by p.published_at asc, c.priority_score asc limit 20`),
+  );
+  for (const c of candidates) {
+    if (isTimeSensitive(c.brief)) continue;
+    const at = new Date(c.at);
+    const others = taken.filter((t) => t.getTime() !== at.getTime());
+    if (conflictAt(at, others, rules)) continue;
+    // Its old time now belongs to the news item, so the search starts there and keeps its time of day.
+    const next = findSlot(at, [...others, at], rules);
+    try {
+      if (next) await publishPost(actor, c.post_id, { publishedAt: next.toISOString() }, {}, now);
+      else await updatePost(actor, c.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+    } catch (err) {
+      log.warn("could not move an evergreen item for news", { operation: "editorial_bump", err });
+      continue;
+    }
+    if (next) {
+      const local = zonedParts(next, rules.tz);
+      await db.execute(sql`update seo_editorial_calendar set target_date = ${local.date}::date, target_time = ${local.time}::time, updated_at = now() where id = ${c.id}`);
+      await db.execute(sql`
+        insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
+        values (${c.id}, 'scheduled', 'scheduled', ${`Moved to make room for time-sensitive news: "${item.title}".`}, ${AUTOMATION}, ${JSON.stringify({ from: at.toISOString(), to: next.toISOString(), forItem: item.id })}::jsonb)`);
+    } else {
+      await db.execute(sql`update seo_editorial_calendar set target_date = null, target_time = null, schedule_origin = null, updated_at = now() where id = ${c.id}`);
+      await moveTo(c.id, "content_validated", { actor: AUTOMATION, db, note: `Unscheduled to make room for time-sensitive news ("${item.title}"); no other free slot within the limits.` });
+    }
+    return { id: c.id, to: next };
+  }
+  return null;
+}
+
+/**
+ * What a validated item waits for (shown on the calendar), or null when the policy schedules it now. Under "auto" an
+ * item is scheduled when it has a planned date or is time-sensitive news; an undated evergreen item waits for a date.
+ */
+export function waitingNote(settings: EditorialSettings, item: { schedule_origin: string | null; target_date: string | null; brief: Record<string, unknown> | null }): string | null {
+  if (item.schedule_origin === "person") return "Ready. A person controls this item's schedule: press Schedule to publish it.";
+  if (settings.policy === null) return "Ready. No publishing policy is chosen yet (Settings → Editorial calendar), so nothing is scheduled automatically.";
+  if (settings.policy === "drafts") return "Ready. The publishing policy is drafts only: review it and press Schedule to publish.";
+  if (settings.policy === "approval") return "Waiting for approval: review the draft and press Schedule.";
+  if (settings.paused) return `Automatic publishing is paused${settings.pauseReason ? `: ${settings.pauseReason}` : ""}.`;
+  if (!item.target_date && !isTimeSensitive(item.brief)) return "Ready. It has no planned date: give it one, or press Schedule.";
+  return null;
+}
+
+/** One validated item under the policy. */
+async function actOnPolicy(db: Db, item: ReadyRow, settings: EditorialSettings, now: Date, actor: () => Promise<Actor>): Promise<"scheduled" | "waiting"> {
+  const wait = waitingNote(settings, item);
+  if (settings.policy === "approval" && item.schedule_origin !== "person" && !item.target_date) {
+    // Propose a slot (shown as the planned date and time); the person's Schedule makes it real.
+    const when = await proposeSlot(settings, earliestFor(item, settings, now), item.post_id, db);
+    if (when) {
+      const local = zonedParts(when, editorialTimeZone());
+      await db.execute(sql`update seo_editorial_calendar set target_date = ${local.date}::date, target_time = ${local.time}::time, updated_at = now() where id = ${item.id} and target_date is null`);
+    }
+  }
+  if (wait !== null) {
+    await noteOn(db, item.id, wait);
+    return "waiting";
+  }
+  await scheduleAutomatically(db, item, settings, now, await actor());
+  return "scheduled";
+}
+
+/** Draft-writing for items whose preparation time has come (only when a preparation lead is set). */
+async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): Promise<number> {
+  const lead = settings.preparation.leadHours;
+  if (lead === null) return 0;
+  // Without the SEO agent nothing writes the draft: the outline post would be made again on every tick.
+  const { orchestrator } = await import("../seo-agent/endpoint");
+  if ((await orchestrator()) === "legacy") return 0;
+  const rows = rowsOf<{ id: string; target_date: string; target_time: string | null; owner_id: string | null }>(
+    await db.execute(sql`
+      select c.id, c.target_date::text as target_date, c.target_time::text as target_time, c.owner_id from seo_editorial_calendar c
+      left join post p on p.id = c.post_id and p.deleted_at is null
+      where c.status not in ('dropped', 'published') and c.target_date is not null and c.pipeline_state in ('calendar_created', 'topic_selected')
+        and (p.id is null or ltrim(p.body) like ${`${OUTLINE_MARKER}%`})
+        and not exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating')
+      order by c.target_date, c.target_time nulls last limit ${TICK_BATCH}`),
+  );
+  let started = 0;
+  for (const r of rows) {
+    const due = publishAtOf(r.target_date.slice(0, 10), r.target_time ? r.target_time.slice(0, 5) : null).getTime() - lead * 3_600_000 <= now.getTime();
+    if (!due) continue;
+    try {
+      const { draftNewArticle } = await import("../seo-agent/orchestrate");
+      await draftNewArticle(r.id, await automationActor(db, [r.owner_id]));
+      started++;
+    } catch (err) {
+      log.warn("preparation-time draft did not start", { operation: "editorial_prepare", err });
+    }
+  }
+  return started;
+}
+
+/** Whether a dated item should be written now (else the tick starts it at its preparation time). */
+export function shouldDraftNow(item: { targetDate: string | null; targetTime: string | null; brief: Record<string, unknown> | null }, settings: EditorialSettings, now = new Date()): boolean {
+  const lead = settings.preparation.leadHours;
+  if (lead === null || !item.targetDate || isTimeSensitive(item.brief)) return true;
+  return publishAtOf(item.targetDate, item.targetTime).getTime() - lead * 3_600_000 <= now.getTime();
+}
+
+/** Move drafted items on: images → validation → policy. `seen`: item:state pairs already handled in this tick. */
+async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen: Set<string>): Promise<{ advanced: number; scheduled: number }> {
+  const rows = rowsOf<ReadyRow>(
+    await db.execute(sql`
+      ${readySelect()}
+      where c.status not in ('dropped', 'published') and p.status in ('draft', 'review')
+        and (c.pipeline_state in ('article_drafted', 'images_generated', 'content_validated')
+          or (c.pipeline_state = 'validation_failed' and p.saved_at > c.pipeline_at)
+          or (c.pipeline_state = 'image_generation_failed' and p.featured_image is not null))
+      order by c.pipeline_at limit ${TICK_BATCH}`),
+  );
+  let advanced = 0;
+  let scheduled = 0;
+  for (const item of rows) {
+    if (item.generating || item.outline) continue;
+    const key = `${item.id}:${item.pipeline_state}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let actorCache: Actor | null = null;
+    const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.post_author]));
+    try {
+      if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
+        await checkImages(db, item, actor);
+      } else if (item.pipeline_state === "images_generated" || item.pipeline_state === "validation_failed") {
+        await validate(db, item);
+      } else if (item.pipeline_state === "content_validated") {
+        if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;
+      }
+      advanced++;
+    } catch (err) {
+      log.warn("editorial pipeline step failed", { operation: "editorial_advance", err });
+    }
+  }
+  return { advanced, scheduled };
+}
+
+/** The worker tick (lib/scheduler.ts): preparation-time drafts, then drafted items through images, checks and policy. */
+export async function editorialTick(now = new Date()): Promise<{ drafted: number; advanced: number; scheduled: number }> {
+  const db = await getDb();
+  const settings = await getEditorialSettings();
+  const drafted = await startDueDrafts(db, settings, now);
+  // Up to three passes, so a drafted item can go images → checks → policy in one tick; each item:state once.
+  const seen = new Set<string>();
+  let advanced = 0;
+  let scheduled = 0;
+  for (let pass = 0; pass < 3; pass++) {
+    const r = await advanceReady(db, settings, now, seen);
+    advanced += r.advanced;
+    scheduled += r.scheduled;
+    if (!r.advanced) break;
+  }
+  return { drafted, advanced, scheduled };
+}

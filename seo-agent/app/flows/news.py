@@ -304,7 +304,11 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         return out
 
     async def _schedule_to_calendar(self, d: nd.DeskDeps, rec: RunRecorder, job: Job, work: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Send each selected news topic to the Editorial Calendar with a publish schedule and start `new_article_flow`."""
+        """Send each selected news topic to the Editorial Calendar and start `new_article_flow`.
+
+        The web app proposes the publication time (the admin's limits, the site's time zone) and the admin's publishing
+        policy decides whether it is scheduled (D-148): this flow never picks a publish delay.
+        """
         s: NewsJobState = self.state
         all_cids = [cid for w in work for cid in w["cluster_ids"]]
         by_cluster = await d.store.items_by_cluster(all_cids) if all_cids else {}
@@ -312,7 +316,7 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         out: list[dict[str, Any]] = []
 
         async with rec.step("schedule_calendar", len(work)) as step_rec:
-            for idx, w in enumerate(work):
+            for w in work:
                 cids: list[str] = w["cluster_ids"]
                 items = [i for cid in cids for i in by_cluster.get(cid, [])][:10]
                 cluster_row = await d.store.get_cluster(cids[0]) if cids else None
@@ -359,7 +363,6 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
                             "tags": tags,
                             "sources": sources,
                             "score": float(w.get("score") or 0.7),
-                            "publishDelayMinutes": 30 + idx * 15,
                         }
                     )
                     outcome = "existing" if res.get("existing") else ("drafting" if res.get("runId") else "scheduled")

@@ -1,0 +1,83 @@
+# Editorial automation (D-148)
+
+What happens to an editorial calendar item after a topic reaches the calendar, and what the admin controls. Code:
+`src/lib/editorial/` (policy, settings, pipeline, publishing, slots, zoned). Settings: Settings → Editorial calendar →
+Publishing and scheduling.
+
+## Pipeline states
+
+| State | Set by | Next |
+|---|---|---|
+| `topic_selected` | topic selection (later PR) | `calendar_created` |
+| `calendar_created` | `createItemWithMeta`; the column's default | writing starts (Generate, a date, the preparation lead, news at once) |
+| `article_research` | `runEditorialCrew` before kickoff; agent `POST /drafts/{id}/status generating` | `article_drafted` or `generation_failed` |
+| `article_drafted` | `handOffToCms` (draft written into the post, cover job started) | tick: `images_generated` / `image_generation_failed` |
+| `images_generated` | tick: post has a cover and no image job is running | tick: `content_validated` / `validation_failed` |
+| `content_validated` | tick: `publishIssues` empty, no fact-check errors, cover present | policy |
+| `scheduled` | tick under `auto`, or a person's Schedule | publish tick: `published` |
+| `published` | publish tick (`calendarPublished`), or `syncPublished` for posts published in the editor | end |
+| `research_failed` | research gate (later PR) | person |
+| `generation_failed` | kickoff refused; agent reports generation_failed | Generate again |
+| `image_generation_failed` | the cover job failed or kept nothing | a cover set in the editor moves it on |
+| `validation_failed` | the checks failed (again checked after the post is saved), or the re-check at publish time | person fixes the post |
+| `publish_failed` | 5 failed publish attempts (post back to draft) | person |
+| `cancelled` | Delete | end |
+
+Every change is a row in `seo_calendar_events` (state, from_state, note, actor, detail, at). Automatic changes are made
+as `editorial-automation`; posts are edited as the item's owner or the post's author when staff, else the first admin.
+
+## Publishing policy
+
+| Policy | After `content_validated` |
+|---|---|
+| not chosen (default) | nothing: "No publishing policy is chosen yet" |
+| `drafts` | nothing: a person schedules |
+| `approval` | an undated item gets a proposed date and time (the earliest free slot); a person presses Schedule |
+| `auto` | an item with a planned date, or time-sensitive news, is scheduled in the earliest free slot from its planned time (never sooner than 2 minutes); an undated evergreen item waits for a date |
+
+Time-sensitive means `brief.intent = news`, `brief.collection = news`, or source news / X. Under `auto`, when such an
+item's earliest slot is taken, the earliest evergreen item the automation scheduled in the way is moved to its next
+free slot (same time of day), or unscheduled when there is none. Items a person scheduled are never moved.
+
+`schedule_origin`: null (automation may schedule), `automation`, `person`. A person's Schedule, a date picked by a person, or
+Unschedule set `person`; the automation then only notes "press Schedule".
+
+## Limits and slots
+
+`limits.perDay`, `limits.perWeek` (Monday to Sunday), `limits.minGapMinutes`, `times` (HH:MM list). All empty by default
+(no limit, any time), in the site's time zone (site.json `timeZone`). Every scheduled and published post counts,
+people's included; a person's own Schedule is never refused. Slots are searched 90 days ahead (`SLOT_HORIZON_DAYS`).
+`findSlot` in `slots.ts` is pure and tested.
+
+## Publishing
+
+`publishDuePosts` (every 30 s) handles each due post on its own. For an automation-scheduled post:
+
+1. paused → skipped (note on the item); it goes out after Resume;
+2. waiting for its backoff after a failed attempt → skipped;
+3. `publishIssues` + cover check → if anything fails, the post goes back to draft, `validation_failed`, audit
+   `seo.calendar.publish_held`;
+4. published → the item becomes `published` at once (`calendarPublished`).
+
+A publishing error is retried after 1, 2, 4 and 8 minutes; the fifth failure puts the post back to draft
+(`publish_failed`, audit `seo.calendar.publish_failed`). Person-scheduled posts are retried every tick as before.
+
+## Preparation lead
+
+`preparation.leadHours` (empty by default): a dated item starts writing that many hours before its publication time
+(the editorial tick starts it, at most 20 items per tick); empty = as soon as it has a date. News is always written at
+once. Without the SEO agent (legacy mode) nothing is started.
+
+## Emergency pause
+
+Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, admins, audit `editorial.pause` /
+`editorial.resume`). Records who and when.
+
+## Operations
+
+- Is the tick running? `log` lines `operation=editorial_tick` and `operation=editorial_state`; items stuck in
+  `article_drafted` with "Waiting for N image jobs" point at the image jobs (Media → Generate, AI & SEO → Runs).
+- Why was a post not published? The item's note and `seo_calendar_events`; audit actions `seo.calendar.publish_held`,
+  `seo.calendar.publish_failed`.
+- Roll back: pause first (the pre-D-148 code schedules every dated item by itself), then the app, then
+  `src/db/rollback/0068_editorial_automation.down.sql`.

@@ -89,7 +89,7 @@ async def test_happy_path_discovers_story_and_schedules_on_editorial_calendar(ll
     assert len(web.scheduled) == 1
     sched = web.scheduled[0]
     assert sched["jobId"] == JOB and sched["output"] == "news" and sched["category"] == "kubernetes"
-    assert len(sched["sources"]) >= 1 and sched["publishDelayMinutes"] == 30
+    assert len(sched["sources"]) >= 1 and "publishDelayMinutes" not in sched  # the web app proposes the time (D-148)
     assert fr["state_json"]["children"][0]["outcome"] == "drafting"
     cands = store.cand_rows
     assert len(cands) == 1 and cands[0]["decision"] == "selected" and set(cands[0]["breakdown"]["features"]) >= {"credibility", "recency", "novelty"}

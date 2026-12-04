@@ -1,6 +1,7 @@
 import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automation/sections";
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
 import BackupsSection from "./backups";
+import EditorialPublishingSection from "./editorial-publishing";
 import { EmailProviderSection, EmailTestSection } from "./email";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
@@ -49,6 +50,8 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   razorpay: { render: RazorpaySection },
   invoices: { render: InvoicesSection },
   calcom: { render: CalcomSection },
+
+  "editorial-publishing": { render: EditorialPublishingSection },
 
   llm: { render: LiteLlmSection },
   "media-generation": { render: MediaGenerationSection },

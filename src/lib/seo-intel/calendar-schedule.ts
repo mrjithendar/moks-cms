@@ -6,27 +6,31 @@ import { CalendarError, isOutline } from "./calendar";
 import { isDay } from "./sqlutil";
 
 /**
- * Scheduling an editorial calendar item (owner decision 2026-11-18, docs/seo/DECISIONS.md D-94): the person who
- * picks a date and time schedules the item's draft post to publish then, exactly as the editor's Schedule button
+ * Scheduling an editorial calendar item by hand (owner decision 2026-11-18, docs/seo/DECISIONS.md D-94): the person
+ * who picks a date and time schedules the item's draft post to publish then, exactly as the editor's Schedule button
  * would (publishPost with a future date, in their name); the CMS's own scheduler publishes it when the time comes.
  * Scheduling is the person's approval of the draft as it is, so:
  *
- * - only a person's request reaches this module (the calendar's schedule route); no agent, job or tick calls it;
+ * - only a person's request reaches this module (the calendar's schedule route, Delete, Improve); automatic
+ *   scheduling is the editorial pipeline's, under the admin's publishing policy (lib/editorial/pipeline.ts, D-148);
  * - only a draft that exists and that they could read is scheduled: a post with real content (not the generated
  *   outline) whose SEO-agent draft has no fact-check errors. Otherwise the date is kept with a note saying why the
  *   post is not scheduled yet, and nothing is published;
  * - the time must be in the future: publishing now stays the editor's Publish button;
  * - unscheduling (or deleting the item, or improving its draft) puts a scheduled post back to draft.
+ *
+ * Scheduling or unscheduling by hand hands the item's schedule to people (schedule_origin "person"): the automation
+ * never schedules it again by itself.
  */
 
-/** Editorial time zone: Asia/Kolkata, no daylight saving. */
-const IST_OFFSET = "+05:30";
-/** The time of day used when an item has a date but no time. */
-export const DEFAULT_TIME = "09:00";
 /** A scheduled time must be at least this far ahead, so it can never mean "publish now". */
 const MIN_LEAD_MS = 2 * 60_000;
 
-export const publishAtOf = (date: string, time: string | null) => new Date(`${date}T${time ?? DEFAULT_TIME}:00${IST_OFFSET}`);
+/** The instant a date and optional time (the editorial time zone: site.json timeZone) stands for. */
+export async function publishAtOf(date: string, time: string | null): Promise<Date> {
+  const { publishAtOf: at } = await import("../editorial/pipeline");
+  return at(date, time);
+}
 
 type ItemRow = { id: string; status: string; target_date: string | null; target_time: string | null; post_id: string | null; post_status: string | null; post_body: string | null; agent_errors: number };
 
@@ -60,12 +64,13 @@ export type ScheduleResult = { scheduled: boolean; publishAt: string; note: stri
 export async function scheduleItem(id: string, actor: Actor, date: string, time: string | null, now = new Date()): Promise<ScheduleResult> {
   if (!isDay(date)) throw new CalendarError("Use a date as YYYY-MM-DD.", 400);
   if (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new CalendarError("Use a time as HH:MM (24-hour).", 400);
-  const when = publishAtOf(date, time);
+  const when = await publishAtOf(date, time);
   if (when.getTime() < now.getTime() + MIN_LEAD_MS) throw new CalendarError("Pick a time in the future. To publish now, use Publish in the post editor.", 400);
   const item = await itemRow(id);
   if (item.status === "published" || item.post_status === "published") throw new CalendarError("This item is already published.", 409);
   const db = await getDb();
-  await db.execute(sql`update seo_editorial_calendar set target_date = ${date}::date, target_time = ${time}::time, updated_at = now() where id = ${id}`);
+  // A date a person picks is theirs: the automation never schedules this item by itself afterwards (D-148).
+  await db.execute(sql`update seo_editorial_calendar set target_date = ${date}::date, target_time = ${time}::time, schedule_origin = 'person', updated_at = now() where id = ${id}`);
   const publishAt = when.toISOString();
 
   // Only a reason about a written draft is stored (the calendar shows it until the next Schedule); "no draft yet" and
@@ -85,6 +90,9 @@ export async function scheduleItem(id: string, actor: Actor, date: string, time:
     throw e;
   }
   await note(id, null, actor.id);
+  await db.execute(sql`update seo_editorial_calendar set schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, last_publish_error = null where id = ${id}`);
+  const { moveTo } = await import("../editorial/pipeline");
+  await moveTo(id, "scheduled", { actor: actor.label, db, note: null, detail: { publishAt, by: "person" } });
   return { scheduled: true, publishAt, note: null };
 }
 
@@ -94,7 +102,11 @@ export async function unscheduleItem(id: string, actor: Actor): Promise<{ unsche
   if (item.status === "published" || item.post_status === "published") throw new CalendarError("This item is already published.", 409);
   if (item.post_id && item.post_status === "scheduled") await updatePost(actor, item.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
   const db = await getDb();
-  await db.execute(sql`update seo_editorial_calendar set target_date = null, target_time = null, scheduled_by = null, schedule_note = null, updated_at = now() where id = ${id}`);
+  await db.execute(sql`update seo_editorial_calendar set target_date = null, target_time = null, scheduled_by = null, schedule_note = null, schedule_origin = 'person', updated_at = now() where id = ${id}`);
+  // Back to "drafted": the pipeline checks images and content again; a person now controls when it publishes.
+  const { moveTo } = await import("../editorial/pipeline");
+  const written = item.post_id && item.post_status && !isOutline(item.post_body);
+  await moveTo(id, written ? "article_drafted" : "calendar_created", { actor: actor.label, db, note: "Unscheduled by a person.", from: ["scheduled", "content_validated", "validation_failed", "publish_failed"] });
   return { unscheduled: true };
 }
 
@@ -105,37 +117,4 @@ export async function holdScheduledPost(id: string, actor: Actor, why: string): 
   await updatePost(actor, item.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
   await note(id, why, null);
   return true;
-}
-
-/**
- * Called by `handoff.ts` once `new_article_flow` finishes writing a draft for a calendar item that already has a
- * scheduled date/time: schedules the ready CMS post to publish automatically on schedule (clamping a slot that passed
- * while drafting to `now + MIN_LEAD_MS` so the CMS scheduler publishes it on the next tick). Unscheduled items are
- * left untouched.
- */
-export async function autoScheduleReadyItem(id: string, actor: Actor, now = new Date()): Promise<ScheduleResult | null> {
-  const item = await itemRow(id);
-  const date = item.target_date ? item.target_date.slice(0, 10) : null;
-  if (!date || item.status === "published" || item.post_status === "published" || item.post_status === "scheduled") return null;
-  const time = item.target_time ? item.target_time.slice(0, 5) : null;
-  const target = publishAtOf(date, time);
-  const minWhen = new Date(now.getTime() + MIN_LEAD_MS);
-  const effective = target.getTime() < minWhen.getTime() ? minWhen : target;
-  const publishAt = effective.toISOString();
-  const wait = async (why: string) => {
-    await note(id, why, actor.id);
-    return { scheduled: false, publishAt, note: why };
-  };
-  if (!item.post_id || !item.post_status) return wait("No draft yet.");
-  if (isOutline(item.post_body)) return wait("The draft is not written yet.");
-  if (!["draft", "review"].includes(item.post_status)) return wait(`The post is ${item.post_status}; it was not scheduled.`);
-  if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them or regenerate with comments, then schedule again.`);
-  try {
-    await publishPost(actor, item.post_id, { publishedAt: publishAt }, {}, now);
-  } catch (e) {
-    if (e instanceof PostError) return wait(`The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000));
-    throw e;
-  }
-  await note(id, null, actor.id);
-  return { scheduled: true, publishAt, note: null };
 }

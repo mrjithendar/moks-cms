@@ -70,9 +70,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-Publish", () => {
+describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publishing follows the policy, D-148)", () => {
   it("schedules a discovered news topic onto the Editorial Calendar and kicks off new_article_flow", async () => {
-    const now = new Date("2027-06-15T04:30:00Z"); // 10:00 IST -> +30m = 10:30 IST
+    const now = new Date("2027-06-15T04:30:00Z"); // 10:00 IST; no limits set → proposed for 10:02 IST (the 2-minute lead)
     const res = await newsCb.newsScheduleToCalendar(
       {
         jobId: "44444444-4444-4444-8444-444444444444",
@@ -96,17 +96,19 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
     expect(res.existing).toBe(false);
     expect(res.runId).toBeTruthy();
     expect(res.targetDate).toBe("2027-06-15");
-    expect(res.targetTime).toBe("10:30");
+    expect(res.targetTime).toBe("10:02");
 
     const item = await cal.getItem(res.calendarId!);
     expect(item).toMatchObject({
       title: "Kubernetes 1.35 stabilizes in-place pod resource resize",
       source: "news",
       targetDate: "2027-06-15",
-      targetTime: "10:30",
+      targetTime: "10:02",
       phase: "scheduled",
+      pipelineState: "article_research",
     });
-    expect(item!.brief).toMatchObject({ collection: "news", autoPublish: true });
+    expect(item!.brief).toMatchObject({ collection: "news" });
+    expect(item!.brief.autoPublish).toBeUndefined();
 
     const [post] = rowsOf<{ collection: string; status: string }>(
       await db.execute(sql`select collection, status from post where id = ${item!.postId}`),
@@ -115,7 +117,7 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
     expect(agentCalls.some((c) => c.path === "/flows/new_article_flow/kickoff")).toBe(true);
   });
 
-  it("hands off a news calendar draft, triggers image_generation_flow, and auto-schedules the ready post", async () => {
+  it("hands off a news calendar draft and triggers image_generation_flow; scheduling is left to the publishing policy", async () => {
     const calId = (await cal.createItemWithMeta(
       {
         title: "Cilium 1.18 adds native eBPF gateway diagnostics",
@@ -127,7 +129,6 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
         source: "news",
         brief: {
           collection: "news",
-          autoPublish: true,
           sources: [{ title: "Cilium Release", url: "https://cilium.io/blog/1-18", publisher: "cilium.io" }],
         },
       },
@@ -162,7 +163,6 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
     const out = await handoff.handOffToCms(dRow!.id, db);
     expect(out.handedOff).toBe(true);
     expect(out.imageJobId).toBeTruthy();
-    expect(out.autoScheduled).toBe(true);
     // The automatic cover is the editor's simple request (2026-12-04): title and summary as written, no look, no review.
     const [cover] = await db.select().from(schema.mediaGenerationJob).where(sql`id = ${out.imageJobId}::uuid`);
     expect(cover).toMatchObject({ purpose: "featured", source: "prompt", preset: null, requestedCount: 1, request: expect.objectContaining({ enhance: false, review: false }) });
@@ -171,12 +171,10 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
     // Featured image generation flow was triggered for the post.
     expect(agentCalls.some((c) => c.path === "/flows/image_generation_flow/kickoff")).toBe(true);
 
-    // Post is now scheduled in the CMS for its target IST slot (2027-07-01 11:00 IST = 05:30 UTC).
-    const [updatedPost] = rowsOf<{ status: string; published_at: string }>(
-      await db.execute(sql`select status, published_at from post where id = ${draftPost.postId}`),
-    );
-    expect(updatedPost!.status).toBe("scheduled");
-    expect(new Date(updatedPost!.published_at).toISOString()).toBe("2027-07-01T05:30:00.000Z");
+    // Nothing is scheduled by the handoff: the item is "drafted" and the editorial pipeline takes it from there.
+    const [updatedPost] = rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${draftPost.postId}`));
+    expect(updatedPost!.status).toBe("draft");
+    expect((await cal.getItem(calId))!.pipelineState).toBe("article_drafted");
   });
 
   it("auto-attaches a completed featured image from image_generation_flow onto a post without featuredImage", async () => {

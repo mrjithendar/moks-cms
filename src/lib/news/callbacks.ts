@@ -164,8 +164,10 @@ export async function newsSaveDraft(body: unknown) {
 
 /**
  * POST /internal/seo-agent/news/schedule-calendar — unified news pipeline: `news_job_flow` discovers a news topic,
- * adds it to the Editorial Calendar with a scheduled IST publish time, and immediately kicks off `new_article_flow`
- * (which hands off into the CMS post, triggers `image_generation_flow`, and auto-schedules for publishing).
+ * adds it to the Editorial Calendar with a proposed publication time (the earliest slot the admin's limits allow, in the
+ * site's time zone) and immediately kicks off `new_article_flow`. What happens once the draft and its cover pass their
+ * checks is the admin's publishing policy (lib/editorial/pipeline.ts, D-148): nothing publishes by itself unless the
+ * admin chose "Fully automated publishing". `publishDelayMinutes` from older agents is accepted and ignored.
  */
 export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
   const b = parse(
@@ -186,7 +188,8 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
         .max(10)
         .default([]),
       score: z.number().min(0).max(10).default(0.7),
-      publishDelayMinutes: z.number().int().min(5).max(1440).default(30),
+      /** Ignored since D-148 (the calendar's limits and the publishing policy decide); still accepted from older agents. */
+      publishDelayMinutes: z.number().int().min(5).max(1440).optional(),
     }),
     body,
   );
@@ -197,9 +200,10 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
   const [fallback] = cat ? [cat] : rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort limit 1`));
   const category = (cat ?? fallback)?.slug ?? "devops-sre";
   const fp = fingerprint("news", b.jobId, ...[...b.clusterIds].sort());
-  const publishAt = new Date(now.getTime() + b.publishDelayMinutes * 60_000).toISOString();
-  const targetDate = istDateOf(publishAt);
-  const targetTime = istTimeOf(publishAt);
+  const [{ getEditorialSettings }, pipeline] = await Promise.all([import("../editorial/settings"), import("../editorial/pipeline")]);
+  const slot = await pipeline.proposeSlot(await getEditorialSettings(), new Date(now.getTime() + pipeline.MIN_LEAD_MS), null, db);
+  const targetDate = slot ? istDateOf(slot.toISOString()) : undefined;
+  const targetTime = slot ? istTimeOf(slot.toISOString()) : undefined;
   const collection = b.output === "article" ? "blog" : "news";
   const sources = b.sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || hostOf(s.url) }));
 
@@ -209,11 +213,12 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
       category,
       targetDate,
       targetTime,
-      notes: `Discovered by news flow "${b.jobName}" (${b.mode}). Scheduled for ${targetDate} ${targetTime} IST.`,
+      notes: `Discovered by news flow "${b.jobName}" (${b.mode}). ${targetDate ? `Proposed for ${targetDate} ${targetTime}.` : "No free slot within the publishing limits yet."}`,
     },
     {
       fingerprint: fp,
       source: "news",
+      actor: "news_job_flow",
       kind: "editorial_idea",
       cluster: b.jobName,
       priorityScore: Math.min(1, Math.max(0, b.score)),
@@ -224,7 +229,6 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
         collection,
         tags: b.tags,
         sources,
-        autoPublish: true,
         newsJobId: b.jobId,
         newsRunId: b.runId,
         newsClusterIds: b.clusterIds,

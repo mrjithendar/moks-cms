@@ -14,6 +14,10 @@ SEO agent endpoint card (P2). Still open, as before: D1, D3–D13, so every beha
 two, and the Appearance General split (D9): Settings → General shows those values and links to Appearance. The menu
 paths in the detail files below are those before D-106.
 
+**2026-12-04 (D-148):** a 14th category, Settings → Editorial calendar, holds the editorial automation (setting key
+`editorial_automation`: publishing policy, emergency pause, limits, publishing times, preparation lead; every number
+empty by default). It is not yet in the detail files below.
+
 The full tables (every field, its storage, default, unit, precedence, reader `file:line`) are in:
 
 | File | What | Rows |

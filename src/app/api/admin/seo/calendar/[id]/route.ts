@@ -19,7 +19,7 @@ export const PATCH = seoRoute<{ id: string }>("calendar-patch", { mutating: true
 export const DELETE = seoRoute<{ id: string }>("calendar-delete", { mutating: true }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   const unscheduled = await holdScheduledPost(id, ctx.actor, "Item deleted from the calendar.");
-  await deleteItem(id);
+  await deleteItem(id, ctx.actor.label);
   await ctx.audit("calendar.delete", id, { unscheduled });
   return json({ deleted: true, unscheduled });
 });

@@ -7,7 +7,8 @@ import { publishDuePosts } from "./posts";
  * Background worker in every replica (started from instrumentation.ts), as two loops that tick every 30 s:
  * - publishing: scheduled posts whose time has come go live. On its own loop, so a long job (a crawl, a report, a
  *   model call) can never hold a scheduled post back;
- * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync, media alt text runs), the practice sweeps, scheduled SEO drafts and the daily clean-up;
+ * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync, media alt text runs), the practice sweeps, the editorial
+ *   pipeline (D-148), scheduled SEO drafts and the daily clean-up;
  * - media generation (every 10 s, D-112): image and video jobs (dispatch, restart, the direct runner);
  * - backups (every 15 s, D-108): the built-in backup schedule and the backup jobs (backups, verifications, restores),
  *   one at a time, on their own loop so a backup of many minutes never holds the other jobs back. While a restore
@@ -43,6 +44,7 @@ export async function workerTick(now = new Date()) {
   const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler(), [ALT_JOB_KIND]: altTextJobHandler() }, now, 10, { excludeKinds: ["backup", "media_generation", "content_export"] });
   if (jobs.done || jobs.retried || jobs.failed) log.info("jobs processed", jobs);
   await practiceTick(now);
+  await editorialTick(now);
   await seoDraftTick(now);
   await seoScheduleTick(now);
   await retentionTick(now);
@@ -64,6 +66,20 @@ async function retentionTick(now: Date) {
     if (reports) log.info("expired reports deleted", { operation: "retention", reports });
   } catch (error) {
     log.warn("retention tick failed", { operation: "retention", err: error });
+  }
+}
+
+/**
+ * The editorial pipeline (D-148): items whose preparation time has come start writing; drafted items move through
+ * images, checks and the admin's publishing policy. Database work only: writing and images run in the agent's pods.
+ */
+async function editorialTick(now: Date) {
+  try {
+    const { editorialTick: tick } = await import("./editorial/pipeline");
+    const r = await tick(now);
+    if (r.drafted || r.scheduled) log.info("editorial pipeline", { operation: "editorial_tick", ...r });
+  } catch (error) {
+    log.warn("editorial tick failed", { operation: "editorial_tick", err: error });
   }
 }
 

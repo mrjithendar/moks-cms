@@ -137,7 +137,8 @@ describe("scheduled publishing", () => {
     const due = new Date("2099-01-02T00:00:00Z");
 
     const restore = await breakTable("revision");
-    await expect(publishDuePosts(due)).rejects.toThrow();
+    // One post's failure is logged and never holds the others back (D-148): nothing is published this run.
+    expect(await publishDuePosts(due)).toEqual([]);
     await restore();
     const [still] = await db.select().from(schema.post).where(eq(schema.post.id, post.id));
     expect(still).toMatchObject({ status: "scheduled", version: post.version });

@@ -10,12 +10,16 @@ import { CalendarItemCard, DRAFT_LABEL } from "@/components/seo/CalendarItemCard
 import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
+import { AutomationBanner } from "@/components/editorial/AutomationBanner";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
 import { istToday, listCalendar, listLinkablePosts, monthRange, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
+import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { getEditorialSettings } from "@/lib/editorial/settings";
+import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Editorial calendar" };
 
@@ -112,15 +116,24 @@ function evidenceBadgesOf(evidence: EvidenceItem[]): string[] {
 function pendingNote(i: CalendarItem): string | null {
   if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
   if (i.draft === "ready" && i.scheduleNote) return i.overdue ? `Its date (${i.targetDate}) has passed. ${i.scheduleNote}` : i.scheduleNote;
+  // What happens to a ready draft is the publishing policy's (D-148): the pipeline note says what it waits for.
   const why: Record<string, string> = {
-    none: "Planned for this date, but there is no draft yet. Generate it and it will auto-schedule when ready.",
-    outline: "Planned for this date, but the draft is only an outline. Generate it and it will auto-schedule when ready.",
-    writing: "Planned for this date. The draft and featured image are being generated; once ready, the post will schedule and publish automatically.",
+    none: "Planned for this date, but there is no draft yet. Generate it.",
+    outline: "Planned for this date, but the draft is only an outline. Generate it.",
+    writing: "Planned for this date. The SEO agent is writing the draft; its cover image follows.",
     failed: "Planned for this date, but the draft failed. Generate it again or regenerate with comments.",
-    ready: "Planned for this date. Review it, regenerate with comments if needed, or press Schedule to publish it then.",
+    ready: i.pipelineNote ?? "Planned for this date. Review it, regenerate with comments if needed, or press Schedule to publish it then.",
   };
   const note = why[i.draft] ?? null;
   return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date below, or delete the item. ${note}` : note;
+}
+
+/** The pipeline stage pill (D-148): failures stand out; published and planned items need no extra pill. */
+function stageOf(i: CalendarItem): { label: string; tone: "fail" | "info"; note: string | null } | null {
+  const state = i.pipelineState as PipelineState;
+  if (!(state in STATE_LABELS) || state === "published" || state === "calendar_created" || state === "cancelled") return null;
+  const failed = FAILED_STATES.has(state);
+  return { label: STATE_LABELS[state], tone: failed ? "fail" : "info", note: failed ? (i.pipelineNote ?? i.lastPublishError) : i.pipelineNote };
 }
 
 const ist = (iso: string) =>
@@ -173,6 +186,7 @@ function ItemCard({
       overdue={item.overdue}
       evidenceBadges={evidenceBadgesOf(item.evidence)}
       similarPosts={similarPosts}
+      stage={stageOf(item)}
       defaultOpen={open}
     >
       <CalendarItemFields
@@ -267,12 +281,13 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : { from, to };
 
   const db = await getDb();
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts] = await Promise.all([
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation] = await Promise.all([
     listCalendar(range),
     db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
     getCategories(),
     listLinkablePosts(),
     db.execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`).then((r) => rowsOf<PublishedRef>(r)),
+    getEditorialSettings(),
   ]);
 
   const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
@@ -314,8 +329,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     <>
       <AdminHeader
         title="Editorial calendar"
-        description="Scheduled blog and news items automatically generate a draft (new_article_flow) and featured image (image_generation_flow), can be regenerated with your comments, and publish automatically on schedule."
+        description="Plan blog and news items. The SEO agent writes each draft (new_article_flow) and its cover (image_generation_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
+        actions={<Link href={settingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
+      <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={settingsHref("editorial-publishing")} />
 
       <nav aria-label="Phase" className="mb-4 flex flex-wrap gap-1 border-b border-line">
         {(["", ...PHASES] as const).map((p) => (

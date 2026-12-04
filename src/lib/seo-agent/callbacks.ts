@@ -259,6 +259,13 @@ export async function setDraftStatus(draftId: string, body: unknown) {
   if (!WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
   const db = await getDb();
   await db.execute(sql`update seo_drafts set status = ${b.status}, failure_reason = ${b.reason ?? null}, updated_at = now() where id = ${draftId}`);
+  // The calendar item follows its draft (D-148): writing again, or failed with the agent's reason.
+  const calendarId = typeof d.calendar_id === "string" ? d.calendar_id : null;
+  if (calendarId && b.status !== "superseded") {
+    const { moveTo } = await import("../editorial/pipeline");
+    if (b.status === "generation_failed") await moveTo(calendarId, "generation_failed", { actor: "new_article_flow", db, note: b.reason ?? "The SEO agent could not write the draft.", detail: { draftId } });
+    else await moveTo(calendarId, "article_research", { actor: "new_article_flow", db, note: null, detail: { draftId } });
+  }
   return { ok: true };
 }
 

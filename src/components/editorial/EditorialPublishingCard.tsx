@@ -1,0 +1,164 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Card } from "@/components/admin/ui";
+import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
+import { POLICY_LABELS, PUBLISHING_POLICIES, type EditorialSettings, type PublishingPolicy } from "@/lib/editorial/policy";
+
+const POLICY_HELP: Record<PublishingPolicy, string> = {
+  auto: "A validated draft with its cover is scheduled in the next free slot your limits allow, and published then without anyone pressing a button. Time-sensitive news goes first.",
+  approval: "A validated draft gets a proposed date and time. Nothing is published until a person reviews it and presses Schedule.",
+  drafts: "Drafts and covers are written and checked. Nothing is scheduled or proposed: a person schedules each one.",
+};
+
+const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
+
+/**
+ * Settings → Editorial calendar → Publishing and scheduling (D-148): the publishing policy (never chosen: nothing is
+ * scheduled automatically), the emergency pause, the publishing limits and times, and the preparation lead. Every
+ * number starts empty; empty means no limit. Saved through PUT /api/admin/editorial/settings (admins, audit-logged).
+ */
+export function EditorialPublishingCard({ initial, timeZone }: { initial: EditorialSettings; timeZone: string }) {
+  const router = useRouter();
+  const [policy, setPolicy] = useState<PublishingPolicy | null>(initial.policy);
+  const [paused, setPaused] = useState(initial.paused);
+  const [pauseReason, setPauseReason] = useState(initial.pauseReason);
+  const [perDay, setPerDay] = useState(initial.limits.perDay?.toString() ?? "");
+  const [perWeek, setPerWeek] = useState(initial.limits.perWeek?.toString() ?? "");
+  const [minGap, setMinGap] = useState(initial.limits.minGapMinutes?.toString() ?? "");
+  const [times, setTimes] = useState(initial.times.join(", "));
+  const [lead, setLead] = useState(initial.preparation.leadHours?.toString() ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const body = {
+        policy,
+        paused,
+        pauseReason,
+        limits: { perDay: numberOrNull(perDay), perWeek: numberOrNull(perWeek), minGapMinutes: numberOrNull(minGap) },
+        times: times
+          .split(/[\s,]+/)
+          .map((t) => t.trim())
+          .filter(Boolean),
+        preparation: { leadHours: numberOrNull(lead) },
+      };
+      const res = await fetch("/api/admin/editorial/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
+      if (!res.ok) {
+        setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
+        return;
+      }
+      setMsg({ ok: true, text: "Saved. The editorial tick applies it within a minute." });
+      router.refresh();
+    } catch {
+      setMsg({ ok: false, text: "Could not reach the server." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-6">
+      <Card>
+        <fieldset className="space-y-3">
+          <legend className="text-base font-semibold text-fg">Publishing policy</legend>
+          <p className="text-sm text-fg-muted">
+            What happens to a calendar item once its draft and cover image pass every check. {policy === null && <strong className="text-fg">Not chosen yet: nothing is scheduled or published automatically.</strong>}
+          </p>
+          {PUBLISHING_POLICIES.map((p) => (
+            <label key={p} className="flex items-start gap-3 rounded-lg border border-line p-3 text-sm has-[:checked]:border-accent">
+              <input type="radio" name="policy" value={p} checked={policy === p} onChange={() => setPolicy(p)} className="mt-1" />
+              <span>
+                <span className="block font-medium text-fg">{POLICY_LABELS[p]}</span>
+                <span className="block text-fg-muted">{POLICY_HELP[p]}</span>
+              </span>
+            </label>
+          ))}
+          {policy !== null && (
+            <button type="button" className="text-sm text-fg-muted underline" onClick={() => setPolicy(null)}>
+              Clear the choice (nothing is scheduled automatically)
+            </button>
+          )}
+        </fieldset>
+      </Card>
+
+      <Card>
+        <fieldset className="space-y-3">
+          <legend className="text-base font-semibold text-fg">Emergency pause</legend>
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} className="mt-1" />
+            <span>
+              <span className="block font-medium text-fg">Pause all automatic publishing</span>
+              <span className="block text-fg-muted">Nothing is scheduled automatically, and posts the automation scheduled are not published when their time comes. They go out after you resume, once checked again. Posts a person scheduled are not affected.</span>
+            </span>
+          </label>
+          {paused && (
+            <Field label="Reason" htmlFor="pause-reason" optional hint="Shown on the calendar.">
+              <Textarea id="pause-reason" rows={2} maxLength={300} value={pauseReason} onChange={(e) => setPauseReason(e.target.value)} />
+            </Field>
+          )}
+          {initial.paused && initial.pausedAt && (
+            <p className="text-xs text-fg-subtle">
+              Paused since {new Date(initial.pausedAt).toLocaleString("en-GB", { timeZone })}
+              {initial.pausedBy ? ` by ${initial.pausedBy}` : ""}.
+            </p>
+          )}
+        </fieldset>
+      </Card>
+
+      <Card>
+        <fieldset className="space-y-4">
+          <legend className="text-base font-semibold text-fg">Publishing limits and times</legend>
+          <p className="text-sm text-fg-muted">
+            Used when the automation picks or proposes a time. Every field is optional: empty means no limit. Days, weeks and times are in the site&apos;s time zone ({timeZone}). Posts a person schedules count towards the limits but are never refused.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Articles per day" htmlFor="per-day" optional>
+              <Input id="per-day" type="number" inputMode="numeric" min={1} max={200} value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+            </Field>
+            <Field label="Articles per week" htmlFor="per-week" optional hint="Monday to Sunday.">
+              <Input id="per-week" type="number" inputMode="numeric" min={1} max={1000} value={perWeek} onChange={(e) => setPerWeek(e.target.value)} />
+            </Field>
+            <Field label="Minutes between articles" htmlFor="min-gap" optional>
+              <Input id="min-gap" type="number" inputMode="numeric" min={1} max={10080} value={minGap} onChange={(e) => setMinGap(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Publishing times" htmlFor="times" optional hint="24-hour times separated by commas, e.g. 08:30, 17:00. Empty: any time.">
+            <Input id="times" value={times} onChange={(e) => setTimes(e.target.value)} placeholder="HH:MM, HH:MM" />
+          </Field>
+        </fieldset>
+      </Card>
+
+      <Card>
+        <fieldset className="space-y-3">
+          <legend className="text-base font-semibold text-fg">Preparation</legend>
+          <Field label="Start writing this many hours before publication" htmlFor="lead" optional hint="Empty: a dated item is written as soon as it has its date. Time-sensitive news is always written at once.">
+            <Input id="lead" type="number" inputMode="numeric" min={1} max={720} value={lead} onChange={(e) => setLead(e.target.value)} />
+          </Field>
+        </fieldset>
+      </Card>
+
+      {msg && (
+        <Alert tone={msg.ok ? "success" : "error"}>
+          {msg.text}
+          {msg.issues?.length ? (
+            <ul className="mt-1 list-disc pl-5">
+              {msg.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Alert>
+      )}
+      <Button type="submit" disabled={busy}>
+        {busy ? "Saving…" : "Save publishing settings"}
+      </Button>
+    </form>
+  );
+}
