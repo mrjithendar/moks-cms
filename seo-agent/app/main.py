@@ -58,7 +58,7 @@ from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
 from .embeddings import HashEmbeddings
 from .execution.kube import Kube, KubeError
-from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError
+from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError, lab_run_token
 from .execution.manager import ExecutionManager
 from .flows import CRON_FLOWS, SPECS, check_kickoff
 from .flows import catalogue as flow_catalogue
@@ -133,6 +133,17 @@ class CannibalizationBody(BaseModel):
     keyword: str = Field(min_length=1, max_length=200)
     topic: str = Field(default="", max_length=300)
     exclude: list[str] = Field(default_factory=list, max_length=20)
+
+
+class LabRunBody(BaseModel):
+    """POST /internal/lab/run. At module level: with `from __future__ import annotations`, FastAPI resolves an
+    endpoint's annotations in the module, so a model defined inside create_app was read as a missing query
+    parameter and every call was refused with 422."""
+
+    mode: LabMode = "sandbox"
+    command: str = Field(min_length=1, max_length=2000)
+    capture: CaptureMode = "none"
+    run_hint: str = Field(default="", max_length=60)
 
 
 class Decision(BaseModel):
@@ -512,6 +523,16 @@ def create_app(container: Container | None = None) -> FastAPI:
         if not token or not hmac.compare_digest(got.encode(), f"Bearer {token}".encode()):
             raise HTTPException(401, "unauthorized")
 
+    def lab_auth(request: Request) -> None:
+        """POST /internal/lab/run: the agent token, or the lab run token a flow-run pod derives from the callback
+        token (execution/lab.py lab_run_token). Run pods have no agent token."""
+        c: Container = request.app.state.c
+        got = request.headers.get("authorization", "").encode()
+        for token in (c.settings.agent_token, lab_run_token(c.settings.callback_token)):
+            if token and hmac.compare_digest(got, f"Bearer {token}".encode()):
+                return
+        raise HTTPException(401, "unauthorized")
+
     @app.exception_handler(RunError)
     async def run_error(_r: Request, e: RunError) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=e.status)
@@ -768,13 +789,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         except SettingsInvalid as e:
             return JSONResponse({"error": "the settings are not valid", "issues": e.issues}, status_code=422)
 
-    class LabRunBody(BaseModel):
-        mode: LabMode = "sandbox"
-        command: str = Field(min_length=1, max_length=2000)
-        capture: CaptureMode = "none"
-        run_hint: str = Field(default="", max_length=60)
-
-    @app.post("/internal/lab/run", dependencies=[Depends(auth)])
+    @app.post("/internal/lab/run", dependencies=[Depends(lab_auth)])
     async def internal_lab_run(body: LabRunBody, request: Request) -> dict[str, Any]:
         c = ctr(request)
         if c.lab is None:

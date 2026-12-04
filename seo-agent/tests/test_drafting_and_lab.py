@@ -297,3 +297,155 @@ async def test_verify_and_capture_embeds_media_and_flags_failures(web: FakeWebAp
     assert "![Verified terminal output for sshd -t](/media/seo/captures/lab-1.png)" in doc["body_mdx"]
     assert len(uploaded) == 1
     assert any(f["severity"] == "error" and "unknown flag --bad" in f["reason"] for f in doc["fact_check_flags"])
+
+
+# --- Lab runs from flow-run pods (no agent token) --------------------------------------------------------------------
+
+TWO_COMMANDS = '## Test\n\n```bash verify="sandbox"\nsshd -t\n```\n\n```bash verify="sandbox"\nssh-keygen -l -f key.pub\n```'
+
+
+def _lab_flow(web: FakeWebApp, body: str, **kw: Any) -> NewArticleFlow:
+    from app.flows.base import Deps
+    from app.llm import FakeLlm, MemorySpendStore, UsageLedger
+    from app.runs import MemoryRunStore
+
+    extra = {"lab_run": kw.pop("lab_run")} if "lab_run" in kw else {}
+    flow = NewArticleFlow()
+    flow._deps = Deps(settings=settings(lab_verification_enabled=True, **kw), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=web, retriever=MemoryRetriever(hits()), store=MemoryRunStore(), extra=extra)
+    flow.state.draft_id = "00000000-0000-0000-0000-000000000001"
+    flow.state.document = NewArticleDraft(title="SSH test", slug_suggestion="ssh-test", meta_description="Test meta description for SSH verification.", outline=["Test"], body_mdx=body).model_dump()
+    return flow
+
+
+def test_lab_run_token_is_derived_from_the_callback_token() -> None:
+    from app.execution.lab import lab_run_token
+
+    assert lab_run_token("") == ""
+    token = lab_run_token("c" * 40)
+    assert token == lab_run_token("c" * 40) and len(token) == 64
+    assert token != "c" * 40 and token != lab_run_token("d" * 40)  # rotates with the callback token
+
+
+def test_the_lab_endpoint_alone_accepts_the_lab_run_token() -> None:
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from app.execution.lab import lab_run_token
+    from app.llm import FakeLlm, MemorySpendStore, UsageLedger
+    from app.main import create_app, memory_container
+
+    c = memory_container(settings(), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=FakeWebApp())
+    lab = {"Authorization": f"Bearer {lab_run_token('c' * 40)}"}
+    body = {"mode": "sandbox", "command": "sshd -t"}
+    with TestClient(create_app(c)) as client:
+        # Past the token check, the memory container has no lab: 503, not 401.
+        assert client.post("/internal/lab/run", json=body, headers=lab).status_code == 503
+        assert client.post("/internal/lab/run", json=body, headers={"Authorization": "Bearer " + "t" * 40}).status_code == 503
+        assert client.post("/internal/lab/run", json=body, headers={"Authorization": "Bearer " + "c" * 40}).status_code == 401
+        assert client.post("/internal/lab/run", json=body).status_code == 401
+        assert client.get("/admin-settings", headers=lab).status_code == 401  # no other endpoint takes it
+
+
+async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The flow-run pod has the callback token only (no SEO_AGENT_TOKEN): its lab calls reach the real endpoint."""
+    pytest.importorskip("fastapi")
+    import httpx
+
+    from app.llm import FakeLlm, MemorySpendStore, UsageLedger
+    from app.main import create_app, memory_container
+
+    runs: list[dict[str, Any]] = []
+
+    class FakeLab:
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            runs.append(kw)
+            return {"exit_code": 0, "stdout": "ok", "stderr": "", "media_mime": None, "media_b64": None}
+
+    c = memory_container(settings(), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=FakeWebApp())
+    c.lab = FakeLab()  # type: ignore[assignment]
+    app = create_app(c)
+    app.state.c = c  # what the lifespan does; ASGITransport does not run it
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.ASGITransport(app=app), **kw))
+
+    flow = _lab_flow(web, TWO_COMMANDS, agent_token="", lab_manager_url="http://seo-agent.test")
+    await flow.verify_and_capture()
+    assert [r["command"] for r in runs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
+    assert flow.state.document["fact_check_flags"] == []
+
+
+async def test_an_unavailable_lab_is_one_note_not_a_flag_per_command(web: FakeWebApp) -> None:
+    from app.execution.lab import LabUnavailable
+
+    calls: list[str] = []
+
+    async def down(blk: Any) -> dict[str, Any]:
+        calls.append(blk.command)
+        raise LabUnavailable("HTTP 401: unauthorized")
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=down)
+    await flow.verify_and_capture()
+    flags = flow.state.document["fact_check_flags"]
+    assert calls == ["sshd -t"]  # stops asking after the first failure
+    assert flags == [{"claim": "Lab verification", "reason": "The lab did not run (HTTP 401: unauthorized); 2 commands in this draft not checked", "severity": "warning"}]
+    assert 'verify="' not in flow.state.document["body_mdx"]
+
+
+async def test_a_command_the_lab_refuses_is_flagged_and_the_rest_still_run(web: FakeWebApp) -> None:
+    from app.execution.lab import LabCommandRefused
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command == "sshd -t":
+            raise LabCommandRefused("shell metacharacters are not allowed")
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "media_mime": None, "media_b64": None}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify_and_capture()
+    assert flow.state.document["fact_check_flags"] == [{"claim": "sshd -t", "reason": "Not verified: the lab will not run this command (shell metacharacters are not allowed)", "severity": "warning"}]
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "error", "message"),
+    [
+        (401, {"detail": "unauthorized"}, "LabUnavailable", "HTTP 401: unauthorized"),
+        (503, {"detail": "ephemeral lab verification is not configured"}, "LabUnavailable", "HTTP 503: ephemeral lab verification is not configured"),
+        (422, {"detail": "verb not allowed"}, "LabCommandRefused", "verb not allowed"),
+        (422, {"detail": [{"type": "string_too_long", "msg": "String should have at most 2000 characters"}]}, "LabCommandRefused", "String should have at most 2000 characters"),
+        (502, "bad gateway", "LabUnavailable", "^HTTP 502$"),
+    ],
+)
+async def test_lab_errors_are_told_apart(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch, status: int, payload: Any, error: str, message: str) -> None:
+    import httpx
+
+    from app.execution import lab as lab_module
+    from app.execution.lab import lab_run_token
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization", ""))
+        return httpx.Response(status, json=payload)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    flow = _lab_flow(web, TWO_COMMANDS, agent_token="", lab_manager_url="http://seo-agent.test")
+    blk = extract_verifiable_blocks(TWO_COMMANDS, max_commands=5, max_gifs=2)[0]
+    with pytest.raises(getattr(lab_module, error), match=message):
+        await flow._call_lab_manager(blk)
+    assert seen == [f"Bearer {lab_run_token('c' * 40)}"]
+
+
+async def test_no_answer_from_the_lab_is_unavailable(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from app.execution.lab import LabUnavailable
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    flow = _lab_flow(web, TWO_COMMANDS, lab_manager_url="http://seo-agent.test")
+    blk = extract_verifiable_blocks(TWO_COMMANDS, max_commands=5, max_gifs=2)[0]
+    with pytest.raises(LabUnavailable, match="no answer from the seo-agent: ConnectError"):
+        await flow._call_lab_manager(blk)

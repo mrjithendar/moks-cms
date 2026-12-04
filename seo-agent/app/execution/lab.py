@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import hmac
 import logging
 import re
@@ -38,6 +39,28 @@ CaptureMode = Literal["none", "png", "gif"]
 LAB_CONTAINER = "lab"
 LAB_ROLE_LABEL = "seo-agent/lab-mode"
 LAB_JOB_LABEL = "seo-agent/lab-job"
+
+_LAB_RUN_TOKEN_CONTEXT = b"seo-agent/internal/lab/run v1"
+
+
+class LabUnavailable(Exception):
+    """The lab ran nothing: it refused the token, is not configured, is down or did not answer. Not about a command."""
+
+
+class LabCommandRefused(Exception):
+    """The lab will not run this one command (HTTP 422: it fails the mode's safety rules)."""
+
+
+def lab_run_token(callback_token: str) -> str:
+    """The bearer token a flow asks for a lab run with (POST /internal/lab/run); "" without a callback token.
+
+    A flow-run pod has no SEO_AGENT_TOKEN: it serves nothing, and that token opens every agent endpoint. It does have
+    the callback token, which the seo-agent has too, so this token is derived from it (HMAC-SHA256 with a fixed
+    context). Only the lab endpoint accepts it, and it changes whenever the callback token is rotated."""
+    if not callback_token:
+        return ""
+    return hmac.new(callback_token.encode(), _LAB_RUN_TOKEN_CONTEXT, hashlib.sha256).hexdigest()
+
 
 K3S_RO_VERBS = frozenset({"get", "describe", "explain", "api-resources", "api-versions", "version"})
 K3S_FORBIDDEN_RESOURCES = frozenset(

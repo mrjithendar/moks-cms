@@ -24,7 +24,7 @@ from typing import Any, ClassVar
 from crewai.flow import listen, or_, persist, router, start
 
 from .. import seo_intel, site_context
-from ..execution.lab import extract_verifiable_blocks, strip_verify_fence_attrs
+from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, strip_verify_fence_attrs
 from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
@@ -165,16 +165,20 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
             if lab_fn is None and not st.lab_manager_url:
                 rec.detail.update({"enabled": True, "blocks": len(blocks), "skipped": "no_lab_manager_url"})
                 return
-            verified, failed, captures = 0, 0, 0
+            verified, failed, captures, refused = 0, 0, 0, 0
+            unavailable = ""
             flags = list(doc.get("fact_check_flags") or [])
             updated_body = str(doc.get("body_mdx") or "")
             for blk in blocks:
                 try:
                     res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
-                except Exception as e:
-                    failed += 1
-                    flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab verification failed: {type(e).__name__}: {str(e)[:200]}", "severity": "warning"})
+                except LabCommandRefused as e:
+                    refused += 1
+                    flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab will not run this command ({str(e)[:200]})", "severity": "warning"})
                     continue
+                except Exception as e:  # the lab ran nothing (token refused, down, no answer): the other commands would fail the same way
+                    unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
+                    break
                 rc = int(res.get("exit_code", 1))
                 if rc == 0:
                     verified += 1
@@ -201,27 +205,59 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                     failed += 1
                     err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
                     flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
+            if unavailable:
+                # One note for the reviewer, not one per command: the lab's error says nothing about the article.
+                unchecked = len(blocks) - verified - failed - refused
+                flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
             doc["body_mdx"] = updated_body
             doc["fact_check_flags"] = flags
-            rec.detail.update({"enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "captures": captures})
+            rec.detail.update({"enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "captures": captures, **({"unavailable": unavailable} if unavailable else {})})
+            if unavailable:
+                log.warning(
+                    f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused, 'command')} not checked",
+                    extra={"event": "lab_unavailable", "verified": verified, "failed": failed, "refused": refused},
+                )
+                return
             log.info(
-                f"Lab verification: {verified} verified, {failed} failed, {captures} terminal capture(s) uploaded",
-                extra={"event": "lab_verified", "verified": verified, "failed": failed, "captures": captures},
+                f"Lab verification: {verified} verified, {failed} failed"
+                + (f", {refused} refused by the lab" if refused else "")
+                + f", {captures} terminal capture(s) uploaded",
+                extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "captures": captures},
             )
 
     async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
+        """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run
+        token derived from the callback token (execution/lab.py lab_run_token). Raises LabCommandRefused (422) or
+        LabUnavailable (any other error, or no answer)."""
         import httpx
 
         st = self.deps.settings
-        headers = {"Authorization": f"Bearer {st.agent_token}"} if st.agent_token else {}
-        async with httpx.AsyncClient(timeout=st.lab_job_timeout_s + 20) as client:
-            r = await client.post(
-                f"{st.lab_manager_url}/internal/lab/run",
-                json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},
-                headers=headers,
-            )
-            r.raise_for_status()
-            return dict(r.json())
+        token = lab_run_token(st.callback_token) or st.agent_token
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            async with httpx.AsyncClient(timeout=st.lab_job_timeout_s + 20) as client:
+                r = await client.post(
+                    f"{st.lab_manager_url}/internal/lab/run",
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},
+                    headers=headers,
+                )
+        except httpx.HTTPError as e:
+            raise LabUnavailable(f"no answer from the seo-agent: {type(e).__name__}") from e
+        detail = ""
+        if r.is_error:
+            try:
+                got = r.json()
+            except ValueError:
+                got = None
+            d = got.get("detail") if isinstance(got, dict) else None
+            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over 2,000 characters)
+                d = d[0].get("msg")
+            detail = str(d or "")[:200]
+        if r.status_code == 422:
+            raise LabCommandRefused(detail or "it fails the lab's safety rules")
+        if r.is_error:
+            raise LabUnavailable(f"HTTP {r.status_code}" + (f": {detail}" if detail else ""))
+        return dict(r.json())
 
     @listen(verify_and_capture)
     async def validate_draft(self) -> None:
