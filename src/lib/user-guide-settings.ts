@@ -391,6 +391,20 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "topic-validation",
+    area: areaOf("topic-validation"),
+    title: "Editorial calendar: topic validation",
+    description: "A quality gate between topic selection and the calendar (D-161). Off by default; every minimum starts empty (not checked).",
+    href: settingsHref("topic-validation"),
+    rows: [
+      r("Validate topics before they reach the calendar", "Each topic your rules would select, and each one you Select, is checked first. One of your articles already ranks in the top 20 for its query (Search Console, last 28 days): the topic becomes a suggestion on that article in Content audit instead of a calendar entry. Two or more of your articles rank for it: a suggestion in Technical SEO to decide which one should rank. Time-sensitive news is only checked for repeats.", "off"),
+      r("Minimum Search Console impressions (28 days)", "Your site's impressions for the topic's queries. A topic passes when it meets either minimum you set.", "empty (not checked)"),
+      r("Minimum monthly search volume", "From the keyword lookups (Topic ranking → Look up search volume).", "empty (not checked)"),
+      r("When a topic has no demand data", "Only when a minimum is set: let it through, or reject it.", "let it through"),
+      r("Add anyway", "Editorial calendar → Topics, on a topic the checks sent elsewhere or rejected: plans it without the checks (recorded with your name and reason). The repeat check still applies."),
+    ],
+  },
+  {
     id: "research-checks",
     area: areaOf("research-checks"),
     title: "Editorial calendar: research checks",

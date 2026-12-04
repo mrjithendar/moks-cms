@@ -33,7 +33,7 @@ export function AutomationOverview({ o, timeZone, windows }: { o: Overview; time
       </p>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         <Stat label="Topics discovered" value={o.topicsDiscovered} />
-        <Stat label="Topics selected" value={o.topicsSelected} hint={o.topicsRejected ? `${o.topicsRejected} rejected` : undefined} />
+        <Stat label="Topics selected" value={o.topicsSelected} hint={[o.topicsRouted ? `${o.topicsRouted} sent to update an article` : "", o.topicsRejected ? `${o.topicsRejected} rejected` : ""].filter(Boolean).join(", ") || undefined} />
         <Stat label="Articles generated" value={o.articlesGenerated} />
         <Stat label="Images generated" value={o.imagesGenerated} hint="drafts whose images are done" />
         <Stat label="Articles scheduled" value={o.articlesScheduled} />

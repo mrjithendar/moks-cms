@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,10 +26,11 @@ class RankingWeb(FakeWebApp):
     scored: list[dict[str, Any]] = field(default_factory=list)
     planned: list[dict[str, Any]] = field(default_factory=list)
     plan_errors: dict[str, Exception] = field(default_factory=dict)
+    validation: dict[str, Any] | None = None
 
     async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]:
         self.scored.append(body)
-        return {"ranked": 5, "selected": self.selected, "weightsSet": self.weights_set, "categories": ["kubernetes", "iac", "devops-sre"]}
+        return {"ranked": 5, "selected": self.selected, "weightsSet": self.weights_set, "categories": ["kubernetes", "iac", "devops-sre"], "validation": self.validation}
 
     async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]:
         if body["candidateId"] in self.plan_errors:
@@ -122,3 +124,16 @@ async def test_counts_planned_topics_by_planner_and_outcome(llm: Any) -> None:
     await run(memory_container(settings(), llm=llm, web=web, planning_crew=lambda: FakePlanningCrew()))
     assert n("crew", "scheduled") == crew_before + 1 and n("crew", "failed") == failed_before + 1
 
+
+
+async def test_says_what_topic_validation_did(llm: Any, caplog: Any) -> None:
+    """D-161: the web app's gate decides; the run log says how many topics went where, and why for each."""
+    reason = "Not planned: your article “How jithendar.com runs” (/projects/nextjs-site-on-kubernetes) already ranks for “next.js vs traefik”. Update it instead (Content audit)."
+    validation = {"valid": 0, "update_existing": 1, "technical": 0, "rejected": 1, "topics": [{"id": "x", "title": "Next.js vs Traefik", "outcome": "update_existing", "reason": reason}]}
+    web = RankingWeb(selected=[], validation=validation)
+    with caplog.at_level(logging.INFO, logger="seo_agent.flows.editorial_selection"):
+        r = await run(memory_container(settings(), llm=llm, web=web, planning_crew=lambda: FakePlanningCrew()))
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "nothing_selected"
+    assert "0 valid, 1 sent to Content audit (an article already ranks for it), 0 to Technical SEO (articles compete), 1 rejected" in caplog.text
+    assert "“Next.js vs Traefik”: " + reason in caplog.text
+    assert "topic validation sent every topic that passed your rules elsewhere or rejected it" in caplog.text

@@ -12,7 +12,8 @@ import type { SeoSettings } from "./settings";
  * never a traffic forecast or a ranking promise.
  */
 export type Evidence = { metric: string; period: string; value: number | null; valueText?: string; source: "gsc" | "ga4" | "cms" | "crawl" | "rule" | "model"; detail?: Record<string, unknown> };
-export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale";
+/** content_update and cannibalization come from topic validation (lib/editorial/validation.ts, D-161), not from these rules. */
+export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale" | "content_update" | "cannibalization";
 
 export type Candidate = {
   fingerprint: string;
@@ -187,6 +188,9 @@ export function decayRule(d: AnalysisData, s: SeoSettings): Candidate[] {
   return out;
 }
 
+/** A page ranking at or above this position for a query is in the running for it (the first two result pages). */
+export const TOP_POSITIONS = 20;
+
 /** Queries with real demand where no article is a good match (best position beyond page 2 or weak topical overlap). */
 export function contentGapRule(d: AnalysisData, s: SeoSettings): Candidate[] {
   if (!d.periods) return [];
@@ -204,7 +208,7 @@ export function contentGapRule(d: AnalysisData, s: SeoSettings): Candidate[] {
     if (e.impressions < s.thresholds.gapMinImpressions || isBrand(query, s) || !e.best) continue;
     const a = d.articleByUrl.get(e.best.page);
     const overlap = a ? jaccard(tokens(query), tokens(`${a.title} ${a.tags.join(" ")} ${a.seoTitle ?? ""}`)) : 0;
-    const far = e.best.position !== null && e.best.position > 20;
+    const far = e.best.position !== null && e.best.position > TOP_POSITIONS;
     if (!far && overlap >= 0.2) continue;
     out.push({
       fingerprint: fingerprint("content_gap", query),

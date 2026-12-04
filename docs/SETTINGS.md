@@ -254,6 +254,7 @@ every settings link in the code), `int` = `tests/integrations-directory.test.tsx
 | Content fetching (`content-fetching`) | Editorial → News discovery | Editorial calendar | Content fetching / Topic discovery | Yes (`news` fetching group) | area |
 | Content & links → keywords, calendar topics (`content`) | Editorial → SEO | Editorial calendar | Topics & keyword opportunities (`topics`) / Editorial planning | Yes (SEO document `keywords`, `editorial`) | area |
 | Topic ranking (`topic-ranking`, D-151) | Editorial → ML and topic ranking | Editorial calendar | Topic ranking / Editorial planning | Yes (`editorial_ranking`) | area |
+| Topic validation (`topic-validation`, D-161) | n/a (new) | Editorial calendar | Topic validation / Editorial planning | Yes (`editorial_validation`) | area |
 | Research checks (`research-checks`, D-152) | Editorial → Article generation | Editorial calendar | Research checks / Article generation | Yes | area |
 | AI & drafts (`ai`) | Editorial → Article generation | Editorial calendar | AI & drafts / Article generation | Yes | area |
 | Images in drafts (`draft-images`, D-153) | Editorial → Image generation | Editorial calendar | Images in drafts / Article generation | Yes | area |

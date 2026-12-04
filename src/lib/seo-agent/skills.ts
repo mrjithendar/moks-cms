@@ -61,7 +61,7 @@ export const SKILL_TAGS: { tag: string; crew: CrewId; meaning: string }[] = [
   { tag: "source:<ml|analytics|ask|promotion|manual>", crew: "editorial", meaning: "Where the calendar idea came from: ML query clusters, Google Analytics, Ask the Blog, the Promotion crew, or added by hand." },
   { tag: "queries:many", crew: "editorial", meaning: "The brief has three or more supporting Search Console queries." },
   { tag: "revise", crew: "editorial", meaning: "Improve: the crew revises the item's current draft." },
-  { tag: "category:<low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality|cornerstone_stale>", crew: "optimization", meaning: "The categories of the recommendations being implemented." },
+  { tag: "category:<low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality|cornerstone_stale|content_update>", crew: "optimization", meaning: "The categories of the recommendations being implemented." },
   { tag: "topic:<slug>", crew: "news", meaning: "A news topic the classifier gave the story's cluster (the topics are your categories)." },
   { tag: "mode:<single|digest>", crew: "news", meaning: "One story, or a digest of several." },
   { tag: "cve", crew: "news", meaning: "The story names a CVE id." },

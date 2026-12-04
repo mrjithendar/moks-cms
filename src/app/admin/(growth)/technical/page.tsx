@@ -3,6 +3,7 @@ import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Empty, fmtWhen, Section } from "@/components/seo/ui";
+import { technicalSuggestions } from "@/lib/editorial/validation";
 import { latestScan } from "@/lib/seo-intel/technical";
 import { settingsHref } from "@/lib/settings-areas";
 
@@ -10,7 +11,7 @@ export const metadata = { title: "Technical health" };
 
 export default async function TechnicalPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const d = await latestScan({ severity: sp.severity, check: sp.check });
+  const [d, fromTopics] = await Promise.all([latestScan({ severity: sp.severity, check: sp.check }), technicalSuggestions()]);
   const link = (k: string, v?: string) => { const p = new URLSearchParams(Object.entries(sp).filter(([, x]) => x) as [string, string][]); if (v) p.set(k, v); else p.delete(k); return `?${p}`; };
   return (
     <>
@@ -46,6 +47,24 @@ export default async function TechnicalPage({ searchParams }: { searchParams: Pr
             ) : <Empty>No issues for this filter.</Empty>}
           </Section>
         </>
+      )}
+      {fromTopics.length > 0 && (
+        <Section id="topic-validation" title="From topic validation" description="Topics that were not added to the editorial calendar because two or more of your articles already rank for the same query and compete with each other. Decide which one should rank; approve or reject each in Recommendations.">
+          <ul className="space-y-3">
+            {fromTopics.map((r) => (
+              <li key={r.id} className="rounded-xl border border-line bg-surface p-4 text-sm">
+                <p className="text-fg [overflow-wrap:anywhere]">{r.problem}</p>
+                <p className="mt-1 text-fg-muted">{r.proposedAction}</p>
+                <p className="mt-2 text-xs text-fg-subtle">
+                  {fmtWhen(r.createdAt)} ·{" "}
+                  <Link className="underline" href="/admin/recommendations?category=cannibalization">
+                    review in Recommendations
+                  </Link>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
       <SettingsElsewhere href={settingsHref("robots")}>The AI crawler policy and the extra robots.txt rules this audit checks are in Settings → AI & SEO → Robots.txt &amp; AI crawlers.</SettingsElsewhere>
     </>

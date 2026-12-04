@@ -16,6 +16,8 @@ export type Overview = {
   topicsDiscovered: number;
   topicsSelected: number;
   topicsRejected: number;
+  /** Routed by topic validation (D-161): an existing article should be updated instead. */
+  topicsRouted: number;
   articlesGenerated: number;
   imagesGenerated: number;
   articlesScheduled: number;
@@ -44,11 +46,12 @@ export async function automationOverview(windowDays: number, now = new Date(), d
   } catch {
     nextDiscovery = null; // schedules live in the agent's tables: absent without the SEO agent
   }
-  const [t] = rowsOf<{ discovered: number; selected: number; rejected: number }>(
+  const [t] = rowsOf<{ discovered: number; selected: number; rejected: number; routed: number }>(
     await db.execute(sql`
       select count(*) filter (where first_seen_at >= ${since})::int as discovered,
         count(*) filter (where status in ('selected', 'scheduled') and decided_at >= ${since})::int as selected,
-        count(*) filter (where status = 'rejected' and decided_at >= ${since})::int as rejected
+        count(*) filter (where status = 'rejected' and decided_at >= ${since})::int as rejected,
+        count(*) filter (where status = 'routed' and decided_at >= ${since})::int as routed
       from seo_topic_candidates`),
   );
   const [e] = rowsOf<{ drafted: number; images: number; scheduled: number; published: number }>(
@@ -71,6 +74,7 @@ export async function automationOverview(windowDays: number, now = new Date(), d
     topicsDiscovered: n(t?.discovered),
     topicsSelected: n(t?.selected),
     topicsRejected: n(t?.rejected),
+    topicsRouted: n(t?.routed),
     articlesGenerated: n(e?.drafted),
     imagesGenerated: n(e?.images),
     articlesScheduled: n(e?.scheduled),

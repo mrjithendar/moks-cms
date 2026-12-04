@@ -59,6 +59,8 @@ export function categoriesFor(rec: { category: string; evidenceMetrics?: string[
       return ["title_meta"];
     case "striking_distance":
       return ["striking_expansion", "title_meta"];
+    case "content_update": // topic validation (D-161): answer the query on the article that already ranks for it
+      return ["striking_expansion"];
     case "content_decay":
     case "outdated_tech":
     case "cornerstone_stale":
