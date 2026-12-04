@@ -6,7 +6,7 @@ import { repoSummary } from "@/lib/crewai/bundle/repo";
 import { getNewsSettings } from "@/lib/news/service";
 
 /**
- * Settings → Editorial calendar → Configuration repository (the Settings tab of AI & SEO → Configuration until 2026-11-26):
+ * Editorial calendar → Settings → Configuration repository (the Settings tab of AI & automation → Configuration until 2026-11-26):
  * the GitHub repository whose folder holds the CrewAI configuration, and its token.
  */
 export async function CrewaiRepositorySection() {
@@ -21,13 +21,13 @@ export async function CrewaiRepositorySection() {
       <Card>
         <RepoSettingsForm summary={summary} />
       </Card>
-      <SeeAlso href="/admin/crewai/config">AI &amp; SEO → Configuration: what runs, drift, import and export, and history</SeeAlso>
+      <SeeAlso href="/admin/crewai/config">AI &amp; automation → Configuration: what runs, drift, import and export, and history</SeeAlso>
     </section>
   );
 }
 
 /**
- * Settings → Editorial calendar → Content fetching (the last card of AI & SEO → Content sources until 2026-11-26): how the
+ * Editorial calendar → Settings → Content fetching (the last card of Editorial calendar → Settings → Content sources until 2026-11-26): how the
  * content flows fetch their sources (the `news` settings group "fetching").
  */
 export async function ContentFetchingSection() {
@@ -40,7 +40,7 @@ export async function ContentFetchingSection() {
         description="How the content flows fetch their feeds and APIs: through the site's SSRF-safe fetcher, robots.txt honoured, paywalled hosts refused."
       />
       <JobSettingsCard group="fetching" initial={JSON.parse(JSON.stringify(settings))} />
-      <SeeAlso href="/admin/content/sources">AI &amp; SEO → Content sources: the feeds and APIs themselves</SeeAlso>
+      <SeeAlso href="/admin/content/sources">Editorial calendar → Settings → Content sources: the feeds and APIs themselves</SeeAlso>
     </section>
   );
 }

@@ -21,7 +21,7 @@ export function AutomationOverview({ o, timeZone, windows }: { o: Overview; time
         </p>
       </div>
       <p className="mt-1 text-sm text-fg-muted">
-        Last topic discovery: {o.lastDiscovery ? `${when(o.lastDiscovery.at, timeZone)} (${o.lastDiscovery.status}${o.lastDiscovery.topics !== null ? `, ${o.lastDiscovery.topics} topics` : ""})` : "never"} · Next scheduled: {o.nextDiscovery ? when(o.nextDiscovery, timeZone) : "none (add a schedule in AI & SEO → Schedules)"}
+        Last topic discovery: {o.lastDiscovery ? `${when(o.lastDiscovery.at, timeZone)} (${o.lastDiscovery.status}${o.lastDiscovery.topics !== null ? `, ${o.lastDiscovery.topics} topics` : ""})` : "never"} · Next scheduled: {o.nextDiscovery ? when(o.nextDiscovery, timeZone) : "none (add a schedule in AI & automation → Schedules)"}
         {o.lastSelection && (
           <>
             {" · "}Last selection:{" "}

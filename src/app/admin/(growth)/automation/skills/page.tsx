@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Skills" };
 
 /**
- * AI & SEO → Skills (D-96): the guidance each crew agent gets in its prompt. Defaults ship with the site; admins add more.
+ * AI & automation → Skills (D-96): the guidance each crew agent gets in its prompt. Defaults ship with the site; admins add more.
  * Crews made in the admin or in crewconfig (spec crews) are listed after the crews defined in code, by their key.
  */
 export default async function SkillsPage() {

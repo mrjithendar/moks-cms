@@ -44,7 +44,7 @@ export default async function BackupsSection() {
           <div className="mb-4">
             <Alert tone="info">
               The CrewAI schedule {flowOwns.map((f) => `${f.name} (${f.cron}, ${f.timezone})`).join(", ")} runs the backup flow, so the built-in schedule below stands down: there is one schedule for backups, never two.
-              Change it in <Link href="/admin/crewai/schedules" className="font-semibold underline">AI &amp; SEO → Schedules</Link>; switch it off there to use this one.
+              Change it in <Link href="/admin/crewai/schedules" className="font-semibold underline">AI &amp; automation → Schedules</Link>; switch it off there to use this one.
             </Alert>
           </div>
         )}

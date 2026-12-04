@@ -84,6 +84,8 @@ export const createSchema = z.object({
   targetDate: z.string().refine(isDay, "Use YYYY-MM-DD").optional(),
   targetTime: z.string().regex(TIME, "Use HH:MM (24-hour)").optional(),
   notes: z.string().trim().max(2000).optional(),
+  /** The search query the article should rank for (Keywords → Plan in calendar, or typed); the writer and the publish checks use it. */
+  primaryKeyword: z.string().trim().max(120).optional(),
 });
 const text = (max: number) => z.string().trim().max(max);
 const list = (n: number, max: number) => z.array(z.string().trim().min(1).max(max)).max(n);
@@ -99,6 +101,8 @@ export const briefPatch = z
     diagrams: list(20, 300),
     readingTimeMinutes: z.union([z.number().int().min(1).max(120), z.null()]),
     notes: text(4000),
+    /** The search query the article should rank for (D-151 planning sets it; a person can set or change it, D-164). */
+    primaryKeyword: text(120),
     /** The author's own first-hand material for the writer (what was built, real commands, results, opinions). */
     authorNotes: text(6000),
   })
@@ -369,7 +373,7 @@ export type CreateItemMeta = {
 /** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
 export async function createItemWithMeta(input: z.output<typeof createSchema>, meta: CreateItemMeta = {}): Promise<string | null> {
   const db = await getDb();
-  const brief = { notes: input.notes ?? "", ...(meta.brief ?? {}), source: meta.source ?? "manual" };
+  const brief = { notes: input.notes ?? "", ...(input.primaryKeyword ? { primaryKeyword: input.primaryKeyword } : {}), ...(meta.brief ?? {}), source: meta.source ?? "manual" };
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
       insert into seo_editorial_calendar (fingerprint, title, status, kind, category, cluster, priority_score, priority_band, target_date, target_time, brief, evidence)

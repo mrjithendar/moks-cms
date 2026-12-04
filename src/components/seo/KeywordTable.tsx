@@ -51,6 +51,8 @@ function Actions({ r, view, days, onDone }: { r: KwViewRow; view: View; days: nu
   return (
     <div className="flex flex-wrap gap-1">
       {r.articleId && <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => run("draft_optimization", `Queued a draft optimization for “${r.query}”. It appears in the review queue.`)}>Draft optimization</button>}
+      {/* Opens the calendar's Add an item form with this query as the target keyword: plan and schedule it without drafting yet. */}
+      <Link className={`inline-flex items-center ${btn}`} href={`/admin/calendar?keyword=${encodeURIComponent(r.query)}#add-calendar-item`}>Plan in calendar</Link>
       <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => run("draft_new_article", `Added “${r.query}” to the editorial calendar.`)}>Draft new article</button>
       <button type="button" className={btn} disabled={Boolean(busy)} aria-pressed={r.tracked} onClick={() => run(r.tracked ? "untrack" : "track", r.tracked ? `Stopped tracking “${r.query}”.` : `Tracking “${r.query}”.`)}>{r.tracked ? "Tracked ✓" : "Track"}</button>
       <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => run("ignore", `Ignored “${r.query}”.`)}>Ignore</button>

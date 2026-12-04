@@ -114,7 +114,7 @@ type Ctx = { s: RepoSettings; owner: string; name: string; f: typeof fetch };
 
 async function ctxOf(deps: GitDeps = {}): Promise<Ctx> {
   const s = await repoSettings(deps.env);
-  if (!s.repo) throw new RepoError("No configuration repository yet: set it under AI & SEO → Configuration → Repository.", 409);
+  if (!s.repo) throw new RepoError("No configuration repository yet: set it under AI & automation → Configuration → Repository.", 409);
   if (!s.token) throw new RepoError("No GitHub token for the configuration repository: save one under Repository, or give the deployment CREWAI_CONFIG_GITHUB_TOKEN.", 409);
   const [owner, name] = s.repo.split("/") as [string, string];
   return { s, owner, name, f: deps.fetchImpl ?? fetch };
@@ -310,7 +310,7 @@ async function commit(c: Ctx, head: string, changes: Record<string, string | nul
   }
   const branch = `crewconfig/${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-")}-${made.sha.slice(0, 7)}`;
   await gh(c, "POST", `/repos/${c.owner}/${c.name}/git/refs`, { ref: `refs/heads/${branch}`, sha: made.sha });
-  const pr = await gh<{ number: number; html_url: string }>(c, "POST", `/repos/${c.owner}/${c.name}/pulls`, { title: message.split("\n")[0]!.slice(0, 200), head: branch, base: c.s.branch, body: `${message}\n\nFiles:\n${files.map((f) => `- \`${c.s.path}/${f}\``).join("\n")}\n\nOpened from the CMS (AI & SEO → Configuration). Merging it imports the configuration on the next run of the site's crewconfig workflow.` });
+  const pr = await gh<{ number: number; html_url: string }>(c, "POST", `/repos/${c.owner}/${c.name}/pulls`, { title: message.split("\n")[0]!.slice(0, 200), head: branch, base: c.s.branch, body: `${message}\n\nFiles:\n${files.map((f) => `- \`${c.s.path}/${f}\``).join("\n")}\n\nOpened from the CMS (AI & automation → Configuration). Merging it imports the configuration on the next run of the site's crewconfig workflow.` });
   return { commit: made.sha, branch, pullRequest: { number: pr.number, url: pr.html_url }, files };
 }
 
@@ -344,7 +344,7 @@ export async function writeRuntimeToRepo(actor: Actor, author: Author, deps: Git
   if (same) return { commit: head, branch: c.s.branch, pullRequest: null, files: [], unchanged: true };
   const counts = Object.entries(rt.report.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
   const message = deps.message?.trim() || `crewconfig: configuration of ${host} as it runs (${counts})`;
-  const result = await commit(c, head, changes, `${message}\n\nWritten by ${author.name} from the CMS (AI & SEO → Configuration → Write to repository).`, author, c.s.mode);
+  const result = await commit(c, head, changes, `${message}\n\nWritten by ${author.name} from the CMS (AI & automation → Configuration → Write to repository).`, author, c.s.mode);
   await recordSync({
     direction: "export",
     mode: "apply",

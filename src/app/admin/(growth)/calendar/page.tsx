@@ -219,7 +219,8 @@ function ItemCard({
     reviewComments?: { text: string; at?: string; by?: string }[];
   };
   const catLabel = categories.find((c) => c.slug === item.category)?.label ?? item.category;
-  const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, catLabel].filter(Boolean).join(" · ");
+  const keyword = typeof brief.primaryKeyword === "string" ? brief.primaryKeyword.trim() : "";
+  const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, catLabel, keyword && `keyword “${keyword}”`].filter(Boolean).join(" · ");
   const blockingFlags = item.flagDetails.filter((f) => f.severity === "error");
 
   return (
@@ -249,6 +250,11 @@ function ItemCard({
         brief={brief}
         published={item.phase === "published"}
       />
+      {keyword && (
+        <p className="mt-3 text-sm text-fg-muted">
+          Target keyword: <Link className="link" href={`/admin/keywords?q=${encodeURIComponent(keyword)}`}>{keyword}</Link> (how it does in search, in Keywords)
+        </p>
+      )}
       {brief.internalLinks?.length ? <p className="mt-3 text-sm text-fg-muted">Link to: {brief.internalLinks.map((l) => l.title).join("; ")}</p> : null}
       {item.phase !== "published" && similarPosts.length > 0 && (
         <div className="mt-3 rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
@@ -325,10 +331,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const today = istToday();
   const currentMonth = today.slice(0, 7);
   const currentWeek = weekStartOf(today);
-  const view = sp.view === "week" ? "week" : "month";
+  // Month (default), week or one day (D-164: a day's items in one column, opened from a day's number or the Day link).
+  const view = sp.view === "week" ? "week" : sp.view === "day" ? "day" : "month";
   const { from, to, month } = monthRange(sp.month);
   const weekStart = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? weekStartOf(sp.week) : currentWeek;
-  const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : { from, to };
+  const day = sp.day && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : today;
+  const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : view === "day" ? { from: day, to: day } : { from, to };
 
   const db = await getDb();
   const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation] = await Promise.all([
@@ -369,7 +377,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   const keep = (over: Record<string, string>) => {
     const q = new URLSearchParams();
-    for (const [k, raw] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...f, ...over })) {
+    for (const [k, raw] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...(sp.day ? { day: sp.day } : {}), ...f, ...over })) {
       const v = k === "phase" ? phaseParam(raw) : raw;
       if (v && !(k === "sort" && v === "date")) q.set(k, v);
     }
@@ -409,6 +417,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="view" value={view} />
           {sp.month && <input type="hidden" name="month" value={sp.month} />}
           {sp.week && <input type="hidden" name="week" value={sp.week} />}
+          {sp.day && <input type="hidden" name="day" value={sp.day} />}
           {phaseParam(f.phase) && <input type="hidden" name="phase" value={phaseParam(f.phase)} />}
           <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">
             Search
@@ -468,7 +477,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       {/* Unscheduled items have no date, so the Unscheduled tab has no month or week grid. */}
       {f.phase !== "unscheduled" && (
-      <Section title={view === "month" ? `Calendar · ${month}` : `Calendar · ${range.from} – ${range.to}`}>
+      <Section title={view === "month" ? `Calendar · ${month}` : view === "day" ? `Calendar · ${day}` : `Calendar · ${range.from} – ${range.to}`}>
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span><strong className="font-semibold text-fg tabular-nums">{scheduledThisWeek}</strong> scheduled this week</span>
           <span>·</span>
@@ -492,8 +501,16 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <nav aria-label="Calendar view" className="mb-3 flex flex-wrap items-center gap-3 text-sm">
           <Link href={keep({ view: "month" })} aria-current={view === "month" ? "true" : undefined} className={view === "month" ? "font-semibold" : "link"}>Month</Link>
           <Link href={keep({ view: "week" })} aria-current={view === "week" ? "true" : undefined} className={view === "week" ? "font-semibold" : "link"}>Week</Link>
+          <Link href={keep({ view: "day" })} aria-current={view === "day" ? "true" : undefined} className={view === "day" ? "font-semibold" : "link"}>Day</Link>
           <span className="text-fg-subtle" aria-hidden="true">|</span>
-          {view === "month" ? (
+          {view === "day" ? (
+            <>
+              <Link className="link" href={keep({ day: addDays(day, -1) })}>← previous</Link>
+              <span className="font-semibold">{day}</span>
+              <Link className="link" href={keep({ day: addDays(day, 1) })}>next →</Link>
+              {day !== today && <Link className={buttonClass("ghost", "sm")} href={keep({ day: today })}>Today</Link>}
+            </>
+          ) : view === "month" ? (
             <>
               <Link className="link" href={keep({ month: prevMonth })}>← {prevMonth}</Link>
               <span className="font-semibold">{month}</span>
@@ -517,10 +534,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </span>
         </nav>
 
-        <div className="hidden grid-cols-7 gap-1 text-xs font-semibold text-fg-subtle sm:grid">
-          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-1">{d}</div>)}
-        </div>
-        <ol className="grid gap-1 sm:grid-cols-7">
+        {view !== "day" && (
+          <div className="hidden grid-cols-7 gap-1 text-xs font-semibold text-fg-subtle sm:grid">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-1">{d}</div>)}
+          </div>
+        )}
+        <ol className={view === "day" ? "grid gap-1" : "grid gap-1 sm:grid-cols-7"}>
           {Array.from({ length: lead }, (_, i) => <li key={`lead-${i}`} className="hidden sm:block" aria-hidden="true" />)}
           {days.map((d) => {
             const dayItems = byDay.get(d) ?? [];
@@ -535,12 +554,18 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                     : dayItems.length
                       ? "border-line-strong bg-surface"
                       : "border-line bg-surface-muted"
-                } ${dayItems.length || isToday ? "" : "hidden sm:block"}`}
+                } ${dayItems.length || isToday || view === "day" ? "" : "hidden sm:block"}`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <p className={`text-xs ${isToday ? "font-semibold text-accent" : "text-fg-subtle"}`}>
-                    {d.slice(8)}
-                    <span className="sm:hidden"> {d}</span>
+                    {view === "day" ? (
+                      d
+                    ) : (
+                      <Link href={keep({ view: "day", day: d })} className="hover:underline" title={`Open ${d} in the day view`}>
+                        {d.slice(8)}
+                        <span className="sm:hidden"> {d}</span>
+                      </Link>
+                    )}
                     {isToday && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px]">Today</span>}
                     {stacked && <span className="ml-1 text-[10px] text-amber-700 dark:text-amber-300" title="Multiple posts planned on the same day">2+</span>}
                   </p>
@@ -594,7 +619,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       <Section title="Add an item">
         <Card>
-          <NewCalendarItem categories={categoryOptions} today={today} />
+          {/* ?keyword= comes from Keywords → Plan in calendar: the form starts with it as the target keyword. */}
+          <NewCalendarItem categories={categoryOptions} today={today} keyword={(sp.keyword ?? "").trim().slice(0, 120)} />
         </Card>
       </Section>
     </>

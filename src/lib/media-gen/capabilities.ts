@@ -35,7 +35,7 @@ import { aliasInfo, mediaGateway, MediaGenError, type AliasInfo, type MediaGatew
 
 type Env = Record<string, string | undefined>;
 
-// --- limits (Settings → Editorial calendar → Image & video generation; runtime settings group "media-generation") --------
+// --- limits (Editorial calendar → Settings → Image & video generation; runtime settings group "media-generation") --------
 
 export type MediaLimits = {
   imagesPerUserHourly: number;

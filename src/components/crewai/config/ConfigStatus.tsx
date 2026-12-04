@@ -3,7 +3,7 @@ import { Ago } from "@/components/crewai/Ago";
 import type { SyncRecord, SyncStatus } from "@/lib/crewai/bundle/sync";
 
 /**
- * The configuration at a glance (console Overview and AI & SEO → Configuration): what runs (counts read from the
+ * The configuration at a glance (console Overview and AI & automation → Configuration): what runs (counts read from the
  * configuration itself), its version, the Git revision it came from, the last import and whether it changed here since.
  */
 

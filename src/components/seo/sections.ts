@@ -41,7 +41,7 @@ export const SEO_GROUPS: { label: string; items: Section[] }[] = [
       { href: "/admin/sync", label: "Data sync", icon: "sync", hint: "Jobs, errors, correlation ids" },
       { href: "/admin/models", label: "ML models", icon: "chart", hint: "Model versions, metrics vs the rules, overrides, labelling" },
       { href: "/admin/settings/integrations?section=llm", label: "AI & models settings", icon: "cog", hint: "LiteLLM (the LLM gateway), AI and drafts, ML and retrieval" },
-      { href: "/admin/settings/editorial", label: "Search & SEO settings", icon: "cog", hint: "Data sources, schedules, scoring, content and links, crawler, reports" },
+      { href: "/admin/calendar/settings", label: "Content settings", icon: "cog", hint: "The editorial workflow, content types, comments, title and meta templates (Editorial calendar)" },
       { href: "/admin/settings/ai-seo?section=mcp", label: "MCP", icon: "plug", hint: "MCP servers and the AI assistants connected to the SEO tools" },
     ],
   },

@@ -18,7 +18,7 @@ export async function ModuleGate({ module, children }: { module: ModuleId; child
       <Card>
         <div className="space-y-3 text-sm text-fg-muted">
           <p>{m.reason}</p>
-          <p>AI &amp; SEO (its crews, flows, runs and settings) appears in the menu once the {m.label.toLowerCase()} is set up. Everything else in the admin works without it.</p>
+          <p>Keywords and SEO tools (under Editorial calendar) and AI &amp; automation (its crews, flows and runs, under Admin settings) appear in the menu once the {m.label.toLowerCase()} is set up. Everything else in the admin works without it.</p>
           <Link href={m.setupHref} className={buttonClass("primary", "sm")}>Set up the {m.label.toLowerCase()}</Link>
         </div>
       </Card>

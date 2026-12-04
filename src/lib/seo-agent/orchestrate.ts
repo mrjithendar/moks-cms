@@ -197,7 +197,7 @@ export async function draftIfScheduled(calendarId: string, actor: Actor, deps: A
   const item = await getItem(calendarId);
   if (!item || !item.targetDate || !["none", "outline"].includes(item.draft)) return null;
   if (item.draft === "outline" && (await orchestrator(deps)) === "legacy") return null;
-  // With a preparation lead (Settings → Editorial calendar), writing starts that many hours before publication: the
+  // With a preparation lead (Editorial calendar → Settings), writing starts that many hours before publication: the
   // editorial tick starts it then (lib/editorial/pipeline.ts).
   const [{ getEditorialSettings }, { shouldDraftNow }] = await Promise.all([import("../editorial/settings"), import("../editorial/pipeline")]);
   if (!shouldDraftNow(item, await getEditorialSettings())) return null;

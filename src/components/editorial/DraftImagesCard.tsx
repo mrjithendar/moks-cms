@@ -8,7 +8,7 @@ import { Alert, Button, Field, Input } from "@/components/ui/form";
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Settings → Editorial calendar → Images in drafts (D-153): how many article images and infographics each calendar
+ * Editorial calendar → Settings → Images in drafts (D-153): how many article images and infographics each calendar
  * draft gets besides its cover. Both start empty: none until set.
  */
 export function DraftImagesCard({ initial }: { initial: { articleImages: number | null; infographics: number | null } }) {

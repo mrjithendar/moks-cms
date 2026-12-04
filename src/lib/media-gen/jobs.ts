@@ -317,7 +317,7 @@ async function agentInstalled(): Promise<boolean> {
   }
 }
 
-/** Whether an admin switched the flow off in AI & SEO → Flows (the agent refuses its kickoff then). */
+/** Whether an admin switched the flow off in AI & automation → Flows (the agent refuses its kickoff then). */
 async function flowSwitchedOff(flow: string): Promise<string | null> {
   try {
     const { flowSwitches } = await import("../crewai/catalog");
@@ -348,7 +348,7 @@ export async function dispatch(job: JobRow): Promise<void> {
   const off = await flowSwitchedOff(flow);
   if (off) {
     const instead = job.kind === "infographic" ? "start from a blank infographic" : "generate with your prompt as written";
-    await finish(job.id, "failed", { code: "flow_off", message: `The ${job.kind === "video" ? "Video" : "Image"} generation flow is switched off in AI & SEO → Flows (${off}). Switch it on, or ${instead}.` });
+    await finish(job.id, "failed", { code: "flow_off", message: `The ${job.kind === "video" ? "Video" : "Image"} generation flow is switched off in AI & automation → Flows (${off}). Switch it on, or ${instead}.` });
     return;
   }
   const { kickoff, AgentError } = await import("../seo-agent/client");

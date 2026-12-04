@@ -14,7 +14,7 @@ import { LAYOUT_IDS, SHAPE_IDS, THEME_IDS, type Dropped, type InfographicSpec, t
 /**
  * "Draft from the text" on the Visual crew (D-142). With the SEO agent, a draft is a media generation job of kind
  * `infographic`, run by image_generation_flow (seo-agent/app/flows/media.py) like any generated image: it shows in
- * AI & SEO → Runs, uses the crew's model and configuration (Crews → Visual crew → Infographic writing agent), and the
+ * AI & automation → Runs, uses the crew's model and configuration (Crews → Visual crew → Infographic writing agent), and the
  * dialog follows the job. The crew only drafts words; no image model is called. On completion this app checks every
  * figure against the article (checkDraft) and keeps the draft on the job (`brief`) for the dialog. Without the agent,
  * the web app's own single LiteLLM call drafts it (draft.ts).

@@ -2,15 +2,15 @@
  * How the admin menu is arranged (components/admin/AdminNav.tsx draws it).
  *
  * `app/admin/layout.tsx` still decides WHICH pages a person may see (their role) and counts the badges; this file
- * decides WHERE each page sits: its top-level group, its order and the short name it has inside the group. A page the
- * layout lists but this file does not know is not lost: it lands in a group named after its old category, after the
- * known groups, so adding a page never needs a change here to be reachable.
+ * decides WHERE each page sits: its part of the menu, its top-level group, its order and the short name it has inside
+ * the group. A page the layout lists but this file does not know is not lost: it lands in a group named after its old
+ * category, at the end of Admin settings, so adding a page never needs a change here to be reachable.
  *
  * Pure and dependency-free: the layout (server), the menu (browser) and the tests all import it. The Settings group is
  * lib/settings-areas.ts's categories (also pure).
  */
 
-import { SETTINGS_CATEGORIES, SETTINGS_PATH, settingsCategoryHref, settingsGroupMeta } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, SETTINGS_CATEGORIES, SETTINGS_PATH, settingsCategoryHref, settingsGroupMeta, settingsKeptInCalendar } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -18,6 +18,7 @@ export type MenuIconName =
   | "dashboard"
   | "posts"
   | "editorial"
+  | "keywords"
   | "media"
   | "pages"
   | "comments"
@@ -35,52 +36,90 @@ export type MenuIconName =
   | "plug"
   | "more";
 
+export type MenuSectionId = "editorial" | "admin";
+
+type SectionDef = {
+  id: MenuSectionId;
+  label: string;
+  /** Open until the person closes it (their choice is kept in the preferences cookie, NavPrefs.sections). */
+  open: boolean;
+};
+
+/**
+ * The two parts of the menu (owner, 2026-12-04, D-164: "content planning and SEO live together; admin configuration
+ * stays separate"). Editorial calendar is where content is planned, written and measured, and it is open; Admin
+ * settings is how the site and the admin are run, and it is closed until opened. Each is a heading that opens and
+ * closes its groups; the part holding the current page is opened when a person goes there.
+ */
+export const MENU_SECTIONS: SectionDef[] = [
+  { id: "editorial", label: "Editorial calendar", open: true },
+  { id: "admin", label: "Admin settings", open: false },
+];
+
 type GroupDef = {
   id: string;
   label: string;
   icon: MenuIconName;
+  section: MenuSectionId;
   /** The group's name for someone who cannot see `unless` (authors have a profile but no Users page). */ alt?: { unless: string; label: string };
-  /** A line above the group, as WordPress draws between the core content menus, the plugin menus and the site menus. */ separator?: boolean;
 };
 
 /**
- * Top-level groups, in menu order: WordPress's own (owner, 2026-11-21: "reorganize all the menus in wordpress style").
- * Dashboard; the content menus (Posts, Media, Pages, Comments); then, like plugin menus (WooCommerce, Yoast), AI & SEO,
- * Billing and Practice; then Appearance, Users, Tools and Settings. Every group opens a submenu, even one with a
- * single page. Settings is the one home of every setting (owner, 2026-11-26): its submenu is the overview and the
- * categories of lib/settings-areas.ts; no other group lists a settings page.
+ * Top-level groups, in menu order within their part (D-164). Editorial calendar: the calendar first, then Posts,
+ * Keywords, Media, Pages, Comments and the SEO tools; every content setting is in the calendar (Calendar → Content
+ * settings), none under Admin settings. Admin settings: Dashboard, Users, Billing, Appearance, Tools, AI & automation
+ * (the SEO agent's flows and crews: it was "AI & SEO" until its SEO pages moved to the calendar), Settings and
+ * Practice. Every group opens a submenu, even one with a single page.
  */
 export const MENU_GROUPS: GroupDef[] = [
-  { id: "dashboard", label: "Dashboard", icon: "dashboard" },
-  { id: "posts", label: "Posts", icon: "posts", separator: true },
-  { id: "media", label: "Media", icon: "media" },
-  { id: "pages", label: "Pages", icon: "pages" },
-  { id: "comments", label: "Comments", icon: "comments" },
-  // The SEO agent, its flows and crews and what they work from (no Newsroom since 2026-11-21, no jobs since 2026-11-23).
+  { id: "calendar", label: "Calendar", icon: "editorial", section: "editorial" },
+  { id: "posts", label: "Posts", icon: "posts", section: "editorial" },
+  // Keyword opportunities and its views (Search Console queries): drawn only while the SEO agent module is set up.
+  { id: "keywords", label: "Keywords", icon: "keywords", section: "editorial" },
+  { id: "media", label: "Media", icon: "media", section: "editorial" },
+  { id: "pages", label: "Pages", icon: "pages", section: "editorial" },
+  { id: "comments", label: "Comments", icon: "comments", section: "editorial" },
+  // Content recommendations, audits, links, search and traffic data, authority and health: the SEO agent module too.
+  { id: "seo", label: "SEO tools", icon: "insights", section: "editorial" },
+
+  { id: "dashboard", label: "Dashboard", icon: "dashboard", section: "admin" },
+  { id: "users", label: "Users", icon: "users", section: "admin", alt: { unless: "/admin/users", label: "Your account" } },
+  { id: "billing", label: "Billing", icon: "billing", section: "admin" },
+  { id: "appearance", label: "Appearance", icon: "appearance", section: "admin" },
+  { id: "tools", label: "Tools", icon: "tools", section: "admin" },
+  // The SEO agent's flows, crews, runs, models and index (no Newsroom since 2026-11-21, no jobs since 2026-11-23).
   // Drawn only while the SEO agent module is set up (lib/modules.ts menuForModules, D-100).
-  { id: "ai", label: "AI & SEO", icon: "ai", separator: true },
-  { id: "billing", label: "Billing", icon: "billing" },
-  { id: "practice", label: "Practice", icon: "practice" },
-  { id: "appearance", label: "Appearance", icon: "appearance", separator: true },
-  { id: "users", label: "Users", icon: "users", alt: { unless: "/admin/users", label: "Your account" } },
-  { id: "tools", label: "Tools", icon: "tools" },
-  { id: "settings", label: "Settings", icon: "settings" },
+  { id: "ai", label: "AI & automation", icon: "ai", section: "admin" },
+  { id: "settings", label: "Settings", icon: "settings", section: "admin" },
+  { id: "practice", label: "Practice", icon: "practice", section: "admin" },
 ];
 
 type Place = { group: string; /** Name inside the group, when the page's own label would repeat the group's. */ title?: string; /** Sub-heading above this page and the ones after it in the group, up to the next heading. */ heading?: string };
 
 /** Every known page: its group, and (by position here) its order within the group. */
 export const MENU_PLACES: [href: string, place: Place][] = [
-  ["/admin", { group: "dashboard", title: "Home" }],
+  // Editorial calendar → Calendar: its views (the calendar page's tabs), the review queue, promotion and the content
+  // settings (Settings → Editorial calendar and Content & publishing until 2026-12-04, D-164).
+  ["/admin/calendar", { group: "calendar", title: "Calendar" }],
+  ["/admin/calendar/pipeline", { group: "calendar", title: "Pipeline" }],
+  ["/admin/calendar/topics", { group: "calendar", title: "Topics" }],
+  ["/admin/calendar/results", { group: "calendar", title: "Results" }],
+  ["/admin/review", { group: "calendar", heading: "Review & promote" }],
+  ["/admin/promotion", { group: "calendar" }],
+  [CALENDAR_SETTINGS_PATH, { group: "calendar", title: "Content settings", heading: "Settings" }],
 
-  // Posts, as in WordPress; the editorial calendar, the review queue and promotion sit under it like editorial plugins.
+  // Posts, as in WordPress.
   ["/admin/posts", { group: "posts", title: "All posts" }],
   ["/admin/posts/new", { group: "posts", title: "Add new post" }],
   ["/admin/categories", { group: "posts" }],
   ["/admin/tags", { group: "posts" }],
-  ["/admin/calendar", { group: "posts", heading: "Editorial" }],
-  ["/admin/review", { group: "posts" }],
-  ["/admin/promotion", { group: "posts" }],
+
+  // Keyword opportunities and the views people look for by name (the page's own tabs, ?view=).
+  ["/admin/keywords", { group: "keywords", title: "Keyword opportunities" }],
+  ["/admin/keywords?view=striking", { group: "keywords", title: "Striking distance" }],
+  ["/admin/keywords?view=gaps", { group: "keywords", title: "Content gaps" }],
+  ["/admin/keywords?view=cannibalization", { group: "keywords", title: "Cannibalization" }],
+  ["/admin/keywords/tracked", { group: "keywords", title: "Tracked keywords" }],
 
   ["/admin/media", { group: "media", title: "Library" }],
   ["/admin/media/generate", { group: "media", title: "Generate" }],
@@ -94,44 +133,34 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/messages", { group: "comments" }],
   ["/admin/bookings", { group: "comments" }],
 
-  // The flows (content flows, custom and built-in) and the crews they run, their runs, the models and data, and what
-  // the site measures (traffic, authority). No jobs since 2026-11-23: a crew job is a content flow, under Flows. Its
-  // settings are in Settings (AI & models, SEO agent, Assistants, Search & SEO) since 2026-11-26. The content pages
-  // (sources, topics, profiles, analytics, keywords, recommendations, audit, internal linking) are tabs of Editorial
-  // calendar → Settings since 2026-12-04 (MENU_HOMES).
-  ["/admin/crewai", { group: "ai", title: "CrewAI console", heading: "Flows & crews" }],
-  ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
-  ["/admin/crewai/runs", { group: "ai", title: "Runs" }],
-  ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
-  ["/admin/crewai/reports", { group: "ai", title: "CrewAI reports" }],
-  ["/admin/crewai/categories", { group: "ai", title: "Categories" }],
-  ["/admin/automation/skills", { group: "ai" }],
-  ["/admin/crewai/config", { group: "ai", title: "Configuration" }],
-  ["/admin/search", { group: "ai", heading: "Traffic" }],
-  ["/admin/analytics", { group: "ai" }],
-  ["/admin/page-insights", { group: "ai" }],
-  ["/admin/reports", { group: "ai", title: "SEO-AI reports" }],
-  ["/admin/backlinks", { group: "ai", heading: "Authority & health" }],
-  ["/admin/ai-visibility", { group: "ai" }],
-  ["/admin/technical", { group: "ai" }],
-  ["/admin/redirects", { group: "ai" }],
-  ["/admin/models", { group: "ai", heading: "Models & data" }],
-  ["/admin/article-index", { group: "ai" }],
+  // The SEO tools that were under AI & SEO: what to improve in the content, then what the site measures.
+  ["/admin/recommendations", { group: "seo", heading: "Content" }],
+  ["/admin/content-audit", { group: "seo" }],
+  ["/admin/links", { group: "seo" }],
+  ["/admin/content/analytics", { group: "seo" }],
+  ["/admin/search", { group: "seo", heading: "Traffic" }],
+  ["/admin/analytics", { group: "seo" }],
+  ["/admin/page-insights", { group: "seo" }],
+  ["/admin/reports", { group: "seo", title: "SEO-AI reports" }],
+  ["/admin/technical", { group: "seo", heading: "Authority & health" }],
+  ["/admin/backlinks", { group: "seo" }],
+  ["/admin/ai-visibility", { group: "seo" }],
+  ["/admin/redirects", { group: "seo" }],
 
-  ["/admin/invoices", { group: "billing" }],
-  ["/admin/payments", { group: "billing" }],
-
-  ["/admin/practice", { group: "practice" }],
-
-  ["/admin/appearance", { group: "appearance", title: "Customise" }],
-  ["/admin/appearance?section=navigation", { group: "appearance", title: "Menus" }],
-  ["/admin/appearance?section=homepage", { group: "appearance", title: "Homepage" }],
-  ["/admin/appearance?section=theme", { group: "appearance", title: "Typography & colours" }],
+  ["/admin", { group: "dashboard", title: "Home" }],
 
   ["/admin/users", { group: "users", title: "All users" }],
   ["/admin/privacy", { group: "users" }],
   ["/admin/profile", { group: "users", title: "Profile" }],
   ["/admin/api-keys", { group: "users" }],
+
+  ["/admin/invoices", { group: "billing" }],
+  ["/admin/payments", { group: "billing" }],
+
+  ["/admin/appearance", { group: "appearance", title: "Customise" }],
+  ["/admin/appearance?section=navigation", { group: "appearance", title: "Menus" }],
+  ["/admin/appearance?section=homepage", { group: "appearance", title: "Homepage" }],
+  ["/admin/appearance?section=theme", { group: "appearance", title: "Typography & colours" }],
 
   // Tools, as in WordPress: site health first, then import/export and the data tools, then the records.
   ["/admin/system", { group: "tools", title: "Site health" }],
@@ -142,12 +171,28 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/database", { group: "tools" }],
   ["/admin/audit", { group: "tools" }],
 
-  // Settings: the overview, then every category (lib/settings-areas.ts) grouped by parent heading.
+  // The flows (content flows, custom and built-in) and the crews they run, their runs, the models and data. No jobs
+  // since 2026-11-23: a crew job is a content flow, under Flows. Its settings are in Settings since 2026-11-26.
+  ["/admin/crewai", { group: "ai", title: "CrewAI console", heading: "Flows & crews" }],
+  ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
+  ["/admin/crewai/runs", { group: "ai", title: "Runs" }],
+  ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
+  ["/admin/crewai/reports", { group: "ai", title: "CrewAI reports" }],
+  ["/admin/crewai/categories", { group: "ai", title: "Categories" }],
+  ["/admin/automation/skills", { group: "ai" }],
+  ["/admin/crewai/config", { group: "ai", title: "Configuration" }],
+  ["/admin/models", { group: "ai", heading: "Models & data" }],
+  ["/admin/article-index", { group: "ai" }],
+
+  // Settings: the overview, then every category (lib/settings-areas.ts) grouped by parent heading, except the content
+  // settings, which are the calendar's (Calendar → Content settings, D-164).
   [SETTINGS_PATH, { group: "settings", title: "All settings" }],
-  ...SETTINGS_CATEGORIES.map((c, i): [string, Place] => {
-    const firstInGroup = i === 0 || SETTINGS_CATEGORIES[i - 1]!.group !== c.group;
+  ...SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id)).map((c, i, list): [string, Place] => {
+    const firstInGroup = i === 0 || list[i - 1]!.group !== c.group;
     return [settingsCategoryHref(c.id), { group: "settings", title: c.label, ...(firstInGroup ? { heading: settingsGroupMeta(c.group).label } : {}) }];
   }),
+
+  ["/admin/practice", { group: "practice" }],
 ];
 
 /** The manual is help, not a place to work: it is drawn at the foot of the menu, outside the groups. */
@@ -155,12 +200,13 @@ export const HELP_HREF = "/admin/user-manual";
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
 export type MenuEntry = NavItem & { title: string; heading?: string };
-export type MenuGroup = { id: string; label: string; icon: MenuIconName; items: MenuEntry[]; badge: number; /** Draw a line above it (GroupDef.separator; never above the first group shown). */ separator?: boolean };
-export type Menu = { groups: MenuGroup[]; help: MenuEntry | null };
+export type MenuGroup = { id: string; label: string; icon: MenuIconName; items: MenuEntry[]; badge: number; section: MenuSectionId };
+/** A part of the menu with the groups this person may see; `open` is whether it starts open (SectionDef.open). */
+export type MenuSection = { id: MenuSectionId; label: string; groups: MenuGroup[]; badge: number; open: boolean };
+export type Menu = { sections: MenuSection[]; groups: MenuGroup[]; help: MenuEntry | null };
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** Put the pages a person may see into groups. Groups without a page for them are left out. */
 /** The sub-heading each page sits under: its own, or the nearest one above it in the same group. */
 function headings(): Map<string, string> {
   const last = new Map<string, string>();
@@ -173,6 +219,7 @@ function headings(): Map<string, string> {
   return out;
 }
 
+/** Put the pages a person may see into groups, and the groups into the two parts. Empty groups and parts are left out. */
 export function arrangeMenu(items: NavItem[]): Menu {
   const order = new Map(MENU_PLACES.map(([href], i) => [href, i]));
   const under = headings();
@@ -199,7 +246,7 @@ export function arrangeMenu(items: NavItem[]): Menu {
     }
   }
 
-  const total = (list: MenuEntry[]) => list.reduce((n, i) => n + (i.badge ?? 0), 0);
+  const total = (list: { badge?: number }[]) => list.reduce((n, i) => n + (i.badge ?? 0), 0);
   const groups: MenuGroup[] = [];
   for (const def of MENU_GROUPS) {
     const list = byGroup.get(def.id);
@@ -214,14 +261,16 @@ export function arrangeMenu(items: NavItem[]): Menu {
       shown = h ?? shown;
     }
     const label = def.alt && !list.some((i) => i.href === def.alt?.unless) ? def.alt.label : def.label;
-    groups.push({ id: def.id, label, icon: def.icon, items: list, badge: total(list), ...(def.separator && groups.length > 0 ? { separator: true } : {}) });
+    groups.push({ id: def.id, label, icon: def.icon, items: list, badge: total(list), section: def.section });
   }
-  let first = true;
-  for (const [id, g] of extra) {
-    groups.push({ id, label: g.label, icon: "more", items: g.items, badge: total(g.items), ...(first && groups.length > 0 ? { separator: true } : {}) });
-    first = false;
-  }
-  return { groups, help };
+  // Pages without a place: after the known groups, in Admin settings.
+  for (const [id, g] of extra) groups.push({ id, label: g.label, icon: "more", items: g.items, badge: total(g.items), section: "admin" });
+
+  const sections: MenuSection[] = MENU_SECTIONS.map((s) => {
+    const own = groups.filter((g) => g.section === s.id);
+    return { id: s.id, label: s.label, groups: own, badge: own.reduce((n, g) => n + g.badge, 0), open: s.open };
+  }).filter((s) => s.groups.length > 0);
+  return { sections, groups: sections.flatMap((s) => s.groups), help };
 }
 
 // --- Which page is the current one ----------------------------------------------------------------------------------
@@ -245,17 +294,12 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 
 /**
  * Pages that are tabs of another page instead of menu entries: while one is open, the menu marks its home as current.
- * Editorial calendar → Settings holds the content pages that were under AI & SEO → Content (owner, 2026-12-04).
+ * Content sources, content topics and profiles are tabs of Calendar → Content settings (owner, 2026-12-04, D-159).
  */
 export const MENU_HOMES: [path: string, home: string][] = [
-  ["/admin/content/sources", "/admin/calendar"],
-  ["/admin/content/topics", "/admin/calendar"],
-  ["/admin/content/profiles", "/admin/calendar"],
-  ["/admin/content/analytics", "/admin/calendar"],
-  ["/admin/keywords", "/admin/calendar"],
-  ["/admin/recommendations", "/admin/calendar"],
-  ["/admin/content-audit", "/admin/calendar"],
-  ["/admin/links", "/admin/calendar"],
+  ["/admin/content/sources", CALENDAR_SETTINGS_PATH],
+  ["/admin/content/topics", CALENDAR_SETTINGS_PATH],
+  ["/admin/content/profiles", CALENDAR_SETTINGS_PATH],
 ];
 
 /** The one current page among `items`, or undefined when the address is none of them (nor a tab of one: MENU_HOMES). */
@@ -280,16 +324,17 @@ const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g
 
 export type MenuMatch = { entry: MenuEntry; group: string };
 
-/** Pages whose name, in-group name, sub-heading or group contains every word typed. */
+/** Pages whose name, in-group name, sub-heading, group or part of the menu contains every word typed. */
 export function filterMenu(menu: Menu, text: string): MenuMatch[] {
   const words = fold(text).split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const out: MenuMatch[] = [];
+  const part = new Map(MENU_SECTIONS.map((s) => [s.id, s.label]));
   for (const g of menu.groups) {
     let heading = "";
     for (const entry of g.items) {
       heading = entry.heading ?? heading;
-      const hay = fold(`${entry.label} ${entry.title} ${g.label} ${heading}`);
+      const hay = fold(`${entry.label} ${entry.title} ${g.label} ${heading} ${part.get(g.section) ?? ""}`);
       if (words.every((w) => hay.includes(w))) out.push({ entry, group: g.label });
     }
   }
@@ -297,28 +342,32 @@ export function filterMenu(menu: Menu, text: string): MenuMatch[] {
   return out;
 }
 
-// --- What a person chose: the narrow menu and their pinned pages ------------------------------------------------------
+// --- What a person chose: the narrow menu, the open parts and their pinned pages ---------------------------------------
 
 /** Kept in one small cookie (path /admin), so the server draws the menu as it was left: no jump after the page loads. */
 export const NAV_PREFS_COOKIE = "admin_nav";
 export const MAX_PINS = 8;
-export type NavPrefs = { rail: boolean; pins: string[] };
+/** `sections`: the parts of the menu a person opened (true) or closed (false); a part not in it is as MENU_SECTIONS says. */
+export type NavPrefs = { rail: boolean; pins: string[]; sections?: Partial<Record<MenuSectionId, boolean>> };
 
 const PIN = /^\/admin(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]+)?$/;
+const SECTION_IDS = new Set<string>(MENU_SECTIONS.map((s) => s.id));
 
 /** Read the cookie's value. Anything unexpected (it is sent by the browser, so it can be anything) is dropped. */
 export function readNavPrefs(value: string | null | undefined): NavPrefs {
-  const none: NavPrefs = { rail: false, pins: [] };
+  const none: NavPrefs = { rail: false, pins: [], sections: {} };
   if (!value || value.length > 2000) return none;
   try {
-    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown } | null;
+    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; sections?: unknown } | null;
     if (typeof v !== "object" || v === null) return none;
     const pins = Array.isArray(v.pins) ? [...new Set(v.pins.filter((p): p is string => typeof p === "string" && p.length <= 100 && PIN.test(p)))].slice(0, MAX_PINS) : [];
-    return { rail: v.rail === true, pins };
+    const raw = typeof v.sections === "object" && v.sections !== null && !Array.isArray(v.sections) ? (v.sections as Record<string, unknown>) : {};
+    const sections = Object.fromEntries(Object.entries(raw).filter(([k, open]) => SECTION_IDS.has(k) && typeof open === "boolean")) as NavPrefs["sections"];
+    return { rail: v.rail === true, pins, sections };
   } catch {
     return none;
   }
 }
 
 /** The cookie's value for `prefs`. */
-export const writeNavPrefs = (prefs: NavPrefs): string => encodeURIComponent(JSON.stringify({ rail: prefs.rail, pins: prefs.pins.slice(0, MAX_PINS) }));
+export const writeNavPrefs = (prefs: NavPrefs): string => encodeURIComponent(JSON.stringify({ rail: prefs.rail, pins: prefs.pins.slice(0, MAX_PINS), ...(prefs.sections && Object.keys(prefs.sections).length > 0 ? { sections: prefs.sections } : {}) }));

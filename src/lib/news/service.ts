@@ -455,7 +455,7 @@ export async function recordCategoryCorrection(actor: Actor, draftId: string, ca
 
 // --- analytics ------------------------------------------------------------------------------------------------------
 
-/** Content analytics filters (AI & SEO → Content analytics), from the address. Every one is optional. */
+/** Content analytics filters (Editorial calendar → SEO tools → Content analytics), from the address. Every one is optional. */
 export type AnalyticsFilter = { days: number; jobId?: string | null; output?: "news" | "article" | null; category?: string | null; topic?: string | null; sourceId?: string | null };
 export const ANALYTICS_PERIODS = [7, 30, 90, 365] as const;
 

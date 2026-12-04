@@ -23,7 +23,7 @@ export const POST = seoRoute<{ name: string }>("crewai-flow-run", { mutating: tr
   // comes from the agent ("manual" starts here even when the console's own list is older than the flow). A flow the
   // catalogue does not list (the runners) falls back to the console's own rules.
   const row = await getItem("flow", p.name).catch(() => null);
-  if (row?.deletedAt) throw new SeoApiError(`${row.label} is deleted: restore it under AI & SEO → Flows first.`, 409, "not_startable");
+  if (row?.deletedAt) throw new SeoApiError(`${row.label} is deleted: restore it under AI & automation → Flows first.`, 409, "not_startable");
   if (row && !row.enabled) throw new SeoApiError(`${row.label} is switched off${row.disabledReason ? `: ${row.disabledReason}` : ""}.`, 409, "not_startable");
   if (!row && flowInfo(p.name).group === "Other") throw new SeoApiError("Unknown flow.", 404, "not_found");
   const blocked =

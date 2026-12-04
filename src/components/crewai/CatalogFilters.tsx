@@ -8,7 +8,7 @@ const STORE = (kind: CatalogKind) => `crewai:${kind}:filter`;
 const control = "min-h-9 rounded-md border border-line bg-surface px-2 text-sm text-fg";
 
 /**
- * The filter bar of AI & SEO → Crews and → Flows: the same bar, the same query string and the same behaviour for both
+ * The filter bar of AI & automation → Crews and → Flows: the same bar, the same query string and the same behaviour for both
  * (lib/crewai/catalog-shared.ts). Everything is filtered, sorted and paged on the server; this bar only writes the
  * address. Search by name, description, key or tag; categories and tags are searchable multi-selects (any one matches);
  * each active filter is a removable chip; "Clear all" resets. The last filter of each list is remembered in this tab

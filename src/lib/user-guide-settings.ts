@@ -255,7 +255,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Cloudflare Turnstile", "Status; without it email sign-in and forms are unavailable."),
       r("Email", "Status; without it password resets are not sent."),
       r("Social sign-in", "Which providers are enabled."),
-      r("Image generation (LiteLLM)", "Status; set up in Settings → Editorial calendar → Image & video generation."),
+      r("Image generation (LiteLLM)", "Status; set up in Editorial calendar → Settings → Image & video generation."),
     ],
   },
   {
@@ -359,7 +359,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     description: "What the Topic discovery flow reads (D-150). It stores topics with their measurements; it never writes, schedules or publishes. Every number starts empty.",
     href: settingsHref("topic-discovery"),
     rows: [
-      r("Discover topics", "The switch: the flow does nothing while it is off. Run it with Run now or a schedule (AI & SEO → Schedules, flow Topic discovery).", "off"),
+      r("Discover topics", "The switch: the flow does nothing while it is off. Run it with Run now or a schedule (AI & automation → Schedules, flow Topic discovery).", "off"),
       r("Trends for places", "Yahoo WOEIDs (1 = worldwide). Each place is one X request per run, when trends are open to the account.", "none"),
       r("Searches", '"Label | X search query", one per line: post counts (how fast the topic grows) and recent posts (engagement), when those endpoints are open to the account.', "none"),
       r("Also search the X topic spikes topics", "Adds the topics from Data sources → X topic spikes to the searches.", "on"),

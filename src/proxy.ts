@@ -93,7 +93,7 @@ function siteFileRules(request: NextRequest): NextResponse | null {
 const NO_DATABASE_RULES = /^\/(admin|api|_next)(\/|$)/;
 
 /**
- * Redirects and 410 rows from the database (Admin → AI & SEO → Redirects, renamed slugs), after the file rules and
+ * Redirects and 410 rows from the database (Admin → Editorial calendar → SEO tools → Redirects, renamed slugs), after the file rules and
  * only where nothing is live (lib/redirects.ts databaseRedirect). A staff member previewing drafts (preview cookie) is
  * left to the pages, which look redirects up themselves, as before. The hit is counted in memory, never awaited.
  */

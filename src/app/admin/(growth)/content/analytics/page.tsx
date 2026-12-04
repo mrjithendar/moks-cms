@@ -39,7 +39,7 @@ function RateTable({ rows, label }: { rows: Rate[]; label: string }) {
 const sel = "min-h-11 rounded-lg border border-line bg-surface px-3 text-sm text-fg";
 
 /**
- * AI & SEO → Content analytics: what every content flow drafted (news stories and blog articles) and how it did, filtered
+ * Editorial calendar → SEO tools → Content analytics: what every content flow drafted (news stories and blog articles) and how it did, filtered
  * as you need (period, content flow, what it writes, category, topic, source; all in the address, so a view can be bookmarked):
  * approval rates, edit-distance trend (falling = drafts match your style), time to review, performance, cost, models.
  */
@@ -61,7 +61,7 @@ export default async function ContentAnalyticsPage({ searchParams }: { searchPar
   return (
     <>
       <AdminHeader title="Content analytics" description={`What content flows drafted in the last ${f.days} days and how it did: your own review decisions, and Search Console / GA4 data once it is published.`} />
-      <CalendarViews current="settings" sub="analytics" />
+      <CalendarViews current="seo" sub="analytics" />
       <form method="get" className="mb-8 flex flex-wrap items-end gap-3" aria-label="Filters">
         <label className="grid gap-1 text-xs text-fg-subtle">Period
           <select name="days" defaultValue={String(f.days)} className={sel}>{ANALYTICS_PERIODS.map((d) => <option key={d} value={d}>{d === 365 ? "Last year" : `Last ${d} days`}</option>)}</select>

@@ -175,7 +175,7 @@ function IdeaCard({ idea }: { idea: Idea }) {
 
 export default async function PromotionPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  // The Settings tab moved to Settings → Editorial calendar → Promotion (2026-11-26).
+  // The Settings tab moved to Editorial calendar → Settings → Promotion (2026-11-26).
   if (sp.tab === "settings") redirect(settingsHref("promotion"));
   const tab: Tab = TABS.some(([t]) => t === sp.tab) ? (sp.tab as Tab) : "strategies";
   const ideaStatus = sp.show === "dismissed" || sp.show === "sent" ? sp.show : undefined;
@@ -199,7 +199,7 @@ export default async function PromotionPage({ searchParams }: { searchParams: Pr
         ) : undefined}
       />
       {!settings.enabled && <p className="mb-4 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion is switched off. Turn it on in <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
-      {settings.enabled && !crewai && <p className="mb-4 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion runs as CrewAI flows in the SEO agent, which is disabled. Add its endpoint in <Link href={settingsHref("seo-agent")} className="underline">Settings → Editorial calendar</Link> to start runs from here.</p>}
+      {settings.enabled && !crewai && <p className="mb-4 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion runs as CrewAI flows in the SEO agent, which is disabled. Add its endpoint in <Link href={settingsHref("seo-agent")} className="underline">Editorial calendar → Settings</Link> to start runs from here.</p>}
       {settings.enabled && !reddit.configured && <p className="mb-4 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Reddit is not connected yet, so threads are not used as a signal. See <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
       <nav aria-label="Promotion views" className="mb-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
         {TABS.map(([t, label]) => (

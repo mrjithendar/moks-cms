@@ -24,7 +24,7 @@ function Last({ s }: { s: Schedule }) {
 }
 
 /**
- * When the built-in flows and the custom flows run (AI & SEO → Flows → Schedules; "system jobs" on the Jobs page from
+ * When the built-in flows and the custom flows run (AI & automation → Flows → Schedules; "system jobs" on the Jobs page from
  * 2026-11-21 to 2026-11-23, before that the CrewAI console's Schedules page, D-98): syncs, audits, reports, ML,
  * housekeeping, custom flows. Kept in the database and started by the one dispatcher (the seo-agent's
  * POST /schedules/dispatch, called every minute by a single CronJob), which starts the content flows too; a content

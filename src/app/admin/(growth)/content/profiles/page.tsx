@@ -9,7 +9,7 @@ import { listJobs, listProfiles } from "@/lib/news/service";
 
 export const metadata = { title: "Content profiles & playground" };
 
-/** AI & SEO → Profiles & playground: the writing and image profiles content flows write with, and a playground to try them. */
+/** Editorial calendar → Settings → Profiles & playground: the writing and image profiles content flows write with, and a playground to try them. */
 export default async function ContentProfilesPage() {
   const db = await getDb();
   const [writing, image, jobs] = await Promise.all([listProfiles("writing"), listProfiles("image"), listJobs()]);

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 
 /**
- * Research checks (D-152; Settings → Editorial calendar → Research checks): how many independent sources the
+ * Research checks (D-152; Editorial calendar → Settings → Research checks): how many independent sources the
  * Editorial crew's research must have read before it writes. Sent to the agent in the calendar brief
  * (`researchRules`); the gate is seo-agent app/crews/research_gate.py. Both start empty: no minimum for evergreen
  * articles (as before), and at least one source for time-sensitive news, which is never written from nothing.

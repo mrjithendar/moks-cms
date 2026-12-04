@@ -8,7 +8,7 @@ import { AdminHeader, Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
 import { moduleState } from "@/lib/modules";
 import { requireRole } from "@/lib/session";
-import { aliasedCategoryHref, subgroupLabel, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
+import { aliasedCategoryHref, calendarSettingsTarget, subgroupLabel, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
 import { SECTION_RENDERS } from "../sections";
 import { IntegrationHeader, IntegrationReferences } from "../sections/integration-directory";
 
@@ -44,6 +44,9 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
     if (moved) redirect(moved);
     notFound();
   }
+  // Editorial calendar and Content & publishing are the calendar's (D-164): Calendar → Content settings.
+  const inCalendar = calendarSettingsTarget(category.id, raw);
+  if (inCalendar) redirect(inCalendar);
   const query: Record<string, string | undefined> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
 
   const seoAgent = await moduleState("seo-agent").catch(() => null);

@@ -441,7 +441,7 @@ export const seo: Builder = async (ctx) => {
   if (recs) {
     p.rows.recommendations = int(recs[0]?.created);
     p.kpis.push(kpi(ctx, "Recommendations created", int(recs[0]?.created), null, "int"), kpi(ctx, "Recommendations implemented", int(recs[0]?.implemented), null, "int", "up"), kpi(ctx, "High-priority recommendations waiting", int(recs[0]?.pending_high), null, "int", "down"));
-    if (int(recs[0]?.pending_high) >= 5) p.findings.push({ severity: "medium", title: `${int(recs[0]?.pending_high)} high-priority recommendations are waiting for review`, detail: `${int(recs[0]?.pending)} recommendations are pending in all.`, impact: "The site's biggest search opportunities are not being acted on.", evidence: [p.kpis.at(-1)!.id], confirmed: true, owner: "AI & SEO → Recommendations" });
+    if (int(recs[0]?.pending_high) >= 5) p.findings.push({ severity: "medium", title: `${int(recs[0]?.pending_high)} high-priority recommendations are waiting for review`, detail: `${int(recs[0]?.pending)} recommendations are pending in all.`, impact: "The site's biggest search opportunities are not being acted on.", evidence: [p.kpis.at(-1)!.id], confirmed: true, owner: "Editorial calendar → SEO tools → Recommendations" });
   }
   return p;
 };
@@ -496,7 +496,7 @@ export const search: Builder = async (ctx) => {
     if (striking.length) {
       const st = table(ctx, "Striking-distance queries", cols, striking.slice(0, 12).map(withCtr), "Average position 8–20: page one is within reach with a better title, section or internal links.");
       p.tables.push(st);
-      p.findings.push({ severity: "low", title: `${striking.length} queries rank just off or low on page one`, detail: `The biggest by impressions: “${striking[0]!.query}”.`, impact: "The cheapest search gains: these pages already rank.", evidence: [st.id], confirmed: true, owner: "AI & SEO → Keywords" });
+      p.findings.push({ severity: "low", title: `${striking.length} queries rank just off or low on page one`, detail: `The biggest by impressions: “${striking[0]!.query}”.`, impact: "The cheapest search gains: these pages already rank.", evidence: [st.id], confirmed: true, owner: "Editorial calendar → Keywords" });
     }
     const lowCtr = rows.filter((r) => r.impressions >= 500 && r.position !== null && r.position <= 5 && r.clicks / r.impressions < 0.02).slice(0, 8);
     if (lowCtr.length) {
@@ -652,7 +652,7 @@ export const technical: Builder = async (ctx) => {
     p.kpis.push(kpi(ctx, "Pages crawled (latest crawl)", int(scan.pages_crawled), null, "int"), kpi(ctx, "Crawl errors", errors, null, "int", "down"), kpi(ctx, "Crawl warnings", warnings, null, "int", "down"));
     const it = table(ctx, `Issues in the crawl of ${String(scan.at).slice(0, 10)}`, [{ key: "check", label: "Check", width: 0.5 }, { key: "severity", label: "Severity" }, { key: "n", label: "Pages", format: "int" }], issues.map((i) => ({ check: String(i.check_key), severity: String(i.severity), n: int(i.n) })), inPeriod ? undefined : "The latest crawl is older than this report's dates.");
     p.tables.push(it);
-    if (errors) p.findings.push({ severity: errors >= 10 ? "high" : "medium", title: `The latest crawl found ${errors} error(s)`, detail: `Most frequent: ${issues.filter((i) => i.severity === "error").slice(0, 3).map((i) => `${String(i.check_key)} (${int(i.n)})`).join(", ")}.`, impact: "Errors such as broken pages, missing canonicals or noindex mistakes stop pages from ranking.", evidence: [it.id], confirmed: true, owner: "AI & SEO → Technical" });
+    if (errors) p.findings.push({ severity: errors >= 10 ? "high" : "medium", title: `The latest crawl found ${errors} error(s)`, detail: `Most frequent: ${issues.filter((i) => i.severity === "error").slice(0, 3).map((i) => `${String(i.check_key)} (${int(i.n)})`).join(", ")}.`, impact: "Errors such as broken pages, missing canonicals or noindex mistakes stop pages from ranking.", evidence: [it.id], confirmed: true, owner: "Editorial calendar → SEO tools → Technical health" });
   } else p.note = "No technical crawl has finished yet.";
   const links = await q(ctx, sql`select count(*) filter (where status in ('broken', 'error'))::int as broken, count(*)::int as total from seo_link_checks`).catch(() => null);
   p.rows.links = links ? int(links[0]?.total) : null;
@@ -662,7 +662,7 @@ export const technical: Builder = async (ctx) => {
       const list = await q(ctx, sql`select url, http_status, failures from seo_link_checks where status in ('broken', 'error') order by failures desc limit 10`);
       const lt = table(ctx, "Broken links", [{ key: "url", label: "URL", width: 0.7 }, { key: "http_status", label: "HTTP" }, { key: "failures", label: "Failures", format: "int" }], list.map((l) => ({ url: String(l.url), http_status: num(l.http_status), failures: int(l.failures) })));
       p.tables.push(lt);
-      p.findings.push({ severity: "medium", title: `${int(links[0]?.broken)} broken link(s)`, detail: "Links in articles that answer with an error.", impact: "Readers and crawlers hit dead ends.", evidence: [lt.id], confirmed: true, owner: "AI & SEO → Links" });
+      p.findings.push({ severity: "medium", title: `${int(links[0]?.broken)} broken link(s)`, detail: "Links in articles that answer with an error.", impact: "Readers and crawlers hit dead ends.", evidence: [lt.id], confirmed: true, owner: "Editorial calendar → SEO tools → Internal linking" });
     }
   }
   const subs = await q(ctx, sql`select engine, status, count(*)::int as n from seo_search_submissions where ${inRange("requested_at", ctx.cur)} group by 1, 2 order by 1, 3 desc`).catch(() => null);

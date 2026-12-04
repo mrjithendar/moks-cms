@@ -4,12 +4,12 @@
  * seo-agent/app/news/config.py) are unchanged; each group below is drawn by components/news/JobSettingsCard.tsx
  * on the page that owns that subject and saves only its own fields (lib/news/service.ts saveNewsSettings merges).
  *
- * - The switch (`enabled`): AI & SEO → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
+ * - The switch (`enabled`): AI & automation → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
  * - limits:   Settings → AI & SEO → Agent limits.
- * - models:   Settings → Editorial calendar → AI & drafts.
- * - quality:  Settings → Editorial calendar → AI & drafts.
+ * - models:   Editorial calendar → Settings → AI & drafts.
+ * - quality:  Editorial calendar → Settings → AI & drafts.
  * - ranking:  Settings → AI & SEO → ML & retrieval.
- * - fetching: AI & SEO → Content sources.
+ * - fetching: Editorial calendar → Settings → Content sources.
  * - logs:     Settings → AI & SEO → Run history.
  *
  * The values themselves (and their defaults) are the row's, as before: nothing new is preset here.
@@ -97,7 +97,7 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
   logs: {
     id: "logs",
     title: "Content flow run logs",
-    description: "How long a content flow run's step log is kept (AI & SEO → Runs).",
+    description: "How long a content flow run's step log is kept (AI & automation → Runs).",
     fields: [{ key: "log_retention_days", label: "Keep content flow run logs (days)", kind: "number" }],
   },
 };

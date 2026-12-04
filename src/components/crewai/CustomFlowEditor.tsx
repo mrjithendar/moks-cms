@@ -110,7 +110,7 @@ function clean(s: FlowSpec): FlowSpec {
 }
 
 /**
- * The flow builder (AI & SEO → Flows → New flow, and every flow defined by steps). Steps run top to bottom: drag a step
+ * The flow builder (AI & automation → Flows → New flow, and every flow defined by steps). Steps run top to bottom: drag a step
  * by its handle, or select it and press Alt+↑ / Alt+↓, to reorder. Select a step to configure it on the right: what it
  * runs and with which inputs, when it runs (the steps it needs, a condition on it) and what happens when it fails
  * (retries, a time limit, stop / continue / a fallback step). Values are text with {input.name} and {steps.name}.

@@ -15,7 +15,7 @@ const POLICY_HELP: Record<PublishingPolicy, string> = {
 const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Settings → Editorial calendar → Publishing and scheduling (D-148): the publishing policy (never chosen: nothing is
+ * Editorial calendar → Settings → Publishing and scheduling (D-148): the publishing policy (never chosen: nothing is
  * scheduled automatically), the emergency pause, the publishing limits and times, and the preparation lead. Every
  * number starts empty; empty means no limit. Saved through PUT /api/admin/editorial/settings (admins, audit-logged).
  */

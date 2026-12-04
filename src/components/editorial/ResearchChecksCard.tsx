@@ -8,7 +8,7 @@ import { Alert, Button, Field, Input } from "@/components/ui/form";
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Settings → Editorial calendar → Research checks (D-152): how many independent sources the Editorial crew's research
+ * Editorial calendar → Settings → Research checks (D-152): how many independent sources the Editorial crew's research
  * must have read before it writes. When research falls short the crew stops before writing and the calendar item
  * shows "Research failed" with what was missing.
  */

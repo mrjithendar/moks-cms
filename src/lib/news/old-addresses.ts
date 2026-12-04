@@ -6,7 +6,7 @@
  * - the crew jobs, /admin/crewai/jobs/* (2026-11-21 to 2026-11-23): app/admin/crewai/jobs/[[...path]]/page.tsx.
  *
  * Since 2026-11-23 AI & SEO has flows and crews only. A crew job is a content flow (still a `news_jobs` row): the list
- * is AI & SEO → Flows, the editor /admin/crewai/flows/content/<id>, its runs are flow runs (a content flow's run has
+ * is AI & automation → Flows, the editor /admin/crewai/flows/content/<id>, its runs are flow runs (a content flow's run has
  * the same id as its flow run), and the built-in flows' schedules ("system jobs") are /admin/crewai/schedules.
  *
  * Pure (no I/O), so the redirects and their test share it.

@@ -59,6 +59,20 @@ describe("SEO API behaviour", () => {
   const post = (url: string, body: unknown, origin = "https://jithendar.com") =>
     new Request(url, { method: "POST", headers: { origin, host: "jithendar.com", "content-type": "application/json" }, body: JSON.stringify(body) });
 
+  it("plans a calendar item against a keyword: the manual add and Keywords' Draft new article keep it as the target keyword (D-164)", async () => {
+    currentUser = as("admin");
+    vi.stubEnv("SEO_ORCHESTRATOR", "legacy"); // no agent: adding an item never calls one
+    const brief = async (id: string) => rowsOf<{ brief: Record<string, unknown> }>(await db.execute(sql`select brief from seo_editorial_calendar where id = ${id}`))[0]!.brief;
+    const { POST: create } = await import("@/app/api/admin/seo/calendar/route");
+    const made = await create(post("https://jithendar.com/api/admin/seo/calendar", { title: "Gateway API for ingress", primaryKeyword: "gateway api vs ingress" }));
+    expect(made.status).toBe(201);
+    expect(await brief(((await made.json()) as { id: string }).id)).toMatchObject({ primaryKeyword: "gateway api vs ingress", source: "manual" });
+    const { POST: act } = await import("@/app/api/admin/seo/keywords/actions/route");
+    const drafted = await act(post("https://jithendar.com/api/admin/seo/keywords/actions", { action: "draft_new_article", query: "helm chart testing", evidence: "position 14" }));
+    expect(drafted.status).toBe(200);
+    expect(await brief(((await drafted.json()) as { calendarItemId: string }).calendarItemId)).toMatchObject({ primaryKeyword: "helm chart testing" });
+  });
+
   it("refuses cross-site mutations and validates bodies", async () => {
     currentUser = as("admin");
     const { POST } = await import("@/app/api/admin/seo/sync/route");

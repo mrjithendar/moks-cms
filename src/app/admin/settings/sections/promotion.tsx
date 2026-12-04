@@ -8,7 +8,7 @@ import { redditState } from "@/lib/seo-intel/promotion/reddit";
 import { CHANNEL_IDS, getPromotionSettings } from "@/lib/seo-intel/promotion/settings";
 
 /**
- * Settings → Editorial calendar → Promotion (the Settings tab of Posts → Promotion until 2026-11-26): the read-only
+ * Editorial calendar → Settings → Promotion (the Settings tab of Posts → Promotion until 2026-11-26): the read-only
  * Reddit connection, then the promotion settings document (channels, subreddits, link tags, limits; saved by PUT, audit-logged).
  */
 export default async function PromotionSection() {

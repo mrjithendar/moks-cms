@@ -26,7 +26,8 @@ export const GET = seoRoute("calendar", {}, async (_req, ctx) => {
 });
 
 /**
- * POST /api/admin/seo/calendar — add a manual item { title, category?, targetDate?, targetTime?, notes? }. A date given
+ * POST /api/admin/seo/calendar — add a manual item { title, category?, targetDate?, targetTime?, notes?, primaryKeyword? }
+ * (primaryKeyword: the search query it should rank for, D-164). A date given
  * here is kept and its draft generated; the post is scheduled once the person has reviewed the draft and presses
  * Schedule (calendar-schedule.ts).
  */
@@ -36,6 +37,6 @@ export const POST = seoRoute("calendar-create", { mutating: true }, async (_req,
     throw new SeoApiError("Pick today or a future date (IST).", 400, "invalid");
   }
   const id = await createItem(input);
-  await ctx.audit("calendar.create", id, { title: input.title, category: input.category ?? null, targetDate: input.targetDate ?? null });
+  await ctx.audit("calendar.create", id, { title: input.title, category: input.category ?? null, targetDate: input.targetDate ?? null, primaryKeyword: input.primaryKeyword ?? null });
   return json({ id, ...(await autoDraft(id, ctx)) }, 201);
 });

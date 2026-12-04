@@ -10,6 +10,7 @@ const PATHS: Record<MenuIconName, string[]> = {
   dashboard: ["M3 11.5 12 4l9 7.5", "M5.5 9.5V20h4.5v-6h4v6h4.5V9.5"],
   posts: ["M6 3h8.5L19 7.5V21H6z", "M14 3v5h5", "M9 12.5h7M9 16.5h7"],
   editorial: ["M4 6h16v14H4z", "M4 10h16", "M8 3.5v4M16 3.5v4", "M8 14h3M8 17h6"],
+  keywords: ["M7.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M11 12h9.5", "M17 12v3M20.5 12v2.5"],
   media: ["M4 5h16v14H4z", "M4 16l4.5-4.5 3.5 3.5 3-3 5 5", "M8.5 8.5a1.25 1.25 0 1 0 .01 0"],
   pages: ["M8.5 3H16l4 4v11H8.5z", "M16 3v4h4", "M4.5 7.5V21H15"],
   comments: ["M4 5h16v11H10l-5 4v-4H4z"],
