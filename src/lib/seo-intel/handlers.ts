@@ -24,7 +24,11 @@ registerSeoHandler("report_monthly", async (ctx) => {
   const r = await generateReport("monthly", ctx.payload.trigger === "schedule" ? "schedule" : "manual", ctx.now);
   return { status: "succeeded", rows: 1, detail: r };
 });
-registerSeoHandler("outcomes", async (ctx) => ({ status: "succeeded", rows: (await captureOutcomes(ctx.now)) + (await captureDraftOutcomes(ctx.now)) }));
+registerSeoHandler("outcomes", async (ctx) => {
+  // Calendar articles' outcomes (D-156) are measured with the recommendations' and drafts'.
+  const topics = await (await import("../editorial/feedback")).captureTopicOutcomes(ctx.now);
+  return { status: "succeeded", rows: (await captureOutcomes(ctx.now)) + (await captureDraftOutcomes(ctx.now)) + topics.added + topics.measured };
+});
 
 registerSeoHandler("drafts_weekly", async () => {
   // Ask the Blog gaps are re-clustered weekly, whatever the orchestrator.

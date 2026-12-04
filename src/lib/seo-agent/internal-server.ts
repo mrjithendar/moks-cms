@@ -75,6 +75,9 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // Topic ranking (D-151, lib/editorial/ranking.ts): score and select topics; a planned topic becomes a calendar entry.
   ["POST", /^\/editorial\/ranking\/score$/, async (_m, b) => (await import("../editorial/ranking")).rankingScoreCallback(b)],
   ["POST", /^\/editorial\/ranking\/plan$/, async (_m, b) => (await import("../editorial/ranking")).rankingPlanCallback(b)],
+  // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
+  ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],
+  ["POST", /^\/editorial\/feedback\/model$/, async (_m, b) => (await import("../editorial/feedback")).feedbackModelCallback(b)],
   // Site backups (D-108, lib/backup/callbacks.ts): the backup flow queues a backup, follows it and reports it. This
   // server makes, verifies and stores the archive; the agent never sees what it holds.
   ["POST", /^\/backups\/start$/, async (_m, b) => (await import("../backup/callbacks")).backupStartCallback(b)],

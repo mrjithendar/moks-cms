@@ -366,6 +366,21 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "editorial-results",
+    kind: "guide",
+    section: "Editorial & AI",
+    title: "Editorial results and the topic model",
+    summary: "What calendar articles achieved against what their topics were predicted to do, and the topic model learned from it.",
+    href: "/admin/calendar/results",
+    adminOnly: true,
+    keywords: ["results", "feedback loop", "outcomes", "measured", "predicted", "topic model", "clicks", "impressions", "sessions", "by source", "by category"],
+    body: [
+      "Editorial calendar → Results. Every published calendar article is measured in Search Console (clicks, impressions, position) and GA4 (sessions, engaged sessions, key events, when GA4 is connected) over its first 7 days, its first 28 days and days 29 to 56. A window is filled in only once the synced data reaches its last day; until then it says not yet. Nothing is estimated.",
+      "Beside each article is the score its topic had when it was selected. The page groups the articles by where the topic was found (X, news, Search Console gaps, content ideas, added by a person) and by category, and says how closely the predicted scores ordered the articles compared with their 28-day clicks.",
+      "Measure and train now (or a schedule of the SEO feedback flow) trains the topic model on these articles: it learns which ranking factors went with more clicks than the median calendar article. It is tested on the newest articles it did not learn from, against your weights, and becomes active only when it ranks them better with confidence; a retrain that does not leaves no model active. Topic ranking uses an active model only when Score with the trained topic model is on in Settings → Editorial calendar → Topic ranking.",
+    ],
+  },
+  {
     id: "editorial-topics",
     kind: "guide",
     section: "Editorial & AI",

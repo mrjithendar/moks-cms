@@ -426,7 +426,7 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # x_topic_spikes_flow (D-140) neither: Settings → Search & SEO → Search Console & GA4 → X topic spikes (or its daily hourUtc) starts it.
         # backup_flow (D-108) neither: when a site backs up is its own choice (jithendar.com crewconfig: website-full-backup).
         # image_generation_flow and video_generation_flow (D-112) neither: a schedule for them carries an admin's own inputs.
-        assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow"}
+        assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow"}
         runner = Runner()
         now = datetime.now(UTC).replace(hour=6, minute=10, second=5, microsecond=0)
         out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=now)

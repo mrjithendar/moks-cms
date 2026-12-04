@@ -4,9 +4,10 @@ const VIEWS = [
   { id: "calendar", href: "/admin/calendar", label: "Calendar" },
   { id: "pipeline", href: "/admin/calendar/pipeline", label: "Pipeline" },
   { id: "topics", href: "/admin/calendar/topics", label: "Topics" },
+  { id: "results", href: "/admin/calendar/results", label: "Results" },
 ] as const;
 
-/** The editorial calendar's views (D-155): the calendar and list, the pipeline board, and topic discovery. */
+/** The editorial calendar's views (D-155): the calendar and list, the pipeline board, topic discovery and results (D-156). */
 export function CalendarViews({ current }: { current: (typeof VIEWS)[number]["id"] }) {
   return (
     <nav aria-label="Editorial calendar views" className="mb-4 flex flex-wrap gap-2">

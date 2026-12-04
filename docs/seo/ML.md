@@ -152,6 +152,25 @@ falls back to the rule at once, `seo_ml_train_runs_total{status="fallback_to_rul
   offered are fitted on all outcomes.
 - **Below 50 outcomes:** "collecting data: N/50".
 
+## Topic model (`app/seo_ml/topics.py`, editorial_feedback_flow, D-156)
+
+- **Data:** published editorial calendar articles with a 28-day Search Console window (`seo_topic_outcomes`, recorded
+  by the web app only once the synced data covers the window), oldest first.
+- **Label:** more clicks in the first 28 days than the median article of the training data (the data's own median).
+- **Features: only what was known at selection:** the twelve topic-ranking factors (D-151) frozen in the calendar
+  brief when the topic was planned. A factor no article has is left out; a missing value takes the training mean (the
+  web app's `modelScore` does the same with the stored means).
+- **Model:** scikit-learn logistic regression (defaults: L2, C = 1) on the factors' 0–1 scale, so the web app scores a
+  topic with the stored coefficients and intercept.
+- **Evaluation:** the same expanding-window folds as 3.4 (`priority.time_folds`). ROC AUC of the model against ROC
+  AUC of the owner's weighted score on the same frozen factors (an article the weights cannot score ranks last). A
+  bootstrap of each block gives a 95 % interval of the mean difference.
+- **Activation:** only when the interval's **lower bound is above 0**. A retrain that does not pass is stored inactive
+  and leaves no model active (topics fall back to the weights). Topic ranking uses an active model only when the owner
+  switches "Score with the trained topic model" on.
+- **Not enough data:** "collecting data" until every training prefix and every test block contain both outcomes;
+  nothing is stored.
+
 ## 3.5 Related articles (`app/seo_ml/related.py`)
 
 - **Components:**
