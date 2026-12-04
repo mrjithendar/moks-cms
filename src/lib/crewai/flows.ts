@@ -42,6 +42,7 @@ export const FLOWS: FlowInfo[] = [
   F("news_ingest_flow", "Content ingest", "Content flows", "yes", "Fetches and stores items from the content sources."),
   F("reindex_flow", "Reindex", "Maintenance", "yes", "Rebuilds the article search index the agents and Ask the Blog use."),
   F("rag_reindex_flow", "Hybrid RAG reindex", "Maintenance", "yes", "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → Editorial calendar → Hybrid RAG → Reindex all posts starts it."),
+  F("editorial_discovery_flow", "Topic discovery", "Content", "yes", "Finds topics for the editorial calendar: X trends and searches (only the endpoints this account may call), the content sources' stories and Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published. Settings → Editorial calendar → Topic discovery."),
   F("x_topic_spikes_flow", "X topic spikes", "Data sync", "yes", "Counts daily posts on X for each configured topic (X API v2), logs every topic's counts and baseline, and adds unscheduled editorial calendar ideas when a topic spikes. Settings → Editorial calendar → Search Console & GA4 → X topic spikes starts it."),
   F("backup_flow", "Website backup", "Maintenance", "yes", "Has the web app make a complete backup of the site (every database table, every file in the bucket, configuration, a signed manifest and checksums), follows it until it is verified, and reports the archive, its size and where it is stored (Admin → Backups). The web app builds and checks the archive; no model is called."),
   F("seo_ml_flow", "ML models", "Maintenance", "yes", "Retrains the SEO models (decay, query clusters, intent, priority, related articles)."),
@@ -84,6 +85,7 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
   "backup_flow",
   "promotion_flow",
   "content_ideas_flow",
+  "editorial_discovery_flow",
   "image_generation_flow",
   "video_generation_flow",
 ];

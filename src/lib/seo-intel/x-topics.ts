@@ -108,10 +108,16 @@ export async function fetchDailyCounts(token: string, query: string, fetchImpl: 
   return (body.data ?? []).map((b) => ({ start: b.start, end: b.end, posts: Number(b.tweet_count ?? 0) }));
 }
 
-/** Requests the X job sent this calendar month (UTC), from the job rows. */
+/**
+ * Every job type that sends X requests: topic spikes, topic discovery and the capability probe (D-150). The monthly
+ * cap (`x.monthlyRequestCap`) covers them all.
+ */
+export const X_REQUEST_JOB_TYPES = [X_JOB_TYPE, "x_discovery", "x_capabilities"] as const;
+
+/** Requests sent to X this calendar month (UTC), from the job rows of every job that calls X. */
 export async function monthRequests(db: Db, now = new Date()): Promise<number> {
   const month = `${now.toISOString().slice(0, 7)}-01`;
-  const [r] = rowsOf<{ n: number | null }>(await db.execute(sql`select sum(api_requests)::int as n from seo_sync_jobs where job_type = ${X_JOB_TYPE} and started_at >= ${month}::date`));
+  const [r] = rowsOf<{ n: number | null }>(await db.execute(sql`select sum(api_requests)::int as n from seo_sync_jobs where job_type = any(${`{${X_REQUEST_JOB_TYPES.join(",")}}`}::text[]) and started_at >= ${month}::date`));
   return Number(r?.n ?? 0);
 }
 

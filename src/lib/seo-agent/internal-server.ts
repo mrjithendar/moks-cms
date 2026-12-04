@@ -65,6 +65,13 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/x-topics\/plan$/, async () => (await import("../seo-intel/x-topics-callbacks")).xTopicsPlanCallback()],
   ["POST", /^\/x-topics\/check$/, async (_m, b) => (await import("../seo-intel/x-topics-callbacks")).xTopicsCheckCallback(b)],
   ["POST", /^\/x-topics\/finish$/, async (_m, b) => (await import("../seo-intel/x-topics-callbacks")).xTopicsFinishCallback(b)],
+  // Topic discovery (D-150, lib/editorial/discovery.ts): the web app holds X_BEARER_TOKEN and makes the X requests;
+  // the flow fetches news itself, merges stories by meaning and stores topic candidates here. Never drafts or publishes.
+  ["GET", /^\/editorial\/discovery\/plan$/, async () => (await import("../editorial/discovery")).discoveryPlan()],
+  ["POST", /^\/editorial\/discovery\/x$/, async (_m, b) => (await import("../editorial/discovery")).discoveryX(b)],
+  ["GET", /^\/editorial\/discovery\/seo-signals$/, async () => (await import("../editorial/discovery")).discoverySeoSignals()],
+  ["POST", /^\/editorial\/discovery\/candidates$/, async (_m, b) => (await import("../editorial/discovery")).saveCandidates(b)],
+  ["POST", /^\/editorial\/discovery\/finish$/, async (_m, b) => (await import("../editorial/discovery")).discoveryFinish(b)],
   // Site backups (D-108, lib/backup/callbacks.ts): the backup flow queues a backup, follows it and reports it. This
   // server makes, verifies and stores the archive; the agent never sees what it holds.
   ["POST", /^\/backups\/start$/, async (_m, b) => (await import("../backup/callbacks")).backupStartCallback(b)],

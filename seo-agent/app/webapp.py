@@ -108,6 +108,12 @@ class WebApp(Protocol):
     async def x_topics_plan(self) -> dict[str, Any]: ...
     async def x_topics_check(self, label: str, query: str) -> dict[str, Any]: ...
     async def x_topics_finish(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # Topic discovery (moks-cms src/lib/editorial/discovery.ts, D-150): the web app holds X_BEARER_TOKEN.
+    async def editorial_discovery_plan(self) -> dict[str, Any]: ...
+    async def editorial_discovery_x(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_discovery_seo_signals(self) -> dict[str, Any]: ...
+    async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # Site backups (moks-cms/src/lib/backup/callbacks.ts, D-108)
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]: ...
     async def backup_run(self, backup_id: str) -> dict[str, Any]: ...
@@ -372,6 +378,26 @@ class HttpWebApp:
     async def x_topics_finish(self, body: dict[str, Any]) -> dict[str, Any]:
         """Finalise x_topic_spikes_flow: create calendar ideas for spikes and record one seo_sync_jobs row."""
         return dict(await self._req("POST", "/x-topics/finish", json=body))
+
+    async def editorial_discovery_plan(self) -> dict[str, Any]:
+        """Topic discovery's plan: switch, X token presence and capabilities (never the token), budget, sources, open topics."""
+        return dict(await self._req("GET", "/editorial/discovery/plan"))
+
+    async def editorial_discovery_x(self, body: dict[str, Any]) -> dict[str, Any]:
+        """One X request made by the web app (trends for a place, a search, or post counts), stored as a snapshot."""
+        return dict(await self._req("POST", "/editorial/discovery/x", json=body, timeout=45.0))
+
+    async def editorial_discovery_seo_signals(self) -> dict[str, Any]:
+        """Search Console gaps and content ideas, as the discovery settings allow."""
+        return dict(await self._req("GET", "/editorial/discovery/seo-signals"))
+
+    async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Store the run's merged topics: {created, updated}."""
+        return dict(await self._req("POST", "/editorial/discovery/candidates", json=body, timeout=60.0))
+
+    async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Close the discovery run on the web side (sync row, X request row)."""
+        return dict(await self._req("POST", "/editorial/discovery/finish", json=body))
 
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]:
         """Queue a site backup in the web app (backup_flow, D-108): {started: true, backup} or {started: false, reason:
