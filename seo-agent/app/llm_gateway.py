@@ -221,6 +221,11 @@ class GatewayLlm:
         asked: list[dict[str, Any]] = [{"role": "user", "content": content}]
         if spec.turns and user is None and not spec.images:
             asked = [{"role": role, "content": said} for role, said in spec.turns]
+        if spec.cache_conversation and user is None and isinstance(asked[-1]["content"], str) and asked[-1]["content"]:
+            # Second breakpoint, after the conversation so far: the next turn of this agent repeats all of it and adds a
+            # little, so it reads this prefix from the cache instead of paying for it again (run #17's researcher sent
+            # 120k input tokens in 9 calls with only the 1k-token system prompt cached).
+            asked[-1] = {**asked[-1], "content": [{"type": "text", "text": asked[-1]["content"], "cache_control": {"type": "ephemeral"}}]}
         messages: list[dict[str, Any]] = ([{"role": "system", "content": blocks}] if blocks else []) + asked
         body: dict[str, Any] = {"model": self.gw.model_for(spec.model), "messages": messages, "max_tokens": spec.max_tokens}
         if spec.stop:

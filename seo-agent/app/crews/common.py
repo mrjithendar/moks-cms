@@ -252,7 +252,7 @@ def llm_class() -> type:
             # A tool agent must stop where the tool's result belongs, or it writes one itself and no tool runs. An agent
             # without tools gets no stop: "Observation:" can be a line of the article it writes.
             stop = list(self.stop_sequences or []) if self._uses_tools else []
-            spec = CallSpec(model=self.model, purpose=self._purpose, prompt_version=self._prompt_version, cached_system=[UNTRUSTED, system], user=user, max_tokens=int(self.max_tokens or DEFAULT_MAX_TOKENS), draft_id=self._draft_id, run_id=run.run_id, agent=self._agent, turns=_turns(messages), stop=stop)
+            spec = CallSpec(model=self.model, purpose=self._purpose, prompt_version=self._prompt_version, cached_system=[UNTRUSTED, system], user=user, max_tokens=int(self.max_tokens or DEFAULT_MAX_TOKENS), draft_id=self._draft_id, run_id=run.run_id, agent=self._agent, turns=_turns(messages), stop=stop, cache_conversation=self._uses_tools)
             # The crew span lives on the event loop's context; this worker thread re-attaches it so the agent span nests.
             token = otel_context.attach(run.otel_ctx) if run.otel_ctx is not None else None
             try:
