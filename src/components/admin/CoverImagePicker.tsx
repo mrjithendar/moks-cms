@@ -4,7 +4,6 @@ import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeaturedImage } from "@/db/schema";
 import { Button, Field, Input } from "@/components/ui/form";
 import { GenerateImageDialog, type GenerateOptions } from "./GenerateImageDialog";
-import { GenerateInfographicDialog } from "./GenerateInfographicDialog";
 import { MediaPicker } from "./MediaPicker";
 
 const clamp = (n: number) => Math.round(Math.min(Math.max(n, 0), 100));
@@ -28,7 +27,6 @@ export function CoverImagePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [charting, setCharting] = useState(false);
   const focalX = value?.focalX ?? 50;
   const focalY = value?.focalY ?? 50;
 
@@ -46,18 +44,14 @@ export function CoverImagePicker({
     onChange({ ...value, focalX: clamp(focalX + d[0]!), focalY: clamp(focalY + d[1]!) });
   }
 
-  // Always available, with or without a current image: a new result replaces the cover once accepted.
+  // Always available, with or without a current image: a new result replaces the cover once accepted. (The infographic
+  // cover option was removed on the owner's request, 2026-12-04; infographics stay in the editor's toolbar.)
   const generateButton = generate && (
     <div className="space-y-1">
       <Button type="button" variant={value ? "secondary" : "primary"} className="w-full" onClick={() => setGenerating(true)} disabled={!generate.enabled} title={generate.enabled ? "Create images with AI" : generate.reason}>
         ✨ {value ? "Generate a new image" : "Generate image"}
       </Button>
       {!generate.enabled && generate.reason && <p className="text-xs text-fg-subtle">{generate.reason}</p>}
-      {generate.infographic?.enabled && (
-        <Button type="button" variant="secondary" className="w-full" onClick={() => setCharting(true)} title="An infographic of the content's key numbers, steps or comparison, drawn with exact words">
-          📊 {value ? "Use an infographic instead" : "Make an infographic cover"}
-        </Button>
-      )}
     </div>
   );
 
@@ -136,23 +130,6 @@ export function CoverImagePicker({
           context={context}
           options={generate}
           replacing={Boolean(value)}
-        />
-      )}
-      {generate?.infographic?.enabled && (
-        <GenerateInfographicDialog
-          open={charting}
-          onClose={() => setCharting(false)}
-          onAccept={(image) => {
-            onChange(image);
-            setCharting(false);
-          }}
-          title={generate.title}
-          summary={generate.summary}
-          body={generate.body ?? ""}
-          context={context}
-          canDraft={generate.infographic.draft}
-          defaultShape="landscape"
-          acceptLabel="Use as cover"
         />
       )}
     </div>

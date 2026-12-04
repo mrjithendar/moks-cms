@@ -22,7 +22,8 @@ import { aliasInfo, mediaGateway, MediaGenError, type AliasInfo, type MediaGatew
  *   { "media_controls": { "sizes": ["1024x1024", "1536x1024", "1024x1536"], "quality": ["low", "medium", "high"],
  *                         "background": true, "output_format": ["png", "webp"], "max_n": 4 } }
  *
- * - sizes: the sizes offered (default: 1024x1024, 1536x1024, 1024x1536, which every LiteLLM image provider maps);
+ * - sizes: the sizes offered (default: 1024x1024, 1536x1024, 1024x1536, which every LiteLLM image provider maps; for a
+ *   Gemini model, Gemini's own sizes, 16:9 1376x768 first: see GEMINI_IMAGE_SIZES);
  * - quality / output_format: the values offered (not shown when absent);
  * - background: true offers a transparent background (sent as background=transparent);
  * - max_n: images per request (default 4); more are asked for in further requests;
@@ -198,6 +199,13 @@ export type MediaCapabilities = {
 
 const MAX_COUNT = 4;
 const DEFAULT_IMAGE_SIZES = ["1024x1024", "1536x1024", "1024x1536"];
+/**
+ * Gemini's own 1K sizes (Google's image generation docs), each of which LiteLLM maps to an exact aspect ratio
+ * (litellm/llms/gemini/common_utils.py GEMINI_IMAGE_SIZE_TO_ASPECT_RATIO). Offered when LiteLLM says the alias is a
+ * Gemini model and the admin declared no sizes, the same rule LiteLLM uses (is_gemini_image_model: "gemini" in the
+ * model). The covers of 2026-11 were 16:9 at 1376×768; the generic 1536x1024 is drawn at 3:2 and cropped on 16:9 cards.
+ */
+const GEMINI_IMAGE_SIZES = ["1376x768", "1024x1024", "768x1376", "1264x848", "848x1264"];
 const DEFAULT_VIDEO_SIZES = ["1280x720", "720x1280"];
 const SIZE = /^(auto|\d{2,5}x\d{2,5})$/;
 const WORD = /^[a-z0-9][a-z0-9_.-]{0,30}$/i;
@@ -207,7 +215,7 @@ const list = (v: unknown, re: RegExp, max = 12): string[] => (Array.isArray(v) ?
 export function imageControls(info: AliasInfo): ImageControls {
   const c = info.controls ?? {};
   const sizes = list(c.sizes, SIZE);
-  const offered = sizes.length ? sizes : DEFAULT_IMAGE_SIZES;
+  const offered = sizes.length ? sizes : /gemini/i.test(info.model ?? "") ? GEMINI_IMAGE_SIZES : DEFAULT_IMAGE_SIZES;
   const perRequest = Number.isInteger(c.max_n) && Number(c.max_n) >= 1 ? Math.min(Number(c.max_n), MAX_COUNT) : MAX_COUNT;
   return {
     sizes: offered,

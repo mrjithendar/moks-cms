@@ -256,9 +256,10 @@ describe("image generation fixes", () => {
     expect(withPurpose({ ...cover, preset: "" }, "thumbnail").preset).toBe("");
   });
 
-  it("a page's cover prompt names its sections", () => {
-    expect(defaultPrompt("Research", "What we study.", ["Distributed systems", "AI agents"])).toBe('A cover illustration for a technology article titled "Research". What we study. Its sections: Distributed systems; AI agents.');
-    expect(defaultPrompt("Research", "")).toBe('A cover illustration for a technology article titled "Research".');
+  // 2026-12-04: back to the prompt the November covers came from; section headings made the model draw posters.
+  it("a cover's prompt is the title, the summary and a plain style line, without section headings", () => {
+    expect(defaultPrompt("Research", "What we study.")).toBe('Editorial cover illustration for a technology article titled "Research". What we study. Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.');
+    expect(defaultPrompt("Research", "")).not.toContain("sections");
   });
 
   it("the editor's inserter offers an infographic", () => {

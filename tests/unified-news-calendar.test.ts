@@ -163,6 +163,10 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image -> Auto-
     expect(out.handedOff).toBe(true);
     expect(out.imageJobId).toBeTruthy();
     expect(out.autoScheduled).toBe(true);
+    // The automatic cover is the editor's simple request (2026-12-04): title and summary as written, no look, no review.
+    const [cover] = await db.select().from(schema.mediaGenerationJob).where(sql`id = ${out.imageJobId}::uuid`);
+    expect(cover).toMatchObject({ purpose: "featured", source: "prompt", preset: null, requestedCount: 1, request: expect.objectContaining({ enhance: false, review: false }) });
+    expect(cover!.prompt).toBe('Editorial cover illustration for a technology article titled "Cilium 1.18 adds native eBPF gateway diagnostics". Cilium 1.18 introduces built-in eBPF gateway diagnostics for Kubernetes clusters. Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.');
 
     // Featured image generation flow was triggered for the post.
     expect(agentCalls.some((c) => c.path === "/flows/image_generation_flow/kickoff")).toBe(true);
