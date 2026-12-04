@@ -225,7 +225,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | ASK_BLOG_ENABLED | Deployment master switch for Ask the Blog (widget, /api/ask) | off | Both must be on: env AND the admin's Ask-the-Blog switch AND agent on (ask-settings.ts:15-19, 145-148) | src/lib/seo-agent/config.ts:40 | yaml:81 `"true"` (also seo-agent-config:35) | restart (admin switch: live) |
 | PUBLIC_MCP_ENABLED | Web-side mirror of the agent's public MCP switch (/ai-assistants page) | off | None in the web (the agent has it as an admin setting: seo-agent/app/admin_settings/groups/mcp.py:25) | src/lib/seo-agent/config.ts:92; endpoint.ts:274 | **not set for web** (only seo-agent-config:80 `"false"`) | restart |
 | ADMIN_MCP_ENABLED | Web-side mirror of the agent's admin MCP switch (OAuth authorize/token endpoints) | off | None in the web (agent admin setting mcp.py:28) | src/lib/seo-agent/config.ts:94; mcp-oauth/http.ts:35 | **not set for web** (only seo-agent-config:81) | restart |
-| SEO_AGENT_DOCS_ALLOWLIST | Documentation hosts the docs fetcher (run in the web, for agent callbacks) may read | 45 built-in hosts (config.ts:43-89) | None in the web (the agent has it as an admin setting: agent_limits.py:110) | src/lib/seo-agent/config.ts:103 (used by seo-agent/callbacks.ts:340, news/callbacks.ts:76) | not set | restart |
+| SEO_AGENT_DOCS_ALLOWLIST | Extra documentation hosts the docs fetcher (run in the web, for agent callbacks) may read, added to the built-in list (D-145) | 45 built-in hosts (config.ts:43-89) | The agent's admin setting (agent_limits.py), read by the web every 30 s (docs-hosts.ts, D-145) | src/lib/seo-agent/config.ts docsAllowlist + docs-hosts.ts docsHosts (used by seo-agent/callbacks.ts fetchDocs, news/callbacks.ts) | not set | restart |
 
 ## News desk (2)
 
@@ -382,7 +382,7 @@ SEO-agent link (SEO_AGENT_URL / _TOKEN / _CALLBACK_*), Turnstile, Cal.com and cr
   PUBLIC_MCP_ENABLED / ADMIN_MCP_ENABLED (web config.ts:92-94 vs seo-agent-40:80-81), NEWS_IMAGE_PROVIDER (web
   seo-ai.tsx:11 vs seo-agent-40:91), SEO_DRAFT_MODEL / SEO_CLASSIFY_MODEL (web settings.ts:461-462 vs seo-agent-40:27-28;
   web falls back to identical defaults today), SEO_AGENT_DOCS_ALLOWLIST (web config.ts:103; agent admin setting
-  agent_limits.py:110).
+  agent_limits.py:110; fixed by D-145: the web adds the agent's saved hosts).
 - Set on both sides, must agree: ASK_BLOG_ENABLED (yaml:81 and seo-agent-40:35; both must be true, ask-settings.ts:15),
   SITE_URL (yaml:67, seo-agent-40:78), APP_ENV (yaml:65, seo-agent-40:24), OTEL_EXPORTER_OTLP_ENDPOINT (yaml:74,
   seo-agent-40:93). LOG_LEVEL `info` (web, lowercase required by log.ts:13) vs `INFO` (agent, seo-agent-40:95).
@@ -437,7 +437,7 @@ SEO-agent link (SEO_AGENT_URL / _TOKEN / _CALLBACK_*), Turnstile, Cal.com and cr
 - REDDIT_USER_AGENT, SEO_LLM_PRICES_JSON, AUDIT_LOG_RETENTION_DAYS, SEO_SUBMISSION_ENABLED, CLOUDFLARE_PURGE_ON_PUBLISH
   (already RS), MOKS_TENANT_ID: ordinary policy values with no secret in them.
 - SEO_AGENT_DOCS_ALLOWLIST and PUBLIC/ADMIN_MCP_ENABLED: already admin settings in the agent but env-only in the web
-  (see 6).
+  (see 6). SEO_AGENT_DOCS_ALLOWLIST: fixed by D-145 (the web reads the agent's saved hosts).
 - Deliberately env-only and fine to keep so (start-up or lock-out risk, runtime-settings.ts:19-21): DATABASE_*,
   REDIS_URL, CACHE_BUS_REDIS_URL, BETTER_AUTH_SECRET, SETTINGS_ENCRYPTION_KEY, SITE_URL, ADMIN_BOOTSTRAP_TOKEN, APP_ENV,
   TRUSTED_EDGE, CLOUDFLARE_IP_RANGES, LOG_*, OTEL_*, METRICS_PORT, PAGE_CACHE_MAX_MB, the kill switches ASK_BLOG_ENABLED

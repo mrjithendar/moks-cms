@@ -179,6 +179,13 @@ React, Node.js, Go, Python, FastAPI, Pydantic, CrewAI, LangChain, Claude, MCP) a
 project (man7.org), systemd (www.freedesktop.org, systemd.io), the kernel (docs.kernel.org) and GNU manuals such as
 GRUB (www.gnu.org). Forums, blogs and code hosts are not on it.
 
+Adding sites (D-145): `SEO_AGENT_DOCS_ALLOWLIST` and Settings → Agent limits → "Extra documentation sites agents may
+read" **add** hosts to the built-in list (they used to replace it). The web app's fetcher allows the same hosts: it asks
+the agent for the saved ones at most every 30 seconds (`src/lib/seo-agent/docs-hosts.ts`). When the crew is refused a
+site, new_article_flow logs which (`draft_no_sources`, even when other pages were fetched) and adds one warning per site
+to the draft ("Documentation not read: docs.vllm.ai"). A timeout, 429 or 5xx is not kept for the run, so fetching the
+same URL again really retries it.
+
 ## Optimization Crew (existing articles)
 
 | Agent | Job | Tools |

@@ -119,9 +119,9 @@ GROUP = Group(
         ),
         Field(
             "SEO_AGENT_DOCS_ALLOWLIST",
-            "docs_allowlist",
-            "Documentation sites agents may read",
-            "Host names only, one per entry (a host also allows its subdomains). Empty uses the built-in list.",
+            "docs_extra_hosts",
+            "Extra documentation sites agents may read",
+            "Added to the built-in list of official documentation sites, for the agents and the web app's fetcher. Host names only, one per entry (a host also allows its subdomains).",
             "list",
             pattern=HOST,
             item_max=253,

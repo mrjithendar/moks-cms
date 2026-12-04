@@ -301,15 +301,26 @@ class ToolContext:
         try:
             clean = check_docs_url(raw, self.docs_allowlist)
         except ToolError as e:
-            self.refused_urls.append(raw[:300])
+            if "allowlist" in str(e):  # what an admin can fix; an http:// URL or an IP literal is the agent's own mistake
+                self.refused_urls.append(raw[:300])
             out = data_block("fetch_refused", {"url": raw[:300], "reason": str(e), "allowed_hosts": sorted(self.docs_allowlist)})
             self._docs_cache[raw] = out
             return out
         page, _, section = clean.partition("#")  # the fragment is never sent: it picks the section to read
         r = await self.web.fetch_docs(page)
-        if r.get("error") or int(r.get("status", 0)) != 200:
-            out = data_block("fetch_failed", {"url": clean, "status": r.get("status"), "reason": r.get("error")})
+        status, error = int(r.get("status") or 0), str(r.get("error") or "")
+        if "outside the allowlist" in error:  # the web app checks every hop: a redirect left the allowlist
+            self.refused_urls.append(raw[:300])
+            out = data_block("fetch_refused", {"url": raw[:300], "reason": error[:300], "allowed_hosts": sorted(self.docs_allowlist)})
             self._docs_cache[raw] = out
+            return out
+        if error or status != 200:
+            # A timeout, 429 or 5xx is not kept for the run: fetching the URL again fetches it again. A cached timeout
+            # once came back as the same failure, and the agent took it for a refusal.
+            transient = status in (0, 429) or status >= 500
+            out = data_block("fetch_failed", {"url": clean, "status": status, "reason": error or None, **({"note": "temporary: fetching the same URL again may work"} if transient else {})})
+            if not transient:
+                self._docs_cache[raw] = out
             return out
         if self.on_source:
             self.on_source(page, str(r.get("title", "")))
