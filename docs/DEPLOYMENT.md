@@ -90,7 +90,7 @@ access log's `ip` field shows the decision: after a deploy, check that it is you
 
 ## Release
 
-Merge a pull request into `master`. CI's `release` jobs build `linux/arm64` and `linux/amd64` (one native runner each) with `GIT_SHA` baked in, and `publish` joins them under `moks-cms:pr-<number>` and `:latest`; sets `deploy/jithendar-com` (and any other Deployment that runs this image) to `:pr-<number>` and waits for the rollout. Nothing else to do. `kubectl -n jithendar get deploy -o wide` shows which release is live. A pod that restarts later gets the same image again, whatever has been pushed since.
+Merge a pull request into `master`. CI's `release` jobs build `linux/arm64` and `linux/amd64` (one native runner each) with `GIT_SHA` baked in, and `publish` joins them under `moks-cms:pr-<number>` and `:latest`. Job `restart` (D-165) then lists every Deployment, StatefulSet and DaemonSet in namespace `jithendar` from the cluster, restarts them (the ones running this image first, the rest once those are ready) and waits for each (`scripts/rollout-restart.py`). Nothing else to do. `kubectl -n jithendar get deploy -o wide` shows which release is live. A pod that restarts later gets the same image again, whatever has been pushed since.
 
 **Lint and tests on a release.** They run on the pull request, one stage at a time: `check`, then `test` in two
 shards, then the `image` build (at most two runner pods at once; the mk4 workers are small, see the top of

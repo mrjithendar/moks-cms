@@ -6,9 +6,9 @@ name: moks-cms
 #                                                                           flow run, the schedule dispatcher (D-114)
 #   lab      ghcr.io/mrjithendar/moks-cms-lab     seo-agent/Dockerfile.lab  ephemeral verification lab (tools from seo-agent/app/data/lab_tools.toml, freeze/agg)
 #
-# Which files belong to which image: scripts/changed-images.mjs. It deploys nothing: each website has its own
-# repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images; its deploy restarts only what a
-# release built (input `restart`: everything / website / crews; the release summary says which).
+# Which files belong to which image: scripts/changed-images.mjs. It applies no manifests: each website has its own
+# repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images' :latest. After a release, job
+# `restart` restarts every Deployment, StatefulSet and DaemonSet in namespace jithendar so they pull it (D-165).
 #
 # Speed & caching architecture:
 # - `check`, `test` (4 shards), `seo-agent`, and per-image PR builds (`image-website`, `image-crews`, `image-lab`) all
@@ -329,7 +329,6 @@ jobs:
       website: ${{ steps.images.outputs.website }}
       crews: ${{ steps.images.outputs.crews }}
       lab: ${{ steps.images.outputs.lab }}
-      restart: ${{ steps.images.outputs.restart }}
       verified: ${{ steps.checks.outputs.verified }}
     env:
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
@@ -468,8 +467,7 @@ jobs:
             done
           fi
           image=false; [[ "$website" == true || "$crews" == true || "$lab" == true ]] && image=true
-          case "$website/$crews" in true/true) restart=everything ;; true/false) restart=website ;; false/true) restart=crews ;; *) restart=nothing ;; esac
-          printf 'website=%s\ncrews=%s\nlab=%s\nimage=%s\nrestart=%s\n' "$website" "$crews" "$lab" "$image" "$restart" | tee -a "$GITHUB_OUTPUT"
+          printf 'website=%s\ncrews=%s\nlab=%s\nimage=%s\n' "$website" "$crews" "$lab" "$image" | tee -a "$GITHUB_OUTPUT"
           {
             echo "### Images (commit \`${RELEASE_SHA:0:7}\`)"
             echo
@@ -688,7 +686,6 @@ jobs:
       WEBSITE: ${{ needs.scope.outputs.website }}
       CREWS: ${{ needs.scope.outputs.crews }}
       LAB: ${{ needs.scope.outputs.lab }}
-      RESTART: ${{ needs.scope.outputs.restart }}
       PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
     steps:
@@ -762,7 +759,7 @@ jobs:
               echo "- Lab: not built (unchanged); its \`:latest\` stays as it was."
             fi
             echo
-            echo "Not deployed. In each site's repository run its deploy with **restart: $RESTART** (jithendar.com: Actions → deploy to kubernetes)."
+            echo "Job \`restart\` restarts namespace jithendar next, so its workloads pull the new \`:latest\`."
             echo "The crews' dispatcher CronJob pulls the new crews \`:latest\` on its next tick by itself."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Check that the images can be pulled without a login
@@ -784,3 +781,73 @@ jobs:
             fi
           done
           [[ $failed -eq 0 ]]
+
+  # D-165 (owner, 2026-12-04): once the new :latest tags are public, restart every Deployment, StatefulSet and DaemonSet
+  # in namespace jithendar, as the cluster lists them now, and wait for each. Every workload there runs :latest with
+  # imagePullPolicy Always, so this is how a release reaches jithendar.com (and the practice executor is restarted
+  # too). The web app (moks-cms image) restarts first and must be ready before the rest: it applies the database
+  # migrations the SEO agent needs. scripts/rollout-restart.py, a copy of jithendar.com's, which its deploy runs after
+  # applying the manifests.
+  # Signs in as jithendar/github-ci-restarter (jithendar.com kubernetes/86-ci-restarter.yaml: list, watch and patch
+  # those three kinds, read pods) through the SSH tunnel (.github/actions/contabo-k3s-api). The secrets are written
+  # here by mrjithendar/k8s-deployments → Actions → Contabo k3s CI access; until they are, this job warns and stops.
+  restart:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # One at a time, never cancelled half way; a newer release waiting replaces an older one that has not started.
+    concurrency:
+      group: moks-cms-restart-jithendar
+      cancel-in-progress: false
+    env:
+      NAMESPACE: jithendar
+    steps:
+      - name: Cluster access is set up
+        id: access
+        env:
+          SSH_KEY: ${{ secrets.CONTABO_K3S_SSH_KEY }}
+          TOKEN: ${{ secrets.CONTABO_K3S_RESTART_TOKEN }}
+        run: |
+          if [[ -z "$SSH_KEY" || -z "$TOKEN" ]]; then
+            echo "::warning::CONTABO_K3S_SSH_KEY or CONTABO_K3S_RESTART_TOKEN is not set, so namespace $NAMESPACE was not restarted. Run mrjithendar/k8s-deployments → Actions → Contabo k3s CI access (it writes them here), then re-run this job; meanwhile jithendar.com → Actions → deploy to kubernetes restarts it."
+            echo "- Not restarted: the cluster access secrets are not set (Contabo k3s CI access writes them)." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.access.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/contabo-k3s-api
+            scripts/rollout-restart.py
+          sparse-checkout-cone-mode: false
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        if: steps.access.outputs.ready == 'true'
+        with:
+          version: v1.35.0
+      # Sets KUBECONFIG for the steps below; the tunnel stays open until the job ends.
+      - name: Contabo k3s API through SSH
+        if: steps.access.outputs.ready == 'true'
+        uses: ./.github/actions/contabo-k3s-api
+        with:
+          ssh-key: ${{ secrets.CONTABO_K3S_SSH_KEY }}
+          ssh-host: ${{ secrets.CONTABO_K3S_SSH_HOST }}
+          ca-data: ${{ secrets.CONTABO_K3S_CA_DATA }}
+          token: ${{ secrets.CONTABO_K3S_RESTART_TOKEN }}
+          namespace: jithendar
+      - name: Restart every workload in namespace jithendar
+        if: steps.access.outputs.ready == 'true'
+        run: python3 scripts/rollout-restart.py --namespace "$NAMESPACE" --first "$REGISTRY_IMAGE" --timeout 5m --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
+      # The kubeconfig holds the ServiceAccount's token.
+      - name: Close the tunnel to the Contabo API
+        if: always() && steps.access.outputs.ready == 'true'
+        run: |
+          pkill -f 'L 127.0.0.1:16443:' || true
+          rm -rf "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/contabo-k3s-api"

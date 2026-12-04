@@ -322,7 +322,8 @@ Off unless both the URL and the token are set; every feature below then says so 
   `moks-cms-runner`, from `Dockerfile` when its code changed (D-117; `../scripts/changed-images.mjs`) and smoke-test it
   as the agent (`scripts/smoke-runner-image.sh`, which runs `scripts/smoke-seo-agent-image.sh`: both ports, the guarded
   endpoints, a PDF and an embedding). `release` pushes `ghcr.io/mrjithendar/moks-cms-runner:pr-<n>`, `:sha-<commit>`
-  and `:latest`. It tells no site and deploys nothing.
+  and `:latest`. Job `restart` then restarts every Deployment, StatefulSet and DaemonSet in namespace `jithendar`
+  (D-165), so the agent and its run pods move to the new build.
 - `.github/workflows/seo-agent-rag-eval.yml` is the manual retrieval evaluation with the production embedding model.
 
 Repository settings: none for the registry (the release pushes to `ghcr.io` with the run's `GITHUB_TOKEN`); the
