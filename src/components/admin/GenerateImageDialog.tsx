@@ -15,8 +15,10 @@ import { JobResults } from "./media-gen/JobResults";
 export type GenerateOptions = {
   enabled: boolean;
   reason?: string;
-  /** The saved post or page being edited: generation can then start from the article. */
+  /** The saved post being edited: generation can then start from the article. */
   postId?: string | null;
+  /** The saved static page being edited (D-143): the job is linked to it and the crew reads its text. */
+  pageSlug?: string | null;
   /** The article's section headings (sectionHeadings): in the prompt when it is used as written. */
   sections?: string[];
   /** "Generate video" (GenerateVideoDialog); absent on surfaces that only take images. */
@@ -61,6 +63,7 @@ export function GenerateImageDialog({
   replacing,
   acceptLabel = "Use as cover",
   hint,
+  purpose,
 }: {
   open: boolean;
   onClose: () => void;
@@ -74,16 +77,19 @@ export function GenerateImageDialog({
   acceptLabel?: string;
   /** In-article images: the selected text or section to illustrate. Set (even empty) to use the in-article prompt. */
   hint?: string;
+  /** The image type to start with (an image plan's suggestion, D-143); default: a cover, or an illustration with a hint. */
+  purpose?: string;
 }) {
   const fromArticle = hint === undefined && Boolean(options.postId);
+  const purposeId = purpose ?? (hint === undefined ? "featured" : "illustration");
   const article = options.postId ? { title, summary, sections: options.sections } : null;
   // "Improve my prompt with AI" starts as the person last left it in this browser (on by default).
   const start = (): FormValues =>
     withEnhancement(
       initialValues({
-        purpose: hint === undefined ? "featured" : "illustration",
+        purpose: purposeId,
         // The purpose's look is chosen visibly, so it also applies when the prompt is used as written (Explainer for covers).
-        preset: purposeById(hint === undefined ? "featured" : "illustration").preset ?? "",
+        preset: purposeById(purposeId).preset ?? "",
         source: fromArticle ? "summary" : "prompt",
         prompt: hint === undefined ? (fromArticle ? "" : defaultPrompt(title, summary, options.sections)) : inlinePrompt(title, hint),
         // One image unless the person asks for more ("Number of images"; owner request 2026-12-01).
@@ -124,7 +130,7 @@ export function GenerateImageDialog({
     setBusy(true);
     setError(null);
     try {
-      const r = await mediaApi<{ job: { id: string }; existing: boolean }>("/jobs", "POST", requestBody(values, caps, { postId: options.postId, context }));
+      const r = await mediaApi<{ job: { id: string }; existing: boolean }>("/jobs", "POST", requestBody(values, caps, { postId: options.postId, pageSlug: options.pageSlug, context }));
       setJobId(r.job.id);
       setChoice(null);
     } catch (e) {

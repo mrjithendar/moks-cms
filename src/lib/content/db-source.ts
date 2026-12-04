@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { toIsoOffset } from "@/lib/dates-iso";
 import { log } from "@/lib/log";
+import { aiLabels, mediaIdOf } from "@/lib/media-gen/labels";
 import type { Article, Author, ContentStore, Page } from "./load";
 import { authorFrontmatter, collectionSchema, pageFrontmatter } from "./schema";
 import { collections, type Collection } from "@/config/taxonomy";
@@ -55,6 +56,18 @@ export async function loadContentFromDb(): Promise<ContentStore> {
     authors.set(profile.slug, { slug: profile.slug, path: `/authors/${profile.slug}`, frontmatter: parsed.data, body: profile.bio, file: `db:author/${profile.userId}` });
   }
 
+  // Covers an image model made, when the site labels them (D-143). A database without the column (before migration
+  // 0067) or a failed read only means no labels.
+  const aiCovers = await (async () => {
+    const ids = [...new Set(postRows.map((r) => mediaIdOf(r.featuredImage?.src)).filter((x): x is string => Boolean(x)))];
+    if (!ids.length || !(await aiLabels())) return new Set<string>();
+    const rows = await db.select({ id: schema.media.id }).from(schema.media).where(and(inArray(schema.media.id, ids), eq(schema.media.aiGenerated, true)));
+    return new Set(rows.map((r) => r.id));
+  })().catch((err) => {
+    log.warn("AI cover labels unavailable", { err });
+    return new Set<string>();
+  });
+
   const articles: Article[] = [];
   for (const row of postRows) {
     if (row.deletedAt || !(collections as readonly string[]).includes(row.collection)) continue;
@@ -93,7 +106,8 @@ export async function loadContentFromDb(): Promise<ContentStore> {
     }
     // Sticky post (D-128): the listing layer decides whether the pin is still in force (lib/content/pins.ts).
     const pin = row.pinnedAt ? { at: row.pinnedAt.toISOString(), ...(row.pinnedUntil ? { until: row.pinnedUntil.toISOString() } : {}) } : undefined;
-    articles.push({ id: row.id, collection, slug: row.slug, path: `/${collection}/${row.slug}`, frontmatter: parsed.data, body: row.body, file: `db:post/${row.id}`, ...(pin ? { pin } : {}) });
+    const coverAi = aiCovers.has(mediaIdOf(row.featuredImage?.src) ?? "");
+    articles.push({ id: row.id, collection, slug: row.slug, path: `/${collection}/${row.slug}`, frontmatter: parsed.data, body: row.body, file: `db:post/${row.id}`, ...(pin ? { pin } : {}), ...(coverAi ? { coverAiLabel: true } : {}) });
   }
 
   const pages = new Map<string, Page>();

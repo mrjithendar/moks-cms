@@ -345,6 +345,7 @@ export async function keepOutputs(job: JobRow, decisions: Decision[]): Promise<K
         caption: clip(meta.caption, LIMITS.caption),
         description: `${description}\n\nAI-generated ${video ? "video" : "image"} (${backend}).`.slice(0, LIMITS.description),
         tags: tagsOf(meta.tags),
+        aiGenerated: true,
         uploadedBy: job.userId,
       });
       await db

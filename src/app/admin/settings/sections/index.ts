@@ -53,6 +53,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   llm: { render: LiteLlmSection },
   "media-generation": { render: MediaGenerationSection },
   "media-limits": { render: runtimeSection("media-limits") },
+  "media-ai-label": { render: runtimeSection("media-ai-label") },
   "media-alt-text": { render: MediaAltTextSection },
 
   "seo-agent": { render: SeoAgentSection },

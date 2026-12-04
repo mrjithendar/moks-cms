@@ -28,6 +28,8 @@ export type Article = {
   pin?: { at: string; until?: string };
   /** Set by pinnedFirst() on the copies a listing moved to the top (lib/content/pins.ts); cards may label them. */
   pinned?: boolean;
+  /** The cover was made by an image model and the site labels such images (D-143, lib/media-gen/labels.ts). Database posts only. */
+  coverAiLabel?: boolean;
 };
 
 export type Author = { slug: string; path: string; frontmatter: AuthorFrontmatter; body: string; file: string };

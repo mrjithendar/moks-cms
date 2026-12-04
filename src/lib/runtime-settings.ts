@@ -145,6 +145,13 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    id: "media-ai-label",
+    title: "Labels on AI-generated images",
+    description:
+      "Readers are told when an image was made by an image model (D-143): images kept from Generate, and the news desk's AI covers, carry a small “AI-generated” label on article pages and on listing cards. Infographics and diagrams the site draws from your words are not AI images and are never labelled. Uploaded photos are never labelled.",
+    fields: [{ env: "MEDIA_AI_LABEL_OFF", label: "Do not label AI-generated images", type: "boolean", hint: "The label is shown unless this is ticked. It is a reader's cue, not a watermark: the image file is unchanged." }],
+  },
+  {
     id: "media-alt-text",
     title: "AI alt text",
     description:

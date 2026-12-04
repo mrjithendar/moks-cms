@@ -42,6 +42,8 @@ async function store(root?: string): Promise<ContentStore> {
 }
 
 onInvalidate("content", () => cache.delete("db"));
+// Articles carry setting-dependent flags (the AI cover label, D-143): a settings change reloads them too.
+onInvalidate("settings", () => cache.delete("db"));
 
 /** Clear the content cache here and on every other replica (via Redis when configured). */
 export function invalidateContent() {

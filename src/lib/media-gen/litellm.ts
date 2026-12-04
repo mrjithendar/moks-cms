@@ -23,6 +23,8 @@
  * Keys never leave this module's requests: never in a message, a log line, an error or a response to the browser.
  */
 
+import { recordMediaBackend } from "../metrics";
+
 type Env = Record<string, string | undefined>;
 
 export type MediaGateway = {
@@ -133,7 +135,30 @@ export function errorFor(status: number, body: unknown): MediaGenError {
 
 type Fetch = typeof fetch;
 
+/** The endpoint as a metric label (lib/metrics.ts): a fixed name, never the video id in the path. */
+export function endpointOf(path: string): string {
+  if (path === "/images/generations") return "images";
+  if (path === "/images/edits") return "edits";
+  if (path === "/videos") return "videos";
+  if (path === "/model/info") return "model_info";
+  if (/^\/videos\/[^/]+\/content$/.test(path)) return "video_content";
+  if (/^\/videos\/[^/]+$/.test(path)) return "video_status";
+  return "other";
+}
+
 async function call(gw: MediaGateway, path: string, init: RequestInit & { timeoutMs: number; signal?: AbortSignal }, fetchImpl: Fetch): Promise<Response> {
+  const started = performance.now();
+  try {
+    const res = await send(gw, path, init, fetchImpl);
+    recordMediaBackend(endpointOf(path), "ok", (performance.now() - started) / 1000);
+    return res;
+  } catch (e) {
+    recordMediaBackend(endpointOf(path), e instanceof MediaGenError ? e.code : "error", (performance.now() - started) / 1000);
+    throw e;
+  }
+}
+
+async function send(gw: MediaGateway, path: string, init: RequestInit & { timeoutMs: number; signal?: AbortSignal }, fetchImpl: Fetch): Promise<Response> {
   const timeout = AbortSignal.timeout(init.timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   const headers = new Headers(init.headers);

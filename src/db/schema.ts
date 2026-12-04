@@ -535,6 +535,11 @@ export const media = pgTable(
     description: text("description").notNull().default(""),
     /** Keywords for the library's search (the Visual crew's metadata agent writes them for generated images; editable). */
     tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    /**
+     * Made by an image or video model (D-143): set when a generation is kept (lib/media-gen/service.ts) or the news desk
+     * stores an AI cover. The site labels such images ("AI-generated", components/ContentImage.tsx) unless switched off.
+     */
+    aiGenerated: boolean("ai_generated").notNull().default(false),
     uploadedBy: text("uploaded_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -618,7 +623,9 @@ export const mediaGenerationJob = pgTable(
     /** The validated parameters (size, count, quality, reference, controls...). Never a secret. */
     request: jsonb("request").$type<Record<string, unknown>>().notNull().default({}),
     postId: uuid("post_id").references(() => post.id, { onDelete: "set null" }),
-    /** What the brief starts from: prompt | title | summary | content (of postId). */
+    /** A static page the job is for (D-143), by slug (no foreign key: a renamed page keeps its old jobs' history). */
+    pageSlug: text("page_slug"),
+    /** What the brief starts from: prompt | title | summary | content (of postId or pageSlug). */
     source: text("source").notNull().default("prompt"),
     /** crew: the SEO agent's flow; direct: this app's job queue, the prompt as written. */
     mode: text("mode").notNull().default("crew"),
@@ -653,6 +660,7 @@ export const mediaGenerationJob = pgTable(
     index("media_generation_job_user_created_idx").on(t.userId, t.createdAt),
     index("media_generation_job_status_idx").on(t.status, t.updatedAt),
     index("media_generation_job_post_idx").on(t.postId, t.createdAt),
+    index("media_generation_job_page_idx").on(t.pageSlug, t.createdAt),
   ],
 );
 

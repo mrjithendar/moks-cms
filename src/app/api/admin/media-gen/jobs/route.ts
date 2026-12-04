@@ -14,10 +14,10 @@ export const POST = mediaRoute("media generation job", { mutating: true }, async
   return mediaJson(r, r.existing ? 200 : 202);
 });
 
-/** GET: the job history (your own; an admin sees everyone's), optionally for one kind, article or state. */
+/** GET: the job history (your own; an admin sees everyone's), optionally for one kind, article, page (pageSlug, D-143) or state. */
 export const GET = mediaRoute("media generation history", {}, async (req, actor) => {
   const q = new URL(req.url).searchParams;
   return mediaJson({
-    jobs: await listJobs(actor, { kind: q.get("kind") ?? undefined, postId: q.get("postId") ?? undefined, status: q.get("status") ?? undefined, mine: q.get("mine") === "1", before: q.get("before") ?? undefined, limit: Number(q.get("limit")) || undefined }),
+    jobs: await listJobs(actor, { kind: q.get("kind") ?? undefined, postId: q.get("postId") ?? undefined, pageSlug: q.get("pageSlug") ?? undefined, status: q.get("status") ?? undefined, mine: q.get("mine") === "1", before: q.get("before") ?? undefined, limit: Number(q.get("limit")) || undefined }),
   });
 });

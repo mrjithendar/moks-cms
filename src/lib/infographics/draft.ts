@@ -7,14 +7,14 @@ import type { Actor } from "../posts";
 import { PostError } from "../posts";
 import { hit } from "../rate-limit";
 import { logUsage } from "../seo-intel/model-calls";
-import { checkFigures, LAYOUT_IDS, LAYOUTS, LIMITS, MAX_ITEMS, normaliseSpec, type Dropped, type InfographicSpec, type LayoutId, type ShapeId, type ThemeId } from "./spec";
+import { checkFigures, checkNames, LAYOUT_IDS, LAYOUTS, LIMITS, MAX_COMPONENTS, MAX_ITEMS, normaliseSpec, type Dropped, type InfographicSpec, type LayoutId, type ShapeId, type ThemeId } from "./spec";
 
 /**
  * Draft an infographic's content from an article or page (D-141). With the SEO agent (D-142, lib/infographics/jobs.ts)
  * the Visual crew drafts it in image_generation_flow; without it, this file's single text-model call through LiteLLM
  * (the web app's client and key, so it counts against this site's budget and is logged as purpose media_infographic).
  * Either way the model only selects and condenses what the text says; checkFigures then drops any item whose figures
- * the text does not contain. Nothing is drawn or stored here: the author reviews and edits the draft in the dialog
+ * the text does not contain, and checkNames any architecture component the text does not name. Nothing is drawn or stored here: the author reviews and edits the draft in the dialog
  * before saving it.
  */
 
@@ -35,7 +35,8 @@ const MAX_OUTPUT_TOKENS = 4000;
 export const INFOGRAPHIC_RULES = [
   "- If the article has no figures, do not choose the stats (key numbers) layout.",
   `- Layouts: ${LAYOUTS.map((l) => `${l.id} (${l.description} ${l.min} to ${l.max} items)`).join("; ")}. At most ${MAX_ITEMS} items.`,
-  "- Item fields by layout: stats: value = the figure, label = what it measures, detail = short context. process and timeline: label = the step or the date, value = an optional short tag, detail = what happens. comparison: label = the criterion, value = the first option, detail = the second option, and headers = the two options' names. checklist: label = the point, detail = an optional short reason.",
+  `- Item fields by layout: stats: value = the figure, label = what it measures, detail = short context. process and timeline: label = the step or the date, value = an optional short tag, detail = what happens. comparison: label = the criterion, value = the first option, detail = the second option, and headers = the two options' names. checklist: label = the point, detail = an optional short reason. architecture: one item per stage or group in the order things flow (left to right), label = the stage (for example Ingress, Cluster, Data), value = its components exactly as the article names them, separated by commas (at most ${MAX_COMPONENTS}), detail = an optional short note on what it does or passes on.`,
+  "- Choose architecture only when the article describes how named components connect; a component the article does not name is left out.",
   "- Do not number the steps yourself; the drawing numbers them.",
   `- Keep it short: title at most ${LIMITS.title} characters, subtitle at most ${LIMITS.subtitle}, label at most ${LIMITS.label}, value at most ${LIMITS.value}, detail at most ${LIMITS.detail}. Plain words, no markdown, no emoji.`,
   "- source: the article's title, unless the figures come from a report or study the article names; then that report's name.",
@@ -110,7 +111,9 @@ export function checkDraft(raw: unknown, source: string, opts: { title: string; 
   const drafted = normaliseSpec(raw, { shape: opts.shape, theme: opts.theme, layout });
   if (layout) drafted.layout = layout;
   const usable = Boolean(raw && typeof raw === "object" && (drafted.title || drafted.items.length));
-  const checked = checkFigures(drafted, source);
+  const figures = checkFigures(drafted, source);
+  const names = checkNames(figures.spec, source);
+  const checked = { spec: names.spec, dropped: figures.dropped, warnings: [...figures.warnings, ...names.warnings] };
   if (!checked.spec.title) checked.spec.title = opts.title.slice(0, LIMITS.title);
   return { usable, ...checked };
 }
