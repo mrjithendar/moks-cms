@@ -11,6 +11,7 @@ import { CalendarItemFields, type CalendarBrief } from "@/components/seo/Calenda
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { AutomationBanner } from "@/components/editorial/AutomationBanner";
+import { CalendarViews } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
@@ -372,6 +373,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         description="Plan blog and news items. The SEO agent writes each draft (new_article_flow) and its cover (image_generation_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
         actions={<Link href={settingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
+      <CalendarViews current="calendar" />
       <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={settingsHref("editorial-publishing")} />
 
       <nav aria-label="Phase" className="mb-4 flex flex-wrap gap-1 border-b border-line">
