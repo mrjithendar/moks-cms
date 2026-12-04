@@ -54,6 +54,7 @@ from .config import Settings, load_secret_files, load_settings
 from .crews import config as crew_config
 from .crews.editorial import EditorialCrew
 from .crews.optimization import OptimizationCrew
+from .crews.planning import PlanningCrew
 from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
 from .embeddings import HashEmbeddings
@@ -196,6 +197,7 @@ def _crews(deps: Deps) -> None:
     deps.editorial_crew = deps.editorial_crew or (lambda: EditorialCrew(s, llm, web, ret))
     deps.report_crew = deps.report_crew or (lambda: ReportCrew(s, llm, web, ret))
     deps.promotion_crew = deps.promotion_crew or (lambda: PromotionCrew(s, llm, web, ret))
+    deps.planning_crew = deps.planning_crew or (lambda: PlanningCrew(s, llm, web, ret))
 
 
 def _ml(deps: Deps, store: Any, embeddings: Any) -> None:

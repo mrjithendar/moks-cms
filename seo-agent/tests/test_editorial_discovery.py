@@ -24,6 +24,7 @@ class DiscoveryWeb(FakeWebApp):
     woeids: list[int] = field(default_factory=lambda: [1])
     queries: list[dict[str, str]] = field(default_factory=lambda: [{"label": "Kubernetes", "query": "kubernetes -is:retweet"}, {"label": "Terraform", "query": "terraform"}])
     news_enabled: bool = True
+    select_after: bool = False
     open_topics: list[dict[str, str]] = field(default_factory=list)
     x_answers: dict[str, Any] = field(default_factory=dict)  # "<kind>:<label or woeid>" -> Exception or dict
     x_calls: list[dict[str, Any]] = field(default_factory=list)
@@ -37,6 +38,7 @@ class DiscoveryWeb(FakeWebApp):
             "news": {"enabled": self.news_enabled, "since": "2026-12-01T00:00:00+00:00"},
             "seo": {"contentGaps": True, "contentIdeas": True},
             "open": self.open_topics,
+            "selectAfter": self.select_after,
         }
 
     async def editorial_discovery_x(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -139,3 +141,12 @@ async def test_merges_into_an_open_topic_found_before(llm: Any) -> None:
     t = next(t for t in web.stored if t["title"] == "Debugging CoreDNS timeouts")
     assert t["mergeInto"] == "11111111-1111-4111-8111-111111111111"
     assert {s["kind"] for s in t["sources"]} == {"x_search", "content_idea"}
+
+
+async def test_select_after_discovery_starts_selection_as_a_child_run(llm: Any) -> None:
+    web = DiscoveryWeb(select_after=True, news_enabled=False)
+    c = memory_container(settings(), llm=llm, web=web)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "topics_found"
+    child = r["outputs"]["result"]["selection_run"]
+    assert child and (await c.store.get(child))["flow_name"] == "editorial_selection_flow"

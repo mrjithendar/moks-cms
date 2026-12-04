@@ -75,7 +75,8 @@ AGENTS = [
 ]
 ROLES = {a.key: {"role": a.role, "tools": a.tools} for a in AGENTS}
 
-BRIEF_KEYS = ("title", "gap", "audience", "intent", "outline", "supportingQueries", "codeExamples", "diagrams", "readingTimeMinutes", "internalLinks", "category", "collection", "sources", "reviewComments", "notes")
+# primaryKeyword … seoOpportunity: an entry planned from a ranked topic (D-151) carries its keywords, angle and why it is an opportunity.
+BRIEF_KEYS = ("title", "gap", "audience", "intent", "outline", "supportingQueries", "codeExamples", "diagrams", "readingTimeMinutes", "internalLinks", "category", "collection", "sources", "reviewComments", "notes", "primaryKeyword", "secondaryKeywords", "angle", "seoOpportunity")
 AUTHOR_NOTES_CHARS = 6000
 RAG_NOTE = (
     "Retrieved for this brief from the site's shared knowledge base: seo_intel holds keyword clusters, Search Console "

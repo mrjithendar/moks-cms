@@ -30,6 +30,7 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
   x: "X topic spikes",
   ai: "AI (reader questions, Promotion)",
   news: "News desk",
+  discovery: "Topic discovery",
   editorial: "Editorial idea",
   manual: "Added by hand",
 };
@@ -126,6 +127,44 @@ function pendingNote(i: CalendarItem): string | null {
   };
   const note = why[i.draft] ?? null;
   return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date below, or delete the item. ${note}` : note;
+}
+
+/** An entry planned from a ranked topic (D-151): why it was chosen, its keywords, opportunity and research sources. */
+function TopicPanel({ brief }: { brief: Record<string, unknown> }) {
+  const topic = brief.topic as { score?: number | null; method?: string | null; explanation?: string | null; planned?: string } | undefined;
+  if (!topic) return null;
+  const secondary = Array.isArray(brief.secondaryKeywords) ? (brief.secondaryKeywords as string[]) : [];
+  const sources = Array.isArray(brief.sources) ? (brief.sources as { title?: string; url: string }[]) : [];
+  return (
+    <div className="mt-3 rounded-md border border-line bg-surface-muted px-3 py-2 text-sm text-fg-muted">
+      <p className="font-medium text-fg">
+        From topic discovery{typeof topic.score === "number" ? `: score ${Math.round(topic.score * 100)}%` : ""}
+        {topic.method && topic.method !== "weights" ? ` (${topic.method})` : ""}
+        {topic.planned === "fallback" ? " · planned without the planning crew" : ""}
+      </p>
+      {topic.explanation && <p className="mt-1">{topic.explanation}</p>}
+      {typeof brief.primaryKeyword === "string" && brief.primaryKeyword && (
+        <p className="mt-1">
+          Primary keyword: <span className="text-fg">{brief.primaryKeyword}</span>
+          {secondary.length > 0 && <> · secondary: {secondary.join(", ")}</>}
+        </p>
+      )}
+      {typeof brief.seoOpportunity === "string" && brief.seoOpportunity && <p className="mt-1">Opportunity: {brief.seoOpportunity}</p>}
+      {sources.length > 0 && (
+        <p className="mt-1">
+          Sources:{" "}
+          {sources.slice(0, 5).map((src, i) => (
+            <span key={src.url}>
+              {i ? ", " : ""}
+              <a className="link" href={src.url} target="_blank" rel="noopener noreferrer">
+                {src.title || new URL(src.url).hostname}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** The pipeline stage pill (D-148): failures stand out; published and planned items need no extra pill. */
@@ -229,6 +268,7 @@ function ItemCard({
           )}
         </p>
       )}
+      <TopicPanel brief={item.brief} />
       {pendingNote(item) && (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
           {pendingNote(item)}

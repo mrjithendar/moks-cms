@@ -15,6 +15,8 @@ export type SlotRules = {
   minGapMinutes: number | null;
   /** Publishing times of day (HH:MM, local). Empty: any time. */
   times: string[];
+  /** A day that is out for this item for another reason (e.g. a topic of the same category already that day). */
+  dayBlocked?: (localDate: string) => boolean;
 };
 
 /** How far ahead a slot is looked for before the item is reported as having none. */
@@ -28,6 +30,7 @@ export function conflictAt(at: Date, taken: readonly Date[], rules: SlotRules): 
   const { tz } = rules;
   if (rules.perWeek !== null && taken.filter(sameWeek(tz, zonedWeekStart(at, tz))).length >= rules.perWeek) return "week";
   if (rules.perDay !== null && taken.filter(sameDay(tz, zonedParts(at, tz).date)).length >= rules.perDay) return "day";
+  if (rules.dayBlocked?.(zonedParts(at, tz).date)) return "day";
   if (rules.minGapMinutes !== null) {
     const gap = rules.minGapMinutes * 60_000;
     if (taken.some((t) => Math.abs(t.getTime() - at.getTime()) < gap)) return "gap";

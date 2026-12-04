@@ -43,6 +43,7 @@ export const FLOWS: FlowInfo[] = [
   F("reindex_flow", "Reindex", "Maintenance", "yes", "Rebuilds the article search index the agents and Ask the Blog use."),
   F("rag_reindex_flow", "Hybrid RAG reindex", "Maintenance", "yes", "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → Editorial calendar → Hybrid RAG → Reindex all posts starts it."),
   F("editorial_discovery_flow", "Topic discovery", "Content", "yes", "Finds topics for the editorial calendar: X trends and searches (only the endpoints this account may call), the content sources' stories and Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published. Settings → Editorial calendar → Topic discovery."),
+  F("editorial_selection_flow", "Topic selection", "Content", "yes", "Scores the discovered topics with your weights (or the evaluated topic model), selects by your rules or the topics you picked, has the Editorial planning crew propose each one's title, keywords, intent, outline and why it is an opportunity, and adds it to the editorial calendar with a proposed publication time. Settings → Editorial calendar → Topic ranking."),
   F("x_topic_spikes_flow", "X topic spikes", "Data sync", "yes", "Counts daily posts on X for each configured topic (X API v2), logs every topic's counts and baseline, and adds unscheduled editorial calendar ideas when a topic spikes. Settings → Editorial calendar → Search Console & GA4 → X topic spikes starts it."),
   F("backup_flow", "Website backup", "Maintenance", "yes", "Has the web app make a complete backup of the site (every database table, every file in the bucket, configuration, a signed manifest and checksums), follows it until it is verified, and reports the archive, its size and where it is stored (Admin → Backups). The web app builds and checks the archive; no model is called."),
   F("seo_ml_flow", "ML models", "Maintenance", "yes", "Retrains the SEO models (decay, query clusters, intent, priority, related articles)."),
@@ -65,6 +66,7 @@ export const CREW_OF_FLOW: Record<string, string> = {
   report_flow: "report",
   promotion_flow: "promotion",
   content_ideas_flow: "promotion",
+  editorial_selection_flow: "planning",
 };
 
 /** Flows a schedule may start: seo-agent/app/flows/__init__.py CRON_FLOWS (the agent refuses any other; seo-agent/tests/test_console.py keeps the two equal). */
@@ -86,6 +88,7 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
   "promotion_flow",
   "content_ideas_flow",
   "editorial_discovery_flow",
+  "editorial_selection_flow",
   "image_generation_flow",
   "video_generation_flow",
 ];

@@ -14,6 +14,7 @@ from app.crews import skills as sk
 from app.crews.editorial import AGENTS as ED_AGENTS
 from app.crews.editorial import EditorialCrew
 from app.crews.optimization import AGENTS as OPT_AGENTS
+from app.crews.planning import AGENTS as PLANNING_AGENTS
 from app.crews.promotion import AGENTS as PROMO_AGENTS
 from app.crews.report import AGENTS as REPORT_AGENTS
 from app.index import MemoryRetriever
@@ -162,7 +163,7 @@ def test_the_web_apps_agent_list_matches_the_crews() -> None:
     src = www(SKILLS_TS).read_text()
     block = src[src.index("export const CREW_AGENTS") : src.index("];", src.index("export const CREW_AGENTS"))]
     ts_agents = set(_ts_list(block, "key"))
-    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
+    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS, "planning": PLANNING_AGENTS}
     assert ts_agents == {f"{crew}.{a.key}" for crew, agents in crews.items() for a in agents}
 
 
@@ -173,7 +174,7 @@ def test_every_default_skill_targets_real_agents_and_tags_a_run_can_have() -> No
     agents = {a for line in re.findall(r"agents: \[([^\]]*)\]", body) for a in re.findall(r'"([^"]+)"', line)}
     tags = {t for line in re.findall(r"tags: \[([^\]]*)\]", body) for t in re.findall(r'"([^"]+)"', line)}
     assert len(names) == len(set(names)) >= 20 and all(sk.NAME_RE.match(n) for n in names)
-    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
+    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS, "planning": PLANNING_AGENTS}
     real = {f"{crew}.{a.key}" for crew, agents_ in crews.items() for a in agents_}
     assert agents <= real
     assert real <= agents, "every crew agent has at least one default skill"

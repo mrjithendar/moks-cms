@@ -32,7 +32,7 @@ export type Phase = (typeof PHASES)[number];
  * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, the AI
  * (reader questions on Ask the Blog, the Promotion crew's ideas), the editorial engine, or a person.
  */
-export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "manual";
+export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual";
 
 /**
  * The state of an item's draft:
@@ -125,6 +125,7 @@ const sourceOf = (r: Row): Source => {
   if (source === "analytics") return "analytics";
   if (source === "x") return "x";
   if (source === "news") return "news";
+  if (source === "discovery") return "discovery";
   if (source === "ask" || source === "promotion") return "ai";
   if (source === "manual") return "manual";
   return String(r.kind) === "measured" ? "measured" : "editorial";
@@ -361,6 +362,8 @@ export type CreateItemMeta = {
   evidence?: EvidenceItem[];
   /** Who or what added it, for the item's history (default: its source). */
   actor?: string;
+  /** The ranked topic it was made from (D-151): recorded as a "topic_selected" step before "calendar_created". */
+  selected?: { candidateId: string; score: number | null; method: string | null; explanation: string | null };
 };
 
 /** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
@@ -375,6 +378,11 @@ export async function createItemWithMeta(input: z.output<typeof createSchema>, m
       on conflict (fingerprint) do nothing returning id`),
   );
   const id = rows[0]?.id ?? null;
+  if (id && meta.selected) {
+    await db.execute(sql`
+      insert into seo_calendar_events (calendar_id, state, note, actor, detail, at)
+      values (${id}, 'topic_selected', ${meta.selected.explanation}, ${meta.actor ?? meta.source ?? "manual"}, ${JSON.stringify(meta.selected)}::jsonb, now() - interval '1 millisecond')`);
+  }
   if (id) {
     await db.execute(sql`
       insert into seo_calendar_events (calendar_id, state, note, actor, detail)
