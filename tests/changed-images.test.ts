@@ -37,7 +37,7 @@ describe("changed-images", () => {
   });
 
   it("releases nothing for docs, the agent's tests and scripts, or other workflows", () => {
-    for (const p of ["docs/seo/EXECUTION.md", "README.md", "seo-agent/README.md", "LICENSE", "sites/example.com/site.json", ".claude/skills/x.md", "seo-agent/tests/test_x.py", "seo-agent/scripts/eval.py", ".github/workflows/ci-repo.yml", ".github/dependabot.yml", "scripts/check-conflict-copies.sh", "scripts/build-alerts.py", "scripts/rollout-restart.py", ".github/actions/contabo-k3s-api/action.yml"]) {
+    for (const p of ["docs/seo/EXECUTION.md", "README.md", "seo-agent/README.md", "LICENSE", "sites/example.com/site.json", ".claude/skills/x.md", "seo-agent/tests/test_x.py", "seo-agent/scripts/eval.py", ".github/workflows/ci-repo.yml", ".github/dependabot.yml", "scripts/check-conflict-copies.sh", "scripts/build-alerts.py", "scripts/rollout-update.py", "scripts/tests/test_rollout_update.py", ".github/actions/contabo-k3s-api/action.yml"]) {
       expect(images(p), p).toEqual({ website: false, crews: false, lab: false });
     }
   });

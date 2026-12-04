@@ -3,8 +3,8 @@
 A CMS for MDX publications, built with Next.js, MDX, PostgreSQL, Cloudflare R2 and Kubernetes, with its SEO agent. This
 repository holds the software only. It tests the code, builds two images, the website (`moks-cms`) and the crews
 (`moks-cms-runner`, the SEO agent), each only when its own code changed (D-117), and pushes them to the registry. It
-applies no manifests; after a release it restarts every Deployment, StatefulSet and DaemonSet in namespace `jithendar`
-so they pull the new `:latest` (D-165).
+applies no manifests; after a release it sets the workloads in namespace `jithendar` that run these images to the new
+`:latest` digests, a rolling update that leaves every other workload alone (D-167).
 
 The image serves any site. It reads the site's `site.json`, `config/`, articles and images at run time. Each website
 lives in its own repository and deploys the CMS image with its own manifests. [jithendar.com](https://jithendar.com),

@@ -8,7 +8,8 @@ name: moks-cms
 #
 # Which files belong to which image: scripts/changed-images.mjs. It applies no manifests: each website has its own
 # repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images' :latest. After a release, job
-# `restart` restarts every Deployment, StatefulSet and DaemonSet in namespace jithendar so they pull it (D-165).
+# `rollout` sets the workloads in namespace jithendar that run the web app or the crews image to the new :latest
+# digests, a rolling update; nothing else there is touched (D-167).
 #
 # Speed & caching architecture:
 # - `check`, `test` (4 shards), `seo-agent`, and per-image PR builds (`image-website`, `image-crews`, `image-lab`) all
@@ -99,6 +100,8 @@ jobs:
       - run: npm run site -- --copy
       - run: npm run lint
       - run: npm run typecheck
+      - name: Tests of the Python scripts (scripts/tests, standard library only)
+        run: python3 -m unittest discover -s scripts/tests -v
 
   # PR image checks: split per image so website, crews, and lab build and smoke-test in parallel (never serially),
   # each reading warm BuildKit cache layers from GHCR (:buildcache-<arch>).
@@ -759,7 +762,7 @@ jobs:
               echo "- Lab: not built (unchanged); its \`:latest\` stays as it was."
             fi
             echo
-            echo "Job \`restart\` restarts namespace jithendar next, so its workloads pull the new \`:latest\`."
+            echo "Job \`rollout\` next sets the workloads in namespace jithendar that run these images to their new digests (a rolling update); the others are not touched."
             echo "The crews' dispatcher CronJob pulls the new crews \`:latest\` on its next tick by itself."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Check that the images can be pulled without a login
@@ -782,16 +785,19 @@ jobs:
           done
           [[ $failed -eq 0 ]]
 
-  # D-165 (owner, 2026-12-04): once the new :latest tags are public, restart every Deployment, StatefulSet and DaemonSet
-  # in namespace jithendar, as the cluster lists them now, and wait for each. Every workload there runs :latest with
-  # imagePullPolicy Always, so this is how a release reaches jithendar.com (and the practice executor is restarted
-  # too). The web app (moks-cms image) restarts first and must be ready before the rest: it applies the database
-  # migrations the SEO agent needs. scripts/rollout-restart.py, a copy of jithendar.com's, which its deploy runs after
-  # applying the manifests.
-  # Signs in as jithendar/github-ci-restarter (jithendar.com kubernetes/86-ci-restarter.yaml: list, watch and patch
-  # those three kinds, read pods) through the SSH tunnel (.github/actions/contabo-k3s-api). The secrets are written
-  # here by mrjithendar/k8s-deployments → Actions → Contabo k3s CI access; until they are, this job warns and stops.
-  restart:
+  # D-167 (owner, 2026-12-04: "rolling update, not restart"; replaces D-165's restart of the whole namespace). Once the
+  # new :latest tags are public, set the containers in namespace jithendar that run the web app or the crews image to
+  # what :latest is now, pinned by digest (scripts/rollout-update.py, `kubectl set image`). The pod template changes, so
+  # Kubernetes rolls the pods by the workload's own strategy (jithendar: a new pod ready before an old one goes). A
+  # workload already running that digest, and one running neither image (the practice executor), keeps its pods. The
+  # web app goes first and must be ready before the agent moves: it applies the migrations the agent needs.
+  # Both images are resolved from :latest every time, whichever this release built: concurrency replaces a waiting job
+  # with a newer one, and the newer one must still bring the image the older one was for. The lab image has no workload
+  # (its pods are made per run). Signs in as jithendar/github-ci-restarter (jithendar.com
+  # kubernetes/86-ci-restarter.yaml: list, watch and patch those three kinds, read pods) through the SSH tunnel
+  # (.github/actions/contabo-k3s-api). The secrets are written here by mrjithendar/k8s-deployments → Actions → Contabo
+  # k3s CI access; until they are, this job warns and stops.
+  rollout:
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04-arm
@@ -800,10 +806,12 @@ jobs:
       contents: read
     # One at a time, never cancelled half way; a newer release waiting replaces an older one that has not started.
     concurrency:
-      group: moks-cms-restart-jithendar
+      group: moks-cms-rollout-jithendar
       cancel-in-progress: false
     env:
       NAMESPACE: jithendar
+      REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
+      RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
     steps:
       - name: Cluster access is set up
         id: access
@@ -812,19 +820,39 @@ jobs:
           TOKEN: ${{ secrets.CONTABO_K3S_RESTART_TOKEN }}
         run: |
           if [[ -z "$SSH_KEY" || -z "$TOKEN" ]]; then
-            echo "::warning::CONTABO_K3S_SSH_KEY or CONTABO_K3S_RESTART_TOKEN is not set, so namespace $NAMESPACE was not restarted. Run mrjithendar/k8s-deployments → Actions → Contabo k3s CI access (it writes them here), then re-run this job; meanwhile jithendar.com → Actions → deploy to kubernetes restarts it."
-            echo "- Not restarted: the cluster access secrets are not set (Contabo k3s CI access writes them)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::CONTABO_K3S_SSH_KEY or CONTABO_K3S_RESTART_TOKEN is not set, so namespace $NAMESPACE was not updated. Run mrjithendar/k8s-deployments → Actions → Contabo k3s CI access (it writes them here), then re-run this job; meanwhile jithendar.com → Actions → deploy to kubernetes restarts it."
+            echo "- Not updated: the cluster access secrets are not set (Contabo k3s CI access writes them)." >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: What :latest is now, by digest
+        id: images
+        if: steps.access.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          pinned=()
+          for image in "$REGISTRY_IMAGE" "$RUNNER_IMAGE"; do  # this order: the web app first
+            path="${image#ghcr.io/}"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:$path:pull" | jq -er .token)"
+            digest="$(curl -fsSI -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/$path/manifests/latest" | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" {print $2}')"
+            if [[ "$digest" != sha256:* ]]; then
+              echo "::error::Could not read the digest of $image:latest from ghcr.io"
+              exit 1
+            fi
+            echo "$image:latest = $image@$digest"
+            pinned+=("$image@$digest")
+          done
+          echo "pinned=${pinned[*]}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.access.outputs.ready == 'true'
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/contabo-k3s-api
-            scripts/rollout-restart.py
+            scripts/rollout-update.py
           sparse-checkout-cone-mode: false
       - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
         if: steps.access.outputs.ready == 'true'
@@ -840,11 +868,16 @@ jobs:
           ca-data: ${{ secrets.CONTABO_K3S_CA_DATA }}
           token: ${{ secrets.CONTABO_K3S_RESTART_TOKEN }}
           namespace: jithendar
-      - name: Restart every workload in namespace jithendar
+      - name: Rolling update of the workloads in namespace jithendar that run these images
         if: steps.access.outputs.ready == 'true'
-        run: python3 scripts/rollout-restart.py --namespace "$NAMESPACE" --first "$REGISTRY_IMAGE" --timeout 5m --summary "$GITHUB_STEP_SUMMARY"
         env:
-          REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
+          PINNED: ${{ steps.images.outputs.pinned }}
+        run: |
+          set -euo pipefail
+          read -ra pinned <<< "$PINNED"
+          args=()
+          for image in "${pinned[@]}"; do args+=(--image "$image"); done
+          python3 scripts/rollout-update.py --namespace "$NAMESPACE" "${args[@]}" --timeout 5m --summary "$GITHUB_STEP_SUMMARY"
       # The kubeconfig holds the ServiceAccount's token.
       - name: Close the tunnel to the Contabo API
         if: always() && steps.access.outputs.ready == 'true'

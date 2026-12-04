@@ -13,7 +13,7 @@
  *          (the tools on seo-agent/app/data/lab_tools.toml, freeze, agg, lab_runner.py). The list is shared: the agent
  *          tells the article writer what it holds.
  * neither  docs, Markdown, the site template, Claude's files, the agent's tests and scripts, workflows other than
- *          ci-moks-cms.yml, and scripts the images never contain.
+ *          ci-moks-cms.yml, and scripts the images never contain (and their tests, scripts/tests).
  * all      .github/workflows/ci-moks-cms.yml itself (how the images are built).
  *
  * Plain Node, no packages: ci-moks-cms.yml runs it before anything is installed. tests/changed-images.test.ts.
@@ -27,7 +27,8 @@ const NEITHER = [
   /^sites\//,
   /^\.claude\//,
   /^seo-agent\/(tests|scripts)\//,
-  /^scripts\/(build-alerts\.py|check-conflict-copies\.sh|rollout-restart\.py)$/,
+  /^scripts\/(build-alerts\.py|check-conflict-copies\.sh|rollout-update\.py)$/,
+  /^scripts\/tests\//,
 ];
 const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/];
 const LAB_SHARED = [
