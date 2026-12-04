@@ -150,7 +150,7 @@ export function CustomCrewEditor({ initial, isNew, categories = [] }: { initial:
       <section aria-labelledby="crew-llm" className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <h2 id="crew-llm" className="text-base font-semibold text-fg">Model</h2>
-          <p className="text-sm text-fg-muted">The crew&apos;s default model; an agent can name its own below. A LiteLLM alias (Settings → Editorial calendar → LiteLLM lists them). Empty: the SEO agent&apos;s default alias.</p>
+          <p className="text-sm text-fg-muted">The crew&apos;s default model; an agent can name its own below. A LiteLLM alias (Settings → Integrations → LiteLLM lists them). Empty: the SEO agent&apos;s default alias.</p>
         </div>
         <Field label="Default model (optional)"><AliasPicker value={s.model ?? ""} onChange={(v) => setS({ ...s, model: v || null })} /></Field>
       </section>

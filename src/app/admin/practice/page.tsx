@@ -102,7 +102,7 @@ export default async function PracticeAdmin({ searchParams }: { searchParams: Fl
         </Card>
       </div>
       {isAdmin && (
-        <SettingsElsewhere href={settingsHref("practice")}>execution, quotas, the AI tutor, the leaderboard and retention are in Settings → Practice.</SettingsElsewhere>
+        <SettingsElsewhere href={settingsHref("practice")}>execution, quotas, the AI tutor, the leaderboard and retention are in Settings → Python practice.</SettingsElsewhere>
       )}
     </>
   );

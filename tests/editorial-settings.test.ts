@@ -7,27 +7,37 @@ vi.mock("server-only", () => ({}));
 const areas = await import("@/lib/settings-areas");
 const integrations = await import("@/lib/editorial/integrations");
 
-describe("Settings → Editorial calendar holds every AI & SEO setting (D-149)", () => {
-  it("has every former AI & models, SEO agent, Assistants, Search & SEO and Content & publishing section, under the nine headings in order", () => {
+describe("Editorial calendar, AI & SEO and Integrations (D-149, regrouped by D-154)", () => {
+  const ids = (c: string) => areas.SETTINGS_SECTIONS.filter((s) => s.category === c).map((s) => s.id);
+
+  it("Editorial calendar holds the editorial workflow under its six headings, in order, and no credential", () => {
     const sections = areas.SETTINGS_SECTIONS.filter((s) => s.category === "editorial");
-    for (const id of ["llm", "ai", "ml", "media-generation", "seo-agent", "agent-limits", "runs", "content-fetching", "crewai-repository", "ask-the-blog", "mcp", "verification", "search-console", "robots", "data", "schedules", "scoring", "content", "crawler", "reports", "promotion", "indexnow", "rag", "x-api", "editorial-publishing"]) {
-      expect(sections.map((s) => s.id), id).toContain(id);
-    }
+    for (const id of ["topic-discovery", "x-topic-spikes", "content-fetching", "topics", "ai", "media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "promotion", "reports", "editorial-history"]) expect(ids("editorial"), id).toContain(id);
     for (const s of sections) expect(s.subgroup, s.id).toBeTruthy();
-    const order = areas.EDITORIAL_SUBGROUPS.map((g) => g.id);
+    const order = areas.EDITORIAL_SUBGROUPS.map((g) => g.id) as string[];
     const seen = sections.map((s) => order.indexOf(s.subgroup!));
     expect(seen).toEqual([...seen].sort((a, b) => a - b)); // listed heading by heading
     expect(new Set(sections.map((s) => s.subgroup))).toEqual(new Set(order)); // every heading has something
-    for (const gone of ["ai", "agent", "assistants", "seo", "publishing"]) expect(areas.settingsCategory(gone), gone).toBeUndefined();
+    for (const id of ["x-api", "llm", "seo-agent", "search-console", "rag-connection", "crewai-repository", "dataforseo"]) expect(ids("editorial"), id).not.toContain(id);
   });
 
-  it("sends old category addresses to Editorial calendar with their query, so the section opens", () => {
-    expect(areas.aliasedCategoryHref("agent", { section: "runs" })).toBe("/admin/settings/editorial?section=runs");
-    expect(areas.aliasedCategoryHref("ai", { section: "llm", scope: "day" })).toBe("/admin/settings/editorial?section=llm&scope=day");
-    expect(areas.aliasedCategoryHref("seo", {})).toBe("/admin/settings/editorial");
+  it("AI & SEO holds the product-level AI and SEO settings, Integrations their connections", () => {
+    for (const id of ["agent-limits", "runs", "ask-the-blog", "mcp", "scoring", "content", "crawler", "schedules", "robots", "verification", "indexnow", "ml", "rag"]) expect(ids("ai-seo"), id).toContain(id);
+    for (const id of ["llm", "seo-agent", "x-api", "search-console", "dataforseo", "rag-connection", "embeddings", "crewai-repository"]) expect(ids("integrations"), id).toContain(id);
+    // Every section of a category with headings has one of that category's headings.
+    for (const s of areas.SETTINGS_SECTIONS) if (s.subgroup) expect(areas.subgroupsOf(s.category).map((g) => g.id), s.id).toContain(s.subgroup);
+  });
+
+  it("sends old category addresses to the category that has their settings now, with their query, so the section opens", () => {
+    expect(areas.aliasedCategoryHref("agent", { section: "runs" })).toBe("/admin/settings/ai-seo?section=runs");
+    // The alias keeps the query; the category page then sends ?section=llm on to Integrations (its own category).
+    expect(areas.aliasedCategoryHref("ai", { section: "llm", scope: "day" })).toBe(`${areas.settingsCategoryHref("ai-seo")}?section=llm&scope=day`);
+    expect(areas.aliasedCategoryHref("seo", {})).toBe("/admin/settings/ai-seo");
+    expect(areas.aliasedCategoryHref("publishing", {})).toBe("/admin/settings/content");
     expect(areas.aliasedCategoryHref("general", {})).toBeNull();
-    expect(areas.settingsHref("mcp", "mcp-clients-h")).toBe("/admin/settings/editorial?section=mcp#mcp-clients-h");
-    expect(areas.movedTo("/admin/integrations", { section: "rag" })).toBe("/admin/settings/editorial?section=rag");
+    for (const gone of ["ai", "agent", "assistants", "seo", "publishing"]) expect(areas.settingsCategory(gone), gone).toBeUndefined();
+    expect(areas.settingsHref("mcp", "mcp-clients-h")).toBe("/admin/settings/ai-seo?section=mcp#mcp-clients-h");
+    expect(areas.movedTo("/admin/integrations", { section: "rag" })).toBe("/admin/settings/ai-seo?section=rag");
   });
 });
 
@@ -52,7 +62,8 @@ describe("service status and tests", () => {
     for (const id of ["litellm", "dataforseo", "rag", "reddit", "x-api"] as const) expect(rows.find((r) => r.id === id)!.state, id).toBe("not configured");
     expect(rows.find((r) => r.id === "x-api")!.testable).toBe(false);
     expect(rows.find((r) => r.id === "dataforseo")!.testable).toBe(false);
-    for (const r of rows) expect(areas.settingsSection(r.section)?.category, r.id).toBe("editorial");
+    // Each is configured in Integrations (D-154); Reddit's credentials are the deployment's, its use is Promotion's.
+    for (const r of rows) expect(areas.settingsSection(r.section)?.category, r.id).toBe(r.id === "reddit" ? "editorial" : "integrations");
   });
 
   it("tests DataForSEO with the free account endpoint, keeps the result, and never returns the login", async () => {

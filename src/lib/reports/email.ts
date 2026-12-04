@@ -29,7 +29,7 @@ export async function queueDeliveries(reportId: string, recipients: string[], op
   if (!row) throw new ReportError("Report not found.", 404, "not_found");
   if (row.status !== "completed") throw new ReportError("Only a finished report can be emailed.", 409, "not_completed");
   const { mailConfigured } = await import("../mail");
-  if (!(await mailConfigured())) throw new ReportError("Email is not configured: set it up under Settings → Email first.", 409, "mail_not_configured");
+  if (!(await mailConfigured())) throw new ReportError("Email is not configured: set it up under Settings → Integrations → Email delivery first.", 409, "mail_not_configured");
   const db = await getDb();
   const msg = await buildMessage(row, await getReportData(reportId), opts.attach);
   const ids: string[] = [];

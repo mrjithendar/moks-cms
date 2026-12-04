@@ -4,13 +4,13 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { Flash } from "@/components/admin/Flash";
 import { SettingsHub, type HubCategory } from "@/components/admin/SettingsHub";
-import { EditorialIntegrations } from "@/components/editorial/EditorialIntegrations";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
 import { moduleState } from "@/lib/modules";
 import { requireRole } from "@/lib/session";
 import { aliasedCategoryHref, subgroupLabel, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
 import { SECTION_RENDERS } from "../sections";
+import { IntegrationHeader, IntegrationReferences } from "../sections/integration-directory";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +29,17 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  *
  * The SEO agent's sections are listed only while the agent is set up (lib/modules.ts); opened by address while it is
  * not, they say how to set it up. A section opened under the wrong category is sent to its own address.
+ *
+ * Integrations are the one home of every connection (D-154): a category that uses some shows them at the top
+ * ("Connections used here", lib/integration-catalogue.ts CATEGORY_INTEGRATIONS), and an integration's own section
+ * starts with its state, last check and Test.
  */
 export default async function SettingsCategoryPage({ params, searchParams }: { params: Params; searchParams: Query }) {
   await requireRole("admin");
   const [{ category: id }, raw] = await Promise.all([params, searchParams]);
   const category = settingsCategory(id);
   if (!category) {
-    // AI & models, SEO agent, Assistants, Search & SEO and Content & publishing are in Editorial calendar now (D-149).
+    // Old category addresses (CATEGORY_ALIASES: D-149, D-154) open the category that has their settings now.
     const moved = aliasedCategoryHref(id, raw);
     if (moved) redirect(moved);
     notFound();
@@ -58,7 +62,7 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
       group: c.group,
       icon: c.icon,
       href: settingsCategoryHref(c.id),
-      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id), ...(s.subgroup ? { subgroup: subgroupLabel(s.subgroup) } : {}) })),
+      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id), ...(s.subgroup ? { subgroup: subgroupLabel(c.id, s.subgroup) } : {}) })),
     };
   });
   // A category whose every section belongs to a module that is not set up is not in the list; opened by address, it
@@ -80,7 +84,7 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
       <AdminHeader title={category.label} description={category.description} breadcrumbs={[{ href: SETTINGS_PATH, label: "Settings" }]} />
       <SettingsHub categories={categories} category={category.id} section={current?.id ?? ""}>
         <Flash ok={query.ok} error={query.error} />
-        {category.id === "editorial" && (await editorialConnections())}
+        {current && sectionVisible(current, visibility) && (category.id === "integrations" ? await IntegrationHeader({ section: current.id }) : await IntegrationReferences({ category: category.id }))}
         {panel}
       </SettingsHub>
     </>
@@ -107,14 +111,4 @@ function AgentNotSetUp({ reason }: { reason?: string }) {
       </div>
     </Card>
   );
-}
-
-/** Editorial calendar's connection panel (D-149), in the site's time zone; a failure never hides the section. */
-async function editorialConnections(): Promise<ReactNode> {
-  try {
-    const { editorialTimeZone } = await import("@/lib/editorial/pipeline");
-    return await EditorialIntegrations({ timeZone: editorialTimeZone() });
-  } catch {
-    return null;
-  }
 }

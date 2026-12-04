@@ -11,7 +11,7 @@ import { settingsHref } from "@/lib/settings-areas";
 import { MEDIA_ROOT, PROVIDER_LABEL, saveStorageConfig, storageSummary } from "@/lib/storage";
 import { StorageForm } from "./StorageForm";
 
-/** Settings → Media & storage (its own page, /admin/storage, until 2026-11-26). */
+/** Settings → Integrations → Cloudflare R2 / Amazon S3 and Media & storage → Move media to R2 (its own page, /admin/storage, until 2026-11-26). */
 
 async function saveStorage(form: FormData) {
   "use server";

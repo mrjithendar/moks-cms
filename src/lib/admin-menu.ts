@@ -32,6 +32,7 @@ export type MenuIconName =
   | "settings"
   | "help"
   | "pin"
+  | "plug"
   | "more";
 
 type GroupDef = {

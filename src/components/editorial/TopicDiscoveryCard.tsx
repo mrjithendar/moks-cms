@@ -93,7 +93,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         <Card>
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-fg">X (Twitter)</legend>
-            {!xTokenSet && <p className="text-sm text-fg-muted">No X bearer token is set: X is skipped. Add it under Settings → Editorial calendar → X API.</p>}
+            {!xTokenSet && <p className="text-sm text-fg-muted">No X bearer token is set: X is skipped. Add it under Settings → Integrations → X API.</p>}
             <Field label="Trends for places" htmlFor="td-woeids" optional hint="Yahoo WOEIDs separated by commas (1 is worldwide). Empty: trends are not read. Each place is one request per run.">
               <Input id="td-woeids" value={woeids} onChange={(e) => setWoeids(e.target.value)} placeholder="1, 23424848" />
             </Field>

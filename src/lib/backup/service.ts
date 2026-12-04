@@ -34,7 +34,7 @@ import { verifyArchive } from "./verify";
  * off is marked failed and never restarted on its own (its transaction rolled back).
  *
  * Who asks: an admin (Admin → Backups, through the CrewAI flow on a site with the SEO agent: manual.ts, D-115), the
- * built-in schedule (Settings → System → Backups), the CrewAI flow backup_flow (callbacks.ts, D-108; scheduled with
+ * built-in schedule (Settings → System & operations → Backups), the CrewAI flow backup_flow (callbacks.ts, D-108; scheduled with
  * AI & SEO → Schedules), and a restore (its safety backup).
  */
 
@@ -97,7 +97,7 @@ async function enqueue(values: Omit<typeof schema.backupRun.$inferInsert, "statu
 
 async function destinationOn() {
   const c = await readBackupConfig();
-  if (!c.r2?.enabled) throw new PostError("Turn on the backup destination first (Settings → System → Backups).", 409);
+  if (!c.r2?.enabled) throw new PostError("Turn on the backup destination first (Settings → System & operations → Backups).", 409);
   return c;
 }
 
@@ -557,7 +557,7 @@ async function afterRestore() {
 // --- Schedule ---------------------------------------------------------------------------------------------------
 
 /**
- * The built-in schedule (Settings → System → Backups): once a day or week, at or after the chosen hour (UTC). It stands
+ * The built-in schedule (Settings → System & operations → Backups): once a day or week, at or after the chosen hour (UTC). It stands
  * down while a CrewAI schedule runs backup_flow (AI & SEO → Schedules, e.g. website-full-backup), so there is one
  * scheduler for backups, never two. A run is claimed under an advisory lock, so replicas ticking together start one.
  */

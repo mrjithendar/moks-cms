@@ -97,13 +97,13 @@ export async function onboarding(db: Db, gsc: SourceStatus): Promise<Step[]> {
   const s = await getSeoSettings();
   const [dr] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts`));
   return [
-    { key: "sa", label: "Add the Google service account", done: Boolean(readServiceAccount(process.env)), href: "/admin/settings/editorial?section=search-console", hint: "GOOGLE_SEO_SERVICE_ACCOUNT_JSON in the jithendar-com-env Secret (MANUAL_SETUP.md)." },
-    { key: "gsc", label: "Set the Search Console property", done: Boolean(s.google.gscProperty), href: "/admin/settings/editorial?section=data", hint: "sc-domain:jithendar.com or the URL-prefix property." },
+    { key: "sa", label: "Add the Google service account", done: Boolean(readServiceAccount(process.env)), href: "/admin/settings/integrations?section=search-console", hint: "GOOGLE_SEO_SERVICE_ACCOUNT_JSON in the jithendar-com-env Secret (MANUAL_SETUP.md)." },
+    { key: "gsc", label: "Set the Search Console property", done: Boolean(s.google.gscProperty), href: "/admin/settings/integrations?section=search-console", hint: "sc-domain:jithendar.com or the URL-prefix property." },
     { key: "sync", label: "Run the first sync", done: gsc.state === "ok" || gsc.state === "stale", href: "/admin/sync", hint: gsc.state === "never_synced" ? "Configured but not synced yet: start a backfill." : gsc.message },
-    { key: "ga4", label: "Set the GA4 property (optional)", done: Boolean(s.google.ga4PropertyId), href: "/admin/settings/editorial?section=data", hint: "Numeric property id, not the G- measurement id." },
-    { key: "litellm", label: "Connect LiteLLM (the LLM gateway)", done: llmConfig() !== null, href: "/admin/settings/editorial?section=llm", hint: "LITELLM_BASE_URL and LITELLM_API_KEY in the jithendar-com-env Secret (docs/LLM_GATEWAY.md). Without them nothing is drafted. Models and budgets are set in LiteLLM." },
+    { key: "ga4", label: "Set the GA4 property (optional)", done: Boolean(s.google.ga4PropertyId), href: "/admin/settings/integrations?section=search-console", hint: "Numeric property id, not the G- measurement id." },
+    { key: "litellm", label: "Connect LiteLLM (the LLM gateway)", done: llmConfig() !== null, href: "/admin/settings/integrations?section=llm", hint: "LITELLM_BASE_URL and LITELLM_API_KEY in the jithendar-com-env Secret (docs/LLM_GATEWAY.md). Without them nothing is drafted. Models and budgets are set in LiteLLM." },
     { key: "digest", label: "Choose who gets the review digest", done: s.drafts.digest.recipients.length > 0, href: "/admin/settings/editorial?section=ai", hint: "Settings → Drafts → digest recipients." },
-    { key: "submit", label: "Search-engine submission", done: submissionEnabled(), href: "/admin/settings/editorial?section=content", hint: "On in production by default; SEO_SUBMISSION_ENABLED=false turns it off." },
+    { key: "submit", label: "Search-engine submission", done: submissionEnabled(), href: "/admin/settings/ai-seo?section=content", hint: "On in production by default; SEO_SUBMISSION_ENABLED=false turns it off." },
     { key: "draft", label: "First draft generated", done: Number(dr?.n ?? 0) > 0, href: "/admin/review", hint: "Approve a recommendation for drafting, or wait for the weekly run." },
   ];
 }

@@ -4,10 +4,12 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 
 /**
- * The services the editorial automation depends on, at the top of Settings → Editorial calendar (D-149): whether
- * each is configured, its state, when it last worked, and a Test button. Built only from the checks that already
- * exist (LiteLLM health, the SEO agent's status, sync history, the RAG and Reddit checks); nothing here holds or
- * returns a credential. Test results are kept (setting "editorial_integration_tests") so the panel shows the last one.
+ * The services the editorial automation depends on (D-149): whether each is configured, its state, when it last worked,
+ * and a live test. Built only from the checks that already exist (LiteLLM health, the SEO agent's status, sync history,
+ * the RAG and Reddit checks); nothing here holds or returns a credential. Since D-154 they are part of the directory in
+ * Settings → Integrations (lib/integration-health.ts adds the other services), and the categories that use them show
+ * them as "Connections used here". Test results are kept in one setting, "editorial_integration_tests" (its name is
+ * from D-149; every integration's last test is kept there), so the directory shows the last one.
  */
 export const INTEGRATIONS = ["litellm", "seo-agent", "x-api", "gsc", "ga4", "dataforseo", "rag", "reddit"] as const;
 export type IntegrationId = (typeof INTEGRATIONS)[number];
@@ -17,7 +19,7 @@ export type IntegrationState = "ok" | "degraded" | "down" | "not configured";
 export type IntegrationStatus = {
   id: IntegrationId;
   label: string;
-  /** The settings section that configures it (lib/settings-areas.ts). */
+  /** The settings section that configures it (lib/settings-areas.ts; a section of Integrations except Reddit's). */
   section: string;
   state: IntegrationState;
   detail: string;
@@ -35,22 +37,24 @@ const LABELS: Record<IntegrationId, { label: string; section: string }> = {
   "x-api": { label: "X API", section: "x-api" },
   gsc: { label: "Google Search Console", section: "search-console" },
   ga4: { label: "Google Analytics 4", section: "search-console" },
-  dataforseo: { label: "DataForSEO", section: "data" },
-  rag: { label: "Hybrid RAG (moks-rag)", section: "rag" },
+  dataforseo: { label: "DataForSEO", section: "dataforseo" },
+  rag: { label: "MOKS RAG", section: "rag-connection" },
   reddit: { label: "Reddit", section: "promotion" },
 };
 
-type Tests = Partial<Record<IntegrationId, { ok: boolean; detail: string; at: string }>>;
+type Tests = Partial<Record<string, { ok: boolean; detail: string; at: string }>>;
 
-async function readTests(): Promise<Tests> {
+/** The last test of every integration (keyed by its catalogue id, lib/integration-catalogue.ts). */
+export async function readIntegrationTests(): Promise<Tests> {
   const db = await getDb();
   const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, TESTS_KEY));
   return (row?.value as Tests | undefined) ?? {};
 }
 
-async function saveTest(id: IntegrationId, result: { ok: boolean; detail: string }, actorId: string | null, now = new Date()) {
+/** Keep one integration's test result (never a credential: callers pass the check's own message). */
+export async function saveIntegrationTest(id: string, result: { ok: boolean; detail: string }, actorId: string | null, now = new Date()) {
   const db = await getDb();
-  const value = { ...(await readTests()), [id]: { ...result, detail: result.detail.slice(0, 500), at: now.toISOString() } };
+  const value = { ...(await readIntegrationTests()), [id]: { ...result, detail: result.detail.slice(0, 500), at: now.toISOString() } };
   await db
     .insert(schema.setting)
     .values({ key: TESTS_KEY, value, updatedBy: actorId })
@@ -70,7 +74,7 @@ const iso = (v: string | Date | null | undefined) => (v ? new Date(v).toISOStrin
 
 /** Every integration's state, read from what the site already knows (no paid request is made). */
 export async function integrationStatuses(): Promise<IntegrationStatus[]> {
-  const tests = await readTests().catch(() => ({}) as Tests);
+  const tests = await readIntegrationTests().catch(() => ({}) as Tests);
   const { getSeoSettings } = await import("../seo-intel/settings");
   const settings = await getSeoSettings();
   const db = await getDb();
@@ -105,7 +109,7 @@ export async function integrationStatuses(): Promise<IntegrationStatus[]> {
     out.push({
       id: "x-api",
       state: !x.token ? "not configured" : failed ? "degraded" : "ok",
-      detail: !x.token ? "No bearer token (Settings → Editorial calendar → X API)." : `${x.enabled ? "X topic spikes on" : "X topic spikes off"}, ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.used} request${x.used === 1 ? "" : "s"} this month${x.cap ? ` of ${x.cap}` : ""}.${failed && last?.error ? ` Last run failed: ${last.error}` : ""}`,
+      detail: !x.token ? "No bearer token (Settings → Integrations → X API)." : `${x.enabled ? "X topic spikes on" : "X topic spikes off"}, ${x.topics} topic${x.topics === 1 ? "" : "s"}, ${x.used} request${x.used === 1 ? "" : "s"} this month${x.cap ? ` of ${x.cap}` : ""}.${failed && last?.error ? ` Last run failed: ${last.error}` : ""}`,
       lastSuccessAt: last && last.status !== "failed" ? iso(last.finished_at) : null,
       // Test = the capability probe (D-150): one request per endpoint, counted against the monthly cap.
       testable: Boolean(x.token),
@@ -136,7 +140,7 @@ export async function integrationStatuses(): Promise<IntegrationStatus[]> {
   }
 
   if (rag instanceof Error) out.push({ id: "rag", state: "down", detail: rag.message, lastSuccessAt: null, testable: false });
-  else out.push({ id: "rag", state: !rag.config ? "not configured" : rag.lastFailure && (!rag.lastDoneAt || rag.lastFailure.at > rag.lastDoneAt) ? "degraded" : "ok", detail: !rag.config ? "No rag-api token (Settings → Editorial calendar → Hybrid RAG)." : `${rag.config.url}, collection ${rag.config.collection}.${rag.lastFailure ? ` Last failure: ${rag.lastFailure.error}` : ""}`, lastSuccessAt: rag.lastDoneAt, testable: Boolean(rag.config) });
+  else out.push({ id: "rag", state: !rag.config ? "not configured" : rag.lastFailure && (!rag.lastDoneAt || rag.lastFailure.at > rag.lastDoneAt) ? "degraded" : "ok", detail: !rag.config ? "No rag-api token (Settings → Integrations → MOKS RAG)." : `${rag.config.url}, collection ${rag.config.collection}.${rag.lastFailure ? ` Last failure: ${rag.lastFailure.error}` : ""}`, lastSuccessAt: rag.lastDoneAt, testable: Boolean(rag.config) });
 
   if (reddit instanceof Error) out.push({ id: "reddit", state: "down", detail: reddit.message, lastSuccessAt: null, testable: false });
   else out.push({ id: "reddit", state: reddit.configured ? "ok" : "not configured", detail: reddit.configured ? `${reddit.threads} thread${reddit.threads === 1 ? "" : "s"} stored.` : "REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are not set.", lastSuccessAt: iso(reddit.lastFetched), testable: reddit.configured });
@@ -153,7 +157,7 @@ type TestDeps = { fetchImpl?: typeof fetch; env?: Record<string, string | undefi
 /** Run one integration's live check now and keep the result. Never returns or logs a credential. */
 export async function testIntegration(id: IntegrationId, actorId: string | null, deps: TestDeps = {}): Promise<{ ok: boolean; detail: string }> {
   const result = await runTest(id, deps).catch((e: unknown) => ({ ok: false, detail: e instanceof Error ? e.message : String(e) }));
-  await saveTest(id, result, actorId);
+  await saveIntegrationTest(id, result, actorId);
   log.info("integration tested", { operation: "editorial_integration_test", dependency: id, outcome: result.ok ? "ok" : "failed" });
   return result;
 }

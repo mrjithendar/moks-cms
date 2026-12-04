@@ -37,8 +37,8 @@ describe("runtime settings in the Settings area", () => {
     const { GROUPS, settingHref } = await import("@/lib/runtime-settings");
     const { settingsSection } = await import("@/lib/settings-areas");
     for (const g of GROUPS) expect(settingsSection(g.id), g.id).toBeDefined();
-    expect(settingHref("razorpay")).toBe("/admin/settings/payments?section=razorpay");
-    expect(settingHref("calcom")).toBe("/admin/settings/payments?section=calcom");
+    expect(settingHref("razorpay")).toBe("/admin/settings/integrations?section=razorpay");
+    expect(settingHref("calcom")).toBe("/admin/settings/integrations?section=calcom");
     expect(() => settingHref("nope")).toThrow();
   });
 
@@ -68,13 +68,13 @@ describe("runtime settings in the Settings area", () => {
     form.set("group", "calcom");
     form.set("CAL_WEBHOOK_SECRET", "0123456789abcdef0123");
     await expect(saveRuntimeSettings(form)).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects.at(-1)).toMatch(/^\/admin\/settings\/payments\?section=calcom&ok=Cal\.com%20bookings%20saved[^#]*$/);
+    expect(redirects.at(-1)).toMatch(/^\/admin\/settings\/integrations\?section=calcom&ok=Cal\.com%20bookings%20saved[^#]*$/);
     expect((await (await import("@/lib/runtime-settings")).effectiveEnv()).CAL_WEBHOOK_SECRET).toBe("0123456789abcdef0123");
 
     const bad = new FormData();
     bad.set("group", "members");
     bad.set("MEMBERS_PREVIEW_PERCENT", "500");
     await expect(saveRuntimeSettings(bad)).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects.at(-1)).toMatch(/^\/admin\/settings\/access\?section=members&error=[^#]+$/);
+    expect(redirects.at(-1)).toMatch(/^\/admin\/settings\/content\?section=members&error=[^#]+$/);
   });
 });

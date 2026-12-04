@@ -8,14 +8,14 @@ import type { SeoSettings } from "./settings";
 /**
  * X topic spikes (D-140, docs/seo/X_TOPICS.md): which of the publication's topics people suddenly post about on X.
  *
- * Once a day (Settings → Editorial calendar → Data sources → X topic spikes) the job asks X how many posts matched each
+ * Once a day (Settings → Editorial calendar → X topic spikes) the job asks X how many posts matched each
  * topic's search query on each of the last seven days (X API v2 `GET /2/tweets/counts/recent`, `granularity=day`, one
  * request per topic, billed per request). The latest complete UTC day is compared with the median of the complete days
  * before it; when that ratio reaches the owner's spike ratio (and the day has at least the owner's minimum posts), the
  * topic becomes an unscheduled idea on the editorial calendar (calendar-auto.ts, source "x"). Nothing is drafted,
  * scheduled or published here, and no post text is read: counts only.
  *
- * The bearer token is the runtime setting X_BEARER_TOKEN (Settings → Editorial calendar → X API, sealed in the database, or
+ * The bearer token is the runtime setting X_BEARER_TOKEN (Settings → Integrations → X API, sealed in the database, or
  * the deployment's environment). Every request sent is counted on the job row (api_requests) and capped by
  * `x.monthlyRequestCap` when the owner sets one: a run stops before a request that would cross it.
  */
@@ -134,12 +134,12 @@ async function save(db: Db, t: XTopic, s: DaySpike, spike: boolean, days: DayCou
 /** The scheduled (or "Run now") job: count every topic, store the result, add calendar ideas for spikes. */
 export async function runXTopicCounts(ctx: RunContext): Promise<RunOutcome> {
   const x = ctx.settings.x;
-  if (!x.enabled) throw new SkipRun("X topic spikes are switched off (Settings → Editorial calendar → Data sources).", "disabled");
+  if (!x.enabled) throw new SkipRun("X topic spikes are switched off (Settings → Editorial calendar → X topic spikes).", "disabled");
   const topics = x.topics.map(parseTopic);
-  if (!topics.length) throw new SkipRun("No X topics are set (Settings → Editorial calendar → Data sources → X topic spikes).", "no_topics");
+  if (!topics.length) throw new SkipRun("No X topics are set (Settings → Editorial calendar → X topic spikes).", "no_topics");
   const env = ctx.deps.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
   const token = xToken(env);
-  if (!token) throw new SkipRun("The X bearer token is not set (Settings → Editorial calendar → X API, or X_BEARER_TOKEN).", "not_configured");
+  if (!token) throw new SkipRun("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "not_configured");
   let room = topics.length;
   if (x.monthlyRequestCap !== null) {
     const used = await monthRequests(ctx.db, ctx.now);
@@ -252,10 +252,10 @@ export async function xTopicCheckOne(
   const db = await getDb();
   const { getSeoSettings } = await import("./settings");
   const settings = await getSeoSettings();
-  if (!settings.x.enabled) throw new XApiError("X topic spikes are switched off (Settings → Editorial calendar → Data sources).", "off");
+  if (!settings.x.enabled) throw new XApiError("X topic spikes are switched off (Settings → Editorial calendar → X topic spikes).", "off");
   const env = opts.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }));
   const token = xToken(env);
-  if (!token) throw new XApiError("The X bearer token is not set (Settings → Editorial calendar → X API, or X_BEARER_TOKEN).", "off");
+  if (!token) throw new XApiError("The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).", "off");
   const started = performance.now();
   const days = await fetchDailyCounts(token, topic.query, opts.fetchImpl ?? fetch);
   const ms = Math.round(performance.now() - started);
@@ -302,7 +302,7 @@ export async function xTopicsFinish(input: XTopicsFinishInput, now = new Date())
   return { ideas, usedThisMonth: await monthRequests(db, now) };
 }
 
-/** For Settings → Editorial calendar → Search Console & GA4 (the X card). */
+/** For Settings → Integrations → Search Console & GA4 (the X card). */
 export async function xStatus(s: SeoSettings) {
   const db = await getDb();
   const env = await (await import("../runtime-settings")).effectiveEnv({ fresh: true });

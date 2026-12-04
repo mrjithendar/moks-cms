@@ -55,7 +55,7 @@ async function currentEnv(): Promise<Record<string, string | undefined>> {
   return effectiveEnv();
 }
 
-/** rag-api's connection as configured now (Settings → Editorial calendar → Hybrid RAG over the environment); null = off. */
+/** rag-api's connection as configured now (Settings → Integrations → MOKS RAG and Settings → AI & SEO → Hybrid RAG, over the environment); null = off. */
 export async function currentRagConfig(): Promise<RagConfig | null> {
   return ragConfig(await currentEnv());
 }

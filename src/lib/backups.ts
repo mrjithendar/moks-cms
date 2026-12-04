@@ -14,7 +14,7 @@ import { decryptWithPassphrase, derivedSecret, unseal, type Sealed } from "./sec
 import { bucketOps, storageReady } from "./storage";
 
 /**
- * Site backup settings (Settings → System → Backups), and the backups of format 1.
+ * Site backup settings (Settings → System & operations → Backups), and the backups of format 1.
  *
  * Since D-108 (2026-11-28) a backup is the whole site: lib/backup/ (format 2: every table, every file in the bucket,
  * configuration, manifest, checksums; made, verified and restored by background jobs). This file keeps:
@@ -134,7 +134,7 @@ export async function saveDestination(actor: Actor, f: { enabled: boolean; bucke
   admin(actor);
   const bucket = f.bucket.trim().toLowerCase();
   if (!BUCKET.test(bucket)) throw new PostError("Bucket names are 3–63 lowercase letters, digits and hyphens.");
-  if (f.enabled && !(await storageReady())) throw new PostError("Configure media storage (Cloudflare R2 or Amazon S3) in Settings → Storage first.");
+  if (f.enabled && !(await storageReady())) throw new PostError("Configure media storage (Cloudflare R2 or Amazon S3) in Settings → Integrations → Cloudflare R2 / Amazon S3 first.");
   const c = await readBackupConfig();
   await writeConfig({ ...c, r2: { enabled: f.enabled, bucket } }, actor.id);
   await audit(actor, "backup.destination", "r2", { enabled: f.enabled, bucket: bucket || "(media bucket)" });

@@ -76,6 +76,13 @@ const statusTones: Record<string, string> = {
   scheduled: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
   trash: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
   "not configured": "bg-surface-sunken text-fg-muted ring-slate-600/20",
+  // Integration states (lib/integration-health.ts HEALTH_LABEL, D-154).
+  connected: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  "needs attention": "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
+  "not working": "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
+  off: "bg-surface-sunken text-fg-muted ring-slate-600/20",
+  "no live check": "bg-surface-sunken text-fg-muted ring-slate-600/20",
+  "not available": "bg-surface-sunken text-fg-subtle ring-slate-600/10",
   configured: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
   tested: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
   "test failed": "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",

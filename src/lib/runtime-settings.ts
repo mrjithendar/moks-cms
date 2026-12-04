@@ -91,12 +91,20 @@ export const GROUPS: Group[] = [
   },
   {
     id: "cloudflare",
-    title: "Cloudflare settings",
+    title: "Cloudflare",
     description:
-      "Lets the admin bar's Cache menu, Admin → Cache and publishing purge Cloudflare's copies of your pages, when Cloudflare is in front of the site. Cloudflare dashboard → your domain → Overview: Zone ID. My Profile → API Tokens (or Manage account → Account API tokens) → Create Token → Custom token: permission Zone → Cache Purge → Purge, zone resources: this domain only (optional: Zone → Zone → Read, to show the zone and plan in Admin → Cache). Then Test connection on the Cloudflare card of Tools → Cache.",
+      "Lets the admin bar's Cache menu, Admin → Cache and publishing purge Cloudflare's copies of your pages, when Cloudflare is in front of the site. Cloudflare dashboard → your domain → Overview: Zone ID. My Profile → API Tokens (or Manage account → Account API tokens) → Create Token → Custom token: permission Zone → Cache Purge → Purge, zone resources: this domain only (optional: Zone → Zone → Read, to show the zone and plan in Admin → Cache). Then Test connection. What is purged when content changes is in Settings → System & operations → Cache purging.",
     fields: [
       { env: "CLOUDFLARE_ZONE_ID", label: "Zone ID", type: "text", pattern: /^$|^[a-f0-9]{32}$/, placeholder: "32 hexadecimal characters" },
       { env: "CLOUDFLARE_API_TOKEN", label: "API token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,300}$/, hint: "Only Cache Purge on this zone. Never shown again after saving." },
+    ],
+  },
+  {
+    // Split from "cloudflare" (D-154): the policy is System & operations', the zone and token Integrations'. Same env name.
+    id: "cloudflare-purge",
+    title: "Cache purging",
+    description: "What the site asks Cloudflare to forget when content changes. It needs the Cloudflare connection (Settings → Integrations → Cloudflare); without one nothing is purged.",
+    fields: [
       {
         env: "CLOUDFLARE_PURGE_ON_PUBLISH",
         label: "Purge Cloudflare when content changes",
@@ -168,22 +176,29 @@ export const GROUPS: Group[] = [
     ],
   },
   {
-    id: "rag",
-    title: "Hybrid RAG (moks-rag)",
+    id: "rag-connection",
+    title: "MOKS RAG",
     description:
-      "Keeps published posts in the shared Hybrid RAG service (rag-api, Qdrant) so they can be searched by meaning: publishing or updating a post indexes it, unpublishing, trashing or deleting it removes it. Sent in the background with retries; saving never waits for it. Off until a bearer token is set (here or as RAG_BEARER_TOKEN in the deployment).",
+      "The shared Hybrid RAG service (rag-api, Qdrant) that keeps published posts searchable by meaning. Off until a bearer token is set (here or as RAG_BEARER_TOKEN in the deployment). The collection, the index's state and reindexing are in Settings → AI & SEO → Hybrid RAG.",
     fields: [
       { env: "RAG_API_URL", label: "rag-api address", type: "text", pattern: /^$|^https?:\/\/[^\s]{3,300}$/, placeholder: "http://rag-api.rag.svc.cluster.local:8000", hint: "Empty: http://rag-api.rag.svc.cluster.local:8000 (rag-api inside the cluster)." },
       { env: "RAG_BEARER_TOKEN", label: "Bearer token", type: "secret", pattern: /^$|^[\x21-\x7e]{16,300}$/, hint: "rag-api's RAG_BEARER_TOKEN (Secret rag-secrets in namespace rag). Never shown again after saving." },
-      { env: "RAG_COLLECTION", label: "Collection", type: "text", pattern: /^$|^[a-z0-9_]{1,64}$/, placeholder: "cms_content", hint: "Empty: cms_content." },
       { env: "RAG_SERVICE_NAME", label: "Service name (X-Service-Name)", type: "text", pattern: /^$|^[a-z0-9][a-z0-9._-]{0,62}$/, placeholder: "moks-cms", hint: "How rag-api's logs name this site. Empty: moks-cms." },
     ],
+  },
+  {
+    // The connection (address, token, service name) is "rag-connection" in Integrations since D-154. Same env names.
+    id: "rag",
+    title: "Hybrid RAG",
+    description:
+      "Publishing or updating a post indexes it in this collection; unpublishing, trashing or deleting it removes it. Sent in the background with retries; saving never waits for it. Needs the MOKS RAG connection (Settings → Integrations → MOKS RAG).",
+    fields: [{ env: "RAG_COLLECTION", label: "Collection", type: "text", pattern: /^$|^[a-z0-9_]{1,64}$/, placeholder: "cms_content", hint: "Empty: cms_content." }],
   },
   {
     id: "x-api",
     title: "X API",
     description:
-      "Lets X topic spikes (Settings → Editorial calendar → Data sources) count posts on X for the publication's topics. console.x.com → your app → Keys and tokens → Bearer Token (app-only; the OAuth 2.0 Client ID and Secret are not used). X bills each request to the developer account's credits; set a spending limit there. Only post counts are read, never post text.",
+      "Lets topic discovery and X topic spikes (Settings → Editorial calendar) read X for the publication's topics. console.x.com → your app → Keys and tokens → Bearer Token (app-only; the OAuth 2.0 Client ID and Secret are not used). X bills each request to the developer account's credits; set a spending limit there. Only post counts are read, never post text.",
     fields: [{ env: "X_BEARER_TOKEN", label: "Bearer token", type: "secret", pattern: /^$|^[\x21-\x7e]{30,400}$/, hint: "Never shown again after saving. Regenerating it in the X console makes the saved one stop working." }],
   },
   {
@@ -197,17 +212,39 @@ export const GROUPS: Group[] = [
     id: "video-destinations",
     title: "Video destinations",
     description:
-      "Where a generated video can go when an author inserts it. The editor offers only destinations that are switched on here and fully filled in. This site's own media library (R2) plays the file directly; Cloudflare Stream, Mux and Bunny Stream encode it for adaptive streaming and the article embeds their player (the video then lives in that service's account, not in Admin → Media).",
+      "Where a generated video can go when an author inserts it. The editor offers only destinations that are switched on here and connected in Settings → Integrations. This site's own media library (R2) plays the file directly; Cloudflare Stream, Mux and Bunny Stream encode it for adaptive streaming and the article embeds their player (the video then lives in that service's account, not in Admin → Media).",
     fields: [
       { env: "VIDEO_DEST_R2_DISABLED", label: "Turn OFF this site's own media library (R2) as a destination", type: "boolean", hint: "It is on unless this is ticked." },
-      { env: "CF_STREAM_ENABLED", label: "Cloudflare Stream", type: "boolean" },
+      { env: "CF_STREAM_ENABLED", label: "Cloudflare Stream", type: "boolean", hint: "Its account and token: Settings → Integrations → Cloudflare Stream." },
+      { env: "MUX_ENABLED", label: "Mux", type: "boolean", hint: "Its access token: Settings → Integrations → Mux." },
+      { env: "BUNNY_STREAM_ENABLED", label: "Bunny Stream", type: "boolean", hint: "Its library and key: Settings → Integrations → Bunny Stream." },
+    ],
+  },
+  {
+    // The video services' credentials were in "video-destinations" until D-154. Same env names; the switches stayed there.
+    id: "cloudflare-stream",
+    title: "Cloudflare Stream",
+    description: "Publishes generated videos to Cloudflare Stream for adaptive streaming. Offered in the editor once it is also switched on in Settings → Media & storage → Video destinations.",
+    fields: [
       { env: "CF_STREAM_ACCOUNT_ID", label: "Cloudflare account ID", type: "text", pattern: /^$|^[a-f0-9]{32}$/ },
       { env: "CF_STREAM_API_TOKEN", label: "Cloudflare API token", type: "secret", pattern: /^$|^[A-Za-z0-9_\-]{20,200}$/, hint: "A token with the Stream: Edit permission only." },
       { env: "CF_STREAM_CUSTOMER_CODE", label: "Stream customer code", type: "text", pattern: /^$|^[a-z0-9]{6,40}$/, placeholder: "the code in customer-<code>.cloudflarestream.com", hint: "Shown in any Stream embed code in the Cloudflare dashboard." },
-      { env: "MUX_ENABLED", label: "Mux", type: "boolean" },
+    ],
+  },
+  {
+    id: "mux",
+    title: "Mux",
+    description: "Publishes generated videos to Mux for adaptive streaming. Offered in the editor once it is also switched on in Settings → Media & storage → Video destinations.",
+    fields: [
       { env: "MUX_TOKEN_ID", label: "Mux token ID", type: "text", pattern: /^$|^[A-Za-z0-9\-]{10,100}$/ },
       { env: "MUX_TOKEN_SECRET", label: "Mux token secret", type: "secret", pattern: /^$|^[A-Za-z0-9+\/=_\-]{20,200}$/, hint: "An access token with Mux Video read and write." },
-      { env: "BUNNY_STREAM_ENABLED", label: "Bunny Stream", type: "boolean" },
+    ],
+  },
+  {
+    id: "bunny-stream",
+    title: "Bunny Stream",
+    description: "Publishes generated videos to a Bunny Stream library for adaptive streaming. Offered in the editor once it is also switched on in Settings → Media & storage → Video destinations.",
+    fields: [
       { env: "BUNNY_STREAM_LIBRARY_ID", label: "Bunny video library ID", type: "text", pattern: /^$|^\d{1,10}$/ },
       { env: "BUNNY_STREAM_API_KEY", label: "Bunny library API key", type: "secret", pattern: /^$|^[A-Za-z0-9\-]{20,100}$/, hint: "The Stream library's own key (Stream → library → API), not the account key." },
     ],

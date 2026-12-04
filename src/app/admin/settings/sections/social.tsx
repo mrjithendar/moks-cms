@@ -37,7 +37,7 @@ async function saveProvider(form: FormData) {
   });
 }
 
-/** Settings → Users & access → Social sign-in (Settings → Integrations until 2026-11-26). */
+/** Settings → Integrations → Google & GitHub sign-in (Users & access from 2026-11-26 to D-154; Settings → Integrations until 2026-11-26). */
 export default async function SocialSection() {
   const social = await socialSummary();
   const origin = siteUrl();

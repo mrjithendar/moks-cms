@@ -27,7 +27,7 @@ async function destination(form: FormData) {
   });
 }
 
-/** Settings → System → Backups (the first two cards of Tools → Backups until 2026-11-26, which keeps the backups themselves). */
+/** Settings → System & operations → Backups (the first two cards of Tools → Backups until 2026-11-26, which keeps the backups themselves). */
 export default async function BackupsSection() {
   const [b, flows] = await Promise.all([backupSummary(), flowSchedules()]);
   const flowOwns = flows.filter((f) => f.enabled);

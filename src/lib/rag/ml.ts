@@ -1,5 +1,5 @@
 /**
- * moks-rag's models in moks-cms (Settings → Editorial calendar → ML & retrieval, the moks-rag card; docs/RAG.md "Models"):
+ * moks-rag's models in moks-cms (Settings → AI & SEO → ML & retrieval, the moks-rag card; docs/RAG.md "Models"):
  * rag-api's model registry, read live, and what the admin routes /api/admin/rag/models/* make of rag-api's errors.
  * rag-api decides everything (moks-rag docs/ML.md); moks-cms only shows it, sets overrides and asks for runs, with
  * the Hybrid RAG token, whose access rule in rag-api needs "ml".
@@ -25,7 +25,7 @@ export async function loadRagMl(): Promise<RagMlState> {
   }
 }
 
-export const NOT_CONFIGURED = "Hybrid RAG is not configured (Settings → Editorial calendar → Hybrid RAG).";
+export const NOT_CONFIGURED = "Hybrid RAG is not configured (Settings → Integrations → MOKS RAG).";
 export const NEEDS_ML = 'This site\'s rag-api token needs "ml" in its access rule (moks-rag deploy/k8s/rag-api/rag-api.yaml).';
 
 /** The configured rag-api, or 503. */

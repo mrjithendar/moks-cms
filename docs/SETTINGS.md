@@ -21,6 +21,15 @@ SEO and Content & publishing were merged into it (Hybrid RAG and X API came from
 (`EDITORIAL_SUBGROUPS`). Section ids, stores and values are unchanged; old category addresses redirect
 (`CATEGORY_ALIASES`). Nine categories remain. The detail files below still use the pre-D-106 menu paths.
 
+**2026-12-04 (D-154):** the owner's settings brief set the final navigation: eleven categories (General &
+appearance, Content & publishing, Editorial calendar, Integrations, AI & SEO, Users & access, Email & notifications,
+Media & storage, Payments & bookings, Python practice, System & operations). **Integrations is the one home of every
+connection and credential**: each form that holds one is a section there, and the other categories show the
+connections they use ("Connections used here") and link to them. Editorial calendar keeps the editorial workflow;
+AI & SEO the product-level AI and SEO settings. No value, store or action changed; three runtime groups and two SEO
+document tabs were split where they mixed a credential with a policy. Where every section went is the mapping in
+section 4 below; the decision is D-154 in `docs/seo/DECISIONS.md`.
+
 The full tables (every field, its storage, default, unit, precedence, reader `file:line`) are in:
 
 | File | What | Rows |
@@ -224,3 +233,87 @@ Each is a choice for you; the proposal is marked. Values are never chosen here.
 One pull request per category (or per decision where it spans categories), each: move the fields to their home,
 redirect the old addresses, keep stored values, add the fields to the User manual's Settings reference and its
 search, and a test that every registry field has a guide row. No value changes unless decided.
+
+## 4. Migration mapping (D-154, 2026-12-04)
+
+Every section of Settings before D-154, where it is now, and the new sections. "Preserved" means the same section id,
+store, server action or API route and saved values; a split keeps the environment names (runtime groups) or the
+settings document's groups (SEO tabs). "Verified" names the test that renders or saves it in this change:
+`area` = `tests/settings-area.test.tsx` (renders every section on its category page, checks every old address and
+every settings link in the code), `int` = `tests/integrations-directory.test.tsx`, `rt` =
+`tests/runtime-settings-pages.test.tsx` (renders each runtime group, saves one), `seo` = `tests/seo-settings-ui.test.tsx`
+(renders an area alone, saves one over the stored document).
+
+| Existing setting (section id) | Before (category → heading) | New category | New section / heading | Backend/API preserved | Verified |
+|---|---|---|---|---|---|
+| Site identity (`site`) | General | General & appearance | Site identity | Yes (Appearance draft, read only here) | area |
+| Appearance (`appearance`) | General | General & appearance | Appearance | Yes (links into Appearance) | area |
+| Members-only articles (`members`) | Users & access | Content & publishing | Members-only articles | Yes (runtime `MEMBERS_PREVIEW_PERCENT`) | area, rt |
+| Topic discovery (`topic-discovery`) | Editorial → News discovery | Editorial calendar | Topic discovery | Yes (`editorial_discovery`) | area |
+| Data sources → X topic spikes (`x` group of `data`) | Editorial → SEO | Editorial calendar | X topic spikes (`x-topic-spikes`) / Topic discovery | Yes (SEO document `x`, PUT /api/admin/seo/settings) | area, seo |
+| Content fetching (`content-fetching`) | Editorial → News discovery | Editorial calendar | Content fetching / Topic discovery | Yes (`news` fetching group) | area |
+| Content & links → keywords, calendar topics (`content`) | Editorial → SEO | Editorial calendar | Topics & keyword opportunities (`topics`) / Editorial planning | Yes (SEO document `keywords`, `editorial`) | area |
+| Topic ranking (`topic-ranking`, D-151) | Editorial → ML and topic ranking | Editorial calendar | Topic ranking / Editorial planning | Yes (`editorial_ranking`) | area |
+| Research checks (`research-checks`, D-152) | Editorial → Article generation | Editorial calendar | Research checks / Article generation | Yes | area |
+| AI & drafts (`ai`) | Editorial → Article generation | Editorial calendar | AI & drafts / Article generation | Yes | area |
+| Images in drafts (`draft-images`, D-153) | Editorial → Image generation | Editorial calendar | Images in drafts / Article generation | Yes | area |
+| Image & video generation (`media-generation`) | Editorial → Image generation | Editorial calendar | Image & video generation / Article generation | Yes | area |
+| Generation limits (`media-limits`) | Editorial → Image generation | Editorial calendar | Generation limits / Article generation | Yes (runtime) | area, rt |
+| AI image labels (`media-ai-label`) | Editorial → Image generation | Editorial calendar | AI image labels / Article generation | Yes (runtime) | area, rt |
+| AI alt text (`media-alt-text`) | Editorial → Image generation | Editorial calendar | AI alt text / Article generation | Yes (runtime) | area |
+| Publishing and scheduling (`editorial-publishing`) | Editorial → Publishing | Editorial calendar | Publishing and scheduling / Publishing & scheduling | Yes (`editorial_automation`, PUT /api/admin/editorial/settings) | area |
+| Promotion (`promotion`) | Editorial → Social | Editorial calendar | Promotion / Promotion | Yes (`promotion`) | area |
+| Reports (`reports`) | Editorial → Notifications | Editorial calendar | Reports / Reports & history | Yes (SEO document `reports`) | area |
+| Service status panel | Editorial (top) | Integrations | All integrations (`integration-directory`); "Connections used here" on Editorial calendar | Yes (same checks; tests in `editorial_integration_tests`; old test route kept) | int |
+| Search Console & GA4 (`search-console`) | Editorial → SEO | Integrations | Search Console & GA4 / Google & measurement | Yes (service account in the Secret; POST /api/admin/seo/integrations/test) | area, int |
+| Data sources → Google properties (`google` group of `data`) | Editorial → SEO (agent only) | Integrations | Search Console & GA4 (now also without the agent) | Yes (SEO document `google`) | seo |
+| Analytics & ads (`analytics`) | Integrations | Integrations | Analytics, ads & consent / Google & measurement | Yes (runtime) | area, rt |
+| X API (`x-api`) | Editorial → Social | Integrations | X API / Social & publishing | Yes (runtime `X_BEARER_TOKEN`) | area, rt |
+| LiteLLM (`llm`) | Editorial → General automation | Integrations | LiteLLM / AI & model gateway | Yes (read only) | area, seo |
+| Hybrid RAG connection (address, token, service name of `rag`) | Editorial → ML | Integrations | MOKS RAG (`rag-connection`) / AI & model gateway | Yes (same env names, new group) | area, int |
+| ML & retrieval → Embeddings card (`ml`) | Editorial → ML | Integrations | Embeddings provider (`embeddings`) / AI & model gateway | Yes (agent group `embeddings`) | area |
+| Connection (`seo-agent`) | Editorial → General automation | Integrations | SEO agent / Agents, tools & automation | Yes (PUT /api/admin/seo/agent/endpoint) | area, seo |
+| Configuration repository (`crewai-repository`) | Editorial → General automation | Integrations | GitHub configuration repository / Agents, tools & automation | Yes (`crewai-repository`) | area |
+| Data sources → DataForSEO (`dataforseo` group of `data`) | Editorial → SEO (agent only) | Integrations | DataForSEO (`dataforseo`, now also without the agent) | Yes (SEO document `dataforseo`) | area |
+| Cloudflare cache → zone, token (`cloudflare`) | System | Integrations | Cloudflare / Infrastructure & commerce | Yes (same env names) | area, int |
+| Media storage (`media-storage`) | Media & storage | Integrations | Cloudflare R2 / Amazon S3 / Infrastructure & commerce | Yes (`storage.r2`) | area |
+| Video destinations → credentials (`video-destinations`) | Media & storage | Integrations | Cloudflare Stream, Mux, Bunny Stream (`cloudflare-stream`, `mux`, `bunny-stream`) | Yes (same env names, new groups) | area, int |
+| Email provider (`email`) | Email | Integrations | Email delivery / Infrastructure & commerce | Yes (`email`) | area |
+| Razorpay (`razorpay`) | Payments & bookings | Integrations | Razorpay / Infrastructure & commerce | Yes (runtime) | area, rt |
+| Cal.com bookings (`calcom`) | Payments & bookings | Integrations | Cal.com / Infrastructure & commerce | Yes (runtime) | area, rt |
+| Social sign-in (`social`) | Users & access | Integrations | Google & GitHub sign-in / Sign-in & security | Yes (`integrations`.social) | area |
+| Human verification (`turnstile`) | Users & access | Integrations | Cloudflare Turnstile / Sign-in & security | Yes (runtime) | area, rt |
+| Agent limits (`agent-limits`) | Editorial → General automation | AI & SEO | Agent limits / AI configuration | Yes | area |
+| Run history (`runs`) | Editorial → General automation | AI & SEO | Run history / AI configuration | Yes | area |
+| Ask the Blog (`ask-the-blog`) | Editorial → General automation | AI & SEO | Ask the Blog / AI configuration | Yes (`ask_blog`) | area |
+| MCP (`mcp`) | Editorial → General automation | AI & SEO | MCP / AI configuration | Yes | area, seo |
+| Scoring & rules (`scoring`) | Editorial → SEO | AI & SEO | Scoring & rules / SEO intelligence | Yes | area |
+| Content & links → links, submission (`content`) | Editorial → SEO | AI & SEO | Internal links & submission / SEO intelligence | Yes (SEO document `links`, `submission`) | area |
+| Crawler (`crawler`) | Editorial → SEO | AI & SEO | Crawler / SEO intelligence | Yes | area |
+| Schedules (`schedules`) | Editorial → Publishing | AI & SEO | Schedules / SEO intelligence | Yes | area |
+| Robots.txt & AI crawlers (`robots`) | Editorial → SEO | AI & SEO | Robots.txt & AI crawlers / Search engine controls | Yes (`robots`) | area |
+| Search engine verification (`verification`) | Editorial → SEO | AI & SEO | Search engine verification / Search engine controls | Yes (runtime) | area, rt |
+| IndexNow (`indexnow`) | Editorial → SEO | AI & SEO | IndexNow / Search engine controls | Yes | area |
+| ML & retrieval (`ml`) | Editorial → ML | AI & SEO | ML & retrieval / ML & retrieval | Yes (less the embeddings card) | area |
+| Hybrid RAG (`rag`: collection, status, reindex, test search) | Editorial → ML | AI & SEO | Hybrid RAG / ML & retrieval | Yes (`RAG_COLLECTION`; test search now keeps its query) | area |
+| Profile pictures (`avatars`) | Users & access | Users & access | Profile pictures | Yes (runtime) | area, rt |
+| Test message (`email-test`) | Email | Email & notifications | Test message | Yes | area |
+| Video destinations → switches (`video-destinations`) | Media & storage | Media & storage | Video destinations | Yes (same env names) | area, int |
+| Move media to R2 (`move-media`) | Media & storage | Media & storage | Move media to R2 | Yes | area |
+| Invoices (`invoices`) | Payments & bookings | Payments & bookings | Invoices | Yes (`invoices`) | area |
+| Python practice (`practice`) | Practice | Python practice | Python practice | Yes (`practice`) | area |
+| Backups (`backups`) | System | System & operations | Backups | Yes (`backups`) | area |
+| Cloudflare cache → purge policy (`cloudflare`) | System | System & operations | Cache purging (`cloudflare-purge`) | Yes (`CLOUDFLARE_PURGE_ON_PUBLISH`) | area, int |
+| Data sources → sync and retention (`data`) | Editorial → SEO | System & operations | Data sync (`data`) | Yes (SEO document `sync`) | area, seo |
+| New: Content types & defaults (`content-structure`) | — | Content & publishing | Content types & defaults | Read only (code and records) | area |
+| New: Comments & moderation (`comments`) | — | Content & publishing | Comments & moderation | Read only (Appearance draft) | area |
+| New: Titles & meta templates (`title-templates`) | — | Content & publishing | Titles & meta templates | Read only (Appearance draft) | area |
+| New: History (`editorial-history`) | — | Editorial calendar | History / Reports & history | Links to records pages | area |
+| New: Sign-in & registration (`sign-in`) | — | Users & access | Sign-in & registration | Read only (links to Integrations, Appearance, Users, API keys) | area |
+| New: Sender & notifications (`email-sender`) | — | Email & notifications | Sender & notifications | Read only (`email`, SEO document `reports`, `drafts.digest`) | area |
+
+Settings asked for in the brief that do not exist today and were not invented: default author, default publishing
+status, permalink and canonical defaults, content formatting options, editable editorial guidelines (the style guide is
+generated code; writing profiles are records in Content → Profiles), email templates, admin alert preferences, image
+optimisation and asset retention settings, Google Tag Manager, LinkedIn, news APIs, web search providers, and OAuth
+connections and property pickers for Search Console and GA4.

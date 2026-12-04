@@ -101,7 +101,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(by.ai!.items.map((i) => [i.title, i.heading])).toEqual([["Skills", "Flows & crews"], ["Keywords", "Content"], ["Search performance", "Traffic"]]);
     expect(by.comments!.items.map((i) => i.title)).toEqual(["All comments", "Messages", "Bookings"]);
     expect(by.appearance!.items.map((i) => i.title)).toEqual(["Customise", "Typography & colours"]);
-    expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General", "Editorial calendar"]); // every setting, by category
+    expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General & appearance", "Editorial calendar"]); // every setting, by category
     expect([by.posts!.badge, by.comments!.badge, by.media!.badge]).toEqual([3, 6, 0]);
     // The manual is help, drawn at the foot of the menu.
     expect(help?.href).toBe(HELP_HREF);

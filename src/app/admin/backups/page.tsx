@@ -63,7 +63,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
       <div className="space-y-6">
         {!ready && (
           <Alert tone="info">
-            Backups need a storage bucket. Turn on the destination in <Link href={settingsHref("backups")} className="font-semibold underline">Settings → System → Backups</Link>.
+            Backups need a storage bucket. Turn on the destination in <Link href={settingsHref("backups")} className="font-semibold underline">Settings → System & operations → Backups</Link>.
           </Alert>
         )}
         {active && <BackupActivity key={active.id} initial={operationView(active)} cancel={cancelOperationAction} />}
@@ -171,7 +171,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
         </section>
       </div>
       <SettingsElsewhere href={settingsHref("backups")}>
-        schedule, what a scheduled backup holds, retention, a size limit, encryption and the bucket. Change them in Settings → System → Backups.
+        schedule, what a scheduled backup holds, retention, a size limit, encryption and the bucket. Change them in Settings → System & operations → Backups.
       </SettingsElsewhere>
     </>
   );

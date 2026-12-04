@@ -109,7 +109,7 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
     }),
     timed("Redis (optional)", { group: "Core", env: "REDIS_URL" }, () => redisCheck()),
     timed("Cache bus (Valkey pub/sub)", { group: "Core", env: "CACHE_BUS_REDIS_URL or REDIS_URL" }, async () => cacheBusCheck()),
-    timed("Media storage", { group: "Core", href: "/admin/settings/storage?section=media-storage" }, checkStorage),
+    timed("Media storage", { group: "Core", href: "/admin/settings/integrations?section=media-storage" }, checkStorage),
     timed("Scheduled publishing & IndexNow", { group: "Publishing", href: "/admin/posts?status=scheduled" }, async () => {
       const db = await getDb();
       const [r] = rowsOf<{ scheduled: number; overdue: number }>(
@@ -134,7 +134,7 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
       const failed = usage.failed ?? 0;
       return { status: total > 2 && failed / total > 0.5 ? "degraded" : "ok", detail: `${caps.image.alias}${caps.image.model ? ` → ${caps.image.model}` : ""} · video ${caps.video.enabled ? "on" : "off"} · last 24 h: ${total} job(s), ${usage.completed ?? 0} completed, ${failed} failed` };
     }),
-    timed("Email", { group: "Integrations", href: "/admin/settings/email?section=email" }, async () => {
+    timed("Email", { group: "Integrations", href: "/admin/settings/integrations?section=email" }, async () => {
       // Status from saved settings only: a live check would send an email.
       const e = await emailSummary();
       if (e.envFallback) return { status: "ok", detail: "SMTP from the deployment (SMTP_URL)" };
@@ -144,7 +144,7 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
       if (p.lastError) return { status: "degraded", detail: `${label} · ${String(p.fields.fromEmail)} · last test failed` };
       return { status: "ok", detail: `${label} · ${String(p.fields.fromEmail)} · ${p.testedAt ? "test email succeeded" : "not tested yet"}` };
     }),
-    timed("Cloudflare Turnstile", { group: "Integrations", href: "/admin/settings/access?section=turnstile" }, async () => {
+    timed("Cloudflare Turnstile", { group: "Integrations", href: "/admin/settings/integrations?section=turnstile" }, async () => {
       const t = await turnstileKeys();
       if (!t.siteKey || !t.secret) return { status: "down", detail: "keys missing (Admin → Integrations → Turnstile): sign-in, comments and contact are blocked" };
       const r = await reachable("https://challenges.cloudflare.com/turnstile/v0/api.js");
@@ -249,7 +249,7 @@ export async function calendarProbe(): Promise<Probe> {
 /** The checks added on 2026-11-18 (owner request: "add all the required checks", each with its settings page). */
 function extraChecks(): Promise<Check>[] {
   return [
-    timed("SEO agent (CrewAI flows)", { group: "SEO & AI", href: "/admin/settings/editorial?section=seo-agent" }, async () => {
+    timed("SEO agent (CrewAI flows)", { group: "SEO & AI", href: "/admin/settings/integrations?section=seo-agent" }, async () => {
       const { agentStatus } = await import("./seo-agent/endpoint");
       const { agentToken } = await import("./seo-agent/config");
       const s = await agentStatus();
@@ -262,7 +262,7 @@ function extraChecks(): Promise<Check>[] {
       if (failing.length) return { status: "degraded", detail: `ready · latest run failed in the last 24 h: ${failing.map((f) => `${f.flow} (${f.at} UTC: ${f.error})`).join("; ")}` };
       return { status: "ok", detail: "ready · no flow's latest run failed in the last 24 h" };
     }),
-    timed("LiteLLM (LLM gateway)", { group: "SEO & AI", href: "/admin/settings/editorial?section=llm" }, async () => {
+    timed("LiteLLM (LLM gateway)", { group: "SEO & AI", href: "/admin/settings/integrations?section=llm" }, async () => {
       // D-110: every model call goes through LiteLLM; without it drafting, Improve and reviews use rules only.
       const { checkLlm } = await import("./llm/client");
       const h = await checkLlm();
@@ -272,7 +272,7 @@ function extraChecks(): Promise<Check>[] {
       return { status: "ok", detail: `reachable in ${h.latencyMs} ms · ${h.aliases.length} alias(es) for the key` };
     }),
     ...(["gsc", "ga4"] as const).map((p) =>
-      timed(p === "gsc" ? "Search Console sync" : "Google Analytics 4 sync", { group: "SEO & AI", href: "/admin/settings/editorial?section=search-console" }, async () => {
+      timed(p === "gsc" ? "Search Console sync" : "Google Analytics 4 sync", { group: "SEO & AI", href: "/admin/settings/integrations?section=search-console" }, async () => {
         const { integrationsView } = await import("./seo-intel/queries");
         const st = (await integrationsView()).status[p];
         const status = st.state === "ok" ? "ok" : st.state === "disconnected" ? "not configured" : st.state === "stale" || st.state === "never_synced" ? "degraded" : "down";
@@ -303,7 +303,7 @@ function extraChecks(): Promise<Check>[] {
       const oldest = Number(r?.oldest ?? 0);
       return { status: oldest > 60 || Number(r?.failed ?? 0) > 0 ? "degraded" : "ok", detail: `${r?.queued ?? 0} queued${oldest ? ` (oldest ${oldest} min)` : ""} · ${r?.failed ?? 0} failed in 24 h` };
     }),
-    timed("Social sign-in", { group: "Integrations", href: "/admin/settings/access?section=social" }, async () => {
+    timed("Social sign-in", { group: "Integrations", href: "/admin/settings/integrations?section=social" }, async () => {
       const { activeProviders } = await import("./integrations");
       const p = await activeProviders();
       return p.length ? { status: "ok", detail: p.map((x) => (x === "github" ? "GitHub" : "Google")).join(", ") } : { status: "not configured", detail: "email and password only" };

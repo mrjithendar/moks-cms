@@ -1,5 +1,5 @@
 /**
- * The extra robots.txt rules an admin may add (Settings → Editorial calendar → Robots.txt & AI crawlers, D-124), read line by
+ * The extra robots.txt rules an admin may add (Settings → AI & SEO → Robots.txt & AI crawlers, D-124), read line by
  * line, and the matching rules robots.txt readers apply. Pure and dependency-free: the settings form runs it in the
  * browser for its live preview and errors; the save, /robots.txt and the technical audit run it on the server
  * (lib/seo/robots.ts builds the file from it).

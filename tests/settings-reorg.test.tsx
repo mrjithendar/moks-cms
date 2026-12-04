@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("data-driven category grouping and pinned settings (lib/settings-areas.ts)", () => {
-  it("groups all 13 categories cleanly into the 4 contiguous parent groups and pins frequently used sections", () => {
+  it("groups all 11 categories cleanly into the 4 contiguous parent groups and pins frequently used sections", () => {
     const grouped = groupSettingsCategories(SETTINGS_CATEGORIES);
     expect(grouped.map((g) => g.group)).toEqual(SETTINGS_GROUPS.map((g) => g.id));
     expect(grouped.flatMap((g) => g.categories.map((c) => c.id))).toEqual(SETTINGS_CATEGORIES.map((c) => c.id));
@@ -87,12 +87,12 @@ describe("SettingsDirectory grouped overview, pinned shortcuts, and search", () 
     });
 
     expect(container.textContent).toContain("Frequently used");
-    expect(container.textContent).toContain("Core & site");
-    expect(container.textContent).toContain("Delivery & commerce");
-    expect(container.querySelector('a[href="#settings-group-core"]')).not.toBeNull();
+    expect(container.textContent).toContain("Site & content");
+    expect(container.textContent).toContain("People & delivery");
+    expect(container.querySelector('a[href="#settings-group-site"]')).not.toBeNull();
 
     // Collapsing a group updates aria-expanded
-    const toggle = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Core & site"))!;
+    const toggle = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Site & content"))!;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -105,7 +105,7 @@ describe("SettingsDirectory grouped overview, pinned shortcuts, and search", () 
     act(() => {
       container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    expect(push).toHaveBeenCalledWith("/admin/settings/access?section=turnstile");
+    expect(push).toHaveBeenCalledWith("/admin/settings/integrations?section=turnstile");
 
     act(() => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -132,18 +132,18 @@ describe("SettingsHub collapsible category groups, quick filter, and sticky head
   it("renders collapsible groups, sticky header with description, and quick-filter navigation", () => {
     act(() => {
       root.render(
-        <SettingsHub categories={HUB_CATEGORIES} category="access" section="social">
+        <SettingsHub categories={HUB_CATEGORIES} category="integrations" section="social">
           <p>Social sign-in form</p>
         </SettingsHub>,
       );
     });
 
     const sticky = container.querySelector("[data-settings-sticky-header]")!;
-    expect(sticky.textContent).toContain("Users & access");
-    expect(sticky.textContent).toContain("Social sign-in");
+    expect(sticky.textContent).toContain("Integrations");
+    expect(sticky.textContent).toContain("Google & GitHub sign-in");
 
     // Collapsing a non-active group toggles aria-expanded
-    const deliveryToggle = [...container.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent?.includes("Delivery & commerce"))!;
+    const deliveryToggle = [...container.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent?.includes("People & delivery"))!;
     expect(deliveryToggle.getAttribute("aria-expanded")).toBe("true");
     act(() => deliveryToggle.click());
     expect(deliveryToggle.getAttribute("aria-expanded")).toBe("false");
@@ -151,11 +151,12 @@ describe("SettingsHub collapsible category groups, quick filter, and sticky head
     // Quick-filter narrows navigation and Enter opens the first match
     const filter = container.querySelector<HTMLInputElement>('input[aria-label="Filter settings navigation"]')!;
     typeInto(filter, "cloudflare cache");
-    expect(container.querySelector("nav")?.textContent).toContain("Cloudflare cache");
+    expect(container.querySelector("nav")?.textContent).toContain("Cache purging"); // System & operations' purge policy
+    expect(container.querySelector("nav")?.textContent).toContain("Cloudflare"); // Integrations' zone and token
     act(() => {
       filter.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(push).toHaveBeenCalledWith("/admin/settings/system?section=cloudflare");
+    expect(push).toHaveBeenCalledWith("/admin/settings/integrations?section=cloudflare");
   });
 });
 

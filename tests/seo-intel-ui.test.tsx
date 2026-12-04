@@ -20,9 +20,10 @@ const PAGES: [string, () => Promise<{ default: unknown }>][] = [
   ["analytics", () => import("@/app/admin/(growth)/analytics/page")],
   ["pages", () => import("@/app/admin/(growth)/page-insights/page")],
   ["keywords", () => import("@/app/admin/(growth)/keywords/page")],
-  ["integrations", () => import("@/components/seo/merged/SeoIntegrations").then((m) => ({ default: () => m.SeoIntegrations() }))],
+  // Settings → Integrations → Search Console & GA4 and DataForSEO, Editorial calendar → X topic spikes (one page until D-154).
+  ["integrations", () => import("@/components/seo/merged/SeoIntegrations").then((m) => ({ default: async () => <>{await m.GoogleConnection()}{await m.DataForSeoStatus()}{await m.XTopicSpikesStatus()}</> }))],
   ["sync", () => import("@/app/admin/(growth)/sync/page")],
-  // Settings → Editorial calendar → Data sources (AI & SEO → Settings until 2026-11-26; the old page redirects).
+  // Settings → System & operations → Data sync ("Data sources" until D-154; AI & SEO → Settings until 2026-11-26).
   ["settings", () => import("@/app/admin/(growth)/automation/sections").then((m) => ({ default: async () => m.AI_SEO_RENDERS.data!({}) }))],
   ["recommendations", () => import("@/app/admin/(growth)/recommendations/page")],
   ["content", () => import("@/app/admin/(growth)/content-audit/page")],
