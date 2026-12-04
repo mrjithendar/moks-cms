@@ -5,6 +5,7 @@ off (config.py)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -28,9 +29,23 @@ def setup_tracing(endpoint: str, service_name: str, version: str = "dev") -> boo
     return True
 
 
+TRACEPARENT = re.compile(r"^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$")
+
+
+def valid_traceparent(value: str | None) -> str | None:
+    """A W3C traceparent header as it can be stored with a run (D-147), or None for anything else."""
+    v = (value or "").strip().lower()
+    return v if TRACEPARENT.match(v) and v[3:35] != "0" * 32 else None
+
+
 @contextmanager
-def span(name: str, attrs: dict[str, Any] | None = None) -> Iterator[Any]:
-    with trace.get_tracer("seo-agent").start_as_current_span(name, attributes={k: str(v) for k, v in (attrs or {}).items()}) as s:
+def span(name: str, attrs: dict[str, Any] | None = None, *, parent: str | None = None) -> Iterator[Any]:
+    """A span as the current one. `parent`: a stored W3C traceparent (a run's kickoff, D-147) to continue that trace in
+    another process, e.g. the run's own pod; otherwise the current span is the parent."""
+    from opentelemetry import propagate
+
+    ctx = propagate.extract({"traceparent": parent}) if valid_traceparent(parent) else None
+    with trace.get_tracer("seo-agent").start_as_current_span(name, context=ctx, attributes={k: str(v) for k, v in (attrs or {}).items()}) as s:
         try:
             yield s
         except Exception as e:

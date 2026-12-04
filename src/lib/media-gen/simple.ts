@@ -6,32 +6,63 @@ import { nearestSize } from "./catalog";
  * bunch of options"). The covers of 2026-11 came from the same model (Gemini 3.1 Flash Image at 1K) with one plain
  * prompt at 16:9, before D-112. Since 2026-12-01 the prompt also carried the article's section headings and a look
  * with labels, and the model drew posters of headings with misspelled words, at 3:2. Pure and client-safe: the editor's
- * dialog and the automatic cover of a handed-off draft (lib/seo-intel/handoff.ts) both use it.
+ * one-click featured image and article image (D-147) and the automatic cover of a handed-off draft
+ * (lib/seo-intel/handoff.ts) all use it.
  */
 
-/** A cover's prompt: the one the editor used before D-112. The title, the summary and a plain style line. */
-export function defaultPrompt(title: string, summary: string): string {
-  return [`Editorial cover illustration for a technology article titled "${title.trim() || "Untitled"}".`, summary.trim(), "Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks."].filter(Boolean).join(" ");
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * A cover's prompt: the one the editor used before D-112 (the title, the summary and a plain style line), with the
+ * article's topics (category and up to three tags) as one short line when known, so the subject is the article's.
+ */
+export function defaultPrompt(title: string, summary: string, topics: readonly string[] = []): string {
+  const seen = new Set<string>();
+  const topic = topics
+    .map((t) => clean(t).slice(0, 40))
+    .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+    .slice(0, 4);
+  return [
+    `Editorial cover illustration for a technology article titled "${clean(title) || "Untitled"}".`,
+    clean(summary),
+    topic.length ? `Topic: ${topic.join(", ")}.` : "",
+    "Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
-/** Prompt for an image inside the article: about the text being illustrated, not the whole post (as before D-112). */
+/** How much of the selected text or section an article image's prompt carries: the gist, not the whole section. */
+export const HINT_MAX = 500;
+
+/**
+ * An article image's prompt: the selected text or the section at the cursor (its heading and paragraph), with the
+ * article's title for context, so the image explains that one idea rather than the whole article (or the cover).
+ */
 export function inlinePrompt(title: string, hint: string): string {
+  const h = clean(hint);
+  const gist = h.length > HINT_MAX ? `${h.slice(0, HINT_MAX - 1).replace(/\s+\S*$/, "")}…` : h;
   return [
-    `Illustration for a section of a technology article titled "${title.trim() || "Untitled"}".`,
-    hint.trim() ? `The section is about: ${hint.trim()}` : "",
+    `Illustration for a section of a technology article titled "${clean(title) || "Untitled"}".`,
+    gist ? `The section is about: ${gist}` : "",
+    "Show this one idea as a single clear visual.",
     "Clean, modern, professional explanatory style that makes the idea easy to grasp. No text, letters, logos or watermarks.",
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-/** The shape of every simple image: 16:9, the frame of the site's cards (the closest size the model offers). */
-export const SIMPLE_ASPECT = 16 / 9;
+/** Featured images: 16:9, the frame of the site's cards. Article images: 3:2, the shape of a figure in the text. */
+export const FEATURED_ASPECT = 16 / 9;
+export const ARTICLE_ASPECT = 3 / 2;
+/** Kept for callers of D-146. */
+export const SIMPLE_ASPECT = FEATURED_ASPECT;
 
 /**
- * The job request: the prompt as written, one 16:9 image, no style preset, no prompt rewriting and no review. It still
- * runs as a job of the Image generation flow through LiteLLM, which writes the alt text from the finished image. Every
- * option stays in Media → Generate.
+ * The job request: the prompt as written, one image (16:9 for a cover, 3:2 in the text), no style preset, no prompt
+ * rewriting and no review. It still runs as a job of the Image generation flow through LiteLLM, which writes the alt
+ * text from the finished image. Without the model's sizes (`caps` null) the server picks the size nearest the purpose's
+ * shape (featured 16:9, illustration 3:2). Every option stays in Media → Generate.
  */
 export function simpleRequest(prompt: string, caps: Pick<MediaCapabilities, "image"> | null, extra: { purpose: string; postId?: string | null; pageSlug?: string | null; context?: string }) {
   const sizes = caps?.image.controls?.sizes ?? [];
@@ -40,7 +71,7 @@ export function simpleRequest(prompt: string, caps: Pick<MediaCapabilities, "ima
     purpose: extra.purpose,
     prompt: prompt.trim(),
     source: "prompt" as const,
-    ...(sizes.length ? { size: nearestSize(sizes, SIMPLE_ASPECT) } : {}),
+    ...(sizes.length ? { size: nearestSize(sizes, extra.purpose === "featured" ? FEATURED_ASPECT : ARTICLE_ASPECT) } : {}),
     count: 1,
     mode: "crew" as const,
     enhance: false,

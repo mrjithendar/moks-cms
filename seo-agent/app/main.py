@@ -671,7 +671,16 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.post("/flows/{flow_name}/kickoff", dependencies=[Depends(auth)])
     async def kickoff(flow_name: str, body: Kickoff, request: Request) -> JSONResponse:
-        r = await ctr(request).runner.kickoff(flow_name, body.inputs, triggered_by=body.triggered_by, actor=body.actor, correlation_id=request.headers.get("x-correlation-id"), idempotency_key=request.headers.get("idempotency-key"))
+        r = await ctr(request).runner.kickoff(
+            flow_name,
+            body.inputs,
+            triggered_by=body.triggered_by,
+            actor=body.actor,
+            correlation_id=request.headers.get("x-correlation-id"),
+            idempotency_key=request.headers.get("idempotency-key"),
+            # The caller's trace (the web app's request, D-147): the run continues it, in this process or its own pod.
+            trace_parent=request.headers.get("traceparent"),
+        )
         return JSONResponse(r, status_code=200 if r.get("existing") else 202)
 
     @app.get("/flows/runs", dependencies=[Depends(auth)])

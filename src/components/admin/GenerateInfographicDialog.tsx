@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import type { FeaturedImage } from "@/db/schema";
 import { altFor, blankSpec, LAYOUTS, layoutOf, LIMITS, SHAPES, specProblems, THEMES, type Dropped, type InfographicSpec, type Item, type LayoutId, type ShapeId, type ThemeId } from "@/lib/infographics/spec";
@@ -40,6 +40,7 @@ export function GenerateInfographicDialog({
   defaultShape = "landscape",
   defaultLayout = "auto",
   acceptLabel = "Insert infographic",
+  autoDraft = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -56,6 +57,8 @@ export function GenerateInfographicDialog({
   /** The layout to start with (an image plan's suggestion, D-143); "auto" lets the draft choose. */
   defaultLayout?: LayoutId | "auto";
   acceptLabel?: string;
+  /** Draft from the text as soon as the dialog opens (the editor's "✨ AI image → Infographic", D-147). */
+  autoDraft?: boolean;
 }) {
   const [layout, setLayout] = useState<LayoutId | "auto">(defaultLayout);
   const [shape, setShape] = useState<ShapeId>(defaultShape);
@@ -127,6 +130,16 @@ export function GenerateInfographicDialog({
     }
     setBusy(null);
   }
+
+  // One click from the editor (D-147): the draft starts when the dialog opens; the author then edits every word.
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  });
+  const autoKey = open && autoDraft && canDraft ? "auto" : "";
+  useEffect(() => {
+    if (autoKey) void draftRef.current();
+  }, [autoKey]);
 
   async function cancelDraft() {
     if (!jobId) return;

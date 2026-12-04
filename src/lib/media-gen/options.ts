@@ -1,7 +1,6 @@
 import { storageReady } from "../storage";
-import { offeredDestinations } from "../video-destinations";
 import { mediaGateway } from "./litellm";
-import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
+import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 
 /**
  * Whether the editors show their Generate buttons: a quick check (LiteLLM configured, media storage ready) without a
@@ -16,11 +15,10 @@ export async function generationOptions(): Promise<GenerateOptions> {
     : !storage
       ? "Configure media storage (R2) first."
       : undefined;
-  const destinations = offeredDestinations(env, storage);
+  // D-147: the editors offer a featured image, an article image and an infographic; video is made in Media → Generate.
   return {
     enabled: !reason,
     reason,
-    video: { enabled: !reason, reason, destinations: destinations.some((d) => d.id !== "r2") ? destinations : [] },
     // Drafting: the Visual crew with the SEO agent (D-142), else the web app's own LiteLLM key.
     infographic: { enabled: storage, reason: storage ? undefined : "Infographics are kept in the media library: configure media storage (R2) first.", draft: await (await import("../infographics/jobs")).infographicDraftAvailable(env) },
   };

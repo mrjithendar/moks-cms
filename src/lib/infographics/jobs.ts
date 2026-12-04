@@ -95,7 +95,8 @@ export async function createInfographicJob(actor: Actor, input: DraftInput, deps
   }
   if (!row) throw new Error("job not recorded");
   await audit(actor, "media.infographic.draft", row.id, { mode: "crew", layout: request.layout, focus: Boolean(request.focus) });
-  log.info("infographic draft job created", { jobId: row.id, layout: request.layout });
+  (await import("../metrics")).recordMediaJobSubmitted("infographic_generation");
+  log.info("infographic draft job submitted", { event: "media_job_submitted", jobId: row.id, jobType: "infographic_generation", layout: request.layout, userId: actor.id });
   try {
     await (deps.dispatch ?? dispatch)(row);
   } catch (e) {

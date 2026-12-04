@@ -33,7 +33,8 @@ const { mediaJobHandler } = await import("@/lib/media-gen/direct");
 const { aiLabelsOn, mediaIdOf } = await import("@/lib/media-gen/labels");
 const { resolveImage, storeUpload } = await import("@/lib/media");
 const { requestBody, initialValues } = await import("@/components/admin/media-gen/GenerationForm");
-const { defaultPrompt, simpleRequest } = await import("@/components/admin/GenerateImageDialog");
+const { defaultPrompt, inlinePrompt, simpleRequest } = await import("@/lib/media-gen/simple");
+const jobTypes = await import("@/lib/media-gen/job-types");
 const { imageControls } = await import("@/lib/media-gen/capabilities");
 
 const admin: Actor = { id: "admin", role: "admin", label: "admin@example.com" };
@@ -43,8 +44,6 @@ const ENV = { LITELLM_BASE_URL: "http://litellm.test:4000/v1", LITELLM_API_KEY: 
 const PROMPT = "A calm illustration of three services passing requests to each other";
 let PNG: Buffer;
 
-/** n plain words with no system terms and no figures. */
-const words = (n: number) => `${Array.from({ length: n }, (_, i) => ["the", "team", "wrote", "about", "calm", "ideas", "for", "readers"][i % 8]).join(" ")}.`;
 
 // --- the plan ---------------------------------------------------------------------------------------------------------
 
@@ -71,59 +70,89 @@ describe("reading a text's sections", () => {
   });
 });
 
-describe("planning images", () => {
-  const one = (heading: string, body: string, kind: "article" | "news" | "page" = "article") => plan.planImages({ title: "T", body: `## ${heading}\n${body}`, hasCover: true, kind });
+// D-147: an article image or infographic goes where the author asked for it, however the text changed meanwhile.
+describe("remembering where the author asked for an image", () => {
+  const blocks = [
+    { text: "Intro" },
+    { text: "Setup", heading: { level: 2, text: "Setup" } },
+    { text: "Install the chart with Helm." },
+    { text: "" },
+    { text: "Ingress", heading: { level: 2, text: "Ingress" } },
+    { text: "Kong routes the requests to the pods." },
+  ];
 
-  it("suggests the visual each section's structure calls for", () => {
-    const arch = one("Architecture", `Requests pass the gateway to the cluster, where each pod calls the database. ${words(80)}`);
-    expect(arch.slots).toEqual([expect.objectContaining({ id: "s1-architecture", type: "drawn", layout: "architecture", placement: { kind: "section", index: 1, heading: "Architecture", level: 2, ordinal: 1 } })]);
-    expect(arch.slots[0]!.reason).toContain("gateway, cluster, pod, database");
-    expect(one("Steps", `1. Install it\n2. Configure it\n3. Start it\n\n${words(90)}`).slots[0]).toMatchObject({ type: "drawn", layout: "process" });
-    expect(one("KEDA vs HPA", words(90)).slots[0]).toMatchObject({ layout: "comparison" });
-    expect(one("Release history", `In 2021 it began, in 2022 it grew, in 2023 it settled. ${words(90)}`).slots[0]).toMatchObject({ layout: "timeline" });
-    expect(one("Results", `Latency fell from 90 seconds to 12 seconds, cost dropped 38% and it handled 1,200 messages. ${words(90)}`).slots[0]).toMatchObject({ layout: "stats" });
-    expect(one("Why it matters", words(300)).slots[0]).toMatchObject({ type: "image", purpose: "illustration" });
-    expect(one("Why it matters", words(300), "news").slots[0]).toMatchObject({ type: "image", purpose: "news", title: "Editorial illustration (AI)" });
+  it("keeps the block at the cursor and its section; an empty line counts as the block before it", () => {
+    expect(plan.anchorAt(blocks, 2)).toEqual({ blockIndex: 2, blockText: "Install the chart with Helm.", section: { heading: "Setup", level: 2, ordinal: 1, index: 1 } });
+    expect(plan.anchorAt(blocks, 3).blockIndex).toBe(2);
+    expect(plan.anchorAt(blocks, 0).section).toEqual({ heading: "", level: 0, ordinal: 1, index: 0 });
+    expect(plan.anchorAt(blocks, 99).section.heading).toBe("Ingress");
   });
 
-  it("adds nothing where a visual would not help, and says why", () => {
-    const why = (heading: string, body: string) => one(heading, body).skipped.find((k) => k.heading === heading)?.reason;
-    expect(why("Short", words(40))).toMatch(/^Short \(40 words\)/);
-    expect(why("Has one", `![x](/media/0f8fad5b-d9cb-469f-a165-70867728950e/a.png)\n\n${words(300)}`)).toBe("It already has an image, figure or video.");
-    expect(why("A vs B", `| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n${words(90)}`)).toBe("It compares options in a table already.");
-    expect(why("Plain", words(150))).toBe("No structure a visual would show better than the text.");
-    expect(one("Plain", words(150)).skipped[0]).toEqual({ heading: "Cover", reason: expect.stringContaining("already has one") });
+  it("finds the block again after edits, else the end of its section, else the end of the text", () => {
+    const a = plan.anchorAt(blocks, 2);
+    expect(plan.anchorIndex(blocks, a)).toBe(3); // right after it
+    // Two paragraphs written above it meanwhile: still right after it.
+    const moved = [blocks[0]!, { text: "New paragraph" }, { text: "Another" }, ...blocks.slice(1)];
+    expect(plan.anchorIndex(moved, a)).toBe(5);
+    // The paragraph was rewritten: the end of its section (before "Ingress").
+    const rewritten = blocks.map((b, i) => (i === 2 ? { text: "Use the operator instead." } : b));
+    expect(plan.anchorIndex(rewritten, a)).toBe(4);
+    // The whole section is gone: the end of the text.
+    expect(plan.anchorIndex([blocks[0]!, ...blocks.slice(4)], a)).toBe(3);
   });
 
-  it("suggests a cover only when there is none, never a replacement", () => {
-    const p = plan.planImages({ title: "Moving to KEDA", summary: "We moved 14 consumers.", body: words(50), hasCover: false, kind: "page" });
-    expect(p.slots[0]).toMatchObject({ id: "cover", placement: { kind: "cover" }, purpose: "featured", title: "Featured image (AI)", focus: "Moving to KEDA. We moved 14 consumers." });
-    expect(plan.planImages({ title: "x", body: words(50), hasCover: true, kind: "article" }).slots).toEqual([]);
+  it("says when the section at the cursor already has an image", () => {
+    const md = "## Setup\n![Helm](/media/0f8fad5b-d9cb-469f-a165-70867728950e/a.png)\n\n## Ingress\nText.";
+    expect(plan.sectionHasVisual(md, { heading: "Setup", level: 2, ordinal: 1, index: 1 })).toBe(true);
+    expect(plan.sectionHasVisual(md, { heading: "Ingress", level: 2, ordinal: 1, index: 2 })).toBe(false);
   });
+});
 
-  it("does not repeat a kind of visual, put illustrations side by side, or exceed about one visual per 350 words", () => {
-    const steps = `1. Install it\n2. Configure it\n3. Start it\n\n${words(90)}`;
-    const body = [`## A steps\n${steps}`, `## B steps\n${steps}`, `## C\n${words(300)}`, `## D\n${words(300)}`].join("\n\n");
-    const p = plan.planImages({ title: "T", body, hasCover: true, kind: "article" });
-    expect(p.slots.map((s) => s.id)).toEqual(["s1-process", "s3-illustration"]);
-    expect(p.skipped.map((k) => [k.heading, k.reason])).toEqual([
-      ["Cover", expect.any(String)],
-      ["B steps", "A process visual is already suggested for “A steps”."],
-      ["D", "The section before it already gets an illustration."],
+describe("one-click generation (D-147)", () => {
+  it("names three job types and shows real stages, not a percentage", () => {
+    expect(jobTypes.jobTypeOf({ kind: "image", purpose: "featured" })).toBe("featured_image_generation");
+    expect(jobTypes.jobTypeOf({ kind: "image", purpose: "illustration" })).toBe("article_image_generation");
+    expect(jobTypes.jobTypeOf({ kind: "infographic", purpose: "custom" })).toBe("infographic_generation");
+    const stage = (status: string, step?: string) => jobTypes.jobStage({ kind: "image", status, step });
+    expect([stage("pending"), stage("queued"), stage("running", "prompt"), stage("running", "generate"), stage("reviewing", "review"), stage("running", "metadata"), stage("running", "store"), stage("completed"), stage("failed")]).toEqual([
+      "queued", "queued", "preparing", "generating", "validating", "validating", "storing", "completed", "failed",
     ]);
-    // Sections that already have a visual count against the budget: the weakest suggestion goes.
-    const withImage = `${body}\n\n## E\n![x](/media/0f8fad5b-d9cb-469f-a165-70867728950e/a.png)\n\n${words(100)}`;
-    const q = plan.planImages({ title: "T", body: withImage, hasCover: true, kind: "article" });
-    expect(Math.floor(q.words / plan.VISUAL_WORDS)).toBe(2);
-    expect(q.slots.map((s) => s.id)).toEqual(["s1-process"]);
-    expect(q.skipped.find((k) => k.heading === "C")?.reason).toMatch(/^Enough visuals for \d+ words already/);
+    expect(jobTypes.stagesFor("infographic_generation")).toEqual(["queued", "preparing", "validating", "completed"]);
+    expect(["budget", "invalid_image", "llm_unavailable", "weird", null].map(jobTypes.errorCategory)).toEqual(["budget", "invalid_output", "llm", "other", "unknown"]);
   });
 
-  it("works from the heading and the start of the section, at most 600 characters", () => {
-    const p = one("Why it matters", words(300));
-    expect(p.slots[0]!.focus.startsWith("Why it matters. the team wrote")).toBe(true);
-    expect(p.slots[0]!.focus.length).toBeLessThanOrEqual(plan.FOCUS_MAX);
-    expect(p.slots[0]!.focus.endsWith("…")).toBe(true);
+  it("writes the featured prompt from the title, summary and topics, and the article prompt from the section", () => {
+    expect(defaultPrompt("Ingress on k3s", "How Kong routes traffic.", ["Kubernetes", "kong", "Kong", ""])).toBe(
+      'Editorial cover illustration for a technology article titled "Ingress on k3s". How Kong routes traffic. Topic: Kubernetes, kong. Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.',
+    );
+    const long = inlinePrompt("Ingress on k3s", `Ingress. ${"Kong routes the requests to the pods. ".repeat(30)}`);
+    expect(long).toContain("The section is about: Ingress. Kong routes");
+    expect(long).toContain("Show this one idea as a single clear visual.");
+    expect(long.length).toBeLessThan(800);
+  });
+
+  it("makes a featured image at 16:9 and an article image at 3:2, each a job of its own type", async () => {
+    const featured = await jobs.createJob(person(author), simpleRequest(defaultPrompt("Ingress on k3s", "How Kong routes traffic."), null, { purpose: "featured" }), await deps());
+    expect(featured.job).toMatchObject({ jobType: "featured_image_generation", stage: "queued", request: expect.objectContaining({ size: "1376x768", enhance: false, review: false }) });
+    await jobs.finish(featured.job.id, "cancelled");
+    const article = await jobs.createJob(person(author), simpleRequest(inlinePrompt("Ingress on k3s", "Kong routes the requests."), null, { purpose: "illustration" }), await deps());
+    expect(article.job).toMatchObject({ jobType: "article_image_generation", requestedCount: 1, request: expect.objectContaining({ size: "1264x848" }) });
+  });
+
+  it("does not let an infographic draft hold an image generation's place", async () => {
+    await db.insert(schema.mediaGenerationJob).values({ kind: "infographic", userId: "author", status: "running", prompt: "draft", dedupeKey: "draft-1" });
+    const { job } = await jobs.createJob(person(author), simpleRequest(defaultPrompt("A title", "A summary."), null, { purpose: "featured" }), await deps());
+    expect(job.status).toBe("pending");
+  });
+
+  it("records who approved which image, only for the job's author or an admin", async () => {
+    const { job } = await jobs.createJob(person(author), { kind: "image", prompt: PROMPT, mode: "direct" }, { caps: (await deps()).caps });
+    const [queued] = await db.select().from(schema.job).where(eq(schema.job.kind, "media_generation"));
+    await mediaJobHandler({ fetchImpl: proxy.fetchImpl })(queued!.payload as Record<string, unknown>);
+    const output = (await jobs.jobDetail(author, job.id)).outputs[0]!;
+    await expect(jobs.markUsed({ id: "other", role: "author", label: "o@example.com" }, output.id, "inline")).rejects.toMatchObject({ status: 404 });
+    expect(await jobs.markUsed(author, output.id, "inline")).toEqual({ ok: true });
+    expect(await db.select().from(schema.auditLog)).toEqual(expect.arrayContaining([expect.objectContaining({ action: "media.generate.used", target: output.mediaId })]));
   });
 });
 
@@ -368,18 +397,24 @@ describe("metrics", () => {
     const [queued] = await db.select().from(schema.job).where(eq(schema.job.kind, "media_generation"));
     await mediaJobHandler({ fetchImpl: proxy.fetchImpl })(queued!.payload as Record<string, unknown>);
     expect((await jobs.jobDetail(author, job.id)).status).toBe("completed");
-    await db.insert(schema.mediaGenerationJob).values({ kind: "image", userId: "author", status: "failed", prompt: "p", errorCode: "budget", dedupeKey: "x" });
+    const [failing] = await db.insert(schema.mediaGenerationJob).values({ kind: "image", userId: "author", status: "running", prompt: "p", dedupeKey: "x" }).returning();
+    await jobs.finish(failing!.id, "failed", { code: "budget", message: "LiteLLM refused: budget" });
 
     const { renderMetrics } = await import("@/lib/metrics");
     const text = await renderMetrics();
-    expect(text).toMatch(/jithendar_media_backend_requests_total\{endpoint="images",outcome="ok"\} \d+/);
-    expect(text).toContain('jithendar_media_backend_request_duration_seconds_count{endpoint="images"}');
-    expect(text).toContain('jithendar_media_jobs_24h{kind="image",status="completed"} 1');
-    expect(text).toContain('jithendar_media_job_failures_24h{kind="image",error_code="budget"} 1');
-    expect(text).toContain('jithendar_media_jobs_active{kind="image"} 0');
-    expect(text).toContain('jithendar_media_cost_usd_24h{kind="image"} 0.03');
-    expect(text).toContain("jithendar_media_ai_generated_files 1");
-    expect(text).toMatch(/jithendar_media_job_queue_wait_seconds_24h\{kind="image",stat="max"\} [\d.]+/);
+    expect(text).toMatch(/moks_media_litellm_requests_total\{model_alias="moks-cms-image",endpoint="images",status="ok"\} \d+/);
+    expect(text).toContain('moks_media_generation_duration_seconds_count{model_alias="moks-cms-image",endpoint="images"}');
+    expect(text).toMatch(/moks_media_jobs_total\{job_type="article_image_generation"\} \d+/);
+    expect(text).toMatch(/moks_media_jobs_completed_total\{job_type="article_image_generation"\} \d+/);
+    expect(text).toMatch(/moks_media_jobs_failed_total\{job_type="article_image_generation",error_category="budget"\} \d+/);
+    expect(text).toContain('moks_media_job_duration_seconds_count{job_type="article_image_generation",status="completed"}');
+    expect(text).toContain('moks_media_queue_wait_seconds_count{job_type="article_image_generation"}');
+    expect(text).toMatch(/moks_media_assets_stored_total\{job_type="article_image_generation"\} \d+/);
+    expect(text).toContain('moks_media_jobs_active{job_type="featured_image_generation"} 0');
+    expect(text).toContain('moks_media_oldest_active_job_seconds{job_type="featured_image_generation"} 0');
+    expect(text).toContain('moks_media_worker_pods_active{flow="image_generation_flow",status="running"} 0');
+    expect(text).toContain("moks_media_ai_generated_files 1");
+    expect(text).not.toContain("jithendar_media_");
     expect(text).not.toContain(KEY);
     expect(text).not.toContain(PROMPT);
   });

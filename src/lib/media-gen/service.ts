@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { log } from "../log";
+import { jobLog } from "./job-log";
 import { inspectImage, mediaSrc, sanitizeFilename, sniffContentType } from "../media";
 import { copyObject, deleteObject, getObject, headObject, mediaObjectKey, normaliseContext, putObject, tempObjectKey } from "../storage";
 import { mediaCapabilities, mediaLimits, type ImageControls, type VideoControls } from "./capabilities";
@@ -115,6 +116,7 @@ export async function generateImageCandidates(job: JobRow, input: { prompt: stri
   let requests = 0;
   let cost: number | null = null;
   const started = Date.now();
+  log.info("LiteLLM image request started", jobLog(job, { event: "media_litellm_request", attempt: input.attempt, count: want, size: req.size ?? null, modelAlias: gw.imageModel }));
   while (outputs.length < want && requests < want) {
     const n = Math.min(controls.perRequest, want - outputs.length);
     let result;
@@ -172,7 +174,7 @@ export async function generateImageCandidates(job: JobRow, input: { prompt: stri
   await addUsage(job.id, { requests, images: outputs.length, costUsd: cost });
   await dropIfEnded(job.id);
   if (!outputs.length) throw new MediaGenError("invalid_image", 502);
-  log.info("images generated", { jobId: job.id, attempt: input.attempt, images: outputs.length, requests, latencyMs: Date.now() - started });
+  log.info("images generated", jobLog(job, { event: "media_image_generated", attempt: input.attempt, images: outputs.length, requests, durationMs: Date.now() - started, size: req.size ?? null }));
   return outputs;
 }
 

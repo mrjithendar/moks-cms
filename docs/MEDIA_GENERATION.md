@@ -52,20 +52,43 @@ guessed from a model's name; you declare it:
 Check each option once with your model: what LiteLLM passes on differs by provider. A slow model or several large
 images may also need a longer "Image request timeout" (Generation limits; 90 s per request unless set).
 
-## The editor's Generate (D-146, 2026-12-04)
+## In the editor: featured image, article image, infographic (D-147)
 
-The ✨ Generate buttons in the post and page editors (the cover, an image in the text, a Plan images suggestion) and the
-automatic cover of a calendar draft send one simple request (`src/lib/media-gen/simple.ts`): **one prompt box**,
-prefilled with the title and summary and a plain style line (*"Editorial cover illustration for a technology article
-titled "…". <summary>. Clean, modern, professional style suitable for a blog header. No text, letters, logos or
-watermarks."*), sent **as written**, **one 16:9 image**, no style preset, no prompt rewriting, no review. The job still
-runs in image_generation_flow through LiteLLM, and the flow writes the alt text from the finished image.
+The post and page editors offer exactly three things, each a background job, none with settings:
 
-Why: the covers the owner liked (2026-11) came from the same model (Gemini 3.1 Flash Image at 1K) with exactly that
-prompt at 16:9 (1376×768). Since 2026-12-01 the prompt also carried the article's section headings and a look with
-labels, and the model drew posters of headings with misspelled words, at 3:2. For a Gemini model LiteLLM's exact 16:9
-size is offered (`1376x768`, see `media_controls` below; an admin's own `sizes` still win). Every option (looks,
-purposes, "Improve my prompt with AI", review, count, shape) stays in **Media → Generate**.
+| | Where | What happens |
+|---|---|---|
+| **Featured image** | Featured image → **✨ Generate featured image** (one click) | one 16:9 image (Gemini 1K: 1376×768) from the title, summary, category and tags |
+| **Article image** | toolbar **✨ AI image** (or `/` → Article image, or the image picker's Generate) → *Article image* | one 3:2 image (1264×848) of the selected text or the section at the cursor, with the title for context |
+| **Infographic** | toolbar **✨ AI image** → *Infographic* | the dialog opens and drafts at once from the section (the Visual crew, a job of kind `infographic`); the author edits every word, previews and inserts; the site draws it |
+
+The image prompts (`src/lib/media-gen/simple.ts`) are the ones the covers the owner liked came from (2026-11, D-146):
+*"Editorial cover illustration for a technology article titled "…". <summary>. Topic: <category>, <tags>. Clean, modern,
+professional style suitable for a blog header. No text, letters, logos or watermarks."*, and for an article image
+*"Illustration for a section of a technology article titled "…". The section is about: <heading and paragraph, ≤ 500
+characters>. Show this one idea as a single clear visual. …"*. Sent **as written**: no style preset, no prompt rewriting,
+no review, one image. The run writes alt text, caption and tags from the finished image. Every other option stays in
+**Media → Generate**; video is made there only.
+
+**The status card** (`MediaJobCard`) shows the job type and its real stages (Queued → Preparing content → Generating
+image → Validating result → Saving image → Completed; an infographic: Queued → Preparing content → Validating result →
+Completed), when it started and for how long, and why it failed. Cancel while it runs; Try again after a failure. Done:
+the image, its alt text (editable, required), **Use as cover** / **Insert image**, **Regenerate** (the same request as a
+new job) or **Dismiss**. The author keeps writing meanwhile: the article image's card sits above the text.
+
+**Where an article image or infographic goes.** When the author asks, the block at the cursor (its text) and its section
+are remembered (`anchorAt`, `src/lib/media-gen/plan.ts`); when the result is approved, that block is found again by its
+text, nearest its old position, and the image goes right after it; if it was rewritten, at the end of its section; if
+the section is gone, at the end. The chooser says when the section already has an image.
+
+**Approval.** Nothing in the post changes until the author approves and saves; an existing cover is replaced only by
+**Use as cover**. Approving is recorded (audit `media.generate.used`, log `media_asset_approved`) through
+`POST /api/admin/media-gen/outputs/{id}/used`.
+
+**Job types.** Derived from the job, no column: `featured_image_generation` (an image job, purpose featured),
+`article_image_generation` (any other image job), `infographic_generation` (kind infographic), `video_generation`
+(Media → Generate). Every job view has `jobType` and `stage`. An infographic draft no longer holds an image
+generation's place in the per-author concurrency limit (it is a text job).
 
 ## How a job runs
 
@@ -140,34 +163,12 @@ and is cut at a sentence if the rewrite still fails; the crew's avoid list is ke
 without "(e.g. …)" asides, because image models tend to draw what a prompt names. "Improve my prompt with AI" off skips
 all of this and sends the person's words.
 
-## Plan images (D-143)
-
-🧭 in the post and page editors' toolbar works out, from the text being written (saved or not), where a visual would
-help, and lists it: one suggestion per top-level section at most, each with the reason, and every section it leaves out
-with its reason. No model is called for the plan (`src/lib/media-gen/plan.ts`, pure):
-
-| The section has | Suggested | Made by |
-|---|---|---|
-| system terms and an architecture heading ("Architecture", "How it works", "Pipeline"…), or many terms | Architecture diagram | the site draws it (infographic layout `architecture`), with the article's own names |
-| 3+ numbered steps | Process infographic | drawn |
-| a heading that compares options (no table) | Comparison infographic | drawn |
-| dates or versions in order | Timeline infographic | drawn |
-| 4+ figures | Key numbers infographic | drawn |
-| 250+ words and none of the above | one illustration (News illustration for news) | the image model, through the Visual crew |
-| no cover | a cover | the image model |
-
-It never suggests replacing a cover, and skips short sections (under 80 words), sections that already have an image,
-figure, gallery or video, sections with a table, a second drawing of the same layout, an illustration straight after
-another, and more than about one visual per 350 words (sections that already have one count). Starting a suggestion
-opens the usual Generate image or Make an infographic dialog with the section as its focus; what the author accepts
-(with its alt text) goes at the end of that section, found by its heading, in both the visual and the Markdown mode.
-The post or page changes only when it is saved.
-
 ## Infographics (D-141)
 
 Infographics are **drawn by the web app**, not by the image model, so every label and number is exactly what the
 author wrote. In the post and page editors: 📊 in the toolbar or Insert → *Infographic* (inline; portrait by default).
 (The Featured image panel's *Make an infographic cover* / *Use an infographic instead* was removed on 2026-12-04, D-146.)
+Since D-147 the editor's entry is **✨ AI image → Infographic**, which opens the dialog and drafts at once.
 
 1. Choose a layout (key numbers, process or steps, comparison, timeline, checklist or takeaways, architecture or flow,
    or "Choose for me"),
@@ -205,8 +206,7 @@ and emoji make next/og fetch a font).
   the page's title, description and text as the article, and History can be filtered by page. A job is for a post or a
   page, never both. The page editor sends it for saved pages.
 - **News illustration** (purpose `news`): an editorial illustration (Editorial look) that must never pass for a
-  photograph of a real event or person; the Photorealistic and Cinematic looks are refused for it. Plan images
-  suggests it for news stories.
+  photograph of a real event or person; the Photorealistic and Cinematic looks are refused for it (Media → Generate).
 - **“AI-generated” label.** `media.ai_generated` is true for images and videos a model made (a kept generation, a news
   desk AI cover; migration 0067 filled it for existing rows). Readers see a small "AI-generated" label on such images in
   articles and pages (`ContentImage`) and on listing cards (`CoverImage`). Drawn infographics and uploads are never
@@ -227,16 +227,39 @@ site, jobs at once per author and (optionally) for the site, attempts, timeouts.
 requests, files, sizes, duration, attempts, and LiteLLM's reported cost when it reports one (image calls usually do;
 video often does not). Budgets in money are LiteLLM's.
 
-## Metrics (D-143)
+## Logs, metrics and traces (D-147)
 
-Per pod, around every call to LiteLLM's media API: `jithendar_media_backend_requests_total{endpoint, outcome}` and
-`jithendar_media_backend_request_duration_seconds{endpoint}` (endpoint `images`, `edits`, `videos`, `video_status`,
-`video_content`, `model_info`; outcome `ok` or the error code). From the database, the same on every replica:
-`jithendar_media_jobs_active{kind}`, `jithendar_media_jobs_24h{kind, status}`, `jithendar_media_job_failures_24h{kind,
-error_code}`, `jithendar_media_job_queue_wait_seconds_24h{kind, stat}` and `jithendar_media_job_run_seconds_24h{kind,
-stat}` (avg, max), `jithendar_media_job_restarts_24h{kind}`, `jithendar_media_job_retries_24h{kind}`,
-`jithendar_media_cost_usd_24h{kind}`, `jithendar_media_ai_generated_files` and `_bytes`. Logs carry the job id; the
-crew's spans and model calls are in AI & SEO → Runs and Jaeger. No prompt, key, user or job id is a label.
+**Logs.** Every job event is one JSON line from the web app with `event` and the job's fields (`jobId`, `jobType`,
+`flow`, `runId`, `articleId`, `userId`, `modelAlias`, `resolvedModel`, `status`, `retryCount`, `errorCode`, `durationMs`):
+`media_job_submitted`, `media_job_queued`, `media_job_started`, `media_litellm_request`, `media_image_generated`,
+`media_job_retried`, `media_asset_stored`, `media_asset_approved`, `media_job_completed`, `media_job_failed`,
+`media_job_cancelled`; the flow-run pod logs its steps (`flow_step`, `media_job`, `media_generated`, `media_stored`) with
+the run id. Never a prompt, article text or key. In Loki only the collector's allow-listed fields remain
+(docs/OBSERVABILITY.md); the whole line is in `kubectl logs`.
+
+**Metrics** (web app, `/metrics`, job `jithendar-com`). Labels are bounded: `job_type`, `status`, `model_alias`,
+`endpoint`, `error_category`, `reason`.
+
+| Metric | Type |
+|---|---|
+| `moks_media_jobs_total{job_type}`, `…_jobs_completed_total{job_type}`, `…_jobs_failed_total{job_type, error_category}`, `…_jobs_cancelled_total{job_type}` | counters |
+| `moks_media_job_duration_seconds{job_type, status}` (request → end), `moks_media_queue_wait_seconds{job_type}` (request → runner start) | histograms |
+| `moks_media_litellm_requests_total{model_alias, endpoint, status}`, `moks_media_litellm_errors_total{model_alias, endpoint, error_category}` | counters |
+| `moks_media_generation_duration_seconds{model_alias, endpoint}` (LiteLLM's answer) | histogram |
+| `moks_media_generation_retries_total{job_type, reason}` (restart: a new runner; attempt: generated again) | counter |
+| `moks_media_assets_stored_total{job_type}` | counter |
+| `moks_media_infographic_render_duration_seconds{shape, outcome}` | histogram |
+| `moks_media_jobs_active{job_type}`, `moks_media_oldest_active_job_seconds{job_type}`, `moks_media_worker_pods_active{flow, status}`, `moks_media_ai_generated_files`, `moks_media_ai_generated_bytes` | gauges from the database |
+
+**Traces.** One trace per job: the request (`media.job.create`) → the kickoff (traceparent) → the run's root span
+`flow.image_generation_flow` in its own pod (the agent stores the kickoff's traceparent in the run's `definition` and
+continues it) → its steps and model calls → each callback to the web app (`seo-agent.callback`, with the LiteLLM call
+and `media.store` with the R2 calls under it).
+
+**Dashboard and alerts.** Grafana *Jithendar.com / MOKS-CMS – AI Media Generation* (mrjithendar/monitoring
+`dashboards/private/Jithendar.com/jithendar-com-ai-media.json`), filters job type, model alias and status. Alerts in
+k8s-deployments (`alerts.yml` group `moks-cms-media`): MoksMediaHighFailureRate, MoksMediaQueueBacklog,
+MoksMediaWorkerPodFailures, MoksMediaLiteLLMErrors, MoksMediaLongRunningJob.
 
 ## Review 2026-12-03 (D-143)
 
@@ -257,12 +280,12 @@ suggestions at once is not offered (one image at a time); the news desk's legacy
 | Options from LiteLLM, limits, presets | `src/lib/media-gen/capabilities.ts`, `catalog.ts` |
 | Generation service (call, validate, store, keep) | `src/lib/media-gen/service.ts` |
 | Jobs, watchdog, history, featured image | `src/lib/media-gen/jobs.ts`, `direct.ts`, `usage.ts` |
-| Image plans (D-143) | `src/lib/media-gen/plan.ts`, `src/components/admin/media-gen/ImagePlanDialog.tsx`, `editor/BlockEditor.tsx` |
+| Editor workflow (D-147) | `src/lib/media-gen/{simple,job-types,plan}.ts`, `src/components/admin/media-gen/MediaJobCard.tsx`, `CoverImagePicker.tsx`, `editor/BlockEditor.tsx` |
 | AI labels (D-143) | `src/lib/media-gen/labels.ts`, `src/components/ContentImage.tsx`, `CoverImage.tsx`, `src/lib/content/db-source.ts` |
-| Metrics (D-143) | `src/lib/metrics.ts` (`recordMediaBackend`, `mediaGauges`) |
+| Logs, metrics (D-147) | `src/lib/media-gen/job-log.ts`, `src/lib/metrics.ts` (`recordMedia*`, `mediaGauges`) |
 | Agent callbacks | `src/lib/media-gen/callbacks.ts` (routes in `src/lib/seo-agent/internal-server.ts`) |
 | Admin API | `src/app/api/admin/media-gen/…` |
-| UI | `src/app/admin/media/generate/`, `src/components/admin/media-gen/`, `GenerateImageDialog.tsx`, `GenerateVideoDialog.tsx`, Settings section `media-generation` |
+| UI | `src/app/admin/media/generate/`, `src/components/admin/media-gen/`, Settings section `media-generation` |
 | Crew and flows | `seo-agent/app/crews/visual.py`, `seo-agent/app/flows/media.py` |
 | Schema | migrations `0047_media_generation_jobs.sql`, `0066_media_job_infographic.sql`, `0067_media_ai_generated.sql` |
 

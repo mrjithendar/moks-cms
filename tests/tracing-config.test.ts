@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { context, trace, TraceFlags, type SpanContext } from "@opentelemetry/api";
 import { fetchInstrumentationConfig, outboundHost, outboundSpanNames, requestSampler } from "@/lib/tracing-config";
 import { loggedPath } from "@/lib/request-log";
+
+vi.mock("server-only", () => ({}));
 
 const SAMPLED = 2;
 const NOT_RECORD = 0;
@@ -60,5 +62,50 @@ describe("access log paths", () => {
     expect(loggedPath("/invoice/kJ8sQ2xYb7Lr0PzVn4TqWm1Ue9Ac3Df6Gh5Ij8Kl2Mo/pdf")).toBe("/invoice/:token/pdf");
     expect(loggedPath("/blog/reset-password")).toBe("/blog/reset-password");
     expect(loggedPath("/api/auth/get-session")).toBe("/api/auth/get-session");
+  });
+});
+
+// D-147: a generation job is one trace. The web app hands its trace context to the cluster's own services (the SEO
+// agent, LiteLLM), never to third parties, and the agent client adds it to every call (its address may come from the
+// admin's saved endpoint, which the fetch instrumentation cannot know).
+describe("trace context for generation jobs (D-147)", () => {
+  it("goes to the SEO agent and LiteLLM as well as the practice executor", () => {
+    expect(fetchInstrumentationConfig({ SEO_AGENT_URL: "http://seo-agent.jithendar:8080/", LITELLM_BASE_URL: "http://litellm.rag.svc.cluster.local:4000/v1", PRACTICE_EXECUTOR_URL: "not a url" }).propagateContextUrls).toEqual([
+      "http://seo-agent.jithendar:8080/",
+      "http://litellm.rag.svc.cluster.local:4000/v1/",
+    ]);
+  });
+
+  it("is sent with a flow kickoff, so the run (in its own pod) continues the request's trace", async () => {
+    const { propagation, ROOT_CONTEXT } = await import("@opentelemetry/api");
+    const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const spanId = "00f067aa0ba902b7";
+    const active = trace.setSpanContext(ROOT_CONTEXT, { traceId, spanId, traceFlags: 1 });
+    // A minimal context manager and W3C propagator (the SDK's are not test dependencies).
+    context.setGlobalContextManager({ active: () => active, with: (_c, fn, thisArg, ...args) => fn.call(thisArg, ...args), bind: (_c, target) => target, enable() { return this; }, disable() { return this; } });
+    propagation.setGlobalPropagator({
+      inject: (c, carrier, setter) => {
+        const sc = trace.getSpanContext(c);
+        if (sc) setter.set(carrier, "traceparent", `00-${sc.traceId}-${sc.spanId}-01`);
+      },
+      extract: (c) => c,
+      fields: () => ["traceparent"],
+    });
+    try {
+      const seen: { url: string; headers: Headers }[] = [];
+      const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+        seen.push({ url: String(url), headers: new Headers(init.headers) });
+        if (String(url).endsWith("/healthz")) return Response.json({ ok: true, version: "1.0.0" });
+        return Response.json({ run_id: "run-1", status: "queued", existing: false }, { status: 202 });
+      }) as unknown as typeof fetch;
+      const { kickoff } = await import("@/lib/seo-agent/client");
+      const env = { SEO_AGENT_URL: "http://seo-agent.test:8080", SEO_AGENT_TOKEN: "t".repeat(40), SEO_ORCHESTRATOR: "crewai" };
+      await kickoff("image_generation_flow", { job_id: "j" }, {}, { env, fetchImpl });
+      const call = seen.find((s) => s.url.endsWith("/flows/image_generation_flow/kickoff"))!;
+      expect(call.headers.get("traceparent")).toBe(`00-${traceId}-${spanId}-01`);
+    } finally {
+      context.disable();
+      propagation.disable();
+    }
   });
 });
