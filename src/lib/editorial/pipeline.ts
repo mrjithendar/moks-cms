@@ -237,8 +237,17 @@ const readySelect = () => sql`
         and f->>'severity' = 'error'), 0) as agent_errors
   from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null`;
 
-/** Images: done when the post has its cover and no image job for it is still running. */
+/**
+ * Images: the owner's article images and infographics are requested once (images.ts) and inserted as they finish;
+ * done when the post has its cover and no image job for it is still running. Only the cover is required.
+ */
 async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>): Promise<void> {
+  const { requestPipelineImages, settlePipelineImages, imagesNote } = await import("./images");
+  if (!Array.isArray(item.brief?.images)) {
+    const requested = await requestPipelineImages(db, item, await actor());
+    if (requested.length) item = { ...item, brief: { ...(item.brief ?? {}), images: requested } };
+  }
+  const settled = await settlePipelineImages(db, item, await actor());
   const [jobs] = rowsOf<{ active: number; failed_featured: string | null; any_featured: boolean }>(
     await db.execute(sql`
       select count(*) filter (where status in ('pending', 'queued', 'running', 'reviewing'))::int as active,
@@ -246,10 +255,11 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>):
         bool_or(purpose = 'featured') as any_featured
       from media_generation_job where post_id = ${item.post_id}`),
   );
-  const active = Number(jobs?.active ?? 0);
+  const active = Math.max(Number(jobs?.active ?? 0), settled.pending);
   if (active > 0) return noteOn(db, item.id, `Waiting for ${active} image job${active === 1 ? "" : "s"}.`);
-  if (item.featured) {
-    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: null });
+  const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
+  if (cover?.featured ?? item.featured) {
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: imagesNote(settled), detail: settled.images.length ? { images: settled.images.map((i) => ({ kind: i.kind, section: i.target.heading, status: i.status, mediaId: i.mediaId ?? null })) } : undefined });
     return;
   }
   const last = jobs?.failed_featured ?? null;
