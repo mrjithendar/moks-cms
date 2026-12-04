@@ -5,9 +5,11 @@
                       and immediately triggers `new_article_flow` (followed by `image_generation_flow` and
                       scheduled publishing on handoff).
     news_ingest_flow  manual "fetch now" / test sources outside a content flow.
+    news_train_flow   retrains the topic classifier that ingest uses (and the ranker, given enough review decisions);
+                      a new model serves only when it scores better. Content topics → Retrain now / Bootstrap labels.
 
-Legacy per-story news flows (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_train_flow`,
-`news_style_review_flow`, `news_playground_flow`) have been removed: all drafting runs through `new_article_flow`,
+Legacy per-story news flows (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_style_review_flow`,
+`news_playground_flow`) have been removed: all drafting runs through `new_article_flow`,
 all featured images run through `image_generation_flow`, and all scheduling/publishing runs through the Editorial
 Calendar.
 """
@@ -56,6 +58,11 @@ class NewsIngestInput(_In):
     actor: str | None = Field(default=None, max_length=200)
 
 
+class NewsTrainInput(_In):
+    bootstrap: bool = False  # Claude labels up to 1,000 unlabelled items first (the only model calls this flow makes)
+    actor: str | None = Field(default=None, max_length=200)
+
+
 # --- states ---------------------------------------------------------------------------------------------------------
 
 
@@ -81,6 +88,11 @@ class NewsJobState(NewsState):
 class NewsIngestState(NewsState):
     source_ids: list[str] = Field(default_factory=list)
     force: bool = True
+    actor: str | None = None
+
+
+class NewsTrainState(NewsState):
+    bootstrap: bool = False
     actor: str | None = None
 
 
@@ -439,7 +451,39 @@ class NewsIngestFlow(NewsHelpers, SeoFlow[NewsIngestState]):
                 s.outcome = "failed"
 
 
+# --- news_train_flow ------------------------------------------------------------------------------------------------
+
+
+@persist(INSTANCE_ONLY)
+class NewsTrainFlow(NewsHelpers, SeoFlow[NewsTrainState]):
+    """Retrains the topic classifier ingest uses to file stories under topics (desk.train_models). Without a serving
+    classifier, ingest falls back to keyword rules and then Claude for every cluster the rules miss."""
+
+    FLOW: ClassVar[str] = "news_train_flow"
+
+    @start()
+    async def train(self) -> None:
+        async with self.step("train"):
+            s = self.state
+            d = await self.desk()
+            rec, _ = await self.open_run(d, kind="train", job=None, trigger="cron" if s.triggered_by == "cron" else "manual", actor=s.actor)
+            # Bootstrap labelling is booked to this run under the global news budget, like ingest's topic fallback.
+            d = nd.with_news_llm(d, [rec.run_id], job=None, enabled=d.news.enabled)
+            try:
+                s.result = await nd.train_models(d, rec, bootstrap=s.bootstrap)
+                await self.close_run(d, rec, "succeeded")
+                s.outcome = "done"
+            except BudgetExceeded as e:
+                await self.close_run(d, rec, "paused_budget", e.detail)
+                s.outcome = "paused_budget"
+            except Exception as e:
+                s.errors.append(f"{type(e).__name__}: {str(e)[:300]}")
+                await self.close_run(d, rec, "failed", s.errors[-1])
+                s.outcome = "failed"
+
+
 NEWS_INPUTS: dict[str, type[BaseModel]] = {
     "news_job_flow": NewsJobInput,
     "news_ingest_flow": NewsIngestInput,
+    "news_train_flow": NewsTrainInput,
 }

@@ -28,6 +28,7 @@ FLOWS = {
     "report_flow",
     "news_job_flow",
     "news_ingest_flow",
+    "news_train_flow",
     "seo_ml_flow",
     "promotion_flow",
     "content_ideas_flow",

@@ -40,6 +40,7 @@ export const FLOWS: FlowInfo[] = [
   F("custom_flow", "Custom flow", "Custom", "yes", "Runs a flow you made from crews (Flows → Custom flows): its custom crews, conditions and drafts for review. It never publishes."),
   F("news_job_flow", "News discovery flow", "Content flows", "yes", "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."),
   F("news_ingest_flow", "Content ingest", "Content flows", "yes", "Fetches and stores items from the content sources."),
+  F("news_train_flow", "News topic training", "Content flows", "yes", "Retrains the topic classifier news ingest uses to file stories under the content topics (and the ranker once there are enough review decisions). A new model serves only when it scores better. AI & SEO → Content topics → Retrain now starts it; Bootstrap labels with Claude first labels up to 1,000 items."),
   F("reindex_flow", "Reindex", "Maintenance", "yes", "Rebuilds the article search index the agents and Ask the Blog use."),
   F("rag_reindex_flow", "Hybrid RAG reindex", "Maintenance", "yes", "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → AI & SEO → Hybrid RAG → Reindex all posts starts it."),
   F("editorial_discovery_flow", "Topic discovery", "Content", "yes", "Finds topics for the editorial calendar: X trends and searches (only the endpoints this account may call), the content sources' stories and Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published. Settings → Editorial calendar → Topic discovery."),
@@ -91,6 +92,7 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
   "editorial_discovery_flow",
   "editorial_selection_flow",
   "editorial_feedback_flow",
+  "news_train_flow",
   "image_generation_flow",
   "video_generation_flow",
 ];

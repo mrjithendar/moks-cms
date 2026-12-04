@@ -355,6 +355,24 @@ describe("guards", () => {
     expect(pub.indexOf("newsPublishPatch")).toBeGreaterThan(pub.indexOf("async function publishNewArticle"));
   });
 
+  it("Content topics → Retrain now / Bootstrap labels starts news_train_flow (it answered 410 after #273)", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", (async (u: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(u), body: init?.body ? JSON.parse(String(init.body)) : null });
+      return Response.json({ run_id: "00000000-0000-4000-8000-0000000000bb", status: "queued", existing: false }, { status: 202 });
+    }) as typeof fetch);
+    currentUser = { id: "admin", role: "admin", email: "admin@example.com", name: "Admin" } as SessionUser;
+    const { POST } = await import("@/app/api/admin/news/topics/route");
+    const post = (body: unknown) => POST(new Request("https://jithendar.com/api/admin/news/topics", { method: "POST", body: JSON.stringify(body), headers: { origin: "https://jithendar.com", host: "jithendar.com", "content-type": "application/json" } }), { params: Promise.resolve({}) });
+    const r = await post({ retrain: true, bootstrap: true });
+    expect(r.status).toBe(202);
+    expect(await r.json()).toMatchObject({ run_id: "00000000-0000-4000-8000-0000000000bb" });
+    expect(calls.at(-1)?.url).toMatch(/\/flows\/news_train_flow\/kickoff$/);
+    expect(calls.at(-1)?.body).toMatchObject({ inputs: { bootstrap: true }, triggered_by: "manual" });
+    expect((await post({ retrain: true })).status).toBe(202);
+    expect(calls.at(-1)?.body).toMatchObject({ inputs: { bootstrap: false } });
+  });
+
   it("the agent's kickoff wrapper refuses while NEWS_DESK_ENABLED is off", async () => {
     process.env.NEWS_DESK_ENABLED = "false";
     const { runJob } = await import("@/lib/news/agent");

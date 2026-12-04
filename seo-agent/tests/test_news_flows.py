@@ -1,4 +1,4 @@
-"""Unified news discovery flows end to end (news_job_flow -> Editorial Calendar + news_ingest_flow)."""
+"""Unified news discovery flows end to end (news_job_flow -> Editorial Calendar + news_ingest_flow, news_train_flow)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ SAFE = {"safe": True, "faces": False, "logos_or_trademarks": False, "text_artifa
 RETIRED_NEWS_FLOWS = {
     "news_dispatch_flow",
     "news_style_review_flow",
-    "news_train_flow",
     "news_draft_flow",
     "news_image_flow",
     "news_playground_flow",
@@ -71,6 +70,26 @@ def test_retired_news_flows_are_removed_from_registry() -> None:
     assert RETIRED_NEWS_FLOWS.isdisjoint(CRON_FLOWS)
     assert "news_job_flow" in SPECS
     assert "news_ingest_flow" in SPECS
+    # The topic classifier ingest serves still needs training (Content topics → Retrain now): kept, schedulable.
+    assert "news_train_flow" in SPECS and "news_train_flow" in CRON_FLOWS
+
+
+async def test_train_flow_trains_the_classifier_and_skips_the_ranker_without_feedback(llm: Any) -> None:
+    c, _web, store = setup(llm)
+    rng = np.random.default_rng(0)
+    for i in range(40):
+        k8s = i % 2 == 0
+        iid = f"item{i}"
+        v = rng.normal(size=32) + (5 if k8s else -5)
+        store.items[iid] = {"id": iid, "title": "kubernetes pod" if k8s else "cve exploit", "excerpt": "", "clean_text": "", "embedding": (v / np.linalg.norm(v)).tolist(), "entities": {}, "fetched_at": NOW, "source_id": "s"}
+        store.labels.append({"item_id": iid, "topics": ["kubernetes" if k8s else "cybersecurity"], "source": "human"})
+    fr = await run(c, "news_train_flow", {"actor": "owner"})
+    assert fr["status"] == "succeeded", fr
+    res = fr["state_json"]["result"]
+    assert res["classifier"]["trained"] and res["classifier"]["promoted"] and not res["ranker"]["trained"]
+    assert store.models[-1]["kind"] == "classifier" and store.models[-1]["active"]
+    nr = news_run(store, fr)
+    assert nr["kind"] == "train" and nr["status"] == "succeeded" and nr["actor"] == "owner"
 
 
 async def test_happy_path_discovers_story_and_schedules_on_editorial_calendar(llm: Any) -> None:
