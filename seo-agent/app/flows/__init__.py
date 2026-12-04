@@ -38,6 +38,7 @@ from .backup import BackupFlow
 from .crew_test import CrewTestFlow, CrewTestInput
 from .custom import CustomFlow, CustomFlowInput
 from .editorial_discovery import EditorialDiscoveryFlow, EditorialDiscoveryInput
+from .editorial_feedback import EditorialFeedbackFlow, EditorialFeedbackInput
 from .editorial_selection import EditorialSelectionFlow, EditorialSelectionInput
 from .jobs import Ga4SyncFlow, GscSyncFlow, TechAuditFlow
 from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
@@ -111,6 +112,8 @@ SPECS: dict[str, FlowSpec] = {
     "editorial_discovery_flow": FlowSpec("editorial_discovery_flow", EditorialDiscoveryFlow.create, EditorialDiscoveryInput, _site),
     # Topic selection (D-151): score, select, plan (Editorial planning crew), calendar entries. One run at a time.
     "editorial_selection_flow": FlowSpec("editorial_selection_flow", EditorialSelectionFlow.create, EditorialSelectionInput, _site),
+    # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
+    "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
@@ -124,7 +127,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -202,6 +205,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
     "editorial_discovery_flow": {"label": "Topic discovery", "categories": ["content", "research"], "start": "schedule", "description": "Finds topics for the editorial calendar: X trends and searches (only the endpoints the account may call), the content sources' stories, Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published."},
     "editorial_selection_flow": {"label": "Topic selection", "categories": ["content", "research"], "start": "schedule", "description": "Scores the discovered topics (the owner's weights, or the evaluated topic model), selects by the owner's rules or the topics a person picked, has the Editorial planning crew plan each one, and adds it to the editorial calendar with a proposed publication time. Nothing is published."},
+    "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at selection against what the articles achieved. A model is activated only when it ranks held-out articles better than the owner's weights; topic ranking uses it only when the owner switches it on. No model call; nothing is changed or published."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},

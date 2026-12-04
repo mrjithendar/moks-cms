@@ -121,3 +121,12 @@ Retry images: `POST /api/admin/editorial/items/{id}` with `{"action": "retry_ima
 the post has none, clears `brief.images` and moves the item back to `article_drafted`. If the cover cannot be
 requested, it returns 422 with the reason and the state is unchanged.
 
+## SEO feedback loop (D-156)
+
+- `captureTopicOutcomes` (daily SEO `outcomes` job, and editorial_feedback_flow's first step) adds a
+  `seo_topic_outcomes` row for each published calendar article.
+- It fills `d7` (days 1–7), `d28` (days 1–28) and `d56` (days 29–56) from Search Console and GA4, once the synced data
+  covers each window.
+- editorial_feedback_flow then trains the topic model (agent `app/seo_ml/topics.py`) and stores it through
+  `/editorial/feedback/model`. It is active only when it beats the owner's weights on held-out articles.
+- Editorial calendar → Results shows the outcomes, the groups by source and category, and the models.

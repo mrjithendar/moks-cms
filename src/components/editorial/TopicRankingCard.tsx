@@ -112,7 +112,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
             </div>
             {[
               ["afterDiscovery", "Run selection after every discovery run", "Score, select, plan and add to the calendar as soon as discovery has stored its topics."],
-              ["useModel", "Score with the trained topic model", model ? `Model v${model.version}, trained on ${model.nSamples} published topics${Object.keys(model.metrics).length ? ` (${Object.entries(model.metrics).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}.` : "No model has passed its evaluation yet: the weights score topics."],
+              ["useModel", "Score with the trained topic model", model ? `Model v${model.version}, trained on ${model.nSamples} published calendar articles${typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}. Editorial calendar → Results shows how it was evaluated.` : "No model has passed its evaluation yet: the weights score topics."],
               ["lookupKeywords", "Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job (its monthly budget and per-run limit apply)."],
               ["spreadCategories", "Spread categories", "A proposed publication time avoids a day that already has a topic of the same category, when another day fits."],
             ].map(([key, label, help]) => {

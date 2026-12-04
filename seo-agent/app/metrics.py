@@ -14,6 +14,7 @@ REGISTRY = CollectorRegistry(auto_describe=True)
 FLOWS = {
     "editorial_discovery_flow",
     "editorial_selection_flow",
+    "editorial_feedback_flow",
     "gsc_sync_flow",
     "ga4_sync_flow",
     "tech_audit_flow",

@@ -91,6 +91,9 @@ async def test_every_client_call_hits_a_server_route() -> None:
     # topic ranking (D-151)
     await web.editorial_ranking_score({"runId": "run-1", "candidateIds": []})
     await web.editorial_ranking_plan({"runId": "run-1", "candidateId": UUID, "plan": {"title": "A planned topic title"}})
+    # SEO feedback loop (D-156)
+    await web.editorial_feedback_training({"runId": "run-1"})
+    await web.editorial_feedback_model({"runId": "run-1", "passed": False, "coefficients": {"freshness": 0.5}, "intercept": -0.2, "means": {"freshness": 0.4}, "metrics": {"auc_model": 0.55, "ci_low": -0.1}, "nSamples": 40, "note": "not better than the weights"})
     # promotion
     await web.promo_collect(UUID, 3)
     await web.promo_save_drafts(UUID, [], "run-1")

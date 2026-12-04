@@ -384,7 +384,7 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Minimum score (%)", "Topics at or above it are selected, planned by the Editorial planning crew and put on the calendar with a proposed publication time.", "empty (a person selects)"),
       r("At most per run", "Cap on topics selected per run.", "empty (no cap)"),
       r("Run selection after every discovery run", "Selection starts as soon as discovery has stored its topics.", "off"),
-      r("Score with the trained topic model", "Uses the topic model trained on published topics' results, once one has passed its evaluation; the weights still show beside it.", "off"),
+      r("Score with the trained topic model", "Uses the topic model trained on what published calendar articles achieved (Editorial calendar → Results, SEO feedback flow), once one has ranked held-out articles better than your weights; the weights still show beside it.", "off"),
       r("Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job; its budget and per-run limit apply.", "off"),
       r("Spread categories", "A proposed publication time avoids a day that already has a topic of the same category, when another day fits.", "off"),
       r("Select, Reject, Restore", "Per topic in the list: Select plans it and adds it to the calendar; Reject keeps it out (a repeat or an already covered topic is rejected automatically, with the reason)."),
