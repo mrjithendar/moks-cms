@@ -1,4 +1,5 @@
 import "server-only";
+import { context, propagation } from "@opentelemetry/api";
 import { agentToken } from "./config";
 import { agentBaseUrl } from "./endpoint";
 
@@ -57,10 +58,14 @@ async function call<T>(method: string, path: string, body: unknown, deps: AgentD
   const base = await agentBaseUrl(deps);
   if (!base) throw new AgentError(DISABLED_MESSAGE, 503);
   let res: Response;
+  // W3C traceparent of the current span (D-147): a kickoff is stored with it and its run, in its own pod, continues
+  // the same trace (seo-agent app/runs.py), so a generation job is one trace from the request to the last callback.
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  propagation.inject(context.active(), headers);
   try {
     res = await (deps.fetchImpl ?? fetch)(`${base}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",

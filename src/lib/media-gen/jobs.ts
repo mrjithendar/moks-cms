@@ -5,8 +5,12 @@ import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
+import { recordMediaAssetStored, recordMediaJobFinished, recordMediaJobSubmitted, recordMediaQueueWait, recordMediaRetry } from "../metrics";
 import type { Actor } from "../posts";
 import { PostError } from "../posts";
+import { withSpan } from "../trace";
+import { jobLog } from "./job-log";
+import { errorCategory, jobStage, jobTypeOf, type JobType, type Stage } from "./job-types";
 import { mediaCapabilities, type MediaCapabilities } from "./capabilities";
 import { nearestSize, purposeById, type MediaKind, type Preset } from "./catalog";
 import { dropCandidates, jobOutputs, keepOutputs, type Decision, type JobRow, type KeptMedia, type OutputRow } from "./service";
@@ -201,7 +205,8 @@ async function checkLimits(kind: MediaKind, userId: string | null, count: number
   if ((await countSince(sql`${counted} and created_at > ${day}`)) + count > perDay) throw new PostError(`The site's daily limit of ${perDay} generated ${noun} has been reached. Try again tomorrow.`, 429);
   const db = await getDb();
   const active = rowsOf<{ mine: number; all: number }>(
-    await db.execute(sql`select count(*) filter (where user_id = ${userId})::int as mine, count(*)::int as "all" from media_generation_job where status in ('pending', 'queued', 'running', 'reviewing')`),
+    // Infographic drafts are text jobs (D-142): they do not hold an image or video generation's place (D-147).
+    await db.execute(sql`select count(*) filter (where user_id = ${userId})::int as mine, count(*)::int as "all" from media_generation_job where status in ('pending', 'queued', 'running', 'reviewing') and kind <> 'infographic'`),
   )[0] ?? { mine: 0, all: 0 };
   if (userId && Number(active.mine) >= l.perUserConcurrent) throw new PostError(l.perUserConcurrent === 1 ? "A generation of yours is still running. Wait for it to finish, or cancel it." : `You already have ${l.perUserConcurrent} generations running. Wait for one to finish, or cancel it.`, 409);
   if (l.siteConcurrent !== null && Number(active.all) >= l.siteConcurrent) throw new PostError(`The site is already running ${l.siteConcurrent} generations at once. Try again in a minute.`, 409);
@@ -214,7 +219,16 @@ export type CreatedJob = { job: JobView; existing: boolean };
  * SEO agent is set up (else `direct`); a flow's own request (started from the console, a schedule or another flow)
  * already has its run.
  */
-export async function createJob(starter: Starter, raw: unknown, deps: JobDeps = {}): Promise<CreatedJob> {
+export function createJob(starter: Starter, raw: unknown, deps: JobDeps = {}): Promise<CreatedJob> {
+  // The request's span (D-147): the kickoff carries its traceparent, so the run's pod and every callback join this trace.
+  return withSpan("media.job.create", { "media.starter": starter.kind }, async (span) => {
+    const created = await createJobInSpan(starter, raw, deps);
+    span.setAttributes({ "media.job_id": created.job.id, "media.job_type": jobTypeOf(created.job), "media.existing": created.existing });
+    return created;
+  });
+}
+
+async function createJobInSpan(starter: Starter, raw: unknown, deps: JobDeps): Promise<CreatedJob> {
   if (starter.kind === "person" && !staff(starter.actor)) throw new PostError("Not allowed.", 403);
   const parsed = jobInput.safeParse(raw);
   if (!parsed.success) throw new PostError("Check the request.", 400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
@@ -281,7 +295,8 @@ export async function createJob(starter: Starter, raw: unknown, deps: JobDeps = 
   }
   if (!row) throw new Error("job not recorded");
   if (starter.kind === "person") await audit(starter.actor, "media.generate.job", row.id, { kind: row.kind, purpose: row.purpose, preset: row.preset, count, mode, postId: row.postId, pageSlug: row.pageSlug });
-  log.info("media generation job created", { jobId: row.id, kind: row.kind, mode, purpose: row.purpose, count, triggeredBy: row.triggeredBy });
+  recordMediaJobSubmitted(jobTypeOf(row));
+  log.info("media generation job submitted", jobLog(row, { event: "media_job_submitted", mode, purpose: row.purpose, count, triggeredBy: row.triggeredBy }));
   if (!fromFlow) {
     try {
       await (deps.dispatch ?? dispatch)(row);
@@ -326,6 +341,7 @@ export async function dispatch(job: JobRow): Promise<void> {
     const { enqueue } = await import("../jobs");
     await enqueue(MEDIA_JOB_KIND, { jobId: job.id }, { dedupeKey: `media:${job.id}:${job.dispatches + 1}`, maxAttempts: 3 });
     await db.update(schema.mediaGenerationJob).set({ status: "queued", heartbeatAt: new Date(), updatedAt: new Date() }).where(and(eq(schema.mediaGenerationJob.id, job.id), eq(schema.mediaGenerationJob.status, "pending")));
+    log.info("media generation job queued", jobLog({ ...job, status: "queued" }, { event: "media_job_queued" }));
     return;
   }
   const flow = FLOW[job.kind as JobKind];
@@ -343,6 +359,7 @@ export async function dispatch(job: JobRow): Promise<void> {
       .update(schema.mediaGenerationJob)
       .set({ status: "queued", runId: r.run_id, heartbeatAt: new Date(), message: null, updatedAt: new Date() })
       .where(and(eq(schema.mediaGenerationJob.id, job.id), eq(schema.mediaGenerationJob.status, "pending")));
+    log.info("media generation job queued", jobLog({ ...job, status: "queued", runId: r.run_id }, { event: "media_job_queued" }));
   } catch (e) {
     const status = e instanceof AgentError ? e.status : 503;
     if (status === 409 || status === 403 || status === 404 || status === 422) {
@@ -398,7 +415,8 @@ export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (jo
       .returning();
     if (!reset) continue;
     if (previous) await import("../seo-agent/client").then((c) => c.cancelRun(previous)).catch(() => undefined);
-    log.warn("media job restarted after its runner stopped reporting", { jobId: j.id, runId: previous, dispatches: j.dispatches });
+    recordMediaRetry(jobTypeOf(j), "restart");
+    log.warn("media job restarted after its runner stopped reporting", jobLog(j, { event: "media_job_retried", reason: "restart" }));
     await (deps.dispatch ?? dispatch)(reset).then(() => out.restarted++).catch(() => undefined);
   }
   return out;
@@ -416,7 +434,14 @@ export async function finish(id: string, status: "completed" | "failed" | "cance
     .where(and(...where))
     .returning();
   if (row && status !== "completed") await dropCandidates(id).catch((e) => log.warn("dropping candidates failed", { jobId: id, err: e }));
-  if (row) log.info("media generation job finished", { jobId: id, status, code: opts.code });
+  if (row) {
+    const seconds = ((row.completedAt ?? new Date()).getTime() - row.createdAt.getTime()) / 1000;
+    recordMediaJobFinished(jobTypeOf(row), status, seconds, errorCategory(row.errorCode));
+    const event = status === "completed" ? "media_job_completed" : status === "cancelled" ? "media_job_cancelled" : "media_job_failed";
+    const fields = jobLog(row, { event, outcome: status, durationMs: Math.round(seconds * 1000), ...(status === "failed" ? { errorMessage: row.errorMessage?.slice(0, 300) } : {}) });
+    if (status === "failed") log.warn("media generation job failed", fields);
+    else log.info(`media generation job ${status}`, fields);
+  }
   return row ?? null;
 }
 
@@ -497,6 +522,10 @@ export type OutputView = {
 export type JobView = {
   id: string;
   kind: JobKind;
+  /** featured_image_generation | article_image_generation | infographic_generation | video_generation (D-147). */
+  jobType: JobType;
+  /** What the author sees: queued, preparing, generating, validating, storing, completed (or failed, cancelled). */
+  stage: Stage;
   status: JobStatus;
   title: string;
   prompt: string;
@@ -559,6 +588,8 @@ export function view(j: JobRow, outputs: OutputRow[], media: Map<string, { src: 
   return {
     id: j.id,
     kind: j.kind as JobKind,
+    jobType: jobTypeOf(j),
+    stage: jobStage(j),
     status: j.status as JobStatus,
     title: j.title,
     prompt: j.prompt,
@@ -693,6 +724,14 @@ export async function reportProgress(id: string, runId: string | null, p: Progre
   const j = await jobForRun(id, runId);
   const db = await getDb();
   const now = new Date();
+  if (!j.startedAt) {
+    recordMediaQueueWait(jobTypeOf(j), (now.getTime() - j.createdAt.getTime()) / 1000);
+    log.info("media generation job started", jobLog(j, { event: "media_job_started", step: p.step ?? null, durationMs: now.getTime() - j.createdAt.getTime() }));
+  }
+  if (p.attempt !== undefined && p.attempt > 1 && p.attempt > j.attempts) {
+    recordMediaRetry(jobTypeOf(j), "attempt");
+    log.info("media generation job retried", jobLog(j, { event: "media_job_retried", reason: "attempt", attempt: p.attempt }));
+  }
   const [row] = await db
     .update(schema.mediaGenerationJob)
     .set({
@@ -717,9 +756,13 @@ export async function reportProgress(id: string, runId: string | null, p: Progre
 export async function completeJob(id: string, runId: string | null, decisions: Decision[], extra: { finalPrompt?: string; brief?: Record<string, unknown>; note?: string } = {}): Promise<{ job: JobRow; kept: KeptMedia[] }> {
   const j = await jobForRun(id, runId);
   if (extra.finalPrompt || extra.brief) await reportProgress(id, runId, { finalPrompt: extra.finalPrompt, brief: extra.brief, step: "store", progress: 95 });
-  const kept = await keepOutputs(j, decisions);
+  const kept = await withSpan("media.store", { "media.job_id": id }, () => keepOutputs(j, decisions));
   const db = await getDb();
   await db.update(schema.mediaGenerationJob).set({ outputCount: kept.length }).where(eq(schema.mediaGenerationJob.id, id));
+  if (kept.length) {
+    recordMediaAssetStored(jobTypeOf(j), kept.length);
+    log.info("generated media stored", jobLog(j, { event: "media_asset_stored", kept: kept.length, mediaIds: kept.map((k) => k.mediaId) }));
+  }
   const done = kept.length ? await finish(id, "completed", { message: extra.note ?? (j.mode === "direct" && j.kind === "image" ? "Write the alt text before using these images: nothing has looked at them." : undefined), runId: j.mode === "crew" ? runId : null }) : await finish(id, "failed", { code: "no_output", message: "No result was kept.", runId: j.mode === "crew" ? runId : null });
   // When `image_generation_flow` finishes a featured image for a linked post that has no featured image yet, attach it automatically.
   if (j.kind === "image" && j.purpose === "featured" && j.postId && kept.length > 0) {
@@ -768,6 +811,22 @@ export async function setFeatured(actor: Actor, outputId: string, postIdInput?: 
   const src = mediaSrc(m);
   await updatePost(actor, postId, { featuredImage: { src, alt: m.alt.trim().slice(0, 300), width: m.width, height: m.height } }, { reason: "featured image (generated)", incompleteDrafts: true });
   return { postId, src };
+}
+
+/**
+ * The author approved a kept image (D-147): used as the featured image or inserted into the text. The post changes only
+ * when it is saved; this records who approved what, for the audit log and the job's log.
+ */
+export async function markUsed(actor: Actor, outputId: string, target: "featured" | "inline"): Promise<{ ok: true }> {
+  if (!staff(actor)) throw new PostError("Not allowed.", 403);
+  if (!/^[0-9a-f-]{36}$/.test(outputId)) throw new PostError("Not found.", 404);
+  const db = await getDb();
+  const [o] = await db.select().from(schema.imageGeneration).where(eq(schema.imageGeneration.id, outputId));
+  if (!o?.mediaId || !o.jobId) throw new PostError("Only a kept image can be used.", 409);
+  const job = await ownJob(actor, o.jobId);
+  await audit(actor, "media.generate.used", o.mediaId, { jobId: job.id, outputId, target });
+  log.info(target === "featured" ? "generated image approved as the featured image" : "generated image inserted", jobLog(job, { event: "media_asset_approved", target, mediaId: o.mediaId }));
+  return { ok: true };
 }
 
 export type { Decision, KeptMedia };

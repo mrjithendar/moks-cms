@@ -150,10 +150,10 @@ async function call(gw: MediaGateway, path: string, init: RequestInit & { timeou
   const started = performance.now();
   try {
     const res = await send(gw, path, init, fetchImpl);
-    recordMediaBackend(endpointOf(path), "ok", (performance.now() - started) / 1000);
+    recordMediaBackend(endpointOf(path), "ok", (performance.now() - started) / 1000, path.startsWith("/videos") ? gw.videoModel : gw.imageModel);
     return res;
   } catch (e) {
-    recordMediaBackend(endpointOf(path), e instanceof MediaGenError ? e.code : "error", (performance.now() - started) / 1000);
+    recordMediaBackend(endpointOf(path), e instanceof MediaGenError ? e.code : "error", (performance.now() - started) / 1000, path.startsWith("/videos") ? gw.videoModel : gw.imageModel);
     throw e;
   }
 }

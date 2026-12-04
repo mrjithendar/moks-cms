@@ -59,14 +59,16 @@ export const outboundSpanNames = {
 
 /**
  * Outgoing calls: `resource.name` is the host, not the URL; `data:` URLs (the OG image renderer loads WASM that
- * way, ~95 kB per span name) are not traced; the trace context goes only to the practice executor, never to third
- * parties.
+ * way, ~95 kB per span name) are not traced; the trace context goes only to the cluster's own services (the practice
+ * executor, the SEO agent, LiteLLM: D-147, so a generation job is one trace), never to third parties.
  */
 export function fetchInstrumentationConfig(env: Record<string, string | undefined> = process.env) {
-  const executor = env.PRACTICE_EXECUTOR_URL?.trim().replace(/\/+$/, "");
+  const own = [env.PRACTICE_EXECUTOR_URL, env.SEO_AGENT_URL, env.LITELLM_BASE_URL]
+    .map((u) => u?.trim().replace(/\/+$/, ""))
+    .filter((u): u is string => Boolean(u && /^https?:\/\//.test(u)));
   return {
     ignoreUrls: [/^data:/],
     resourceNameTemplate: "{http.host}",
-    propagateContextUrls: executor ? [`${executor}/`] : [],
+    propagateContextUrls: [...new Set(own)].map((u) => `${u}/`),
   };
 }

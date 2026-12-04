@@ -4,6 +4,7 @@ import { audit } from "../audit";
 import { storeUpload, updateMediaDetails } from "../media";
 import type { Actor } from "../posts";
 import { PostError } from "../posts";
+import { recordInfographicRender, recordMediaAssetStored } from "../metrics";
 import { hit } from "../rate-limit";
 import { renderInfographic, RenderError } from "./render";
 import { altFor, layoutOf, specProblems, textEquivalent, type InfographicSpec } from "./spec";
@@ -24,9 +25,13 @@ function validSpec(raw: unknown): InfographicSpec {
 }
 
 async function draw(spec: InfographicSpec): Promise<Buffer> {
+  const started = performance.now();
   try {
-    return await renderInfographic(spec, site.name);
+    const png = await renderInfographic(spec, site.name);
+    recordInfographicRender(spec.shape, "ok", (performance.now() - started) / 1000);
+    return png;
   } catch (e) {
+    recordInfographicRender(spec.shape, "error", (performance.now() - started) / 1000);
     if (e instanceof RenderError) throw new PostError(`${e.message}. Shorten the longest texts and try again.`, 422);
     throw e;
   }
@@ -56,5 +61,6 @@ export async function saveInfographic(actor: Actor, body: { spec?: unknown; alt?
   const description = `${textEquivalent(spec)}\n\nInfographic drawn by the site from structured text (${layoutOf(spec.layout).label}); its words and numbers are exactly the ones above, not AI-drawn.`;
   await updateMediaDetails(actor, stored.id, { alt, title: `Infographic: ${spec.title}`.slice(0, 200), caption: "", description, tags: `infographic, ${spec.layout}` });
   await audit(actor, "media.infographic", stored.id, { layout: spec.layout, shape: spec.shape, items: spec.items.length });
+  recordMediaAssetStored("infographic_generation");
   return { mediaId: stored.id, src: stored.src, width: stored.width, height: stored.height, alt };
 }

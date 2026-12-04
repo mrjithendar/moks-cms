@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
-import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
+import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
@@ -348,7 +348,7 @@ export function PostEditor({
             {isLive && committed.slug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
           </div>
 
-          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, plan: { kind: v.collection === "news" ? "news" : "article", hasCover: Boolean(v.featuredImage), setCover: (img) => set("featuredImage", img) } }} />
+          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
         </div>
 
         <aside id="post-settings" aria-label="Post settings"
@@ -402,7 +402,7 @@ export function PostEditor({
           )}
 
           <Panel title="Featured image" open>
-            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
+            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, topics: [categories.find((c) => c.slug === v.category)?.label ?? "", ...v.tags.slice(0, 3)], sections: sectionHeadings(v.body), body: v.body }} />
           </Panel>
 
           <Panel title="Excerpt" open>

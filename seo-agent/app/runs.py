@@ -546,7 +546,17 @@ class FlowRunner:
         test a row's lock from the row alone."""
         return f"{flow}:{target_id[:200]}"
 
-    async def kickoff(self, name: str, inputs: dict[str, Any] | None = None, *, triggered_by: str = "manual", actor: str | None = None, correlation_id: str | None = None, idempotency_key: str | None = None) -> dict[str, Any]:
+    async def kickoff(
+        self,
+        name: str,
+        inputs: dict[str, Any] | None = None,
+        *,
+        triggered_by: str = "manual",
+        actor: str | None = None,
+        correlation_id: str | None = None,
+        idempotency_key: str | None = None,
+        trace_parent: str | None = None,
+    ) -> dict[str, Any]:
         spec = self.specs.get(name)
         if spec is None:
             raise RunError(404, f"unknown flow {name}")
@@ -577,6 +587,11 @@ class FlowRunner:
         }
         if key:
             row["idempotency_key"] = key
+        # The caller's W3C traceparent (D-147), kept with the run so its root span continues the caller's trace even in
+        # its own pod. `definition` is the run's JSON of facts; the run adds its build there when it ends.
+        parent_trace = tracing.valid_traceparent(trace_parent)
+        if parent_trace:
+            row["definition"] = {"traceparent": parent_trace}
         if self.isolated:
             row["executor"] = ISOLATED
             parent = CURRENT_RUN_ID.get()
@@ -590,11 +605,11 @@ class FlowRunner:
             log.info(f"Queued {name}: a pod of its own will run it", extra={"event": "flow_queued", "flow": name, "run_id": run_id, "triggered_by": triggered_by})
             self.wake()
         else:
-            self._start(spec, run_id, clean, triggered_by)
+            self._start(spec, run_id, clean, triggered_by, parent=parent_trace)
         return {"run_id": run_id, "status": "queued", "existing": False}
 
-    def _start(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False) -> asyncio.Task[None]:
-        t = asyncio.create_task(self._drive(spec, run_id, inputs, triggered_by, claim=claim), name=f"flow:{spec.name}:{run_id}")
+    def _start(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None) -> asyncio.Task[None]:
+        t = asyncio.create_task(self._drive(spec, run_id, inputs, triggered_by, claim=claim, parent=parent), name=f"flow:{spec.name}:{run_id}")
         self.tasks[run_id] = t
         t.add_done_callback(lambda _t: self._forget(run_id))
         return t
@@ -610,7 +625,8 @@ class FlowRunner:
         if spec is None:
             await self._finish(run_id, name, "failed", None, error=f"this release has no flow named {name}")
             return "failed"
-        task = self._start(spec, run_id, dict(row.get("inputs") or {}), str(row.get("triggered_by") or "manual"), claim=True)
+        stored = row.get("definition") if isinstance(row.get("definition"), dict) else {}
+        task = self._start(spec, run_id, dict(row.get("inputs") or {}), str(row.get("triggered_by") or "manual"), claim=True, parent=tracing.valid_traceparent(stored.get("traceparent")))
         await asyncio.wait([task])
         error = None if task.cancelled() else task.exception()
         if error is not None:
@@ -807,13 +823,14 @@ class FlowRunner:
         if history is not None:  # steps left open end with the run; its last log lines are written now
             await history.run_finished(run_id, status)
 
-    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False) -> None:
+    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None) -> None:
         # This task belongs to this run from its first line: a child run started by another flow's step would otherwise
         # carry the parent's run id here (the task copies the caller's context) and log "started" into the parent's log.
         CURRENT_RUN_ID.set(run_id)
-        RUN_DEFINITION.set({"build": BUILD, "flow": spec.name} if claim else None)
+        RUN_DEFINITION.set({"build": BUILD, "flow": spec.name, **({"traceparent": parent} if parent else {})} if claim else None)
         # One root span per run (flow.<name>): its steps, crews, model calls, tool calls and web app calls nest under it.
-        with tracing.span(f"flow.{spec.name}", {"flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "target_id": spec.target(inputs)}):
+        # With the caller's traceparent (D-147) it is a child of the caller's span, also in the run's own pod.
+        with tracing.span(f"flow.{spec.name}", {"flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "target_id": spec.target(inputs)}, parent=parent):
             given = narrate.facts(inputs, skip=("id", "triggered_by", "trigger"), limit=6)
             log.info(
                 f"Started {spec.name} ({TRIGGER_WORDS.get(triggered_by, triggered_by)})" + (f" with {given}" if given else ""),

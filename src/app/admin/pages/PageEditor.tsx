@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
-import type { GenerateOptions } from "@/components/admin/GenerateImageDialog";
+import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
@@ -172,7 +172,7 @@ export function PageEditor({
               className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs" />
             {originalSlug && originalSlug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
           </div>
-          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, pageSlug: originalSlug, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body, plan: { kind: "page", hasCover: Boolean(v.featuredImage), setCover: (img) => set("featuredImage", img) } }} />
+          <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, pageSlug: originalSlug, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
         </div>
 
         <aside id="page-settings" aria-label="Page settings" className={`${sidebar ? "fixed inset-0 z-50 overflow-y-auto bg-white p-4 dark:bg-surface-dark" : "hidden"} space-y-3 xl:static xl:block xl:bg-transparent xl:p-0`}>

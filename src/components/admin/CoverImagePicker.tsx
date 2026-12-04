@@ -2,8 +2,11 @@
 
 import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeaturedImage } from "@/db/schema";
-import { Button, Field, Input } from "@/components/ui/form";
-import { GenerateImageDialog, type GenerateOptions } from "./GenerateImageDialog";
+import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { defaultPrompt, simpleRequest } from "@/lib/media-gen/simple";
+import { mediaApi } from "./media-gen/client";
+import type { GenerateOptions } from "./media-gen/generate-options";
+import { MediaJobCard } from "./media-gen/MediaJobCard";
 import { MediaPicker } from "./MediaPicker";
 
 const clamp = (n: number) => Math.round(Math.min(Math.max(n, 0), 100));
@@ -11,6 +14,11 @@ const clamp = (n: number) => Math.round(Math.min(Math.max(n, 0), 100));
 /**
  * Choose, generate, replace or remove a post's cover image. Alt text is required and editable.
  * Clicking the preview sets the focal point that card crops keep in view.
+ *
+ * Generate featured image (D-147) is one click: a background job of the Image generation flow, through LiteLLM, from
+ * the title, summary, category and tags (lib/media-gen/simple.ts), one 16:9 image. Its status card shows the stages,
+ * then the image with its alt text: Use as cover (only then does the cover change, and the post when it is saved),
+ * Regenerate or Dismiss. An existing cover is never replaced without that approval.
  */
 export function CoverImagePicker({
   value,
@@ -26,7 +34,9 @@ export function CoverImagePicker({
   generate?: GenerateOptions & { title: string; summary: string };
 }) {
   const [open, setOpen] = useState(false);
-  const [generating, setGenerating] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const focalX = value?.focalX ?? 50;
   const focalY = value?.focalY ?? 50;
 
@@ -44,21 +54,53 @@ export function CoverImagePicker({
     onChange({ ...value, focalX: clamp(focalX + d[0]!), focalY: clamp(focalY + d[1]!) });
   }
 
-  // Always available, with or without a current image: a new result replaces the cover once accepted. (The infographic
-  // cover option was removed on the owner's request, 2026-12-04; infographics stay in the editor's toolbar.)
-  const generateButton = generate && (
+  async function generateCover() {
+    if (!generate) return;
+    setStarting(true);
+    setStartError(null);
+    try {
+      const body = simpleRequest(defaultPrompt(generate.title, generate.summary, generate.topics ?? []), null, { purpose: "featured", postId: generate.postId, pageSlug: generate.pageSlug, context });
+      const r = await mediaApi<{ job: { id: string } }>("/jobs", "POST", body);
+      setJobId(r.job.id);
+    } catch (e) {
+      setStartError((e as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  // Always available, with or without a current image: a new result replaces the cover only once it is approved.
+  const noTitle = Boolean(generate && !generate.title.trim());
+  const generateButton = generate && !jobId && (
     <div className="space-y-1">
-      <Button type="button" variant={value ? "secondary" : "primary"} className="w-full" onClick={() => setGenerating(true)} disabled={!generate.enabled} title={generate.enabled ? "Create images with AI" : generate.reason}>
-        ✨ {value ? "Generate a new image" : "Generate image"}
+      <Button type="button" variant={value ? "secondary" : "primary"} className="w-full" onClick={generateCover} loading={starting} disabled={!generate.enabled || noTitle} title={generate.enabled ? (noTitle ? "Write the title first" : "One 16:9 image from the title and summary, in the background") : generate.reason}>
+        ✨ Generate featured image
       </Button>
       {!generate.enabled && generate.reason && <p className="text-xs text-fg-subtle">{generate.reason}</p>}
+      {generate.enabled && noTitle && <p className="text-xs text-fg-subtle">Write the title first: the image is made from it.</p>}
+      {startError && <Alert>{startError}</Alert>}
     </div>
+  );
+  const jobCard = jobId && (
+    <MediaJobCard
+      jobId={jobId}
+      acceptLabel="Use as cover"
+      target="featured"
+      replacing={Boolean(value)}
+      onAccept={(image) => {
+        onChange(image);
+        setJobId(null);
+      }}
+      onDismiss={() => setJobId(null)}
+      onReplaced={setJobId}
+    />
   );
 
   return (
     <div className="space-y-3">
       <p className="text-sm font-medium text-fg">{label}</p>
       {value && generateButton}
+      {value && jobCard}
       {value ? (
         <div className="overflow-hidden rounded-xl border border-line">
           <button
@@ -105,6 +147,7 @@ export function CoverImagePicker({
             <span className="text-xs">Shown on cards, at the top of the post and when shared.</span>
           </button>
           {generateButton}
+          {jobCard}
         </div>
       )}
       <MediaPicker
@@ -117,21 +160,6 @@ export function CoverImagePicker({
           setOpen(false);
         }}
       />
-      {generate && (
-        <GenerateImageDialog
-          open={generating}
-          onClose={() => setGenerating(false)}
-          onAccept={(image) => {
-            onChange(image);
-            setGenerating(false);
-          }}
-          title={generate.title}
-          summary={generate.summary}
-          context={context}
-          options={generate}
-          replacing={Boolean(value)}
-        />
-      )}
     </div>
   );
 }

@@ -26,7 +26,7 @@ A separate image service was not needed — `next/image` already resizes in the 
 | Delivery (`/media/{id}/{name}`) | `src/app/media/[id]/[name]/route.ts` |
 | S3 → R2 migration | `src/lib/media-migration.ts`, Admin → Settings → Media & storage → Move media to R2, `GET /api/admin/media-migration` (manifest) |
 | AI generation | `src/lib/media-gen/` ([MEDIA_GENERATION.md](MEDIA_GENERATION.md)) |
-| Editor UI | `src/components/admin/{CoverImagePicker,GenerateImageDialog,MediaPicker,Dialog}.tsx`, `src/app/admin/media/MediaUploader.tsx` |
+| Editor UI | `src/components/admin/{CoverImagePicker,MediaPicker,Dialog}.tsx`, `src/components/admin/media-gen/MediaJobCard.tsx`, `src/app/admin/media/MediaUploader.tsx` |
 | Schema | `src/db/migrations/0004_r2_media.sql` (`media` columns, `image_generation` table) |
 
 A site's own files under `/images/…` (diagrams and covers kept in the site's repository) are not media library

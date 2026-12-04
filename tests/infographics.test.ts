@@ -27,7 +27,7 @@ const { createInfographicJob, requestInfographicDraft } = await import("@/lib/in
 const callbacks = await import("@/lib/media-gen/callbacks");
 const { jobDetail, listJobs } = await import("@/lib/media-gen/jobs");
 const { withPurpose, initialValues } = await import("@/components/admin/media-gen/GenerationForm");
-const { defaultPrompt } = await import("@/components/admin/GenerateImageDialog");
+const { defaultPrompt } = await import("@/lib/media-gen/simple");
 const { BLOCKS } = await import("@/components/admin/editor/BlockEditor");
 
 const admin: Actor = { id: "admin", role: "admin", label: "admin@example.com" };

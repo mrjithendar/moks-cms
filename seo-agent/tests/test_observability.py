@@ -133,3 +133,45 @@ async def test_calls_to_the_web_app_carry_traceparent() -> None:
     tp = seen[0].headers["traceparent"]
     assert tp.split("-")[1] == format(s.get_span_context().trace_id, "032x")
     assert seen[0].headers["authorization"] == f"Bearer {'c' * 40}"
+
+
+# D-147: one trace from the web app's request to the last callback. The kickoff's traceparent is kept with the run, and
+# the run's root span continues it, in the kickoff's process and in the run's own pod (execute).
+TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+
+async def test_a_run_continues_the_callers_trace(llm, web, spans) -> None:
+    from tests.conftest import FakeOptimizationCrew
+
+    c = memory_container(settings(), llm=llm, web=web, optimization_crew=lambda: FakeOptimizationCrew())
+    r = await c.runner.kickoff("optimize_article_flow", {"article_id": ARTICLE, "draft_id": DRAFT}, trace_parent=TRACEPARENT)
+    await c.runner.wait(r["run_id"], 10)
+    root = by_name(spans)["flow.optimize_article_flow"][0]
+    assert format(root.context.trace_id, "032x") == TRACEPARENT.split("-")[1]
+    assert format(root.parent.span_id, "016x") == TRACEPARENT.split("-")[2]
+    assert ((await c.store.get(r["run_id"])) or {}).get("definition", {}).get("traceparent") == TRACEPARENT
+
+
+async def test_a_run_in_its_own_pod_continues_the_kickoffs_trace(llm, web, spans) -> None:
+    import uuid
+
+    from tests.conftest import FakeOptimizationCrew
+
+    c = memory_container(settings(), llm=llm, web=web, optimization_crew=lambda: FakeOptimizationCrew())
+    run_id = str(uuid.uuid4())
+    await c.store.create(
+        {"run_id": run_id, "flow_name": "optimize_article_flow", "target_id": ARTICLE, "draft_id": DRAFT, "status": "queued", "inputs": {"article_id": ARTICLE, "draft_id": DRAFT}, "triggered_by": "manual", "correlation_id": run_id, "definition": {"traceparent": TRACEPARENT}}
+    )
+    assert await c.runner.execute(run_id) == "succeeded"
+    root = by_name(spans)["flow.optimize_article_flow"][0]
+    assert format(root.context.trace_id, "032x") == TRACEPARENT.split("-")[1]
+    definition = ((await c.store.get(run_id)) or {}).get("definition") or {}
+    assert definition.get("traceparent") == TRACEPARENT and definition.get("flow") == "optimize_article_flow"
+
+
+def test_only_a_valid_traceparent_is_kept() -> None:
+    from app.tracing import valid_traceparent
+
+    assert valid_traceparent(TRACEPARENT.upper()) == TRACEPARENT
+    assert valid_traceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01") is None
+    assert valid_traceparent("not a traceparent") is None and valid_traceparent(None) is None

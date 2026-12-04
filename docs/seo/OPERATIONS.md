@@ -98,13 +98,14 @@ JSON lines on stderr (Alloy → Loki) and serves Prometheus metrics on `:8080/me
 
 | Span | Where | Attributes |
 |---|---|---|
-| `flow.<flow>` | `runs.FlowRunner._drive` | `run_id`, `triggered_by`, `target_id`; at the end `flow.status`, `flow.outcome`, `flow.tokens`, `flow.cost_usd` (error status when failed) |
+| `flow.<flow>` | `runs.FlowRunner._drive` | `run_id`, `triggered_by`, `target_id`; at the end `flow.status`, `flow.outcome`, `flow.tokens`, `flow.cost_usd` (error status when failed). Since D-147 a child of the kickoff caller's span: the kickoff's `traceparent` is kept in the run's `definition` and continued, also in the run's own pod |
 | `flow.<flow>.<step>` | `flows/base.step` | `flow`, `step`, `run_id` |
 | `crew.<crew>` | `crews/common.run_crew` | `crew.status`, `crew.reason`, `crew.tokens`, `crew.cost_usd`, `crew.tasks_done`, `crew.tasks`, `crew.tool_calls` |
 | `crew.<crew>.task.<agent>` | `crews/common._TaskWatch` | `task.index`, `task.tokens`, `task.output_chars`; the task a limit or error interrupted is marked failed |
 | `crew.<crew>.<agent>` | the crew LLM adapter | one per model call of that agent, with `llm.call` under it (model, tokens, cost, outcome) |
 | `tool.<tool>` | `crews/common.AllowlistedTool` | `tool.input_chars`, `tool.output_chars`; error status on a failure or the 60 s timeout |
 | `seo-agent.callback <METHOD> <route>` | web app, `internal-server.ts` | the web app's handling of each callback, parented by the agent's `traceparent` |
+| `media.job.create`, `media.store` | web app, `lib/media-gen/jobs.ts` | a generation request (its kickoff carries the `traceparent`, D-147) and the keeping of its results in R2 |
 
 Crews run in a worker thread; every span there re-attaches the crew span's context, so tasks, model calls and tools
 nest under `crew.<crew>`. Task spans are siblings of the model-call spans: CrewAI has no per-task start hook (its
