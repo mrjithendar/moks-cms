@@ -141,13 +141,18 @@ type KeywordOverviewItem = {
 };
 
 /** Queries whose metrics are missing or older than `refreshDays`: tracked keywords first, then by impressions. */
-export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: Date): Promise<string[]> {
+export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: Date, opts: { topics?: boolean } = {}): Promise<string[]> {
   const since = addDays(now.toISOString().slice(0, 10), -90);
   const cutoff = new Date(now.getTime() - s.keywordMetrics.refreshDays * 86_400_000).toISOString();
+  // Topic ranking's "look up keywords" (D-151): open topics' titles and keywords come right after tracked keywords.
+  const topics = opts.topics
+    ? sql`union all select lower(q), 1e11::float8 from seo_topic_candidates c, unnest(array[regexp_replace(c.title, '#', '', 'g')] || c.keywords) q where c.status in ('discovered', 'selected')`
+    : sql``;
   const rows = rowsOf<{ query: string }>(
     await db.execute(sql`
       with candidates as (
         select query, 1e12::float8 as weight from seo_tracked_keywords
+        ${topics}
         union all
         select query, sum(impressions)::float8 from seo_gsc_query_daily where search_type = 'web' and date > ${since} group by query),
       ranked as (select query, max(weight) as weight from candidates group by query order by 2 desc limit ${s.keywordMetrics.maxKeywords})
@@ -163,7 +168,8 @@ export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: D
 export async function runKeywordMetrics(ctx: RunContext, deps: DfsDeps = {}): Promise<RunOutcome> {
   const s = ctx.settings.dataforseo;
   if (!s.keywordMetrics.enabled) throw new SkipRun("Keyword metrics are switched off.", "disabled");
-  const queries = await staleKeywords(ctx.db, s, ctx.now);
+  const lookupTopics = await import("../editorial/ranking").then((m) => m.getRankingSettings()).then((r) => r.lookupKeywords).catch(() => false);
+  const queries = await staleKeywords(ctx.db, s, ctx.now, { topics: lookupTopics });
   if (!queries.length) return { status: "succeeded", rows: 0, detail: { costUsd: 0, upToDate: true } };
   return metered(ctx, deps, async (c) => {
     let rows = 0;

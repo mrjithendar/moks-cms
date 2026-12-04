@@ -114,6 +114,9 @@ class WebApp(Protocol):
     async def editorial_discovery_seo_signals(self) -> dict[str, Any]: ...
     async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # Topic ranking (moks-cms src/lib/editorial/ranking.ts, D-151)
+    async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # Site backups (moks-cms/src/lib/backup/callbacks.ts, D-108)
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]: ...
     async def backup_run(self, backup_id: str) -> dict[str, Any]: ...
@@ -398,6 +401,14 @@ class HttpWebApp:
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
         """Close the discovery run on the web side (sync row, X request row)."""
         return dict(await self._req("POST", "/editorial/discovery/finish", json=body))
+
+    async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Score every open topic and select by the owner's rules (or the picked ids): {ranked, selected, categories}."""
+        return dict(await self._req("POST", "/editorial/ranking/score", json=body, timeout=60.0))
+
+    async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A planned topic becomes a calendar entry: {calendarId, existing, targetDate, targetTime, drafting}."""
+        return dict(await self._req("POST", "/editorial/ranking/plan", json=body, timeout=60.0))
 
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]:
         """Queue a site backup in the web app (backup_flow, D-108): {started: true, backup} or {started: false, reason:

@@ -3,6 +3,7 @@ import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras"
 import BackupsSection from "./backups";
 import EditorialPublishingSection from "./editorial-publishing";
 import TopicDiscoverySection from "./topic-discovery";
+import TopicRankingSection from "./topic-ranking";
 import { EmailProviderSection, EmailTestSection } from "./email";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
@@ -54,6 +55,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
 
   "editorial-publishing": { render: EditorialPublishingSection },
   "topic-discovery": { render: TopicDiscoverySection },
+  "topic-ranking": { render: TopicRankingSection },
 
   llm: { render: LiteLlmSection },
   "media-generation": { render: MediaGenerationSection },

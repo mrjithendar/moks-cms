@@ -103,6 +103,8 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
     news: { enabled: settings.news.enabled, since: since ? since.toISOString() : null },
     seo: settings.seo,
     open,
+    // Topic ranking (D-151): start selection (score, plan, calendar entries) when discovery has stored its topics.
+    selectAfter: (await (await import("./ranking")).getRankingSettings()).selection.afterDiscovery,
   };
 }
 

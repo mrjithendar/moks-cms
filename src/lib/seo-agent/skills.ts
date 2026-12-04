@@ -28,6 +28,7 @@ export const CREWS = {
   promotion: "Promotion crew (posts and article ideas)",
   report: "Report crew (weekly and monthly briefing)",
   news: "News desk crew",
+  planning: "Editorial planning crew (plans selected topics)",
 } as const;
 export type CrewId = keyof typeof CREWS;
 
@@ -50,6 +51,7 @@ export const CREW_AGENTS: { key: string; crew: CrewId; label: string }[] = [
   { key: "news.fact_checker", crew: "news", label: "Fact-checker" },
   { key: "news.seo_editor", crew: "news", label: "SEO editor" },
   { key: "news.art_director", crew: "news", label: "Art director" },
+  { key: "planning.planner", crew: "planning", label: "Editorial planner" },
 ];
 
 /** The tags a run can carry, for the Skills page's help and for validation. `<value>` parts are open-ended. */
@@ -91,6 +93,20 @@ const lines = (...l: string[]) => l.join("\n");
 
 /** The skills every site starts with. Changing one here changes it everywhere it was not edited (Reset brings it back). */
 export const DEFAULT_SKILLS: DefaultSkill[] = [
+  {
+    name: "editorial-planning",
+    description: "How to plan an article from a ranked topic: the reader's question, an honest title, keywords from the evidence, and an outline that answers it.",
+    agents: ["planning.planner"],
+    tags: [],
+    instructions: lines(
+      "Plan the article a practitioner searching for this topic needs, from the topic's evidence only.",
+      "- Start from the reader's question: what are they trying to do or decide? The title answers that, specifically, without clickbait or a promise the evidence does not support.",
+      "- Pick the primary keyword from the keyword metrics or the topic's own keywords; secondary keywords are close variants and the sub-questions the outline answers.",
+      "- For news: say what happened and to whom, separate confirmed facts from claims still to be confirmed, and end with what to do now.",
+      "- When the site already has a close article (site_match), plan an angle it does not cover, or say plainly that updating that article is the better choice.",
+      "- The SEO opportunity names the measurements given (volume, difficulty, growth, engagement, sources). Never invent one.",
+    ),
+  },
   {
     name: "technical-research",
     description: "How to research a technical article: which sources to trust, what to record, and how to report gaps.",

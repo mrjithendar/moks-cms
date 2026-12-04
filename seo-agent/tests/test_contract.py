@@ -88,6 +88,9 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.editorial_discovery_seo_signals()
     await web.editorial_discovery_candidates({"runId": "run-1", "candidates": []})
     await web.editorial_discovery_finish({"runId": "run-1", "status": "succeeded"})
+    # topic ranking (D-151)
+    await web.editorial_ranking_score({"runId": "run-1", "candidateIds": []})
+    await web.editorial_ranking_plan({"runId": "run-1", "candidateId": UUID, "plan": {"title": "A planned topic title"}})
     # promotion
     await web.promo_collect(UUID, 3)
     await web.promo_save_drafts(UUID, [], "run-1")

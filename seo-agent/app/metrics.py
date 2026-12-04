@@ -13,6 +13,7 @@ REGISTRY = CollectorRegistry(auto_describe=True)
 
 FLOWS = {
     "editorial_discovery_flow",
+    "editorial_selection_flow",
     "gsc_sync_flow",
     "ga4_sync_flow",
     "tech_audit_flow",
@@ -36,7 +37,7 @@ FLOWS = {
     "image_generation_flow",
     "video_generation_flow",
 }
-CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual"}
+CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning"}
 PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", "classify", "ml_label", "news.crew", "news.classify", "news.vision", "news.style", "news.playground", "crew.prompt_review", "news.crew.prompt_review", "other"}
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
@@ -153,7 +154,7 @@ def llm_outcome_label(outcome: str) -> str:
 
 # --- CrewAI internals (docs/seo/OPERATIONS.md "Observability"): one sample per crew run, task and tool call.
 # `crew` is crew_label(); `agent` is an agent key of that crew (a fixed set, AGENT_KEYS); `tool` is an allowlisted tool.
-AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "fact_checker", "art_director", "agent"}
+AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "planner", "fact_checker", "art_director", "agent"}
 TOOL_STATUSES = {"ok", "error", "timeout", "cancelled"}
 CREW_DURATION = Histogram("seo_crew_duration_seconds", "Crew run wall-clock duration, by result.", ["crew", "status"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_TOKENS = Counter("seo_crew_tokens_total", "Tokens spent by crew runs.", ["crew"], registry=REGISTRY)

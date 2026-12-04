@@ -182,10 +182,28 @@ export function earliestFor(item: { target_date: string | null; target_time: str
   return planned.getTime() > floor.getTime() ? planned : floor;
 }
 
-/** A slot for an item under the admin's limits (no item is moved), or null when none fits within the horizon. */
-export async function proposeSlot(settings: EditorialSettings, earliest: Date, exceptPostId: string | null = null, db?: Db): Promise<Date | null> {
+/**
+ * A slot for an item under the admin's limits (no item is moved), or null when none fits within the horizon. With a
+ * `category` (Topic ranking → spread categories), days that already have an entry or a post of that category are
+ * avoided when another day fits.
+ */
+export async function proposeSlot(settings: EditorialSettings, earliest: Date, exceptPostId: string | null = null, db?: Db, opts: { category?: string } = {}): Promise<Date | null> {
   db ??= await getDb();
-  return findSlot(earliest, await takenTimes(db, earliest, exceptPostId), slotRules(settings));
+  const taken = await takenTimes(db, earliest, exceptPostId);
+  const rules = slotRules(settings);
+  if (opts.category) {
+    const tz = editorialTimeZone();
+    const days = new Set(
+      rowsOf<{ d: string }>(
+        await db.execute(sql`
+          select target_date::text as d from seo_editorial_calendar where category = ${opts.category} and status <> 'dropped' and target_date is not null
+          union select (published_at at time zone ${tz})::date::text from post where category = ${opts.category} and deleted_at is null and status in ('scheduled', 'published') and published_at >= ${new Date(earliest.getTime() - 86_400_000).toISOString()}`),
+      ).map((r) => r.d),
+    );
+    const spread = findSlot(earliest, taken, { ...rules, dayBlocked: (d) => days.has(d) });
+    if (spread) return spread;
+  }
+  return findSlot(earliest, taken, rules);
 }
 
 type ReadyRow = {

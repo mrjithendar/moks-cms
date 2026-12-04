@@ -358,6 +358,13 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
             status = "skipped" if s.outcome == "disabled" else ("partial" if s.errors else "succeeded")
             await self.retry(lambda: self.deps.web.editorial_discovery_finish({"runId": s.id, "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts}))
             s.result = {"topics": len(self._topics), "created": created, "updated": updated, **self._counts, **({"x_stopped": self._x_stopped} if self._x_stopped else {})}
+            # Topic ranking (D-151): "select after discovery" starts selection (score, plan, calendar) as a child run.
+            if s.outcome == "topics_found" and self._plan.get("selectAfter"):
+                try:
+                    child = await self.deps.runner.kickoff("editorial_selection_flow", {}, triggered_by="flow", actor="editorial_discovery_flow")
+                    s.result["selection_run"] = child.get("run_id")
+                except Exception as e:  # selection can always be started by hand
+                    s.errors.append(f"selection not started: {type(e).__name__}: {str(e)[:200]}")
             rec.detail.update(s.result)
             log.info("Topic discovery: %d topics (%d new, %d seen before)", len(self._topics), created, updated, extra={"event": "discovery_done"})
 
