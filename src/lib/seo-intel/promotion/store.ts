@@ -3,8 +3,10 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { createItemWithMeta } from "../calendar";
+import { loadArticles } from "../data";
 import { contentGaps, parseKwParams } from "../keywords";
 import { safeQueries } from "../llm";
+import { articleCoversQuery } from "../rules";
 import { siteOrigin } from "../urls";
 import { band, CHANNELS, checkDraft, ideaFingerprint, matchThreads, promoLink, sameSubject, scoreChannels, type ArticleFacts, type Thread } from "./channels";
 import { CHANNEL_IDS, enabledChannels, getPromotionSettings, type ChannelId, type PromotionSettings } from "./settings";
@@ -341,19 +343,34 @@ async function signalData(db: Db): Promise<SignalData> {
   const topics = gaps
     .map((g) => ({ topic: g.parentTopic, impressions: Math.round(g.impressions), bestPosition: g.bestPosition === null ? null : Number(g.bestPosition.toFixed(1)), queries: safeQueries(g.topQueries) }))
     .filter((g) => safeQueries([g.topic]).length === 1);
-  // Page-two queries: real impressions, average position 8–30. A dedicated article could move them onto page one.
-  const q = rowsOf<{ query: string; impressions: number; position: number | null }>(
+  // Page-two queries: real impressions, average position 8–30. A dedicated article could move them onto page one,
+  // unless the page Google shows for it is one of the site's articles whose text already answers it: then improving
+  // that article is the move, and a second article would compete with it (D-163; "next.js vs traefik" on
+  // /projects/nextjs-site-on-kubernetes became a new-article idea this way).
+  const q = rowsOf<{ query: string; impressions: number; position: number | null; page: string | null }>(
     await db.execute(sql`
-      select query, impressions, position from (
-        select query, sum(impressions)::float8 as impressions,
-          sum(position * impressions) filter (where position is not null) / nullif(sum(impressions) filter (where position is not null), 0) as position
+      with qp as (
+        select query, page, sum(impressions)::float8 as impressions,
+          sum(position * impressions) filter (where position is not null) as weighted, sum(impressions) filter (where position is not null) as ranked
         from seo_gsc_query_daily where search_type = 'web' and date > (select max(date) - 28 from seo_gsc_query_daily)
-        group by query) x
+        group by query, page)
+      select query, impressions, position, page from (
+        select query, sum(impressions)::float8 as impressions, sum(weighted) / nullif(sum(ranked), 0) as position,
+          (array_agg(page order by impressions desc))[1] as page
+        from qp group by query) x
       where impressions >= 30 and position between 8 and 30
       order by impressions desc limit 60`),
   );
   const keep = new Set(safeQueries(q.map((r) => r.query)));
-  const queries = q.filter((r) => keep.has(r.query)).slice(0, 40).map((r) => ({ query: r.query, impressions: Math.round(Number(r.impressions)), position: r.position === null ? null : Number(Number(r.position).toFixed(1)) }));
+  const articleByUrl = new Map((await loadArticles(db)).map((a) => [a.url, a]));
+  const answered = (r: { query: string; page: string | null }) => {
+    const a = r.page ? articleByUrl.get(r.page) : undefined;
+    return Boolean(a && articleCoversQuery(a, r.query));
+  };
+  const queries = q
+    .filter((r) => keep.has(r.query) && !answered(r))
+    .slice(0, 40)
+    .map((r) => ({ query: r.query, impressions: Math.round(Number(r.impressions)), position: r.position === null ? null : Number(Number(r.position).toFixed(1)) }));
   const threads = (await recentThreads(db, 40)).filter((t) => t.score > 0);
   const covered = rowsOf<{ title: string }>(await db.execute(sql`select title from post where status = 'published' and deleted_at is null order by published_at desc nulls last limit 300`)).map((r) => r.title);
   const planned = [
