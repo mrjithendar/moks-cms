@@ -54,6 +54,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import Settings
+from ..execution.lab_tools import catalogue as lab_tools
 from ..llm import CallSpec, InvalidOutput, Llm, Usage
 from ..runs import CURRENT_RUN_ID
 from ..schemas import CodeBlock, FactCheckFlag, InternalLinkSuggestion, NewArticleDraft, Source
@@ -118,11 +119,19 @@ WRITE_INSTRUCTIONS = (
     "Code: every block declares its language and is complete enough to copy and run; no placeholders that hide the hard part.\n"
     "The example articles show the voice, depth and structure to match. Take nothing factual from them and do not reuse their sentences."
 )
-LAB_TAG_NOTE = (
-    "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
-    'add fence attributes `verify="sandbox"` (for Linux/CLI tools like sshd, ssh-keygen, openssl, helm, bash) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
-    'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained.'
-)
+
+
+def lab_tag_note() -> str:
+    """The writer's lab instructions. The sandbox's commands come from the lab's tool list (D-158), so the writer marks
+    only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have."""
+    return (
+        "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
+        f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe()}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
+        'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. '
+        "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed."
+    )
+
+
 REVISE_INSTRUCTIONS = (
     "Revise the current draft (the current_draft block) into the best version of this article, following the style guide. Do not start over.\n"
     "Keep: its structure and headings unless the outline needs a section it lacks, the author's voice, every first-hand passage, and everything that is correct.\n"
@@ -558,7 +567,7 @@ class EditorialCrew:
 
         ctx = ToolContext(self.web, self.retriever, self.settings.docs_allowlist, on_source=on_source, style=str(brief.get("styleGuide") or ""))
         cfg = await crew_config.load("editorial", self.web)
-        lab_hint = LAB_TAG_NOTE if getattr(self.settings, "lab_verification_enabled", False) else ""
+        lab_hint = lab_tag_note() if getattr(self.settings, "lab_verification_enabled", False) else ""
 
         def build(loop: asyncio.AbstractEventLoop, run: CrewRun) -> tuple[Any, list[Any]]:
             agents = build_agents(cfg.agents(), self.settings, self.llm, loop, run, ctx, draft_id=draft_id, purpose="crew", prompt_version=cfg.prompt_version, crew="editorial", models=brief.get("models") or {})

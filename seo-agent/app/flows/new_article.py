@@ -27,7 +27,8 @@ from crewai.flow import listen, or_, persist, router, start
 
 from .. import seo_intel, site_context
 from ..crews.research_gate import GATE_MARKER
-from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, strip_verify_fence_attrs
+from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, missing_commands, strip_verify_fence_attrs
+from ..execution.lab_tools import catalogue as lab_tools
 from ..llm import BudgetExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
@@ -42,7 +43,12 @@ MAX_ATTEMPTS = 2
 EXTRA_HOSTS_SETTING = "Settings → Agent limits → Extra documentation sites agents may read"
 MAX_HOST_FLAGS = 5
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
-LAB_CAN_RUN = "self-contained Linux and SSH tools, openssl, helm or read-only kubectl, without internet access"
+LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
+
+
+def lab_can_run() -> str:
+    """What the lab can run, from its tool list (D-158), for the run log."""
+    return f"self-contained commands using {lab_tools().describe()}, or read-only kubectl, without internet access"
 
 
 def shell_blocks(body: str) -> int:
@@ -223,7 +229,7 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                 log.info(
                     "Lab verification ran nothing: the writer marked no command for the lab"
                     + (f" ({count(shell, 'shell block')} in the draft, none marked)" if shell else " (the draft has no shell block)")
-                    + f". It marks only safe commands the lab can run: {LAB_CAN_RUN}",
+                    + f". It marks only safe commands the lab can run: {lab_can_run()}",
                     extra={"event": "lab_nothing_marked", "shell_blocks": shell},
                 )
                 return
@@ -235,7 +241,8 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                     extra={"event": "lab_unavailable", "verified": 0, "failed": 0, "refused": 0},
                 )
                 return
-            verified, failed, captures, refused = 0, 0, 0, 0
+            verified, failed, captures, refused, unverified = 0, 0, 0, 0, 0
+            missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
             unavailable = ""
             flags = list(doc.get("fact_check_flags") or [])
             updated_body = str(doc.get("body_mdx") or "")
@@ -271,28 +278,44 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                                     updated_body = updated_body.replace(clean_block, clean_block + img_md, 1)
                         except Exception as e:
                             log.warning(f"Lab media upload failed for block {blk.index}: {e}", extra={"event": "lab_media_failed"})
+                elif tools := missing_commands(rc, str(res.get("stderr") or "")):
+                    # A Terraform calendar draft (2026-12-04) failed validation on "terraform: command not found": the
+                    # lab image had no terraform, which says nothing about the article (D-158).
+                    unverified += 1
+                    missing.update(dict.fromkeys(tools))
+                    flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+                elif res.get("timed_out"):
+                    unverified += 1
+                    flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
                 else:
                     failed += 1
                     err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
                     flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
             if unavailable:
                 # One note for the reviewer, not one per command: the lab's error says nothing about the article.
-                unchecked = len(blocks) - verified - failed - refused
+                unchecked = len(blocks) - verified - failed - refused - unverified
                 flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
             doc["body_mdx"] = updated_body
             doc["fact_check_flags"] = flags
-            rec.detail.update({"enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "captures": captures, **({"unavailable": unavailable} if unavailable else {})})
+            rec.detail.update(
+                {
+                    "enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures,
+                    **({"missing_tools": list(missing)} if missing else {}), **({"unavailable": unavailable} if unavailable else {}),
+                }
+            )
             if unavailable:
                 log.warning(
-                    f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused, 'command')} not checked",
+                    f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused - unverified, 'command')} not checked",
                     extra={"event": "lab_unavailable", "verified": verified, "failed": failed, "refused": refused},
                 )
                 return
             log.info(
                 f"Lab verification: {verified} verified, {failed} failed"
                 + (f", {refused} refused by the lab" if refused else "")
-                + f", {captures} terminal capture(s) uploaded",
-                extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "captures": captures},
+                + (f", {unverified} not verified" if unverified else "")
+                + f", {captures} terminal capture(s) uploaded"
+                + (f". The lab has no {', '.join(missing)}: add {'it' if len(missing) == 1 else 'them'} to {LAB_TOOLS_FILE} to check such commands" if missing else ""),
+                extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures, "missing_tools": list(missing)},
             )
 
     async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:

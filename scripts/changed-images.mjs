@@ -10,7 +10,8 @@
  * crews    ghcr.io/mrjithendar/moks-cms-runner, seo-agent/Dockerfile: the SEO agent, its CrewAI flows, run pods and
  *          dispatcher. seo-agent/ (except its tests, scripts and Dockerfile.lab) and the smoke scripts that check it.
  * lab      ghcr.io/mrjithendar/moks-cms-lab, seo-agent/Dockerfile.lab: ephemeral command-verification lab container
- *          (kubectl, helm, freeze, agg, lab_runner.py).
+ *          (the tools on seo-agent/app/data/lab_tools.toml, freeze, agg, lab_runner.py). The list is shared: the agent
+ *          tells the article writer what it holds.
  * neither  docs, Markdown, the site template, Claude's files, the agent's tests and scripts, workflows other than
  *          ci-moks-cms.yml, and scripts the images never contain.
  * all      .github/workflows/ci-moks-cms.yml itself (how the images are built).
@@ -31,7 +32,8 @@ const NEITHER = [
 const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/];
 const LAB_SHARED = [
   /^seo-agent\/app\/lab_runner\.py$/,
-  /^seo-agent\/app\/execution\/(lab|jobs|kube)\.py$/,
+  /^seo-agent\/app\/execution\/(lab|lab_tools|jobs|kube)\.py$/,
+  /^seo-agent\/app\/data\/lab_tools\.toml$/,
   /^seo-agent\/app\/tools\/__init__\.py$/,
 ];
 const CREWS = [/^seo-agent\//, /^scripts\/smoke-(runner|seo-agent)-image\.sh$/];

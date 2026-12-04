@@ -115,6 +115,18 @@ class LabValidationError(ValueError):
     pass
 
 
+# bash's own words when a command does not exist: "/bin/bash: line 1: terraform: command not found".
+_NOT_FOUND_RE = re.compile(r"^(?:\S*bash: )?(?:line \d+: )?(?P<cmd>[^\s:]+): command not found$", re.M)
+
+
+def missing_commands(exit_code: int, stderr: str) -> list[str]:
+    """The commands bash could not find, when that is why a lab run failed (exit 127). Not a fact about the article:
+    the lab image lacks the tool (D-158; add it to app/data/lab_tools.toml)."""
+    if exit_code != 127:
+        return []
+    return list(dict.fromkeys(m.group("cmd") for m in _NOT_FOUND_RE.finditer(stderr or "")))
+
+
 def redact_terminal_output(text: str) -> str:
     """Redact emails, secrets, JWTs, bearer tokens and private IPs before persisting text or rendering PNG/GIF."""
     s = redact(text or "")
@@ -329,7 +341,8 @@ class LabManager:
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
             return result
         except TimeoutError:
-            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {self.timeout_s}s", "media_mime": None, "media_b64": None}
+            # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
+            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {self.timeout_s}s", "media_mime": None, "media_b64": None, "timed_out": True}
         finally:
             self._pending.pop(job_id, None)
             try:

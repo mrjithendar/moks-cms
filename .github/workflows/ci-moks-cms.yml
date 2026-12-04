@@ -4,7 +4,7 @@ name: moks-cms
 #   website  ghcr.io/mrjithendar/moks-cms         root Dockerfile           the web app (a site's pages and its worker)
 #   crews    ghcr.io/mrjithendar/moks-cms-runner  seo-agent/Dockerfile      the SEO agent: its CrewAI flows, one pod per
 #                                                                           flow run, the schedule dispatcher (D-114)
-#   lab      ghcr.io/mrjithendar/moks-cms-lab     seo-agent/Dockerfile.lab  ephemeral verification lab (kubectl/helm/freeze/agg)
+#   lab      ghcr.io/mrjithendar/moks-cms-lab     seo-agent/Dockerfile.lab  ephemeral verification lab (tools from seo-agent/app/data/lab_tools.toml, freeze/agg)
 #
 # Which files belong to which image: scripts/changed-images.mjs. It deploys nothing: each website has its own
 # repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images; its deploy restarts only what a
@@ -229,7 +229,7 @@ jobs:
           --cache-from "type=registry,ref=$LAB_IMAGE:buildcache-$ARCH"
           --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
-        run: docker run --rm moks-cms-lab:ci /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+        run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
 
   # The web app's test suite split over 4 shards so tests finish alongside `check` and `seo-agent` (~2 min instead of ~4 min).
   # Keep the shard count in step with TEST_SHARDS in `scope`.
@@ -657,7 +657,7 @@ jobs:
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
       - name: Smoke-test the lab image
-        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "kubectl version --client && helm version --short && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
       - name: Push lab build
         run: |
           set -euo pipefail
