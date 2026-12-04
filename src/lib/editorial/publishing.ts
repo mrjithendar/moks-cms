@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
+import { recordEditorialPublishHeld } from "../metrics";
 import { publishIssues, updatePost } from "../posts";
 import { AUTOMATION, automationActor, MAX_PUBLISH_ATTEMPTS, moveTo, publishBackoffMs } from "./pipeline";
 import type { EditorialSettings } from "./settings";
@@ -49,6 +50,7 @@ export async function automaticPublishGate(item: DueCalendarItem, settings: Edit
   await db.execute(sql`update seo_editorial_calendar set schedule_origin = null, updated_at = now() where id = ${item.id}`);
   await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: `Not published at its time: ${issues.join(" · ")}`.slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
   await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_held", item.id, { postId: item.postId, issues: issues.slice(0, 20) });
+  recordEditorialPublishHeld();
   return "held";
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
+import { recordEditorialImage } from "../metrics";
 import { sectionsOf, type Section, type SectionTarget } from "../media-gen/plan";
 import type { Actor } from "../posts";
 
@@ -109,6 +110,7 @@ export async function requestPipelineImages(db: Db, item: { id: string; post_id:
     }
   }
   await saveImages(db, item.id, images);
+  for (const i of images) recordEditorialImage(i.kind, i.status === "requested" ? "requested" : "failed");
   log.info("pipeline images requested", { operation: "editorial_images", outcome: `${images.filter((i) => i.status === "requested").length} requested` });
   return images;
 }
@@ -139,6 +141,7 @@ async function insertImage(db: Db, postId: string, target: SectionTarget, alt: s
 export async function settlePipelineImages(db: Db, item: { id: string; post_id: string; brief: Record<string, unknown> | null }, actor: Actor): Promise<{ pending: number; inserted: number; failed: number; images: PipelineImage[] }> {
   const images = (Array.isArray(item.brief?.images) ? (item.brief!.images as PipelineImage[]) : []).map((i) => ({ ...i }));
   let changed = false;
+  const before = new Map(images.map((i, n) => [n, i.status]));
   for (const img of images) {
     if (img.status !== "requested" || !img.jobId) continue;
     const [job] = rowsOf<{ status: string; error_message: string | null; brief: Record<string, unknown> | null }>(await db.execute(sql`select status, error_message, brief from media_generation_job where id = ${img.jobId}`));
@@ -183,7 +186,12 @@ export async function settlePipelineImages(db: Db, item: { id: string; post_id: 
     }
     changed = true;
   }
-  if (changed) await saveImages(db, item.id, images);
+  if (changed) {
+    await saveImages(db, item.id, images);
+    images.forEach((i, n) => {
+      if (before.get(n) === "requested" && i.status !== "requested") recordEditorialImage(i.kind, i.status);
+    });
+  }
   return {
     pending: images.filter((i) => i.status === "requested").length,
     inserted: images.filter((i) => i.status === "inserted").length,

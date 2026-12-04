@@ -130,3 +130,28 @@ requested, it returns 422 with the reason and the state is unchanged.
 - editorial_feedback_flow then trains the topic model (agent `app/seo_ml/topics.py`) and stores it through
   `/editorial/feedback/model`. It is active only when it beats the owner's weights on held-out articles.
 - Editorial calendar → Results shows the outcomes, the groups by source and category, and the models.
+
+## Metrics, logs and traces (D-157)
+
+Dashboard *MOKS-CMS – Editorial AI Automation* (mrjithendar/monitoring,
+`dashboards/private/Jithendar.com/jithendar-com-editorial-automation.json`).
+
+- **Web app** (`src/lib/metrics.ts`, job `jithendar-com`):
+  - Counters, per pod: state changes (`moks_editorial_transitions_total`), the worker's editorial tick (duration,
+    outcome and what it did), publishing held by a check, images in drafts, X requests by endpoint and outcome, and
+    measured outcome windows.
+  - Gauges, read from the database at scrape time: items per state and the oldest item's wait in each open or failed
+    state, topics per status, pause and policy, discovery health, X endpoint answers and requests this month, the
+    topic model, and outcome counts.
+- **SEO agent** (`seo-agent/app/metrics.py`, job `seo-agent`; run pods hand their counts to the manager, D-114):
+  - `seo_editorial_topics_found_total{source}`;
+  - `seo_editorial_research_gate_total{result}`;
+  - `seo_editorial_topics_planned_total{planned_by,outcome}`;
+  - `seo_editorial_topic_model_trainings_total{result}`.
+
+  Flow runs keep `seo_flow_runs_total`.
+- **Logs:** web lines with `operation` `editorial_*` (state, tick, images, ranking, feedback) and `x_capabilities`.
+- **Traces:**
+  - the web app's `editorial.tick` span, with its drafted, advanced and scheduled counts;
+  - the agent's `flow.<flow>` and `flow.<flow>.<step>` spans in each flow-run pod;
+  - the X API, LiteLLM and callback requests, traced as `fetch` spans.
