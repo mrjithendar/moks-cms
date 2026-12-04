@@ -27,6 +27,14 @@
   - SEO agent: `app/flows/editorial_discovery.py`, `app/flows/__init__.py`, `app/webapp.py`, `app/metrics.py`.
   - Tests: `tests/editorial-discovery.test.ts`; agent `tests/test_editorial_discovery.py`, `test_contract.py`,
     `test_tools_api.py`.
+- **Commands (local, rebased on 7f47cc1f).**
+  - `vitest run`: 2041 passed. Failures: `site-files` (known local-only with `SITE_CONFIG_DIR`), and the migration 0011
+    rollback test, now fixed (rolls back 0069 first; 24 passed).
+  - `tsc` and `eslint` on the changed files: clean.
+  - seo-agent:
+    - `pytest`: 853 passed. 7 failed: the known LightGBM tests (no `libomp` on this Mac).
+    - The 4 registry/contract tests this PR touches now pass, and `test_editorial_discovery.py` passes 6 tests.
+    - `ruff` and `mypy app`: clean.
 - **Manual steps.**
   1. After the release and a jithendar.com deploy with restart=crews, open Settings → Editorial calendar → Topic
      discovery.
