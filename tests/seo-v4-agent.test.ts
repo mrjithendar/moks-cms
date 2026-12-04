@@ -39,6 +39,12 @@ let db: Db;
 let articleId: string;
 let live: http.Server;
 let liveOrigin = "";
+/**
+ * A real HTTP endpoint that is not the agent (every path answers 404), recording what it is asked. Since #285 the
+ * /healthz probe goes over node:http, not the global fetch, so the fetch stub below no longer sees it.
+ */
+let notAgent: http.Server;
+let notAgentOrigin = "";
 let liveTitle = "x";
 let agentCalls: { path: string; body: Record<string, unknown> }[] = [];
 const realFetch = globalThis.fetch;
@@ -66,8 +72,17 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => live.listen(0, "127.0.0.1", r));
   liveOrigin = `http://127.0.0.1:${(live.address() as AddressInfo).port}`;
+  notAgent = http.createServer((req, res) => {
+    agentCalls.push({ path: new URL(req.url ?? "/", "http://x").pathname, body: {} });
+    res.writeHead(404, { "content-type": "application/json" }).end('{"error":"nope"}');
+  });
+  await new Promise<void>((r) => notAgent.listen(0, "127.0.0.1", r));
+  notAgentOrigin = `http://127.0.0.1:${(notAgent.address() as AddressInfo).port}`;
 });
-afterAll(() => live.close());
+afterAll(() => {
+  live.close();
+  notAgent.close();
+});
 
 beforeEach(async () => {
   db = await freshDb();
@@ -111,6 +126,7 @@ async function agentDraft() {
 describe("orchestrator switch", () => {
   it("no agent answering (auto): drafts go to the v2 job queue; the agent only gets the health check", async () => {
     delete process.env.SEO_ORCHESTRATOR;
+    process.env.SEO_AGENT_URL = notAgentOrigin; // answers, but 404: not the agent
     clearAgentCache();
     await seedRecommendation(db, articleId, "low_ctr");
     const r = await orch.requestDraft(articleId, {});
