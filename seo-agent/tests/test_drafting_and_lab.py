@@ -4,6 +4,7 @@ and ephemeral lab verification (k3s-ro sanitizer, redaction, Job builder, LabMan
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 from typing import Any
 
@@ -404,6 +405,52 @@ async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: Fake
     await flow.verify_and_capture()
     assert [r["command"] for r in runs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
     assert flow.state.document["fact_check_flags"] == []
+
+
+async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
+    """Run #20 (Terraform): the lab was on, the writer marked nothing, and the run only said "blocks 0"."""
+    calls: list[str] = []
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        calls.append(blk.command)
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "media_mime": None, "media_b64": None}
+
+    body = '## Plan\n\n```hcl\nterraform {}\n```\n\n```bash\nterraform init\nterraform plan\n```\n\n~~~sh\nterraform fmt\n~~~'
+    flow = _lab_flow(web, body, lab_run=lab)
+    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
+        await flow.verify_and_capture()
+    assert calls == []
+    messages = [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_nothing_marked"]
+    assert messages == [
+        "Lab verification ran nothing: the writer marked no command for the lab (2 shell blocks in the draft, none marked). "
+        "It marks only safe commands the lab can run: self-contained Linux and SSH tools, openssl, helm or read-only kubectl, without internet access"
+    ]
+    assert flow.state.document["fact_check_flags"] == []
+
+
+async def test_a_draft_without_shell_blocks_and_a_lab_that_is_off_say_so(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
+    flow = _lab_flow(web, "## Only prose\n\n```yaml\na: 1\n```")
+    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
+        await flow.verify_and_capture()
+    assert any("(the draft has no shell block)" in r.getMessage() for r in caplog.records)
+
+    off = _lab_flow(web, TWO_COMMANDS)
+    off._deps.settings = dataclasses.replace(off._deps.settings, lab_verification_enabled=False)
+    caplog.clear()
+    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
+        await off.verify_and_capture()
+    assert [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_off"] == [
+        "Lab verification is off (SEO_LAB_VERIFICATION_ENABLED), so no command in this draft was run"
+    ]
+    assert 'verify="' not in off.state.document["body_mdx"]
+
+
+async def test_no_lab_manager_url_is_a_warning_not_silence(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
+    flow = _lab_flow(web, TWO_COMMANDS, lab_manager_url="")
+    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
+        await flow.verify_and_capture()
+    warned = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert [r.getMessage() for r in warned] == ["Lab verification is on, but SEO_LAB_MANAGER_URL is not set: 2 marked commands not checked"]
 
 
 async def test_an_unavailable_lab_is_one_note_not_a_flag_per_command(web: FakeWebApp) -> None:

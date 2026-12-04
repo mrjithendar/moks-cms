@@ -19,6 +19,7 @@ Best effort: without moks-rag, or when it fails, the step records why and the cr
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
@@ -40,6 +41,13 @@ PROMPT_VERSION = "seo-crew-v7"
 MAX_ATTEMPTS = 2
 EXTRA_HOSTS_SETTING = "Settings → Agent limits → Extra documentation sites agents may read"
 MAX_HOST_FLAGS = 5
+SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
+LAB_CAN_RUN = "self-contained Linux and SSH tools, openssl, helm or read-only kubectl, without internet access"
+
+
+def shell_blocks(body: str) -> int:
+    """How many fenced shell blocks a draft has: what the writer could have marked for the lab."""
+    return len(SHELL_FENCE_RE.findall(body))
 
 
 def refused_hosts(urls: list[str]) -> list[str]:
@@ -204,12 +212,28 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
             clean_body = strip_verify_fence_attrs(body)
             if clean_body != body:
                 doc["body_mdx"] = clean_body
-            if not st.lab_verification_enabled or not blocks:
-                rec.detail.update({"enabled": st.lab_verification_enabled, "blocks": len(blocks), "verified": 0})
+            # Say in words why nothing ran: run #20 (Terraform) showed only "blocks 0", and the owner had to ask.
+            if not st.lab_verification_enabled:
+                rec.detail.update({"enabled": False, "blocks": len(blocks), "verified": 0})
+                log.info("Lab verification is off (SEO_LAB_VERIFICATION_ENABLED), so no command in this draft was run", extra={"event": "lab_off"})
+                return
+            if not blocks:
+                shell = shell_blocks(body)
+                rec.detail.update({"enabled": True, "blocks": 0, "verified": 0, "shell_blocks": shell})
+                log.info(
+                    "Lab verification ran nothing: the writer marked no command for the lab"
+                    + (f" ({count(shell, 'shell block')} in the draft, none marked)" if shell else " (the draft has no shell block)")
+                    + f". It marks only safe commands the lab can run: {LAB_CAN_RUN}",
+                    extra={"event": "lab_nothing_marked", "shell_blocks": shell},
+                )
                 return
             lab_fn = self.deps.extra.get("lab_run")
             if lab_fn is None and not st.lab_manager_url:
                 rec.detail.update({"enabled": True, "blocks": len(blocks), "skipped": "no_lab_manager_url"})
+                log.warning(
+                    f"Lab verification is on, but SEO_LAB_MANAGER_URL is not set: {count(len(blocks), 'marked command')} not checked",
+                    extra={"event": "lab_unavailable", "verified": 0, "failed": 0, "refused": 0},
+                )
                 return
             verified, failed, captures, refused = 0, 0, 0, 0
             unavailable = ""
