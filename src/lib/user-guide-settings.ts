@@ -402,6 +402,17 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "draft-images",
+    area: areaOf("draft-images"),
+    title: "Editorial calendar: images in drafts",
+    description: "Images the editorial pipeline adds to a calendar draft besides its cover (D-153). Both start empty: none.",
+    href: settingsHref("draft-images"),
+    rows: [
+      r("Article images per draft", "Generated from one section's own text (3:2), placed at the end of the longest sections without an image.", "empty (none)"),
+      r("Infographics per draft", "Drafted by the Visual crew from the section richest in figures, dates and system parts, drawn by the site with the article's own words and numbers.", "empty (none)"),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",

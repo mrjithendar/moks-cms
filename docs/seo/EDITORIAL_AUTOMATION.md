@@ -98,3 +98,10 @@ Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, 
 X capability states: available, rate_limited, not_permitted, needs_user_context, no_credits, unauthorized, error
 (setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
 checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `seo_trend_snapshots` (no post text).
+
+## Images in drafts (D-153)
+
+`checkImages` in pipeline.ts: the first time an item is `article_drafted`, `requestPipelineImages` asks for the owner's
+article images and infographics (setting `editorial_images`; `brief.images` records each job). Every tick
+`settlePipelineImages` inserts finished ones at their section's end (draft or review posts only) and marks failures.
+The item moves to `images_generated` when nothing is pending and the cover exists; the note says what was added.
