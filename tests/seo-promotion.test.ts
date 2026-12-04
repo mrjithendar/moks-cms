@@ -259,6 +259,18 @@ describe("promotion store (database)", () => {
       expect(s.max).toBe(DEFAULT_PROMOTION_SETTINGS.ideasPerRun);
     });
 
+    it("leaves out a page-two query an article of the site already answers (D-163)", async () => {
+      await seedArticle(db, { slug: "nextjs-site-on-kubernetes", title: "How jithendar.com runs: a self-hosted Next.js platform on Kubernetes", seoTitle: null, body: "## Request path\n\nTraefik ends TLS and routes / to the Next.js pods." });
+      const page = "https://jithendar.com/blog/nextjs-site-on-kubernetes";
+      for (const d of ["2026-11-06", "2026-11-07", "2026-11-08"]) {
+        await db.execute(sql`insert into seo_gsc_query_daily (date, page, query, search_type, device, country, clicks, impressions, ctr, position) values (${d}, ${page}, 'next.js vs traefik', 'web', 'desktop', 'ind', 0, 12, 0, 10.5), (${d}, ${page}, 'next.js vs caddy', 'web', 'desktop', 'ind', 0, 12, 0, 12)`);
+      }
+      const s = await store.ideaSignals();
+      if (!s.enabled) throw new Error("promotion is off");
+      // Its own text answers "next.js vs traefik": improve that article. It says nothing about Caddy: still an idea.
+      expect(s.gsc.queries.map((q) => q.query)).toEqual([QUERY, "next.js vs caddy"]);
+    });
+
     it("stores an idea only with verified evidence, never a repeat of published or suggested content", async () => {
       const input = store.ideasSchema.parse({
         runId: "run-2",

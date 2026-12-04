@@ -191,7 +191,31 @@ export function decayRule(d: AnalysisData, s: SeoSettings): Candidate[] {
 /** A page ranking at or above this position for a query is in the running for it (the first two result pages). */
 export const TOP_POSITIONS = 20;
 
-/** Queries with real demand where no article is a good match (best position beyond page 2 or weak topical overlap). */
+const COVER_STOP = new Set(["an", "as", "at", "be", "by", "can", "do", "does", "if", "in", "is", "it", "my", "of", "on", "or", "to", "when", "which", "best"]);
+/** Words of a text for coverage checks: lower case, sentence dots and dashes trimmed ("Traefik." = "traefik"). */
+const coverWords = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9.+#-]+/)
+    .map((w) => w.replace(/^[.-]+|[.-]+$/g, ""))
+    .filter((w) => w.length > 1 && !STOP.has(w) && !COVER_STOP.has(w));
+
+/**
+ * The article's own text answers the query: every word of it (stop words left out, a plural s either way) is in its
+ * title, search title, tags or body. Such an article ranking for the query is the page to improve, not a content gap
+ * (an article whose title only shares one word with the query can still be about it, as its body shows).
+ */
+export function articleCoversQuery(a: Pick<Article, "title" | "tags" | "seoTitle" | "body">, query: string): boolean {
+  const want = [...new Set(coverWords(query))];
+  if (!want.length) return false;
+  const have = new Set(coverWords(`${a.title} ${a.seoTitle ?? ""} ${a.tags.join(" ")} ${a.body}`));
+  return want.every((w) => have.has(w) || have.has(`${w}s`) || (w.length > 3 && w.endsWith("s") && have.has(w.slice(0, -1))));
+}
+
+/**
+ * Queries with real demand where no article is a good match: the best page ranks beyond page 2, or it is only loosely
+ * about the query (its title and tags share few words with it and, for an article, its text does not answer it).
+ */
 export function contentGapRule(d: AnalysisData, s: SeoSettings): Candidate[] {
   if (!d.periods) return [];
   const byQuery = new Map<string, { impressions: number; clicks: number; best: { page: string; position: number | null } | null }>();
@@ -210,6 +234,8 @@ export function contentGapRule(d: AnalysisData, s: SeoSettings): Candidate[] {
     const overlap = a ? jaccard(tokens(query), tokens(`${a.title} ${a.tags.join(" ")} ${a.seoTitle ?? ""}`)) : 0;
     const far = e.best.position !== null && e.best.position > TOP_POSITIONS;
     if (!far && overlap >= 0.2) continue;
+    // An article in the running whose own text answers the query: improve it (striking distance), not a new article.
+    if (!far && a && articleCoversQuery(a, query)) continue;
     out.push({
       fingerprint: fingerprint("content_gap", query),
       category: "content_gap",

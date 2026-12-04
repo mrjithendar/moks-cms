@@ -135,6 +135,21 @@ describe("rules (fixed fixtures)", () => {
     expect(out[0]!.ruleKey).toBe("content_gap.no_page_in_top_20");
   });
 
+  it("content gaps: an article in the top 20 whose text answers the query is the page to improve, not a gap (D-163)", () => {
+    const runs = article({ slug: "runs", collection: "projects", path: "/projects/nextjs-site-on-kubernetes", url: "https://jithendar.com/projects/nextjs-site-on-kubernetes", title: "How jithendar.com runs: a self-hosted Next.js platform on Kubernetes", tags: ["kubernetes"], body: "## Request path\n\n**Traefik** ends TLS and routes `/` to the Next.js pods." });
+    expect(rules.articleCoversQuery(runs, "next.js vs traefik")).toBe(true);
+    expect(rules.articleCoversQuery(runs, "traefik vs next.js")).toBe(true);
+    expect(rules.articleCoversQuery(runs, "next.js vs caddy")).toBe(false);
+    expect(rules.articleCoversQuery({ ...runs, body: "It runs Traefik." }, "traefik ingress")).toBe(false);
+    expect(rules.articleCoversQuery({ ...runs, body: "Two ingress controllers." }, "ingress controller")).toBe(true); // plural either way
+    const q = (query: string, position: number) => ({ page: runs.url, query, clicks: 0, impressions: 200, position });
+    // Title and tags share one word with the query (weak match), but the body answers it: no gap.
+    expect(rules.contentGapRule(data({ articles: [runs], articleByUrl: new Map([[runs.url, runs]]), pageQuery: [q("next.js vs traefik", 10.5)] }), S)).toEqual([]);
+    // The body does not answer it: still a weak-match gap. Beyond the top 20: a gap whatever the text.
+    const other = rules.contentGapRule(data({ articles: [runs], articleByUrl: new Map([[runs.url, runs]]), pageQuery: [q("next.js vs caddy", 10.5), q("next.js vs traefik", 34)] }), S);
+    expect(other.map((c) => [c.query, c.ruleKey])).toEqual([["next.js vs caddy", "content_gap.weak_match"], ["next.js vs traefik", "content_gap.no_page_in_top_20"]]);
+  });
+
   it("internal links: related + unlinked only, capped per page", () => {
     const x = article({ slug: "x", tags: ["kubernetes", "ingress"], body: "## A\n\nNo links here." });
     const y = article({ slug: "y", tags: ["kubernetes", "ingress"], body: "## B\n\nSee [x](/blog/x)." });
