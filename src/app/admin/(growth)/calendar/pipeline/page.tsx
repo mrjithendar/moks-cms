@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { AdminHeader, Card } from "@/components/admin/ui";
+import { AutomationOverview } from "@/components/editorial/AutomationOverview";
+import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { ApiButton } from "@/components/seo/ApiButton";
+import { buttonClass } from "@/components/ui/form";
+import { automationOverview, pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
+import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { settingsHref } from "@/lib/settings-areas";
+
+export const metadata = { title: "Editorial pipeline" };
+export const dynamic = "force-dynamic";
+
+const GROUPS: { id: string; label: string; states: PipelineState[] }[] = [
+  { id: "attention", label: "Needs attention", states: [...FAILED_STATES] },
+  { id: "progress", label: "In progress", states: ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated"] },
+  { id: "ready", label: "Ready (validated)", states: ["content_validated"] },
+  { id: "scheduled", label: "Scheduled", states: ["scheduled"] },
+  { id: "published", label: "Published (last 14 days)", states: ["published"] },
+];
+const WINDOWS = [7, 30];
+
+const when = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
+
+function Row({ r, tz }: { r: PipelineRow; tz: string }) {
+  const failed = FAILED_STATES.has(r.state);
+  const running = r.runStatus === "running" || r.runStatus === "queued";
+  return (
+    <li className="space-y-1 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
+            <Link className="hover:underline" href={`/admin/calendar#item-${r.id}`}>
+              {r.title}
+            </Link>
+          </p>
+          <p className="text-xs text-fg-subtle">
+            <span className={failed ? "font-semibold text-red-700 dark:text-red-300" : "font-medium text-fg-muted"}>{STATE_LABELS[r.state]}</span> since {when(r.stateAt, tz)}
+            {r.publishAt && ` · ${r.state === "published" ? "published" : "publishes"} ${when(r.publishAt, tz)}${r.scheduleOrigin === "automation" ? " (automatic)" : ""}`}
+            {r.postId && ` · cover ${r.cover ? "✓" : "missing"}`}
+            {r.images.inserted + r.images.failed + r.images.pending > 0 && ` · images: ${r.images.inserted} added${r.images.pending ? `, ${r.images.pending} running` : ""}${r.images.failed ? `, ${r.images.failed} failed` : ""}`}
+            {typeof r.score === "number" && ` · topic score ${Math.round(r.score * 100)}%`}
+            {r.runId && (
+              <>
+                {" · "}
+                <Link className="underline" href={`/admin/crewai/runs/${r.runId}`}>
+                  writing run {r.runStatus}
+                </Link>
+              </>
+            )}
+          </p>
+          {r.note && <p className={`text-sm ${failed ? "text-red-800 dark:text-red-200" : "text-fg-muted"}`}>{r.note}</p>}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {(r.state === "generation_failed" || r.state === "research_failed") && <ApiButton url={`/api/admin/seo/calendar/${r.id}/draft`} label="Generate again" confirm="Start the SEO agent on this draft again?" />}
+          {r.state === "image_generation_failed" && <ApiButton url={`/api/admin/editorial/items/${r.id}`} body={{ action: "retry_images" }} label="Retry images" />}
+          {running && r.runId && <ApiButton url={`/api/admin/crewai/runs/${r.runId}`} body={{ action: "cancel" }} label="Cancel" variant="ghost" confirm="Stop this writing run? The draft is marked failed; you can generate it again." />}
+          {r.postId && (
+            <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${r.postId}`}>
+              {r.postStatus === "published" ? "Open post" : "Preview / edit"}
+            </Link>
+          )}
+        </div>
+      </div>
+      {r.events.length > 0 && (
+        <details className="text-xs text-fg-muted">
+          <summary className="cursor-pointer">History</summary>
+          <ol className="mt-1 space-y-0.5 border-l border-line pl-3">
+            {r.events.map((e, i) => (
+              <li key={i}>
+                {when(e.at, tz)} · {STATE_LABELS[e.state as PipelineState] ?? e.state} · {e.actor}
+                {e.note ? ` · ${e.note}` : ""}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </li>
+  );
+}
+
+/** Editorial calendar → Pipeline (D-155): the automation overview and every item by where it is in the pipeline. */
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  const days = WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
+  const tz = editorialTimeZone();
+  const [overview, rows] = await Promise.all([automationOverview(days), pipelineRows()]);
+  return (
+    <>
+      <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={settingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
+      <CalendarViews current="pipeline" />
+      <AutomationOverview o={overview} timeZone={tz} windows={WINDOWS.map((d) => ({ days: d, href: `/admin/calendar/pipeline?days=${d}` }))} />
+      <div className="space-y-6">
+        {GROUPS.map((g) => {
+          const mine = rows.filter((r) => g.states.includes(r.state));
+          return (
+            <Card key={g.id}>
+              <h2 className="text-base font-semibold text-fg">
+                {g.label} <span className="text-sm font-normal text-fg-subtle">({mine.length})</span>
+              </h2>
+              {mine.length === 0 ? <p className="mt-1 text-sm text-fg-muted">Nothing here.</p> : <ul className="mt-2 divide-y divide-line">{mine.map((r) => <Row key={r.id} r={r} tz={tz} />)}</ul>}
+            </Card>
+          );
+        })}
+      </div>
+    </>
+  );
+}

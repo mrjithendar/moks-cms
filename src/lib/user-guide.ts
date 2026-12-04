@@ -352,6 +352,33 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "editorial-pipeline",
+    kind: "guide",
+    section: "Editorial & AI",
+    title: "Editorial pipeline",
+    summary: "Where every calendar item is, what the automation did, and what needs you.",
+    href: "/admin/calendar/pipeline",
+    adminOnly: true,
+    keywords: ["pipeline", "automation overview", "status", "failed", "retry", "cancel", "history", "images status", "publication status"],
+    body: [
+      "Editorial calendar → Pipeline. At the top, the automation overview: the last and next topic discovery, the last selection run, and over the last 7 or 30 days the topics discovered, selected and rejected, articles generated, drafts whose images were done, articles scheduled and published, failed jobs, and items at a failed step now. Every number comes from the pipeline's own records.",
+      "Below, every item by where it is: Needs attention (a failed step, with the reason), In progress (planned, researching and writing, drafted with images pending, checking), Ready (validated), Scheduled (with the time, and whether the automation scheduled it) and Published (last 14 days). Each row shows its cover and images, its topic score, a link to its writing run, and its recent history. Generate again retries a failed draft, Retry images asks for a failed cover or images again, Cancel stops a writing run, and Preview / edit opens the post.",
+    ],
+  },
+  {
+    id: "editorial-topics",
+    kind: "guide",
+    section: "Editorial & AI",
+    title: "Topic discovery history",
+    summary: "Discovery runs, and every topic found by status, scored and explained.",
+    href: "/admin/calendar/topics",
+    adminOnly: true,
+    keywords: ["topics", "discovery runs", "selected topics", "rejected topics", "trends", "candidates"],
+    body: [
+      "Editorial calendar → Topics lists the discovery runs (when, how many topics, how many new, what each source returned, any error) with Run discovery and Run selection, then the topics by status: Discovered, Selected, On the calendar and Rejected. Each topic shows its score and the sentence that explains it, how often and when it was seen, its sources with links, and its calendar entry. Select plans it and adds it to the calendar; Reject keeps it out; Restore brings a rejected topic back.",
+    ],
+  },
+  {
     id: "review",
     kind: "guide",
     section: "Editorial & AI",

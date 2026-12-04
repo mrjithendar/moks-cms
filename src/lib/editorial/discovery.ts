@@ -301,7 +301,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
   return { ok: true, usedThisMonth: await monthRequests(db, now) };
 }
 
-export type TopicCandidate = { id: string; title: string; summary: string; status: string; timeSensitive: boolean; sources: z.output<typeof sourceSchema>[]; signals: Record<string, unknown>; seenCount: number; firstSeenAt: string; lastSeenAt: string; score: number | null; calendarId: string | null };
+export type TopicCandidate = { id: string; title: string; summary: string; status: string; timeSensitive: boolean; sources: z.output<typeof sourceSchema>[]; signals: Record<string, unknown>; seenCount: number; firstSeenAt: string; lastSeenAt: string; score: number | null; calendarId: string | null; explanation: string | null };
 
 /** The newest candidates (for the calendar's discovery views and tests). */
 export async function listCandidates(opts: { status?: string; limit?: number } = {}, db?: Db): Promise<TopicCandidate[]> {
@@ -322,5 +322,6 @@ export async function listCandidates(opts: { status?: string; limit?: number } =
     lastSeenAt: new Date(String(r.last_seen_at)).toISOString(),
     score: r.score === null || r.score === undefined ? null : Number(r.score),
     calendarId: (r.calendar_id as string | null) ?? null,
+    explanation: (r.explanation as string | null) ?? null,
   }));
 }

@@ -105,3 +105,19 @@ checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `s
 article images and infographics (setting `editorial_images`; `brief.images` records each job). Every tick
 `settlePipelineImages` inserts finished ones at their section's end (draft or review posts only) and marks failures.
 The item moves to `images_generated` when nothing is pending and the cover exists; the note says what was added.
+
+## Calendar views (D-155)
+
+Editorial calendar has three tabs:
+
+- **Calendar**: the month view and list.
+- **Pipeline** (`/admin/calendar/pipeline`): the automation overview for the last 7 or 30 days (`automationOverview`)
+  and every item by group. Needs attention shows the reason; each row has its run, images, score and last six events,
+  with Generate again, Retry images, Cancel and Preview / edit.
+- **Topics** (`/admin/calendar/topics`): discovery runs (`discoveryRuns`, from `seo_sync_jobs` `editorial_discovery`)
+  and candidates by status, with Select, Reject and Restore.
+
+Retry images: `POST /api/admin/editorial/items/{id}` with `{"action": "retry_images"}`. It asks for a new cover when
+the post has none, clears `brief.images` and moves the item back to `article_drafted`. If the cover cannot be
+requested, it returns 422 with the reason and the state is unchanged.
+
