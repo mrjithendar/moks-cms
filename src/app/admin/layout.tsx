@@ -124,7 +124,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/export", label: "Export & import", section: "Operations" },
           { href: "/admin/database", label: "Database", section: "Operations" },
           { href: "/admin/audit", label: "Audit log", section: "Operations" },
-          // The site's settings (lib/settings-areas.ts): the overview and its categories, except the content
+          // The site's settings (lib/settings-areas.ts): the categories of Admin settings (D-169), except the content
           // settings, which are the calendar's (above). The SEO agent's categories only while the agent is set up.
           ...settingsMenuItems({ seoAgent: modules.some((m) => m.id === "seo-agent" && m.installed) }),
         ]

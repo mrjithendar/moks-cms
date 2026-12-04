@@ -494,7 +494,7 @@ function mcpGroup(): SettingsGroup {
   };
 }
 
-/** Settings → Payments & bookings → Invoices (lib/invoices.ts DEFAULT_INVOICE_SETTINGS; labels from app/admin/settings/sections/invoices.tsx). */
+/** Settings → Billing & payments → Invoices (lib/invoices.ts DEFAULT_INVOICE_SETTINGS; labels from app/admin/settings/sections/invoices.tsx). */
 const INVOICES: SettingsGroup = {
   id: "invoices",
   area: areaOf("invoices"),

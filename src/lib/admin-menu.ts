@@ -10,7 +10,7 @@
  * lib/settings-areas.ts's categories (also pure).
  */
 
-import { CALENDAR_SETTINGS_PATH, SETTINGS_CATEGORIES, SETTINGS_PATH, settingsCategoryHref, settingsGroupMeta, settingsKeptInCalendar } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, SETTINGS_CATEGORIES, settingsCategoryHref, settingsGroupMeta, settingsKeptInCalendar } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -42,7 +42,9 @@ export type MenuIconName =
   | "history"
   | "rss"
   | "tag"
-  | "profile";
+  | "profile"
+  // Admin settings groups (lib/settings-areas.ts, D-169).
+  | "shield";
 
 export type MenuSectionId = "editorial" | "admin";
 
@@ -192,9 +194,9 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/models", { group: "ai", heading: "Models & data" }],
   ["/admin/article-index", { group: "ai" }],
 
-  // Settings: the overview, then every category (lib/settings-areas.ts) grouped by parent heading, except the content
-  // settings, which are the calendar's (Calendar → Content settings, D-164).
-  [SETTINGS_PATH, { group: "settings", title: "All settings" }],
+  // Settings: every category of Admin settings (lib/settings-areas.ts), under the headings of its navigation, except
+  // the content settings, which are the calendar's (Calendar → Content settings, D-164). No overview since D-169:
+  // /admin/settings opens General.
   ...SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id)).map((c, i, list): [string, Place] => {
     const firstInGroup = i === 0 || list[i - 1]!.group !== c.group;
     return [settingsCategoryHref(c.id), { group: "settings", title: c.label, ...(firstInGroup ? { heading: settingsGroupMeta(c.group).label } : {}) }];

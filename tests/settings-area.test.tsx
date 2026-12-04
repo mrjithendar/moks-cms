@@ -41,7 +41,6 @@ const areas = await import("@/lib/settings-areas");
 const { SETTINGS_CATEGORIES, SETTINGS_SECTIONS, settingsHref, movedTo, OLD_ADDRESSES, visibleCategories, settingsMenuItems, searchSettings, settingsKeptInCalendar, sectionsOf } = areas;
 /** The categories the Settings area lists: all but the content ones, which are the Editorial calendar's (D-164). */
 const IN_SETTINGS = SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id));
-const SETTINGS_AREA_SECTIONS = SETTINGS_SECTIONS.filter((s) => !settingsKeptInCalendar(s.category));
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f: string) => readFileSync(path.join(ROOT, f), "utf8");
@@ -121,7 +120,8 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     expect(visibleCategories({ seoAgent: true }).map((c) => c.id)).toEqual(IN_SETTINGS.map((c) => c.id));
     expect(settingsMenuItems({ seoAgent: false }).map((i) => i.href)).toContain("/admin/settings/integrations");
     expect(settingsMenuItems({ seoAgent: true }).map((i) => i.href).filter((h) => /editorial|content|calendar/.test(h))).toEqual([]);
-    expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings", label: "All settings", section: "Settings" });
+    // No overview entry since D-169: /admin/settings opens General, the first group.
+    expect(settingsMenuItems({ seoAgent: true })[0]).toEqual({ href: "/admin/settings/general", label: "General settings", section: "Settings" });
   });
 
   it("finds a section by its name, category, keywords or the fields in it", () => {
@@ -134,6 +134,32 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     expect(ids("ollama")).toEqual(expect.arrayContaining(["llm", "embeddings"]));
     expect(ids("Largest side", { avatars: ["Largest side (px)"] })).toEqual(["avatars"]);
     expect(ids("  ")).toEqual([]);
+  });
+});
+
+describe("two separate workspaces (D-164, D-166, D-169)", () => {
+  it("draws each section in one workspace only: content settings in the calendar, the rest in Admin settings", async () => {
+    const { CONTENT_SETTINGS_GROUPS, sectionsOfGroup } = await import("@/lib/content-settings");
+    const calendar = new Set(CONTENT_SETTINGS_GROUPS.flatMap((g) => sectionsOfGroup(g).map((x) => x.id)));
+    const admin = new Set(visibleCategories({ seoAgent: true }).flatMap((c) => c.sections.map((x) => x.id)));
+    expect([...calendar].filter((id) => admin.has(id))).toEqual([]);
+    // Together they are every section, each once.
+    expect([...calendar, ...admin].sort()).toEqual(SETTINGS_SECTIONS.map((x) => x.id).sort());
+    for (const id of admin) expect(settingsHref(id), id).toMatch(/^\/admin\/settings\//);
+    for (const id of calendar) expect(settingsHref(id), id).toMatch(/^\/admin\/calendar\/settings\?/);
+  });
+
+  it("shows on Security & privacy the sign-in limits the site enforces, and links to where each thing is changed", async () => {
+    // lib/auth.ts takes its session and rate-limit values from lib/auth-policy.ts, which the section reads too.
+    const auth = read("src/lib/auth.ts");
+    expect(auth).toContain("expiresIn: SESSION_EXPIRES_SECONDS");
+    expect(auth).toContain("customRules: { ...AUTH_RATE_LIMIT_RULES }");
+    expect(auth).not.toMatch(/"\/sign-in\/email": \{ window/);
+    const html = await page("security");
+    expect(html).toContain("5 per minute"); // email sign-in
+    expect(html).toContain("7 days");
+    for (const href of [settingsHref("turnstile"), settingsHref("sign-in"), settingsHref("mcp"), settingsHref("runs"), settingsHref("data"), settingsHref("backups"), settingsHref("practice"), "/admin/audit", "/admin/api-keys", "/admin/privacy"]) expect(html, href).toContain(`href="${href}"`);
+    expect(html).not.toContain("<form"); // read only
   });
 });
 
@@ -167,57 +193,115 @@ describe("one home per form", () => {
     const { MENU_PLACES } = await import("@/lib/admin-menu");
     const settingsPages = MENU_PLACES.filter(([href]) => /^\/admin\/(settings|integrations|storage|email|automation(\?|$)|invoices\/settings)/.test(href));
     for (const [href, place] of settingsPages) expect(place.group, href).toBe("settings");
-    expect(MENU_PLACES.filter(([, p]) => p.group === "settings").map(([href]) => href)).toEqual(["/admin/settings", ...IN_SETTINGS.map((c) => `/admin/settings/${c.id}`)]);
+    expect(MENU_PLACES.filter(([, p]) => p.group === "settings").map(([href]) => href)).toEqual(IN_SETTINGS.map((c) => `/admin/settings/${c.id}`));
     // The content settings: one entry, in the Editorial calendar's Calendar group (D-164).
     expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings"))).toEqual([["/admin/calendar/settings", expect.objectContaining({ group: "calendar" })]]);
   });
 });
 
-describe("the Settings pages", () => {
-  it("draw every section under its category: the open one marked, the category's others listed, no error", async () => {
-    for (const s of SETTINGS_AREA_SECTIONS) {
-      if (s.id === "move-media") continue; // listed only with media on the old S3 bucket; drawn below by address
-      const html = await page(s.category, s.id);
-      // A category of one section is one entry in the list: the category is the open one.
-      const single = SETTINGS_SECTIONS.filter((x) => x.category === s.category && x.id !== "move-media").length === 1;
-      const marked = single ? areas.settingsCategory(s.category)!.label : s.label;
-      expect(html, s.id).toMatch(new RegExp(`aria-current="page"[^>]*>(<span[^>]*>)?${marked.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`));
-      if (!single) for (const other of SETTINGS_SECTIONS.filter((x) => x.category === s.category && x.id !== "move-media")) expect(html, `${s.id} lists ${other.id}`).toContain(`href="${settingsHref(other.id).replace("&", "&amp;")}"`);
-      for (const c of IN_SETTINGS) expect(html, `${s.id} lists ${c.id}`).toContain(`href="/admin/settings/${c.id}"`);
-      expect(html, s.id).not.toContain('href="/admin/settings/editorial"');
+describe("the Settings pages (one workspace, D-169)", () => {
+  const esc = (t: string) => t.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const dupIds = (html: string) => {
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
+    return ids.filter((id, i) => ids.indexOf(id) !== i);
+  };
+
+  it("draw each group with all its sections one after the other, each heading once, the group marked in the navigation", async () => {
+    const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
+    for (const c of IN_SETTINGS.filter((x) => x.id !== "integrations")) {
+      const html = await page(c.id);
+      // The group is the open one in the list, every group is listed, and none of the calendar's.
+      expect(html, c.id).toMatch(new RegExp(`aria-current="page"[^>]*>.*?${esc(c.label)}</span>`));
+      for (const other of IN_SETTINGS) expect(html, `${c.id} lists ${other.id}`).toContain(`href="/admin/settings/${other.id}"`);
+      expect(html, c.id).not.toContain('href="/admin/settings/editorial"');
+      expect(html, c.id).toContain('href="/admin/calendar/settings"'); // the pointer to the calendar's settings
+      // Every section of the group is drawn (Move media only while media is on the old bucket).
+      const sections = SETTINGS_SECTIONS.filter((x) => x.category === c.id && x.id !== "move-media");
+      for (const s of sections) expect(html, `${c.id} draws ${s.id}`).toContain(`id="section-${s.id}"`);
+      // The group's title once; a section's title from the page only when it has none of its own and is not alone.
+      expect(html.match(new RegExp(`<h2[^>]*>${esc(c.label)}</h2>`, "g")) ?? [], c.id).toHaveLength(1);
+      const headings = [...html.matchAll(/<h[23][^>]*>([^<]+)<\/h[23]>/g)].map((m) => m[1]!);
+      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${c.id}: headings drawn twice`).toEqual([]);
+      for (const s of sections) {
+        const own = Boolean(SECTION_RENDERS[s.id]!.ownHeading);
+        expect(html.match(new RegExp(`<h3 class="text-lg font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the page's heading`).toHaveLength(own || sections.length === 1 ? 0 : 1);
+      }
+      // No row of tabs, no element id twice.
+      expect(html, c.id).not.toContain('role="tablist"');
+      expect(dupIds(html), `${c.id}: element ids used twice`).toEqual([]);
     }
     expect(await page("storage", "move-media")).toContain("Move existing media from S3 to R2");
-  }, 60_000);
+  }, 120_000);
 
-  it("open a category on its first section, and send a section asked under another category to its own address", async () => {
-    expect(await page("access")).toMatch(/aria-current="page"[^>]*><span[^>]*>Sign-in &amp; registration</);
-    await expect(page("access", "smtp-nope")).resolves.toMatch(/aria-current="page"[^>]*><span[^>]*>Sign-in &amp; registration</);
+  it("scroll to the section an address asks for, show a saved form's message there, and list the group's sections as links", async () => {
+    const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ category: "email" }), searchParams: Promise.resolve({ section: "email-test", ok: "Sent." }) }));
+    expect(html).toMatch(/aria-current="location"[^>]*>Test message</);
+    expect(html).toContain('href="#section-email-sender"');
+    // The message is inside the section it came from.
+    const test = html.slice(html.indexOf('id="section-email-test"'));
+    expect(test.slice(0, test.indexOf("</section>"))).toContain("Sent.");
+    expect(html.slice(0, html.indexOf('id="section-email-test"'))).not.toContain("Sent.");
+  });
+
+  it("draw AI & SEO's sections under its headings", async () => {
+    const html = await page("ai-seo");
+    const order = ["AI configuration", "SEO intelligence", "Search engine controls", "ML &amp; retrieval"].map((h) => html.indexOf(`>${h}</p>`));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("open Integrations as a directory, and an integration's form under its row (only that form)", async () => {
+    const list = await page("integrations");
+    expect(list).toContain('id="integration-cloudflare"');
+    expect(list).not.toContain('id="section-cloudflare"');
+    expect(list).toContain('href="/admin/settings/integrations?section=cloudflare"');
+    for (const g of areas.SETTINGS_SUBGROUPS.integrations) expect(list, g.id).toContain(`href="#integrations-${g.id}"`);
+    const cf = await page("integrations", "cloudflare");
+    const row = cf.slice(cf.indexOf('id="integration-cloudflare"'));
+    expect(row.indexOf('id="section-cloudflare"')).toBeGreaterThan(0);
+    expect(row.indexOf('id="section-cloudflare"')).toBeLessThan(row.indexOf("</article>"));
+    expect(cf).toContain('href="/admin/settings/integrations"'); // Close
+    expect(cf).not.toContain('id="section-mux"');
+    // A section that configures several integrations opens under the first of them.
+    const gsc = await page("integrations", "search-console");
+    const gscRow = gsc.slice(gsc.indexOf('id="integration-gsc"'));
+    expect(gscRow.indexOf('id="section-search-console"')).toBeLessThan(gscRow.indexOf("</article>"));
+  });
+
+  it("open a group by its address, send a section asked under another group to its own address, and anything unknown to General", async () => {
+    expect(await page("access")).toMatch(/aria-current="page"[^>]*>.*?Users &amp; access<\/span>/);
+    await expect(page("access", "smtp-nope")).resolves.toMatch(/aria-current="page"[^>]*>.*?Users &amp; access<\/span>/);
     await expect(page("access", "razorpay")).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects).toEqual(["/admin/settings/integrations?section=razorpay"]);
-    await expect(page("nope")).rejects.toThrow("NEXT_NOT_FOUND");
+    redirects.length = 0;
+    await expect(page("nope")).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/general"]);
+    // An old category's address still opens its new one (D-149, D-154).
+    redirects.length = 0;
+    await expect(page("seo", "robots")).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/ai-seo?section=robots"]);
   });
 
-  it("say how to set up the SEO agent when one of its sections is opened while it is not set up", async () => {
+  it("say how to set up the SEO agent when a group's settings wait for it", async () => {
     agentInstalled = false;
     const html = await page("ai-seo", "mcp");
-    expect(html).toContain("The SEO agent is not set up");
+    expect(html).toContain("belong to the SEO agent, which is not set up");
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
-    expect(html).not.toContain("Admin server");
-    const ai = await page("ai-seo");
-    expect(ai).toMatch(/aria-current="page"[^>]*><span[^>]*>Robots.txt &amp; AI crawlers</); // the first section it can show
-    expect(ai).not.toContain("LLM providers &amp; budget");
+    expect(html).toContain('id="section-robots"'); // what works without the agent is drawn
+    expect(html).not.toContain('id="section-mcp"');
+    // An Integrations section of the agent's says so under its row.
+    const emb = await page("integrations", "embeddings");
+    expect(emb).toContain("The SEO agent is not set up");
   });
 
-  it("show every category with its sections on the overview, and the field names for its search", async () => {
-    const Page = (await import("@/app/admin/settings/page")).default as unknown as (p: { searchParams: Promise<{ q?: string }> }) => Promise<React.ReactElement>;
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
-    for (const c of IN_SETTINGS) expect(html, c.id).toContain(`href="/admin/settings/${c.id}"`);
-    for (const s of SETTINGS_AREA_SECTIONS) expect(html, s.id).toContain(`href="${settingsHref(s.id)}"`);
-    expect(html).toContain("Search settings");
-    // The content settings are not listed: one pointer to the calendar.
-    expect(html).not.toContain("/admin/settings/editorial");
-    expect(html).not.toContain(`href="${settingsHref("topics")}"`);
-    expect(html).toContain('href="/admin/calendar/settings"');
+  it("open General at /admin/settings, keeping a search", async () => {
+    const Overview = (await import("@/app/admin/settings/page")).default as unknown as (p: { searchParams: Promise<{ q?: string }> }) => Promise<void>;
+    await expect(Overview({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/general"]);
+    redirects.length = 0;
+    await expect(Overview({ searchParams: Promise.resolve({ q: "smtp host" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/general?q=smtp%20host"]);
   });
 
   it("send the content settings' addresses to the Editorial calendar, with their query (D-164)", async () => {

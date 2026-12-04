@@ -13,6 +13,7 @@ import { CLIENT_IP_HEADER } from "./client-ip";
 import { onInvalidate } from "./cache-bus";
 import { activeSocialProviderConfig } from "./integrations";
 import { getSettings } from "./settings";
+import { AUTH_RATE_LIMIT, AUTH_RATE_LIMIT_RULES, FRESH_SESSION_SECONDS, SESSION_EXPIRES_SECONDS, SESSION_UPDATE_AGE_SECONDS } from "./auth-policy";
 import { passwordProblem, PASSWORD_MAX, PASSWORD_MIN } from "./password-policy";
 import { getRedis } from "./redis";
 import { turnstileKeys } from "./turnstile";
@@ -38,7 +39,7 @@ export function isSelfRegistration(path: string | undefined): boolean {
 }
 
 /** Changing connected accounts needs a session younger than this (seconds); older sessions sign in again first. */
-export const FRESH_SESSION_SECONDS = 60 * 60;
+export { FRESH_SESSION_SECONDS };
 
 const ac = createAccessControl(defaultStatements);
 const roles = { admin: adminAc, author: userAc, demo: userAc, user: userAc };
@@ -119,7 +120,7 @@ async function createAuth() {
     // OAuth callback failures land on the sign-in page with ?error=<code> (see lib/auth-errors.ts).
     onAPIError: { errorURL: "/login" },
     // 7-day sessions, extended daily while in use; account-linking changes need a sign-in within the last hour.
-    session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24, freshAge: FRESH_SESSION_SECONDS },
+    session: { expiresIn: SESSION_EXPIRES_SECONDS, updateAge: SESSION_UPDATE_AGE_SECONDS, freshAge: FRESH_SESSION_SECONDS },
     databaseHooks: {
       session: {
         create: {
@@ -147,17 +148,8 @@ async function createAuth() {
     rateLimit: {
       enabled: true,
       storage: redis ? "secondary-storage" : "database",
-      window: 60,
-      max: 100,
-      customRules: {
-        "/sign-in/email": { window: 60, max: 5 },
-        "/sign-up/email": { window: 3600, max: 5 },
-        "/request-password-reset": { window: 3600, max: 3 },
-        "/sign-in/social": { window: 60, max: 10 },
-        "/callback/*": { window: 60, max: 20 },
-        "/link-social": { window: 600, max: 10 },
-        "/unlink-account": { window: 600, max: 10 },
-      },
+      ...AUTH_RATE_LIMIT,
+      customRules: { ...AUTH_RATE_LIMIT_RULES },
     },
     advanced: {
       useSecureCookies: isProductionEnv(),

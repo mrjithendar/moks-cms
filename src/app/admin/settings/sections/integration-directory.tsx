@@ -1,20 +1,26 @@
 import Link from "next/link";
-import { IntegrationCard, IntegrationDirectoryView, type DirectoryCard, type DirectoryGroup } from "@/components/admin/IntegrationDirectory";
+import type { ReactNode } from "react";
+import { IntegrationDirectoryView, type DirectoryCard, type DirectoryGroup, type OpenConfiguration } from "@/components/admin/IntegrationDirectory";
 import { absoluteUrl } from "@/config/site";
+import type { MenuIconName } from "@/lib/admin-menu";
 import { categoriesUsing, CATEGORY_INTEGRATIONS, INTEGRATION_GROUP_INFO, INTEGRATIONS_CATALOGUE, integrationDef, type ConfigureLink, type IntegrationDef, type IntegrationGroup } from "@/lib/integration-catalogue";
 import { HEALTH_LABEL, integrationHealth, type HealthState, type IntegrationHealth } from "@/lib/integration-health";
 import { effectiveEnv } from "@/lib/runtime-settings";
-import { SETTINGS_SUBGROUPS, settingsCategory, settingsCategoryHref, settingsHref, type SettingsCategoryId } from "@/lib/settings-areas";
+import { SETTINGS_SUBGROUPS, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, settingsSectionAnchor, type SettingsCategoryId, type SettingsSectionDef } from "@/lib/settings-areas";
 
 /**
- * Settings → Integrations (D-154): the directory of every outside service (lib/integration-catalogue.ts) with its state
- * (lib/integration-health.ts), the status header at the top of each integration's own section, and the "Connections
- * used here" panel of the categories that use them. Nothing here reads or shows a credential: the catalogue says where
- * each is kept, the health module whether it is set.
+ * Admin settings → Integrations (D-154; one compact list since D-169): the directory of every outside service
+ * (lib/integration-catalogue.ts) with its state (lib/integration-health.ts), each integration's form opened under its
+ * row, and the "Connections used here" panel of the categories that use them. Nothing here reads or shows a
+ * credential: the catalogue says where each is kept, the health module whether it is set.
  */
 
 const BUCKET: Record<HealthState, DirectoryCard["bucket"]> = { ok: "connected", configured: "connected", "no check": "connected", off: "connected", degraded: "attention", down: "attention", "not configured": "unset" };
 
+/** Each group's icon in the list (the services have no logos here; trademarks stay with their owners). */
+const GROUP_ICON: Record<IntegrationGroup, MenuIconName> = { google: "insights", social: "megaphone", ai: "ai", agents: "tools", sources: "rss", infrastructure: "plug", identity: "shield" };
+
+const sectionOf = (l: ConfigureLink) => ("section" in l ? settingsSection(l.section) : undefined);
 const hrefOf = (l: ConfigureLink) => ("section" in l ? settingsHref(l.section) : l.href);
 
 function cardOf(def: IntegrationDef, h: IntegrationHealth | undefined, env: Record<string, string | undefined>): DirectoryCard {
@@ -25,7 +31,7 @@ function cardOf(def: IntegrationDef, h: IntegrationHealth | undefined, env: Reco
     credentials: def.credentials,
     access: def.access ?? null,
     docs: def.docs ?? null,
-    configure: def.configure.map((l) => ({ label: l.label, href: hrefOf(l) })),
+    configure: def.configure.map((l) => ({ label: l.label, href: hrefOf(l), inline: sectionOf(l)?.category === "integrations" })),
     usedBy: categoriesUsing(def.id).map((c) => ({ label: settingsCategory(c)!.label, href: settingsCategoryHref(c) })),
     webhook: def.webhook ? { url: absoluteUrl(def.webhook.path), secretSet: Boolean(env[def.webhook.secretEnv]?.trim()) } : null,
   };
@@ -35,48 +41,49 @@ function cardOf(def: IntegrationDef, h: IntegrationHealth | undefined, env: Reco
   return { ...base, status: HEALTH_LABEL[h.state], bucket: BUCKET[h.state], detail: h.detail, lastSuccessAt: h.lastSuccessAt, lastTest: h.lastTest, testable: h.testable, facts: h.facts ?? [], unavailable: null };
 }
 
-/** Settings → Integrations → All integrations. */
-export default async function IntegrationDirectorySection() {
-  const [health, env] = await Promise.all([integrationHealth(), effectiveEnv()]);
-  const byId = new Map(health.map((h) => [h.id, h]));
+/** The integrations a section of Integrations configures first (its catalogue entries whose primary link it is). */
+export const integrationsOfSection = (section: string) => INTEGRATIONS_CATALOGUE.filter((d) => !d.unavailable && d.configure[0] && "section" in d.configure[0] && d.configure[0].section === section);
+
+/** The row a section of Integrations opens under: the first integration it configures first, else the first it configures at all. */
+export function rowOfSection(section: string): string | undefined {
+  return integrationsOfSection(section)[0]?.id ?? INTEGRATIONS_CATALOGUE.find((d) => !d.unavailable && d.configure.some((l) => "section" in l && l.section === section))?.id;
+}
+
+/**
+ * Admin settings → Integrations: the whole directory, with `open` (the section the address names) drawn under its row.
+ * Only that section's forms are loaded; the states of the integrations it configures are checked fresh, the others come
+ * from the directory's short memo.
+ */
+export async function IntegrationsDirectory({ open }: { open: { section: SettingsSectionDef; panel: ReactNode } | null }) {
+  const freshIds = open ? integrationsOfSection(open.section.id).map((d) => d.id) : [];
+  const [health, fresh, env] = await Promise.all([integrationHealth(), freshIds.length ? integrationHealth(freshIds, { fresh: true }) : Promise.resolve([]), effectiveEnv()]);
+  const byId = new Map([...health, ...fresh].map((h) => [h.id, h]));
   const groups: DirectoryGroup[] = SETTINGS_SUBGROUPS.integrations.map((g) => ({
     id: g.id,
     label: g.label,
     info: INTEGRATION_GROUP_INFO[g.id as IntegrationGroup],
+    icon: GROUP_ICON[g.id as IntegrationGroup],
     cards: INTEGRATIONS_CATALOGUE.filter((d) => d.group === g.id).map((d) => cardOf(d, byId.get(d.id), env)),
   }));
-  return <IntegrationDirectoryView groups={groups} />;
+  const rowId = open ? rowOfSection(open.section.id) : undefined;
+  const configuration: OpenConfiguration | null =
+    open && rowId ? { rowId, sectionLabel: open.section.label, anchor: settingsSectionAnchor(open.section.id), closeHref: settingsCategoryHref("integrations"), panel: open.panel } : null;
+  return (
+    <>
+      {/* A section no row stands for (none today; a test keeps it so) is drawn above the list instead. */}
+      {open && !rowId && (
+        <section id={settingsSectionAnchor(open.section.id)} aria-label={open.section.label} className="mb-8 space-y-4">
+          {open.panel}
+        </section>
+      )}
+      <IntegrationDirectoryView groups={groups} open={configuration} />
+    </>
+  );
 }
 
-/** The integrations a section of Integrations configures first (its catalogue entries whose primary link it is). */
-export const integrationsOfSection = (section: string) => INTEGRATIONS_CATALOGUE.filter((d) => !d.unavailable && d.configure[0] && "section" in d.configure[0] && d.configure[0].section === section);
-
-/**
- * At the top of an integration's own section: its state, last check and Test, so a change can be checked where it is
- * made. Checked fresh (not from the directory's short memo).
- */
-export async function IntegrationHeader({ section }: { section: string }) {
-  const defs = integrationsOfSection(section);
-  if (!defs.length) return null;
-  const [health, env] = await Promise.all([integrationHealth(defs.map((d) => d.id), { fresh: true }), effectiveEnv()]);
-  const byId = new Map(health.map((h) => [h.id, h]));
-  return (
-    <section aria-label="Connection status" className="space-y-3">
-      <ul className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${defs.length > 1 ? "xl:grid-cols-2" : ""}`}>
-        {defs.map((d) => (
-          <li key={d.id} className="min-w-0">
-            <IntegrationCard card={cardOf(d, byId.get(d.id), env)} compact />
-          </li>
-        ))}
-      </ul>
-      <p className="text-xs text-fg-subtle">
-        <Link className="link" href={settingsHref("integration-directory")}>
-          All integrations
-        </Link>{" "}
-        · Credentials saved here are encrypted and never shown again.
-      </p>
-    </section>
-  );
+/** The section `integration-directory` is the list itself: Admin settings → Integrations opened without a section. */
+export default function IntegrationDirectorySection() {
+  return IntegrationsDirectory({ open: null });
 }
 
 const DOT: Record<HealthState, string> = {

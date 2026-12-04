@@ -37,6 +37,15 @@ vertical list of groups with each group's sections one after the other since D-1
 settings in the menu) lists the other nine categories and points to the calendar. The categories, their sections, ids,
 stores and values are unchanged (`CALENDAR_SETTINGS_CATEGORIES` in `src/lib/settings-areas.ts`).
 
+**2026-12-04 (D-169):** Admin settings is one workspace like the calendar's: the categories are the groups of a
+vertical list, under three headings (Site & people: General, Users & access, Billing & payments, Appearance & theme;
+Connections & AI: Integrations, Email & notifications, AI & SEO, Media & storage; Security & operations: Security &
+privacy, System & operations, Python practice), and a category's page draws all of its sections one after the other
+(`?section=` scrolls to one). No overview page: `/admin/settings` opens General, and the search is in the list.
+Integrations is a compact list whose rows open their form in place. New categories `appearance` (the Appearance
+section, from General) and `security` (a read-only overview); Payments & bookings is "Billing & payments". Section
+ids, stores, actions and values are unchanged. Mapping in section 5.
+
 The full tables (every field, its storage, default, unit, precedence, reader `file:line`) are in:
 
 | File | What | Rows |
@@ -325,3 +334,28 @@ status, permalink and canonical defaults, content formatting options, editable e
 generated code; writing profiles are records in Content → Profiles), email templates, admin alert preferences, image
 optimisation and asset retention settings, Google Tag Manager, LinkedIn, news APIs, web search providers, and OAuth
 connections and property pickers for Search Console and GA4.
+
+## 5. Admin settings workspace (D-169, 2026-12-04)
+
+Every section of Admin settings before D-169 and where it is drawn now. Nothing moved between stores: the section
+ids, forms, actions, APIs and values are the same; only the navigation and the page around them changed. "Drawn"
+says how the group shows it: stacked (all of the group's sections, one after the other) or in a row (Integrations:
+under its integration's row when opened). Verified by `tests/settings-area.test.tsx` (every group rendered with all
+its sections, each heading once, no duplicate element ids, `?section=` flash, redirects), `tests/integrations-directory.test.tsx`
+(every Integrations section has a row; the directory) and `tests/seo-settings-ui.test.tsx`.
+
+| Section (id) | Before D-169 (category, one section at a time) | Group now | Drawn |
+|---|---|---|---|
+| Site identity (`site`) | General & appearance | General | stacked (one section) |
+| Appearance (`appearance`) | General & appearance | Appearance & theme (new) | stacked (one section) |
+| Sign-in & registration (`sign-in`), Profile pictures (`avatars`) | Users & access | Users & access | stacked |
+| Invoices (`invoices`) | Payments & bookings | Billing & payments, then the Invoices and Payments pages | stacked |
+| All integrations (`integration-directory`) | Integrations, the first section | Integrations: the list itself | the page |
+| The 19 integration sections (`search-console` … `turnstile`) | Integrations, one at a time with a status header | Integrations | in a row (only the open one rendered) |
+| Sender & notifications (`email-sender`), Test message (`email-test`) | Email & notifications | Email & notifications | stacked |
+| The 13 AI & SEO sections (`agent-limits` … `rag`) | AI & SEO, one at a time | AI & SEO, under AI configuration, SEO intelligence, Search engine controls, ML & retrieval | stacked |
+| Video destinations (`video-destinations`), Move media to R2 (`move-media`) | Media & storage | Media & storage | stacked (Move media only while media is on the old bucket, or when its address is opened) |
+| Security & privacy (`security`, new, read only) | (none: Users & access, Integrations, the Audit log, API keys and Privacy pages) | Security & privacy (new) | stacked (one section) |
+| Backups (`backups`), Cache purging (`cloudflare-purge`), Data sync (`data`) | System & operations | System & operations, then the Tools pages | stacked |
+| Python practice (`practice`) | Python practice | Python practice | stacked (one section) |
+| Settings overview (`/admin/settings`: pinned sections, category cards, search) | its own page | `/admin/settings` opens General; the search is in the list | — |

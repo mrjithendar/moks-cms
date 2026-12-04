@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { LocalTime } from "@/components/LocalTime";
+import { MenuGlyph } from "@/components/admin/menu-icons";
 import { StatusPill } from "@/components/admin/ui";
 import { CloseIcon, SearchIcon } from "@/components/icons";
 import { ApiButton } from "@/components/seo/ApiButton";
-import { buttonClass } from "@/components/ui/form";
+import { buttonClass, inputClass } from "@/components/ui/form";
+import type { MenuIconName } from "@/lib/admin-menu";
+import { integrationGroupAnchor } from "@/lib/integration-catalogue";
 
 /** One integration as the directory draws it (built on the server by app/admin/settings/sections/integration-directory.tsx). */
 export type DirectoryCard = {
@@ -26,140 +29,194 @@ export type DirectoryCard = {
   access: string | null;
   webhook: { url: string; secretSet: boolean } | null;
   docs: string | null;
-  configure: { label: string; href: string }[];
+  /** Where it is configured, the first being the primary one; `inline`: a section of Integrations, opened in its row. */
+  configure: { label: string; href: string; inline: boolean }[];
   usedBy: { label: string; href: string }[];
   unavailable: string | null;
 };
-export type DirectoryGroup = { id: string; label: string; info: string; cards: DirectoryCard[] };
+export type DirectoryGroup = { id: string; label: string; info: string; icon: MenuIconName; cards: DirectoryCard[] };
+/** The integration whose configuration is open (`?section=<id>`), drawn under its row: the section's forms, rendered by the server. */
+export type OpenConfiguration = { rowId: string; sectionLabel: string; anchor: string; closeHref: string; panel: ReactNode };
 
-const FILTERS = [
-  { id: "all", label: "All" },
+const STATES = [
+  { id: "all", label: "Every state" },
   { id: "attention", label: "Needs attention" },
   { id: "connected", label: "Connected or set up" },
   { id: "unset", label: "Not set up" },
   { id: "unavailable", label: "Not available" },
 ] as const;
-type FilterId = (typeof FILTERS)[number]["id"];
+type StateId = (typeof STATES)[number]["id"];
 
 const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 
 /**
- * Settings → Integrations → All integrations: every outside service, grouped as in the Settings sidebar, each with its
- * state, what it is missing, when it last worked, its last check and a live test where one exists, and where its
- * credential lives. Filter by state or by name; unavailable services are listed so nobody hunts for them, never shown
- * as connected.
+ * Admin settings → Integrations (D-154, compact since D-169): every outside service in one list, grouped, one row each
+ * with its state, what it is missing and a live test where one exists. Configure opens the integration's form under its
+ * row (the address's `?section=`, so a save comes back to it, and only that form is loaded); Details shows when it last
+ * worked, its last check, its webhook, what uses it and where its credential lives. Filter by state, group or name;
+ * unavailable services are listed so nobody hunts for them, never shown as connected.
  */
-export function IntegrationDirectoryView({ groups }: { groups: DirectoryGroup[] }) {
-  const [filter, setFilter] = useState<FilterId>("all");
+export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGroup[]; open: OpenConfiguration | null }) {
+  const [state, setState] = useState<StateId>("all");
+  const [group, setGroup] = useState("all");
   const [q, setQ] = useState("");
   const id = useId();
   const all = useMemo(() => groups.flatMap((g) => g.cards), [groups]);
   const counts = useMemo(() => {
-    const c: Record<FilterId, number> = { all: all.length, attention: 0, connected: 0, unset: 0, unavailable: 0 };
+    const c: Record<StateId, number> = { all: all.length, attention: 0, connected: 0, unset: 0, unavailable: 0 };
     for (const card of all) c[card.bucket] += 1;
     return c;
   }, [all]);
   const words = fold(q).split(/\s+/).filter(Boolean);
-  const shown = groups
-    .map((g) => ({
-      ...g,
-      cards: g.cards.filter((c) => (filter === "all" || c.bucket === filter) && words.every((w) => fold(`${c.name} ${c.description} ${g.label}`).includes(w))),
-    }))
-    .filter((g) => g.cards.length > 0);
+  // The open row is always listed: a save can move it out of the state being shown.
+  const matches = (c: DirectoryCard, g: DirectoryGroup) =>
+    c.id === open?.rowId || ((group === "all" || g.id === group) && (state === "all" || c.bucket === state) && words.every((w) => fold(`${c.name} ${c.description} ${g.label}`).includes(w)));
+  const shown = groups.map((g) => ({ ...g, cards: g.cards.filter((c) => matches(c, g)) })).filter((g) => g.cards.length > 0);
+  const filtering = state !== "all" || group !== "all" || words.length > 0;
 
   return (
-    <section aria-labelledby={`${id}-h`} className="space-y-6">
-      <div className="space-y-1">
-        <h2 id={`${id}-h`} className="text-lg font-semibold text-fg">
-          All integrations
-        </h2>
-        <p className="text-sm text-fg-muted">
-          Every outside service the site can use, and the one place their credentials are entered. Editorial calendar, AI &amp; SEO and the other settings use these connections and keep no credentials
-          of their own. States come from the checks the site already runs; Test runs a live check where one costs nothing.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <div role="group" aria-label="Show integrations" className="flex min-w-0 flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={filter === f.id}
-              onClick={() => setFilter(f.id)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                filter === f.id ? "border-transparent bg-accent-soft font-semibold text-accent-text" : "border-line-strong bg-surface text-fg-muted hover:bg-surface-sunken hover:text-fg"
-              }`}
-            >
-              {f.label}
-              <span className="tabular-nums text-xs opacity-80">{counts[f.id]}</span>
-            </button>
-          ))}
-        </div>
-        <label className="relative block w-full min-w-0 sm:ml-auto sm:w-64">
-          <span className="sr-only">Filter integrations by name</span>
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setQ("");
-            }}
-            placeholder="Filter by name…"
-            autoComplete="off"
-            className="block min-h-9 w-full rounded-lg border border-line bg-surface py-1.5 pl-8 pr-8 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-          />
-          {q && (
-            <button type="button" onClick={() => setQ("")} aria-label="Clear the filter" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-subtle hover:bg-surface-sunken hover:text-fg">
-              <CloseIcon className="h-3.5 w-3.5" />
-            </button>
-          )}
+    <div className="space-y-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-line bg-surface p-3 shadow-xs sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <label className="relative block min-w-0 sm:col-span-2 xl:col-span-1">
+          <span className="mb-1 block text-xs font-medium text-fg-muted">Find</span>
+          <span className="relative block">
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQ("");
+              }}
+              placeholder="Name or what it does…"
+              autoComplete="off"
+              className={`${inputClass} pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden`}
+            />
+            {q && (
+              <button type="button" onClick={() => setQ("")} aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-subtle hover:bg-surface-sunken hover:text-fg">
+                <CloseIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </span>
+        </label>
+        <label className="block min-w-0">
+          <span className="mb-1 block text-xs font-medium text-fg-muted">State</span>
+          <select value={state} onChange={(e) => setState(e.target.value as StateId)} className={inputClass}>
+            {STATES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label} ({counts[s.id]})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block min-w-0">
+          <span className="mb-1 block text-xs font-medium text-fg-muted">Group</span>
+          <select value={group} onChange={(e) => setGroup(e.target.value)} className={inputClass}>
+            <option value="all">Every group</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
+
+      <p className="text-sm text-fg-muted" aria-live="polite">
+        {filtering ? `${shown.reduce((n, g) => n + g.cards.length, 0)} of ${all.length} integrations shown.` :`${counts.connected} of ${all.length - counts.unavailable} connected or set up${counts.attention ? `, ${counts.attention} need${counts.attention === 1 ? "s" : ""} attention` : ""}.`}
+        {filtering && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setState("all");
+                setGroup("all");
+                setQ("");
+              }}
+            >
+              Show all
+            </button>
+          </>
+        )}
+      </p>
 
       {shown.length === 0 && <p className="text-sm text-fg-muted">No integration matches.</p>}
 
       {shown.map((g) => (
-        <section key={g.id} aria-labelledby={`${id}-${g.id}`} className="space-y-3">
-          <div>
+        <section key={g.id} id={integrationGroupAnchor(g.id)} aria-labelledby={`${id}-${g.id}`} style={{ scrollMarginTop: "1rem" }} className="space-y-2">
+          <div className="min-w-0">
             <h3 id={`${id}-${g.id}`} className="text-sm font-semibold uppercase tracking-wide text-fg-subtle">
               {g.label}
             </h3>
             <p className="mt-0.5 text-sm text-fg-muted">{g.info}</p>
           </div>
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-2">
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
             {g.cards.map((c) => (
               <li key={c.id} className="min-w-0">
-                <IntegrationCard card={c} />
+                <IntegrationRow card={c} icon={g.icon} open={open?.rowId === c.id ? open : null} />
               </li>
             ))}
           </ul>
         </section>
       ))}
-    </section>
+    </div>
   );
 }
 
-/** One integration: also drawn at the top of its own settings section (IntegrationHeader). */
-export function IntegrationCard({ card: c, compact = false }: { card: DirectoryCard; compact?: boolean }) {
+/** One integration: name, what it does, its state and its actions on one line (wrapping on a phone). */
+function IntegrationRow({ card: c, icon, open }: { card: DirectoryCard; icon: MenuIconName; open: OpenConfiguration | null }) {
   const muted = c.bucket === "unavailable";
+  const primary = c.configure[0];
+  const others = c.configure.slice(1);
+  const verb = c.bucket === "unset" ? "Set up" : "Configure";
   return (
-    <article id={`integration-${c.id}`} className={`flex h-full min-w-0 flex-col gap-3 rounded-xl border p-4 shadow-xs ${muted ? "border-dashed border-line bg-surface-muted" : "border-line bg-surface"}`}>
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h4 className={`font-semibold ${muted ? "text-fg-muted" : "text-fg"}`}>{c.name}</h4>
-          {!compact && <p className="mt-0.5 text-sm text-fg-muted">{c.description}</p>}
+    <article id={`integration-${c.id}`} aria-labelledby={`integration-${c.id}-name`} style={{ scrollMarginTop: "1rem" }} className={open ? "bg-surface-muted/60" : muted ? "bg-surface-muted/40" : undefined}>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-3 sm:px-4">
+        <span aria-hidden="true" className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line ${muted ? "text-fg-subtle" : "bg-surface-muted text-fg-muted"}`}>
+          <MenuGlyph name={icon} className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1 basis-56">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 id={`integration-${c.id}-name`} className={`font-semibold leading-6 [overflow-wrap:anywhere] ${muted ? "text-fg-muted" : "text-fg"}`}>
+              {c.name}
+            </h4>
+            <StatusPill status={c.status} />
+          </div>
+          <p className="mt-0.5 text-sm leading-6 text-fg-muted">{c.description}</p>
+          {c.unavailable ? (
+            <p className="mt-0.5 text-sm leading-6 text-fg-muted">{c.unavailable}</p>
+          ) : (
+            c.detail && <p className={`mt-0.5 text-sm leading-6 [overflow-wrap:anywhere] ${c.status === "not working" ? "text-red-700 dark:text-red-300" : "text-fg"}`}>{c.detail}</p>
+          )}
         </div>
-        <StatusPill status={c.status} />
-      </header>
+        {!muted && (
+          <div className="flex w-full flex-wrap items-center gap-2 pl-11 sm:w-auto sm:shrink-0 sm:pl-0">
+            {primary &&
+              (open ? (
+                <Link href={open.closeHref} scroll={false} aria-label={`Close ${c.name}'s configuration`} className={buttonClass("secondary", "sm")}>
+                  Close
+                </Link>
+              ) : (
+                <Link
+                  href={primary.href}
+                  scroll={primary.inline ? false : undefined}
+                  aria-label={`${verb} ${c.name}: ${primary.label}`}
+                  className={buttonClass(c.bucket === "unset" ? "primary" : "secondary", "sm")}
+                >
+                  {verb}
+                </Link>
+              ))}
+            {c.testable && <ApiButton url="/api/admin/integrations/test" body={{ id: c.id }} label="Test connection" variant="ghost" />}
+          </div>
+        )}
+      </div>
 
-      {c.unavailable ? (
-        <p className="text-sm text-fg-muted">{c.unavailable}</p>
-      ) : (
-        <>
-          <p className={`text-sm [overflow-wrap:anywhere] ${c.status === "not working" ? "text-red-700 dark:text-red-300" : "text-fg"}`}>{c.detail}</p>
-          <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+      {!muted && (
+        <details className="group px-3 pb-3 text-xs text-fg-muted sm:px-4 sm:pl-[3.75rem]">
+          <summary className="inline-flex min-h-8 cursor-pointer select-none items-center font-medium text-fg-muted hover:text-fg">Details: last check, credentials and access</summary>
+          <dl className="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
             {c.facts.map((f) => (
               <Fact key={f.label} label={f.label}>
                 {f.value}
@@ -184,55 +241,55 @@ export function IntegrationCard({ card: c, compact = false }: { card: DirectoryC
                 <code className="[overflow-wrap:anywhere]">{c.webhook.url}</code> · secret {c.webhook.secretSet ? "set" : "not set"}
               </Fact>
             )}
-            {!compact && c.usedBy.length > 0 && (
+            {c.usedBy.length > 0 && (
               <Fact label="Used by">
-                {c.usedBy.map((u, i) => (
-                  <span key={u.href}>
-                    {i > 0 && ", "}
-                    <Link className="link" href={u.href}>
-                      {u.label}
-                    </Link>
-                  </span>
-                ))}
+                <Links links={c.usedBy} />
+              </Fact>
+            )}
+            {others.length > 0 && (
+              <Fact label="Also set in">
+                <Links links={others} />
+              </Fact>
+            )}
+            <Fact label="Credentials">{c.credentials}</Fact>
+            {c.access && <Fact label="Access">{c.access}</Fact>}
+            {c.docs && (
+              <Fact label="Documentation">
+                <a href={c.docs} target="_blank" rel="noopener noreferrer" className="link">
+                  {c.name}
+                  <span className="sr-only"> (opens in a new tab)</span> ↗
+                </a>
               </Fact>
             )}
           </dl>
-          <details className="text-xs text-fg-muted">
-            <summary className="cursor-pointer select-none font-medium text-fg-muted hover:text-fg">Credentials and access</summary>
-            <dl className="mt-2 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
-              <Fact label="Credentials">{c.credentials}</Fact>
-              {c.access && <Fact label="Access">{c.access}</Fact>}
-            </dl>
-          </details>
-        </>
+        </details>
       )}
 
-      {(c.configure.length > 0 || c.testable || c.docs) && (
-        <footer className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-          {!compact &&
-            c.configure.map((l, i) => (
-              <Link
-                key={l.href}
-                href={l.href}
-                aria-label={i === 0 ? `${c.bucket === "unset" ? "Set up" : "Configure"} ${c.name}: ${l.label}` : undefined}
-                className={buttonClass(i === 0 ? (c.bucket === "unset" ? "primary" : "secondary") : "ghost", "sm")}
-              >
-                {i === 0 ? (c.bucket === "unset" ? "Set up" : "Configure") : l.label}
-              </Link>
-            ))}
-          {c.testable && <ApiButton url="/api/admin/integrations/test" body={{ id: c.id }} label="Test connection" />}
-          {c.docs && (
-            <a href={c.docs} target="_blank" rel="noopener noreferrer" className="link text-sm">
-              Documentation<span className="sr-only"> for {c.name} (opens in a new tab)</span> ↗
-            </a>
-          )}
-        </footer>
+      {open && (
+        <div id={open.anchor} role="region" aria-label={`Configure ${open.sectionLabel}`} style={{ scrollMarginTop: "1rem" }} className="space-y-4 border-t border-line bg-canvas px-3 py-4 sm:px-4">
+          {open.panel}
+        </div>
       )}
     </article>
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Links({ links }: { links: readonly { label: string; href: string }[] }) {
+  return (
+    <>
+      {links.map((u, i) => (
+        <span key={u.href}>
+          {i > 0 && ", "}
+          <Link className="link" href={u.href}>
+            {u.label}
+          </Link>
+        </span>
+      ))}
+    </>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-fg-subtle">{label}</dt>

@@ -64,8 +64,10 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
     expect(html).toContain("SEO agent (CrewAI runtime)"); // its status card
     expect(html).toContain("Connections");
     expect(html).toContain("PageSpeed Insights / CrUX");
-    for (const id of ["integration-directory", "seo-agent", "crewai-repository", "dataforseo", "llm", "x-api"]) expect(html, id).toContain(`href="/admin/settings/integrations?section=${id}"`);
-    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>SEO agent</);
+    // Its form is open under its row (D-169); the other integrations' rows open theirs.
+    for (const id of ["crewai-repository", "dataforseo", "llm", "x-api"]) expect(html, id).toContain(`href="/admin/settings/integrations?section=${id}"`);
+    expect(html).toContain('aria-label="Configure SEO agent"');
+    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*>.*?Integrations<\/span>/);
     expect(html).not.toContain("All changes saved"); // no settings form: that is another section
     expect(html).not.toContain("pk-secret-value");
     expect(html).not.toContain("sk-ant-secret-value");
@@ -78,8 +80,12 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("Scoring weights"); // another area's card
     expect(html).not.toContain(">Google properties<"); // its own section since D-154
-    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>Data sync/);
-    expect(await page("ai-seo", "no-such-section")).toMatch(/aria-current="page"[^>]*><span[^>]*>Agent limits</); // an unknown section opens the first
+    expect(html).toMatch(/<a[^>]*aria-current="location"[^>]*>Data sync</);
+    // An unknown section opens its group from the top.
+    const unknown = await page("ai-seo", "no-such-section");
+    expect(unknown).toMatch(/aria-current="page"[^>]*>.*?AI &amp; SEO<\/span>/);
+    expect(unknown).toContain('id="section-agent-limits"');
+    expect(unknown).not.toContain('aria-current="location"');
     // The Google properties are the Search Console & GA4 integration's, drawn with or without the SEO agent (D-154).
     const google = await page("integrations", "search-console");
     expect(google).toContain("Google properties");
@@ -131,14 +137,14 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
 
   it("LiteLLM shows each side's connection and says what to set; no budget, provider or key form is left; MCP has the servers, the clients and their settings", async () => {
     const llm = await page("integrations", "llm");
-    expect(llm).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>LiteLLM/);
+    expect(llm).toContain('aria-label="Configure LiteLLM"');
     expect(llm).toContain("Web app");
     expect(llm).toContain("SEO agent");
     expect(llm).toContain("Not configured");
     expect(llm).toContain("LITELLM_BASE_URL");
     for (const gone of ['id="llm-budget"', 'id="llm-providers"', "LLM usage this month", 'type="password"']) expect(llm, gone).not.toContain(gone);
     const mcp = await page("ai-seo", "mcp");
-    expect(mcp).toMatch(/<a[^>]*aria-current="page"[^>]*><span[^>]*>MCP</);
+    expect(mcp).toMatch(/<a[^>]*aria-current="location"[^>]*>MCP</);
     expect(mcp).toContain("Admin server");
     expect(mcp).toContain('id="mcp-clients-h"');
     expect(mcp).toContain("No clients connected.");
