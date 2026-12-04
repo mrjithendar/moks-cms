@@ -108,7 +108,11 @@ export const adminMcpEnabled = (env: Record<string, string | undefined> = proces
  */
 export const FLOW_OWNED_JOBS = ["gsc_sync", "ga4_sync", "technical_scan", "recommendations", "drafts_weekly", "report_weekly", "report_monthly"] as const;
 
+/**
+ * The built-in documentation hosts plus the deployment's SEO_AGENT_DOCS_ALLOWLIST, which adds hosts (D-145; it used
+ * to replace the list). The hosts an admin saved in the agent's Settings are added by docs-hosts.ts (docsHosts).
+ */
 export function docsAllowlist(env: Record<string, string | undefined> = process.env): string[] {
-  const v = (env.SEO_AGENT_DOCS_ALLOWLIST ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  return v.length ? v : DEFAULT_DOCS_ALLOWLIST;
+  const extra = (env.SEO_AGENT_DOCS_ALLOWLIST ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return [...new Set([...DEFAULT_DOCS_ALLOWLIST, ...extra])];
 }

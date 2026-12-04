@@ -8,7 +8,7 @@ import { log } from "../log";
 import { unsafeLinks } from "../posts";
 import { isOutline } from "../seo-intel/calendar";
 import { blocksOf, linksIn, modelOutputSchema, toChanges, validateChangeSet, type Change, type Flag } from "../seo-intel/changeset";
-import { docsFetcher } from "../seo-intel/crawler";
+import { docsFetcher, type PageFetcher } from "../seo-intel/crawler";
 import { allowedCategories, buildPrompt, DRAFT_RULES, eligibleRecommendations, getDraft, loadBase, normalize, openDraft, renumber, reserveDraft, validationContext, type ExtraTask } from "../seo-intel/drafts";
 import { linkChangesFor } from "../seo-intel/internal-links";
 import { enqueueSeoJob } from "../seo-intel/jobs";
@@ -21,7 +21,7 @@ import { addDays } from "../seo-intel/sqlutil";
 import { STYLE_GUIDE } from "../seo-intel/style-guide";
 import { submitAfterPublish } from "../seo-intel/submission";
 import { siteOrigin } from "../seo-intel/urls";
-import { docsAllowlist } from "./config";
+import { docsHosts } from "./docs-hosts";
 import { previewPercentFor, sitePreviewPercent, splitForMembers } from "../members";
 
 /**
@@ -364,9 +364,10 @@ export function docsContent(html: string): string {
 }
 
 /** POST /fetch-docs — the crew's only way out to the internet: allowlisted documentation domains, SSRF-guarded. */
-export async function fetchDocs(body: unknown, fetcher = docsFetcher(docsAllowlist(), { timeoutMs: 15_000, maxBytes: 1_500_000, maxRedirects: 3 })) {
+export async function fetchDocs(body: unknown, fetcher?: PageFetcher) {
   const b = parse(z.object({ url: z.string().url().max(2000) }), body);
-  const r = await fetcher(b.url);
+  // The built-in hosts, the deployment's and the admin's extra hosts (docs-hosts.ts, D-145): the same list the agent checks.
+  const r = await (fetcher ?? docsFetcher(await docsHosts(), { timeoutMs: 15_000, maxBytes: 1_500_000, maxRedirects: 3 }))(b.url);
   if (r.error) return { status: r.status, finalUrl: r.finalUrl, error: r.error };
   const type = r.headers["content-type"] ?? "";
   if (!/text\/html|text\/plain|application\/xhtml/.test(type)) return { status: r.status, finalUrl: r.finalUrl, error: `Unsupported content type ${type.slice(0, 60)}.` };

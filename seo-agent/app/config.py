@@ -171,7 +171,8 @@ class Settings:
     embeddings_timeout_s: float = 300.0  # per request to Ollama; mk4's CPU bge-m3 takes ~12 s for a batch of 8
     embeddings_api_url: str = ""
     embeddings_api_key: str = ""
-    docs_allowlist: tuple[str, ...] = field(default=DEFAULT_DOCS_ALLOWLIST)
+    # Added to DEFAULT_DOCS_ALLOWLIST (SEO_AGENT_DOCS_ALLOWLIST, Settings → Agent limits); see docs_allowlist below.
+    docs_extra_hosts: tuple[str, ...] = ()
     ask_cache_ttl_s: int = 900
     ask_top_k: int = 6
     # Cosine pre-filter for retrieved chunks, calibrated per embeddings model on the eval set = the highest floor that
@@ -244,6 +245,13 @@ class Settings:
     # the new article's keyword (cosine, in this service's embeddings model) is flagged. None = not used; the
     # keyword checks still run.
     rag_cannibalization_min_similarity: float | None = None
+
+    @property
+    def docs_allowlist(self) -> tuple[str, ...]:
+        """Documentation hosts the crews may fetch (a host also allows its subdomains): the built-in list plus the extra
+        hosts an admin or the deployment added. Computed, so a live change of docs_extra_hosts applies at once. The web
+        app's fetcher allows the same hosts (src/lib/seo-agent/docs-hosts.ts, D-145)."""
+        return DEFAULT_DOCS_ALLOWLIST + tuple(h for h in self.docs_extra_hosts if h not in DEFAULT_DOCS_ALLOWLIST)
 
     @property
     def rag_enabled(self) -> bool:
@@ -363,7 +371,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         embeddings_timeout_s=max(10.0, min(1800.0, _float("EMBEDDINGS_TIMEOUT_SECONDS", Settings.embeddings_timeout_s, env))),
         embeddings_api_url=env.get("EMBEDDINGS_API_URL", ""),
         embeddings_api_key=env.get("EMBEDDINGS_API_KEY", ""),
-        docs_allowlist=docs or DEFAULT_DOCS_ALLOWLIST,
+        docs_extra_hosts=tuple(dict.fromkeys(docs)),
         ask_cache_ttl_s=_int("ASK_BLOG_CACHE_TTL_SECONDS", Settings.ask_cache_ttl_s, env),
         ask_top_k=max(1, min(12, _int("ASK_BLOG_TOP_K", Settings.ask_top_k, env))),
         ask_min_score=max(0.0, min(0.95, _float("ASK_BLOG_MIN_SCORE", floor, env))),

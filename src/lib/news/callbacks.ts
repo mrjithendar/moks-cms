@@ -10,7 +10,7 @@ import { log } from "../log";
 import { inspectImage, storeUpload } from "../media";
 import { createPost, type Actor } from "../posts";
 import { CallbackError, saveDraft, validateNewArticle } from "../seo-agent/callbacks";
-import { docsAllowlist } from "../seo-agent/config";
+import { docsHosts } from "../seo-agent/docs-hosts";
 import { headerFetcher, parseRobots, robotsAllows, type Robots } from "../seo-intel/crawler";
 import { loadBase, reserveDraft } from "../seo-intel/drafts";
 import { sendSeoAlert } from "../seo-intel/notify";
@@ -74,7 +74,7 @@ export async function newsFetch(body: unknown, deps: FetchDeps = {}) {
     const s = sources.find((x) => x.id === b.sourceId);
     if (!s) throw new CallbackError("Unknown source.", 404, "not_found");
     allow = [hostOf(s.url)];
-  } else allow = [...new Set([...sources.map((s) => hostOf(s.url)), ...DEFAULT_PRIMARY_HOSTS, ...settings.primary_source_hosts, ...docsAllowlist()])];
+  } else allow = [...new Set([...sources.map((s) => hostOf(s.url)), ...DEFAULT_PRIMARY_HOSTS, ...settings.primary_source_hosts, ...(await docsHosts())])];
   if (!under(host, allow)) return { status: 0, error: `${host} is not on the allowlist.` };
   const fetcher = deps.fetcher ?? headerFetcher(allow, { timeoutMs: 15_000, maxBytes: b.purpose === "feed" ? 3_000_000 : 1_500_000, maxRedirects: 3 });
   const url = new URL(b.url);

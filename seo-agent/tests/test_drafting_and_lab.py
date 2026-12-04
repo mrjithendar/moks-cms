@@ -34,6 +34,38 @@ def test_allowlist_includes_ssh_and_cert_manager_domains() -> None:
         assert host in DEFAULT_DOCS_ALLOWLIST
 
 
+def test_extra_documentation_hosts_add_to_the_built_in_list() -> None:
+    from app.config import load_settings
+
+    assert load_settings({}).docs_allowlist == DEFAULT_DOCS_ALLOWLIST and load_settings({}).docs_extra_hosts == ()
+    s = load_settings({"SEO_AGENT_DOCS_ALLOWLIST": " Docs.vllm.ai, kubernetes.io ,docs.vllm.ai"})
+    assert s.docs_extra_hosts == ("docs.vllm.ai", "kubernetes.io")
+    assert s.docs_allowlist == (*DEFAULT_DOCS_ALLOWLIST, "docs.vllm.ai")  # D-145: adds, never replaces
+
+
+async def test_docs_fetch_keeps_no_temporary_failure_and_counts_a_refusal_by_the_web_app(web: FakeWebApp) -> None:
+    slow, gone, moved = "https://kubernetes.io/slow", "https://kubernetes.io/gone", "https://kubernetes.io/moved"
+    answers = {slow: {"status": 0, "error": "Request timed out."}, gone: {"status": 404, "error": "not found"}, moved: {"status": 0, "error": "Not fetched: github.com is outside the allowlist."}}
+    calls: list[str] = []
+
+    async def fetch_docs(url: str) -> dict[str, Any]:
+        calls.append(url)
+        return answers[url]
+
+    web.fetch_docs = fetch_docs  # type: ignore[method-assign]
+    ctx = ToolContext(web, MemoryRetriever(hits()), DEFAULT_DOCS_ALLOWLIST)
+    for _ in range(2):
+        for url in answers:
+            await ctx.fetch_allowlisted_docs(url)
+    assert (calls.count(slow), calls.count(gone), calls.count(moved)) == (2, 1, 1)  # a timeout is tried again
+    assert "temporary" in await ctx.fetch_allowlisted_docs(slow)
+    assert ctx.refused_urls == [moved]  # a redirect off the allowlist is a refusal the reviewer hears about
+
+    await ctx.fetch_allowlisted_docs("http://kubernetes.io/docs/")  # the agent's own mistake: refused, not counted
+    await ctx.fetch_allowlisted_docs("https://docs.vllm.ai/en/stable/")
+    assert ctx.refused_urls == [moved, "https://docs.vllm.ai/en/stable/"]
+
+
 async def test_tool_context_caches_fetches_and_returns_allowed_hosts_on_refusal(web: FakeWebApp) -> None:
     web.docs["https://kubernetes.io/docs/concepts/"] = "<main><p>Pods run containers.</p></main>"
     ctx = ToolContext(web, MemoryRetriever(hits()), ("kubernetes.io", "cert-manager.io"))

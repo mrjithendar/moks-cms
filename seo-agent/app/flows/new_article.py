@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 
 from crewai.flow import listen, or_, persist, router, start
 
@@ -36,6 +37,33 @@ log = logging.getLogger("seo_agent.flows.new_article")
 
 PROMPT_VERSION = "seo-crew-v7"
 MAX_ATTEMPTS = 2
+EXTRA_HOSTS_SETTING = "Settings → Agent limits → Extra documentation sites agents may read"
+MAX_HOST_FLAGS = 5
+
+
+def refused_hosts(urls: list[str]) -> list[str]:
+    """The distinct host names of the documentation URLs the crew was refused, in the order it asked."""
+    out: dict[str, None] = {}
+    for u in urls:
+        host = (urlsplit(u.strip()).hostname or "").lower().rstrip(".")
+        if host:
+            out.setdefault(host, None)
+    return list(out)
+
+
+def refused_host_flags(hosts: list[str]) -> list[dict[str, str]]:
+    """One warning per refused documentation site (at most MAX_HOST_FLAGS), telling the reviewer where to add it."""
+    flags = [
+        {
+            "claim": f"Documentation not read: {h}",
+            "reason": f"The crew was refused this site (it is not on the documentation allowlist), so nothing in the draft comes from it. Add it under {EXTRA_HOSTS_SETTING}, then regenerate.",
+            "severity": "warning",
+        }
+        for h in hosts[:MAX_HOST_FLAGS]
+    ]
+    if len(hosts) > MAX_HOST_FLAGS:
+        flags.append({"claim": "Documentation not read", "reason": f"{count(len(hosts) - MAX_HOST_FLAGS, 'more site')} refused: {', '.join(hosts[MAX_HOST_FLAGS:])[:300]}", "severity": "warning"})
+    return flags
 
 
 @persist(INSTANCE_ONLY)
@@ -131,11 +159,18 @@ class NewArticleFlow(SeoFlow[NewArticleState]):
                 s.document["fact_check_flags"] = [*(s.document.get("fact_check_flags") or []), *(f for f in flags if (f["claim"], f["reason"]) not in have)]
             refused = list(getattr(r, "refused_sources", None) or [])
             s.crew = {"status": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls), "fetched_sources": r.fetched_sources, "refused_sources": refused, "config": getattr(r, "config", None)}
-            if refused and not r.fetched_sources:
+            hosts = refused_hosts(refused)
+            if hosts:
+                # Whenever a site was refused, not only when nothing was fetched: run #17 (vLLM) read three Kubernetes
+                # pages and no vLLM page, and nothing said so until the reviewer's flags.
                 log.warning(
-                    f"No official documentation fetched ({count(len(refused), 'host refusal')}); check SEO_AGENT_DOCS_ALLOWLIST",
-                    extra={"event": "draft_no_sources", RUN_ONLY: {"refused_sources": refused[:15]}},
+                    f"Documentation not read: {', '.join(hosts)} {'is' if len(hosts) == 1 else 'are'} not on the allowlist"
+                    + (f" ({count(len(r.fetched_sources), 'page')} from other sites fetched)" if r.fetched_sources else " (no official documentation fetched)")
+                    + f". Add {'it' if len(hosts) == 1 else 'them'} under {EXTRA_HOSTS_SETTING}, then regenerate",
+                    extra={"event": "draft_no_sources", "hosts": hosts, RUN_ONLY: {"refused_sources": refused[:15]}},
                 )
+                have = {(f.get("claim"), f.get("reason")) for f in s.document.get("fact_check_flags") or []}
+                s.document["fact_check_flags"] = [*(s.document.get("fact_check_flags") or []), *(f for f in refused_host_flags(hosts) if (f["claim"], f["reason"]) not in have)]
             doc = s.document
             log.info(
                 f"Draft written: “{doc.get('title', '')}”, {count(len(str(doc.get('body_mdx') or '').split()), 'word')}, {count(len(doc.get('fact_check_flags') or []), 'fact-check flag')}"
