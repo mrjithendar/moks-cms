@@ -2,7 +2,8 @@
 
 moks-cms is the CMS. A website it serves is a folder with this layout, kept in **the site's own repository**: the
 repository ships these files in its own content image and runs the moks-cms image, which reads them at run time.
-moks-cms itself deploys nothing.
+moks-cms applies no site's manifests; after a release it restarts namespace `jithendar` (jithendar.com) so the new
+`:latest` reaches it (D-165).
 
 ```
 <site repository>/

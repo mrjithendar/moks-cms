@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 # The website image, ghcr.io/mrjithendar/moks-cms (D-117): the web app only. The crews (the SEO agent, its CrewAI
 # flows and their run pods) are the other image, moks-cms-runner, from seo-agent/Dockerfile (D-114). Each is built and
-# released only when its own code changed (ci-moks-cms.yml, scripts/changed-images.mjs), and a site restarts only what
-# was released. Until 2026-12-01 this image also carried a full copy of the agent (Python, its dependencies and models,
-# D-105), which no site pod used since D-114: 488 MB compressed then.
+# released only when its own code changed (ci-moks-cms.yml, scripts/changed-images.mjs); after a release, job
+# `restart` restarts every workload in namespace jithendar (D-165). Until 2026-12-01 this image also carried a full
+# copy of the agent (Python, its dependencies and models, D-105), which no site pod used since D-114: 488 MB
+# compressed then.
 #
 # CI builds it for linux/arm64 and linux/amd64, each natively, and publishes both under one tag; a local build is for
 # the machine's own platform. Run from the repository root, after `npm run site -- --copy`. Sites run it as

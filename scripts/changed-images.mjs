@@ -27,7 +27,7 @@ const NEITHER = [
   /^sites\//,
   /^\.claude\//,
   /^seo-agent\/(tests|scripts)\//,
-  /^scripts\/(build-alerts\.py|check-conflict-copies\.sh)$/,
+  /^scripts\/(build-alerts\.py|check-conflict-copies\.sh|rollout-restart\.py)$/,
 ];
 const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/];
 const LAB_SHARED = [
