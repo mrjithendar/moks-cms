@@ -29,7 +29,7 @@ export async function LlmBudgetBanner() {
       <p className="font-medium">LLM calls paused: the LiteLLM budget of {stop.who} is used up</p>
       <p className="mt-0.5">
         ${stop.spentUsd.toFixed(2)} of ${stop.limitUsd.toFixed(2)} spent. Existing drafts can still be reviewed and approved. Raise the budget in LiteLLM, or wait for its reset (
-        <Link className="underline" href="/admin/settings/ai?section=llm">Settings → AI &amp; models → LiteLLM</Link>).
+        <Link className="underline" href="/admin/settings/editorial?section=llm">Settings → Editorial calendar → LiteLLM</Link>).
       </p>
     </div>
   );

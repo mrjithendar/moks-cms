@@ -9,7 +9,7 @@ import { settingsHref } from "@/lib/settings-areas";
  * menu is drawn.
  *
  * One module today, the SEO agent (seo-agent/, its own image moks-cms-runner and Deployment, D-114, D-117): AI & SEO is its menu. It is
- * - installed when an endpoint is set for it (SEO_AGENT_URL, or the one saved under Settings → SEO agent) or one was
+ * - installed when an endpoint is set for it (SEO_AGENT_URL, or the one saved under Settings → Editorial calendar) or one was
  *   found by discovery and answers, and SEO_ORCHESTRATOR is not "legacy";
  * - available when it answers now (lib/seo-agent/endpoint.ts agentStatus, cached 30–60 s per process).
  * The menu follows `installed`, so an agent that is set up but briefly down keeps its menu (its pages then say the agent

@@ -1,6 +1,6 @@
 # SEO intelligence platform: manual setup
 
-Steps only a person can do. Until they are done, the admin Dashboard's Search & traffic view and Admin → Settings → Search & SEO → Search Console & GA4 show **Disconnected** and no Google data is fetched.
+Steps only a person can do. Until they are done, the admin Dashboard's Search & traffic view and Admin → Settings → Editorial calendar → Search Console & GA4 show **Disconnected** and no Google data is fetched.
 
 ## 1. Google Cloud project and APIs
 1. https://console.cloud.google.com → select or create a project (e.g. `jithendar-seo`). No billing is needed for these
@@ -56,7 +56,7 @@ Admin → SEO intelligence → Settings (which then win).
   daily limit. Check the provider's pricing first; nothing is enabled by default.
 - **URL Inspection**: Settings → Google → URL inspection enabled + daily limit (≤ 2,000/day per property; Full permission).
 - **PageSpeed**: Settings → Google → PageSpeed enabled (needs `PAGESPEED_API_KEY`).
-- **Report emails**: Admin → Settings → Email must be configured; then Settings → Search & SEO → Reports: enable and add recipients.
+- **Report emails**: Admin → Settings → Email must be configured; then Settings → Editorial calendar → Reports: enable and add recipients.
 - **Alerts**: copy `docs/seo/prometheus-alerts.yml` into the miniKube repo (OPERATIONS.md#alerts).
 - **Dashboard**: sync the `grafana` Argo CD app after merge.
 
@@ -94,7 +94,7 @@ to **Full**. The app requests the write scope only for that call; syncing stays 
 
 ## 10. IndexNow
 Nothing to do: the key is generated automatically on the first SEO submission and served at
-`https://jithendar.com/{key}.txt` (or set `INDEXNOW_KEY` yourself). If you turned IndexNow off in Admin → Settings → Content & publishing → IndexNow,
+`https://jithendar.com/{key}.txt` (or set `INDEXNOW_KEY` yourself). If you turned IndexNow off in Admin → Settings → Editorial calendar → IndexNow,
 it stays off. Optional: verify the site in **Bing Webmaster Tools** (https://www.bing.com/webmasters, import from Search
 Console) to see IndexNow submissions and crawl reports there — the app does not need it.
 

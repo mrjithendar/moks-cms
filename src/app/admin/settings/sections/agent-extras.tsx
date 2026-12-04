@@ -6,7 +6,7 @@ import { repoSummary } from "@/lib/crewai/bundle/repo";
 import { getNewsSettings } from "@/lib/news/service";
 
 /**
- * Settings → SEO agent → Configuration repository (the Settings tab of AI & SEO → Configuration until 2026-11-26):
+ * Settings → Editorial calendar → Configuration repository (the Settings tab of AI & SEO → Configuration until 2026-11-26):
  * the GitHub repository whose folder holds the CrewAI configuration, and its token.
  */
 export async function CrewaiRepositorySection() {
@@ -27,7 +27,7 @@ export async function CrewaiRepositorySection() {
 }
 
 /**
- * Settings → SEO agent → Content fetching (the last card of AI & SEO → Content sources until 2026-11-26): how the
+ * Settings → Editorial calendar → Content fetching (the last card of AI & SEO → Content sources until 2026-11-26): how the
  * content flows fetch their sources (the `news` settings group "fetching").
  */
 export async function ContentFetchingSection() {

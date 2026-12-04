@@ -45,7 +45,7 @@ function seoGroups(): SettingsGroup[] {
       area: areaOf(tab.id === "other" ? "data" : tab.id),
       title: `${tab.label}: ${SECTION_LABELS[section] ?? humanize(section)}`,
       description: tab.description,
-      href: tab.id === "other" ? settingsCategoryHref("seo") : settingsHref(tab.id),
+      href: tab.id === "other" ? settingsCategoryHref("editorial") : settingsHref(tab.id),
       rows: leafPaths(getPath(doc, section) ?? {}, [section]).map((path) => ({
         name: path.split(".").slice(1).map(humanize).join(" › "),
         key: path,
@@ -255,7 +255,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Cloudflare Turnstile", "Status; without it email sign-in and forms are unavailable."),
       r("Email", "Status; without it password resets are not sent."),
       r("Social sign-in", "Which providers are enabled."),
-      r("Image generation (LiteLLM)", "Status; set up in Settings → AI & models → Image & video generation."),
+      r("Image generation (LiteLLM)", "Status; set up in Settings → Editorial calendar → Image & video generation."),
     ],
   },
   {

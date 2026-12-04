@@ -1,11 +1,11 @@
 /** Old /admin/seo/* paths → their CMS pages (D-86). */
 const MOVED: Record<string, string> = {
   "": "/admin",
-  settings: "/admin/settings/seo",
-  "settings/mcp": "/admin/settings/assistants?section=mcp",
+  settings: "/admin/settings/editorial",
+  "settings/mcp": "/admin/settings/editorial?section=mcp",
   pages: "/admin/page-insights",
   content: "/admin/content-audit",
-  integrations: "/admin/settings/seo?section=search-console",
+  integrations: "/admin/settings/editorial?section=search-console",
 };
 
 export function seoRedirectTarget(rest: string[] = []): string {

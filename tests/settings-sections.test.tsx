@@ -173,9 +173,9 @@ describe("the Settings area: categories and their sections, each rendered by the
   });
 
   it("sends an old #tab-<id> link (AI & SEO settings were tabs once) on to its section, and ignores one that names no section", () => {
-    window.history.replaceState(null, "", "/admin/settings/agent#tab-runs");
+    window.history.replaceState(null, "", "/admin/settings/editorial#tab-runs");
     render(false, "seo-agent");
-    expect(replace).toHaveBeenCalledWith("/admin/settings/agent?section=runs");
+    expect(replace).toHaveBeenCalledWith("/admin/settings/editorial?section=runs");
     replace.mockClear();
     act(() => root.unmount());
     root = createRoot(container);

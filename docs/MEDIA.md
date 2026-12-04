@@ -140,7 +140,7 @@ like posts (shown under the page title and used as the share image).
   "Image of" / "Picture of" / "Photo of" (screenshot, diagram, chart and illustration stay), no names. Names cannot be
   detected reliably: the prompt forbids them, the suggestion is flagged when people are visible or it looks like a name
   (a title such as "Dr." or two capitalised words with people in the picture), and the person reviewing it is the guard.
-- **Model**: the LiteLLM alias in Settings → AI & models → AI alt text (`MEDIA_ALT_TEXT_MODEL`; empty: `LITELLM_MODEL`),
+- **Model**: the LiteLLM alias in Settings → Editorial calendar → AI alt text (`MEDIA_ALT_TEXT_MODEL`; empty: `LITELLM_MODEL`),
   through the web app's LLM client with `LITELLM_API_KEY`. It is used only when LiteLLM's `GET /model/info` says
   `supports_vision: true` for it (the reader image generation uses); otherwise the feature says so and sends nothing.
 - **Cost**: each call is a LiteLLM call on this site's key, so its budget applies; the key's and team's budget is checked
@@ -163,7 +163,7 @@ tables and `README.txt`, no files) are still listed, downloaded and restored wit
 (`restoreLegacyBackup` in `src/lib/backups.ts`): posts and categories updated in place (`KEEP_ROWS`), so the SEO data
 that hangs off them and is not in such a backup stays; recreated accounts are always readers.
 
-## IndexNow (Admin → Settings → Content & publishing → IndexNow)
+## IndexNow (Admin → Settings → Editorial calendar → IndexNow)
 
 **Turn on IndexNow** generates a 32-character key (stored in `setting.integrations`, not secret) that the proxy
 serves at `/{key}.txt`; publishing, updating or trashing a post then queues its URL for `api.indexnow.org` (job

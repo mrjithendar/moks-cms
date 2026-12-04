@@ -11,7 +11,7 @@ import { AI_CRAWLERS, aiCrawlerPolicy, mergeAiCrawlerPolicy, type AiCrawlerDecis
 import { blockingKey, blockingMessage, buildRobotsTxt, checkRobotsSettings, NON_PRODUCTION_ROBOTS } from "./robots";
 
 /**
- * The admin's robots.txt settings (Settings → Search & SEO → Robots.txt & AI crawlers, D-124): the AI crawler policy
+ * The admin's robots.txt settings (Settings → Editorial calendar → Robots.txt & AI crawlers, D-124): the AI crawler policy
  * per purpose and per crawler, and extra robots.txt rules. One `setting` row, `robots`; without it (or with empty
  * fields) site.json's `aiCrawlers` and the built-in rules apply, as before.
  *

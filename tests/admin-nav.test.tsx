@@ -38,7 +38,7 @@ const ITEMS: NavItem[] = [
   // The Settings group, as lib/settings-areas.ts settingsMenuItems gives it to the layout (a sample of the categories).
   { href: "/admin/settings", label: "All settings", section: "Settings" },
   { href: "/admin/settings/general", label: "General settings", section: "Settings" },
-  { href: "/admin/settings/assistants", label: "Assistants settings", section: "Settings" },
+  { href: "/admin/settings/editorial", label: "Editorial calendar settings", section: "Settings" },
   { href: "/admin/somewhere-new", label: "Brand new page", section: "Operations" },
 ];
 
@@ -101,7 +101,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(by.ai!.items.map((i) => [i.title, i.heading])).toEqual([["Skills", "Flows & crews"], ["Keywords", "Content"], ["Search performance", "Traffic"]]);
     expect(by.comments!.items.map((i) => i.title)).toEqual(["All comments", "Messages", "Bookings"]);
     expect(by.appearance!.items.map((i) => i.title)).toEqual(["Customise", "Typography & colours"]);
-    expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General", "Assistants"]); // every setting, by category
+    expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General", "Editorial calendar"]); // every setting, by category
     expect([by.posts!.badge, by.comments!.badge, by.media!.badge]).toEqual([3, 6, 0]);
     // The manual is help, drawn at the foot of the menu.
     expect(help?.href).toBe(HELP_HREF);
@@ -139,7 +139,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
   });
 
   it("the current page is the longest matching link, and a link with a query only matches that query", () => {
-    expect(currentOf(ITEMS, "/admin/settings/assistants", new URLSearchParams("section=mcp"))?.label).toBe("Assistants settings");
+    expect(currentOf(ITEMS, "/admin/settings/editorial", new URLSearchParams("section=mcp"))?.label).toBe("Editorial calendar settings");
     expect(currentOf(ITEMS, "/admin/settings")?.label).toBe("All settings");
     expect(currentOf(ITEMS, "/admin/automation/skills")?.label).toBe("Skills");
     expect(currentOf(ITEMS, "/admin")?.label).toBe("Dashboard");
@@ -162,7 +162,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(found("  ")).toEqual([]);
     expect(found("zzz")).toEqual([]);
     expect(filterMenu(menu, "key")[0]!.group).toBe("AI & SEO");
-    expect(found("settings assistants")).toEqual(["Assistants settings"]); // found by its group and name
+    expect(found("settings editorial")).toEqual(["Editorial calendar settings"]); // found by its group and name
   });
 
   it("reads the preferences cookie defensively", () => {
@@ -274,11 +274,11 @@ describe("admin sidebar", () => {
     render();
     expect(list("comments").hidden).toBe(false);
     expect(currentLink()!.textContent).toBe("Bookings");
-    pathname = "/admin/settings/assistants";
+    pathname = "/admin/settings/editorial";
     search = "section=mcp";
     render();
     expect(list("settings").hidden).toBe(false);
-    expect(currentLink()!.textContent).toBe("Assistants");
+    expect(currentLink()!.textContent).toBe("Editorial calendar");
   });
 
   it("follows the section of a page that holds several menu pages (?section=…)", () => {

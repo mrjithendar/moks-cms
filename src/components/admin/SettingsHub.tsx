@@ -10,7 +10,19 @@ import type { MenuIconName } from "@/lib/admin-menu";
 import { groupSettingsCategories, settingsHref, settingsSection, SETTINGS_PATH, type SettingsGroupId } from "@/lib/settings-areas";
 import { MenuGlyph } from "./menu-icons";
 
-export type HubSection = { id: string; label: string; description?: string; href: string };
+export type HubSection = { id: string; label: string; description?: string; href: string; /** Heading it is listed under (Editorial calendar, D-149). */ subgroup?: string };
+
+/** The sections with a heading entry before the first section of each subgroup (sections without one get none). */
+function withHeadings(sections: HubSection[]): ({ kind: "heading"; label: string } | { kind: "section"; section: HubSection })[] {
+  const out: ({ kind: "heading"; label: string } | { kind: "section"; section: HubSection })[] = [];
+  let last: string | undefined;
+  for (const section of sections) {
+    if (section.subgroup && section.subgroup !== last) out.push({ kind: "heading", label: section.subgroup });
+    last = section.subgroup;
+    out.push({ kind: "section", section });
+  }
+  return out;
+}
 export type HubCategory = {
   id: string;
   label: string;
@@ -124,6 +136,21 @@ function HubLayout({ categories, category, section, children }: { categories: Hu
   const guard = (target: string) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (target !== section && !mayLeave()) e.preventDefault();
   };
+  /** One section as a pill (phones and portrait tablets). */
+  const pill = (s: HubSection) => (
+    <li key={s.id} className="min-w-0 max-w-full">
+      <Link
+        href={s.href}
+        aria-current={s.id === section ? "page" : undefined}
+        onClick={guard(s.id)}
+        className={`inline-flex min-h-9 max-w-full items-center rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          s.id === section ? "border-transparent bg-accent-soft font-semibold text-accent-text" : "border-line-strong bg-surface text-fg-muted hover:bg-surface-sunken hover:text-fg"
+        }`}
+      >
+        {s.label}
+      </Link>
+    </li>
+  );
   const chooseCategory = (id: string) => {
     const c = categories.find((x) => x.id === id);
     if (!c || id === category || !mayLeave()) return;
@@ -181,24 +208,18 @@ function HubLayout({ categories, category, section, children }: { categories: Hu
           </label>
           {open && open.sections.length > 1 && (
             <ul aria-label={`${open.label} sections`} className="flex flex-wrap gap-2">
-              {open.sections.map((s) => (
-                <li key={s.id} className="min-w-0 max-w-full">
-                  <Link
-                    href={s.href}
-                    aria-current={s.id === section ? "page" : undefined}
-                    onClick={guard(s.id)}
-                    className={`inline-flex min-h-9 max-w-full items-center rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                      s.id === section
-                        ? "border-transparent bg-accent-soft font-semibold text-accent-text"
-                        : "border-line-strong bg-surface text-fg-muted hover:bg-surface-sunken hover:text-fg"
-                    }`}
-                  >
-                    {s.label}
-                  </Link>
-                </li>
-              ))}
+              {withHeadings(open.sections).map((e) =>
+                e.kind === "heading" ? (
+                  <li key={`h-${e.label}`} role="presentation" className="basis-full pt-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
+                    {e.label}
+                  </li>
+                ) : (
+                  pill(e.section)
+                ),
+              )}
             </ul>
           )}
+
         </div>
 
         {/* Desktop & landscape tablet: collapsible grouped sidebar */}
@@ -298,19 +319,25 @@ function HubLayout({ categories, category, section, children }: { categories: Hu
                                 </Link>
                                 {showChildren && (
                                   <ul aria-label={`${c.label} sections`} className="mb-1.5 ml-3 mt-0.5 space-y-0.5 border-l border-line pl-2">
-                                    {c.sections.map((s) => (
-                                      <li key={s.id}>
-                                        <Link
-                                          href={s.href}
-                                          aria-current={s.id === section ? "page" : undefined}
-                                          tabIndex={groupOpen ? undefined : -1}
-                                          onClick={guard(s.id)}
-                                          className={settingsNavItemClass(s.id === section)}
-                                        >
-                                          <span className="min-w-0">{s.label}</span>
-                                        </Link>
-                                      </li>
-                                    ))}
+                                    {withHeadings(c.sections).map((e) =>
+                                      e.kind === "heading" ? (
+                                        <li key={`h-${e.label}`} role="presentation" className="px-2 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">
+                                          {e.label}
+                                        </li>
+                                      ) : (
+                                        <li key={e.section.id}>
+                                          <Link
+                                            href={e.section.href}
+                                            aria-current={e.section.id === section ? "page" : undefined}
+                                            tabIndex={groupOpen ? undefined : -1}
+                                            onClick={guard(e.section.id)}
+                                            className={settingsNavItemClass(e.section.id === section)}
+                                          >
+                                            <span className="min-w-0">{e.section.label}</span>
+                                          </Link>
+                                        </li>
+                                      ),
+                                    )}
                                   </ul>
                                 )}
                               </li>

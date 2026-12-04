@@ -3,7 +3,7 @@
  * generation, a news desk AI cover) carries a small label where readers see it: inline in articles and pages
  * (components/ContentImage.tsx) and on listing cards' covers (components/CoverImage.tsx, via Article.coverAiLabel).
  * Drawn infographics and diagrams are the site's own drawing of the author's words, so they are never labelled; nor
- * are uploads. Admins can switch the label off (Settings → AI & models → AI image labels, MEDIA_AI_LABEL_OFF).
+ * are uploads. Admins can switch the label off (Settings → Editorial calendar → AI image labels, MEDIA_AI_LABEL_OFF).
  */
 
 type Env = Record<string, string | undefined>;

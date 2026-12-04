@@ -123,7 +123,7 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
         detail: `${r?.scheduled ?? 0} scheduled${overdue ? `, ${overdue} overdue (worker not running?)` : ""} · IndexNow ${(await indexNowKey()) ? "on" : "off"}: last 7 days ${jobs.done ?? 0} sent, ${jobs.queued ?? 0} queued, ${jobs.failed ?? 0} failed`,
       };
     }),
-    timed("Image generation (LiteLLM)", { group: "Integrations", href: "/admin/settings/ai?section=media-generation" }, async () => {
+    timed("Image generation (LiteLLM)", { group: "Integrations", href: "/admin/settings/editorial?section=media-generation" }, async () => {
       const { mediaCapabilities } = await import("./media-gen/capabilities");
       const caps = await mediaCapabilities();
       if (!caps.image.alias) return { status: "not configured", detail: caps.image.reason ?? "LiteLLM is not configured" };
@@ -249,7 +249,7 @@ export async function calendarProbe(): Promise<Probe> {
 /** The checks added on 2026-11-18 (owner request: "add all the required checks", each with its settings page). */
 function extraChecks(): Promise<Check>[] {
   return [
-    timed("SEO agent (CrewAI flows)", { group: "SEO & AI", href: "/admin/settings/agent?section=seo-agent" }, async () => {
+    timed("SEO agent (CrewAI flows)", { group: "SEO & AI", href: "/admin/settings/editorial?section=seo-agent" }, async () => {
       const { agentStatus } = await import("./seo-agent/endpoint");
       const { agentToken } = await import("./seo-agent/config");
       const s = await agentStatus();
@@ -262,7 +262,7 @@ function extraChecks(): Promise<Check>[] {
       if (failing.length) return { status: "degraded", detail: `ready · latest run failed in the last 24 h: ${failing.map((f) => `${f.flow} (${f.at} UTC: ${f.error})`).join("; ")}` };
       return { status: "ok", detail: "ready · no flow's latest run failed in the last 24 h" };
     }),
-    timed("LiteLLM (LLM gateway)", { group: "SEO & AI", href: "/admin/settings/ai?section=llm" }, async () => {
+    timed("LiteLLM (LLM gateway)", { group: "SEO & AI", href: "/admin/settings/editorial?section=llm" }, async () => {
       // D-110: every model call goes through LiteLLM; without it drafting, Improve and reviews use rules only.
       const { checkLlm } = await import("./llm/client");
       const h = await checkLlm();
@@ -272,7 +272,7 @@ function extraChecks(): Promise<Check>[] {
       return { status: "ok", detail: `reachable in ${h.latencyMs} ms · ${h.aliases.length} alias(es) for the key` };
     }),
     ...(["gsc", "ga4"] as const).map((p) =>
-      timed(p === "gsc" ? "Search Console sync" : "Google Analytics 4 sync", { group: "SEO & AI", href: "/admin/settings/seo?section=search-console" }, async () => {
+      timed(p === "gsc" ? "Search Console sync" : "Google Analytics 4 sync", { group: "SEO & AI", href: "/admin/settings/editorial?section=search-console" }, async () => {
         const { integrationsView } = await import("./seo-intel/queries");
         const st = (await integrationsView()).status[p];
         const status = st.state === "ok" ? "ok" : st.state === "disconnected" ? "not configured" : st.state === "stale" || st.state === "never_synced" ? "degraded" : "down";

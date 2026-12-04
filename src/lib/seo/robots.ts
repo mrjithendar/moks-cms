@@ -12,7 +12,7 @@ import { parseExtraRules, rulesAllow, type ExtraRule, type RuleKey, type RulePro
  * apply there.
  *
  * AI crawlers get one explicit group each (lib/seo/ai-crawlers.ts; policy from site.json `aiCrawlers`, overridden in
- * Settings → Search & SEO → Robots.txt & AI crawlers, D-124). A crawler obeys only its own group when one names it, so
+ * Settings → Editorial calendar → Robots.txt & AI crawlers, D-124). A crawler obeys only its own group when one names it, so
  * an allowed crawler repeats the `*` rules.
  *
  * Extra rules from the same settings (lib/seo/robots-rules.ts) are merged so that every crawler still has exactly one

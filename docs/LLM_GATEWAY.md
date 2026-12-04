@@ -43,7 +43,7 @@ anywhere.
 | `LITELLM_MODEL_PRACTICE` | web | the tutor's alias. Default: the fast alias |
 | `LITELLM_TIMEOUT_MS` | web | per attempt; default 120 s |
 | `LITELLM_UI_URL` | web | LiteLLM's Admin UI, for links only (`https://jithendar.com/llm/ui`) |
-| `MEDIA_ALT_TEXT_MODEL` | web (also Settings → AI & models → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
+| `MEDIA_ALT_TEXT_MODEL` | web (also Settings → Editorial calendar → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
 
 Without `LITELLM_BASE_URL` and `LITELLM_API_KEY` no model is called. Drafting, enrichment, AI visibility and the tutor
 say what to set, flows fail with `not_configured`, and the rule-based parts of the site keep working. There is no
@@ -140,7 +140,7 @@ comes from these rows. They are a record, not a limit, and LiteLLM's own spend l
 
 ## The admin page
 
-Settings → AI & models → LiteLLM, read only:
+Settings → Editorial calendar → LiteLLM, read only:
 
 - for the web app and for the SEO agent: connected or not, the endpoint, the aliases they ask for, and the last health
   check (an authenticated `GET /v1/models`), with any alias LiteLLM does not list for the key;

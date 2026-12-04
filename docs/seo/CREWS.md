@@ -136,7 +136,7 @@ characters) is one line of every agent's system prompt, after its backstory: `Cr
 
 ## Prompt review before a crew (D-116)
 
-Off until **Prompt review model** (Settings → AI & models → AI & drafts → Crew prompt review, or
+Off until **Prompt review model** (Settings → Editorial calendar → AI & drafts → Crew prompt review, or
 `CREW_PROMPT_REVIEW_MODEL`) names a LiteLLM alias. Then `run_crew` (`app/crews/common.py`) makes one call to it before
 any built-in or custom crew starts (`app/crews/prompt_review.py`):
 

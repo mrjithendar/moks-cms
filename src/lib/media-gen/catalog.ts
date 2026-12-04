@@ -14,7 +14,7 @@
  * article's text, plans 4–10 short labels copied from it, and the reviewer reads every word in the image (a missing,
  * misspelled or extra word sends it back). Only code sets `labels`: an admin's own preset never has words.
  *
- * Admins edit the presets in Settings → AI & models → Image & video generation (setting `media_gen_presets`): change
+ * Admins edit the presets in Settings → Editorial calendar → Image & video generation (setting `media_gen_presets`): change
  * any field of a built-in one, switch one off, or add their own. The code's list is the default.
  */
 

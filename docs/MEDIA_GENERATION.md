@@ -14,10 +14,10 @@ model answer, holds their keys and enforces budgets (https://jithendar.com/llm/u
    that can look at images (Claude Sonnet and similar can).
 3. Optional, for controls beyond size and count, add `media_controls` to the alias's **Model Info** (below).
 4. Optional: `LITELLM_MEDIA_API_KEY` in Secret `jithendar-com-env` gives images their own key, and so their own budget.
-5. Set budgets in LiteLLM. moks-cms has no budget of its own; its limits are counts (Settings → AI & models →
+5. Set budgets in LiteLLM. moks-cms has no budget of its own; its limits are counts (Settings → Editorial calendar →
    Generation limits).
 
-Settings → AI & models → Image & video generation shows what each alias resolves to and what it offers, and says what
+Settings → Editorial calendar → Image & video generation shows what each alias resolves to and what it offers, and says what
 is missing.
 
 ### media_controls
@@ -210,7 +210,7 @@ and emoji make next/og fetch a font).
 - **“AI-generated” label.** `media.ai_generated` is true for images and videos a model made (a kept generation, a news
   desk AI cover; migration 0067 filled it for existing rows). Readers see a small "AI-generated" label on such images in
   articles and pages (`ContentImage`) and on listing cards (`CoverImage`). Drawn infographics and uploads are never
-  labelled. Settings → AI & models → AI image labels (`MEDIA_AI_LABEL_OFF`) switches it off.
+  labelled. Settings → Editorial calendar → AI image labels (`MEDIA_AI_LABEL_OFF`) switches it off.
 
 ## Storage
 
@@ -222,7 +222,7 @@ and in Media → Generate → History.
 
 ## Limits and usage
 
-Settings → AI & models → Generation limits (env `MEDIA_*`): images and videos per author per hour and per day for the
+Settings → Editorial calendar → Generation limits (env `MEDIA_*`): images and videos per author per hour and per day for the
 site, jobs at once per author and (optionally) for the site, attempts, timeouts. Per job the CMS records backend
 requests, files, sizes, duration, attempts, and LiteLLM's reported cost when it reports one (image calls usually do;
 video often does not). Budgets in money are LiteLLM's.

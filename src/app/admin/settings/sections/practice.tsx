@@ -71,7 +71,7 @@ export default async function PracticeSection() {
             <p className="text-sm text-fg-muted sm:col-span-3">
               {llm ? (
                 <>
-                  Answers come through LiteLLM: alias <code className="font-mono text-xs">{llm.modelPractice}</code>, with the tutor&apos;s own key and budget when <code className="font-mono text-xs">LITELLM_PRACTICE_API_KEY</code> is set. The model and budget are set in LiteLLM (<a className="link" href={settingsHref("llm")}>Settings → AI &amp; models → LiteLLM</a>).
+                  Answers come through LiteLLM: alias <code className="font-mono text-xs">{llm.modelPractice}</code>, with the tutor&apos;s own key and budget when <code className="font-mono text-xs">LITELLM_PRACTICE_API_KEY</code> is set. The model and budget are set in LiteLLM (<a className="link" href={settingsHref("llm")}>Settings → Editorial calendar → LiteLLM</a>).
                 </>
               ) : (
                 <>LiteLLM is not configured (LITELLM_BASE_URL, LITELLM_API_KEY): the tutor stays off until it is.</>

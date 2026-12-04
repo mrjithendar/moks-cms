@@ -150,7 +150,7 @@ retried with backoff; persistent errors fire `SeoGoogleApiErrorsPersistent`.
 - Technical scan finds nothing: check that `SITE_URL` is the public origin and the site's robots.txt is reachable.
 - Technical scan reports `ai_crawlers` errors with HTTP 403 or a challenge page while robots.txt allows the crawler:
   the CDN turns AI crawlers away. Check Cloudflare → AI Crawl Control and Security → Bots for this zone (a person
-  changes Cloudflare settings; agents do not). To block crawlers on purpose, use Settings → Search & SEO → Robots.txt &
+  changes Cloudflare settings; agents do not). To block crawlers on purpose, use Settings → Editorial calendar → Robots.txt &
   AI crawlers (D-124; `aiCrawlers` in the site's `site.json` is the default it overrides).
 - Technical scan reports `robots_txt` "not the one the site's settings produce": the robots.txt served differs from
   what the settings produce now. Usually a cached copy (the route allows caches an hour; Cloudflare's is purged on
@@ -206,7 +206,7 @@ This repository never edits the miniKube repo or applies alert rules (D-12).
 | scheduled drafts | every 30-s tick | "Publish later" approvals whose time has come |
 
 Budget paused? The search, review and automation admin pages show a red banner; Settings shows month-to-date spend per model. Change
-the limit in Admin → Settings → AI & models → LLM providers & budget, or wait for it to reset (UTC day or month). Stop submissions: `SEO_SUBMISSION_ENABLED=false`.
+the limit in Admin → Settings → Editorial calendar → LLM providers & budget, or wait for it to reset (UTC day or month). Stop submissions: `SEO_SUBMISSION_ENABLED=false`.
 
 ## Rollback of an approved change
 On the draft's page: **Roll back this change** (new revision; history kept), or the editor's revision history if the

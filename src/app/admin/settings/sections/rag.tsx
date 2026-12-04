@@ -58,7 +58,7 @@ async function lastReindex(): Promise<RunRow | null> {
 }
 
 /**
- * Settings → Integrations → Hybrid RAG (Settings → Integrations until 2026-11-26): the connection (a runtime-settings
+ * Settings → Editorial calendar → Hybrid RAG (Settings → Integrations until 2026-11-26): the connection (a runtime-settings
  * group), then lib/rag/sync.ts: where posts go, how the background sync is doing, the backfill and a test search.
  */
 export default async function RagSection(query: Record<string, string | undefined> = {}) {

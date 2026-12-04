@@ -4,11 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { Flash } from "@/components/admin/Flash";
 import { SettingsHub, type HubCategory } from "@/components/admin/SettingsHub";
+import { EditorialIntegrations } from "@/components/editorial/EditorialIntegrations";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
 import { moduleState } from "@/lib/modules";
 import { requireRole } from "@/lib/session";
-import { sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
+import { aliasedCategoryHref, subgroupLabel, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
 import { SECTION_RENDERS } from "../sections";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,12 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
   await requireRole("admin");
   const [{ category: id }, raw] = await Promise.all([params, searchParams]);
   const category = settingsCategory(id);
-  if (!category) notFound();
+  if (!category) {
+    // AI & models, SEO agent, Assistants, Search & SEO and Content & publishing are in Editorial calendar now (D-149).
+    const moved = aliasedCategoryHref(id, raw);
+    if (moved) redirect(moved);
+    notFound();
+  }
   const query: Record<string, string | undefined> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
 
   const seoAgent = await moduleState("seo-agent").catch(() => null);
@@ -52,7 +58,7 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
       group: c.group,
       icon: c.icon,
       href: settingsCategoryHref(c.id),
-      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id) })),
+      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id), ...(s.subgroup ? { subgroup: subgroupLabel(s.subgroup) } : {}) })),
     };
   });
   // A category whose every section belongs to a module that is not set up is not in the list; opened by address, it
@@ -74,6 +80,7 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
       <AdminHeader title={category.label} description={category.description} breadcrumbs={[{ href: SETTINGS_PATH, label: "Settings" }]} />
       <SettingsHub categories={categories} category={category.id} section={current?.id ?? ""}>
         <Flash ok={query.ok} error={query.error} />
+        {category.id === "editorial" && (await editorialConnections())}
         {panel}
       </SettingsHub>
     </>
@@ -100,4 +107,14 @@ function AgentNotSetUp({ reason }: { reason?: string }) {
       </div>
     </Card>
   );
+}
+
+/** Editorial calendar's connection panel (D-149), in the site's time zone; a failure never hides the section. */
+async function editorialConnections(): Promise<ReactNode> {
+  try {
+    const { editorialTimeZone } = await import("@/lib/editorial/pipeline");
+    return await EditorialIntegrations({ timeZone: editorialTimeZone() });
+  } catch {
+    return null;
+  }
 }

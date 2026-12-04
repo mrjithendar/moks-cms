@@ -6,7 +6,8 @@ have a submenu; no expand on desktop or tablet; expand and collapse on mobile").
 wordpress style"; moks-cms #179): Dashboard; the content menus; the plugin-like menus; then Appearance, Users, Tools
 and Settings, with a line between the three parts. There is no Newsroom since the same day: news is one kind of
 content a content flow writes, under AI & SEO (no jobs since 2026-11-23: flows and crews only). **One Settings area
-since 2026-11-26** (D-106): every setting is under Settings, by category; no other group lists a settings page.
+since 2026-11-26** (D-106): every setting is under Settings, by category; no other group lists a settings page. Since 2026-12-04 (D-149) the AI & models, SEO agent, Assistants, Search & SEO and Content & publishing categories
+are one category, **Editorial calendar** (nine headings inside it); their old addresses redirect.
 
 ## What a person sees
 
@@ -66,7 +67,7 @@ address, so bookmarks and links still work. What moved where:
 | AI room → CrewAI console, Flow runs, Flows, Schedules, Crews, CrewAI import / export, Skills | AI & SEO → Agent (Configuration, formerly Import / export, is the last one) |
 | AI room → ML models, LanceDB | AI & SEO → Models & data |
 | AI room → Automation & AI | Settings (AI & models, SEO agent, Assistants, Search & SEO) since 2026-11-26 |
-| AI room → MCP access | Settings → Assistants → MCP (one section with the servers since 2026-11-23) |
+| AI room → MCP access | Settings → Editorial calendar → MCP (one section with the servers since 2026-11-23) |
 | SEO & insights → Traffic, Content, Authority & health | AI & SEO → the same three headings |
 
 A sub-heading is drawn above the first page a person can see under it (`arrangeMenu`), so a heading is not lost when
@@ -132,4 +133,4 @@ that page and query, and then wins over the plain link to the same page.
 **One catalogue, and AI & SEO as a module (2026-11-24, D-100).** Flows and Crews are one list each (search, categories,
 tags, on/off, last run, sort, pages), with the same filter bar and the same actions for every row. AI & SEO is drawn
 only while the SEO agent module is set up (`lib/modules.ts`, `menuForModules` in `app/admin/layout.tsx`); its pages
-show a set-up notice otherwise, and the agent is set up under Settings → SEO agent → Connection.
+show a set-up notice otherwise, and the agent is set up under Settings → Editorial calendar → Connection.

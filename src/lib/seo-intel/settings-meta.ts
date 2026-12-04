@@ -33,7 +33,7 @@ export const SECTION_LABELS: Record<string, string> = {
   editorial: "Editorial calendar topics (extra topics merged into the suggestion engine)",
   aiVisibility: "AI visibility (weekly prompts to AI assistants with web search; API keys only in the site's Secret)",
   dataforseo: "DataForSEO (pay as you go; credentials DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD in the site's Secret)",
-  x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Integrations → X API)",
+  x: "X topic spikes (X API, pay per request; the bearer token is in Settings → Editorial calendar → X API)",
   runHistory: "Run history (CrewAI console: Admin → AI & SEO → CrewAI console)",
 };
 

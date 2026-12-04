@@ -19,7 +19,7 @@ import { aliasInfo, MediaGenError, type AliasInfo } from "./litellm";
  * accepts (and may edit) or rejects it. Nothing is written to an image without that confirmation.
  *
  * - The model: a LiteLLM alias, read the way image generation reads its aliases (GET /model/info, ./litellm.ts). The
- *   alias is the runtime setting MEDIA_ALT_TEXT_MODEL (Settings → AI & models → AI alt text), else LITELLM_MODEL. It
+ *   alias is the runtime setting MEDIA_ALT_TEXT_MODEL (Settings → Editorial calendar → AI alt text), else LITELLM_MODEL. It
  *   is used only when LiteLLM's model info says `supports_vision: true`; otherwise the feature says so and sends
  *   nothing. Vision support is never guessed from a model's name.
  * - The call: the web app's one LLM client (lib/llm/client.ts, D-110) with this site's key, so LiteLLM counts the cost
@@ -102,7 +102,7 @@ export async function visionModel(deps: AltDeps = {}): Promise<VisionModel> {
   const config = llmConfig(env);
   if (!config) return { ok: false, alias: null, code: "not_configured", reason: `Alt text suggestions need LiteLLM. ${NOT_CONFIGURED}` };
   const alias = (env[ALT_TEXT_MODEL_ENV] ?? "").trim() || config.model;
-  const where = "Settings → AI & models → AI alt text";
+  const where = "Settings → Editorial calendar → AI alt text";
   let infos: AliasInfo[];
   try {
     infos = await cachedInfo(config, deps.fetchImpl);
@@ -239,7 +239,7 @@ function failure(e: unknown): PostError {
       case "refusal":
         return new PostError("The model declined to describe this image. Write the alt text yourself.", 422);
       case "model_access":
-        return new PostError("LiteLLM does not let this site's key use the alt text model. An admin allows it in LiteLLM, or chooses another alias in Settings → AI & models → AI alt text.", 409);
+        return new PostError("LiteLLM does not let this site's key use the alt text model. An admin allows it in LiteLLM, or chooses another alias in Settings → Editorial calendar → AI alt text.", 409);
       case "auth":
         return new PostError("LiteLLM rejected this site's key. An admin must check LITELLM_API_KEY.", 503);
       case "not_configured":
