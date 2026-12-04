@@ -46,7 +46,7 @@ single page.
 | | Appearance | Customise, Menus, Homepage, Typography & colours |
 | | Tools | Site health (was System status), Cache, Backups, Export & import, Data sync, Database, Audit log |
 | | AI & automation (SEO agent module, D-100; "AI & SEO" until D-164) | **Flows & crews:** CrewAI console, Flows (every flow in one list; Schedules from there), Runs, Crews (every crew in one list), CrewAI reports, Categories, Skills, Configuration (crewconfig/ in Git, import / export, history; D-101). **Models & data:** ML models, Article index (replaced LanceDB 2026-11-26, D-103; `/admin/lancedb` redirects) |
-| | Settings | All settings, then the categories under their headings, except Editorial calendar and Content & publishing (the calendar's since D-164) |
+| | Settings | The groups of Admin settings under their headings (D-169): Site & people (General, Users & access, Billing & payments, Appearance & theme), Connections & AI (Integrations, Email & notifications, AI & SEO, Media & storage), Security & operations (Security & privacy, System & operations, Python practice). Editorial calendar and Content & publishing are the calendar's (D-164) |
 | | Practice | Python practice |
 
 The calendar page's own tabs follow the same split: `Scheduled · Unscheduled · Published · All | Pipeline · Topics ·
@@ -54,14 +54,14 @@ Results · SEO · Settings`, and no tab has a second row: Settings (D-166) and S
 list beside the page (below).
 `src/components/editorial/CalendarViews.tsx`.
 
-Settings (`/admin/settings`, D-106) is the one home of every setting: the overview pins frequently used sections, groups
-the categories into collapsible cards and searches across section names, keywords and fields; a category's page
-(`/admin/settings/<category>?section=<id>`) shows one section at a time with collapsible category groups, quick-filter
-search and a sticky section header on the right from `lg` up (a grouped Category select and section buttons below `lg`).
-The categories, parent groups, icons and sections are `src/lib/settings-areas.ts`; the menu's Settings group is
-generated from it (`settingsMenuItems`). Pages that hold records or tools (Users, Cache, Payments, Bookings,
-Backups, Practice, Promotion, Content sources, Configuration) link to their settings. Appearance keeps the sectioned
-layout of its own editor (`components/admin/SettingsSections.tsx`).
+Settings (`/admin/settings`, D-106) is the one home of every setting of how the site and the admin are run. Since
+D-169 it is one workspace like the calendar's (below): its categories are a vertical list of groups under three
+headings, and a group's page (`/admin/settings/<category>`) draws all of its sections one after the other;
+`?section=<id>` scrolls to one. Integrations is a compact list whose rows open their form in place. The categories,
+headings, icons and sections are `src/lib/settings-areas.ts`; the menu's Settings group is generated from it
+(`settingsMenuItems`). Pages that hold records or tools (Users, Cache, Payments, Bookings, Backups, Practice,
+Promotion, Content sources, Configuration) link to their settings. Appearance keeps the sectioned layout of its own
+editor (`components/admin/SettingsSections.tsx`).
 
 **Crew jobs (2026-11-21).** The Newsroom's pages moved under AI & SEO and old `/admin/news/*` addresses redirect
 (`src/lib/news/old-addresses.ts`): Jobs → `/admin/crewai/jobs`, Run history → Job runs, Sources / Topics / Profiles &
@@ -221,3 +221,42 @@ audit's Articles / News were rows of links or tabs too.
   `WorkspaceLayout`), sticky from `lg`.
 - The header buttons "Tracked keywords" (Keywords) and "All keywords" (Tracked keywords) are gone: both are entries of
   the list.
+
+## Admin settings → Settings (D-169)
+
+The same kind of workspace as Editorial calendar → Settings, for everything that is not content: the page heading,
+a vertical list of groups on the left, the open group on the right with all its sections one after the other. Before
+D-169: an overview page (`/admin/settings`: pinned sections, collapsible category cards, a search), then one section
+at a time per category page beside a two-level sidebar with collapsible parent groups, a quick filter and a sticky
+section header, and below `lg` a category select plus a row of section pills.
+
+- **Groups** are the categories of `src/lib/settings-areas.ts`, under `SETTINGS_GROUPS`. Their ids, and so every
+  address, are those of D-154; new are Appearance & theme (`appearance`) and Security & privacy (`security`).
+- **Addresses:** `/admin/settings/<category>` opens a group; `?section=<id>` (every settings link and every form's
+  redirect) scrolls to that section and shows a saved form's message in it. `/admin/settings` and any unknown category
+  open General; `?q=` fills the search. Old category names, a section under the wrong category and the content
+  categories redirect as before.
+- **Layout** (`components/editorial/WorkspaceNav.tsx`, the calendar's workspaces' too): from `lg` a sticky list that
+  scrolls on its own, the open group's sections under it as links (AI & SEO's under its four headings), a search box
+  above it, and a line pointing to Editorial calendar → Settings below it; below `lg` the search and one `<select>`.
+  Leaving a group with unsaved changes asks first. No rows of tabs or pills.
+- **Integrations:** one row per integration (state, what is missing, Configure, Test; Details on demand), filtered by
+  name, state or group; Configure opens that integration's form under its row and only that form is loaded; the list
+  on the left jumps to a group.
+- **Record and tool pages** are listed at the end of their group: Billing & payments (Invoices, Payments), System &
+  operations (Site health, Cache, Backups, Export & import, Data sync, Database, Audit log). They keep their menu
+  entries and addresses.
+
+| Group (id) | Sections | Before D-169 |
+|---|---|---|
+| General (`general`) | `site` | General & appearance → Site identity |
+| Users & access (`access`) | `sign-in`, `avatars` | Users & access → 2 sections, one at a time |
+| Billing & payments (`payments`) | `invoices`, then Invoices and Payments pages | Payments & bookings → Invoices |
+| Appearance & theme (`appearance`) | `appearance` (links into the Appearance editor) | General & appearance → Appearance |
+| Integrations (`integrations`) | the directory; 19 sections opened under their rows | Integrations → 20 sections, one at a time; a card grid |
+| Email & notifications (`email`) | `email-sender`, `email-test` | Email & notifications → 2 sections |
+| AI & SEO (`ai-seo`) | 13 sections under AI configuration, SEO intelligence, Search engine controls, ML & retrieval | AI & SEO → 13 sections, one at a time |
+| Media & storage (`storage`) | `video-destinations`, `move-media` | Media & storage → 2 sections |
+| Security & privacy (`security`) | `security` (read only) | — (new) |
+| System & operations (`system`) | `backups`, `cloudflare-purge`, `data`, then the Tools pages | System & operations → 3 sections |
+| Python practice (`practice`) | `practice` | Python practice |

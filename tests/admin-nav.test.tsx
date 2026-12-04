@@ -40,7 +40,6 @@ const ITEMS: NavItem[] = [
   { href: "/admin/appearance?section=theme", label: "Typography & colours", section: "Site settings" },
   { href: "/admin/automation/skills", label: "Skills", section: "Site settings" },
   // The Settings group, as lib/settings-areas.ts settingsMenuItems gives it to the layout (a sample of the categories).
-  { href: "/admin/settings", label: "All settings", section: "Settings" },
   { href: "/admin/settings/general", label: "General settings", section: "Settings" },
   { href: "/admin/settings/integrations", label: "Integrations settings", section: "Settings" },
   { href: "/admin/somewhere-new", label: "Brand new page", section: "Operations" },
@@ -114,7 +113,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(by.ai!.items.map((i) => [i.title, i.heading])).toEqual([["Skills", "Flows & crews"]]);
     expect(by.comments!.items.map((i) => i.title)).toEqual(["All comments", "Messages", "Bookings"]);
     expect(by.appearance!.items.map((i) => i.title)).toEqual(["Customise", "Typography & colours"]);
-    expect(by.settings!.items.map((i) => i.title)).toEqual(["All settings", "General & appearance", "Integrations"]); // every setting but the content ones, by category
+    expect(by.settings!.items.map((i) => i.title)).toEqual(["General", "Integrations"]); // every setting but the content ones, by category (no overview since D-169)
     expect([by.calendar!.badge, by.comments!.badge, by.media!.badge]).toEqual([3, 6, 0]);
     // The manual is help, drawn at the foot of the menu.
     expect(help?.href).toBe(HELP_HREF);
@@ -163,7 +162,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
 
   it("the current page is the longest matching link, and a link with a query only matches that query", () => {
     expect(currentOf(ITEMS, "/admin/settings/integrations", new URLSearchParams("section=mcp"))?.label).toBe("Integrations settings");
-    expect(currentOf(ITEMS, "/admin/settings")?.label).toBe("All settings");
+    expect(currentOf(ITEMS, "/admin/settings")).toBeUndefined(); // it opens General (D-169)
     expect(currentOf(ITEMS, "/admin/automation/skills")?.label).toBe("Skills");
     expect(currentOf(ITEMS, "/admin")?.label).toBe("Dashboard");
     expect(currentOf(ITEMS, "/admin/posts/new")?.label).toBe("New post");

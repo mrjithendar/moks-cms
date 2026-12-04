@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { AdminSettingsWorkspace } from "@/components/admin/AdminSettingsWorkspace";
 import { Flash } from "@/components/admin/Flash";
-import { SettingsHub, type HubCategory } from "@/components/admin/SettingsHub";
-import { AdminHeader, Card } from "@/components/admin/ui";
+import { ScrollToSection, type SearchEntry, type WorkspaceSub } from "@/components/editorial/WorkspaceNav";
+import { Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
+import { integrationGroupAnchor } from "@/lib/integration-catalogue";
 import { moduleState } from "@/lib/modules";
 import { requireRole } from "@/lib/session";
-import { aliasedCategoryHref, calendarSettingsTarget, subgroupLabel, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, SETTINGS_PATH, visibleCategories, type SettingsCategory, type SettingsSectionDef } from "@/lib/settings-areas";
+import { aliasedCategoryHref, calendarSettingsTarget, DEFAULT_SETTINGS_CATEGORY, sectionsOf, sectionVisible, settingsCategory, settingsCategoryHref, settingsHref, settingsSection, settingsSectionAnchor, subgroupLabel, SETTINGS_SECTIONS, SETTINGS_SUBGROUPS, visibleCategories } from "@/lib/settings-areas";
+import { SETTINGS_RELATED_PAGES } from "@/lib/settings-pages";
+import { settingsReference } from "@/lib/user-guide-settings";
 import { SECTION_RENDERS } from "../sections";
-import { IntegrationHeader, IntegrationReferences } from "../sections/integration-directory";
+import { IntegrationReferences, IntegrationsDirectory, rowOfSection } from "../sections/integration-directory";
+import { AgentHiddenNotice, listedSections, StackedSections } from "../stacked";
 
 export const dynamic = "force-dynamic";
 
@@ -23,28 +28,31 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /**
- * Admin → Settings → <category> (lib/settings-areas.ts): the category's sections listed beside the form (a select and
- * buttons on narrow screens), one section at a time at `?section=<id>`, each its own server render that loads its own
- * data and saves on its own (app/admin/settings/sections). Admins only, as every settings page was.
+ * Admin settings → <category> (D-169, owner brief 2026-12-04: "Admin Settings: unified vertical navigation, no nested
+ * horizontal tabs"): one workspace, the categories as a vertical list of groups (lib/settings-areas.ts) and the open
+ * category's sections drawn one after the other, each its own server render that loads its own data and saves on its
+ * own (app/admin/settings/sections). Integrations is a compact directory whose rows open their own form in place.
+ * Admins only, as every settings page was.
  *
- * The SEO agent's sections are listed only while the agent is set up (lib/modules.ts); opened by address while it is
- * not, they say how to set it up. A section opened under the wrong category is sent to its own address.
+ * Addresses: `/admin/settings/<category>` opens a category; `?section=<id>` (what settingsHref() and every form's
+ * redirect use) scrolls to that section (Integrations: opens it under its row) and shows a saved form's message
+ * (`?ok=` / `?error=`) there. A section asked under another category is sent to its own address; an old category
+ * address (CATEGORY_ALIASES) to its new one; the content categories to Editorial calendar → Settings (D-164); any
+ * other category to General. `?q=` fills the navigation's search.
  *
- * Integrations are the one home of every connection (D-154): a category that uses some shows them at the top
- * ("Connections used here", lib/integration-catalogue.ts CATEGORY_INTEGRATIONS), and an integration's own section
- * starts with its state, last check and Test.
+ * The SEO agent's sections are listed only while the agent is set up (lib/modules.ts); a group says how many of its
+ * settings wait for it, and an Integrations section that belongs to it says how to set it up.
  */
 export default async function SettingsCategoryPage({ params, searchParams }: { params: Params; searchParams: Query }) {
   await requireRole("admin");
   const [{ category: id }, raw] = await Promise.all([params, searchParams]);
   const category = settingsCategory(id);
   if (!category) {
-    // Old category addresses (CATEGORY_ALIASES: D-149, D-154) open the category that has their settings now.
-    const moved = aliasedCategoryHref(id, raw);
-    if (moved) redirect(moved);
-    notFound();
+    // Old category addresses (CATEGORY_ALIASES: D-149, D-154) open the category that has their settings now; any
+    // other unknown name opens General (D-169).
+    redirect(aliasedCategoryHref(id, raw) ?? settingsCategoryHref(DEFAULT_SETTINGS_CATEGORY));
   }
-  // Editorial calendar and Content & publishing are the calendar's (D-164): Calendar → Content settings.
+  // Editorial calendar and Content & publishing are the calendar's (D-164): Editorial calendar → Settings.
   const inCalendar = calendarSettingsTarget(category.id, raw);
   if (inCalendar) redirect(inCalendar);
   const query: Record<string, string | undefined> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
@@ -55,50 +63,104 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
   const asked = query.section ? settingsSection(query.section) : undefined;
   if (asked && asked.category !== category.id) redirect(settingsHref(asked.id));
 
-  const listed = await listedSections(category, visibility);
-  const current: SettingsSectionDef | undefined = asked ?? listed[0];
-  const categories: HubCategory[] = visibleCategories(visibility).map((c) => {
-    const sections = c.id === category.id ? listed : c.sections;
-    return {
-      id: c.id,
-      label: c.label,
-      group: c.group,
-      icon: c.icon,
-      href: settingsCategoryHref(c.id),
-      sections: sections.map((s) => ({ id: s.id, label: s.label, description: s.description, href: settingsHref(s.id), ...(s.subgroup ? { subgroup: subgroupLabel(c.id, s.subgroup) } : {}) })),
-    };
-  });
-  // A category whose every section belongs to a module that is not set up is not in the list; opened by address, it
-  // is still shown (with the notice) so the person learns why.
-  if (!categories.some((c) => c.id === category.id)) {
-    categories.push({ id: category.id, label: category.label, group: category.group, icon: category.icon, href: settingsCategoryHref(category.id), sections: [] });
-  }
+  const all = SETTINGS_SECTIONS.filter((s) => s.category === category.id);
+  // The sections with something to do now; one the address asks for is drawn even when it has nothing to do (Move
+  // media once every file is on R2 still shows that it is done, as before D-169).
+  const visible = sectionsOf(category.id, visibility);
+  const listedNow = await listedSections(visible);
+  const shown = visible.filter((s) => listedNow.includes(s) || s.id === asked?.id);
+  // A category whose every section waits for a module is not in the list; opened by address it is still drawn (with
+  // the notice), so the person learns why.
+  const listed = visibleCategories(visibility);
+  const categories = listed.some((c) => c.id === category.id) ? listed : [...listed, { ...category, sections: [] }];
+  const search: SearchEntry[] = listed.flatMap((c) => c.sections.map((s) => ({ ...s, href: settingsHref(s.id), groupLabel: c.label })));
+  // The sections that wait for the SEO agent (a section with nothing to do now, like Move media, is simply not drawn).
+  const waiting = all.filter((s) => !sectionVisible(s, visibility)).length;
 
-  let panel: ReactNode;
-  if (!current || !sectionVisible(current, visibility)) panel = <AgentNotSetUp reason={seoAgent?.reason} />;
-  else {
-    const impl = SECTION_RENDERS[current.id];
-    if (!impl) throw new Error(`Settings section ${current.id} has nothing to draw`);
-    panel = await impl.render(query);
+  let body: ReactNode;
+  let navSections: WorkspaceSub[];
+  let flashIn: string | null = null;
+  // Where `?section=` scrolls to: the section, or (Integrations) the row its form opens under, so the row's name,
+  // state and Close stay in view above the form.
+  let scrollTo: string | null = null;
+  // A category of one section that draws its own heading under the category's name: that heading stands for both.
+  const sameTitle = shown.length === 1 && Boolean(SECTION_RENDERS[shown[0]!.id]?.ownHeading) && shown[0]!.label === category.label;
+  if (category.id === "integrations") {
+    // The directory, with the asked section's forms (only those) under its row.
+    const open = asked && asked.id !== "integration-directory" ? asked : null;
+    flashIn = open?.id ?? null;
+    const row = open ? rowOfSection(open.id) : undefined;
+    scrollTo = open ? (row ? `integration-${row}` : settingsSectionAnchor(open.id)) : null;
+    const panel = !open ? null : sectionVisible(open, visibility) ? (
+      <>
+        <Flash ok={query.ok} error={query.error} />
+        {await SECTION_RENDERS[open.id]!.render(query)}
+      </>
+    ) : (
+      <AgentNotSetUp reason={seoAgent?.reason} />
+    );
+    body = (
+      <div className="space-y-6">
+        {!open && <Flash ok={query.ok} error={query.error} />}
+        {await IntegrationsDirectory({ open: open && panel ? { section: open, panel } : null })}
+      </div>
+    );
+    navSections = SETTINGS_SUBGROUPS.integrations.map((g) => ({ id: g.id, label: g.label, href: `#${integrationGroupAnchor(g.id)}` }));
+  } else {
+    flashIn = asked && shown.some((s) => s.id === asked.id) ? asked.id : null;
+    scrollTo = flashIn ? settingsSectionAnchor(flashIn) : null;
+    const single = shown.length === 1;
+    // AI & SEO lists its sections under headings: each heading is drawn above the first section under it.
+    const eyebrows: Record<string, string> = {};
+    let last = "";
+    for (const s of shown) {
+      const h = subgroupLabel(category.id, s.subgroup);
+      if (h && h !== last) eyebrows[s.id] = h;
+      last = h;
+    }
+    const related = SETTINGS_RELATED_PAGES[category.id];
+    body = (
+      <div className="space-y-8">
+        {await IntegrationReferences({ category: category.id })}
+        {!flashIn && <Flash ok={query.ok} error={query.error} />}
+        {waiting > 0 && <AgentHiddenNotice shown={shown.length} hidden={waiting} reason={seoAgent?.reason} />}
+        {await StackedSections({ sections: shown, query, flashIn, single, eyebrows })}
+        {related && <RelatedPagesCard {...related} />}
+      </div>
+    );
+    navSections = shown.map((s) => ({ id: s.id, label: s.label, href: `#${settingsSectionAnchor(s.id)}`, current: s.id === flashIn, ...(eyebrows[s.id] ? { heading: eyebrows[s.id] } : {}) }));
   }
 
   return (
-    <>
-      <AdminHeader title={category.label} description={category.description} breadcrumbs={[{ href: SETTINGS_PATH, label: "Settings" }]} />
-      <SettingsHub categories={categories} category={category.id} section={current?.id ?? ""}>
-        <Flash ok={query.ok} error={query.error} />
-        {current && sectionVisible(current, visibility) && (category.id === "integrations" ? await IntegrationHeader({ section: current.id }) : await IntegrationReferences({ category: category.id }))}
-        {panel}
-      </SettingsHub>
-    </>
+    <AdminSettingsWorkspace categories={categories} current={category} sections={navSections} section={flashIn ?? undefined} search={search} fields={fieldNames()} query={query.q?.slice(0, 100)} header={!sameTitle}>
+      {body}
+      <ScrollToSection anchor={scrollTo} />
+    </AdminSettingsWorkspace>
   );
 }
 
-/** The category's visible sections that have something to do now (SectionImpl.available). */
-async function listedSections(category: SettingsCategory, visibility: { seoAgent: boolean }): Promise<SettingsSectionDef[]> {
-  const sections = sectionsOf(category.id, visibility);
-  const ok = await Promise.all(sections.map((s) => SECTION_RENDERS[s.id]?.available?.().catch(() => true) ?? true));
-  return sections.filter((_, i) => ok[i]);
+/** The pages a group's settings are about (lib/settings-pages.ts): records and operations with pages of their own. */
+function RelatedPagesCard({ title, description, pages }: { title: string; description: string; pages: readonly { href: string; label: string; description: string }[] }) {
+  return (
+    <section aria-labelledby="related-pages-h" className="space-y-3 border-t border-line pt-8">
+      <div className="min-w-0">
+        <h3 id="related-pages-h" className="text-lg font-semibold text-fg">
+          {title}
+        </h3>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{description}</p>
+      </div>
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+        {pages.map((p) => (
+          <li key={p.href} className="min-w-0">
+            <Link href={p.href} className="block h-full rounded-xl border border-line bg-surface px-4 py-3 shadow-xs transition-colors hover:border-line-strong hover:bg-surface-muted">
+              <span className="font-medium text-fg">{p.label}</span>
+              <span className="mt-0.5 block text-sm text-fg-muted">{p.description}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function AgentNotSetUp({ reason }: { reason?: string }) {
@@ -114,4 +176,18 @@ function AgentNotSetUp({ reason }: { reason?: string }) {
       </div>
     </Card>
   );
+}
+
+/** The names of the fields in each section, from the user guide's settings reference, for the navigation's search. */
+function fieldNames(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const g of settingsReference()) {
+    const url = new URL(g.href, "http://x");
+    const section = url.searchParams.get("section");
+    // Appearance's groups link into the editor: General is Admin settings → General → Site identity, the rest Appearance & theme.
+    const id = url.pathname === "/admin/appearance" ? (section === "general" ? "site" : "appearance") : section;
+    if (!id) continue;
+    (out[id] ??= []).push(g.title, ...g.rows.map((r) => r.name));
+  }
+  return out;
 }

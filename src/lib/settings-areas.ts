@@ -2,6 +2,11 @@
  * Where every setting of the admin lives: one Settings area (`/admin/settings`), in categories, each category a list of
  * sections (owner, 2026-11-26: "reorganize all CMS settings into one centralized settings experience").
  *
+ * Since D-169 (owner brief 2026-12-04, "Admin Settings: unified vertical navigation") Admin settings is one workspace:
+ * its categories are the groups of a vertical navigation under the SETTINGS_GROUPS headings, and a category's page draws
+ * all of its sections one after the other (Integrations: a directory whose rows open their form in place). The content
+ * categories are the Editorial calendar's (D-164, D-166).
+ *
  * A section is one form (or one group of forms that save together) and has ONE address:
  * `/admin/settings/<category>?section=<id>`. Section ids are unique across all categories, so an old address only needs
  * the section id to find its new home (OLD_ADDRESSES below). Feature pages (Users, Cache, Payments, Practice…) keep
@@ -25,29 +30,34 @@ export type SettingsCategoryId =
   | "general"
   | "content"
   | "editorial"
-  | "integrations"
-  | "ai-seo"
   | "access"
-  | "email"
-  | "storage"
   | "payments"
-  | "practice"
-  | "system";
+  | "appearance"
+  | "integrations"
+  | "email"
+  | "ai-seo"
+  | "storage"
+  | "security"
+  | "system"
+  | "practice";
 
-export type SettingsGroupId = "site" | "connections" | "delivery" | "platform";
+export type SettingsGroupId = "site" | "connections" | "platform";
 
+/**
+ * The headings Admin settings lists its categories under (D-169): in its vertical navigation, and in the menu's
+ * Settings group. The content categories are the Editorial calendar's and are not listed under any of them.
+ */
 export const SETTINGS_GROUPS: readonly { id: SettingsGroupId; label: string; icon: MenuIconName }[] = [
-  { id: "site", label: "Site & content", icon: "settings" },
+  { id: "site", label: "Site & people", icon: "settings" },
   { id: "connections", label: "Connections & AI", icon: "plug" },
-  { id: "delivery", label: "People & delivery", icon: "users" },
-  { id: "platform", label: "Platform", icon: "tools" },
+  { id: "platform", label: "Security & operations", icon: "tools" },
 ];
 
 export type SettingsCategory = {
   id: SettingsCategoryId;
   label: string;
   description: string;
-  /** Logical parent group used for collapsible grouping in the Settings sidebar, overview, and admin menu. */
+  /** The heading it is listed under in Admin settings' navigation and in the menu (SETTINGS_GROUPS). */
   group: SettingsGroupId;
   icon: MenuIconName;
 };
@@ -107,8 +117,6 @@ export type SettingsSectionDef = {
   module?: "seo-agent";
   /** The heading a section is listed under inside its category (SETTINGS_SUBGROUPS of its category). */
   subgroup?: SettingsSubgroup;
-  /** Pin to the Frequently used strip at the top of the Settings overview. */
-  pinned?: boolean;
 };
 
 export const SETTINGS_PATH = "/admin/settings";
@@ -118,49 +126,32 @@ export const SETTINGS_PATH = "/admin/settings";
  * service and its credentials; Editorial calendar and AI & SEO use those connections and hold none of their own.
  */
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
-  { id: "general", label: "General & appearance", description: "The site's name, description, time zone, contact details, branding, header, menus, footer, typography and colours, homepage and blog layout, and the Hire me page. They are part of the site's design: edited in Appearance, then published.", group: "site", icon: "settings" },
+  { id: "general", label: "General", description: "The site's name, description, time zone, date format, contact details, features and maintenance mode, as readers see them now. They are part of the site's design: edited in Appearance → General with a live preview, then published.", group: "site", icon: "settings" },
   { id: "content", label: "Content & publishing", description: "Content types and taxonomy, post defaults, members-only articles, comments and moderation, and title and meta templates. Automated editorial workflows are in Editorial calendar.", group: "site", icon: "posts" },
   { id: "editorial", label: "Editorial calendar", description: "The editorial workflow from topic to promotion: topic discovery, planning, article and image generation, publishing and scheduling, promotion, and reports and history. It uses the connections in Integrations and stores no credentials of its own.", group: "site", icon: "editorial" },
+  { id: "access", label: "Users & access", description: "How people sign in, whether readers can register, profile pictures, and where users, roles and API keys are managed. Sign-in providers and human verification are connected in Integrations.", group: "site", icon: "users" },
+  { id: "payments", label: "Billing & payments", description: "Who invoices are from and what a new invoice starts with. The invoices and the payments received are records on their own pages; Razorpay and Cal.com are connected in Integrations.", group: "site", icon: "billing" },
+  { id: "appearance", label: "Appearance & theme", description: "Branding, header, menus, footer, typography and the light and dark colours, the homepage and the blog layout. The design is one draft in the Appearance editor: changed with a live preview and published all at once.", group: "site", icon: "appearance" },
   { id: "integrations", label: "Integrations", description: "Every connection to an outside service in one place: credentials, connection status, tests and errors. Other settings refer to these connections and never hold credentials of their own.", group: "connections", icon: "plug" },
+  { id: "email", label: "Email & notifications", description: "Who the site's email comes from, which notifications it sends, and a test message. The delivery provider and its keys are connected in Integrations.", group: "connections", icon: "inbox" },
   { id: "ai-seo", label: "AI & SEO", description: "How the site uses AI and SEO: agent limits and run history, Ask the Blog, MCP access, SEO analysis and scoring, search engine controls, and ML and retrieval. Models, keys and budgets stay in LiteLLM.", group: "connections", icon: "ai" },
-  { id: "access", label: "Users & access", description: "Sign-in methods and reader registration, profile pictures, and where users, roles and API keys are managed. Sign-in providers and human verification are connected in Integrations.", group: "delivery", icon: "users" },
-  { id: "email", label: "Email & notifications", description: "Who the site's email comes from, which notifications it sends, and a test message. The delivery provider and its keys are connected in Integrations.", group: "delivery", icon: "inbox" },
-  { id: "storage", label: "Media & storage", description: "Where generated videos may go, and moving media off the old S3 bucket. The storage bucket and the video services are connected in Integrations.", group: "delivery", icon: "media" },
-  { id: "payments", label: "Payments & bookings", description: "Who invoices are from and what a new invoice starts with. Razorpay and Cal.com are connected in Integrations.", group: "delivery", icon: "billing" },
+  { id: "storage", label: "Media & storage", description: "Where generated videos may go, and moving media off the old S3 bucket. The storage bucket and the video services are connected in Integrations.", group: "connections", icon: "media" },
+  { id: "security", label: "Security & privacy", description: "How sign-in is protected, how long sessions last, API keys, the audit log, privacy requests and how long data is kept: what is in effect now, and where each is changed.", group: "platform", icon: "shield" },
+  { id: "system", label: "System & operations", description: "Backups, what is purged from the Cloudflare cache when content changes, and how Search Console and GA4 data is synced and kept; and the tools that look after the site.", group: "platform", icon: "tools" },
   { id: "practice", label: "Python practice", description: "Code execution, quotas, the AI tutor, the leaderboard and retention.", group: "platform", icon: "practice" },
-  { id: "system", label: "System & operations", description: "Backups, what is purged from the Cloudflare cache when content changes, and how Search Console and GA4 data is synced and kept.", group: "platform", icon: "tools" },
 ];
 
 const GROUP_BY_ID = new Map(SETTINGS_GROUPS.map((g) => [g.id, g]));
 
-/** Display metadata for a category's parent group. */
+/** Display metadata for a category's heading (SETTINGS_GROUPS). */
 export const settingsGroupMeta = (id: SettingsGroupId) => GROUP_BY_ID.get(id)!;
-
-/** Group categories into contiguous runs by parent group, preserving order. */
-export function groupSettingsCategories<T extends { group?: SettingsGroupId }>(
-  categories: readonly T[],
-): { group: SettingsGroupId | ""; label: string; icon?: MenuIconName; categories: T[] }[] {
-  const runs: { group: SettingsGroupId | ""; label: string; icon?: MenuIconName; categories: T[] }[] = [];
-  for (const c of categories) {
-    const g = c.group ?? "";
-    const last = runs.at(-1);
-    if (last && last.group === g) {
-      last.categories.push(c);
-    } else {
-      const meta = g ? GROUP_BY_ID.get(g) : undefined;
-      runs.push({ group: g, label: meta?.label ?? "", icon: meta?.icon, categories: [c] });
-    }
-  }
-  return runs;
-}
 
 const AGENT = "seo-agent" as const;
 
 /** Every section, grouped by category in list order, and inside a category by heading. */
 export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
-  // General & appearance
-  { id: "site", label: "Site identity", category: "general", description: "Site name, description, time zone, date format, contact details, features and maintenance mode.", keywords: ["site name", "tagline", "description", "timezone", "time zone", "site url", "date format", "contact", "social", "registration", "sign-up", "comments", "maintenance", "preferences"], pinned: true },
-  { id: "appearance", label: "Appearance", category: "general", description: "Branding (logo, favicon), header, menus, footer, typography and colours, homepage, blog layout, media and the Hire me page.", keywords: ["theme", "logo", "favicon", "branding", "colours", "colors", "fonts", "typography", "menus", "navigation", "header", "footer", "homepage", "blog layout", "customise", "customize", "hire me"], pinned: true },
+  // General
+  { id: "site", label: "Site identity", category: "general", description: "Site name, description, time zone, date format, contact details, features and maintenance mode.", keywords: ["site name", "tagline", "description", "timezone", "time zone", "site url", "date format", "contact", "social", "registration", "sign-up", "comments", "maintenance", "preferences"] },
 
   // Content & publishing
   { id: "content-structure", label: "Content types & defaults", category: "content", description: "The content types and collections, categories and tags, and what a new post starts with.", keywords: ["content types", "collections", "categories", "tags", "taxonomy", "default author", "default status", "draft", "permalink", "slug", "canonical", "article defaults"] },
@@ -182,32 +173,46 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "media-limits", label: "Generation limits", category: "editorial", subgroup: "generation", description: "How many images and videos authors and the site may generate, attempts and timeouts.", keywords: ["quota", "rate limit", "images", "video", "concurrency", "retry", "timeout"] },
   { id: "media-ai-label", label: "AI image labels", category: "editorial", subgroup: "generation", description: "Whether the site marks images made by an image model as “AI-generated” for readers.", keywords: ["ai-generated", "label", "disclosure", "transparency", "news", "illustration", "generated images"] },
   { id: "media-alt-text", label: "AI alt text", category: "editorial", subgroup: "generation", description: "The vision model that suggests alt text for images in the media library, and whether it can read images.", keywords: ["alt text", "alternative text", "accessibility", "vision", "describe image", "screen reader", "media library"] },
-  { id: "editorial-publishing", label: "Publishing and scheduling", category: "editorial", subgroup: "publishing", description: "The publishing policy (automatic, approval, drafts only), the emergency pause, publishing limits and times, and the preparation lead.", keywords: ["publishing policy", "auto publish", "automatic publishing", "approval", "pause", "emergency stop", "limits", "per day", "per week", "publishing times", "schedule", "preparation", "retry", "news", "editorial calendar"], pinned: true },
+  { id: "editorial-publishing", label: "Publishing and scheduling", category: "editorial", subgroup: "publishing", description: "The publishing policy (automatic, approval, drafts only), the emergency pause, publishing limits and times, and the preparation lead.", keywords: ["publishing policy", "auto publish", "automatic publishing", "approval", "pause", "emergency stop", "limits", "per day", "per week", "publishing times", "schedule", "preparation", "retry", "news", "editorial calendar"] },
   { id: "promotion", label: "Promotion", category: "editorial", subgroup: "promotion", description: "Channels, subreddits, link tags and limits for promoting published articles.", keywords: ["reddit", "utm", "share", "social posts", "x", "promotion schedule"] },
   { id: "reports", label: "Reports", category: "editorial", subgroup: "reports", description: "The SEO-AI reports and who receives them.", keywords: ["email report", "recipients", "weekly", "performance"], module: AGENT },
   { id: "editorial-history", label: "History", category: "editorial", subgroup: "reports", description: "Where the history of the editorial workflow is: flow runs, topic discovery runs, generated drafts and images, publishing and the audit log.", keywords: ["history", "runs", "logs", "audit", "generation history", "publishing history", "discovery history"] },
 
+  // Users & access
+  { id: "sign-in", label: "Sign-in & registration", category: "access", description: "How people sign in, whether readers can register, and where users, roles and API keys are managed.", keywords: ["sign in", "login", "registration", "sign-up", "users", "roles", "permissions", "api keys", "authentication", "account security"] },
+  { id: "avatars", label: "Profile pictures", category: "access", description: "Upload size and dimension limits for profile pictures.", keywords: ["avatar", "photo", "upload"] },
+
+  // Billing & payments
+  { id: "invoices", label: "Invoices", category: "payments", description: "Who invoices are from, and what a new invoice starts with.", keywords: ["invoice", "tax", "gst", "vat", "currency", "billing", "business", "payment policy"] },
+
+  // Appearance & theme
+  { id: "appearance", label: "Appearance", category: "appearance", description: "Branding (logo, favicon), header, menus, footer, typography and colours, homepage, blog layout, media and the Hire me page.", keywords: ["theme", "logo", "favicon", "branding", "colours", "colors", "fonts", "typography", "menus", "navigation", "header", "footer", "homepage", "blog layout", "customise", "customize", "hire me"] },
+
   // Integrations
-  { id: "integration-directory", label: "All integrations", category: "integrations", description: "Every outside service the site can use, with its connection status, the last check, errors and a test.", keywords: ["integrations", "connections", "status", "health", "test connection", "directory", "credentials"], pinned: true },
+  { id: "integration-directory", label: "All integrations", category: "integrations", description: "Every outside service the site can use, with its connection status, the last check, errors and a test.", keywords: ["integrations", "connections", "status", "health", "test connection", "directory", "credentials"] },
   { id: "search-console", label: "Search Console & GA4", category: "integrations", subgroup: "google", description: "The service account, the Search Console property and GA4 property read, search types, URL Inspection and PageSpeed, and sync health.", keywords: ["gsc", "ga4", "google analytics", "search console", "service account", "property", "url inspection", "pagespeed", "crux"] },
-  { id: "analytics", label: "Analytics, ads & consent", category: "integrations", subgroup: "google", description: "The GA4 measurement tag, AdSense, consent, ads.txt and Reader Revenue Manager.", keywords: ["ga4", "measurement id", "adsense", "ads", "consent", "ads.txt", "reader revenue manager", "google analytics", "gtag"], pinned: true },
+  { id: "analytics", label: "Analytics, ads & consent", category: "integrations", subgroup: "google", description: "The GA4 measurement tag, AdSense, consent, ads.txt and Reader Revenue Manager.", keywords: ["ga4", "measurement id", "adsense", "ads", "consent", "ads.txt", "reader revenue manager", "google analytics", "gtag"] },
   { id: "x-api", label: "X API", category: "integrations", subgroup: "social", description: "The X (Twitter) bearer token that topic discovery and X topic spikes use.", keywords: ["x", "twitter", "bearer token", "trends", "topic spikes"] },
-  { id: "llm", label: "LiteLLM", category: "integrations", subgroup: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "bedrock", "Ollama", "api key", "providers"], pinned: true },
+  { id: "llm", label: "LiteLLM", category: "integrations", subgroup: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "bedrock", "Ollama", "api key", "providers"] },
   { id: "rag-connection", label: "MOKS RAG", category: "integrations", subgroup: "ai", description: "Where the shared moks-rag service is and the bearer token the site uses with it.", keywords: ["moks-rag", "rag", "rag-api", "bearer token", "retrieval"] },
   { id: "embeddings", label: "Embeddings provider", category: "integrations", subgroup: "ai", description: "The embeddings service the SEO agent uses: Ollama or an API, its address, key and timeout.", keywords: ["embeddings", "Ollama", "embeddings api", "vectors"], module: AGENT },
   { id: "seo-agent", label: "SEO agent", category: "integrations", subgroup: "agents", description: "Where the SEO agent (the CrewAI runtime) is, whether it answers, and the services it connects to.", keywords: ["endpoint", "seo agent", "crewai", "runtime", "status", "connections"] },
   { id: "crewai-repository", label: "GitHub configuration repository", category: "integrations", subgroup: "agents", description: "The GitHub repository and token that hold the CrewAI configuration as files.", keywords: ["github", "git", "crewconfig", "token", "repository"], module: AGENT },
   { id: "dataforseo", label: "DataForSEO", category: "integrations", subgroup: "agents", description: "Search volume, keyword difficulty, live rankings and backlinks: on or off, the market, the monthly cap and the jobs.", keywords: ["dataforseo", "keyword volume", "difficulty", "rank tracking", "backlinks", "seo service", "budget"] },
   { id: "cloudflare", label: "Cloudflare", category: "integrations", subgroup: "infrastructure", description: "The Cloudflare zone and the API token the site purges the cache with.", keywords: ["cloudflare", "cache", "purge", "cdn", "zone", "api token"] },
-  { id: "media-storage", label: "Cloudflare R2 / Amazon S3", category: "integrations", subgroup: "infrastructure", description: "The bucket for uploads, invoices, backups and the SEO agent's data, and its keys.", keywords: ["r2", "s3", "bucket", "uploads", "cdn", "public url", "storage"], pinned: true },
+  { id: "media-storage", label: "Cloudflare R2 / Amazon S3", category: "integrations", subgroup: "infrastructure", description: "The bucket for uploads, invoices, backups and the SEO agent's data, and its keys.", keywords: ["r2", "s3", "bucket", "uploads", "cdn", "public url", "storage"] },
   { id: "cloudflare-stream", label: "Cloudflare Stream", category: "integrations", subgroup: "infrastructure", description: "The account, API token and customer code for publishing generated videos to Cloudflare Stream.", keywords: ["stream", "video", "cloudflare"] },
   { id: "mux", label: "Mux", category: "integrations", subgroup: "infrastructure", description: "The access token for publishing generated videos to Mux.", keywords: ["mux", "video"] },
   { id: "bunny-stream", label: "Bunny Stream", category: "integrations", subgroup: "infrastructure", description: "The video library and its API key for publishing generated videos to Bunny Stream.", keywords: ["bunny", "video", "stream"] },
-  { id: "email", label: "Email delivery", category: "integrations", subgroup: "infrastructure", description: "The email provider (SMTP, Mailgun or Amazon SES), its keys and the sender it may send as.", keywords: ["smtp", "ses", "mailgun", "sender", "from address", "mail", "email provider"], pinned: true },
+  { id: "email", label: "Email delivery", category: "integrations", subgroup: "infrastructure", description: "The email provider (SMTP, Mailgun or Amazon SES), its keys and the sender it may send as.", keywords: ["smtp", "ses", "mailgun", "sender", "from address", "mail", "email provider"] },
   { id: "razorpay", label: "Razorpay", category: "integrations", subgroup: "infrastructure", description: "Keys and webhook secret for paid calls and invoice payments.", keywords: ["payments", "checkout", "webhook", "paid calls"] },
   { id: "calcom", label: "Cal.com", category: "integrations", subgroup: "infrastructure", description: "The webhook secret that lets Cal.com bookings arrive here.", keywords: ["cal.com", "bookings", "calendar", "webhook", "meetings"] },
-  { id: "social", label: "Google & GitHub sign-in", category: "integrations", subgroup: "identity", description: "The OAuth apps readers sign in and register with, and whether each is on.", keywords: ["oauth", "google", "github", "login", "client id", "social sign-in", "social login"], pinned: true },
+  { id: "social", label: "Google & GitHub sign-in", category: "integrations", subgroup: "identity", description: "The OAuth apps readers sign in and register with, and whether each is on.", keywords: ["oauth", "google", "github", "login", "client id", "social sign-in", "social login"] },
   { id: "turnstile", label: "Cloudflare Turnstile", category: "integrations", subgroup: "identity", description: "Human verification on sign-in, sign-up and the contact form.", keywords: ["captcha", "turnstile", "bots", "spam", "human verification"] },
+
+  // Email & notifications
+  { id: "email-sender", label: "Sender & notifications", category: "email", description: "Who the site's email comes from, and the notifications it sends and who receives them.", keywords: ["sender", "from address", "reply-to", "notifications", "alerts", "recipients", "digest"] },
+  { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
 
   // AI & SEO
   { id: "agent-limits", label: "Agent limits", category: "ai-seo", subgroup: "ai", description: "Timeouts, concurrency and limits of the agent and its content flows.", keywords: ["timeout", "concurrency", "limits", "execution policy"], module: AGENT },
@@ -218,34 +223,26 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "content", label: "Internal links & submission", category: "ai-seo", subgroup: "seo", description: "Internal linking limits and search-engine submission.", keywords: ["internal links", "url inspection", "indexnow", "submission", "content optimisation"], module: AGENT },
   { id: "crawler", label: "Crawler", category: "ai-seo", subgroup: "seo", description: "The technical-health crawler.", keywords: ["crawl", "technical health", "technical seo", "user agent"], module: AGENT },
   { id: "schedules", label: "Schedules", category: "ai-seo", subgroup: "seo", description: "When the SEO jobs run.", keywords: ["cron", "schedule", "daily", "weekly"], module: AGENT },
-  { id: "robots", label: "Robots.txt & AI crawlers", category: "ai-seo", subgroup: "search", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay", "indexing policy"], pinned: true },
+  { id: "robots", label: "Robots.txt & AI crawlers", category: "ai-seo", subgroup: "search", description: "Allow or block AI answer engines and model training, per-crawler exceptions, extra robots.txt rules and a live preview.", keywords: ["robots", "robots.txt", "ai crawlers", "ai bots", "gptbot", "claudebot", "perplexitybot", "google-extended", "training", "user-agent", "disallow", "crawl-delay", "indexing policy"] },
   { id: "verification", label: "Search engine verification", category: "ai-seo", subgroup: "search", description: "Google Search Console and Bing Webmaster ownership tokens.", keywords: ["google", "bing", "verification", "meta tag"] },
   { id: "indexnow", label: "IndexNow", category: "ai-seo", subgroup: "search", description: "Tell Bing and other IndexNow engines as soon as a post changes.", keywords: ["bing", "yandex", "indexing", "instant indexing"] },
   { id: "ml", label: "ML & retrieval", category: "ai-seo", subgroup: "ml", description: "Machine-learning models, ranking and the agent's retrieval.", keywords: ["machine learning", "retrieval", "ranking", "content intelligence"], module: AGENT },
   { id: "rag", label: "Hybrid RAG", category: "ai-seo", subgroup: "ml", description: "The collection published posts are indexed into, the index's state, reindexing and a test search.", keywords: ["moks-rag", "rag", "search", "embeddings", "reindex", "collection", "content indexing"] },
 
-  // Users & access
-  { id: "sign-in", label: "Sign-in & registration", category: "access", description: "How people sign in, whether readers can register, and where users, roles and API keys are managed.", keywords: ["sign in", "login", "registration", "sign-up", "users", "roles", "permissions", "api keys", "authentication", "account security"] },
-  { id: "avatars", label: "Profile pictures", category: "access", description: "Upload size and dimension limits for profile pictures.", keywords: ["avatar", "photo", "upload"] },
-
-  // Email & notifications
-  { id: "email-sender", label: "Sender & notifications", category: "email", description: "Who the site's email comes from, and the notifications it sends and who receives them.", keywords: ["sender", "from address", "reply-to", "notifications", "alerts", "recipients", "digest"] },
-  { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
-
   // Media & storage
   { id: "video-destinations", label: "Video destinations", category: "storage", description: "Which destinations generated videos can go to: the media library, Cloudflare Stream, Mux or Bunny Stream.", keywords: ["stream", "mux", "bunny", "video", "video storage"] },
   { id: "move-media", label: "Move media to R2", category: "storage", description: "Copy media still read from the old S3 bucket to R2, or roll back.", keywords: ["migration", "s3", "r2"] },
 
-  // Payments & bookings
-  { id: "invoices", label: "Invoices", category: "payments", description: "Who invoices are from, and what a new invoice starts with.", keywords: ["invoice", "tax", "gst", "vat", "currency", "billing", "business", "payment policy"] },
+  // Security & privacy
+  { id: "security", label: "Security & privacy", category: "security", description: "How sign-in is protected, sessions, API keys, the audit log, privacy requests and how long data is kept: what is in effect, and where each is changed.", keywords: ["security", "privacy", "password", "password policy", "session", "session length", "sign out", "rate limit", "brute force", "two-factor", "api keys", "audit log", "privacy requests", "gdpr", "data export", "erasure", "retention", "turnstile", "captcha"] },
+
+  // System & operations
+  { id: "backups", label: "Backups", category: "system", description: "The backup schedule, encryption and storage bucket.", keywords: ["backup", "schedule", "retention", "encryption", "restore"] },
+  { id: "cloudflare-purge", label: "Cache purging", category: "system", description: "What is purged from the Cloudflare cache when content changes.", keywords: ["cloudflare", "cache", "purge", "cdn"] },
+  { id: "data", label: "Data sync", category: "system", description: "How far back Search Console and GA4 data is read, how long it is kept, and request limits per sync.", keywords: ["sync", "retention", "trailing days", "row limit", "data synchronisation"], module: AGENT },
 
   // Python practice
   { id: "practice", label: "Python practice", category: "practice", description: "Code execution, quotas, the AI tutor, the leaderboard and retention.", keywords: ["executor", "runtimes", "tutor", "quotas", "leaderboard"] },
-
-  // System & operations
-  { id: "backups", label: "Backups", category: "system", description: "The backup schedule, encryption and storage bucket.", keywords: ["backup", "schedule", "retention", "encryption", "restore"], pinned: true },
-  { id: "cloudflare-purge", label: "Cache purging", category: "system", description: "What is purged from the Cloudflare cache when content changes.", keywords: ["cloudflare", "cache", "purge", "cdn"] },
-  { id: "data", label: "Data sync", category: "system", description: "How far back Search Console and GA4 data is read, how long it is kept, and request limits per sync.", keywords: ["sync", "retention", "trailing days", "row limit", "data synchronisation"], module: AGENT },
 ];
 
 const BY_ID = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
@@ -340,13 +337,19 @@ export function visibleCategories(v: SettingsVisibility): (SettingsCategory & { 
     .filter((c) => c.sections.length > 0);
 }
 
-/** The menu's Settings group: the overview, then one entry per visible category. */
+/**
+ * The menu's Settings group: one entry per visible category of Admin settings, in its order (D-169: there is no
+ * overview page any more; `/admin/settings` opens General).
+ */
 export function settingsMenuItems(v: SettingsVisibility): { href: string; label: string; section: string }[] {
-  return [
-    { href: SETTINGS_PATH, label: "All settings", section: "Settings" },
-    ...visibleCategories(v).map((c) => ({ href: settingsCategoryHref(c.id), label: `${c.label} settings`, section: "Settings" })),
-  ];
+  return visibleCategories(v).map((c) => ({ href: settingsCategoryHref(c.id), label: `${c.label} settings`, section: "Settings" }));
 }
+
+/** The category `/admin/settings` opens, and any address that names no category Admin settings has (D-169). */
+export const DEFAULT_SETTINGS_CATEGORY: SettingsCategoryId = "general";
+
+/** The element a section is drawn in on a page that stacks a group's sections; `?section=<id>` scrolls to it (D-166, D-169). */
+export const settingsSectionAnchor = (sectionId: string) => `section-${sectionId}`;
 
 // --- Old addresses ------------------------------------------------------------------------------------------------
 

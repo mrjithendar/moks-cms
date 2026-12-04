@@ -174,10 +174,15 @@ describe("states, tests and pages", () => {
 
   it("draws the directory: every group, unavailable ones as Not available, Test only where a live check exists, no secret", async () => {
     const html = await page("integrations");
-    expect(html).toMatch(/aria-current="page"[^>]*><span[^>]*>All integrations</);
+    expect(html).toMatch(/aria-current="page"[^>]*>.*?Integrations<\/span>/);
     for (const g of areas.SETTINGS_SUBGROUPS.integrations) expect(html, g.id).toContain(g.label.replace("&", "&amp;"));
+    for (const i of catalogue.INTEGRATIONS_CATALOGUE) expect(html, i.id).toContain(`id="integration-${i.id}"`);
     for (const i of catalogue.INTEGRATIONS_CATALOGUE) expect(html, i.id).toContain(i.name.replace("&", "&amp;"));
-    expect(html.match(/>Not available</g)?.length).toBe(catalogue.INTEGRATIONS_CATALOGUE.filter((i) => i.unavailable).length + 1); // each one's pill, and the filter
+    expect(html.match(/>Not available</g)?.length).toBe(catalogue.INTEGRATIONS_CATALOGUE.filter((i) => i.unavailable).length); // each one's pill
+    expect(html).toContain(">Not available (" + catalogue.INTEGRATIONS_CATALOGUE.filter((i) => i.unavailable).length + ")<"); // the state filter
+    // One compact list: no card grid, no row of filter pills, no tabs; each configuration opens under its row.
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain("aria-pressed");
     expect(html).toContain("Test connection"); // Cloudflare is set
     for (const v of Object.values(SECRETS)) if (v.length > 20) expect(html).not.toContain(v);
     expect(html).not.toContain("Connections used here"); // the directory is not a category that uses them
@@ -187,6 +192,7 @@ describe("states, tests and pages", () => {
     const cf = await page("integrations", "cloudflare");
     expect(cf).toContain('id="integration-cloudflare"');
     expect(cf).toContain("Test connection");
+    expect(cf).toContain('aria-label="Configure Cloudflare"'); // the form, under its row
     const payments = await page("payments");
     expect(payments).toContain("Connections used here");
     expect(payments).toContain(`href="${areas.settingsHref("razorpay")}"`);
@@ -195,6 +201,15 @@ describe("states, tests and pages", () => {
     const editorial = await page("editorial", "topic-discovery");
     expect(editorial).toContain("Connections used here");
     expect(editorial).toContain(`href="${areas.settingsHref("x-api")}"`);
+  });
+
+  it("opens every section of Integrations under a row of the directory (D-169)", async () => {
+    const { rowOfSection } = await import("@/app/admin/settings/sections/integration-directory");
+    for (const s of areas.SETTINGS_SECTIONS.filter((x) => x.category === "integrations" && x.id !== "integration-directory")) {
+      const row = rowOfSection(s.id);
+      expect(row, s.id).toBeDefined();
+      expect(catalogue.integrationDef(row!)?.unavailable, s.id).toBeUndefined();
+    }
   });
 
   it("draws no password field in any section outside Integrations", async () => {

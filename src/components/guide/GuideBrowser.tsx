@@ -24,6 +24,8 @@ const CATEGORY_SECTION: Record<SettingsCategoryId, string> = {
   content: "Content",
   "ai-seo": "SEO agent, AI & ML",
   access: "Site settings",
+  appearance: "Site settings",
+  security: "Site settings",
   email: "Site settings",
   storage: "Site settings",
   payments: "Community",

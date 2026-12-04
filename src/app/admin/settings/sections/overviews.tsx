@@ -25,11 +25,11 @@ import { getPublishedConfig } from "@/lib/site-config/store";
 const APPEARANCE = (section: string) => `/admin/appearance?section=${section}`;
 const onOff = (v: boolean) => (v ? "On" : "Off");
 
-function Rows({ children }: { children: ReactNode }) {
+export function Rows({ children }: { children: ReactNode }) {
   return <dl className="mt-2 divide-y divide-line">{children}</dl>;
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-1 py-2.5 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-sm font-medium text-fg">{label}</dt>

@@ -34,6 +34,7 @@ const PATHS: Record<MenuIconName, string[]> = {
   rss: ["M5 19h.01", "M5 12.5a6.5 6.5 0 0 1 6.5 6.5", "M5 5.5A13.5 13.5 0 0 1 18.5 19"],
   tag: ["M3.5 12.4V4h8.4l8.6 8.6-8.4 8.4z", "M8 8.5h.01"],
   profile: ["M4 5h16v14H4z", "M9 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M6 16.5a3 3 0 0 1 6 0", "M14 9h3.5M14 12.5h3.5"],
+  shield: ["M12 3.5 19 6v5.5c0 4.4-3 7.9-7 9-4-1.1-7-4.6-7-9V6z", "M9 12l2 2 4-4"],
 };
 
 export function MenuGlyph({ name, filled = false, ...props }: SVGProps<SVGSVGElement> & { name: MenuIconName; filled?: boolean }) {

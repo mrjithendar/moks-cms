@@ -25,6 +25,9 @@ export const INTEGRATION_GROUP_INFO: Record<IntegrationGroup, string> = {
   identity: "How readers sign in, and the check that keeps bots out.",
 };
 
+/** The anchor of a group's heading in Admin settings → Integrations (its navigation lists the groups as links to it, D-169). */
+export const integrationGroupAnchor = (group: string) => `integrations-${group}`;
+
 /** Where to change an integration: a Settings section (by id) or another admin page. The first is "Configure". */
 export type ConfigureLink = { label: string } & ({ section: string } | { href: string });
 

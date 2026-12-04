@@ -12,12 +12,14 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(s
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
 const { LEAVE_QUESTION, SettingsSections, useSettingsSection, useUnsavedChanges } = await import("@/components/admin/SettingsSections");
-const { SettingsHub } = await import("@/components/admin/SettingsHub");
+const { WorkspaceLayout } = await import("@/components/editorial/WorkspaceNav");
+const { OldTabLinks } = await import("@/components/admin/OldTabLinks");
 
 /**
- * The two settings layouts and the unsaved-changes guard they share: the Settings area (components/admin/SettingsHub:
- * categories and their sections, each section its own server render at /admin/settings/<category>?section=<id>) and
- * Appearance (components/admin/SettingsSections: every section kept in the browser).
+ * The two settings layouts and the unsaved-changes guard they share: the settings workspaces
+ * (components/editorial/WorkspaceNav: Admin settings and Editorial calendar → Settings, a vertical list of groups
+ * whose sections the server draws one after the other, D-166/D-169) and Appearance (components/admin/SettingsSections:
+ * every section kept in the browser).
  */
 const SECTIONS = [
   { id: "general", label: "General" },
@@ -69,55 +71,41 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the Settings area: categories and their sections, each rendered by the server", () => {
-  const CATEGORIES = [
-    { id: "general", label: "General", href: "/admin/settings/general", sections: [{ id: "site", label: "Site identity", href: "/admin/settings/general?section=site" }] },
-    {
-      id: "access",
-      label: "Users & access",
-      href: "/admin/settings/access",
-      sections: [
-        { id: "social", label: "Social sign-in", href: "/admin/settings/integrations?section=social" },
-        { id: "turnstile", label: "Human verification", href: "/admin/settings/integrations?section=turnstile" },
-        { id: "members", label: "Members-only articles", href: "/admin/settings/content?section=members" },
-      ],
-    },
-    { id: "email", label: "Email", href: "/admin/settings/email", sections: [{ id: "email", label: "Provider", href: "/admin/settings/integrations?section=email" }] },
+describe("a settings workspace: groups in a vertical list, each group's sections drawn by the server", () => {
+  const PARTS = [{ id: "site", label: "Site & people" }];
+  const GROUPS = [
+    { id: "general", label: "General", icon: "settings" as const, part: "site", href: "/admin/settings/general" },
+    { id: "access", label: "Users & access", icon: "users" as const, part: "site", href: "/admin/settings/access" },
+    { id: "email", label: "Email & notifications", icon: "inbox" as const, part: "site", href: "/admin/settings/email" },
+  ];
+  const SECTIONS = [
+    { id: "sign-in", label: "Sign-in & registration", href: "#section-sign-in" },
+    { id: "avatars", label: "Profile pictures", href: "#section-avatars" },
   ];
   const listLinks = () => [...container.querySelectorAll<HTMLAnchorElement>("nav > div:last-child a")];
-  const pills = () => [...container.querySelectorAll<HTMLAnchorElement>('nav ul[aria-label="Users & access sections"] a')].slice(0, 3);
-  const render = (dirty = false, section = "social") =>
+  const render = (dirty = false, extra: ReactNode = null) =>
     act(() =>
       root.render(
-        <SettingsHub categories={CATEGORIES} category="access" section={section}>
+        <WorkspaceLayout label="Admin settings" parts={PARTS} items={GROUPS} current="access" subs={SECTIONS} unsaved>
           <Form dirty={dirty} />
-        </SettingsHub>,
+          {extra}
+        </WorkspaceLayout>,
       ),
     );
 
-  it("lists every category, the open one with its sections, marks the open section, and offers a select and buttons on a narrow screen", () => {
+  it("lists every group, the open one with its sections as links to where each is drawn, and one select on a narrow screen", () => {
     render();
-    expect(listLinks().map((a) => a.getAttribute("href"))).toEqual([
-      "/admin/settings",
-      "/admin/settings/general",
-      "/admin/settings/access",
-      "/admin/settings/integrations?section=social",
-      "/admin/settings/integrations?section=turnstile",
-      "/admin/settings/content?section=members",
-      "/admin/settings/email",
-    ]);
-    expect(listLinks().map((a) => a.getAttribute("aria-current"))).toEqual([null, null, "true", "page", null, null, null]);
+    expect(listLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/settings/general", "/admin/settings/access", "#section-sign-in", "#section-avatars", "/admin/settings/email"]);
+    expect(listLinks().map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
     expect(select().value).toBe("access");
-    expect([...select().options].map((o) => o.textContent)).toEqual(["General", "Users & access", "Email"]);
-    expect(pills().map((a) => [a.textContent, a.getAttribute("aria-current")])).toEqual([
-      ["Social sign-in", "page"],
-      ["Human verification", null],
-      ["Members-only articles", null],
-    ]);
+    expect([...select().options].map((o) => o.textContent)).toEqual(["General", "Users & access", "Email & notifications"]);
+    // No pills or tabs: a narrow screen has the select only.
+    expect(container.querySelectorAll("nav > label a")).toHaveLength(0);
+    expect(container.querySelector("nav > label select")).not.toBeNull();
     expect(container.querySelector("#field-one")).not.toBeNull();
   });
 
-  it("the category select opens the chosen category", () => {
+  it("the select opens the chosen group", () => {
     render();
     choose("email");
     expect(push).toHaveBeenCalledWith("/admin/settings/email");
@@ -125,31 +113,29 @@ describe("the Settings area: categories and their sections, each rendered by the
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before leaving a section with unsaved changes, by link and by select; staying keeps the section", () => {
+  it("asks before leaving a group with unsaved changes, by link and by select; staying keeps the group", () => {
     confirm.mockReturnValue(false);
     render(true);
-    const turnstile = listLinks()[4]!;
     act(() => {
-      turnstile.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      listLinks()[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     expect(confirm).toHaveBeenCalledWith(LEAVE_QUESTION);
     expect(stopped).toBe(true);
     choose("email");
     expect(push).not.toHaveBeenCalled();
-    // The open section's own link (and its button) never asks.
+    // The open group's own link, and the links to its sections, never ask.
     confirm.mockClear();
-    act(() => {
-      listLinks()[3]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
-    act(() => {
-      pills()[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
+    for (const i of [1, 3]) {
+      act(() => {
+        listLinks()[i]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+    }
     expect(confirm).not.toHaveBeenCalled();
     expect(stopped).toBe(false);
     // Agreeing to leave goes on.
     confirm.mockReturnValue(true);
     act(() => {
-      pills()[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      listLinks()[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     expect(stopped).toBe(false);
     choose("email");
@@ -173,19 +159,19 @@ describe("the Settings area: categories and their sections, each rendered by the
   });
 
   it("sends an old #tab-<id> link (AI & SEO settings were tabs once) on to its section, and ignores one that names no section", () => {
-    window.history.replaceState(null, "", "/admin/settings/editorial#tab-runs");
-    render(false, "seo-agent");
+    window.history.replaceState(null, "", "/admin/settings/ai-seo#tab-runs");
+    render(false, <OldTabLinks />);
     expect(replace).toHaveBeenCalledWith("/admin/settings/ai-seo?section=runs");
     replace.mockClear();
     act(() => root.unmount());
     root = createRoot(container);
     window.history.replaceState(null, "", "/admin/settings/access#tab-nope");
-    render();
+    render(false, <OldTabLinks />);
     expect(replace).not.toHaveBeenCalled();
   });
 
   it("a link to one field scrolls to it and puts the cursor in it", () => {
-    window.history.replaceState(null, "", "/admin/settings/integrations?section=social#field-one");
+    window.history.replaceState(null, "", "/admin/settings/access?section=avatars#field-one");
     const scrolled = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scrolled;
     render();

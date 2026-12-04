@@ -11,7 +11,7 @@
  */
 
 import type { MenuIconName } from "./admin-menu";
-import { CALENDAR_SETTINGS_PATH, SETTINGS_SECTIONS, SETTINGS_SUBGROUPS, settingsCategory, settingsSection, type SettingsSectionDef } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, SETTINGS_SECTIONS, SETTINGS_SUBGROUPS, settingsCategory, settingsSection, settingsSectionAnchor, type SettingsSectionDef } from "./settings-areas";
 
 type EditorialSubgroup = (typeof SETTINGS_SUBGROUPS.editorial)[number]["id"];
 export type ContentSettingsGroupId = EditorialSubgroup | "content" | "sources" | "topics" | "profiles";
@@ -85,5 +85,5 @@ export function groupOfSection(sectionId: string): ContentSettingsGroup | undefi
   return CONTENT_SETTINGS_GROUPS.find((g) => sectionsOfGroup(g).some((x) => x.id === s.id));
 }
 
-/** The element a section is drawn in on the workspace page; `?section=<id>` scrolls to it. */
-export const contentSectionAnchor = (sectionId: string) => `section-${sectionId}`;
+/** The element a section is drawn in on the workspace page; `?section=<id>` scrolls to it (as in Admin settings, D-169). */
+export const contentSectionAnchor = settingsSectionAnchor;
