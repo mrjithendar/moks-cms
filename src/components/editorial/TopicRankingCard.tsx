@@ -172,7 +172,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
                     {t.calendarId && (
                       <>
                         {" · "}
-                        <Link className="underline" href={`/admin/calendar#item-${t.calendarId}`}>
+                        <Link className="underline" href={`/admin/calendar?phase=all#item-${t.calendarId}`}>
                           on the calendar
                         </Link>
                       </>

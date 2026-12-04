@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, StatusPill } from "@/components/admin/ui";
+import { CalendarViews } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { RecommendationItem } from "@/components/seo/RecommendationItem";
 import { TrendChart } from "@/components/seo/TrendChart";
@@ -25,6 +26,7 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         description="Rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations (when enabled) are labelled and must be verified."
         actions={<ApiButton url="/api/admin/seo/recommendations/generate" label="Generate now" variant="primary" />}
       />
+      <CalendarViews current="settings" sub="recommendations" />
       <nav aria-label="Filter recommendations" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
         <span className="text-fg-subtle">Status:</span>
         {["pending", "approved", "rejected", "all"].map((s) => <Link key={s} href={filterLink("status", s)} aria-current={status === s ? "true" : undefined} className={status === s ? "font-semibold text-fg" : "underline"}>{s} <span className="tabular-nums text-fg-subtle">({counts[s as keyof typeof counts] ?? 0})</span></Link>)}

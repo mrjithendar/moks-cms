@@ -78,7 +78,11 @@ export function CalendarWritingPoller({ items }: { items: WritingEntry[] }) {
               <button
                 type="button"
                 className="font-medium underline"
-                onClick={() => window.dispatchEvent(new CustomEvent("calendar:open-item", { detail: { id: i.id } }))}
+                onClick={() => {
+                  // The item may be on another phase tab (Scheduled is the landing tab): open it under All.
+                  if (!document.getElementById(`item-${i.id}`)) return router.push(`/admin/calendar?phase=all#item-${i.id}`);
+                  window.dispatchEvent(new CustomEvent("calendar:open-item", { detail: { id: i.id } }));
+                }}
               >
                 {i.title}
               </button>{" "}

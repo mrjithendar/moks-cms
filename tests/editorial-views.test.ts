@@ -119,3 +119,67 @@ describe("automation overview and pipeline board (D-155)", () => {
     }
   });
 });
+
+describe("one row of calendar tabs", () => {
+  type Page = (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+  const tabsOf = (html: string) => {
+    const nav = html.match(/<nav aria-label="Editorial calendar views"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
+    return {
+      labels: [...nav.matchAll(/<a [^>]*>([A-Za-z]+)/g)].map((m) => m[1]),
+      current: nav.match(/<a [^>]*aria-current="page"[^>]*>([A-Za-z]+)/)?.[1],
+    };
+  };
+
+  it("lists Scheduled, Unscheduled, Published, All, Pipeline, Topics and Results, and opens on Scheduled", async () => {
+    const dated = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
+    await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '3 days')::date where id = ${dated}`);
+    await cal.createItemWithMeta({ title: "An undated idea about Helm charts" }, { source: "manual" });
+    const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
+
+    const landing = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+    expect(tabsOf(landing)).toEqual({ labels: ["Scheduled", "Unscheduled", "Published", "All", "Pipeline", "Topics", "Results", "Settings"], current: "Scheduled" });
+    expect(landing).not.toContain('aria-label="Editorial calendar settings"');
+    expect(landing).not.toContain('aria-label="Phase"');
+    expect(landing).toContain("A dated article about etcd backups");
+    expect(landing).not.toContain("An undated idea about Helm charts");
+
+    const all = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "all" }) }));
+    expect(tabsOf(all).current).toBe("All");
+    expect(all).toContain("A dated article about etcd backups");
+    expect(all).toContain("An undated idea about Helm charts");
+    expect(all).toContain('name="phase" value="all"');
+
+    const undated = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "unscheduled" }) }));
+    expect(tabsOf(undated).current).toBe("Unscheduled");
+    expect(undated).toContain("An undated idea about Helm charts");
+    expect(undated).not.toContain("Calendar · ");
+
+    const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as Page;
+    expect(tabsOf(renderToStaticMarkup(await Results({ searchParams: Promise.resolve({}) }))).current).toBe("Results");
+  });
+
+  it("Settings has its own row: Content settings, then the content pages that left AI & SEO", async () => {
+    const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
+    const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
+    expect(tabsOf(html).current).toBe("Settings");
+    const row = html.match(/<nav aria-label="Editorial calendar settings"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
+    expect([...row.matchAll(/<a [^>]*>([^<]+)</g)].map((m) => m[1]!.replace("&amp;", "&"))).toEqual([
+      "Content settings", "Content sources", "Content topics", "Profiles & playground", "Content analytics", "Keywords", "Recommendations", "Content audit", "Internal linking",
+    ]);
+    expect(row).toMatch(/aria-current="page"[^>]*>Content settings/);
+    // Inside it, everything is tabbed: the settings groups (without the SEO agent, its groups are not listed), then
+    // the open group's sections, one form at a time.
+    const groups = html.match(/<nav aria-label="Content settings groups"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
+    expect(groups).toMatch(/aria-current="page"[^>]*>Article generation/);
+    expect(groups).toContain("Content &amp; publishing");
+    expect(html).toMatch(/<nav aria-label="Article generation settings"/);
+    const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ section: "comments" }) }));
+    expect(content.match(/<nav aria-label="Content settings groups"[^>]*>([\s\S]*?)<\/nav>/)![1]).toMatch(/aria-current="page"[^>]*>Content &amp; publishing/);
+    expect(content).toMatch(/<nav aria-label="Content &amp; publishing settings"[\s\S]*?aria-current="page"[^>]*>Comments &amp; moderation/);
+    expect(content).toContain('href="/admin/settings/content?section=comments"'); // Open in Settings
+    const Audit = (await import("@/app/admin/(growth)/content-audit/page")).default as unknown as Page;
+    const audit = renderToStaticMarkup(await Audit({ searchParams: Promise.resolve({}) }));
+    expect(tabsOf(audit).current).toBe("Settings");
+    expect(audit).toMatch(/aria-current="page"[^>]*>Content audit/);
+  });
+});

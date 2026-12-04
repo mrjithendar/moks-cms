@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
+import { CalendarViews } from "@/components/editorial/CalendarViews";
 import { ProfileStudio } from "@/components/news/ProfileStudio";
 import { StyleReviewButton } from "@/components/news/StyleReviewButton";
 import { listJobs, listProfiles } from "@/lib/news/service";
@@ -21,6 +22,7 @@ export default async function ContentProfilesPage() {
   return (
     <>
       <AdminHeader title="Content profiles & playground" description="Versioned writing and image profiles that content flows write with. Proposed versions come from the weekly style review of your edits; nothing is applied until you approve it." actions={<StyleReviewButton />} />
+      <CalendarViews current="settings" sub="profiles" />
       <ProfileStudio
         writing={plain(writing) as never}
         image={plain(image) as never}

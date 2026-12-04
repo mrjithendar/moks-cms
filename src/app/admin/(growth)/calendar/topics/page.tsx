@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { listCandidates } from "@/lib/editorial/discovery";
 import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
-import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Topic discovery" };
 export const dynamic = "force-dynamic";
@@ -35,10 +34,10 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
         description="Topics found on X, in the content sources, in Search Console and in content ideas; how each scored and why it was selected or rejected."
         actions={
           <span className="flex flex-wrap gap-2">
-            <Link href={settingsHref("topic-discovery")} className={buttonClass("ghost")}>
+            <Link href={calendarSettingsHref("topic-discovery")} className={buttonClass("ghost")}>
               Discovery settings
             </Link>
-            <Link href={settingsHref("topic-ranking")} className={buttonClass("secondary")}>
+            <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("secondary")}>
               Ranking
             </Link>
           </span>
@@ -100,7 +99,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                     {t.calendarId && (
                       <>
                         {" · "}
-                        <Link className="underline" href={`/admin/calendar#item-${t.calendarId}`}>
+                        <Link className="underline" href={`/admin/calendar?phase=all#item-${t.calendarId}`}>
                           calendar entry
                         </Link>
                       </>

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader } from "@/components/admin/ui";
+import { CalendarViews } from "@/components/editorial/CalendarViews";
 import { TopicsEditor } from "@/components/news/TopicsEditor";
 import { listTopics } from "@/lib/news/service";
 
@@ -17,6 +18,7 @@ export default async function ContentTopicsPage() {
   return (
     <>
       <AdminHeader title="Content topics" description="Topics map to the site's own categories (Posts → Categories; no duplicates) and are shared by every content flow. Bootstrap labels with Claude and your category corrections become training labels; Retrain now trains the classifier (add a schedule for News topic training under Flows → Schedules to retrain on a timer)." />
+      <CalendarViews current="settings" sub="topics" />
       <TopicsEditor
         topics={topics.map((t) => ({ slug: String(t.slug), label: String(t.label), category_slug: (t.category_slug as string | null) ?? null, keywords: (t.keywords as string[]) ?? [], tags: (t.tags as string[]) ?? [], enabled: Boolean(t.enabled) }))}
         categories={categories}

@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
-import { CalendarViews } from "@/components/editorial/CalendarViews";
+import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { feedbackSummary, type Group, type OutcomeWindow } from "@/lib/editorial/feedback";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
-import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Editorial results" };
 export const dynamic = "force-dynamic";
@@ -71,7 +70,7 @@ export default async function ResultsPage() {
         description="What each published calendar article achieved in Search Console and GA4 at 7, 28 and 56 days, against the score its topic had when it was selected. The topic model learns from these numbers."
         actions={
           <span className="flex flex-wrap gap-2">
-            <Link href={settingsHref("topic-ranking")} className={buttonClass("ghost")}>
+            <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("ghost")}>
               Ranking settings
             </Link>
             <ApiButton url="/api/admin/editorial/feedback/run" label="Measure and train now" confirm="Measure the calendar articles now and train the topic model? Nothing is changed or published." followHref />
