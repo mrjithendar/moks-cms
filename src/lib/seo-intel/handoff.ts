@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
-import { updatePost, type Actor } from "../posts";
+import { PostError, updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
 
 /**
@@ -40,7 +40,18 @@ export function cleanCrewBody(raw: string): string {
   return inner.join("\n").trim();
 }
 
-type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
+/** A URL slug from a title: lower-case words joined by hyphens, at most 80 characters, cut at a word. */
+export function slugFromTitle(title: string): string {
+  const words = title.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  let out = "";
+  for (const w of words) {
+    if ((out ? out.length + 1 : 0) + w.length > 80) break;
+    out = out ? `${out}-${w}` : w;
+  }
+  return out;
+}
+
+type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_slug: string; p_published_at: string | null; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
 
 const asObj = (v: unknown): Record<string, unknown> | null => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : (v as Record<string, unknown> | null));
 
@@ -55,7 +66,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const [r] = rowsOf<HandoffRow>(
     await db.execute(sql`
       select d.id, d.article_id, d.collection, d.kind, d.status, d.calendar_id, d.document, d.base_snapshot,
-        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title,
+        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title, p.slug as p_slug, p.published_at as p_published_at,
         p.featured_image as p_featured_image,
         p.author_id, u.role as author_role, u.email as author_email
       from seo_drafts d join post p on p.id = d.article_id join "user" u on u.id = p.author_id
@@ -75,7 +86,17 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const title = String(doc.title ?? "").trim();
   const meta = String(doc.meta_description ?? "").trim();
   const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description: meta, seoDescription: meta } : {}) };
-  const row = await updatePost(actor, r.article_id, patch, { baseVersion: Number(r.p_version), reason: "ai-draft", incompleteDrafts: true, notifySearchEngines: false });
+  // The outline post's slug is the planned title plus a random suffix; a post never published takes the final title's
+  // (D-152). Taken by another post: the old slug stays.
+  const clean = title ? slugFromTitle(title) : "";
+  if (clean && clean !== r.p_slug && !r.p_published_at) patch.slug = clean;
+  const write = (p: Record<string, unknown>) => updatePost(actor, r.article_id, p, { baseVersion: Number(r.p_version), reason: "ai-draft", incompleteDrafts: true, notifySearchEngines: false });
+  const row = await write(patch).catch((e: unknown) => {
+    if (!(e instanceof PostError && e.status === 409 && patch.slug)) throw e;
+    const { slug: _taken, ...rest } = patch;
+    void _taken;
+    return write(rest);
+  });
   await db.execute(sql`update seo_drafts set status = 'superseded', summary = ${`Moved into the CMS editor (post version ${row.version}).`}, updated_at = now() where id = ${draftId} and status = 'ready_for_review'`);
   await db.execute(sql`update seo_editorial_calendar set status = 'in_review', updated_at = now() where id = ${r.calendar_id} and status in ('approved', 'drafting')`);
 

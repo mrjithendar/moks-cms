@@ -391,6 +391,17 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "research-checks",
+    area: areaOf("research-checks"),
+    title: "Editorial calendar: research checks",
+    description: "The research gate (D-152): the Editorial crew writes only when its research read enough independent sources.",
+    href: settingsHref("research-checks"),
+    rows: [
+      r("Independent sources for an article", "Distinct sites the research read before writing. Empty: no minimum; the reviewer still flags unsourced claims.", "empty (no minimum)"),
+      r("Independent sources for time-sensitive news", "Also counts the outlets that reported the story. Empty: the article minimum, and at least one source: news is never written from nothing.", "empty"),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",
