@@ -336,6 +336,23 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "editorial-publishing",
+    area: areaOf("editorial-publishing"),
+    title: "Editorial calendar: publishing and scheduling",
+    description: "What the editorial automation may do once a calendar item's draft and cover pass every check (D-148). Every number starts empty, and empty means no limit.",
+    href: settingsHref("editorial-publishing"),
+    rows: [
+      r("Publishing policy", "Fully automated publishing (a validated draft with its cover is scheduled in the next free slot and published then), Generate and schedule but require editorial approval (a slot is proposed; a person presses Schedule), or Generate drafts only. Not chosen: nothing is scheduled or published automatically.", "not chosen"),
+      r("Pause all automatic publishing", "The emergency stop, also on the calendar. Nothing is scheduled automatically and posts the automation scheduled are not published when due; they go out after Resume, once checked again. Posts a person scheduled are not affected.", "off"),
+      r("Reason", "Shown on the calendar while paused.", "empty"),
+      r("Articles per day", "At most this many publications on one day in the site's time zone (scheduled and published, people's included). People's own Schedule is never refused.", "empty (no limit)"),
+      r("Articles per week", "At most this many publications from Monday to Sunday.", "empty (no limit)"),
+      r("Minutes between articles", "At least this long between two publications.", "empty (no limit)"),
+      r("Publishing times", "Times of day (24-hour, the site's time zone) the automation publishes at, e.g. 08:30, 17:00. Empty: any time.", "empty (any time)"),
+      r("Start writing this many hours before publication", "A dated item's draft starts this long before its publication time. Empty: as soon as it has a date. Time-sensitive news is always written at once.", "empty"),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",

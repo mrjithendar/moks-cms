@@ -26,6 +26,7 @@ const CATEGORY_SECTION: Record<SettingsCategoryId, string> = {
   email: "Site settings",
   storage: "Site settings",
   payments: "Community",
+  editorial: "SEO agent, AI & ML",
   ai: "SEO agent, AI & ML",
   agent: "SEO agent, AI & ML",
   assistants: "SEO agent, AI & ML",

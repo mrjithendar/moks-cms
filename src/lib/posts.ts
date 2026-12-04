@@ -455,32 +455,73 @@ export async function createPublishedPost(actor: Actor, raw: Record<string, unkn
   return createPost(actor, { ...raw, status: scheduled ? "scheduled" : "published", publishedAt: toIsoOffset(when) });
 }
 
-/** Server-side scheduler (lib/scheduler.ts): publish every scheduled post whose time has come. Idempotent. */
+/**
+ * What would stop this post from being published as it is now: the same checks as publishing (schema, category,
+ * images, links…), without saving anything. [] when it is ready. Used by the editorial automation (D-148) before it
+ * schedules a post and again just before it publishes one.
+ */
+export async function publishIssues(id: string, now = new Date()): Promise<string[]> {
+  const db = await getDb();
+  const [current] = await db.select().from(schema.post).where(eq(schema.post.id, id));
+  if (!current || current.deletedAt) return ["The post does not exist or is in the trash."];
+  const iso = (d: Date | null) => (d ? toIsoOffset(d) : null);
+  const parsed = postInput.safeParse({ ...current, publishedAt: iso(current.publishedAt) ?? toIsoOffset(now), updatedAt: iso(current.updatedAt), status: "published" });
+  if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".") || "post"}: ${i.message}`);
+  try {
+    await validate(parsed.data, current.authorId, id, false);
+    return [];
+  } catch (e) {
+    if (e instanceof PostError) return e.issues.length ? [...e.issues] : [e.message];
+    throw e;
+  }
+}
+
+/**
+ * Server-side scheduler (lib/scheduler.ts): publish every scheduled post whose time has come. Idempotent. One post's
+ * failure never holds the others back. Posts the editorial automation scheduled pass its gate first (paused, backoff,
+ * a fresh check: lib/editorial/publishing.ts); their calendar items follow at once.
+ */
 export async function publishDuePosts(now = new Date()): Promise<string[]> {
   const db = await getDb();
   const due = await db
     .select()
     .from(schema.post)
     .where(and(eq(schema.post.status, "scheduled"), isNull(schema.post.deletedAt), sql`${schema.post.publishedAt} <= ${now.toISOString()}`));
+  if (!due.length) return [];
+  const editorial = await import("./editorial/publishing");
+  const { getEditorialSettings } = await import("./editorial/settings");
+  const calendar = await editorial.dueCalendarItems(due.map((p) => p.id));
+  const settings = calendar.size ? await getEditorialSettings() : null;
   const published: string[] = [];
   for (const before of due) {
-    // Conditional update: two replicas (or a retry) can never publish the same post twice. Its revision and audit
-    // entry commit with it: if they fail the post stays scheduled for the next tick, instead of going live without
-    // the cache refresh below.
-    const row = await db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(schema.post)
-        .set({ status: "published", version: before.version + 1, savedAt: new Date() })
-        .where(and(eq(schema.post.id, before.id), eq(schema.post.status, "scheduled"), eq(schema.post.version, before.version)))
-        .returning();
-      if (!updated) return undefined;
-      await recordRevision(within(tx), "post", updated.id, updated.version, "scheduled-publish", snapshot(updated), null);
-      await audit({ id: null, label: "scheduler" }, "post.publish.scheduled", updated.id, { slug: updated.slug, publishedAt: updated.publishedAt?.toISOString() }, { db: within(tx) });
-      return updated;
-    });
+    const item = calendar.get(before.id);
+    let row: PostRow | undefined;
+    try {
+      if (item && settings && (await editorial.automaticPublishGate(item, settings, now)) !== "go") continue;
+      // Conditional update: two replicas (or a retry) can never publish the same post twice. Its revision and audit
+      // entry commit with it: if they fail the post stays scheduled for the next tick, instead of going live without
+      // the cache refresh below.
+      row = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(schema.post)
+          .set({ status: "published", version: before.version + 1, savedAt: new Date() })
+          .where(and(eq(schema.post.id, before.id), eq(schema.post.status, "scheduled"), eq(schema.post.version, before.version)))
+          .returning();
+        if (!updated) return undefined;
+        await recordRevision(within(tx), "post", updated.id, updated.version, "scheduled-publish", snapshot(updated), null);
+        await audit({ id: null, label: "scheduler" }, "post.publish.scheduled", updated.id, { slug: updated.slug, publishedAt: updated.publishedAt?.toISOString(), ...(item ? { calendarItem: item.id, origin: item.origin ?? "person" } : {}) }, { db: within(tx) });
+        return updated;
+      });
+    } catch (error) {
+      log.warn("scheduled post not published", { operation: "scheduled_publish", outcome: "failed", err: error });
+      if (item?.origin === "automation") await editorial.calendarPublishFailed(item, error, now).catch((err) => log.warn("publish failure not recorded", { operation: "editorial_publish", err }));
+      continue;
+    }
     if (!row) continue;
-    await afterChange(before, row);
+    // Live from here on: what follows (calendar, caches, search engines) never counts as a failed publish.
     published.push(row.id);
+    if (item) await editorial.calendarPublished(row.id).catch((err) => log.warn("calendar not updated after publishing", { operation: "editorial_publish", err }));
+    await afterChange(before, row).catch((err) => log.warn("after-publish work failed", { operation: "scheduled_publish", err }));
   }
   return published;
 }

@@ -67,7 +67,7 @@ are owned by other workloads — the site must not shadow them.
 9. Never claim Google News inclusion, ranking outcomes, or Search Console data. Google News discovery is automatic; do not build a Publisher Center submission flow.
 
 **Editorial control**
-10. AI never publishes, approves, or merges its own content. All AI output lands as a draft in a pull request requiring human review.
+10. AI never publishes, approves, or merges its own content. All AI output lands as a draft in a pull request requiring human review. The one exception is the editorial calendar under the publishing policy "Fully automated publishing", which an administrator must choose explicitly in Settings → Editorial calendar. It can be paused at any time, and posts are checked again before they go out (D-148).
 11. Do not bypass, disable, or weaken security checks, branch protection, or tests to get green builds.
 
 **Engineering hygiene**

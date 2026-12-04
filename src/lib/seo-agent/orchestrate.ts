@@ -90,6 +90,31 @@ export async function draftNewArticle(calendarId: string, actor: Actor, deps: Ag
   return { ...created, ...(await runEditorialCrew(calendarId, created.postId, actor, { trigger: "calendar" }, deps)) };
 }
 
+/** new_article_flow's `feedback` input takes at most this many characters (seo-agent/app/state.py NewArticleInput). */
+export const FEEDBACK_MAX = 2000;
+
+/**
+ * The feedback for an Improve run, within FEEDBACK_MAX: the standing instruction, the editor's new request (cut only if
+ * it alone would not fit) and as many earlier comments as fit, newest first. Earlier comments longer than the room left
+ * are dropped whole rather than cut mid-sentence.
+ */
+export function improveFeedback(asked: string | null, earlier: string[], max = FEEDBACK_MAX): string {
+  const head = IMPROVE_FEEDBACK;
+  const askLine = asked ? `The editor also asks: ${asked}` : "";
+  const fixed = [head, askLine].filter(Boolean).join("\n");
+  if (fixed.length > max) return fixed.slice(0, max);
+  const label = "Previous editor comments to keep satisfied:";
+  let room = max - fixed.length - 1 - label.length - 1;
+  const kept: string[] = [];
+  for (const c of [...earlier].reverse()) {
+    const line = `- ${c}`;
+    if (line.length + 1 > room) continue;
+    kept.unshift(line);
+    room -= line.length + 1;
+  }
+  return kept.length ? [head, `${label}\n${kept.join("\n")}`, askLine].filter(Boolean).join("\n") : fixed;
+}
+
 /** The editor's request to Improve, sent to the crew as feedback next to the current draft (`currentDraft` in the brief). */
 export const IMPROVE_FEEDBACK =
   "Improve the current draft (current_draft in the brief) instead of starting over: keep its structure, the author's voice and everything that is correct; fix factual and technical errors against your research; complete every outline section it is missing or treats thinly; make code examples minimal, runnable and consistent; cut padding and repetition; keep its first-hand material. Return the complete revised article.";
@@ -113,7 +138,11 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
   const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
   if (Number(size?.n ?? 0) > CURRENT_DRAFT_CHARS)
     throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the crew can read, so Improve would drop the rest. Edit it by hand.`, 409);
-  const unscheduled = await holdScheduledPost(calendarId, actor, "Unscheduled while the draft is improved. Once ready, it will be scheduled again automatically.");
+  const unscheduled = await holdScheduledPost(
+    calendarId,
+    actor,
+    item.scheduleOrigin === "person" ? "Unscheduled while the draft is improved. Review it and press Schedule again." : "Unscheduled while the draft is improved. Once it passes its checks again, the publishing policy decides what happens next.",
+  );
   const asked = instructions?.trim().slice(0, 1500) || null;
   const existingComments = Array.isArray((item.brief as { reviewComments?: unknown[] }).reviewComments)
     ? ((item.brief as { reviewComments: { text?: string; at?: string; by?: string }[] }).reviewComments).filter((c) => c && typeof c.text === "string" && c.text.trim())
@@ -122,11 +151,7 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
     const updatedComments = [...existingComments, { text: asked, at: new Date().toISOString(), by: actor.label }].slice(-20);
     await db.execute(sql`update seo_editorial_calendar set brief = brief || ${JSON.stringify({ reviewComments: updatedComments })}::jsonb, updated_at = now() where id = ${calendarId}`);
   }
-  const prior = existingComments.slice(-5).map((c) => `- ${c.text}`).join("\n");
-  const feedbackParts = [IMPROVE_FEEDBACK];
-  if (prior) feedbackParts.push(`Previous editor comments to keep satisfied:\n${prior}`);
-  if (asked) feedbackParts.push(`The editor also asks: ${asked}`);
-  const feedback = feedbackParts.join("\n");
+  const feedback = improveFeedback(asked, existingComments.slice(-5).map((c) => String(c.text)));
   return { ...(await runEditorialCrew(calendarId, item.postId, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
 }
 
@@ -146,8 +171,19 @@ async function runEditorialCrew(calendarId: string, postId: string, actor: Actor
   await db.execute(sql`update seo_drafts set status = 'generating', failure_reason = null, calendar_id = ${calendarId}, updated_at = now() where id = ${d.id} and status = 'generation_failed'`);
   await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${calendarId} and status not in ('published', 'dropped')`);
   const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: postId };
-  if (opts.feedback) inputs.feedback = opts.feedback;
-  const r = await kickoff("new_article_flow", inputs, { actor: actor.label }, deps);
+  if (opts.feedback) inputs.feedback = opts.feedback.slice(0, FEEDBACK_MAX);
+  const { moveTo } = await import("../editorial/pipeline");
+  await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id } });
+  let r: Awaited<ReturnType<typeof kickoff>>;
+  try {
+    r = await kickoff("new_article_flow", inputs, { actor: actor.label }, deps);
+  } catch (e) {
+    // Nothing will write this draft: say so instead of showing "writing" for ever.
+    const why = `The SEO agent did not start writing: ${e instanceof Error ? e.message : String(e)}`.slice(0, 1000);
+    await db.execute(sql`update seo_drafts set status = 'generation_failed', failure_reason = ${why}, updated_at = now() where id = ${d.id} and status = 'generating'`);
+    await moveTo(calendarId, "generation_failed", { actor: actor.label, db, note: why });
+    throw e;
+  }
   return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id };
 }
 
@@ -161,6 +197,10 @@ export async function draftIfScheduled(calendarId: string, actor: Actor, deps: A
   const item = await getItem(calendarId);
   if (!item || !item.targetDate || !["none", "outline"].includes(item.draft)) return null;
   if (item.draft === "outline" && (await orchestrator(deps)) === "legacy") return null;
+  // With a preparation lead (Settings → Editorial calendar), writing starts that many hours before publication: the
+  // editorial tick starts it then (lib/editorial/pipeline.ts).
+  const [{ getEditorialSettings }, { shouldDraftNow }] = await Promise.all([import("../editorial/settings"), import("../editorial/pipeline")]);
+  if (!shouldDraftNow(item, await getEditorialSettings())) return null;
   return draftNewArticle(calendarId, actor, deps);
 }
 

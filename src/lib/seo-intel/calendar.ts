@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { site } from "@/config/site";
+import { validTimeZone, zonedParts } from "../editorial/zoned";
 import { createPost, type Actor } from "../posts";
 import { loadArticles } from "./data";
 import { intentOf, outlineFor, queryTerms, relatedArticles, themeOf } from "./editorial";
@@ -18,7 +20,8 @@ import { addDays, isDay } from "./sqlutil";
  * writes), improving that draft, and scheduling it. "published" is never set by hand: it follows the linked post.
  * Deleting an item hides it (status "dropped") and keeps its fingerprint, so the suggestion engine does not add it
  * again. The stored `status` column keeps its old values for this reason and for history; the UI reads `phase`.
- * Scheduling the post itself is calendar-schedule.ts (a person's action, never the agent's).
+ * Scheduling the post itself is calendar-schedule.ts (a person's action) or the editorial pipeline under the admin's
+ * publishing policy (lib/editorial/pipeline.ts, D-148), which also keeps each item's pipeline state and history.
  */
 export const STATUSES = ["suggested", "approved", "drafting", "in_review", "published", "dropped"] as const;
 export type CalStatus = (typeof STATUSES)[number];
@@ -54,19 +57,25 @@ export class CalendarError extends Error {
   }
 }
 
-/** Today in the editorial time zone (Asia/Kolkata, UTC+05:30 all year), as YYYY-MM-DD. */
-export const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+/**
+ * The editorial time zone: the site's (site.json `timeZone`; Asia/Kolkata for jithendar.com, which these helpers were
+ * written for, hence their names). Asia/Kolkata when the site's is missing or unknown.
+ */
+const zone = () => validTimeZone(site.timeZone) ?? "Asia/Kolkata";
 
-/** Date (YYYY-MM-DD) in Asia/Kolkata for a UTC ISO timestamp. */
-export const istDateOf = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+/** Today in the editorial time zone, as YYYY-MM-DD. */
+export const istToday = (now = new Date()) => zonedParts(now, zone()).date;
 
-/** Time (HH:MM, 24-hour) in Asia/Kolkata for a UTC ISO timestamp. */
-export const istTimeOf = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(11, 16);
+/** Date (YYYY-MM-DD) in the editorial time zone for a UTC ISO timestamp. */
+export const istDateOf = (iso: string) => zonedParts(new Date(iso), zone()).date;
+
+/** Time (HH:MM, 24-hour) in the editorial time zone for a UTC ISO timestamp. */
+export const istTimeOf = (iso: string) => zonedParts(new Date(iso), zone()).time;
 
 /** Monday of the week that holds `day` (YYYY-MM-DD), as YYYY-MM-DD. */
 export const weekStartOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
-/** Time of day for a scheduled item, 24-hour HH:MM, in the editorial time zone (Asia/Kolkata). */
+/** Time of day for a scheduled item, 24-hour HH:MM, in the editorial time zone. */
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const createSchema = z.object({
@@ -203,6 +212,13 @@ const shape = (r: Row, today = istToday()) => {
     flagWarnings: rawFlags.filter((f) => f.severity !== "error").length,
     flagDetails,
     scheduleNote: (r.schedule_note as string | null) ?? null,
+    /** Where the item is in the editorial pipeline (lib/editorial/pipeline.ts PIPELINE_STATES) and why. */
+    pipelineState: String(r.pipeline_state ?? "calendar_created"),
+    pipelineNote: (r.pipeline_note as string | null) ?? null,
+    pipelineAt: r.pipeline_at ? new Date(String(r.pipeline_at)).toISOString() : null,
+    /** Who controls the schedule: null (nobody yet), "automation" (the publishing policy) or "person". */
+    scheduleOrigin: (r.schedule_origin as string | null) ?? null,
+    lastPublishError: (r.last_publish_error as string | null) ?? null,
     brief: (r.brief as Record<string, unknown>) ?? {},
     evidence: (Array.isArray(r.evidence) ? r.evidence : []) as EvidenceItem[],
     publishedAt,
@@ -218,7 +234,7 @@ async function syncPublished(itemId?: string) {
   const db = await getDb();
   const scope = itemId ? sql`and c.id = ${itemId}` : sql``;
   await db.execute(sql`
-    update seo_editorial_calendar c set status = 'published', published_at = p.published_at, updated_at = now()
+    update seo_editorial_calendar c set status = 'published', published_at = p.published_at, pipeline_state = 'published', pipeline_note = null, pipeline_at = now(), updated_at = now()
     from post p where p.id = c.post_id and p.status = 'published' and p.deleted_at is null and c.status <> 'published' ${scope}`);
 }
 
@@ -343,6 +359,8 @@ export type CreateItemMeta = {
   priorityBand?: string;
   brief?: Record<string, unknown>;
   evidence?: EvidenceItem[];
+  /** Who or what added it, for the item's history (default: its source). */
+  actor?: string;
 };
 
 /** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
@@ -356,7 +374,13 @@ export async function createItemWithMeta(input: z.output<typeof createSchema>, m
         ${input.targetDate ?? null}, ${input.targetDate ? (input.targetTime ?? null) : null}::time, ${JSON.stringify(brief)}::jsonb, ${JSON.stringify(meta.evidence ?? [])}::jsonb)
       on conflict (fingerprint) do nothing returning id`),
   );
-  return rows[0]?.id ?? null;
+  const id = rows[0]?.id ?? null;
+  if (id) {
+    await db.execute(sql`
+      insert into seo_calendar_events (calendar_id, state, note, actor, detail)
+      values (${id}, 'calendar_created', ${input.targetDate ? `Planned for ${input.targetDate}${input.targetTime ? ` ${input.targetTime}` : ""}.` : null}, ${meta.actor ?? meta.source ?? "manual"}, ${JSON.stringify({ source: meta.source ?? "manual" })}::jsonb)`);
+  }
+  return id;
 }
 
 export async function createItem(input: z.output<typeof createSchema>) {
@@ -474,10 +498,12 @@ const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").repla
  * Delete an item from the calendar. It is hidden (status "dropped"), not removed, so a suggestion with the same
  * fingerprint is not added again; its post, if any, is kept (calendar-schedule.ts unschedules it first).
  */
-export async function deleteItem(id: string) {
+export async function deleteItem(id: string, actorLabel = "manual") {
   const db = await getDb();
-  const [row] = rowsOf<{ id: string }>(await db.execute(sql`update seo_editorial_calendar set status = 'dropped', target_date = null, target_time = null, scheduled_by = null, schedule_note = null, updated_at = now() where id = ${id} and status <> 'dropped' returning id`));
+  const [row] = rowsOf<{ id: string }>(await db.execute(sql`update seo_editorial_calendar set status = 'dropped', target_date = null, target_time = null, scheduled_by = null, schedule_note = null, schedule_origin = null, updated_at = now() where id = ${id} and status <> 'dropped' returning id`));
   if (!row) throw new CalendarError("Calendar item not found.", 404);
+  const { moveTo } = await import("../editorial/pipeline");
+  await moveTo(id, "cancelled", { actor: actorLabel, db, note: "Deleted from the calendar." });
 }
 
 /**

@@ -24,6 +24,7 @@ export type SettingsCategoryId =
   | "email"
   | "storage"
   | "payments"
+  | "editorial"
   | "ai"
   | "agent"
   | "assistants"
@@ -74,6 +75,7 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "email", label: "Email", description: "Outgoing email: the provider and sender, and a test message.", group: "delivery", icon: "inbox" },
   { id: "storage", label: "Media & storage", description: "Where media, invoices, backups and generated videos are stored.", group: "delivery", icon: "media" },
   { id: "payments", label: "Payments & bookings", description: "Razorpay for paid calls and invoices, invoice details, and Cal.com bookings.", group: "delivery", icon: "billing" },
+  { id: "editorial", label: "Editorial calendar", description: "What the editorial automation may do: the publishing policy, the emergency pause, publishing limits and times, and when writing starts.", group: "ai-search", icon: "editorial" },
   { id: "ai", label: "AI & models", description: "LiteLLM (the LLM gateway), AI drafting, ML and retrieval, and image and video generation.", group: "ai-search", icon: "ai" },
   { id: "agent", label: "SEO agent", description: "The SEO agent that runs the crews and flows: where it is, its limits, run history, content fetching and the CrewAI configuration repository.", group: "ai-search", icon: "editorial" },
   { id: "assistants", label: "Assistants", description: "Ask the Blog, and the MCP servers that let AI assistants reach the site.", group: "ai-search", icon: "comments" },
@@ -131,6 +133,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "razorpay", label: "Razorpay", category: "payments", description: "Keys and webhook secret for paid calls and invoice payments.", keywords: ["payments", "checkout", "webhook", "paid calls"] },
   { id: "invoices", label: "Invoices", category: "payments", description: "Who invoices are from, and what a new invoice starts with.", keywords: ["invoice", "tax", "gst", "vat", "currency", "billing", "business"] },
   { id: "calcom", label: "Cal.com bookings", category: "payments", description: "The webhook secret that lets Cal.com bookings arrive here.", keywords: ["cal.com", "bookings", "calendar", "webhook", "meetings"] },
+
+  { id: "editorial-publishing", label: "Publishing and scheduling", category: "editorial", description: "The publishing policy (automatic, approval, drafts only), the emergency pause, publishing limits and times, and the preparation lead.", keywords: ["publishing policy", "auto publish", "automatic publishing", "approval", "pause", "emergency stop", "limits", "per day", "per week", "publishing times", "schedule", "preparation", "news", "editorial calendar"], pinned: true },
 
   { id: "llm", label: "LiteLLM", category: "ai", description: "The LLM gateway: whether the site reaches it, its aliases, and the keys' budgets and spend (read only; set in LiteLLM).", keywords: ["litellm", "gateway", "llm", "models", "aliases", "budget", "spend", "cost", "anthropic", "claude", "openai", "gemini", "api key", "providers"], pinned: true },
   { id: "ai", label: "AI & drafts", category: "ai", description: "AI drafting, models and quality gates for content flows, AI visibility and the crew prompt review.", keywords: ["drafts", "claude", "writer model", "quality", "prompt review", "openai"], module: AGENT },

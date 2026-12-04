@@ -6,13 +6,12 @@ import { updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
 
 /**
- * Editorial calendar → CMS, with no separate review step: when the Editorial Crew finishes a calendar article, its
- * title, meta description and body are written straight into the item's CMS draft post. The owner edits and publishes
- * it in the normal post editor (calendar status follows the post: calendar.ts syncs "published").
+ * Editorial calendar → CMS, with no separate review step: when the Editorial Crew finishes a calendar article (blog or
+ * news), its title, meta description and body are written straight into the item's CMS draft post. The owner edits
+ * and publishes it in the normal post editor, or the publishing policy schedules it (lib/editorial/pipeline.ts).
  *
  * Only replaces the generated outline: if someone already edited the post body, nothing is overwritten and the draft
  * stays where it was. The crew's notes (fact-check flags) stay on the seo_drafts row and the editor shows them.
- * News desk drafts are not handed off (they have their own desk).
  */
 
 /** Whether the text before a ```mdx fence is the reviewer's preamble, so the fence wraps the whole article. Otherwise
@@ -45,9 +44,13 @@ type HandoffRow = { id: string; article_id: string; collection: string; kind: st
 
 const asObj = (v: unknown): Record<string, unknown> | null => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : (v as Record<string, unknown> | null));
 
-/** Move a finished calendar draft (blog or news) into its CMS post, trigger `image_generation_flow` for its featured
- * image when missing, and auto-schedule the post when the calendar item already has a publish date/time. */
-export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOff: boolean; reason?: string; version?: number; imageJobId?: string | null; autoScheduled?: boolean }> {
+/**
+ * Move a finished calendar draft (blog or news) into its CMS post and start `image_generation_flow` for its cover when
+ * it has none. The item becomes "drafted"; the editorial pipeline (lib/editorial/pipeline.ts, D-148) then waits for the
+ * images, checks the post as strictly as publishing and applies the admin's publishing policy. Nothing is scheduled
+ * here.
+ */
+export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOff: boolean; reason?: string; version?: number; imageJobId?: string | null }> {
   db ??= await getDb();
   const [r] = rowsOf<HandoffRow>(
     await db.execute(sql`
@@ -90,18 +93,11 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
     }
   }
 
-  // If the calendar item has a target date, schedule the ready post automatically so the CMS scheduler publishes it on schedule.
-  let autoScheduled = false;
-  try {
-    const { autoScheduleReadyItem } = await import("./calendar-schedule");
-    const sched = await autoScheduleReadyItem(r.calendar_id, actor);
-    autoScheduled = Boolean(sched?.scheduled);
-  } catch (err) {
-    log.warn("automatic post scheduling after handoff skipped", { operation: "seo_handoff_schedule", calendarId: r.calendar_id, err });
-  }
+  const { moveTo } = await import("../editorial/pipeline");
+  await moveTo(r.calendar_id, "article_drafted", { actor: "new_article_flow", db, note: imageJobId ? "Cover image requested." : null, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}) } });
 
-  log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId, autoScheduled });
-  return { handedOff: true, version: row.version, imageJobId, autoScheduled };
+  log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
+  return { handedOff: true, version: row.version, imageJobId };
 }
 
 /** The open calendar draft of a post, handed off if it is ready (the editor calls this so older drafts move too). */

@@ -49,6 +49,7 @@ export function CalendarItemCard({
   overdue = false,
   evidenceBadges = [],
   similarPosts = [],
+  stage = null,
   children,
   defaultOpen = false,
 }: {
@@ -63,6 +64,8 @@ export function CalendarItemCard({
   overdue?: boolean;
   evidenceBadges?: string[];
   similarPosts?: { title: string; path: string | null }[];
+  /** Where the item is in the editorial pipeline (D-148), when worth showing, and why. */
+  stage?: { label: string; tone: "fail" | "info"; note: string | null } | null;
   children: ReactNode;
   defaultOpen?: boolean;
 }) {
@@ -154,6 +157,11 @@ export function CalendarItemCard({
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
             <span className={`${pill} capitalize ${PHASE_TONE[phase] ?? PHASE_TONE.unscheduled}`}>{phase}</span>
             <span className={`${pill} ${DRAFT_TONE[draft] ?? DRAFT_TONE.none}`}>{DRAFT_LABEL[draft] ?? draft}</span>
+            {stage && (
+              <span className={`${pill} ${stage.tone === "fail" ? DRAFT_TONE.failed : "bg-surface text-fg-muted ring-slate-600/20"}`} title={stage.note ?? undefined}>
+                {stage.label}
+              </span>
+            )}
             {evidenceBadges.map((badge) => (
               <span key={badge} className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-xs font-medium tabular-nums text-fg-muted">
                 {badge}
@@ -173,6 +181,11 @@ export function CalendarItemCard({
         </div>
       </header>
       <div id={body} hidden={!open} className="border-t border-line px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+        {stage?.note && (
+          <p className={`mb-3 rounded-md border px-3 py-2 text-sm ${stage.tone === "fail" ? "border-red-300 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100" : "border-line bg-surface-muted text-fg-muted"}`}>
+            <span className="font-medium">{stage.label}:</span> {stage.note}
+          </p>
+        )}
         {children}
       </div>
     </article>
