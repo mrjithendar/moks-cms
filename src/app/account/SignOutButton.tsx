@@ -25,7 +25,7 @@ export function SignOutButton({ className = "" }: { className?: string }) {
         {busy ? "Signing out…" : "Sign out"}
       </Button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="mt-2 text-sm text-danger">
           {error}
         </p>
       )}

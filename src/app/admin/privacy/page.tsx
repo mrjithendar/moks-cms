@@ -23,7 +23,7 @@ export default async function PrivacyRequestsPage() {
         description="Personal-data exports and erasures: the ones people ran from their account settings, and the ones you run for someone who asked you. The exported data itself is never stored; this list and the audit log record that it happened."
       />
       {back.length > 0 && (
-        <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="mb-6 rounded-xl border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-strong">
           {back.length === 1 ? "An erased account exists again" : `${back.length} erased accounts exist again`}, probably from a restored backup made before the erasure. Erase{" "}
           {back.length === 1 ? "it" : "them"} again below: {back.map((r) => r.person).join(", ")}.
         </div>
@@ -83,7 +83,7 @@ export default async function PrivacyRequestsPage() {
             <td className={`${td} whitespace-nowrap`}>{r.completedAt ? formatDateTime(r.completedAt.toISOString()) : "—"}</td>
             <td className={td}>
               {r.summary}
-              {r.backAfterRestore && <span className="block text-amber-700 dark:text-amber-300">The account exists again: erase it again.</span>}
+              {r.backAfterRestore && <span className="block text-warning">The account exists again: erase it again.</span>}
             </td>
           </tr>
         ))}

@@ -106,7 +106,7 @@ async function CodeCrewEditor({ id, crews, sp }: { id: string; crews: Awaited<Re
         <h2 id="code-h" className="text-base font-semibold text-fg">Agents and tasks</h2>
         <p className="text-sm text-fg-muted">Runs <strong>{active ? `v${active.version}` : "the code's defaults"}</strong>{crew ? <> · <code className="text-xs">{crew.prompt_version}</code></> : null}. Edit prompts, models, tools and limits and save them as versions; to change its structure (add or remove agents and tasks), duplicate it.</p>
       </div>
-      {sp.saved && loaded && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">Saved as v{loaded.version}{loaded.active ? ": the crew runs it from its next run" : ". Activate it below when it is ready"}.</p>}
+      {sp.saved && loaded && <p role="status" className="rounded-lg border border-success-line bg-success-soft p-3 text-sm text-success-strong">Saved as v{loaded.version}{loaded.active ? ": the crew runs it from its next run" : ". Activate it below when it is ready"}.</p>}
       {sp.source && !preselect && <p role="status" className="rounded-lg border border-line bg-surface-muted p-3 text-sm text-fg-muted">That run cannot be replayed by this crew (only finished runs of {crew?.replay_flows.join(", ")} can).</p>}
       {crew ? (
         <CrewEditor
@@ -139,7 +139,7 @@ async function CodeCrewEditor({ id, crews, sp }: { id: string; crews: Awaited<Re
               {v.note && <p className="text-xs text-fg [overflow-wrap:anywhere]">{v.note}</p>}
               <p className="text-xs text-fg-subtle">{v.createdBy ?? "?"} · <Ago iso={v.createdAt} /></p>
               <p className="text-xs text-fg-subtle [overflow-wrap:anywhere]">{changed(v.config).join(", ") || "no changes from the defaults"}</p>
-              {crew && v.baseHash && v.baseHash !== crew.default_hash && <p className="text-xs text-amber-700 dark:text-amber-300">written for older code defaults</p>}
+              {crew && v.baseHash && v.baseHash !== crew.default_hash && <p className="text-xs text-warning">written for older code defaults</p>}
               <Link href={`/admin/crewai/crews/${id}?version=${v.version}`} className="text-xs text-accent-text hover:underline">Open in the editor</Link>
             </td>
             <td className={`${td} text-right`}><VersionActions crew={id} version={v.version} active={v.active} /></td>

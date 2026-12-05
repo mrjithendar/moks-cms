@@ -58,7 +58,7 @@ export function LinkSuggestions({ postId, body, onApply }: { postId: string; bod
     <div className="space-y-2 text-sm" aria-busy={busy}>
       <p className="text-xs text-fg-subtle">Links from your keyword list, related articles and official docs, for the text as it is now. Insert wraps existing words; save the post to keep them.</p>
       <button type="button" onClick={() => void load()} disabled={busy} className="min-h-9 rounded-md border border-line-strong px-3 text-sm disabled:opacity-60">{items ? "Refresh suggestions" : "Suggest links"}</button>
-      {err && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{err}</p>}
+      {err && <p role="alert" className="text-xs text-danger">{err}</p>}
       {items && !items.length && <p className="text-xs text-fg-subtle">No suggestions: the article is at its link limit, or nothing relevant is mentioned in eligible text.</p>}
       {items && items.length > 0 && (
         <ul className="space-y-2">

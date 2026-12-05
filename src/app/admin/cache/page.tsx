@@ -107,7 +107,7 @@ export default async function CachePage({ searchParams }: { searchParams: FlashP
               {cf.last && (
                 <p className="mb-4 text-sm text-fg-muted">
                   Last purge on publish from this server: {cf.last.at.slice(0, 16).replace("T", " ")} UTC, {cf.last.what}:{" "}
-                  {cf.last.outcome.ok ? <span className="text-emerald-700 dark:text-emerald-300">done</span> : <span className="text-red-700 dark:text-red-300">{cf.last.outcome.error}</span>}
+                  {cf.last.outcome.ok ? <span className="text-success">done</span> : <span className="text-danger">{cf.last.outcome.error}</span>}
                 </p>
               )}
               <div className="mb-5 flex flex-wrap gap-3">

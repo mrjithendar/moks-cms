@@ -44,7 +44,7 @@ export function AliasPicker({ id, value, onChange, emptyLabel = "Default", disab
         {loaded === null ? <option value={value}>Loading…</option> : <option value="">{emptyLabel}</option>}
         {loaded && aliasOptions(loaded.aliases, value).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </Select>
-      {loaded?.error && <p id={errorId} className="mt-1 text-sm text-red-700 dark:text-red-300">{loaded.error}</p>}
+      {loaded?.error && <p id={errorId} className="mt-1 text-sm text-danger">{loaded.error}</p>}
     </>
   );
 }

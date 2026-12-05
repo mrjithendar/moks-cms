@@ -38,7 +38,7 @@ export function LabelTasks({ task, rows, groups }: { task: "cluster" | "intent_c
                 ) : (
                   <p className="text-xs text-fg-subtle">Haiku: <strong className="text-fg-muted">{String(r.suggestion.haiku)}</strong> · model: <strong className="text-fg-muted">{String(r.suggestion.model)}</strong> ({Number(r.suggestion.confidence ?? 0).toFixed(2)}){done && lab ? ` · saved: ${String((lab as { intent?: string }).intent ?? "")}` : ""}</p>
                 )}
-                {state[r.id]?.err && <p className="text-xs text-red-700 dark:text-red-300">{state[r.id]!.err}</p>}
+                {state[r.id]?.err && <p className="text-xs text-danger">{state[r.id]!.err}</p>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {task === "cluster" ? (

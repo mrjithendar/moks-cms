@@ -115,6 +115,29 @@
   --accent-text: var(--color-brand-700);
   --accent-soft: var(--color-brand-50);
   --on-accent: #fff;
+  /* Status tones (danger · success · warning · info): text (on canvas or the soft fill), strong (body text in a
+     callout), soft and muted fills, line (borders, rings). Use these, not raw red/emerald/amber/sky classes, so
+     both themes keep their contrast in one place. */
+  --danger: var(--color-red-700);
+  --danger-strong: var(--color-red-900);
+  --danger-soft: var(--color-red-50);
+  --danger-muted: var(--color-red-100);
+  --danger-line: var(--color-red-300);
+  --success: var(--color-emerald-700);
+  --success-strong: var(--color-emerald-900);
+  --success-soft: var(--color-emerald-50);
+  --success-muted: var(--color-emerald-100);
+  --success-line: var(--color-emerald-300);
+  --warning: var(--color-amber-800);
+  --warning-strong: var(--color-amber-900);
+  --warning-soft: var(--color-amber-50);
+  --warning-muted: var(--color-amber-100);
+  --warning-line: var(--color-amber-300);
+  --info: var(--color-sky-700);
+  --info-strong: var(--color-sky-900);
+  --info-soft: var(--color-sky-50);
+  --info-muted: var(--color-sky-100);
+  --info-line: var(--color-sky-300);
   color-scheme: light;
 }
 
@@ -134,6 +157,26 @@
     --accent-text: var(--color-brand-300);
     --accent-soft: oklch(0.6 0.17 258 / 0.14);
     --on-accent: var(--color-ink);
+    --danger: var(--color-red-300);
+    --danger-strong: var(--color-red-200);
+    --danger-soft: color-mix(in oklab, var(--color-red-500) 10%, transparent);
+    --danger-muted: color-mix(in oklab, var(--color-red-500) 15%, transparent);
+    --danger-line: color-mix(in oklab, var(--color-red-500) 30%, transparent);
+    --success: var(--color-emerald-300);
+    --success-strong: var(--color-emerald-200);
+    --success-soft: color-mix(in oklab, var(--color-emerald-500) 10%, transparent);
+    --success-muted: color-mix(in oklab, var(--color-emerald-500) 15%, transparent);
+    --success-line: color-mix(in oklab, var(--color-emerald-500) 30%, transparent);
+    --warning: var(--color-amber-300);
+    --warning-strong: var(--color-amber-200);
+    --warning-soft: color-mix(in oklab, var(--color-amber-500) 10%, transparent);
+    --warning-muted: color-mix(in oklab, var(--color-amber-500) 15%, transparent);
+    --warning-line: color-mix(in oklab, var(--color-amber-500) 30%, transparent);
+    --info: var(--color-sky-300);
+    --info-strong: var(--color-sky-200);
+    --info-soft: color-mix(in oklab, var(--color-sky-500) 10%, transparent);
+    --info-muted: color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+    --info-line: color-mix(in oklab, var(--color-sky-500) 30%, transparent);
     color-scheme: dark;
   }
 }
@@ -153,4 +196,24 @@
   --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-muted: var(--danger-muted);
+  --color-danger-line: var(--danger-line);
+  --color-success: var(--success);
+  --color-success-strong: var(--success-strong);
+  --color-success-soft: var(--success-soft);
+  --color-success-muted: var(--success-muted);
+  --color-success-line: var(--success-line);
+  --color-warning: var(--warning);
+  --color-warning-strong: var(--warning-strong);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-muted: var(--warning-muted);
+  --color-warning-line: var(--warning-line);
+  --color-info: var(--info);
+  --color-info-strong: var(--info-strong);
+  --color-info-soft: var(--info-soft);
+  --color-info-muted: var(--info-muted);
+  --color-info-line: var(--info-line);
 }

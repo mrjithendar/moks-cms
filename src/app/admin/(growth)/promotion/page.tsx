@@ -51,7 +51,7 @@ function OpportunityCard({ o }: { o: Opportunity }) {
         </details>
       )}
       {o.status === "posted" && <p className="mt-2 text-sm text-fg-muted">Posted {fmtWhen(o.postedAt)}{o.postedUrl && <> · <a className="underline [overflow-wrap:anywhere]" href={o.postedUrl} target="_blank" rel="noopener noreferrer">{o.postedUrl}</a></>}</p>}
-      {o.flags.length > 0 && o.status === "drafted" && <ul className="mt-2 space-y-0.5 text-xs text-amber-800 dark:text-amber-300">{o.flags.map((f) => <li key={f}>Check: {f}</li>)}</ul>}
+      {o.flags.length > 0 && o.status === "drafted" && <ul className="mt-2 space-y-0.5 text-xs text-warning">{o.flags.map((f) => <li key={f}>Check: {f}</li>)}</ul>}
       {o.draftNotes && o.status === "drafted" && <p className="mt-2 text-xs text-fg-subtle">Note from the draft: {o.draftNotes}</p>}
       {o.status === "open" ? (
         <details className="mt-2 text-sm">

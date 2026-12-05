@@ -44,7 +44,7 @@ export function PauseAutomationButton({ paused }: { paused: boolean }) {
       <Button type="button" variant={paused ? "primary" : "danger"} size="sm" disabled={busy} onClick={toggle}>
         {busy ? "…" : paused ? "Resume automatic publishing" : "Pause automatic publishing"}
       </Button>
-      {error && <span role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
     </span>
   );
 }

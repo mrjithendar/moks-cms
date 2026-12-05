@@ -1,14 +1,14 @@
 /**
- * One colour scale per meaning, used everywhere on the search/analytics admin pages. Every badge carries its text (and a glyph where it
+ * One colour scale per meaning, used everywhere on the search/analytics admin pages (the status tokens in theme-tokens.css). Every badge carries its text (and a glyph where it
  * helps), so meaning never depends on colour alone. Contrast: 700/800 text on 50/100 fills (light), 200/300 text
  * on 10–15 % fills (dark) — WCAG AA for small text.
  */
 const base = "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset";
 const tone = {
-  green: "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-400/10 dark:text-emerald-200 dark:ring-emerald-400/25",
-  blue: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-400/10 dark:text-sky-200 dark:ring-sky-400/25",
-  amber: "bg-amber-50 text-amber-900 ring-amber-600/25 dark:bg-amber-400/10 dark:text-amber-200 dark:ring-amber-400/25",
-  red: "bg-red-50 text-red-800 ring-red-600/20 dark:bg-red-400/10 dark:text-red-200 dark:ring-red-400/25",
+  green: "bg-success-soft text-success-strong ring-success-line",
+  blue: "bg-info-soft text-info-strong ring-info-line",
+  amber: "bg-warning-soft text-warning-strong ring-warning-line",
+  red: "bg-danger-soft text-danger-strong ring-danger-line",
   violet: "bg-violet-50 text-violet-800 ring-violet-600/20 dark:bg-violet-400/10 dark:text-violet-200 dark:ring-violet-400/25",
   gray: "bg-surface-muted text-fg-muted ring-line-strong",
 } as const;

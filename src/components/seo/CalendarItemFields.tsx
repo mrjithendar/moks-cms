@@ -218,8 +218,8 @@ export function CalendarItemFields({
           <dt className={label}>Notes</dt><dd><Lines name="Notes" value={brief.notes ? brief.notes.split("\n") : []} placeholder="Notes" onSave={(v) => b("notes")(v.join("\n"))} /></dd>
         </dl>
       </details>
-      {status && <p role="status" className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">{status}</p>}
-      {err && <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">{err}</p>}
+      {status && <p role="status" className="mt-1 text-xs text-success">{status}</p>}
+      {err && <p role="alert" className="mt-1 text-xs text-danger">{err}</p>}
     </div>
   );
 }

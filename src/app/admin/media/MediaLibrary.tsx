@@ -202,7 +202,7 @@ export function MediaLibrary({
                       </span>
                     </button>
                   </td>
-                  <td className="max-w-xs px-3 py-2 text-fg-muted">{missingAlt(m) ? <span className="font-semibold text-amber-700 dark:text-amber-300">Missing</span> : <span className="line-clamp-2">{m.alt || "—"}</span>}</td>
+                  <td className="max-w-xs px-3 py-2 text-fg-muted">{missingAlt(m) ? <span className="font-semibold text-warning">Missing</span> : <span className="line-clamp-2">{m.alt || "—"}</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-fg-muted">{m.uploadedBy}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-fg-muted">{m.uses > 0 ? `${m.uses} place(s)` : "Unattached"}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-fg-muted">{when(m.uploadedAt)}</td>

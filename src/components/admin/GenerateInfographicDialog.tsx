@@ -354,7 +354,7 @@ export function GenerateInfographicDialog({
               <figure className="space-y-1">
                 {/* eslint-disable-next-line @next/next/no-img-element -- local preview (blob URL) */}
                 <img src={preview.url} alt={altText} className="w-full rounded-lg border border-line" />
-                {preview.key !== key && <figcaption className="text-xs text-amber-700 dark:text-amber-300">The preview is out of date: press Preview again.</figcaption>}
+                {preview.key !== key && <figcaption className="text-xs text-warning">The preview is out of date: press Preview again.</figcaption>}
               </figure>
             )}
             <Button type="button" variant="ghost" size="sm" onClick={() => setSpec(null)} disabled={Boolean(busy)}>

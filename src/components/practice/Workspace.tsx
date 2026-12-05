@@ -266,9 +266,9 @@ export function Workspace({ problem, descriptionHtml, roleNames, topicNames, exe
 
   const statusChip =
     state?.status === "solved" ? (
-      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300">Solved</span>
+      <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success ring-1 ring-emerald-600/20">Solved</span>
     ) : state?.status === "solved_assisted" ? (
-      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300">Solved with solution</span>
+      <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning ring-1 ring-amber-600/20">Solved with solution</span>
     ) : state?.status === "attempted" ? (
       <span className="rounded-full bg-surface-sunken px-2.5 py-0.5 text-xs font-semibold text-fg-muted">Attempted</span>
     ) : null;
@@ -690,7 +690,7 @@ function SubmissionsPanel({ state }: { state: UserState | null }) {
       <ul className="divide-y divide-line text-sm">
         {state.recent.map((r) => (
           <li key={r.id} className="flex items-center justify-between py-2">
-            <span className={r.verdict === "accepted" ? "font-medium text-emerald-700 dark:text-emerald-300" : "text-fg"}>{VERDICTS[r.verdict as Verdict] ?? "Pending"}</span>
+            <span className={r.verdict === "accepted" ? "font-medium text-success" : "text-fg"}>{VERDICTS[r.verdict as Verdict] ?? "Pending"}</span>
             <span className="text-fg-subtle">
               {r.passed}/{r.total} · <LocalTime iso={r.createdAt} />
             </span>
@@ -782,11 +782,11 @@ function TutorPanel({ slug, code, enabled, submissionId, onError }: { slug: stri
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  passed: "text-emerald-700 dark:text-emerald-300",
-  failed: "text-red-700 dark:text-red-300",
-  error: "text-red-700 dark:text-red-300",
-  timeout: "text-amber-800 dark:text-amber-300",
-  memory: "text-amber-800 dark:text-amber-300",
+  passed: "text-success",
+  failed: "text-danger",
+  error: "text-danger",
+  timeout: "text-warning",
+  memory: "text-warning",
   skipped: "text-fg-subtle",
 };
 
@@ -823,7 +823,7 @@ function ResultsPanel({ submission, error, entrypoint, executionEnabled, busy }:
         {submission.badges?.length ? <p className="mt-1 text-sm font-medium text-fg">New achievement: {submission.badges.join(", ")}</p> : null}
       </div>
       {submission.loadError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+        <div className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-strong">
           <p className="font-semibold">
             {submission.loadError.type}
             {submission.loadError.line ? ` on line ${submission.loadError.line}` : ""}
@@ -857,7 +857,7 @@ function ResultsPanel({ submission, error, entrypoint, executionEnabled, busy }:
                 <>
                   <dt className="font-sans text-fg-subtle">Error</dt>
                   <dd>
-                    <pre className="whitespace-pre-wrap text-red-700 dark:text-red-300">{r.error.traceback || `${r.error.type}: ${r.error.message}`}</pre>
+                    <pre className="whitespace-pre-wrap text-danger">{r.error.traceback || `${r.error.type}: ${r.error.message}`}</pre>
                   </dd>
                 </>
               )}
@@ -884,7 +884,7 @@ function ResultsPanel({ submission, error, entrypoint, executionEnabled, busy }:
           <p className="font-semibold text-fg">Custom input {r.index + 1}</p>
           <p className="mt-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">→ {r.actual !== undefined ? pyRepr(r.actual) : (r.actualRepr ?? r.status)}</p>
           {r.stdout && <pre className="mt-1 whitespace-pre-wrap font-mono text-[0.8125rem] text-fg-muted">{r.stdout}</pre>}
-          {r.error && <pre className="mt-1 whitespace-pre-wrap font-mono text-[0.8125rem] text-red-700 dark:text-red-300">{r.error.traceback || `${r.error.type}: ${r.error.message}`}</pre>}
+          {r.error && <pre className="mt-1 whitespace-pre-wrap font-mono text-[0.8125rem] text-danger">{r.error.traceback || `${r.error.type}: ${r.error.message}`}</pre>}
         </div>
       ))}
     </div>

@@ -95,7 +95,7 @@ export default async function CrewaiRunsPage({ searchParams }: { searchParams: P
                         {active && r.currentStep ? <> · step <span className="font-mono">{r.currentStep}</span></> : null}
                         {r.outcome && !active ? ` · ${r.outcome.replace(/_/g, " ")}` : ""}
                       </p>
-                      {r.status === "failed" && r.error && <p className="mt-1 line-clamp-1 text-xs text-red-700 dark:text-red-300 [overflow-wrap:anywhere]">{r.error}</p>}
+                      {r.status === "failed" && r.error && <p className="mt-1 line-clamp-1 text-xs text-danger [overflow-wrap:anywhere]">{r.error}</p>}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-4 pl-8 text-xs text-fg-subtle sm:pl-0">

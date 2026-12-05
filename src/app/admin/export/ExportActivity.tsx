@@ -40,7 +40,7 @@ export function ExportActivity({ initial, cancel }: { initial: ContentExportView
   const p = run.progress ?? {};
   const percent = p.total ? Math.min(100, Math.round(((p.done ?? 0) / p.total) * 100)) : null;
   return (
-    <section aria-live="polite" aria-labelledby="export-activity-title" className="rounded-xl border border-sky-300 bg-surface p-5 shadow-sm sm:p-6 dark:border-sky-500/40">
+    <section aria-live="polite" aria-labelledby="export-activity-title" className="rounded-xl border border-info-line bg-surface p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="export-activity-title" className="font-semibold text-fg">
@@ -53,7 +53,7 @@ export function ExportActivity({ initial, cancel }: { initial: ContentExportView
         {active(run.status) && (
           <form action={cancel}>
             <input type="hidden" name="id" value={run.id} />
-            <button type="submit" disabled={run.cancelRequested} className="text-sm font-semibold text-red-700 underline disabled:text-fg-subtle disabled:no-underline dark:text-red-400">
+            <button type="submit" disabled={run.cancelRequested} className="text-sm font-semibold text-danger underline disabled:text-fg-subtle disabled:no-underline">
               {run.cancelRequested ? "Stopping…" : "Stop"}
             </button>
           </form>

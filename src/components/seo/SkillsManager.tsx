@@ -96,7 +96,7 @@ function SkillCard({ skill: s, ...ctx }: { skill: Skill } & Ctx) {
       <div className="flex flex-wrap items-start gap-2">
         <h2 className="font-mono text-sm font-semibold text-fg">{s.name}</h2>
         <span className={`${pill} ${s.builtin ? "bg-surface-sunken text-fg-muted" : "bg-blue-50 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300"}`}>{s.builtin ? "Default" : "Custom"}</span>
-        {s.edited && <span className={`${pill} bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300`}>Edited</span>}
+        {s.edited && <span className={`${pill} bg-warning-soft text-warning`}>Edited</span>}
         <span className={`${pill} ${s.enabled ? "bg-green-50 text-green-800 dark:bg-green-500/10 dark:text-green-300" : "bg-surface-sunken text-fg-muted"}`}>{s.enabled ? "On" : "Off"}</span>
         <span className="text-xs text-fg-subtle">v{s.version}</span>
         <span className="ml-auto flex flex-wrap gap-2">
@@ -125,7 +125,7 @@ function SkillCard({ skill: s, ...ctx }: { skill: Skill } & Ctx) {
         <dt className="font-medium">When</dt>
         <dd className="flex flex-wrap gap-1">{s.tags.length ? s.tags.map((t) => <code key={t} className="rounded bg-surface-sunken px-1 [overflow-wrap:anywhere]">{t}</code>) : "every run of these agents"}</dd>
       </dl>
-      {msg && <p role="status" className="mt-2 text-xs text-red-700 dark:text-red-300">{msg}</p>}
+      {msg && <p role="status" className="mt-2 text-xs text-danger">{msg}</p>}
       {editing ? (
         <div className="mt-4 border-t border-line pt-4">
           <SkillForm {...ctx} id={s.id} initial={{ name: s.name, description: s.description, instructions: s.instructions, agents: s.agents, tags: s.tags.join(", "), enabled: s.enabled }} onDone={() => setEditing(false)} />
@@ -217,7 +217,7 @@ function SkillForm({ id, initial, onDone, crews, agents, tags, limits }: { id?: 
         <Button type="submit" size="sm" loading={busy} disabled={d.agents.length === 0}>
           {id ? "Save skill" : "Add skill"}
         </Button>
-        {msg && <span role="status" className="text-xs text-red-700 dark:text-red-300">{msg}</span>}
+        {msg && <span role="status" className="text-xs text-danger">{msg}</span>}
       </div>
     </form>
   );

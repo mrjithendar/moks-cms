@@ -174,7 +174,7 @@ async function Queue({ actor, filter, isAdmin }: { actor: Parameters<typeof mode
             )}
             {c.editedAt && <p className="mt-2 text-xs text-fg-subtle">Edited {<LocalTime iso={c.editedAt.toISOString()} />}</p>}
             {c.reports.length > 0 && (
-              <div className="mt-4 rounded-lg border border-red-200 bg-red-50/60 p-3 text-sm dark:border-red-500/30 dark:bg-red-500/5">
+              <div className="mt-4 rounded-lg border border-danger-line bg-red-50/60 p-3 text-sm dark:bg-red-500/5">
                 <p className="font-semibold text-fg">
                   {c.reports.length} open {c.reports.length === 1 ? "report" : "reports"}
                 </p>

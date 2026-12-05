@@ -18,7 +18,7 @@ function Change({ kpi }: { kpi: Kpi }) {
   const good = kpi.lowerIsBetter ? kpi.change < 0 : kpi.change > 0;
   const arrow = kpi.change > 0 ? "▲" : kpi.change < 0 ? "▼" : "■";
   return (
-    <span className={kpi.change === 0 ? "text-fg-subtle" : good ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}>
+    <span className={kpi.change === 0 ? "text-fg-subtle" : good ? "text-success" : "text-danger"}>
       <span aria-hidden="true">{arrow} </span>
       {(Math.abs(kpi.change) * 100).toFixed(1)}%<span className="sr-only">{kpi.change > 0 ? " increase" : " decrease"}</span> vs previous period
     </span>
@@ -36,7 +36,7 @@ export function KpiCard({ kpi }: { kpi: Kpi }) {
         <div><dt className="inline">Source: </dt><dd className="inline">{kpi.source}</dd></div>
         <div><dt className="inline">Period: </dt><dd className="inline">{kpi.period}</dd></div>
         {kpi.period !== "current" && <div><dt className="inline">Last sync: </dt><dd className="inline">{fmtWhen(kpi.lastSync)}</dd></div>}
-        {kpi.note && <div className="text-amber-800 dark:text-amber-300">{kpi.note}</div>}
+        {kpi.note && <div className="text-warning">{kpi.note}</div>}
       </dl>
     </Card>
   );
@@ -46,8 +46,8 @@ const stateTone: Record<SourceStatus["state"], string> = {
   ok: "",
   disconnected: "border-line bg-surface-muted text-fg",
   never_synced: "border-line bg-surface-muted text-fg",
-  stale: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
-  error: "border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200",
+  stale: "border-warning-line bg-warning-soft text-warning-strong",
+  error: "border-danger-line bg-danger-soft text-danger-strong",
 };
 
 /** Disconnected / never synced / stale / error banner for a data source (nothing when the source is fine). */

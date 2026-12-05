@@ -93,7 +93,7 @@ function CrewTestResult({ run }: { run: RunDetail }) {
       {!live && typeof r.status === "string" && (
         <p className="text-sm text-fg">
           Crew status <strong>{r.status}</strong>{text(r.reason) ? `: ${text(r.reason)}` : ""}
-          {check ? <> · numbers check {check.ok ? "passed" : <span className="text-red-700 dark:text-red-300">failed ({(check.mismatches ?? []).join(", ")})</span>}</> : null}
+          {check ? <> · numbers check {check.ok ? "passed" : <span className="text-danger">failed ({(check.mismatches ?? []).join(", ")})</span>}</> : null}
         </p>
       )}
       {draft && (text(draft.title) || text(draft.meta_description)) && (
@@ -179,12 +179,12 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
       </header>
 
       {(run.status === "failed" || run.status === "paused_budget" || errors.length > 0) && (
-        <section aria-labelledby="annotations" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-500/30 dark:bg-red-500/10">
-          <h2 id="annotations" className="mb-1 flex items-center gap-2 text-sm font-semibold text-red-800 dark:text-red-200">
+        <section aria-labelledby="annotations" className="mb-6 rounded-xl border border-danger-line bg-danger-soft p-4">
+          <h2 id="annotations" className="mb-1 flex items-center gap-2 text-sm font-semibold text-danger-strong">
             <RunStatusIcon status={run.status === "paused_budget" ? "paused_budget" : "failed"} decorative />
             {run.status === "paused_budget" ? "Paused: the model budget was reached" : `${errors.length + (run.error ? 1 : 0) || 1} error${errors.length + (run.error ? 1 : 0) > 1 ? "s" : ""}`}
           </h2>
-          <ul className="space-y-1 text-sm text-red-900 dark:text-red-100 [overflow-wrap:anywhere]">
+          <ul className="space-y-1 text-sm text-danger-strong [overflow-wrap:anywhere]">
             {run.error && <li>{run.error}</li>}
             {errors.map((e, i) => <li key={i}>{e}</li>)}
             {!run.error && errors.length === 0 && <li>{run.outcome ? `Outcome: ${run.outcome.replace(/_/g, " ")}.` : "The run did not finish."}</li>}
@@ -286,7 +286,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
                   <tr key={`${u.agent}:${u.model}`}>
                     <td className={`${td} font-medium text-fg`}>{u.agent ?? "—"}</td>
                     <td className={`${td} font-mono text-xs`}>{u.model}</td>
-                    <td className={`${td} tabular-nums`}>{u.calls}{u.failed ? <span className="ml-1 text-xs text-red-700 dark:text-red-300">({u.failed} failed)</span> : null}</td>
+                    <td className={`${td} tabular-nums`}>{u.calls}{u.failed ? <span className="ml-1 text-xs text-danger">({u.failed} failed)</span> : null}</td>
                     <td className={`${td} tabular-nums`}>{u.inputTokens.toLocaleString("en")} / {u.outputTokens.toLocaleString("en")}</td>
                     <td className={`${td} tabular-nums`}>{formatDuration(u.latencyMs)}</td>
                     <td className={`${td} tabular-nums`}>{formatUsd(u.costUsd)}</td>

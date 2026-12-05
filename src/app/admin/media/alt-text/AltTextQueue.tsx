@@ -48,7 +48,7 @@ function PendingRow({ item, onDone }: { item: QueueItem; onDone: (message: strin
       <div className="min-w-0 flex-1 space-y-2">
         <p className="break-all text-sm font-medium text-fg">{item.filename}</p>
         <p className="text-xs text-fg-subtle">
-          Now: {item.currentAlt ? <span className="text-fg-muted">{item.currentAlt}</span> : <span className="font-semibold text-amber-700 dark:text-amber-300">no alt text</span>}
+          Now: {item.currentAlt ? <span className="text-fg-muted">{item.currentAlt}</span> : <span className="font-semibold text-warning">no alt text</span>}
         </p>
         <label htmlFor={id} className="block text-sm font-medium text-fg">
           Suggested alt text
@@ -59,7 +59,7 @@ function PendingRow({ item, onDone }: { item: QueueItem; onDone: (message: strin
           {item.createdBy ? ` by ${item.createdBy}` : ""} · <LocalTime iso={item.createdAt} />
         </p>
         {item.flags.length > 0 && (
-          <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-800 dark:text-amber-200">
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-warning-strong">
             {item.flags.map((f) => (
               <li key={f}>{ALT_FLAG_LABEL[f]}</li>
             ))}

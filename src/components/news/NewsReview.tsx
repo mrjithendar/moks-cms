@@ -176,7 +176,7 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
             <ul className="mt-2 space-y-2">
               {Object.entries(gates).map(([g, r]) => (
                 <li key={g}>
-                  <span className={r.passed ? "text-emerald-700 dark:text-emerald-300" : "font-semibold text-red-700 dark:text-red-300"}>{r.passed ? "✓" : "✕"} {g.replace(/_/g, " ")}</span>
+                  <span className={r.passed ? "text-success" : "font-semibold text-danger"}>{r.passed ? "✓" : "✕"} {g.replace(/_/g, " ")}</span>
                   {[...r.failures, ...r.warnings].slice(0, 4).map((m, i) => <p key={i} className="text-xs text-fg-subtle [overflow-wrap:anywhere]">{m}</p>)}
                 </li>
               ))}
@@ -187,7 +187,7 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
               </details>
             )}
             {(news.fact_check.flagged ?? []).length > 0 && (
-              <div className="mt-3"><p className="text-xs font-semibold">Fact-check flags</p><ul className="text-xs">{(news.fact_check.flagged ?? []).map((f, i) => <li key={i} className={f.severity === "error" ? "text-red-700 dark:text-red-300" : ""}>{f.claim}: {f.reason}</li>)}</ul></div>
+              <div className="mt-3"><p className="text-xs font-semibold">Fact-check flags</p><ul className="text-xs">{(news.fact_check.flagged ?? []).map((f, i) => <li key={i} className={f.severity === "error" ? "text-danger" : ""}>{f.claim}: {f.reason}</li>)}</ul></div>
             )}
             {(news.fact_check.removed ?? []).length > 0 && <p className="mt-2 text-xs text-fg-subtle">Removed by the fact-checker: {(news.fact_check.removed ?? []).join("; ")}</p>}
           </section>

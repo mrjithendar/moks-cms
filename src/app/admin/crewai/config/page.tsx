@@ -77,7 +77,7 @@ function Overview({ status, configured, mode, webUrl, ready }: { status: SyncSta
           <ul className="space-y-1 text-sm text-fg-muted">
             {status.report.unsupported.map((u) => <li key={u.component}><span className="font-medium text-fg">{u.component}</span>: {u.reason}</li>)}
             {status.report.skipped.map((s) => <li key={`${s.kind}:${s.id}`}><span className="font-mono text-xs text-fg">{s.kind}:{s.id}</span>: {s.reason}</li>)}
-            {status.report.redacted.map((r, i) => <li key={i} className="text-amber-800 dark:text-amber-200"><span className="font-mono text-xs">{r.item}</span> {r.path}: looked like a {r.pattern}, exported as [redacted]</li>)}
+            {status.report.redacted.map((r, i) => <li key={i} className="text-warning-strong"><span className="font-mono text-xs">{r.item}</span> {r.path}: looked like a {r.pattern}, exported as [redacted]</li>)}
           </ul>
         </Card>
       )}
@@ -104,7 +104,7 @@ function History({ ready, items }: { ready: boolean; items: SyncRecord[] }) {
             <td className={td}>{syncLabel(s)}{s.policy && <span className="block text-xs text-fg-subtle">conflicts: {s.policy}</span>}</td>
             <td className={`${td} font-mono text-xs`}>{s.revision ? (s.url ? <a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.revision.slice(0, 12)}</a> : s.revision.slice(0, 12)) : "—"}</td>
             <td className={`${td} text-xs`}>
-              {s.error ? <span className="text-red-700 dark:text-red-300 [overflow-wrap:anywhere]">{s.error.split("\n").slice(0, 3).join(" · ")}</span> : Object.keys(applied).length ? Object.entries(applied).map(([k, n]) => `${n} ${k}`).join(", ") : ["create", "update", "conflict", "error"].filter((a) => counts[a]).map((a) => `${counts[a]} ${a}`).join(", ") || "no change"}
+              {s.error ? <span className="text-danger [overflow-wrap:anywhere]">{s.error.split("\n").slice(0, 3).join(" · ")}</span> : Object.keys(applied).length ? Object.entries(applied).map(([k, n]) => `${n} ${k}`).join(", ") : ["create", "update", "conflict", "error"].filter((a) => counts[a]).map((a) => `${counts[a]} ${a}`).join(", ") || "no change"}
             </td>
             <td className={`${td} text-xs`}>{s.actor ?? "—"}</td>
             <td className={td}>{s.hasSnapshot && s.status === "applied" && <RollbackButton id={s.id} when={new Date(s.createdAt).toLocaleString()} />}</td>

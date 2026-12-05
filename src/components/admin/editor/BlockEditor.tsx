@@ -738,70 +738,70 @@ export function BlockEditor({
                   items.map((b, i) => (
                     <button key={b.id} type="button" role="option" aria-selected={i === slash.index} onMouseDown={(e) => e.preventDefault()} onClick={() => runSlash(b)}
                       className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${i === slash.index ? "bg-brand-50 text-brand-800 dark:bg-brand-500/15 dark:text-brand-200" : "hover:bg-slate-50 dark:hover:bg-white/5"}`}>
-                      {b.label}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {mode === "source" && (
-          <textarea value={value} onChange={(e) => { latest.current = e.target.value; onChange(e.target.value); }} spellCheck aria-label="Markdown source"
-            onPaste={(e) => { const f = imageFrom(e.clipboardData.files); if (f) { e.preventDefault(); void openPasted(f); } }}
-            onDrop={(e) => { const f = imageFrom(e.dataTransfer.files); if (f) { e.preventDefault(); void openPasted(f); } }}
-            className="block min-h-[420px] w-full resize-y bg-transparent px-4 py-4 font-mono text-sm leading-6 text-ink focus:outline-none sm:px-6 sm:py-5 dark:text-slate-100" />
-        )}
+ {b.label}
+ </button>
+ ))
+ )}
+ </div>
+ )}
+ </div>
+ )}
+ {mode === "source" && (
+ <textarea value={value} onChange={(e) => { latest.current = e.target.value; onChange(e.target.value); }} spellCheck aria-label="Markdown source"
+ onPaste={(e) => { const f = imageFrom(e.clipboardData.files); if (f) { e.preventDefault(); void openPasted(f); } }}
+ onDrop={(e) => { const f = imageFrom(e.dataTransfer.files); if (f) { e.preventDefault(); void openPasted(f); } }}
+ className="block min-h-[420px] w-full resize-y bg-transparent px-4 py-4 font-mono text-sm leading-6 text-ink focus:outline-none sm:px-6 sm:py-5 dark:text-slate-100" />
+ )}
 
-        <div className="flex flex-wrap justify-between gap-2 border-t border-line px-4 py-2 text-xs text-fg-subtle">
-          <span>{words} words · about {Math.max(1, Math.round(words / 220))} min read</span>
-          <span className="hidden sm:inline">Type / for blocks · Alt Shift ↑/↓ moves a block</span>
-        </div>
-      </div>
+ <div className="flex flex-wrap justify-between gap-2 border-t border-line px-4 py-2 text-xs text-fg-subtle">
+ <span>{words} words · about {Math.max(1, Math.round(words / 220))} min read</span>
+ <span className="hidden sm:inline">Type / for blocks · Alt Shift ↑/↓ moves a block</span>
+ </div>
+ </div>
 
-      {/* Searchable block inserter */}
-      <InserterDialog open={inserter} onClose={() => setInserter(false)} onPick={(b) => { setInserter(false); if (editor) b.run(editor, ui); }} />
+ {/* Searchable block inserter */}
+ <InserterDialog open={inserter} onClose={() => setInserter(false)} onPick={(b) => { setInserter(false); if (editor) b.run(editor, ui); }} />
 
-      {/* Image: pick from the library (upload, paste or drop there), then alt text, caption and layout */}
-      <MediaPicker open={picker} onClose={() => setPicker(false)} context={mediaContext} title="Insert an image"
-        generate={generate && { enabled: generate.enabled, reason: generate.reason, onClick: () => { setPicker(false); void startArticleImage(cursorContext()); } }}
-        onSelect={(item) => { setPicker(false); setImageDialog({ src: item.src, alt: item.alt, width: item.width, height: item.height }); }} />
-      {/* "✨ AI image" (D-147): the type chooser, at the cursor. */}
-      {aiMenu && generate && (
-        <Dialog open onClose={() => setAiMenu(null)} title="Insert AI image" size="md">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button type="button" disabled={!generate.enabled || starting} onClick={() => void startArticleImage(aiMenu)} data-autofocus
-              className="rounded-xl border border-line p-4 text-left transition-colors hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50 dark:hover:bg-white/5">
-              <span className="block font-semibold text-fg">✨ Article image</span>
-              <span className="mt-1 block text-sm text-fg-muted">One 3:2 illustration of {aiMenu.hint ? "this section" : "the article"}, made in the background. You approve it before it goes in.</span>
-              {aiMenu.hasVisual && <span className="mt-2 block text-xs text-amber-700 dark:text-amber-300">This section already has an image. Pressing this makes another one.</span>}
-              {!generate.enabled && generate.reason && <span className="mt-2 block text-xs text-fg-subtle">{generate.reason}</span>}
-            </button>
-            <button type="button" disabled={!generate.infographic?.enabled} onClick={() => openInfographic(aiMenu)}
-              className="rounded-xl border border-line p-4 text-left transition-colors hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50 dark:hover:bg-white/5">
-              <span className="block font-semibold text-fg">📊 Infographic</span>
-              <span className="mt-1 block text-sm text-fg-muted">Key numbers, steps, a comparison, a timeline or an architecture, drawn with the text&apos;s exact words. You edit it before it goes in.</span>
-              {!generate.infographic?.enabled && <span className="mt-2 block text-xs text-fg-subtle">{generate.infographic?.reason ?? "Infographics are not available here."}</span>}
-            </button>
-          </div>
-        </Dialog>
-      )}
-      {generate?.infographic?.enabled && (
-        <GenerateInfographicDialog open={Boolean(infographic)} onClose={() => setInfographic(null)} title={generate.title} summary={generate.summary} body={value} hint={infographic?.hint} context={mediaContext}
-          canDraft={generate.infographic.draft} defaultShape="portrait" autoDraft
-          onAccept={(img) => { const at = infographic?.anchor ?? null; setInfographic(null); insertGenerated(at, img); }} />
-      )}
-      {faqOpen && <FaqDialog initial={EMPTY_FAQ} applyLabel="Insert" onClose={() => setFaqOpen(false)} onApply={(source) => { setFaqOpen(false); if (editor) insertShortcode(editor, source); }} />}
-      {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={() => closeImageDialog()} onInsert={confirmImage} />}
+ {/* Image: pick from the library (upload, paste or drop there), then alt text, caption and layout */}
+ <MediaPicker open={picker} onClose={() => setPicker(false)} context={mediaContext} title="Insert an image"
+ generate={generate && { enabled: generate.enabled, reason: generate.reason, onClick: () => { setPicker(false); void startArticleImage(cursorContext()); } }}
+ onSelect={(item) => { setPicker(false); setImageDialog({ src: item.src, alt: item.alt, width: item.width, height: item.height }); }} />
+ {/* "✨ AI image" (D-147): the type chooser, at the cursor. */}
+ {aiMenu && generate && (
+ <Dialog open onClose={() => setAiMenu(null)} title="Insert AI image" size="md">
+ <div className="grid gap-3 sm:grid-cols-2">
+ <button type="button" disabled={!generate.enabled || starting} onClick={() => void startArticleImage(aiMenu)} data-autofocus
+ className="rounded-xl border border-line p-4 text-left transition-colors hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50 dark:hover:bg-white/5">
+ <span className="block font-semibold text-fg">✨ Article image</span>
+ <span className="mt-1 block text-sm text-fg-muted">One 3:2 illustration of {aiMenu.hint ? "this section" : "the article"}, made in the background. You approve it before it goes in.</span>
+ {aiMenu.hasVisual && <span className="mt-2 block text-xs text-warning ">This section already has an image. Pressing this makes another one.</span>}
+ {!generate.enabled && generate.reason && <span className="mt-2 block text-xs text-fg-subtle">{generate.reason}</span>}
+ </button>
+ <button type="button" disabled={!generate.infographic?.enabled} onClick={() => openInfographic(aiMenu)}
+ className="rounded-xl border border-line p-4 text-left transition-colors hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50 dark:hover:bg-white/5">
+ <span className="block font-semibold text-fg">📊 Infographic</span>
+ <span className="mt-1 block text-sm text-fg-muted">Key numbers, steps, a comparison, a timeline or an architecture, drawn with the text&apos;s exact words. You edit it before it goes in.</span>
+ {!generate.infographic?.enabled && <span className="mt-2 block text-xs text-fg-subtle">{generate.infographic?.reason ?? "Infographics are not available here."}</span>}
+ </button>
+ </div>
+ </Dialog>
+ )}
+ {generate?.infographic?.enabled && (
+ <GenerateInfographicDialog open={Boolean(infographic)} onClose={() => setInfographic(null)} title={generate.title} summary={generate.summary} body={value} hint={infographic?.hint} context={mediaContext}
+ canDraft={generate.infographic.draft} defaultShape="portrait" autoDraft
+ onAccept={(img) => { const at = infographic?.anchor ?? null; setInfographic(null); insertGenerated(at, img); }} />
+ )}
+ {faqOpen && <FaqDialog initial={EMPTY_FAQ} applyLabel="Insert" onClose={() => setFaqOpen(false)} onApply={(source) => { setFaqOpen(false); if (editor) insertShortcode(editor, source); }} />}
+ {imageDialog && <ImageDialog image={imageDialog} uploading={Boolean(imageDialog.file)} onClose={() => closeImageDialog()} onInsert={confirmImage} />}
 
-      {ask && (
-        <Dialog open onClose={() => setAsk(null)} title={ask.title} size="md"
-          footer={<div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
-            <Button type="button" onClick={() => { const error = ask.submit(ask.values); if (error) setAsk({ ...ask, error }); else setAsk(null); }}>Insert</Button></div>}>
-          <div className="space-y-4">
-            {ask.error && <Alert>{ask.error}</Alert>}
-            {ask.fields.map((f, i) => (
-              <Field key={f.name} label={f.label} htmlFor={`ask-${f.name}`} hint={f.hint}>
+ {ask && (
+ <Dialog open onClose={() => setAsk(null)} title={ask.title} size="md"
+ footer={<div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
+ <Button type="button" onClick={() => { const error = ask.submit(ask.values); if (error) setAsk({ ...ask, error }); else setAsk(null); }}>Insert</Button></div>}>
+ <div className="space-y-4">
+ {ask.error && <Alert>{ask.error}</Alert>}
+ {ask.fields.map((f, i) => (
+ <Field key={f.name} label={f.label} htmlFor={`ask-${f.name}`} hint={f.hint}>
                 {f.name === "text" ? (
                   <Textarea id={`ask-${f.name}`} rows={4} value={ask.values[f.name] ?? ""} onChange={(e) => setAsk({ ...ask, values: { ...ask.values, [f.name]: e.target.value } })} {...(i === 0 ? { "data-autofocus": true } : {})} />
                 ) : (

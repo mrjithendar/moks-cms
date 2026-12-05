@@ -60,7 +60,7 @@ export function ImportForm({ disabled }: { disabled: boolean }) {
                 </li>
               ))}
               {r.problems.map((p) => (
-                <li key={p} className="text-amber-800 dark:text-amber-200">{p}</li>
+                <li key={p} className="text-warning-strong">{p}</li>
               ))}
               {r.notImported.map((n) => (
                 <li key={n}>{n}</li>
@@ -81,7 +81,7 @@ export function ImportForm({ disabled }: { disabled: boolean }) {
                   <tr key={i.file}>
                     <td className="min-w-40 px-3 py-2 align-top font-mono text-xs [overflow-wrap:anywhere]">{i.file}</td>
                     <td className="px-3 py-2 align-top">
-                      <span className={i.status === "failed" ? "font-medium text-red-700 dark:text-red-300" : "font-medium text-fg"}>{STATUS_LABEL[i.status]}</span>
+                      <span className={i.status === "failed" ? "font-medium text-danger" : "font-medium text-fg"}>{STATUS_LABEL[i.status]}</span>
                       {i.editHref && (
                         <>
                           {" "}
@@ -92,7 +92,7 @@ export function ImportForm({ disabled }: { disabled: boolean }) {
                       {i.author && <div className="text-xs text-fg-subtle">Byline: {i.author}</div>}
                     </td>
                     <td className="px-3 py-2 align-top text-fg-muted">
-                      {i.error && <p className="text-red-700 dark:text-red-300">{i.error}</p>}
+                      {i.error && <p className="text-danger">{i.error}</p>}
                       {[...(i.issues ?? []), ...i.warnings].length > 0 && (
                         <ul className="list-disc space-y-0.5 pl-4 text-xs">
                           {[...(i.issues ?? []), ...i.warnings].map((w, n) => <li key={n}>{w}</li>)}

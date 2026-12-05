@@ -36,7 +36,7 @@ export function RollbackButton({ id, when }: { id: string; when: string }) {
         }}
       >
         <p>The configuration goes back to how it was before the import of {when}: what it changed is changed back and what it added is removed (crews and flows are deleted, restorable). It is recorded as a new import. Git is not changed: write the result to the repository afterwards if Git should follow.</p>
-        {error && <p className="text-red-700 dark:text-red-300">{error}</p>}
+        {error && <p className="text-danger">{error}</p>}
       </ConfirmDialog>
     </>
   );

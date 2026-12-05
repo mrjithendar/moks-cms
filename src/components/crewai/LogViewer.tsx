@@ -14,8 +14,8 @@ type Group = { key: string; title: string; status: string; seconds: number | nul
 const SETUP = "\u0000setup";
 const COMPLETE = "\u0000complete";
 const RANK: Record<string, number> = { debug: 0, info: 1, warning: 2, error: 3 };
-const LEVEL_TONE: Record<string, string> = { error: "text-red-700 dark:text-red-300", warning: "text-amber-800 dark:text-amber-200", info: "text-fg", debug: "text-fg-subtle" };
-const LEVEL_BG: Record<string, string> = { error: "bg-red-50 dark:bg-red-500/10", warning: "bg-amber-50/70 dark:bg-amber-500/10" };
+const LEVEL_TONE: Record<string, string> = { error: "text-danger", warning: "text-warning-strong", info: "text-fg", debug: "text-fg-subtle" };
+const LEVEL_BG: Record<string, string> = { error: "bg-danger-soft", warning: "bg-amber-50/70 dark:bg-amber-500/10" };
 const FINISHED = ["succeeded", "failed", "cancelled", "paused_budget"];
 const MAX_LINES = 20_000;
 
@@ -105,7 +105,7 @@ function TranscriptPanel({ id }: { id: number }) {
         <span className="font-semibold text-fg">{c.agent ?? "model"}</span>
         <span>{c.model}</span>
         <span>{c.inputTokens.toLocaleString("en")} in · {c.outputTokens.toLocaleString("en")} out · {formatUsd(c.costUsd)} · {formatDuration(c.latencyMs)}</span>
-        {c.outcome !== "ok" && <span className="rounded bg-red-50 px-1.5 text-red-700 dark:bg-red-500/10 dark:text-red-300">{c.outcome}</span>}
+        {c.outcome !== "ok" && <span className="rounded bg-danger-soft px-1.5 text-danger">{c.outcome}</span>}
         <span className="ml-auto inline-flex rounded-md border border-line p-0.5" role="tablist" aria-label="Transcript part">
           {(["response", "prompt", "system"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded px-2 py-0.5 ${tab === t ? "bg-surface-sunken font-semibold text-fg" : ""}`}>
@@ -226,7 +226,7 @@ export function LogViewer({ runId, initial, live, steps, runStatus, hasMore }: {
         <h2 id="run-log" className="mr-1 text-sm font-semibold text-fg">
           Log
           {isLive && (
-            <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-success">
               <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
               live
             </span>
@@ -276,13 +276,13 @@ export function LogViewer({ runId, initial, live, steps, runStatus, hasMore }: {
                   {g.title}
                   {g.count > 1 ? <span className="ml-1 text-fg-subtle">×{g.count}</span> : null}
                 </span>
-                {errors > 0 && <span className="rounded-full bg-red-50 px-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{errors} error{errors === 1 ? "" : "s"}</span>}
+                {errors > 0 && <span className="rounded-full bg-danger-soft px-2 text-xs text-danger">{errors} error{errors === 1 ? "" : "s"}</span>}
                 <span className="text-xs tabular-nums text-fg-subtle">{g.lines.length} line{g.lines.length === 1 ? "" : "s"}</span>
                 <span className="w-16 text-right text-xs tabular-nums text-fg-subtle">{g.seconds != null ? formatDuration(g.seconds * 1000) : ""}</span>
               </button>
               {expanded && (
                 <div className="bg-surface-muted/50 pb-2 font-mono text-xs leading-5">
-                  {g.error && g.status !== "succeeded" && <p className="mx-3 mb-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 font-sans text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200 [overflow-wrap:anywhere]">{g.error}</p>}
+                  {g.error && g.status !== "succeeded" && <p className="mx-3 mb-1 rounded-md border border-danger-line bg-danger-soft px-3 py-1.5 font-sans text-danger-strong [overflow-wrap:anywhere]">{g.error}</p>}
                   {g.lines.length === 0 && <p className="px-10 py-1 font-sans text-fg-subtle">{g.status === "pending" ? "This step did not run." : "No log lines at this level."}</p>}
                   {g.lines.map((l, i) => {
                     const ctxKeys = Object.keys(l.context).filter((k) => k !== "trace_id");

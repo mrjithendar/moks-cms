@@ -62,7 +62,7 @@ export function BackupActivity({ initial, cancel }: { initial: OperationView; ca
 
   const p = op.progress ?? {};
   const percent = p.total ? Math.min(100, Math.round(((p.done ?? 0) / p.total) * 100)) : null;
-  const tone = op.status === "failed" ? "border-red-300 dark:border-red-500/40" : op.status === "completed" ? "border-emerald-300 dark:border-emerald-500/40" : "border-sky-300 dark:border-sky-500/40";
+  const tone = op.status === "failed" ? "border-danger-line" : op.status === "completed" ? "border-success-line" : "border-info-line";
   return (
     <section aria-live="polite" aria-labelledby="backup-activity-title" className={`rounded-xl border bg-surface p-5 shadow-sm sm:p-6 ${tone}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -85,7 +85,7 @@ export function BackupActivity({ initial, cancel }: { initial: OperationView; ca
         {active(op.status) && (
           <form action={cancel}>
             <input type="hidden" name="id" value={op.id} />
-            <button type="submit" disabled={op.cancelRequested} className="text-sm font-semibold text-red-700 underline disabled:text-fg-subtle disabled:no-underline dark:text-red-400">
+            <button type="submit" disabled={op.cancelRequested} className="text-sm font-semibold text-danger underline disabled:text-fg-subtle disabled:no-underline">
               {op.cancelRequested ? "Stopping…" : "Cancel"}
             </button>
           </form>

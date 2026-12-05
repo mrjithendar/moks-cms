@@ -151,7 +151,7 @@ export default async function BackupDetails({ params, searchParams }: { params: 
                       <span className="text-fg">{r.operation === "backup" ? "Verified when it was made" : r.operation === "verify" ? "Verification" : "Restore"}</span>
                       <span className="text-fg-subtle"><LocalTime iso={r.startedAt.toISOString()} />{r.triggeredBy ? ` · ${r.triggeredBy}` : ""}</span>
                     </div>
-                    {r.error && <p className="mt-1 text-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{r.error}</p>}
+                    {r.error && <p className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">{r.error}</p>}
                     {problems.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs text-fg-muted [overflow-wrap:anywhere]">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
                   </li>
                 );

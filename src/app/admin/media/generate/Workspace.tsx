@@ -211,7 +211,7 @@ function JobPanel({ job, posts, selected, onSelect, onChanged, onReuse, onRepeat
           {chosen.metadata?.title ? <p className="break-words font-medium">{String(chosen.metadata.title)}</p> : null}
           <p className="break-words text-fg-muted">
             <span className="font-medium">Alt text: </span>
-            {String(chosen.metadata?.alt ?? "") || <span className="text-amber-700 dark:text-amber-300">none yet: write it in the media library</span>}
+            {String(chosen.metadata?.alt ?? "") || <span className="text-warning">none yet: write it in the media library</span>}
           </p>
           {chosen.metadata?.caption ? <p className="break-words text-fg-muted">{String(chosen.metadata.caption)}</p> : null}
           {Array.isArray(chosen.metadata?.tags) && chosen.metadata.tags.length > 0 && <p className="break-words text-xs text-fg-subtle">{(chosen.metadata.tags as string[]).join(", ")}</p>}

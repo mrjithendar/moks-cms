@@ -99,7 +99,7 @@ function FlowTable({ flows }: { flows: FlowHealth[] }) {
               <p className="text-xs text-fg-subtle"><Ago iso={f.last.startedAt} /></p>
             </td>
             <td className={`${td} tabular-nums`}>{formatDuration(f.medianMs)}</td>
-            <td className={`${td} tabular-nums`}>{f.runs7d}{f.failed7d ? <span className="ml-1 text-xs text-red-700 dark:text-red-300">({f.failed7d} failed)</span> : null}</td>
+            <td className={`${td} tabular-nums`}>{f.runs7d}{f.failed7d ? <span className="ml-1 text-xs text-danger">({f.failed7d} failed)</span> : null}</td>
             <td className={`${td} tabular-nums`}>{formatUsd(f.cost7d)}</td>
           </tr>
         );
@@ -183,7 +183,7 @@ export default async function CrewaiOverviewPage() {
                   <RunStatusIcon status="failed" className="mt-0.5" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-fg">{flowInfo(r.flow).label} #{r.number ?? "?"} <span className="font-normal text-fg-subtle">· <Ago iso={r.startedAt} /></span></span>
-                    <span className="mt-0.5 block truncate text-xs text-red-700 dark:text-red-300">{r.error ?? r.outcome ?? "Failed"}</span>
+                    <span className="mt-0.5 block truncate text-xs text-danger">{r.error ?? r.outcome ?? "Failed"}</span>
                   </span>
                 </Link>
               </li>

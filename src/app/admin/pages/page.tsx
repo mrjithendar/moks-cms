@@ -27,7 +27,7 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         actions={<Link href="/admin/pages/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New page</Link>}
       />
       {missing.length > 0 && !trash && (
-        <div className="mb-6 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100">
+        <div className="mb-6 rounded-2xl border border-info-line bg-info-soft p-4 text-sm text-info-strong">
           Drafts shipped with the site, not yet added:{" "}
           {missing.map((p, i) => (
             <span key={p.slug}>

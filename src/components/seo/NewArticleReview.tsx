@@ -75,7 +75,7 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
           <dt className="text-fg-subtle">Title ({doc.title.length}/60)</dt>
           <dd className={`font-medium ${doc.title.length > 60 ? "text-amber-800 dark:text-amber-200" : "text-fg"}`}>{doc.title}</dd>
           <dt className="text-fg-subtle">Meta ({doc.meta_description.length}, 120–155)</dt>
-          <dd className={doc.meta_description.length < 120 || doc.meta_description.length > 155 ? "text-amber-800 dark:text-amber-200" : "text-fg"}>{doc.meta_description || "—"}</dd>
+          <dd className={doc.meta_description.length < 120 || doc.meta_description.length > 155 ? "text-warning-strong" : "text-fg"}>{doc.meta_description || "—"}</dd>
           <dt className="text-fg-subtle">Slug</dt>
           <dd className="font-mono text-fg">/blog/{doc.slug_suggestion}</dd>
           <dt className="text-fg-subtle">Outline</dt>
@@ -84,7 +84,7 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
       </section>
 
       {(flags.length > 0 || doc.fact_check_flags.length > 0) && (
-        <section aria-labelledby="na-flags" className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 sm:p-5 dark:border-amber-500/40 dark:bg-amber-500/5">
+        <section aria-labelledby="na-flags" className="rounded-xl border border-warning-line bg-amber-50/70 p-4 sm:p-5 dark:bg-amber-500/5">
           <h2 id="na-flags" className="text-sm font-semibold text-fg">Needs a human check ({flags.length})</h2>
           <ul className="mt-2 space-y-1.5 text-sm">
             {flags.map((f, i) => (
@@ -108,7 +108,7 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
               </li>
             ))}
           </ol>
-        ) : <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">No sources: every technical claim needs checking.</p>}
+        ) : <p className="mt-2 text-sm text-warning-strong">No sources: every technical claim needs checking.</p>}
         {doc.internal_links.length > 0 && (
           <>
             <h3 className="mt-4 text-sm font-semibold text-fg">Suggested internal links</h3>

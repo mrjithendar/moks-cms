@@ -87,7 +87,7 @@ export function CategoryManager({ categories }: { categories: Category[] }) {
                       <Button size="sm" variant="ghost" onClick={() => setEdit({ ...edit, [c.slug]: { label: c.label, description: c.description } })}>Rename</Button>
                       <Button size="sm" variant="ghost" disabled={busy || i === 0} onClick={() => reorder(i, -1)} aria-label={`Move ${c.label} up`}>↑</Button>
                       <Button size="sm" variant="ghost" disabled={busy || i === categories.length - 1} onClick={() => reorder(i, 1)} aria-label={`Move ${c.label} down`}>↓</Button>
-                      <Button size="sm" variant="ghost" className="text-red-700 dark:text-red-300" onClick={() => setRemove(c)}>Remove</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setRemove(c)}>Remove</Button>
                     </>
                   )}
                 </div>

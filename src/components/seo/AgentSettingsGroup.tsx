@@ -76,7 +76,7 @@ function range(f: AgentSettingField): string {
 }
 
 function Chip({ children, tone = "plain" }: { children: string; tone?: "plain" | "warn" }) {
-  const tones = tone === "warn" ? "bg-amber-50 text-amber-900 ring-amber-600/30 dark:bg-amber-500/10 dark:text-amber-200" : "bg-surface-sunken text-fg-muted ring-line";
+  const tones = tone === "warn" ? "bg-warning-soft text-warning-strong ring-amber-600/30" : "bg-surface-sunken text-fg-muted ring-line";
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${tones}`}>{children}</span>;
 }
 

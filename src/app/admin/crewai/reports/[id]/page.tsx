@@ -30,8 +30,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <AdminHeader title={row.title} description={<span className="flex flex-wrap items-center gap-2"><ReportStatus status={row.status} /> {facts.join(" · ")}{row.runId && <> · <Link className="link" href={`/admin/crewai/runs/${row.runId}`}>report flow run</Link></>}</span>} />
       {sp.existing === "1" && <p role="status" className="mb-4 rounded-md border border-line bg-surface-muted px-3 py-2 text-sm text-fg-muted">The same report was already being generated: this is it.</p>}
       <ReportProgress id={id} initial={{ status: row.status, progress: row.progress, error: row.error }} />
-      {row.error && <p role="alert" className="mb-4 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100">{row.error}</p>}
-      {row.warnings.map((w) => <p key={w} className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">{w}</p>)}
+      {row.error && <p role="alert" className="mb-4 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-strong">{row.error}</p>}
+      {row.warnings.map((w) => <p key={w} className="mb-4 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">{w}</p>)}
       <div className="mb-6"><ReportActions id={id} status={row.status} files={Object.keys(row.files)} kind="console" canEmail /></div>
       {data ? (
         <article aria-label="Report" className="rounded-xl border border-line bg-surface p-4 sm:p-6">
@@ -49,7 +49,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             {deliveries.map((d) => (
               <tr key={d.id}>
                 <td className={td}>{d.recipient}</td>
-                <td className={td}><ReportStatus status={d.status} />{d.error && <span className="mt-1 block text-xs text-red-700 dark:text-red-300">{d.error}</span>}{d.attempts > 1 && <span className="block text-xs text-fg-subtle">{d.attempts} attempts</span>}</td>
+                <td className={td}><ReportStatus status={d.status} />{d.error && <span className="mt-1 block text-xs text-danger">{d.error}</span>}{d.attempts > 1 && <span className="block text-xs text-fg-subtle">{d.attempts} attempts</span>}</td>
                 <td className={td}>{d.mode === "attachment" ? "PDF attached" : "Download link"}</td>
                 <td className={td}>{fmtWhen(d.createdAt)}</td>
                 <td className={td}>{d.sentAt ? fmtWhen(d.sentAt) : "—"}</td>

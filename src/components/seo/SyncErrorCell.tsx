@@ -17,7 +17,7 @@ export function SyncErrorCell({ error, errorCode, correlationId, job }: { error:
       label={`${job} error${errorCode ? ` (${errorCode})` : ""}: full message`}
       trigger={
         <span className="inline-flex max-w-[16rem] items-center gap-1.5 text-left text-xs">
-          {errorCode && <span className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 font-mono text-[0.7rem] font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300">{errorCode}</span>}
+          {errorCode && <span className="shrink-0 rounded bg-danger-soft px-1.5 py-0.5 font-mono text-[0.7rem] font-semibold text-danger">{errorCode}</span>}
           <span className="truncate text-fg-muted">{short}</span>
         </span>
       }
@@ -25,7 +25,7 @@ export function SyncErrorCell({ error, errorCode, correlationId, job }: { error:
       {(mode) => (
         <div className="space-y-2">
           <p className="flex items-center gap-2 text-xs font-semibold text-fg">
-            {errorCode ? <span className="rounded bg-red-50 px-1.5 py-0.5 font-mono text-red-700 dark:bg-red-500/10 dark:text-red-300">{errorCode}</span> : null}
+            {errorCode ? <span className="rounded bg-danger-soft px-1.5 py-0.5 font-mono text-danger">{errorCode}</span> : null}
             <span>{job}</span>
           </p>
           <p className="max-h-60 overflow-auto whitespace-pre-wrap text-xs leading-relaxed text-fg [overflow-wrap:anywhere]">{error}</p>

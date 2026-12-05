@@ -332,7 +332,7 @@ export function PostEditor({
               <ul className="mt-1 list-disc pl-5">{todo.map((i) => <li key={i}>{i}</li>)}</ul>
             </Alert>
           )}
-          {isLive && dirty && <p className="text-sm text-amber-700 dark:text-amber-300">Changes are not public until you click Update.</p>}
+          {isLive && dirty && <p className="text-sm text-warning">Changes are not public until you click Update.</p>}
 
           <label htmlFor="title" className="sr-only">Title</label>
           <textarea id="title" rows={1} value={v.title} maxLength={110} placeholder="Add title"
@@ -345,7 +345,7 @@ export function PostEditor({
             <input id="slug-inline" value={v.slug} onChange={(e) => { setSlugTouched(true); set("slug", slugify(e.target.value)); }}
               className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs" />
             {!SLUG.test(v.slug) ? <span className="text-red-600">lowercase letters, numbers and hyphens</span> : slugAvailable === false ? <span className="text-red-600">already used</span> : null}
-            {isLive && committed.slug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
+            {isLive && committed.slug !== v.slug && <span className="text-warning">The old URL will redirect here.</span>}
           </div>
 
           <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />

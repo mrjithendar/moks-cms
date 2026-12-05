@@ -33,8 +33,8 @@ function Segments({ segs, side }: { segs: Seg[]; side: "both" | "before" | "afte
     <>
       {segs.map((s, i) => {
         const sp = i ? " " : "";
-        if (s.op === "del") return side === "after" ? null : <span key={i}>{sp}<del className="rounded-sm bg-red-100 px-0.5 text-red-900 decoration-red-700/70 dark:bg-red-500/20 dark:text-red-100"><span className="sr-only">[removed: </span>{s.text}<span className="sr-only">]</span></del></span>;
-        if (s.op === "ins") return side === "before" ? null : <span key={i}>{sp}<ins className="rounded-sm bg-emerald-100 px-0.5 text-emerald-950 no-underline dark:bg-emerald-500/20 dark:text-emerald-50"><span className="sr-only">[added: </span>{s.text}<span className="sr-only">]</span></ins></span>;
+        if (s.op === "del") return side === "after" ? null : <span key={i}>{sp}<del className="rounded-sm bg-danger-muted px-0.5 text-danger-strong decoration-red-700/70"><span className="sr-only">[removed: </span>{s.text}<span className="sr-only">]</span></del></span>;
+        if (s.op === "ins") return side === "before" ? null : <span key={i}>{sp}<ins className="rounded-sm bg-success-muted px-0.5 text-emerald-950 no-underline dark:text-emerald-50"><span className="sr-only">[added: </span>{s.text}<span className="sr-only">]</span></ins></span>;
         if (s.linkChange && side !== "before")
           return <span key={i}>{sp}<span className={`rounded-sm px-0.5 underline decoration-2 underline-offset-2 ${s.linkChange === "added" ? "bg-sky-100 decoration-sky-600 dark:bg-sky-500/20" : "bg-red-100 decoration-red-600 dark:bg-red-500/20"}`}>{s.text}</span><span className="ml-1 rounded bg-surface-sunken px-1 font-mono text-[0.7rem] text-fg-subtle">{s.linkChange === "added" ? `→ ${s.href}` : "link removed"}</span></span>;
         return <span key={i}>{sp}{s.href ? <span className="underline decoration-dotted underline-offset-2">{s.text}</span> : s.text}</span>;
@@ -49,7 +49,7 @@ function DiffBody({ c, mode }: { c: Change; mode: "auto" | "inline" | "split" })
     return (
       <pre className="overflow-x-auto rounded-lg border border-line bg-surface-muted p-3 text-xs leading-5">
         {d.lines!.map((l, i) => (
-          <div key={i} className={l.op === "ins" ? "bg-emerald-100 dark:bg-emerald-500/15" : l.op === "del" ? "bg-red-100 line-through decoration-red-700/50 dark:bg-red-500/15" : ""}>
+          <div key={i} className={l.op === "ins" ? "bg-success-muted" : l.op === "del" ? "bg-danger-muted line-through decoration-red-700/50" : ""}>
             <span aria-hidden="true" className="mr-2 select-none text-fg-subtle">{l.op === "ins" ? "+" : l.op === "del" ? "−" : " "}</span>
             {l.op === "ins" && <span className="sr-only">added line: </span>}
             {l.op === "del" && <span className="sr-only">removed line: </span>}
@@ -91,7 +91,7 @@ function Serp({ title, description, url, label }: { title: string; description: 
           <p className="truncate text-xs text-[#4d5156] dark:text-[#bdc1c6]">{host}</p>
           <p className={`mt-0.5 text-[#1a0dab] dark:text-[#8ab4f8] ${dev === "desktop" ? "text-xl leading-snug" : "text-lg leading-snug"}`}>{p[dev].title.text}</p>
           <p className="mt-1 text-sm leading-snug text-[#4d5156] dark:text-[#bdc1c6]">{p[dev].description.text}</p>
-          {(p[dev].title.truncated || p[dev].description.truncated) && <p className="mt-1 text-[0.7rem] text-amber-800 dark:text-amber-300">Likely truncated on {dev}.</p>}
+          {(p[dev].title.truncated || p[dev].description.truncated) && <p className="mt-1 text-[0.7rem] text-warning">Likely truncated on {dev}.</p>}
         </figure>
       ))}
     </div>
@@ -240,7 +240,7 @@ export function DiffReview({ draft: initial, article, base, evidence, submission
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold text-fg tabular-nums">{changes.length} change{changes.length === 1 ? "" : "s"}</span>
           <span className="text-fg-muted">{sum.breakdownLabel}</span>
-          <span className="tabular-nums"><span className="text-emerald-800 dark:text-emerald-300">+{sum.plusWords}</span> / <span className="text-red-800 dark:text-red-300">−{sum.minusWords}</span> words</span>
+          <span className="tabular-nums"><span className="text-success">+{sum.plusWords}</span> / <span className="text-danger">−{sum.minusWords}</span> words</span>
           {sum.linksAdded > 0 && <span className="tabular-nums text-fg-muted">{sum.linksAdded} link{sum.linksAdded === 1 ? "" : "s"} added</span>}
           {sum.metadataChanged > 0 && <span className="text-fg-muted">{sum.metadataChanged} metadata field{sum.metadataChanged === 1 ? "" : "s"}</span>}
           <span className="ml-auto font-medium tabular-nums text-fg" aria-live="polite">{accepted} of {changes.length} accepted{pending ? ` · ${pending} undecided` : ""}</span>
@@ -252,7 +252,7 @@ export function DiffReview({ draft: initial, article, base, evidence, submission
       </div>
 
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
-      {initial.flags.length > 0 && <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10"><FlagList flags={initial.flags} /></div>}
+      {initial.flags.length > 0 && <div className="mb-4 rounded-xl border border-warning-line bg-warning-soft p-3"><FlagList flags={initial.flags} /></div>}
       {initial.failureReason && status === "ready_for_review" && <div className="mb-4"><Alert tone="info">{initial.failureReason}</Alert></div>}
 
       {(titleChange || metaChange) && (
@@ -380,8 +380,8 @@ function PublishedPanel({ initial, submissions, onRollback }: { initial: ReviewP
     <section aria-labelledby="pub-h" className="mt-8 rounded-xl border border-line bg-surface p-4">
       <h2 id="pub-h" className="font-semibold text-fg">{initial.status === "rolled_back" ? "Rolled back" : "Published"}{initial.decidedBy ? ` by ${initial.decidedBy}` : ""}{initial.decidedAt ? <>, <LocalTime iso={initial.decidedAt} /></> : ""}</h2>
       <h3 className="mt-3 text-sm font-semibold text-fg">Live-page verification: {v?.state ?? "pending"}{v?.attempts ? ` (attempt ${v.attempts})` : ""}</h3>
-      {v?.checks && <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">{v.checks.map((c) => <li key={c.key} className={c.ok ? "text-emerald-800 dark:text-emerald-300" : "text-red-800 dark:text-red-300"}><span aria-hidden="true">{c.ok ? "✓" : "✕"}</span> <span className="sr-only">{c.ok ? "passed" : "failed"}: </span>{c.key.replace(/_/g, " ")} — {c.detail}</li>)}</ul>}
-      {v?.state === "failed" && <p className="mt-2 text-sm text-red-800 dark:text-red-200">Nothing was submitted to search engines.</p>}
+      {v?.checks && <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">{v.checks.map((c) => <li key={c.key} className={c.ok ? "text-success" : "text-danger"}><span aria-hidden="true">{c.ok ? "✓" : "✕"}</span> <span className="sr-only">{c.ok ? "passed" : "failed"}: </span>{c.key.replace(/_/g, " ")} — {c.detail}</li>)}</ul>}
+      {v?.state === "failed" && <p className="mt-2 text-sm text-danger-strong">Nothing was submitted to search engines.</p>}
       <h3 className="mt-4 text-sm font-semibold text-fg">Search engines</h3>
       {submissions.length ? (
         <ol className="mt-1 space-y-1 text-sm text-fg-muted">

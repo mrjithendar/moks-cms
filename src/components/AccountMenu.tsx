@@ -168,7 +168,7 @@ function Menu({ name, email, image, staff }: { name: string; email: string; imag
               <SignOutIcon className="h-4 w-4" /> {signingOut ? "Signing out…" : "Sign out"}
             </button>
             {signOutError && (
-              <p role="alert" className="px-3 pb-2 pt-1 text-xs text-red-700 dark:text-red-300">
+              <p role="alert" className="px-3 pb-2 pt-1 text-xs text-danger">
                 {signOutError}
               </p>
             )}

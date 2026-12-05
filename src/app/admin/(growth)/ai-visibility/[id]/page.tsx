@@ -32,7 +32,7 @@ export default async function PromptPage({ params }: { params: Promise<{ id: str
                   {a.error === NO_AI_OVERVIEW && <Badge>no AI Overview</Badge>}
                   {a.error && a.error !== NO_AI_OVERVIEW && <Badge t="amber" title={a.error}>error</Badge>}
                 </div>
-                {a.error && a.error !== NO_AI_OVERVIEW && <p className="mt-2 text-sm text-red-800 [overflow-wrap:anywhere] dark:text-red-300">{a.error}</p>}
+                {a.error && a.error !== NO_AI_OVERVIEW && <p className="mt-2 text-sm text-danger [overflow-wrap:anywhere]">{a.error}</p>}
                 {a.answer && (
                   <details className="mt-2">
                     <summary className="cursor-pointer text-sm text-fg-muted">Answer</summary>

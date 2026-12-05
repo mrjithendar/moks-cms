@@ -20,8 +20,8 @@ export type ReportOptions = {
 export type ReportDefaults = { title?: string; preset?: string; start?: string; end?: string; categories?: string[]; crews?: string[] | "all"; flows?: string[] | "all"; sources?: string[] | "all"; email?: boolean };
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  ok: { label: "available", cls: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200" },
-  empty: { label: "no data yet", cls: "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200" },
+  ok: { label: "available", cls: "bg-success-muted text-success-strong" },
+  empty: { label: "no data yet", cls: "bg-warning-muted text-warning-strong" },
   unavailable: { label: "not available", cls: "bg-surface-sunken text-fg-muted" },
 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

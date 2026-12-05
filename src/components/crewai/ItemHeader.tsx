@@ -34,7 +34,7 @@ export function ItemHeader({ item, categories, facts, extra }: { item: CatalogIt
             {item.definition === "spec" && <> · v{item.version}</>} · {item.runs.total} run{item.runs.total === 1 ? "" : "s"} · changed <Ago iso={item.updatedAt} />{item.updatedBy ? ` by ${item.updatedBy}` : ""}
             {facts ? <> · {facts}</> : null}
           </p>
-          {!item.enabled && !item.deletedAt && item.disabledReason && <p className="text-sm text-amber-800 dark:text-amber-200">Switched off: {item.disabledReason}</p>}
+          {!item.enabled && !item.deletedAt && item.disabledReason && <p className="text-sm text-warning-strong">Switched off: {item.disabledReason}</p>}
           {item.deletedAt && <p className="text-sm text-fg-muted">Deleted <Ago iso={item.deletedAt} />. Its run history stays; restore it to edit or run it again.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -55,7 +55,7 @@ export function SpecVersionList({ versions, current, restore }: { versions: { ve
         <li key={v.version} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm">
           <div>
             <span className="font-medium text-fg">v{v.version}</span>
-            {v.version === current && <span className="ml-2 text-xs text-emerald-700 dark:text-emerald-300">current</span>}
+            {v.version === current && <span className="ml-2 text-xs text-success">current</span>}
             {v.note && <p className="text-xs text-fg [overflow-wrap:anywhere]">{v.note}</p>}
             <p className="text-xs text-fg-subtle">{v.createdBy ?? "?"} · <Ago iso={v.createdAt} /></p>
           </div>

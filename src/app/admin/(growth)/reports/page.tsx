@@ -69,7 +69,7 @@ export default async function ReportsPage() {
               <tr key={d.id}>
                 <td className={td}>{d.reportTitle}</td>
                 <td className={td}>{d.recipient}</td>
-                <td className={td}><ReportStatus status={d.status} />{d.error && <span className="mt-1 block text-xs text-red-700 dark:text-red-300">{d.error}</span>}</td>
+                <td className={td}><ReportStatus status={d.status} />{d.error && <span className="mt-1 block text-xs text-danger">{d.error}</span>}</td>
                 <td className={td}>{d.mode === "attachment" ? "PDF attached" : "Download link"}</td>
                 <td className={td}>{fmtWhen(d.createdAt)}</td>
                 <td className={td}>{d.sentAt ? fmtWhen(d.sentAt) : "—"}</td>

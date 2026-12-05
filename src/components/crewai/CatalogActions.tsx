@@ -89,7 +89,7 @@ export function CatalogActions({ item, compact = false }: { item: ActionItem; co
       ) : (
         <div className="flex flex-wrap gap-2">
           {actions.map((a) => (
-            <Button key={a.label} variant={"danger" in a && a.danger ? "ghost" : "secondary"} disabled={busy} onClick={a.onClick} className={"danger" in a && a.danger ? "text-red-700 dark:text-red-300" : ""}>
+            <Button key={a.label} variant={"danger" in a && a.danger ? "ghost" : "secondary"} disabled={busy} onClick={a.onClick} className={"danger" in a && a.danger ? "text-danger" : ""}>
               {a.label}
             </Button>
           ))}

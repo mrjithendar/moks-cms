@@ -299,7 +299,7 @@ function SectionList({
 
   const count = (n: number | undefined) =>
     n ? (
-      <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-500/20 dark:text-red-200">
+      <span className="shrink-0 rounded-full bg-danger-muted px-1.5 py-0.5 text-xs font-semibold text-danger-strong">
         {n}
         <span className="sr-only"> problems</span>
       </span>

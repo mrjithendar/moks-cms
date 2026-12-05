@@ -104,7 +104,7 @@ export function RunFlowButton({ flow, label, schema, initial = {}, blocked = nul
         ) : schema ? (
           <ParamsForm schema={schema} value={inputs} onChange={setInputs} idPrefix={`run-${flow}`} />
         ) : null}
-        {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       </Dialog>
     </>
   );

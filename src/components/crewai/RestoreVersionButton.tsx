@@ -37,7 +37,7 @@ export function RestoreVersionButton({ kind, itemKey, version }: { kind: Catalog
         }}
       >
         <p>Its spec is saved again as a new version (the SEO agent checks it first). Nothing in between is lost.</p>
-        {error && <p className="text-red-700 dark:text-red-300">{error}</p>}
+        {error && <p className="text-danger">{error}</p>}
       </ConfirmDialog>
     </>
   );

@@ -137,7 +137,7 @@ export function CommentItem({
               <time dateTime={c.createdAt}>{formatTime(c.createdAt)}</time>
             </a>
             {c.editedAt && <span className="text-fg-subtle" title={`Edited ${formatTime(c.editedAt)}`}>· edited</span>}
-            {c.pending && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">Awaiting approval · only you can see this</span>}
+            {c.pending && <span className="rounded-full bg-warning-muted px-2 py-0.5 text-xs font-semibold text-warning-strong">Awaiting approval · only you can see this</span>}
           </header>
           {c.replyTo && (
             <p className="mt-1 text-xs text-fg-subtle">

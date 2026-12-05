@@ -338,7 +338,14 @@ describe("runtime settings (shown on Integrations, Bookings, Payments, Storage a
 
     await expect(saveRuntimeGroup(author, "analytics", { GA4_MEASUREMENT_ID: "G-ADMIN123" })).rejects.toMatchObject({ status: 403 });
     await expect(saveRuntimeGroup(admin, "analytics", { GA4_MEASUREMENT_ID: "UA-123" })).rejects.toMatchObject({ issues: [expect.stringMatching(/GA4/)] });
-    await expect(saveRuntimeGroup(admin, "avatars", { AVATAR_MAX_BYTES: "5" })).rejects.toMatchObject({ issues: [expect.stringMatching(/whole number/)] });
+    // Entered in MB (UI polish phase 4), checked and stored in bytes.
+    await expect(saveRuntimeGroup(admin, "avatars", { AVATAR_MAX_BYTES: "50" })).rejects.toMatchObject({ issues: [expect.stringMatching(/from 0\.0625 to 10 MB/)] });
+
+    // An inverted checkbox ("Offer this site's own media library"): unticked stores the …_DISABLED switch, ticked clears it.
+    await saveRuntimeGroup(admin, "video-destinations", { VIDEO_DEST_R2_DISABLED: "" });
+    expect((await effectiveEnv()).VIDEO_DEST_R2_DISABLED).toBe("true");
+    await saveRuntimeGroup(admin, "video-destinations", { VIDEO_DEST_R2_DISABLED: "true" });
+    expect((await effectiveEnv()).VIDEO_DEST_R2_DISABLED).toBeFalsy();
 
     await saveRuntimeGroup(admin, "verification", { GOOGLE_SITE_VERIFICATION: "abcdefghij123, klmnopqrst456" });
     await saveRuntimeGroup(admin, "analytics", { GA4_MEASUREMENT_ID: "G-ADMIN123", CONSENT_DEFAULT: "strict", ADS_TXT: "google.com, pub-1, DIRECT, f08c47fec0942fa0" });

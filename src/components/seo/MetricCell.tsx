@@ -61,7 +61,7 @@ export function MetricCell({ articleId, metric, value, run, title }: { articleId
       {() => (
         <div>
           <p className="font-semibold text-fg">{metric === "score" ? `Audit score ${value}` : `${value} ${LABEL[metric]}`}</p>
-          {error && <p role="alert" className="mt-1 text-red-700 dark:text-red-300">{error}</p>}
+          {error && <p role="alert" className="mt-1 text-danger">{error}</p>}
           {!data && !error && <p className="mt-1 text-fg-subtle">Loading…</p>}
           {data?.score && (
             <div className="mt-2">

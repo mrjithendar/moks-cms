@@ -6,7 +6,7 @@ import { Popover } from "./Popover";
 
 /** The site's SEO health score with an explained breakdown (each input, its score and weight). */
 export function HealthScore({ score, inputs }: { score: number | null; inputs: HealthInput[] }) {
-  const tone = score === null ? "text-fg-subtle" : score >= 80 ? "text-emerald-700 dark:text-emerald-300" : score >= 60 ? "text-amber-700 dark:text-amber-300" : "text-red-700 dark:text-red-300";
+  const tone = score === null ? "text-fg-subtle" : score >= 80 ? "text-success" : score >= 60 ? "text-warning" : "text-danger";
   const measured = inputs.filter((i) => i.score !== null);
   const total = measured.reduce((s, i) => s + i.weight, 0);
   return (

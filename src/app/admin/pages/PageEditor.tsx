@@ -170,7 +170,7 @@ export function PageEditor({
             <label htmlFor="slug" className="sr-only">URL slug</label>
             <input id="slug" value={v.slug} onChange={(e) => { setTouched(true); set("slug", slugify(e.target.value)); }}
               className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs" />
-            {originalSlug && originalSlug !== v.slug && <span className="text-amber-700 dark:text-amber-300">The old URL will redirect here.</span>}
+            {originalSlug && originalSlug !== v.slug && <span className="text-warning">The old URL will redirect here.</span>}
           </div>
           <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, pageSlug: originalSlug, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
         </div>

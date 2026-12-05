@@ -21,7 +21,7 @@ export function LinkDecision({ draftId, changeId, decision }: { draftId: string;
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant={decision === "accepted" ? "primary" : "secondary"} aria-pressed={decision === "accepted"} loading={busy === "accepted"} onClick={() => set(decision === "accepted" ? "pending" : "accepted")}>{decision === "accepted" ? "✓ Accepted" : "Accept"}</Button>
       <Button size="sm" variant={decision === "rejected" ? "danger" : "secondary"} aria-pressed={decision === "rejected"} loading={busy === "rejected"} onClick={() => set(decision === "rejected" ? "pending" : "rejected")}>{decision === "rejected" ? "✕ Rejected" : "Reject"}</Button>
-      {error && <span role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
     </div>
   );
 }
