@@ -179,15 +179,24 @@ async function runTest(id: IntegrationId, deps: TestDeps): Promise<{ ok: boolean
       return r ? { ok: r.ok, detail: r.message } : { ok: false, detail: "Not configured." };
     }
     case "dataforseo": {
-      // The account endpoint is free (no metered request): it proves the login works and shows the balance.
-      const { dfsCredentials } = await import("../seo-intel/dataforseo");
+      // Two free requests (nothing metered). The account endpoint proves the login works and shows the balance, but it
+      // answers even for an account DataForSEO has not verified yet, whose every data request is refused (HTTP 403,
+      // 40104). The API status endpoint is refused the same way, so it shows whether the jobs can buy anything.
+      const { dfsCredentials, dfsRefusal } = await import("../seo-intel/dataforseo");
       const creds = dfsCredentials(deps.env);
       if (!creds) return { ok: false, detail: "DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are not set." };
-      const res = await (deps.fetchImpl ?? fetch)("https://api.dataforseo.com/v3/appendix/user_data", { headers: { Authorization: `Basic ${Buffer.from(`${creds.login}:${creds.password}`).toString("base64")}` }, signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) return { ok: false, detail: res.status === 401 ? "DataForSEO refused the login (401)." : `DataForSEO answered HTTP ${res.status}.` };
-      const body = (await res.json().catch(() => ({}))) as { status_code?: number; tasks?: { result?: { money?: { balance?: number } }[] }[] };
+      const get = (path: string) =>
+        (deps.fetchImpl ?? fetch)(`https://api.dataforseo.com/v3/${path}`, { headers: { Authorization: `Basic ${Buffer.from(`${creds.login}:${creds.password}`).toString("base64")}` }, signal: AbortSignal.timeout(10_000) });
+      const res = await get("appendix/user_data");
+      const body = (await res.json().catch(() => null)) as { status_code?: number; tasks?: { result?: { money?: { balance?: number } }[] }[] } | null;
+      if (!res.ok) return { ok: false, detail: dfsRefusal(res.status, body).message };
+      if (body?.status_code !== 20000) return { ok: false, detail: `DataForSEO status ${body?.status_code ?? "unknown"}.` };
       const balance = body.tasks?.[0]?.result?.[0]?.money?.balance;
-      return body.status_code === 20000 ? { ok: true, detail: `Login works${typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : ""}.` } : { ok: false, detail: `DataForSEO status ${body.status_code ?? "unknown"}.` };
+      const login = `Login works${typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : ""}`;
+      const probe = await get("appendix/status");
+      const probeBody = (await probe.json().catch(() => null)) as { status_code?: number } | null;
+      if (!probe.ok || probeBody?.status_code !== 20000) return { ok: false, detail: `${login}, but data requests are refused: ${dfsRefusal(probe.status, probeBody).message}` };
+      return { ok: true, detail: `${login}; data requests are accepted.` };
     }
     case "rag": {
       const { currentRagConfig } = await import("../rag/sync");
