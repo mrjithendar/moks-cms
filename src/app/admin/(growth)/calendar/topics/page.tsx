@@ -19,6 +19,8 @@ const STATUSES = [
   { id: "rejected", label: "Rejected" },
 ] as const;
 const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea" };
+/** Why a source gave nothing in a run (D-174), by source. */
+const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas" };
 
 const when = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
 
@@ -67,11 +69,21 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
           <ul className="mt-2 divide-y divide-line text-sm text-fg-muted">
             {runs.map((r) => (
               <li key={`${r.at}-${r.runId}`} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>
+                <span className="min-w-0 flex-1">
                   {when(r.at, tz)}: {r.status}
+                  {r.trigger === "schedule" && " (scheduled)"}
                   {r.topics !== null && `, ${r.topics} topics (${r.created ?? 0} new, ${r.updated ?? 0} seen before)`}
                   {Object.keys(r.counts).length > 0 && ` · ${Object.entries(r.counts).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(", ")}`}
                   {r.error && ` · ${r.error}`}
+                  {Object.keys(r.notes).length > 0 && (
+                    <span className="mt-1 block space-y-0.5 text-xs text-fg-subtle">
+                      {Object.entries(r.notes).map(([k, v]) => (
+                        <span key={k} className="block [overflow-wrap:anywhere]">
+                          {NOTE_LABEL[k] ?? k}: {v}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </span>
                 {r.runId && (
                   <Link className="underline" href={`/admin/crewai/runs/${r.runId}`}>

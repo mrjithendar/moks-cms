@@ -156,12 +156,12 @@ export async function pipelineRows(db?: Db): Promise<PipelineRow[]> {
   });
 }
 
-export type DiscoveryRun = { at: string; status: string; topics: number | null; created: number | null; updated: number | null; error: string | null; runId: string | null; counts: Record<string, number> };
+export type DiscoveryRun = { at: string; status: string; trigger: string; topics: number | null; created: number | null; updated: number | null; error: string | null; runId: string | null; counts: Record<string, number>; notes: Record<string, string> };
 
 /** The last discovery runs (seo_sync_jobs rows the flow writes on finish). */
 export async function discoveryRuns(limit = 30, db?: Db): Promise<DiscoveryRun[]> {
   db ??= await getDb();
-  return rowsOf<{ started_at: string; status: string; error: string | null; correlation_id: string | null; detail: { topics?: number; created?: number; updated?: number; counts?: Record<string, number> } | null }>(
-    await db.execute(sql`select started_at, status, error, correlation_id, detail from seo_sync_jobs where job_type = 'editorial_discovery' order by started_at desc limit ${limit}`),
-  ).map((r) => ({ at: iso(r.started_at)!, status: r.status, topics: r.detail?.topics ?? null, created: r.detail?.created ?? null, updated: r.detail?.updated ?? null, error: r.error, runId: r.correlation_id, counts: r.detail?.counts ?? {} }));
+  return rowsOf<{ started_at: string; status: string; trigger: string; error: string | null; correlation_id: string | null; detail: { topics?: number; created?: number; updated?: number; counts?: Record<string, number>; notes?: Record<string, string> } | null }>(
+    await db.execute(sql`select started_at, status, trigger, error, correlation_id, detail from seo_sync_jobs where job_type = 'editorial_discovery' order by started_at desc limit ${limit}`),
+  ).map((r) => ({ at: iso(r.started_at)!, status: r.status, trigger: r.trigger, topics: r.detail?.topics ?? null, created: r.detail?.created ?? null, updated: r.detail?.updated ?? null, error: r.error, runId: r.correlation_id, counts: r.detail?.counts ?? {}, notes: r.detail?.notes ?? {} }));
 }

@@ -196,5 +196,58 @@ describe("discovery callbacks", () => {
     const [row] = rowsOf<{ status: string; error: string; detail: { topics: number } }>(await db.execute(sql`select status, error, detail from seo_sync_jobs where job_type = 'editorial_discovery'`));
     expect(row).toMatchObject({ status: "partial", error: "X: no credits", detail: { topics: 3 } });
   });
+
+  it("keeps the run's notes and names a scheduled run as scheduled, a manual one by its person (D-174)", async () => {
+    const cron = "00000000-0000-4000-8000-0000000000c1";
+    const manual = "00000000-0000-4000-8000-0000000000a1";
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${cron}::uuid, 'editorial_discovery_flow', 'site', 'succeeded', 'cron', 'schedule:editorial-discovery')`);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${manual}::uuid, 'editorial_discovery_flow', 'site', 'running', 'manual', 'owner@example.com')`);
+    await discovery.discoveryFinish({ runId: cron, status: "succeeded", topics: 0, notes: { x: "No searches and no places are set in Topic discovery: there was nothing to ask X." } }, NOW);
+    await discovery.discoveryFinish({ runId: manual, status: "succeeded", topics: 1 }, NOW);
+    const rows = rowsOf<{ correlation_id: string; trigger: string; actor: string; detail: { notes?: Record<string, string> } }>(await db.execute(sql`select correlation_id, trigger, actor, detail from seo_sync_jobs where job_type = 'editorial_discovery'`));
+    expect(rows.find((r) => r.correlation_id === cron)).toMatchObject({ trigger: "schedule", actor: "seo-agent", detail: { notes: { x: expect.stringContaining("nothing to ask X") } } });
+    expect(rows.find((r) => r.correlation_id === manual)).toMatchObject({ trigger: "manual", actor: "owner@example.com" });
+    expect(rows.find((r) => r.correlation_id === manual)!.detail.notes).toBeUndefined();
+    const { discoveryRuns } = await import("@/lib/editorial/overview");
+    expect((await discoveryRuns()).find((r) => r.runId === cron)).toMatchObject({ trigger: "schedule", notes: { x: expect.any(String) } });
+  });
+
+  it("says why Search Console gaps and content ideas found nothing, and reports a failure instead of 0 (D-174)", async () => {
+    await discovery.saveDiscoverySettings({ ...(await discovery.getDiscoverySettings()), enabled: true }, null);
+    const none = await discovery.discoverySeoSignals();
+    expect(none).toMatchObject({ gaps: [], ideas: [], errors: [], notes: { gaps: expect.stringContaining("No Search Console data yet"), ideas: expect.stringContaining("No content idea") } });
+
+    // Two clusters: one with demand that already ranks in the top 15, one ranking below 15 without enough demand.
+    const day = (n: number) => new Date(Date.UTC(2027, 5, 14 - n)).toISOString().slice(0, 10);
+    for (let i = 0; i < 3; i++) {
+      await db.execute(sql`insert into seo_gsc_query_daily (date, page, query, search_type, device, country, clicks, impressions, ctr, position) values
+        (${day(i)}, '/blog/a', 'istio ambient mode', 'web', 'all', 'all', 2, 40, 0.05, 6),
+        (${day(i)}, '/blog/b', 'kong gateway plugins', 'web', 'all', 'all', 0, 7, 0, 31)`);
+    }
+    await db.execute(sql`insert into seo_query_clusters (query, cluster_id, parent_topic) values ('istio ambient mode', 1, 'istio ambient'), ('kong gateway plugins', 2, 'kong gateway')`);
+    const below = await discovery.discoverySeoSignals();
+    expect(below.gaps).toEqual([]);
+    expect(below.notes.gaps).toContain('"kong gateway", has 21');
+    expect(below.notes.gaps).toContain("1 cluster reaches 50 impressions but already ranks in the top 15");
+    expect(below.notes.gaps).toContain("Scoring & rules");
+
+    const kw = await import("@/lib/seo-intel/keywords");
+    const spy = vi.spyOn(kw, "contentGaps").mockRejectedValueOnce(new Error("relation missing"));
+    const failed = await discovery.discoverySeoSignals();
+    expect(failed.errors).toEqual(["Search Console gaps failed: relation missing"]);
+    expect(failed.notes.gaps).toBeUndefined();
+    spy.mockRestore();
+  });
+
+  it("plans with the spike-topic switch and the number of content sources switched on (D-174)", async () => {
+    const seo = await getSeoSettings();
+    await saveSeoSettings({ ...seo, x: { ...seo.x, topics: ["Terraform | terraform"] } } as never, "admin");
+    const s = await discovery.getDiscoverySettings();
+    await discovery.saveDiscoverySettings({ ...s, enabled: true, x: { ...s.x, useSpikeTopics: false } }, null);
+    await db.execute(sql`insert into news_sources (name, type, url, enabled) values ('K8s blog', 'rss', 'https://kubernetes.io/feed.xml', true), ('Old', 'rss', 'https://example.com/feed.xml', false)`);
+    const p = await discovery.discoveryPlan({ env: xEnv, now: NOW });
+    expect(p.x).toMatchObject({ useSpikeTopics: false, spikeTopics: 1, queries: [] });
+    expect(p.news.sources).toBe(1);
+  });
 });
 

@@ -475,6 +475,42 @@ export async function contentGaps(p: KwParams): Promise<ContentGapRow[]> {
   return (await contentGapsPage({ ...p, offset: 0 })).rows;
 }
 
+/**
+ * Why `contentGaps` found nothing, in words (topic discovery's run log, D-174): no Search Console data, no query
+ * clusters, or no cluster with enough impressions that ranks below position 15, with the closest one's numbers.
+ */
+export async function contentGapsEmptyReason(p: KwParams): Promise<string> {
+  const db = await getDb();
+  const s = await getSeoSettings();
+  const asOf = await latest(db);
+  if (!asOf) return "No Search Console data yet: the Search Console sync has not stored any queries.";
+  const min = s.thresholds.gapMinImpressions;
+  const start = addDays(asOf, -(p.days - 1));
+  const [r] = rowsOf<{ clusters: number; answered: number; top_topic: string | null; top_impressions: number | null }>(
+    await db.execute(sql`
+      with q as (
+        select d.query, sum(d.impressions)::float8 as impressions,
+          sum(d.position * d.impressions) filter (where d.position is not null) / nullif(sum(d.impressions) filter (where d.position is not null), 0) as position
+        from seo_gsc_query_daily d where d.search_type = 'web' and d.date between ${start} and ${asOf} group by d.query),
+      g as (
+        select c.cluster_id, c.parent_topic, sum(q.impressions)::float8 as impressions, min(q.position) as best
+        from q join seo_query_clusters c on c.query = q.query
+        where not exists (select 1 from seo_keyword_ignores i where i.query = q.query)
+        group by c.cluster_id, c.parent_topic),
+      unanswered as (select parent_topic, impressions from g where best > 15 order by impressions desc, parent_topic asc limit 1)
+      select (select count(*)::int from g) as clusters,
+        (select count(*)::int from g where impressions >= ${min} and best <= 15) as answered,
+        (select parent_topic from unanswered) as top_topic, (select impressions from unanswered) as top_impressions`),
+  );
+  if (!r || Number(r.clusters) === 0) return `No query clusters for the ${p.days} days to ${asOf}: the keywords refresh groups Search Console queries into clusters.`;
+  const parts = [`No query cluster has ${min} impressions or more in the ${p.days} days to ${asOf} while its best position is below 15.`];
+  parts.push(r.top_topic ? `The largest one ranking below 15, "${r.top_topic}", has ${Math.round(Number(r.top_impressions ?? 0))}.` : "Every cluster already has a page in the top 15.");
+  const answered = Number(r.answered);
+  if (answered) parts.push(`${answered} ${answered === 1 ? "cluster reaches" : "clusters reach"} ${min} impressions but already ${answered === 1 ? "ranks" : "rank"} in the top 15.`);
+  parts.push(`The minimum is in Scoring & rules ("Minimum demand for a content-gap recommendation").`);
+  return parts.join(" ");
+}
+
 export async function clusterSummary(db: Db) {
   return rowsOf<{ cluster_id: number; parent_topic: string; n: number }>(await db.execute(sql`select cluster_id, parent_topic, count(*)::int as n from seo_query_clusters group by 1, 2 order by n desc, parent_topic limit 200`)).map((r) => ({ id: Number(r.cluster_id), parent: r.parent_topic, n: Number(r.n) }));
 }

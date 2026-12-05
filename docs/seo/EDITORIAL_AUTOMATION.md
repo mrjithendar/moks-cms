@@ -99,6 +99,20 @@ X capability states: available, rate_limited, not_permitted, needs_user_context,
 (setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
 checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `seo_trend_snapshots` (no post text).
 
+Empty sources say why (D-174). A source that is on but finds nothing leaves a note in the run log and on the run's row
+(`seo_sync_jobs.detail.notes`, keys `x`, `news`, `gaps`, `ideas`), shown under each run on Topics and in Settings →
+Topic discovery:
+
+| Source | Note when it finds nothing |
+|---|---|
+| X | no bearer token; no searches and no places (and "Also search the X topic spikes topics" off, with how many there are); the endpoints are closed to the account; requests answered but no topic |
+| News | no content source switched on; no new or updated story since the last run (with the items fetched) |
+| Search Console gaps | no Search Console data; no query clusters; no cluster at the minimum demand below position 15, with the largest such cluster and how many reach it but rank in the top 15 (`keywords.ts contentGapsEmptyReason`) |
+| Content ideas | none waiting (new or saved) |
+
+A Search Console gaps failure is reported (`errors`, the run ends `partial`) instead of counting as 0 gaps. The run's
+row records `trigger` `schedule` for a scheduled run and `manual` with the person for any other (from `seo_flow_runs`).
+
 ## Topic validation (D-161)
 
 A quality gate inside `shortlist` (lib/editorial/validation.ts): a topic that passes the owner's selection rules, or

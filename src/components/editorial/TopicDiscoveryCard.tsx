@@ -22,7 +22,9 @@ const PILL: Record<XCapabilityState, string> = { available: "ok", rate_limited: 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 const fmt = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "never");
 
-type Run = { status: string; at: string; error: string | null; topics: number | null; created: number | null; updated: number | null };
+type Run = { status: string; at: string; error: string | null; topics: number | null; created: number | null; updated: number | null; notes?: Record<string, string> };
+/** Why a source gave nothing in a run (D-174), by source. */
+const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas" };
 
 /**
  * Editorial calendar → Settings → Topic discovery (D-150): the switch, the sources (X trends and searches, the content
@@ -186,6 +188,15 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
                 {fmt(r.at, timeZone)}: {r.status}
                 {r.topics !== null && `, ${r.topics} topics (${r.created ?? 0} new, ${r.updated ?? 0} seen before)`}
                 {r.error && ` (${r.error})`}
+                {r.notes && Object.keys(r.notes).length > 0 && (
+                  <span className="mt-0.5 block space-y-0.5 text-xs text-fg-subtle">
+                    {Object.entries(r.notes).map(([k, v]) => (
+                      <span key={k} className="block [overflow-wrap:anywhere]">
+                        {NOTE_LABEL[k] ?? k}: {v}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
