@@ -115,15 +115,17 @@ async function cover(): Promise<{ src: string; alt: string; width: number; heigh
 
 /** A calendar item whose draft the crew has written into its post (with a cover unless `withCover` is false). */
 async function draftedItem(opts: { title?: string; date?: string; time?: string; brief?: Record<string, unknown>; withCover?: boolean } = {}) {
-  const id = (await cal.createItemWithMeta({ title: opts.title ?? "Debugging Kubernetes DNS timeouts in EKS clusters", category: "kubernetes", ...(opts.date ? { targetDate: opts.date } : {}), ...(opts.time ? { targetTime: opts.time } : {}) }, { source: "manual", brief: opts.brief ?? {} }))!;
+  const title = opts.title ?? "Debugging Kubernetes DNS timeouts in EKS clusters";
+  const id = (await cal.createItemWithMeta({ title, category: "kubernetes", ...(opts.date ? { targetDate: opts.date } : {}), ...(opts.time ? { targetTime: opts.time } : {}) }, { source: "manual", brief: opts.brief ?? {} }))!;
   const { postId } = await cal.createDraftFromItem(id, ADMIN);
   const image = opts.withCover === false ? null : await cover();
   await db.execute(sql`
     update post set
       body = ${"## Why DNS times out\n\nCoreDNS answers slowly when ndots is high and search domains multiply every lookup.\n\n## Fix it\n\nLower ndots in the pod spec and verify with `kubectl exec`."},
-      description = ${"Why DNS lookups time out in EKS clusters, and how lowering ndots and checking CoreDNS fixes it for good."},
+      description = ${`${title}: what goes wrong, how to fix it and how to check that the fix holds.`},
       featured_image = ${image ? JSON.stringify(image) : null}::jsonb
     where id = ${postId}`);
+  // Each item's description is its own (from its title): two live posts may not share one (lib/post-duplicates.ts).
   await pipeline.moveTo(id, "article_drafted", { actor: "test" });
   return { id, postId };
 }

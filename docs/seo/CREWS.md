@@ -207,9 +207,9 @@ look anyway).
 | Researcher (Sonnet, ≤ 10 turns) | Related site articles and the specific official doc pages per outline section; exact commands, versions, limits; names the sections it found no source for; lists every source URL | vector_search, read_article, fetch_allowlisted_docs |
 | Technical writer (Opus) | Full MDX draft per STYLE_GUIDE.md from the research and the author's first-hand notes, to the brief's reading time (or 1,500–2,500 words), minimal working code | read_article |
 | Technical reviewer (Opus) | Commands, flags, versions against the sources; unsourced → `needs_fact_check`; corrects without shortening | fetch_allowlisted_docs |
-| SEO editor | Title ≤ 60, meta 120–155, heading plan for the target queries, ≤ 3 internal links to existing paths, **metadata JSON only** (`SeoMetadata`, no body) | gsc_queries_for_topic, vector_search |
+| SEO editor | Title ≤ 60, meta 120–155, an optional `seo_title` ≤ 60 when the title is longer, heading plan for the target queries, ≤ 3 internal links to existing paths, **metadata JSON only** (`SeoMetadata`, no body) | gsc_queries_for_topic, vector_search |
 
-Output: `NewArticleDraft` (title, slug_suggestion, meta_description, outline, body_mdx, code_blocks, sources[],
+Output: `NewArticleDraft` (title, slug_suggestion, meta_description, seo_title, outline, body_mdx, code_blocks, sources[],
 fact_check_flags[], internal_links[], incomplete, incomplete_reason), **assembled in code** (prompt `seo-crew-v4`):
 `body_mdx` is the technical reviewer's corrected body (everything before its `NEEDS_FACT_CHECK:` line), `code_blocks`
 are extracted from it, the reviewer's `NEEDS_FACT_CHECK` items join the editor's `fact_check_flags`, and the rest is the
@@ -217,6 +217,11 @@ SEO editor's metadata. The editor never re-emits the body, so a long article can
 rewrite can slip in after the technical review (a body it emits anyway is ignored). Without a reviewed body the writer's
 body is kept, flagged "technical review did not finish", and the draft is incomplete. A cited source the crew never
 retrieved during the run is flagged automatically (a cited `url#section` counts as its retrieved page).
+`seo_title` is a field of the code-owned `SeoMetadata` schema (its description reaches the SEO editor through the
+output schema CrewAI adds to the task; the editable instructions, `default_hash` and `crewconfig/` are unchanged). It is
+dropped when empty, equal to the title or outside the post's 10–110 characters; the web app flags one over 60 or one
+another published article already shows, and writes it to `post.seoTitle` (calendar hand-off or approval) only when the
+post has no SEO title, so an editor's value is never replaced.
 When the crew stops after the technical review (a limit in the SEO editor step, or an editor answer that does not
 match the schema; prompt `seo-crew-v7`), one call without tools writes the title and meta description from the brief
 and the body's headings and opening; the outline is the body's H2s and the sources are the pages retrieved during the

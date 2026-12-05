@@ -48,7 +48,26 @@ async def keyword_opportunities(web: Any, view: str | None, filters: dict[str, A
     off = int(decode_cursor(cursor).get("o", 0))
     r = await web.data("keywords", {"view": v, **allowed, "limit": lim, "offset": max(0, off)})
     rows = r.get("rows") or []
-    return {**{k: r.get(k) for k in ("view", "source", "period", "total", "notes")}, "rows": rows[:lim], "next_cursor": encode_cursor({"o": off + lim}) if (r.get("total") or 0) > off + lim else None}
+    out = {**{k: r.get(k) for k in ("view", "source", "period", "total", "notes")}, "rows": rows[:lim], "next_cursor": encode_cursor({"o": off + lim}) if (r.get("total") or 0) > off + lim else None}
+    if "askedOnSite" in r:  # gaps, first page: Ask the Blog questions are visitor text
+        out["askedOnSite"] = _asked_on_site(r["askedOnSite"])
+    return out
+
+
+def _asked_on_site(a: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The "Asked on site" clusters (gaps view): what readers typed into Ask the Blog, so each label and question is
+    returned as untrusted_content, like article text."""
+    if not a:
+        return None
+    clusters = [
+        {
+            **{k: c.get(k) for k in ("clusterId", "asked", "lastSeen", "status", "onCalendar")},
+            "label": untrusted(str(c.get("label") or "")[:200]) if c.get("label") else None,
+            "questions": [{"id": x.get("id"), "asked": x.get("asked"), "question": untrusted(str(x.get("question") or "")[:300])} for x in (c.get("questions") or [])[:10]],
+        }
+        for c in (a.get("clusters") or [])[:30]
+    ]
+    return {"source": a.get("source"), "clusters": clusters}
 
 
 async def page_report(web: Any, slug: str) -> dict[str, Any]:
@@ -118,5 +137,15 @@ async def backlinks(web: Any) -> dict[str, Any]:
 
 
 async def tracked_keywords(web: Any) -> dict[str, Any]:
+    """Tracked keywords with, from DataForSEO, the latest live check's top results (all stored, up to 10). Result titles
+    are third-party page text: untrusted_content."""
     r = await web.data("tracked-keywords", {})
-    return {"source": r.get("source"), "rows": (r.get("rows") or [])[:200]}
+
+    def row(x: dict[str, Any]) -> dict[str, Any]:
+        g = x.get("google")
+        if not isinstance(g, dict):
+            return x
+        top = [{**t, "title": untrusted(str(t["title"])[:300])} if t.get("title") else t for t in (g.get("top") or [])[:10]]
+        return {**x, "google": {**g, "top": top}}
+
+    return {"source": r.get("source"), "rows": [row(x) for x in (r.get("rows") or [])[:200]]}

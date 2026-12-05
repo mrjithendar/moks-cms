@@ -17,6 +17,11 @@
   older than the flow wall-clock limit plus a margin (a lock a dead node's connection still holds). Rows younger than
   ORPHAN_GRACE_S are left alone (a kickoff takes its lock just after creating its row). A rerun starts from the
   beginning; every step is idempotent (upserts, one open draft per article, the approval is single-use).
+- A drafting run that ends without saving its draft (fails, times out, is cancelled or stopped, or its pod is lost)
+  marks the draft generation_failed, so the review page offers Regenerate. The same sweep then asks the web app to
+  do that for every draft still "generating" with no queued/running run, untouched for the flow wall-clock limit
+  plus ORPHAN_STALE_MARGIN_S (`reconcile_drafts`): the best-effort marking above failed, a pod died without reporting,
+  or a draft was reserved for a run that was never created (21 such drafts were stuck on 2026-12-05).
 - A run ended by another agent (cancelled from a request that reached another pod, or swept) is stopped here within
   WATCH_EVERY_S: each agent checks the rows of the runs it executes and cancels the ones that ended elsewhere,
   without writing over the status the other agent recorded.
@@ -758,17 +763,42 @@ class FlowRunner:
             await self._draft_failed(r["flow_name"], r.get("draft_id"), "Interrupted by a restart; regenerate to try again.")
         if rows:
             log.info("orphaned flow runs failed", extra={"event": "flow_runs_swept", "count": len(rows)})
+        await self.reconcile_drafts()
         return [str(r["run_id"]) for r in rows]
+
+    async def reconcile_drafts(self) -> list[str]:
+        """Drafts left "generating" with no queued/running run become generation_failed (the review page offers
+        Regenerate): part of `recover`, so at start-up and every SWEEP_EVERY_S. The web app checks and updates in one
+        statement and skips a draft touched within the flow wall-clock limit plus ORPHAN_STALE_MARGIN_S: that is the
+        longest a reserved draft waits for its run (weekly_recommendations_flow reserves its drafts first and starts their
+        runs a few at a time, within its own limit), the same bound after which the sweep treats a run as dead even
+        with its lock held. Best effort: a failure waits for the next sweep. Returns the draft ids it released."""
+        web = getattr(self.deps, "web", None)
+        if web is None or not hasattr(web, "reconcile_drafts"):
+            return []
+        try:
+            got = await web.reconcile_drafts(self.timeout_s + ORPHAN_STALE_MARGIN_S)
+        except Exception as e:  # the next sweep tries again
+            log.warning(f"Could not check for drafts left generating without a run: {type(e).__name__}", extra={"event": "drafts_reconcile_failed", "error": type(e).__name__})
+            return []
+        ids = [str(i) for i in (got or {}).get("draftIds") or []]
+        if ids:
+            log.warning(
+                f"Marked {narrate.count(len(ids), 'draft')} failed that were left generating with no run to finish them; Regenerate is offered in the review queue",
+                extra={"event": "drafts_reconciled", "count": len(ids)},
+            )
+        return ids
 
     async def _draft_failed(self, flow: str, draft_id: Any, why: str) -> None:
         """A drafting run that ended without saying so: its draft shows "regenerate" in the review queue. Only a draft
-        still "generating" is changed: one the run saved before it failed stays as it is."""
+        still "generating" is changed: one the run saved before it failed stays as it is. Best effort: if the web app
+        does not answer, `reconcile_drafts` releases the draft later."""
         if flow in ("optimize_article_flow", "new_article_flow") and draft_id:
             try:
                 if (await self.deps.web.draft_summary(str(draft_id))).get("status") == "generating":
                     await self.deps.web.set_draft_status(str(draft_id), "generation_failed", why)
-            except Exception:  # noqa: S110 - best effort; the run row already says what happened
-                pass
+            except Exception as e:  # the run row already says what happened; the sweep releases the draft later
+                log.warning(f"Could not mark draft {draft_id} failed ({type(e).__name__}); the next sweep will", extra={"event": "draft_release_failed", "draft_id": str(draft_id), "error": type(e).__name__})
 
     async def _acquire_lock(self, key: str) -> Any | None:
         """The run's lock. When many runs start at once the database pooler refuses some connections for a while

@@ -93,6 +93,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // D-171: the queue flows (seo-agent app/flows/queue.py) run the next due job of their kind.
   ["POST", /^\/queue\/([a-z_]+)\/next$/, async (m, _b, _q, h) => (await import("../queue-flows")).runNextQueueJob(m[1]!, header(h, "x-flow-run-id"))],
   ["GET", /^\/drafts\/open-articles$/, (_m, _b, q) => v4.openDraftArticles(q)],
+  // The agent's sweep (app/runs.py reconcile_drafts): its drafts left "generating" with no run become generation_failed.
+  ["POST", /^\/drafts\/reconcile$/, async (_m, b) => (await import("../seo-intel/stuck-drafts")).reconcileDraftsCallback(b)],
   ["GET", /^\/review\/queue$/, (_m, _b, q) => v4.reviewQueueCb(q)],
   ["GET", /^\/drafts\/([^/]+)$/, (m) => v4.draftSummary(m[1]!)],
   ["GET", /^\/drafts\/([^/]+)\/diff$/, (m) => v4.draftDiff(m[1]!)],

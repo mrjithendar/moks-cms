@@ -21,7 +21,8 @@ export function GET(request: Request) {
 
 /**
  * POST /api/v1/posts: same validation as the editor. Scope posts:draft creates a draft (or a post in review) and
- * nothing else; posts:write may also create a post that is published or scheduled straight away.
+ * nothing else; posts:write may also create a post that is published or scheduled straight away. A post with the
+ * title or meta description of a live post is refused (409, naming that post), even as a draft (lib/post-duplicates.ts).
  */
 export function POST(request: Request) {
   return api(
@@ -30,7 +31,7 @@ export function POST(request: Request) {
     async (auth) => {
       const body = await json(request);
       if (!canPublish(auth)) assertDraftStatus(body);
-      return serialize(await createPost(auth.actor, body));
+      return serialize(await createPost(auth.actor, body, { refuseDuplicates: true }));
     },
     201,
   );

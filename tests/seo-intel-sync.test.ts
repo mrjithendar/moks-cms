@@ -15,13 +15,14 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 const { saveSeoSettings, getSeoSettings } = await import("@/lib/seo-intel/settings");
-const { runSeoJob, acquireLease, releaseLease, seoTick, dueSlots, backfillRange, gscWindow } = await import("@/lib/seo-intel/jobs");
+const { runSeoJob, acquireLease, releaseLease, seoTick, dueSlots, backfillRange, gscWindow, ga4NoDataWarning, ga4MeasurementIdLocation } = await import("@/lib/seo-intel/jobs");
 const { normalizeUrl } = await import("@/lib/seo-intel/urls");
 const { clearTokenCache, readServiceAccount, signJwt } = await import("@/lib/seo-intel/google/auth");
 const { backoffDelay, googleJson } = await import("@/lib/seo-intel/google/http");
 const { syncGa4Window } = await import("@/lib/seo-intel/sync");
 const { renderMetrics } = await import("@/lib/metrics");
 const { testIntegrations } = await import("@/lib/seo-intel/integrations");
+const { sourceStatus } = await import("@/lib/seo-intel/queries");
 
 let db: Db;
 const noSleep = async () => {};
@@ -270,6 +271,78 @@ describe("GA4 sync", () => {
     const full = await syncGa4Window(db, { ...ctx, fetchImpl: fakeGoogle().fetch, stats: { apiRequests: 0, retries: 0 } }, "123", { start: "2026-10-20", end: "2026-10-26" }, NOW, 10);
     expect(full.partial).toBe(false);
     expect(await count("seo_ga4_page_daily")).toBe(7 * 4 * 2);
+  });
+});
+
+/** The fake Google, except that the GA4 landing-page report is empty, as GA4 answers for a property that received no data (no rows, no rowCount). */
+function emptyGa4(g = fakeGoogle()): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith(":runReport") && !String(init?.body ?? "").includes("pagePath")) {
+      return Response.json({
+        dimensionHeaders: ["date", "landingPagePlusQueryString", "sessionDefaultChannelGroup", "deviceCategory", "country", "newVsReturning"].map((name) => ({ name })),
+        metricHeaders: ["activeUsers", "newUsers", "sessions", "engagedSessions", "engagementRate", "userEngagementDuration", "screenPageViews", "keyEvents"].map((name) => ({ name })),
+        propertyQuota: { tokensPerDay: { consumed: 1, remaining: 190_000 } },
+        metadata: { timeZone: "Asia/Kolkata", currencyCode: "INR" },
+      });
+    }
+    return g.fetch(input, init);
+  }) as typeof fetch;
+}
+
+describe("GA4 sync that reads no data", () => {
+  const WINDOW = { start: "2026-11-20", end: "2026-11-23" };
+
+  it("names the missing measurement ID first, with where to set it", () => {
+    const w = ga4NoDataWarning(WINDOW, "123", {});
+    expect(w).toBe("GA4 returned no data for 2026-11-20 – 2026-11-23 (property 123). The site sends no GA4 tag: GA4 measurement ID is not set (Admin settings → Integrations → Analytics, ads & consent → GA4 measurement ID).");
+    expect(ga4NoDataWarning(WINDOW, "123", { GA4_MEASUREMENT_ID: "  " })).toBe(w);
+  });
+
+  it("says when the measurement ID is not one the site would render, and gives a generic hint when it is", () => {
+    expect(ga4NoDataWarning(WINDOW, "123", { GA4_MEASUREMENT_ID: "UA-1234-5" })).toMatch(/^GA4 returned no data for 2026-11-20 – 2026-11-23 \(property 123\)\. The site sends no GA4 tag: GA4 measurement ID "UA-1234-5" is not a valid G-… ID \(Admin settings → Integrations/);
+    const ok = ga4NoDataWarning(WINDOW, "123", { GA4_MEASUREMENT_ID: "G-ABC1234XYZ" });
+    expect(ok).toMatch(/^GA4 returned no data for 2026-11-20 – 2026-11-23 \(property 123\)\. The site's GA4 tag uses measurement ID G-ABC1234XYZ: check that it belongs to a web data stream of this property/);
+    expect(ok).not.toMatch(/not set|sends no GA4 tag/);
+  });
+
+  it("points at the real setting: the Analytics, ads & consent section of Integrations, field GA4 measurement ID", async () => {
+    const { GROUPS } = await import("@/lib/runtime-settings");
+    const { settingsHref } = await import("@/lib/settings-areas");
+    const field = GROUPS.find((g) => g.id === "analytics")?.fields.find((f) => f.env === "GA4_MEASUREMENT_ID");
+    expect(field?.label).toBe("GA4 measurement ID");
+    expect(ga4MeasurementIdLocation()).toBe(`Admin settings → Integrations → Analytics, ads & consent → ${field?.label}`);
+    expect(settingsHref("analytics")).toBe("/admin/settings/integrations?section=analytics");
+  });
+
+  it("succeeds, but puts the warning on the job and the GA4 integration until a sync reads data again", async () => {
+    await configure();
+    const r = await runSeoJob({ type: "ga4_sync", trigger: "schedule" }, { ...deps(), fetchImpl: emptyGa4() });
+    expect(r).toMatchObject({ status: "succeeded", rows: 0, errorCode: "no_data" });
+    expect(r.error).toMatch(/^GA4 returned no data for \d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2} \(property 123456789\)\. The site sends no GA4 tag: GA4 measurement ID is not set/);
+    const [job] = rowsOf<{ status: string; error: string; error_code: string; detail: { warning?: string } }>(await db.execute(sql`select status, error, error_code, detail from seo_sync_jobs where id = ${r.id}`));
+    expect(job).toMatchObject({ status: "succeeded", error: r.error, error_code: "no_data" });
+    expect(job!.detail.warning).toBe(r.error);
+    const [integ] = rowsOf<{ status: string; last_error: string | null; config: { noData?: { message: string } | null; timeZone?: string } }>(await db.execute(sql`select status, last_error, config from seo_integrations where provider = 'ga4'`));
+    expect(integ).toMatchObject({ status: "connected", last_error: null });
+    expect(integ!.config.noData?.message).toBe(r.error);
+    const settings = await getSeoSettings();
+    const st = await sourceStatus(db, settings, "ga4", new Date(), FIXTURE_ENV);
+    expect(st).toMatchObject({ state: "no_data", message: r.error });
+
+    // Test connection marks the connection verified, but the warning stays: it is about the data, not the connection.
+    await testIntegrations({ fetchImpl: fakeGoogle().fetch, env: FIXTURE_ENV, now: NOW });
+    expect((await sourceStatus(db, settings, "ga4", new Date(), FIXTURE_ENV)).state).toBe("no_data");
+
+    // With a measurement ID set, the same empty answer gets the generic message.
+    const generic = await runSeoJob({ type: "ga4_sync", trigger: "manual" }, { ...deps(), fetchImpl: emptyGa4(), env: { ...FIXTURE_ENV, GA4_MEASUREMENT_ID: "G-ABC1234XYZ" } });
+    expect(generic.error).toMatch(/measurement ID G-ABC1234XYZ: check that it belongs/);
+
+    const full = await runSeoJob({ type: "ga4_sync", trigger: "manual" }, deps());
+    expect(full.status).toBe("succeeded");
+    expect(full.rows).toBeGreaterThan(0);
+    expect(full.error).toBeUndefined();
+    expect((await sourceStatus(db, settings, "ga4", new Date(), FIXTURE_ENV)).state).toBe("ok");
   });
 });
 

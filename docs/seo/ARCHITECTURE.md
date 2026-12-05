@@ -69,7 +69,7 @@ sequenceDiagram
 | `google/gsc.ts`, `google/ga4.ts` | Search Analytics query / runReport / checkCompatibility |
 | `sync.ts`, `urls.ts`, `sqlutil.ts` | Normalise, aggregate, upsert, prune; URL → article mapping |
 | `jobs.ts`, `handlers.ts` | Leases, run records, schedules, backfill continuation, retention; handler registry |
-| `queries.ts` | Dashboard read models and source status (disconnected / never synced / stale / error) |
+| `queries.ts` | Dashboard read models and source status (disconnected / never synced / stale / no data / error; "no data": the last GA4 sync succeeded but read no rows, `jobs.ts` `ga4NoDataWarning`) |
 | `rules.ts`, `scoring.ts`, `data.ts`, `audit-article.ts` | Deterministic recommendation rules and scoring ([SCORING.md](SCORING.md)) |
 | `article-rules.ts`, `prose.ts`, `live-analysis.ts` | The article checks as pure, browser-safe rules shared by the content audit and the editor's live SEO & readability panel ([LIVE_ANALYSIS.md](LIVE_ANALYSIS.md), D-134) |
 | `recommendations.ts`, `llm.ts`, `editorial.ts` | Records + evidence, optional LLM explanation, editorial suggestions |

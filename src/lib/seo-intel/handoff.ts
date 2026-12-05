@@ -4,10 +4,12 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { PostError, updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
+import { SEO_TITLE_MAX } from "../seo/field-limits";
 
 /**
  * Editorial calendar → CMS, with no separate review step: when the Editorial Crew finishes a calendar article (blog or
- * news), its title, meta description and body are written straight into the item's CMS draft post. The owner edits
+ * news), its title, meta description and body (and its SEO title, when the post has none) are written straight into
+ * the item's CMS draft post. The owner edits
  * and publishes it in the normal post editor, or the publishing policy schedules it (lib/editorial/pipeline.ts).
  *
  * Only replaces the generated outline: if someone already edited the post body, nothing is overwritten and the draft
@@ -40,6 +42,16 @@ export function cleanCrewBody(raw: string): string {
   return inner.join("\n").trim();
 }
 
+/**
+ * The Editorial Crew's search-result title (NewArticleDraft.seo_title), or null when it has none the post would
+ * take (the content schema's 10–110 characters). Applied only to a post without an SEO title (handOffToCms and the
+ * approval in publish.ts), so it never replaces one an editor set.
+ */
+export function crewSeoTitle(doc: Record<string, unknown>): string | null {
+  const t = String(doc.seo_title ?? "").replace(/\s+/g, " ").trim();
+  return t.length >= 10 && t.length <= SEO_TITLE_MAX ? t : null;
+}
+
 /** A URL slug from a title: lower-case words joined by hyphens, at most 80 characters, cut at a word. */
 export function slugFromTitle(title: string): string {
   const words = title.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
@@ -51,7 +63,7 @@ export function slugFromTitle(title: string): string {
   return out;
 }
 
-type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_slug: string; p_published_at: string | null; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
+type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_seo_title: string | null; p_slug: string; p_published_at: string | null; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
 
 const asObj = (v: unknown): Record<string, unknown> | null => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : (v as Record<string, unknown> | null));
 
@@ -66,7 +78,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const [r] = rowsOf<HandoffRow>(
     await db.execute(sql`
       select d.id, d.article_id, d.collection, d.kind, d.status, d.calendar_id, d.document, d.base_snapshot,
-        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title, p.slug as p_slug, p.published_at as p_published_at,
+        p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title, p.seo_title as p_seo_title, p.slug as p_slug, p.published_at as p_published_at,
         p.featured_image as p_featured_image,
         p.author_id, u.role as author_role, u.email as author_email
       from seo_drafts d join post p on p.id = d.article_id join "user" u on u.id = p.author_id
@@ -85,7 +97,9 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const actor: Actor = { id: r.author_id, role: (["admin", "author"].includes(r.author_role) ? r.author_role : "admin") as Role, label: r.author_email };
   const title = String(doc.title ?? "").trim();
   const meta = String(doc.meta_description ?? "").trim();
-  const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description: meta, seoDescription: meta } : {}) };
+  // The crew's search title only fills an empty field: one an editor set on the post is never replaced.
+  const seoTitle = crewSeoTitle(doc);
+  const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description: meta, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
   // The outline post's slug is the planned title plus a random suffix; a post never published takes the final title's
   // (D-152). Taken by another post: the old slug stays.
   const clean = title ? slugFromTitle(title) : "";

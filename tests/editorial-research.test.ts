@@ -73,6 +73,42 @@ describe("research checks (D-152)", () => {
     expect(ok.flags.map((f) => f.code)).not.toContain("primary_keyword");
   });
 
+  it("checks the crew's SEO title instead of a long title, and warns when another article already shows it", async () => {
+    const { postId } = await itemWithDraft();
+    const doc = { title: "Kubernetes 1.36 removes the in-tree volume plugins: what storage teams must migrate", meta_description: "What changes for storage in Kubernetes 1.36 and which clusters need to act before upgrading to it this year.", body_mdx: "## What changed\n\nThe in-tree plugins are gone." };
+    const codes = (r: { flags: { code: string }[] }) => r.flags.map((f) => f.code);
+    expect(codes(await callbacks.validateNewArticle(db, postId, doc))).toContain("title_length");
+
+    const seoTitle = "Kubernetes 1.36 in-tree volume plugin removal";
+    const ok = await callbacks.validateNewArticle(db, postId, { ...doc, seo_title: seoTitle });
+    expect(ok.errors).toEqual([]);
+    expect(codes(ok)).not.toContain("title_length");
+    expect(codes(ok)).not.toContain("duplicate_seo_title");
+
+    const long = await callbacks.validateNewArticle(db, postId, { ...doc, seo_title: `${seoTitle}: a migration guide for storage teams` });
+    expect(long.flags.find((f) => f.code === "title_length")?.message).toMatch(/^SEO title is \d+ characters/);
+
+    const other = await itemWithDraft();
+    await db.execute(sql`update post set status = 'published', published_at = now(), seo_title = ${seoTitle} where id = ${other.postId}`);
+    expect(codes(await callbacks.validateNewArticle(db, postId, { ...doc, seo_title: seoTitle }))).toContain("duplicate_seo_title");
+  });
+
+  it("fills an empty SEO title from the crew's draft, and never replaces one an editor set", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+    const seoTitleAfterHandoff = async (seoTitle: string, existing: string | null) => {
+      const { postId, draftId } = await itemWithDraft();
+      if (existing) await db.execute(sql`update post set seo_title = ${existing} where id = ${postId}`);
+      const doc = { title: "Kubernetes 1.36 removes the in-tree volume plugins: what storage teams must migrate", seo_title: seoTitle, meta_description: "m".repeat(130), body_mdx: "## Section\n\nReal written content for the article body." };
+      await db.execute(sql`update seo_drafts set status = 'ready_for_review', document = ${JSON.stringify(doc)}::jsonb where id = ${draftId}`);
+      expect((await handOffToCms(draftId, db)).handedOff).toBe(true);
+      return rowsOf<{ seo_title: string | null }>(await db.execute(sql`select seo_title from post where id = ${postId}`))[0]!.seo_title;
+    };
+    expect(await seoTitleAfterHandoff("Kubernetes 1.36 in-tree volume plugin removal", null)).toBe("Kubernetes 1.36 in-tree volume plugin removal");
+    expect(await seoTitleAfterHandoff("Kubernetes 1.36 in-tree volume plugin removal", "Typed by an editor before the draft")).toBe("Typed by an editor before the draft");
+    expect(await seoTitleAfterHandoff("", null)).toBeNull(); // a draft without one leaves the field empty
+    expect(await seoTitleAfterHandoff("Too short", null)).toBeNull(); // the post would refuse it (10–110 characters)
+  });
+
   it("gives a never-published draft a clean address from its final title, and keeps the old one when it is taken", async () => {
     expect(slugFromTitle("Kubernetes 1.36: what to migrate — CSI & in-tree plugins")).toBe("kubernetes-1-36-what-to-migrate-csi-in-tree-plugins");
     expect(slugFromTitle("a ".repeat(60)).length).toBeLessThanOrEqual(80);

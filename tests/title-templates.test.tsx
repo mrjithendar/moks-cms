@@ -288,8 +288,9 @@ describe("a post's own SEO title and meta description", () => {
       status: "draft",
       ...over,
     });
+    // Its own title and description: two live posts may not share them (lib/post-duplicates.ts).
     for (const p of [
-      post({ slug: "own-seo", seoTitle: "Search engine compatibility for Next.js", seoDescription: "How the site helps search engines crawl, render and understand its published articles." }),
+      post({ slug: "own-seo", title: "The post with its own search title and description", description: "Another description, long enough for the schema, of the post with its own SEO fields.", seoTitle: "Search engine compatibility for Next.js", seoDescription: "How the site helps search engines crawl, render and understand its published articles." }),
       post({ slug: "templated" }),
     ]) {
       const created = await createPost(actor, p);

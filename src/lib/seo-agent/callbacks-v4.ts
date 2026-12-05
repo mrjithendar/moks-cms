@@ -9,14 +9,14 @@ import type { Change } from "../seo-intel/changeset";
 import { changeDiff } from "../seo-intel/diff-model";
 import { getDraft, rejectDraft, reviewQueue } from "../seo-intel/drafts";
 import { runSeoJob } from "../seo-intel/jobs";
-import { keywordTable, parseKwParams } from "../seo-intel/keywords";
+import { cannibalizationPage, contentGapsPage, keywordTable, parseKwParams } from "../seo-intel/keywords";
 import { overview, parseFilters } from "../seo-intel/queries";
 import { generateReport, notifyReport, storeReportNarrative, storeReportPdf } from "../seo-intel/reports";
 import { addDays } from "../seo-intel/sqlutil";
 import { latestScan } from "../seo-intel/technical";
 import { siteOrigin } from "../seo-intel/urls";
 import { CallbackError } from "./callbacks";
-import { clusterAskGaps } from "./gaps";
+import { askGapClusters, clusterAskGaps } from "./gaps";
 
 /**
  * v4 callbacks for the seo-agent (CrewAI flows and the MCP servers' service layer). Every handler is a thin wrapper
@@ -193,6 +193,81 @@ async function trafficChange(q: URLSearchParams) {
   };
 }
 
+/**
+ * GET /data/keywords — the Keyword opportunities page's read model for one view (admin MCP get_keyword_opportunities).
+ * Like the page: the keyword table for striking/low_ctr/rising/lost, cannibalization() for cannibalization, and
+ * contentGaps() plus the "Asked on site" clusters for gaps. Every view answers {view, source, period, total, rows, notes};
+ * `limit`/`offset` page `rows` (seo-agent's cursor reads `total`). Query text that looks like personal data or a secret
+ * is dropped (safeQueries), as everywhere a query leaves the web app.
+ */
+async function keywordOpportunities(q: URLSearchParams) {
+  const view = VIEW[q.get("view") ?? "striking"] ?? "striking";
+  // The MCP tool's own bounds (1–50), not the page's (10–500): rows must match what the agent asked for, or its cursor
+  // (offset + limit) would skip or repeat rows.
+  const limit = Math.min(50, Math.max(1, Math.trunc(Number(q.get("limit") ?? 25)) || 25));
+  const offset = Math.min(1_000_000, Math.max(0, Math.trunc(Number(q.get("offset") ?? 0)) || 0));
+  const p = { ...parseKwParams({ view, q: q.get("q") ?? undefined, brand: q.get("brand") === "yes" ? "brand" : q.get("brand") === "no" ? "non_brand" : undefined, intent: q.get("intent") ?? undefined, imprMin: q.get("min_impressions") ?? undefined }), limit, offset };
+  const { safeQueries } = await import("../seo-intel/llm");
+  const isSafe = (text: string) => safeQueries([text])[0] === text; // safeQueries also cuts to 120 characters: a longer query is dropped
+  const gsc = "Google Search Console (web)";
+  if (view === "cannibalization") {
+    const c = await cannibalizationPage(p);
+    return {
+      view,
+      source: gsc,
+      period: c.period,
+      total: c.total,
+      rows: c.rows.filter((r) => isSafe(r.query)).map((r) => ({ query: r.query, impressions: r.total, pages: r.pages, volatility: r.volatility, fix: r.fix })),
+      notes: `Queries for which two or more of the site's pages each got at least 5 impressions in the period (the query at least min_impressions in total, default 20), most impressions first. share = the page's part of the query's impressions; daysTop = days the page was the query's top page; volatility = the part of days on which the usual top page was not on top; fix is a rule-based suggestion (link, consolidate or differentiate; never delete). Filter q keeps queries containing it; brand and intent do not apply to this view.`,
+    };
+  }
+  if (view === "gaps") {
+    const g = await contentGapsPage(p);
+    // "Asked on site": Ask the Blog questions no article answered, a different source (counts are questions, not
+    // impressions). Not paged: the page's list (up to 30 clusters), sent with the first page of gaps only.
+    const asked = offset === 0 ? await askGapClusters().catch(() => null) : undefined;
+    return {
+      view,
+      source: gsc,
+      period: g.period,
+      total: g.total,
+      rows: g.rows
+        .filter((r) => isSafe(r.parentTopic))
+        .map((r) => {
+          const head = r.headQuery !== null && isSafe(r.headQuery);
+          return {
+            clusterId: r.clusterId,
+            parentTopic: r.parentTopic,
+            queries: r.queries,
+            impressions: r.impressions,
+            clicks: r.clicks,
+            bestPosition: r.bestPosition,
+            topQueries: r.topQueryMetrics.filter((m) => isSafe(m.query)),
+            headQuery: head ? r.headQuery : null,
+            volume: head ? r.volume : null,
+            difficulty: head ? r.difficulty : null,
+            intent: head ? r.intent : null,
+          };
+        }),
+      ...(asked === undefined
+        ? {}
+        : {
+            askedOnSite:
+              asked === null
+                ? null
+                : {
+                    source: "Ask the Blog: questions readers asked on the site that no article answered (not Search Console); counts are questions, not impressions",
+                    clusters: asked.map((a) => ({ clusterId: a.clusterId, label: isSafe(a.label) ? a.label : (a.questions[0]?.question ?? null), asked: a.asked, lastSeen: a.lastSeen, status: a.status, onCalendar: a.calendarId !== null, questions: a.questions.slice(0, 10) })),
+                  },
+          }),
+      notes: `Query clusters with at least ${g.minImpressions} impressions in the period whose best average position is worse than 15 (no page answers them well), most impressions first. volume (monthly searches), difficulty (0–100) and intent are DataForSEO's stored numbers for headQuery: the parent topic when it has them, else the cluster's highest-impression query that has them; null when none has. topQueries: the cluster's top five queries by impressions with their own volume and difficulty (null where not bought). askedOnSite comes with the first page only (null when it could not be read) and is not filtered. Filter q keeps clusters whose parent topic or one of whose queries contains it; brand, intent and min_impressions do not apply to this view.`,
+    };
+  }
+  const t = await keywordTable(p);
+  const keep = new Set(safeQueries(t.rows.map((r) => r.query)));
+  return { view, source: gsc, period: t.period, total: t.total, rows: t.rows.filter((r) => keep.has(r.query)), notes: "Click gap = impressions × (expected − actual CTR), an estimate from the site's own CTR curve." };
+}
+
 /** GET /data/{name} — the dashboard's own read models for the admin MCP tools. */
 export async function data(name: string, q: URLSearchParams) {
   const db = await getDb();
@@ -203,14 +278,8 @@ export async function data(name: string, q: URLSearchParams) {
     }
     case "traffic-change":
       return trafficChange(q);
-    case "keywords": {
-      const view = VIEW[q.get("view") ?? "striking"] ?? "striking";
-      const p = parseKwParams({ view, q: q.get("q") ?? undefined, brand: q.get("brand") === "yes" ? "brand" : q.get("brand") === "no" ? "non_brand" : undefined, intent: q.get("intent") ?? undefined, imprMin: q.get("min_impressions") ?? undefined, limit: q.get("limit") ?? "25", offset: q.get("offset") ?? "0" });
-      const t = await keywordTable(p);
-      const { safeQueries } = await import("../seo-intel/llm");
-      const keep = new Set(safeQueries(t.rows.map((r) => r.query)));
-      return { view, source: "Google Search Console (web)", period: t.period, total: t.total, rows: t.rows.filter((r) => keep.has(r.query)), notes: "Click gap = impressions × (expected − actual CTR), an estimate from the site's own CTR curve." };
-    }
+    case "keywords":
+      return keywordOpportunities(q);
     case "page-report": {
       const m = /^\/(blog|news|projects)\/([a-z0-9-]{1,120})$/.exec(q.get("path") ?? "");
       if (!m) throw new CallbackError("Invalid path.", 400, "invalid");

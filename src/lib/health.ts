@@ -275,7 +275,7 @@ function extraChecks(): Promise<Check>[] {
       timed(p === "gsc" ? "Search Console sync" : "Google Analytics 4 sync", { group: "SEO & AI", href: "/admin/settings/integrations?section=search-console" }, async () => {
         const { integrationsView } = await import("./seo-intel/queries");
         const st = (await integrationsView()).status[p];
-        const status = st.state === "ok" ? "ok" : st.state === "disconnected" ? "not configured" : st.state === "stale" || st.state === "never_synced" ? "degraded" : "down";
+        const status = st.state === "ok" ? "ok" : st.state === "disconnected" ? "not configured" : st.state === "stale" || st.state === "never_synced" || st.state === "no_data" ? "degraded" : "down";
         return { status, detail: st.message };
       }),
     ),

@@ -386,6 +386,39 @@ async def test_a_new_article_gets_no_current_draft_block(llm: FakeLlm, web: Fake
     assert "current_draft" not in write and "Write the full article as MDX" in write
 
 
+async def test_the_seo_editor_can_propose_a_search_title_for_a_long_title(llm: FakeLlm, web: FakeWebApp) -> None:
+    long_title = "Rotate cert-manager certificates safely without downtime on any ingress controller"
+    answer = {**json.loads(final_json([])), "title": long_title, "seo_title": "  Rotate cert-manager   certificates safely "}
+    llm.queue("crew", *scripted(json.dumps(answer)))
+    r = await crew_with(llm, web).run(BRIEF)
+    assert r.status == "completed" and r.draft.title == long_title
+    assert r.draft.seo_title == "Rotate cert-manager certificates safely"
+    assert r.draft.model_dump()["seo_title"] == "Rotate cert-manager certificates safely"  # the document the web app gets
+    # The field is code (the output schema CrewAI adds to the SEO editor's task), not an edit of the crew's instructions.
+    seo = llm.calls[3].user
+    assert "seo_title" in seo and "at most 60 characters" in seo
+
+
+async def test_a_draft_without_a_search_title_still_completes(llm: FakeLlm, web: FakeWebApp) -> None:
+    llm.queue("crew", *scripted(final_json([])))
+    r = await crew_with(llm, web).run(BRIEF)
+    assert r.status == "completed" and r.draft.seo_title == ""
+
+
+def test_a_search_title_that_adds_nothing_or_would_be_refused_is_dropped() -> None:
+    from app.crews.editorial import clean_seo_title
+
+    title = "Rotate cert-manager certificates safely without downtime on any ingress controller"
+    assert clean_seo_title("", title) == ""
+    assert clean_seo_title(f" {title.upper()} ", title) == ""  # the same as the title
+    assert clean_seo_title("Too short", title) == ""  # the CMS needs 10-110 characters
+    assert clean_seo_title("x" * 111, title) == ""
+    assert clean_seo_title("A search title that runs a little over sixty characters long", title) == "A search title that runs a little over sixty characters long"  # kept; the web app flags it
+    # Documents saved before the field existed still validate.
+    old = {"title": title, "slug_suggestion": "rotate", "meta_description": "m", "outline": [], "body_mdx": "## Why\n\nText."}
+    assert NewArticleDraft.model_validate(old).seo_title == ""
+
+
 def test_docs_allowlist_default_matches_the_web_app() -> None:
     import re
 

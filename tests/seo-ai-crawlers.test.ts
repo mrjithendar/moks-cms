@@ -99,18 +99,32 @@ describe("AI crawler access", () => {
     expect(bad.filter((i) => i.detail?.purpose === "training").length).toBe(AI_CRAWLERS.filter((c) => c.purpose === "training").length);
   });
 
-  it("requests the home page as each allowed crawler and reports CDN blocks and challenge pages", async () => {
+  it("requests the home page as each allowed crawler; an edge block from this server can't be verified, so it is no error", async () => {
     const seen: string[] = [];
     const fetchAs = async (url: string, ua: string) => {
       seen.push(ua);
       if (ua.includes("GPTBot")) return res("/", "", { status: 403 });
-      if (ua.includes("PerplexityBot")) return res("/", "<title>Just a moment...</title>");
-      return res("/", "<html>ok</html>");
+      if (ua.includes("PerplexityBot")) return res("/", "<title>Just a moment...</title>", { status: 503 });
+      if (ua.includes("ClaudeBot")) return res("/", "", { status: 403, headers: { "content-type": "text/html", "cf-mitigated": "challenge" } });
+      // Cloudflare adds its bot-detection script to normal pages: a 200 that mentions challenge-platform is no challenge.
+      return res("/", '<html><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>ok</html>');
     };
     const issues = await checkAiCrawlers(parseRobots("User-agent: *\nAllow: /\n"), ORIGIN, { search: "allow", training: "allow" }, opts(fetchAs));
     expect(seen.length).toBe(AI_CRAWLERS.filter((c) => c.userAgent).length);
-    const blocked = issues.filter((i) => i.severity !== "info").map((i) => [i.detail?.token, i.severity]);
-    expect(blocked).toEqual([["PerplexityBot", "error"], ["GPTBot", "warning"]]);
+    const live = issues.filter((i) => i.detail?.status !== undefined);
+    expect(live.map((i) => [i.detail?.token, i.severity, i.detail?.challenge])).toEqual([
+      ["PerplexityBot", "warning", true],
+      ["GPTBot", "info", false],
+      ["ClaudeBot", "info", true],
+    ]);
+    expect(issues.some((i) => i.severity === "error")).toBe(false);
+    for (const i of live) expect(i).toMatchObject({ message: expect.stringMatching(/^Can't verify .+ from inside the cluster/), detail: { verifiable: false } });
+  });
+
+  it("still reports a refusal that is not an edge block (a 503 without a challenge) as a block", async () => {
+    const fetchAs = async (_url: string, ua: string) => (ua.includes("PerplexityBot") ? res("/", "upstream down", { status: 503 }) : res("/", "<html>ok</html>"));
+    const issues = await checkAiCrawlers(parseRobots("User-agent: *\nAllow: /\n"), ORIGIN, { search: "allow", training: "allow" }, opts(fetchAs));
+    expect(issues.filter((i) => i.detail?.status !== undefined).map((i) => [i.detail?.token, i.severity])).toEqual([["PerplexityBot", "error"]]);
   });
 
   it("skips the live requests when the home page itself failed", async () => {

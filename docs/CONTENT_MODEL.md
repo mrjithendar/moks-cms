@@ -148,6 +148,7 @@ Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, f
 |---|---|---|
 | Article | Always (if published) | 404 |
 | Article with external `canonicalUrl` | Never in our sitemaps; canonical points to the original | — |
+| Any URL that is a `source` in the site folder's `config/redirects.json` or listed in `config/gone.json` | Never in `sitemap.xml`, `/sitemap`, `news-sitemap.xml`, the RSS feeds or `llms.txt`: the proxy answers 308/410 before the page renders, even for live content (`isRedirectedOrGone`, `src/config/redirects.ts`) | — |
 | `/blog`, `/news`, `/projects` | At least 1 published item | `noindex, follow`, left out of the sitemap |
 | `/category/<category>` | At least 3 published items (each category has an intro in `src/config/taxonomy.ts`) | `noindex, follow`, left out of the sitemap |
 | `/tag/<tag>` | Never (no editorial intro) | `noindex, follow` |

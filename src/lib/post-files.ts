@@ -4,6 +4,7 @@ import { getDb, schema } from "@/db";
 import { articleRow } from "./content/import";
 import { splitFrontmatter } from "./content/frontmatter";
 import { collectionSchema } from "./content/schema";
+import { movedPost } from "./post-duplicates";
 import type { Actor, PostRow } from "./posts";
 import { createPost, PostError, updatePost } from "./posts";
 
@@ -17,7 +18,10 @@ import { createPost, PostError, updatePost } from "./posts";
  * - a post that is still a draft or in review is updated from the file (the earlier version stays in Revisions);
  * - a published, scheduled or archived post is left alone, unless `updateLive` is asked for by a key that may publish:
  *   then its content changes, never its status or publication date;
- * - `createOnly` never changes an existing post.
+ * - `createOnly` never changes an existing post;
+ * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
+ *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
+ *   update.
  * Nothing is ever published from a file.
  */
 export type PushAction = "created" | "updated" | "unchanged" | "exists" | "skipped";
@@ -31,7 +35,10 @@ export function isCollection(value: string): value is Collection {
   return (collections as readonly string[]).includes(value);
 }
 
-/** Everything the editor stores that a file sets: not the status, the publication date or the author. */
+/**
+ * Everything the editor stores that a file sets: not the status, the publication date or the author. The SEO title
+ * and meta description are only in it when the file has them, so a file without them keeps the CMS's values.
+ */
 export function fieldsFromMdx(collection: Collection, slug: string, source: string) {
   let parts: { data: unknown; body: string };
   try {
@@ -89,8 +96,12 @@ export async function pushPostFile(
   const db = await getDb();
   const [current] = await db.select().from(schema.post).where(and(eq(schema.post.collection, collection), eq(schema.post.slug, slug)));
   if (!current) {
+    // The post this file was made into was moved in the admin (slug or collection): a new post here would be a second
+    // copy of it. A post elsewhere with the same title or meta description is refused by createPost (409).
+    const moved = await movedPost(db, url);
+    if (moved) throw new PostError(`${url} was moved to ${moved.path}; this file was not made into a new post.`, 409, [`slug: ${url} redirects to ${moved.path} (${moved.status}). Rename the file to match that post, or edit it in Admin → Posts. To use this address for a new post, delete the redirect in Admin → Redirects first.`]);
     // A new draft has no publication date, and `updatedAt` is only valid with one.
-    const created = await createPost(actor, { ...fields, updatedAt: null, status: "draft" });
+    const created = await createPost(actor, { ...fields, updatedAt: null, status: "draft" }, { refuseDuplicates: true });
     return outcome("created", created, created.warnings?.length ? { warnings: created.warnings } : {});
   }
   // An author's key sees only the author's own posts; the slug is taken either way.

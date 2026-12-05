@@ -254,6 +254,9 @@ def apply_review_patch(writer_body: str, raw_review: str) -> tuple[str, list[Fac
     return body, flags, bool(body)
 
 
+SEO_TITLE_MAX = 60  # what a search result shows in full (SERP_TITLE_SOFT_MAX in moks-cms seo-intel/changeset.ts)
+
+
 class SeoMetadata(BaseModel):
     """What the SEO editor returns. Extra keys (a body the model emitted anyway) are ignored, never used."""
 
@@ -261,10 +264,22 @@ class SeoMetadata(BaseModel):
     title: str
     slug_suggestion: str
     meta_description: str
+    # Code-owned like the rest of this schema: CrewAI adds the schema with this description to the SEO editor's task, so
+    # the crew's editable instructions (and crewconfig/) need no change. Optional: an answer without it is still valid.
+    seo_title: str = Field(default="", description=f"Optional search-result title, at most {SEO_TITLE_MAX} characters, only when title is longer than {SEO_TITLE_MAX} characters; otherwise an empty string (search results then show the title).")
     outline: list[str] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
     fact_check_flags: list[FactCheckFlag] = Field(default_factory=list)
     internal_links: list[InternalLinkSuggestion] = Field(default_factory=list)
+
+
+def clean_seo_title(seo_title: str, title: str) -> str:
+    """The SEO editor's search title, or "" when it adds nothing or the CMS would refuse it: empty, the same as the
+    title, or outside the post's 10–110 characters. One a little over SEO_TITLE_MAX is kept: the web app flags it."""
+    t = " ".join((seo_title or "").split())
+    if not t or t.casefold() == " ".join((title or "").split()).casefold() or not 10 <= len(t) <= 110:
+        return ""
+    return t
 
 
 class FallbackMetadata(BaseModel):
@@ -678,7 +693,7 @@ class EditorialCrew:
         if meta is not None and status == "completed":
             merged = merge_flags(flags, meta.fact_check_flags)
             outline = h2_outline(body) or meta.outline
-            return NewArticleDraft(title=meta.title, slug_suggestion=meta.slug_suggestion, meta_description=meta.meta_description, outline=outline, body_mdx=body, code_blocks=code_blocks_of(body), sources=meta.sources, fact_check_flags=merged, internal_links=meta.internal_links)
+            return NewArticleDraft(title=meta.title, slug_suggestion=meta.slug_suggestion, meta_description=meta.meta_description, seo_title=clean_seo_title(meta.seo_title, meta.title), outline=outline, body_mdx=body, code_blocks=code_blocks_of(body), sources=meta.sources, fact_check_flags=merged, internal_links=meta.internal_links)
         # Partial: whatever the completed tasks produced (the reviewer's corrected body beats the writer's).
         title = str(brief.get("title") or "Untitled draft")[:110]
         return NewArticleDraft(title=title, slug_suggestion=_slugify(title), meta_description="", outline=list(brief.get("outline") or []), body_mdx=body, code_blocks=code_blocks_of(body), fact_check_flags=flags, incomplete=True, incomplete_reason=reason or "incomplete")

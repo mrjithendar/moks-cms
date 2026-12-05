@@ -15,6 +15,7 @@ import { getAutosave, getRevision } from "../revisions";
 import { applyChanges, effectiveTitle, isSubstantive, type Change } from "./changeset";
 import { safeFetcher, type PageFetcher } from "./crawler";
 import { DraftError, getDraft, normalize } from "./drafts";
+import { crewSeoTitle } from "./handoff";
 import { sendSeoAlert } from "./notify";
 import { windowMetrics } from "./recommendations";
 import { getSeoSettings } from "./settings";
@@ -428,7 +429,7 @@ async function replayedPublish(db: Db, draftId: string, approvalId: string) {
   return { status: "published" as const, version: Number(r.published_version), substantive: Boolean(r.substantive), replayed: true };
 }
 
-type NewArticleDoc = { title: string; slug_suggestion: string; meta_description: string; body_mdx: string; incomplete?: boolean; fact_check_flags?: { severity: string }[] };
+type NewArticleDoc = { title: string; slug_suggestion: string; meta_description: string; seo_title?: string; body_mdx: string; incomplete?: boolean; fact_check_flags?: { severity: string }[] };
 
 /** New-article drafts: everything an approval checks before the CMS draft post is published. */
 async function preflightNew(db: Db, draftId: string, actor: Actor) {
@@ -457,6 +458,9 @@ async function publishNewArticle(db: Db, draftId: string, actor: Actor, now: Dat
   // News desk drafts also carry their reviewed category, tags, sources and cover (docs/news/DECISIONS.md N-06).
   const patch: Record<string, unknown> = { ...(await newsPublishPatch(db, doc, d.article.collection)), title: doc.title, description: doc.meta_description, seoDescription: doc.meta_description, body: doc.body_mdx, status: "published", publishedAt: toIsoOffset(now) };
   if (slugFree && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(doc.slug_suggestion)) patch.slug = doc.slug_suggestion;
+  // The crew's search title (shown in the review) only fills an empty field: one an editor set is never replaced.
+  const seoTitle = crewSeoTitle(doc);
+  if (seoTitle && !rowsOf<{ seo_title: string | null }>(await db.execute(sql`select seo_title from post where id = ${d.article_id}`))[0]?.seo_title?.trim()) patch.seoTitle = seoTitle;
   let row;
   try {
     row = await updatePost(actor, d.article_id, patch, { baseVersion: d.base_version, reason: "publish", notifySearchEngines: false });

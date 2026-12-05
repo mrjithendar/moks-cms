@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { integrations } from "@/config/integrations";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { enqueue } from "../jobs";
 import { log } from "../log";
 import { recordSeoSync } from "../metrics";
+import { settingsCategory, settingsSection } from "../settings-areas";
 import { currentTraceId, withSpan } from "../trace";
 import { CredentialsError, readServiceAccount, SCOPES, type ServiceAccount } from "./google/auth";
 import { GSC_TIME_ZONE } from "./google/gsc";
@@ -216,6 +218,31 @@ async function runGsc(ctx: RunContext): Promise<RunOutcome> {
   return { status: "succeeded", rows, window: range };
 }
 
+/** Where an administrator sets the GA4 measurement ID: the "analytics" runtime settings group (lib/runtime-settings.ts). */
+export function ga4MeasurementIdLocation(): string {
+  const section = settingsSection("analytics");
+  const category = section ? settingsCategory(section.category) : undefined;
+  return `Admin settings → ${category?.label ?? "Integrations"} → ${section?.label ?? "Analytics, ads & consent"} → GA4 measurement ID`;
+}
+
+/**
+ * The warning for a GA4 sync that read no landing-page rows at all for its window. The run still succeeds (a new or
+ * quiet property can legitimately have none), but the warning goes on the job (Data sync, the flow's run log) and on
+ * the GA4 integration (sourceStatus state "no_data"), so an empty sync is never reported as healthy. The likeliest
+ * cause comes first: without a valid measurement ID the site renders no GA4 tag (integrations().ga4,
+ * components/integrations/ThirdParty.tsx), so the property can never receive data. `env`: effectiveEnv(), the
+ * deployment's variables with the values saved in Admin settings laid over them.
+ */
+export function ga4NoDataWarning(window: { start: string; end: string }, propertyId: string, env: Record<string, string | undefined>): string {
+  const head = `GA4 returned no data for ${window.start} – ${window.end} (property ${propertyId}).`;
+  const raw = env.GA4_MEASUREMENT_ID?.trim() ?? "";
+  // The tag's own validation, as in production (the sync runs there; elsewhere no tag is rendered at all).
+  const tagId = integrations(env, true).ga4;
+  if (!raw) return `${head} The site sends no GA4 tag: GA4 measurement ID is not set (${ga4MeasurementIdLocation()}).`;
+  if (!tagId) return `${head} The site sends no GA4 tag: GA4 measurement ID "${raw.slice(0, 40)}" is not a valid G-… ID (${ga4MeasurementIdLocation()}).`;
+  return `${head} The site's GA4 tag uses measurement ID ${tagId}: check that it belongs to a web data stream of this property (GA4 → Admin → Data streams). A new property can take a day or two to report data.`;
+}
+
 export function ga4Window(settings: SeoSettings, payload: JobPayload, now: Date, timeZone: string): { start: string; end: string } {
   if (payload.start && payload.end) return { start: payload.start, end: payload.end };
   const end = addDays(dateIn(timeZone, now), -1);
@@ -248,7 +275,8 @@ async function runGa4(ctx: RunContext): Promise<RunOutcome> {
       thresholded ||= r.thresholded;
       await ctx.heartbeat();
       if (r.partial) {
-        await setIntegration(db, "ga4", propertyId, "connected", null, zone ? { timeZone: zone } : {});
+        // Stopped early for quota: GA4 had more rows than one page, so it is not a "no data" property.
+        await setIntegration(db, "ga4", propertyId, "connected", null, { ...(zone ? { timeZone: zone } : {}), noData: null });
         return { status: "partial", rows, window: { start: range.start, end: w.end }, error: r.note, errorCode: "quota", detail: { thresholded } };
       }
     }
@@ -266,8 +294,12 @@ async function runGa4(ctx: RunContext): Promise<RunOutcome> {
     }
   }
   const pairState = pagePairs === null ? {} : { pagePairs: "unsupported" in pagePairs && pagePairs.unsupported ? "unsupported" : "error" in pagePairs ? "error" : "ok" };
-  await setIntegration(db, "ga4", propertyId, "connected", null, { ...(zone ? { timeZone: zone } : {}), ...pairState });
-  return { status: "succeeded", rows, window: range, detail: { timeZone: zone, thresholded, pagePairs } };
+  // No landing-page rows at all: still a success, never a silent one. The warning stays on the integration
+  // (config.noData, kept by Test connection) until a sync reads data again.
+  const warning = rows === 0 ? ga4NoDataWarning(range, propertyId, ctx.deps.env ?? (await (await import("../runtime-settings")).effectiveEnv({ fresh: true }))) : null;
+  if (warning) log.warn("GA4 returned no data", { event: "ga4_no_data", operation: `seo_${payload.type}`, correlationId: ctx.correlationId, start: range.start, end: range.end, warning });
+  await setIntegration(db, "ga4", propertyId, "connected", null, { ...(zone ? { timeZone: zone } : {}), ...pairState, noData: warning ? { message: warning, start: range.start, end: range.end, at: ctx.now.toISOString() } : null });
+  return { status: "succeeded", rows, window: range, ...(warning ? { error: warning, errorCode: "no_data" } : {}), detail: { timeZone: zone, thresholded, pagePairs, ...(warning ? { warning } : {}) } };
 }
 
 /** Delete daily rows older than the retention period (default 16 months, like Search Console itself). */

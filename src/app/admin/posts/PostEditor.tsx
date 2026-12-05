@@ -111,6 +111,8 @@ export function PostEditor({
   /** A draft was saved but is not ready to publish yet. */
   const [todo, setTodo] = useState<string[]>([]);
   const [conflict, setConflict] = useState<{ version: number; savedAt: string } | null>(null);
+  /** The save the duplicate check refused, when this admin may save it anyway (lib/post-duplicates.ts). */
+  const [duplicate, setDuplicate] = useState<SaveIntent | null>(null);
   const [recovery, setRecovery] = useState<Autosaved>(() => (autosaved && !same(autosaved.value, initial) ? autosaved : null));
   const [localDismissed, setLocalDismissed] = useState(false);
   const [openedAt] = useState(() => Date.now());
@@ -193,23 +195,25 @@ export function PostEditor({
   }, [v.slug, v.collection, id]);
 
   const commit = useCallback(
-    async (intent: SaveIntent, overwriteVersion?: number) => {
+    async (intent: SaveIntent, overwriteVersion?: number, allowDuplicate = false) => {
       if (busy.current) return;
       busy.current = true;
       setState({ kind: "saving" });
       setIssues([]);
       setTodo([]);
+      setDuplicate(null);
       const payload: PostFormValue = {
         ...current,
         updatedAt: substantive && isLive ? new Date().toISOString() : current.updatedAt,
         canonicalUrl: current.canonicalUrl || null,
         sponsor: current.sponsored ? current.sponsor : null,
       };
-      const r = await savePostAction(id, payload, intent, overwriteVersion ?? (id ? version : undefined)).catch(() => null);
+      const r = await savePostAction(id, payload, intent, overwriteVersion ?? (id ? version : undefined), allowDuplicate ? { allowDuplicate: true } : undefined).catch(() => null);
       busy.current = false;
       if (!r) return setState({ kind: "error", message: "Could not reach the server. Your changes are kept in this browser; try again." });
       if (!r.ok) {
         if (r.conflict) setConflict(r.conflict);
+        if (r.duplicate?.canOverride) setDuplicate(intent);
         setIssues(r.issues ?? []);
         return setState({ kind: "error", message: r.error });
       }
@@ -324,6 +328,14 @@ export function PostEditor({
           {issues.length > 0 && (
             <Alert>
               <ul className="list-disc pl-5">{issues.map((i) => <li key={i}>{i}</li>)}</ul>
+              {duplicate && (
+                <p className="mt-2">
+                  <button type="button" className="font-semibold underline"
+                    onClick={() => window.confirm("Save it anyway? Two posts with the same title or meta description compete with each other in search results. Your name is recorded with this save.") && commit(duplicate, undefined, true)}>
+                    {duplicate === "publish" ? (futureDate ? "Schedule this copy anyway" : "Publish this copy anyway") : "Update this copy anyway"}
+                  </button>
+                </p>
+              )}
             </Alert>
           )}
           {todo.length > 0 && issues.length === 0 && (

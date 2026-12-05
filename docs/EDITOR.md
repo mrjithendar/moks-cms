@@ -125,6 +125,17 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 - **Pre-publish checklist** (D-134): Publish and Schedule first open a dialog with the SEO & readability checks that
   need attention (and the schedule time). It only warns: *Publish anyway* / *Schedule anyway* always proceeds; *Keep
   editing* closes it. Update on a published post saves without it.
+- **Duplicate posts** (`lib/post-duplicates.ts`): a post cannot be published or scheduled with the title or meta
+  description of a post that is already published or scheduled, in any collection (the title and SEO title of either
+  post, the description and SEO description of either; letter case, accents, punctuation and spacing ignored, no
+  similarity score). The refusal names that post's address: update it instead. Changing the title or description of a
+  live post is checked for that field only, and other edits of a live post not at all, so posts that were duplicates
+  before the check can still be edited, unpublished or archived. A draft (from the editor, a crew or a content import)
+  is saved with the same message as something to fix. An admin can press *Publish this copy anyway* (or *Schedule… /
+  Update this copy anyway*); the audit entry records the duplicates (`duplicateOf`). The editorial automation never
+  overrides: a duplicate holds its post (`validation_failed`, the note names the other address). The API
+  (`POST /api/v1/posts`) and file pushes refuse even a new draft with `409`. Tests: `tests/post-duplicates.test.ts`,
+  `tests/post-duplicates-ui.test.tsx`.
 - **Optimistic concurrency**: every commit carries the version it was based on; a newer save elsewhere returns a
   conflict with *Load latest* (your edits are kept as a recovery copy) or *Overwrite with mine* (the overwritten version
   stays in history).
@@ -162,7 +173,9 @@ npm run push-post -- content/blog/my-post.mdx
 - New slug → created as a **draft**, whatever the file's `status`/`publishedAt` say; the byline is the key's owner.
   Review and publish in the editor (the script prints the `/admin/posts/<id>` link).
 - Slug already a draft or in review → updated in place from the file (overwrites editor changes to the same fields;
-  the previous version stays in Revisions).
+  the previous version stays in Revisions). `seoTitle` and `seoDescription` are sent only when the file has them: a
+  file without them keeps the SEO title and meta description set in the editor (the same for the import at setup and
+  for new files at start-up, and for `PUT /api/v1/posts/by-path/…` below).
 - Published, scheduled or archived → skipped (exit 1) unless `--update-live`, which changes the content but never the
   status or publication date; the live page changes at once.
 - Everything is validated before anything is sent (frontmatter schema, slug = file name; then the API's own checks).
@@ -209,6 +222,10 @@ curl -X PUT -H "Authorization: Bearer $KEY" --data-binary @content/blog/my-post.
   file name, images that exist (push them first: [SITE_IMAGES.md](SITE_IMAGES.md)), related posts that exist. A file
   that names a related post which is pushed in the same run must be sent after it.
 - An author's key creates and updates the author's own posts only; a slug another author holds answers `409`.
+- A new slug answers `409` instead of making a draft when a published or scheduled post already has the file's title
+  or meta description (the issue names its address), or when the address redirects to a post, which means that post
+  was moved in the admin (rename the file to match it, or delete the redirect in Admin → Redirects to use the address
+  for a new post). Either way the existing post is the one to update: a second copy is never made silently.
 - At most 1 MB a file. Only `content/{blog,news,projects}/`: pages and author profiles are edited in the admin.
 - Tests: `tests/post-files.test.ts`.
 

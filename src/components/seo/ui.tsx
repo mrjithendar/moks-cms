@@ -47,16 +47,17 @@ const stateTone: Record<SourceStatus["state"], string> = {
   disconnected: "border-line bg-surface-muted text-fg",
   never_synced: "border-line bg-surface-muted text-fg",
   stale: "border-warning-line bg-warning-soft text-warning-strong",
+  no_data: "border-warning-line bg-warning-soft text-warning-strong",
   error: "border-danger-line bg-danger-soft text-danger-strong",
 };
 
-/** Disconnected / never synced / stale / error banner for a data source (nothing when the source is fine). */
+/** Disconnected / never synced / stale / no data / error banner for a data source (nothing when the source is fine). */
 export function SourceBanner({ status }: { status: SourceStatus }) {
   if (status.state === "ok") return null;
   return (
     <div role="status" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${stateTone[status.state]}`}>
       <p className="font-medium">
-        {status.state === "disconnected" ? "Disconnected" : status.state === "never_synced" ? "No data yet" : status.state === "stale" ? "Stale data" : "Sync error"}
+        {status.state === "disconnected" ? "Disconnected" : status.state === "never_synced" ? "No data yet" : status.state === "stale" ? "Stale data" : status.state === "no_data" ? "Synced, but no data" : "Sync error"}
       </p>
       <p className="mt-0.5">{status.message}</p>
       {status.lastError && status.state === "error" && <p className="mt-1 text-xs [overflow-wrap:anywhere]">Last error: {status.lastError}</p>}

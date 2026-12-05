@@ -1,3 +1,4 @@
+import { isRedirectedOrGone } from "@/config/redirects";
 import { absoluteUrl, site } from "@/config/site";
 import type { Article } from "@/lib/content";
 import { rfc822 } from "@/lib/dates";
@@ -6,8 +7,11 @@ import { escapeXml } from "./xml";
 
 export const FEED_ITEMS = 30;
 
-/** RSS 2.0 feed of already-published articles (callers pass getPublishedContent output). */
-export function buildRss({ title, description, path, selfPath, articles, categoryLabel = (s) => s }: {
+/**
+ * RSS 2.0 feed of already-published articles (callers pass getPublishedContent output). Articles whose URL the site
+ * folder redirects or answers 410 (config/redirects.json, config/gone.json) are left out: their link would redirect.
+ */
+export function buildRss({ title, description, path, selfPath, articles: all, categoryLabel = (s) => s }: {
   categoryLabel?: (slug: string) => string;
   title: string;
   description: string;
@@ -15,6 +19,7 @@ export function buildRss({ title, description, path, selfPath, articles, categor
   selfPath: string;
   articles: Article[];
 }): string {
+  const articles = all.filter((a) => !isRedirectedOrGone(a.path));
   const items = articles.slice(0, FEED_ITEMS).map((a) => {
     const fm = a.frontmatter;
     const link = canonicalFor(a);

@@ -179,6 +179,8 @@ export async function siteCurve(db: Db, asOf: string): Promise<Curve> {
 }
 
 const pgArray = (xs: number[]) => `{${xs.map((x) => x.toFixed(6)).join(",")}}`;
+/** ILIKE pattern for the "Contains" filter, with %, _ and \ taken literally. */
+const containsPattern = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 
 export type KwRow = { query: string; page: string | null; articleId: string | null; position: number | null; prevPosition: number | null; change: number | null; impressions: number; prevImpressions: number; clicks: number; ctr: number; expectedCtr: number; gap: number; intent: Intent | null; intentSource: string | null; clusterId: number | null; parentTopic: string | null; parentTopicSource: string | null; brand: boolean; tracked: boolean; firstSeen: string | null; /** DataForSEO monthly search volume / difficulty (0–100); null when not bought. */ volume: number | null; difficulty: number | null };
 
@@ -202,7 +204,7 @@ export async function keywordTable(p: KwParams) {
   if (p.cluster) where.push(sql`k.cluster_id = ${p.cluster}`);
   if (p.brand === "brand") where.push(sql`k.brand`);
   if (p.brand === "non_brand") where.push(sql`not k.brand`);
-  if (p.q) where.push(sql`k.query ilike ${`%${p.q.replace(/[%_\\]/g, "\\$&")}%`}`);
+  if (p.q) where.push(sql`k.query ilike ${containsPattern(p.q)}`);
   if (p.tracked) where.push(sql`k.tracked`);
   const v = s.keywords;
   switch (p.view) {
@@ -319,59 +321,158 @@ export async function sparklines(queries: string[], days: 28 | 90, metric: "impr
   return out;
 }
 
-export async function cannibalization(p: KwParams) {
+export type CannibalizationRow = { query: string; total: number; pages: { page: string; impressions: number; clicks: number; position: number | null; share: number; daysTop: number }[]; volatility: number; fix: ReturnType<typeof cannibalizationFix> };
+
+/**
+ * One page of queries split across two or more of the site's pages (each with ≥ 5 impressions in the period, the
+ * query ≥ imprMin in total, default 20; with `q`, queries containing it), largest first. Pagination is by query, in
+ * SQL; `total` counts every such query.
+ */
+export async function cannibalizationPage(p: KwParams): Promise<{ asOf: string | null; period: { start: string; end: string } | null; total: number; rows: CannibalizationRow[] }> {
   const db = await getDb();
   const asOf = await latest(db);
-  if (!asOf) return [];
+  if (!asOf) return { asOf: null, period: null, total: 0, rows: [] };
   const start = addDays(asOf, -(p.days - 1));
-  const rows = rowsOf<{ query: string; page: string; impressions: number; clicks: number; position: number | null; days_top: number; days: number; total: number }>(
+  const rows = rowsOf<{ query: string; page: string; impressions: number; clicks: number; position: number | null; days_top: number; days: number; total: number; total_queries: number }>(
     await db.execute(sql`
       with qp as (
         select query, page, sum(impressions)::float8 as impressions, sum(clicks)::float8 as clicks,
           sum(position * impressions) filter (where position is not null) / nullif(sum(impressions) filter (where position is not null), 0) as position
         from seo_gsc_query_daily where search_type = 'web' and date between ${start} and ${asOf} group by query, page having sum(impressions) >= 5),
-      multi as (select query from qp group by query having count(*) >= 2 and sum(impressions) >= ${p.imprMin ?? 20}),
+      multi as (
+        select query, sum(impressions)::float8 as total from qp
+        where not exists (select 1 from seo_keyword_ignores i where i.query = qp.query)${p.q ? sql` and qp.query ilike ${containsPattern(p.q)}` : sql``}
+        group by query having count(*) >= 2 and sum(impressions) >= ${p.imprMin ?? 20}),
+      paged as (select query, total, count(*) over () as total_queries from multi order by total desc, query asc limit ${p.limit} offset ${p.offset}),
       daily as (
         select query, date, page, row_number() over (partition by query, date order by sum(impressions) desc) as rk
-        from seo_gsc_query_daily where search_type = 'web' and date between ${start} and ${asOf} and query in (select query from multi) group by query, date, page),
+        from seo_gsc_query_daily where search_type = 'web' and date between ${start} and ${asOf} and query in (select query from paged) group by query, date, page),
       top as (select query, page, count(*) filter (where rk = 1)::int as days_top, count(distinct date)::int as days from daily group by query, page)
-      select qp.*, coalesce(top.days_top, 0) as days_top, coalesce(top.days, 0) as days, sum(qp.impressions) over (partition by qp.query) as total
-      from qp join multi using (query) left join top on top.query = qp.query and top.page = qp.page
-      where not exists (select 1 from seo_keyword_ignores i where i.query = qp.query)
-      order by total desc, qp.impressions desc limit 600`),
+      select qp.*, coalesce(top.days_top, 0) as days_top, coalesce(top.days, 0) as days, paged.total, paged.total_queries
+      from qp join paged using (query) left join top on top.query = qp.query and top.page = qp.page
+      order by paged.total desc, qp.query asc, qp.impressions desc, qp.page asc`),
   );
   const by = new Map<string, typeof rows>();
   for (const r of rows) by.set(r.query, [...(by.get(r.query) ?? []), r]);
-  return [...by].slice(0, p.limit).map(([query, pages]) => {
-    const total = Number(pages[0]!.total);
-    const split = pages.map((x) => ({ page: x.page, impressions: Number(x.impressions), clicks: Number(x.clicks), position: x.position === null ? null : Number(x.position), share: Number(x.impressions) / total, daysTop: Number(x.days_top) }));
-    const leaderDays = Math.max(...split.map((x) => x.daysTop));
-    const observed = Math.max(1, ...pages.map((x) => Number(x.days)));
-    return { query, total, pages: split, volatility: 1 - leaderDays / observed, fix: cannibalizationFix(split) };
-  });
+  return {
+    asOf,
+    period: { start, end: asOf },
+    total: Number(rows[0]?.total_queries ?? 0),
+    rows: [...by].map(([query, pages]) => {
+      const total = Number(pages[0]!.total);
+      const split = pages.map((x) => ({ page: x.page, impressions: Number(x.impressions), clicks: Number(x.clicks), position: x.position === null ? null : Number(x.position), share: Number(x.impressions) / total, daysTop: Number(x.days_top) }));
+      const leaderDays = Math.max(...split.map((x) => x.daysTop));
+      const observed = Math.max(1, ...pages.map((x) => Number(x.days)));
+      return { query, total, pages: split, volatility: 1 - leaderDays / observed, fix: cannibalizationFix(split) };
+    }),
+  };
 }
 
-/** Clusters with real demand and no page that answers them well (best position > 15). */
-export async function contentGaps(p: KwParams) {
+/** The first `p.limit` queries split across pages (the admin page's list; it does not page). */
+export async function cannibalization(p: KwParams): Promise<CannibalizationRow[]> {
+  return (await cannibalizationPage({ ...p, offset: 0 })).rows;
+}
+
+export type ContentGapRow = {
+  clusterId: number;
+  parentTopic: string;
+  queries: number;
+  impressions: number;
+  clicks: number;
+  bestPosition: number | null;
+  /** The cluster's five queries with the most impressions in the period, most first. */
+  topQueries: string[];
+  /** The same queries, in the same order, with DataForSEO's volume and difficulty (null where not bought). */
+  topQueryMetrics: { query: string; volume: number | null; difficulty: number | null }[];
+  /**
+   * The query `volume`, `difficulty` and `intent` belong to (DataForSEO, seo_keyword_metrics): the parent topic when it
+   * has metrics, else the cluster's highest-impression query that has them; all null when none has.
+   */
+  headQuery: string | null;
+  volume: number | null;
+  difficulty: number | null;
+  intent: string | null;
+};
+
+const textList = (v: unknown): string[] => {
+  if (Array.isArray(v)) return v.map(String);
+  if (typeof v === "string" && v.startsWith("[")) return (JSON.parse(v) as unknown[]).map(String);
+  return [];
+};
+
+/**
+ * One page of content gaps: clusters with real demand (≥ thresholds.gapMinImpressions in the period) and no page that
+ * answers them well (best position > 15), largest first; with `q`, clusters whose parent topic or one of whose queries
+ * contains it. Sorting and pagination in SQL; `total` counts every gap.
+ */
+export async function contentGapsPage(p: KwParams): Promise<{ asOf: string | null; period: { start: string; end: string } | null; minImpressions: number; total: number; rows: ContentGapRow[] }> {
   const db = await getDb();
-  const asOf = await latest(db);
-  if (!asOf) return [];
   const s = await getSeoSettings();
+  const asOf = await latest(db);
+  if (!asOf) return { asOf: null, period: null, minImpressions: s.thresholds.gapMinImpressions, total: 0, rows: [] };
   const start = addDays(asOf, -(p.days - 1));
-  return rowsOf<{ cluster_id: number; parent_topic: string; queries: number; impressions: number; clicks: number; best_position: number | null; top_queries: string[] }>(
+  const hasMetrics = sql`(km.search_volume is not null or km.keyword_difficulty is not null or km.main_intent is not null)`;
+  const rows = rowsOf<{ cluster_id: number; parent_topic: string; queries: number; impressions: number; clicks: number; best_position: number | null; top_queries: unknown; top_metrics: unknown; head_query: string | null; head_volume: number | null; head_difficulty: number | null; head_intent: string | null; total_rows: number }>(
     await db.execute(sql`
       with q as (
         select d.query, sum(d.impressions)::float8 as impressions, sum(d.clicks)::float8 as clicks,
           sum(d.position * d.impressions) filter (where d.position is not null) / nullif(sum(d.impressions) filter (where d.position is not null), 0) as position
-        from seo_gsc_query_daily d where d.search_type = 'web' and d.date between ${start} and ${asOf} group by d.query)
-      select c.cluster_id, c.parent_topic, count(*)::int as queries, sum(q.impressions)::float8 as impressions, sum(q.clicks)::float8 as clicks,
-        min(q.position) as best_position, (array_agg(q.query order by q.impressions desc))[1:5] as top_queries
-      from q join seo_query_clusters c on c.query = q.query
-      where not exists (select 1 from seo_keyword_ignores i where i.query = q.query)
-      group by c.cluster_id, c.parent_topic
-      having sum(q.impressions) >= ${s.thresholds.gapMinImpressions} and min(q.position) > 15
-      order by impressions desc limit ${p.limit}`),
-  ).map((r) => ({ clusterId: Number(r.cluster_id), parentTopic: r.parent_topic, queries: Number(r.queries), impressions: Number(r.impressions), clicks: Number(r.clicks), bestPosition: r.best_position === null ? null : Number(r.best_position), topQueries: (typeof r.top_queries === "string" ? (r.top_queries as string).slice(1, -1).split(",") : r.top_queries) ?? [] }));
+        from seo_gsc_query_daily d where d.search_type = 'web' and d.date between ${start} and ${asOf} group by d.query),
+      g as (
+        select c.cluster_id, c.parent_topic, count(*)::int as queries, sum(q.impressions)::float8 as impressions, sum(q.clicks)::float8 as clicks,
+          min(q.position) as best_position, (array_agg(q.query order by q.impressions desc, q.query asc))[1:5] as top_queries
+        from q join seo_query_clusters c on c.query = q.query
+        where not exists (select 1 from seo_keyword_ignores i where i.query = q.query)
+        group by c.cluster_id, c.parent_topic
+        having sum(q.impressions) >= ${s.thresholds.gapMinImpressions} and min(q.position) > 15${p.q ? sql` and (bool_or(q.query ilike ${containsPattern(p.q)}) or c.parent_topic ilike ${containsPattern(p.q)})` : sql``}),
+      paged as (select g.*, count(*) over () as total_rows from g order by impressions desc, cluster_id asc limit ${p.limit} offset ${p.offset})
+      select paged.cluster_id, paged.parent_topic, paged.queries, paged.impressions, paged.clicks, paged.best_position, paged.total_rows,
+        to_jsonb(paged.top_queries) as top_queries, tm.m as top_metrics,
+        h.query as head_query, h.search_volume as head_volume, h.keyword_difficulty as head_difficulty, h.main_intent as head_intent
+      from paged
+      left join lateral (
+        select km.query, km.search_volume, km.keyword_difficulty, km.main_intent
+        from seo_keyword_metrics km left join q q2 on q2.query = km.query
+        where ${hasMetrics}
+          and not exists (select 1 from seo_keyword_ignores i where i.query = km.query)
+          and (km.query = paged.parent_topic
+            or (q2.query is not null and exists (select 1 from seo_query_clusters c2 where c2.query = km.query and c2.cluster_id = paged.cluster_id and c2.parent_topic = paged.parent_topic)))
+        order by (km.query = paged.parent_topic) desc, q2.impressions desc nulls last, km.query asc
+        limit 1) h on true
+      left join lateral (
+        select jsonb_agg(jsonb_build_object('query', t.query, 'volume', km.search_volume, 'difficulty', km.keyword_difficulty) order by t.ord) as m
+        from unnest(paged.top_queries) with ordinality as t(query, ord) left join seo_keyword_metrics km on km.query = t.query) tm on true
+      order by paged.impressions desc, paged.cluster_id asc`),
+  );
+  const n = (x: unknown) => (x === null || x === undefined ? null : Number(x));
+  return {
+    asOf,
+    period: { start, end: asOf },
+    minImpressions: s.thresholds.gapMinImpressions,
+    total: Number(rows[0]?.total_rows ?? 0),
+    rows: rows.map((r): ContentGapRow => {
+      const metrics = (typeof r.top_metrics === "string" ? JSON.parse(r.top_metrics) : r.top_metrics) as { query: string; volume: number | null; difficulty: number | null }[] | null;
+      return {
+        clusterId: Number(r.cluster_id),
+        parentTopic: r.parent_topic,
+        queries: Number(r.queries),
+        impressions: Number(r.impressions),
+        clicks: Number(r.clicks),
+        bestPosition: n(r.best_position),
+        topQueries: textList(r.top_queries),
+        topQueryMetrics: (metrics ?? []).map((m) => ({ query: String(m.query), volume: n(m.volume), difficulty: n(m.difficulty) })),
+        headQuery: r.head_query ?? null,
+        volume: n(r.head_volume),
+        difficulty: n(r.head_difficulty),
+        intent: r.head_intent ?? null,
+      };
+    }),
+  };
+}
+
+/** The first `p.limit` content gaps (the admin page, editorial discovery and promotion ideas; none of them page). */
+export async function contentGaps(p: KwParams): Promise<ContentGapRow[]> {
+  return (await contentGapsPage({ ...p, offset: 0 })).rows;
 }
 
 export async function clusterSummary(db: Db) {

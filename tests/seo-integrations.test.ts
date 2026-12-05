@@ -186,7 +186,8 @@ describe("metadata, sitemap and structured data", () => {
     await createPost(author, post({ slug: "draft-post" }));
     const sched = await createPost(author, post({ slug: "scheduled-post" }));
     await publishPost(author, sched.id, { publishedAt: "2099-01-01T09:00:00+05:30" });
-    const syndicated = await createPost(author, post({ slug: "syndicated-post", canonicalUrl: "https://dev.to/x/original" }));
+    // Its own title and description: the scheduled post has the fixture's, and two live posts may not share them.
+    const syndicated = await createPost(author, post({ slug: "syndicated-post", title: "A post first published elsewhere", description: "A syndicated copy whose canonical address is on another site, long enough for the schema.", canonicalUrl: "https://dev.to/x/original" }));
     await publishPost(author, syndicated.id, {});
     invalidateContent();
     const urls = (await buildSitemap()).map((e) => e.url);

@@ -69,6 +69,25 @@ describe("push-post", () => {
     expect(rows[0]).toMatchObject({ status: "draft", body: "Second version.\n" });
   });
 
+  it("sends the file's SEO title and meta description, and leaves the CMS's values alone when the file has none", async () => {
+    const seo = "seoTitle: Search title from the file\nseoDescription: A meta description from the file, comfortably longer than fifty characters.\n";
+    const file = write("blog", "seo-post", seo);
+    expect(draftPayload(file)).toMatchObject({ seoTitle: "Search title from the file", seoDescription: "A meta description from the file, comfortably longer than fifty characters." });
+    const [created] = await pushPosts([file], opts());
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ seoTitle: "Search title from the file" });
+
+    const { PATCH } = await import("@/app/api/v1/posts/[id]/route");
+    await PATCH(
+      new Request(`${site}/api/v1/posts/${created!.id}`, { method: "PATCH", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ seoTitle: "Typed by an editor in the CMS" }) }),
+      { params: Promise.resolve({ id: created!.id! }) },
+    );
+    write("blog", "seo-post", "", "Second version.");
+    expect(draftPayload(file)).not.toHaveProperty("seoTitle");
+    expect(draftPayload(file)).not.toHaveProperty("seoDescription");
+    expect((await pushPosts([file], opts()))[0]).toMatchObject({ action: "updated" });
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ body: "Second version.\n", seoTitle: "Typed by an editor in the CMS", seoDescription: "A meta description from the file, comfortably longer than fifty characters." });
+  });
+
   it("leaves live posts alone unless --update-live, and never changes their status", async () => {
     const file = write("blog", "live-post");
     const [created] = await pushPosts([file], opts());
