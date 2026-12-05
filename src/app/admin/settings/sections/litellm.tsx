@@ -46,7 +46,7 @@ function Budget({ spend, max, duration, reset }: Pick<Line, "spend" | "max" | "d
 }
 
 function State({ ok, label }: { ok: boolean | null; label: string }) {
-  const tone = ok === null ? "bg-surface-sunken text-fg-muted" : ok ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200" : "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200";
+  const tone = ok === null ? "bg-surface-sunken text-fg-muted" : ok ? "bg-emerald-100 text-success-strong dark:bg-emerald-900/40" : "bg-red-100 text-danger-strong dark:bg-red-900/40";
   return <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{label}</span>;
 }
 

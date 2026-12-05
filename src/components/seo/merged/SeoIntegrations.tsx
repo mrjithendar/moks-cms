@@ -30,7 +30,7 @@ export async function GoogleConnection() {
             <StatusPill status={d.credentials.configured ? "configured" : "not configured"} />
             {d.credentials.configured ? <>Service account <code className="[overflow-wrap:anywhere]">{d.credentials.clientEmail}</code></> : "GOOGLE_SEO_SERVICE_ACCOUNT_JSON is not set."}
           </p>
-          {d.credentials.error && <p className="mt-2 text-sm text-red-700 dark:text-red-300">{d.credentials.error}</p>}
+          {d.credentials.error && <p className="mt-2 text-sm text-danger">{d.credentials.error}</p>}
           <p className="mt-2 text-xs text-fg-subtle">Add this email as a user on the Search Console property (Restricted is enough) and as a Viewer in GA4 Property access management.</p>
         </Card>
       </Section>
@@ -50,7 +50,7 @@ export async function GoogleConnection() {
                 <dt className="text-fg-subtle">Latest data</dt><dd>{st.latestDate ?? "none"}</dd>
               </dl>
               <p className="mt-3 text-sm text-fg-muted">{st.message}</p>
-              {row?.lastError && <p className="mt-2 text-sm text-red-700 [overflow-wrap:anywhere] dark:text-red-300">Last error: {row.lastError}</p>}
+              {row?.lastError && <p className="mt-2 text-sm text-danger [overflow-wrap:anywhere]">Last error: {row.lastError}</p>}
             </Card>
           );
         })}

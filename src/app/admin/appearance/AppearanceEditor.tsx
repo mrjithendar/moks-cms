@@ -361,7 +361,7 @@ function SaveStatus({ state, issues, changes }: { state: SaveState; issues: numb
     <p role="status" aria-live="polite" className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-fg-subtle">
       {state === "saving" ? <Spinner className="h-3.5 w-3.5" /> : state === "error" || state === "conflict" ? <AlertIcon className="h-3.5 w-3.5 text-red-600" /> : <CheckIcon className="h-3.5 w-3.5" />}
       {text}
-      {issues > 0 && <span className="text-red-700 dark:text-red-300">· {issues} to fix before publishing</span>}
+      {issues > 0 && <span className="text-danger">· {issues} to fix before publishing</span>}
     </p>
   );
 }

@@ -38,7 +38,7 @@ function Preview({ cron, timezone }: { cron: string; timezone: string }) {
     }
     return out;
   }, [cron, timezone, err]);
-  if (err) return <span className="text-red-700 dark:text-red-300">{err}</span>;
+  if (err) return <span className="text-danger">{err}</span>;
   const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   return <span>Next: {next.map((d) => fmt.format(d)).join(" · ") || "none within a year"} (your time)</span>;
 }
@@ -135,7 +135,7 @@ function ScheduleDialog({ open, onClose, flows, current }: { open: boolean; onCl
           Enabled (runs on its schedule)
         </label>
         <p className="text-xs text-fg-subtle">Saving a new time, time zone or switch never starts a run for a time that has already passed: the first run is the next time due.</p>
-        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
     </Dialog>
   );
@@ -186,7 +186,7 @@ export function ScheduleRowActions({ schedule, flows, agentOn }: { schedule: Sch
           <Button type="button" size="sm" variant="ghost" loading={busy === "reset"} onClick={() => void act("reset", () => send(url, "POST", { action: "reset" }), `Reset ${schedule.name} to ${schedule.defaults!.cron} (${schedule.defaults!.timezone})?`)}>Reset</Button>
         )}
         {!schedule.builtin && (
-          <Button type="button" size="sm" variant="ghost" className="text-red-700 dark:text-red-300" loading={busy === "delete"} onClick={() => void act("delete", () => send(url, "DELETE"), `Delete the schedule ${schedule.name}? Runs it started stay in the history.`)}>Delete</Button>
+          <Button type="button" size="sm" variant="ghost" className="text-danger" loading={busy === "delete"} onClick={() => void act("delete", () => send(url, "DELETE"), `Delete the schedule ${schedule.name}? Runs it started stay in the history.`)}>Delete</Button>
         )}
       </div>
       {note && <p role="status" className={`max-w-xs text-right text-xs ${note.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{note.text}</p>}

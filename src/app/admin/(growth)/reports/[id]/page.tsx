@@ -31,7 +31,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           <p className="mt-2 text-xs text-fg-subtle">Written by the report crew from the figures below; every number in it was checked against them.</p>
         </section>
       ) : null}
-      {!r.organic.dataComplete && <p className="mb-4 text-sm text-amber-800 dark:text-amber-300">Search Console data for this period is incomplete ({g.current.daysWithData} days with data).</p>}
+      {!r.organic.dataComplete && <p className="mb-4 text-sm text-warning">Search Console data for this period is incomplete ({g.current.daysWithData} days with data).</p>}
       <Section title="Organic performance">
         <Table head={<tr><th className={th}>Metric</th><th className={th}>This period</th><th className={th}>Previous</th><th className={th}>Change</th></tr>}>
           <tr><td className={td}>Clicks (GSC)</td><td className={td}>{fmtInt(g.current.clicks)}</td><td className={td}>{fmtInt(g.previous.clicks)}</td><td className={td}>{chg(g.change.clicks)}</td></tr>

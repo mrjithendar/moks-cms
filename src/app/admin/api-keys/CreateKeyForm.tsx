@@ -10,8 +10,8 @@ export function CreateKeyForm() {
   return (
     <div className="space-y-4">
       {state.key && (
-        <div className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-          <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">Copy this key now. It will not be shown again.</p>
+        <div className="space-y-2 rounded-xl border border-success-line bg-success-soft p-4">
+          <p className="text-sm font-semibold text-success-strong">Copy this key now. It will not be shown again.</p>
           <div className="flex gap-2">
             <code className="flex-1 overflow-x-auto rounded-lg bg-white px-3 py-2 font-mono text-sm dark:bg-black/30">{state.key}</code>
             <Button type="button" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(state.key!); setCopied(true); }}>{copied ? "Copied" : "Copy"}</Button>

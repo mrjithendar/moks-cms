@@ -38,11 +38,11 @@ const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "New
 type Sort = keyof typeof SORTS;
 
 const GRID_CHIP = {
-  scheduled: "bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100",
-  planned: "border border-dashed border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100",
+  scheduled: "bg-info-muted text-info-strong",
+  planned: "border border-dashed border-amber-400 bg-warning-soft text-warning-strong dark:border-amber-500/40",
   writing: "bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-100",
-  attention: "border border-red-400 bg-red-50 text-red-900 dark:border-red-500/50 dark:bg-red-500/15 dark:text-red-100",
-  published: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100",
+  attention: "border border-red-400 bg-red-50 text-danger-strong dark:border-red-500/50 dark:bg-red-500/15",
+  published: "bg-success-muted text-success-strong",
 } as const;
 
 function gridChipClass(i: CalendarItem): string {
@@ -257,7 +257,7 @@ function ItemCard({
       )}
       {brief.internalLinks?.length ? <p className="mt-3 text-sm text-fg-muted">Link to: {brief.internalLinks.map((l) => l.title).join("; ")}</p> : null}
       {item.phase !== "published" && similarPosts.length > 0 && (
-        <div className="mt-3 rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <div className="mt-3 rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs text-warning-strong dark:border-amber-500/30 dark:bg-amber-500/10">
           <span className="font-medium">Possible overlap with published article(s):</span>{" "}
           {similarPosts.map((p, idx) => (
             <span key={p.id}>
@@ -286,18 +286,18 @@ function ItemCard({
       )}
       <TopicPanel brief={item.brief} />
       {pendingNote(item) && (
-        <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <p className="mt-3 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">
           {pendingNote(item)}
         </p>
       )}
-      {item.draft === "failed" && item.agentFailure && <p className="mt-2 text-sm text-red-700 dark:text-red-300">Last attempt failed: {item.agentFailure}</p>}
+      {item.draft === "failed" && item.agentFailure && <p className="mt-2 text-sm text-danger">Last attempt failed: {item.agentFailure}</p>}
       {(item.flagErrors > 0 || item.flagWarnings > 0) && item.draft !== "published" && (
         <div className="mt-2 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
           <p className="font-medium text-fg">
             Fact-check notes from the SEO agent: {item.flagErrors} error(s), {item.flagWarnings} warning(s)
           </p>
           {blockingFlags.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-red-700 dark:text-red-300">
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-danger">
               {blockingFlags.slice(0, 5).map((fl, idx) => (
                 <li key={idx}>{fl.message}</li>
               ))}
@@ -401,7 +401,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       <CalendarWritingPoller items={writingItems} />
 
       {pastDue > 0 && !f.due && (
-        <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <p role="status" className="mb-4 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">
           {pastDue} item(s) are past their date and not scheduled. <Link className="font-medium underline" href={keep({ due: "past", phase: "" })}>Show them</Link> to choose a new date, finish the draft or delete the idea.
         </p>
       )}
@@ -490,7 +490,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             <>
               <span>·</span>
               <span>
-                <Link className="font-medium text-amber-800 hover:underline dark:text-amber-200" href={keep({ due: "past", phase: "" })}>
+                <Link className="font-medium text-warning-strong hover:underline" href={keep({ due: "past", phase: "" })}>
                   {pastDue} overdue
                 </Link>
               </span>
@@ -567,7 +567,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                       </Link>
                     )}
                     {isToday && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px]">Today</span>}
-                    {stacked && <span className="ml-1 text-[10px] text-amber-700 dark:text-amber-300" title="Multiple posts planned on the same day">2+</span>}
+                    {stacked && <span className="ml-1 text-[10px] text-warning" title="Multiple posts planned on the same day">2+</span>}
                   </p>
                   {d >= today && <CalendarDayAddButton date={d} />}
                 </div>

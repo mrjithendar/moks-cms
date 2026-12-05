@@ -19,9 +19,9 @@ import { analyseNow, type AnalysisSource } from "./useLiveAnalysis";
 const GROUP_LABELS: Record<CheckGroup, string> = { keyphrase: "Focus keyphrase", seo: "SEO", readability: "Readability" };
 
 const MARK: Record<CheckStatus, { icon: string; text: string; tone: string }> = {
-  good: { icon: "✓", text: "Good", tone: "text-emerald-700 dark:text-emerald-300" },
-  problem: { icon: "!", text: "Problem", tone: "text-amber-700 dark:text-amber-300" },
-  suggestion: { icon: "i", text: "Suggestion", tone: "text-sky-700 dark:text-sky-300" },
+  good: { icon: "✓", text: "Good", tone: "text-success" },
+  problem: { icon: "!", text: "Problem", tone: "text-warning" },
+  suggestion: { icon: "i", text: "Suggestion", tone: "text-info" },
   none: { icon: "–", text: "Not checked yet", tone: "text-fg-subtle" },
 };
 

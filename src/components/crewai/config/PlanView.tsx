@@ -12,13 +12,13 @@ import { KINDS, type Kind } from "@/lib/crewai/bundle/model";
  */
 
 export const ACTION: Record<Action, { label: string; cls: string; hint: string }> = {
-  create: { label: "new", cls: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200", hint: "Not on this site yet: it is added." },
-  update: { label: "changes", cls: "bg-sky-100 text-sky-900 dark:bg-sky-500/15 dark:text-sky-200", hint: "Unchanged here since the last sync: the bundle's version is applied." },
-  conflict: { label: "differs here", cls: "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200", hint: "Changed here since the last sync (or there was none): applied only when conflicts are overwritten." },
+  create: { label: "new", cls: "bg-success-muted text-success-strong", hint: "Not on this site yet: it is added." },
+  update: { label: "changes", cls: "bg-info-muted text-info-strong", hint: "Unchanged here since the last sync: the bundle's version is applied." },
+  conflict: { label: "differs here", cls: "bg-warning-muted text-warning-strong", hint: "Changed here since the last sync (or there was none): applied only when conflicts are overwritten." },
   unchanged: { label: "same", cls: "bg-surface-sunken text-fg-subtle", hint: "The same here and in the bundle." },
-  remove: { label: "removed", cls: "bg-red-100 text-red-900 dark:bg-red-500/15 dark:text-red-200", hint: "On this site, not in the bundle, and removal is on." },
+  remove: { label: "removed", cls: "bg-danger-muted text-danger-strong", hint: "On this site, not in the bundle, and removal is on." },
   keep: { label: "kept", cls: "bg-surface-sunken text-fg-muted", hint: "On this site, not in the bundle: kept." },
-  error: { label: "refused", cls: "bg-red-100 text-red-900 dark:bg-red-500/15 dark:text-red-200", hint: "A check refused it: see why." },
+  error: { label: "refused", cls: "bg-danger-muted text-danger-strong", hint: "A check refused it: see why." },
 };
 
 export type ApplyOptions = { policy: Policy; prune: boolean; allowPartial: boolean; only: string[] | null };

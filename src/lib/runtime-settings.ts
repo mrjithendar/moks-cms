@@ -34,9 +34,24 @@ export type Field = {
   min?: number;
   max?: number;
   options?: { value: string; label: string }[];
+  /**
+   * Number: shown and entered in a readable unit (MB, seconds, minutes), stored in the variable's own unit, so saved
+   * values and the deployment's variables are unchanged. `factor` = stored units per shown unit; min/max stay in
+   * stored units.
+   */
+  scale?: { factor: number; unit: string };
+  /**
+   * Boolean: the checkbox asks the positive question while the variable stays a "…_DISABLED" switch, so a stored
+   * "true" shows unticked ("Use the media library", not "Turn OFF the media library").
+   */
+  invert?: boolean;
 };
+
 /** Each group is one section of the Settings area with the same id (lib/settings-areas.ts; see settingHref). */
 export type Group = { id: string; title: string; description: string; fields: Field[] };
+
+export { toShown, toStored } from "./setting-units";
+import { toShown, toStored } from "./setting-units";
 
 const TOKEN_LIST = /^$|^[A-Za-z0-9_-]{10,100}(\s*,\s*[A-Za-z0-9_-]{10,100})*$/;
 
@@ -148,8 +163,8 @@ export const GROUPS: Group[] = [
       { env: "MEDIA_JOB_USER_CONCURRENCY", label: "Generations at once per author", type: "number", min: 1, max: 10, placeholder: "1" },
       { env: "MEDIA_JOB_SITE_CONCURRENCY", label: "Generations at once (whole site)", type: "number", min: 1, max: 100, placeholder: "no limit" },
       { env: "MEDIA_IMAGE_MAX_ATTEMPTS", label: "Attempts per image job", type: "number", min: 1, max: 5, placeholder: "1", hint: "When the reviewer turns every image down, the crew writes a better prompt and tries again up to this many times." },
-      { env: "MEDIA_IMAGE_TIMEOUT_MS", label: "Image request timeout (milliseconds)", type: "number", min: 5000, max: 280000, placeholder: "90000" },
-      { env: "MEDIA_VIDEO_TIMEOUT_MS", label: "Give up on a video after (milliseconds)", type: "number", min: 60000, max: 1800000, placeholder: "600000" },
+      { env: "MEDIA_IMAGE_TIMEOUT_MS", label: "Image request timeout", type: "number", min: 5000, max: 280000, placeholder: "90", scale: { factor: 1000, unit: "seconds" } },
+      { env: "MEDIA_VIDEO_TIMEOUT_MS", label: "Give up on a video after", type: "number", min: 60000, max: 1800000, placeholder: "10", scale: { factor: 60000, unit: "minutes" } },
     ],
   },
   {
@@ -214,7 +229,7 @@ export const GROUPS: Group[] = [
     description:
       "Where a generated video can go when an author inserts it. The editor offers only destinations that are switched on here and connected in Settings → Integrations. This site's own media library (R2) plays the file directly; Cloudflare Stream, Mux and Bunny Stream encode it for adaptive streaming and the article embeds their player (the video then lives in that service's account, not in Admin → Media).",
     fields: [
-      { env: "VIDEO_DEST_R2_DISABLED", label: "Turn OFF this site's own media library (R2) as a destination", type: "boolean", hint: "It is on unless this is ticked." },
+      { env: "VIDEO_DEST_R2_DISABLED", label: "Offer this site's own media library (R2) as a destination", type: "boolean", invert: true },
       { env: "CF_STREAM_ENABLED", label: "Cloudflare Stream", type: "boolean", hint: "Its account and token: Settings → Integrations → Cloudflare Stream." },
       { env: "MUX_ENABLED", label: "Mux", type: "boolean", hint: "Its access token: Settings → Integrations → Mux." },
       { env: "BUNNY_STREAM_ENABLED", label: "Bunny Stream", type: "boolean", hint: "Its library and key: Settings → Integrations → Bunny Stream." },
@@ -254,7 +269,7 @@ export const GROUPS: Group[] = [
     title: "Profile pictures",
     description: "Limits for pictures readers upload on their account page (always re-encoded to 512 px WebP).",
     fields: [
-      { env: "AVATAR_MAX_BYTES", label: "Largest upload (bytes)", type: "number", min: 65536, max: 10485760, placeholder: "2097152", hint: "2097152 = 2 MB" },
+      { env: "AVATAR_MAX_BYTES", label: "Largest upload", type: "number", min: 65536, max: 10485760, placeholder: "2", scale: { factor: 1048576, unit: "MB" } },
       { env: "AVATAR_MAX_DIMENSION", label: "Largest side (px)", type: "number", min: 256, max: 12000, placeholder: "4096" },
       { env: "AVATAR_MIN_DIMENSION", label: "Smallest side (px)", type: "number", min: 16, max: 1024, placeholder: "64" },
     ],
@@ -388,16 +403,28 @@ export async function saveRuntimeGroup(actor: Actor, groupId: string, input: Rec
       continue;
     }
     if (f.type === "boolean") {
-      const next = v === "true" ? "true" : "";
+      // An inverted field's checkbox says "use it": ticked stores nothing (the default, on), unticked stores "true".
+      const next = (v === "true") !== Boolean(f.invert) ? "true" : "";
       if ((values[f.env] ?? "") !== next) changed.push(f.env);
       if (next) values[f.env] = next;
       else delete values[f.env];
       continue;
     }
     if (f.type === "number" && v !== "") {
-      const n = Number(v);
+      // A scaled field is entered in its shown unit (MB, seconds) and checked and stored in the variable's own unit.
+      const n = Number(toStored(f, v));
       if (!Number.isInteger(n) || (f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
-        issues.push(`${f.label}: a whole number from ${f.min} to ${f.max}.`);
+        issues.push(
+          f.scale
+            ? `${f.label}: a number from ${toShown(f, String(f.min))} to ${toShown(f, String(f.max))} ${f.scale.unit}.`
+            : `${f.label}: a whole number from ${f.min} to ${f.max}.`,
+        );
+        continue;
+      }
+      if (f.scale) {
+        const next = String(n);
+        if ((values[f.env] ?? "") !== next) changed.push(f.env);
+        values[f.env] = next;
         continue;
       }
     }

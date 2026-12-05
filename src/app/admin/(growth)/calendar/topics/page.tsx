@@ -101,7 +101,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
                     {t.title}
-                    {t.timeSensitive && <span className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-500/10 dark:text-sky-200">news</span>}
+                    {t.timeSensitive && <span className="ml-2 rounded-full bg-info-soft px-2 py-0.5 text-xs font-medium text-info-strong">news</span>}
                   </p>
                   <p className="text-xs text-fg-subtle">
                     {t.score === null ? "not scored" : `score ${Math.round(t.score * 100)}%`} · seen {t.seenCount}× · first {when(t.firstSeenAt, tz)} · last {when(t.lastSeenAt, tz)}

@@ -42,7 +42,7 @@ export function KeywordLinks({ initial }: { initial: Keyword[] }) {
         <label className="flex min-h-9 items-center gap-1.5 text-xs text-fg-muted"><input type="checkbox" checked={caseSensitive} onChange={(e) => setCaseSensitive(e.target.checked)} /> Match case</label>
         <button type="submit" className="min-h-9 rounded-md bg-accent px-3 text-sm font-medium text-on-accent">Add</button>
       </form>
-      {msg && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{msg}</p>}
+      {msg && <p role="alert" className="text-xs text-danger">{msg}</p>}
       {initial.length ? (
         <ul className="divide-y divide-line rounded-xl border border-line">
           {initial.map((k) => (

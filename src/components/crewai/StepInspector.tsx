@@ -58,7 +58,7 @@ export function StepInspector({ steps }: { steps: RunStep[] }) {
                   <RunStatusIcon status={skipped ? "cancelled" : s.status} />
                   <span className="font-medium text-fg">{String(d.label ?? d.id ?? s.step)}</span>
                   <span className="text-xs text-fg-subtle">{String(d.kind ?? "")}{skipped ? " · skipped" : ""}{attempts.length > 1 ? ` · ${attempts.length} attempts` : ""}{s.seconds != null ? ` · ${s.seconds.toFixed(1)} s` : ""}</span>
-                  {d.failure ? <span className="w-full text-xs text-red-700 dark:text-red-300">{String(d.failure)}</span> : null}
+                  {d.failure ? <span className="w-full text-xs text-danger">{String(d.failure)}</span> : null}
                 </summary>
                 <div className="grid gap-3 border-t border-line px-3 py-3 text-xs md:grid-cols-2">
                   <dl className="space-y-1">
@@ -66,14 +66,14 @@ export function StepInspector({ steps }: { steps: RunStep[] }) {
                     {d.child_flow ? <div><dt className="inline text-fg-muted">Started </dt><dd className="inline">{String(d.child_flow)}{d.child_run_id ? <> · <Link className="text-accent-text hover:underline" href={`/admin/crewai/runs/${String(d.child_run_id)}`}>its run</Link></> : null}{d.child_status ? ` (${String(d.child_status)})` : ""}</dd></div> : null}
                     {d.flow_version ? <div><dt className="inline text-fg-muted">Flow version </dt><dd className="inline">v{String(d.flow_version)}</dd></div> : null}
                     {d.tokens != null ? <div><dt className="inline text-fg-muted">Tokens </dt><dd className="inline tabular-nums">{Number(d.tokens).toLocaleString()} · ${Number(d.cost_usd ?? 0).toFixed(4)}</dd></div> : null}
-                    {when ? <div><dt className="inline text-fg-muted">Runs only if </dt><dd className="inline">{when.op} {when.operand} → <strong className={when.held ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>{when.held ? "held" : "did not hold"}</strong></dd></div> : null}
+                    {when ? <div><dt className="inline text-fg-muted">Runs only if </dt><dd className="inline">{when.op} {when.operand} → <strong className={when.held ? "text-success" : "text-warning"}>{when.held ? "held" : "did not hold"}</strong></dd></div> : null}
                     {cond ? <div><dt className="inline text-fg-muted">Condition </dt><dd className="inline">{cond.op} {cond.operand} → <strong>{cond.held ? "held" : `did not hold: ${cond.otherwise}`}</strong></dd></div> : null}
                     {attempts.length > 0 && (
                       <div>
                         <dt className="text-fg-muted">Attempts</dt>
                         <dd>
                           <ol className="mt-1 space-y-0.5">
-                            {attempts.map((a) => <li key={a.attempt} className={a.status === "failed" ? "text-red-700 dark:text-red-300" : "text-fg"}>#{a.attempt} {a.status}{a.seconds != null ? ` in ${a.seconds} s` : ""}{a.error ? `: ${a.error}` : ""}</li>)}
+                            {attempts.map((a) => <li key={a.attempt} className={a.status === "failed" ? "text-danger" : "text-fg"}>#{a.attempt} {a.status}{a.seconds != null ? ` in ${a.seconds} s` : ""}{a.error ? `: ${a.error}` : ""}</li>)}
                           </ol>
                         </dd>
                       </div>

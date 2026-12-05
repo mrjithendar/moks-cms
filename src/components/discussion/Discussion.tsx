@@ -282,7 +282,7 @@ export function Discussion({ postId, path, initial, timeZone }: { postId: string
             <Button type="button" variant="secondary" loading={moreStatus === "loading"} onClick={loadMore}>
               {moreStatus === "loading" ? "Loading…" : "Load more comments"}
             </Button>
-            {moreStatus === "error" && <span className="text-sm text-red-700 dark:text-red-300">Could not load more. Try again.</span>}
+            {moreStatus === "error" && <span className="text-sm text-danger">Could not load more. Try again.</span>}
           </div>
         )}
       </div>

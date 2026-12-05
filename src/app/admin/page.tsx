@@ -17,7 +17,7 @@ const excerpt = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n).trimEnd
 /** A dashboard card: a headline number, a few supporting facts and where to act on it. */
 function Widget({ title, value, children, href, cta, tone }: { title: string; value: ReactNode; children?: ReactNode; href?: string; cta?: string; tone?: "attention" }) {
   return (
-    <Card className={tone === "attention" ? "border-amber-300 dark:border-amber-500/40" : ""}>
+    <Card className={tone === "attention" ? "border-warning-line" : ""}>
       <p className="text-sm text-fg-subtle">{title}</p>
       <p className="mt-1.5 text-3xl font-semibold tracking-tight text-fg tabular-nums">{value}</p>
       {children && <div className="mt-3 space-y-1 text-sm text-fg-muted">{children}</div>}
@@ -77,7 +77,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
         </Widget>
         <Widget title="Media library" value={d.media.files} href={d.media.noAlt ? "/admin/media?alt=missing" : "/admin/media"} cta={d.media.noAlt ? "Fix missing alt text" : "Open library"} tone={d.media.noAlt ? "attention" : undefined}>
           <p>{size(d.media.bytes)} · {d.media.week} added this week</p>
-          <p className={d.media.noAlt ? "font-medium text-amber-700 dark:text-amber-300" : ""}>{d.media.noAlt} image(s) without alt text</p>
+          <p className={d.media.noAlt ? "font-medium text-warning" : ""}>{d.media.noAlt} image(s) without alt text</p>
         </Widget>
         {s && (
           <>
@@ -88,7 +88,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
             <Widget title="New messages" value={s.unreadMessages} href="/admin/messages" cta="Inbox" tone={s.unreadMessages ? "attention" : undefined} />
             <Widget title="Failed sign-ins (24 h)" value={s.security.failedLogins} href="/admin/audit" cta="Audit log" tone={s.security.findings.length ? "attention" : undefined}>
               <p>{s.security.uniqueFailingIps} IP(s) · {s.security.rateLimited} rate-limited · {s.security.captchaFailed} blocked by Turnstile</p>
-              <p className={s.security.findings.length ? "font-medium text-amber-700 dark:text-amber-300" : ""}>
+              <p className={s.security.findings.length ? "font-medium text-warning" : ""}>
                 {s.security.findings.length ? `${s.security.findings.length} pattern(s) worth a look` : "No suspicious patterns"}
               </p>
             </Widget>
@@ -98,7 +98,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
       </div>
 
       {s && s.security.findings.length > 0 && (
-        <Card className="mt-6 border-red-300 dark:border-red-500/40">
+        <Card className="mt-6 border-danger-line">
           <h2 className="font-semibold text-fg">Security</h2>
           <ul className="mt-3 space-y-2 text-sm">
             {s.security.findings.slice(0, 4).map((f, i) => (

@@ -47,61 +47,38 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   );
 }
 
-const statusTones: Record<string, string> = {
-  published: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  review: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  draft: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  archived: "bg-slate-100 text-fg-subtle ring-slate-600/10 dark:bg-white/5",
-  pending: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  approved: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  rejected: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  paid: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  sent: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  overdue: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  void: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  failed: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  spam: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  hidden: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  removed: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  deleted: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  reported: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  open: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  locked: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  closed: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  new: "bg-brand-50 text-accent-text ring-brand-600/20 dark:bg-brand-500/10",
-  read: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  ok: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  degraded: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  down: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  scheduled: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  trash: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  "not configured": "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  // Integration states (lib/integration-health.ts HEALTH_LABEL, D-154).
-  connected: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  "needs attention": "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  "not working": "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  off: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  "no live check": "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  "not available": "bg-surface-sunken text-fg-subtle ring-slate-600/10",
-  configured: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  tested: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  "test failed": "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  info: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  running: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  completed: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  cancelled: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  verified: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  "not verified": "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  "verification failed": "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  notice: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  warning: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  critical: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
+/**
+ * One fixed meaning per tone (UI polish phase 4): success = working or done, info = set up or in progress, warning =
+ * needs a look, danger = broken or failed, neutral = off or not set up, quiet = not applicable. Every pill carries its
+ * text, so meaning never depends on colour alone. Colours come from the status tokens (theme-tokens.css).
+ */
+export const PILL_TONES = {
+  success: "bg-success-soft text-success ring-success-line",
+  info: "bg-info-soft text-info ring-info-line",
+  warning: "bg-warning-soft text-warning ring-warning-line",
+  danger: "bg-danger-soft text-danger ring-danger-line",
+  accent: "bg-accent-soft text-accent-text ring-accent/20",
+  neutral: "bg-surface-sunken text-fg-muted ring-line-strong",
+  quiet: "bg-surface-sunken text-fg-subtle ring-line",
+} as const;
+export type PillTone = keyof typeof PILL_TONES;
+
+/** Each state's tone. States not listed are neutral. */
+export const STATUS_TONE: Record<string, PillTone> = {
+  ...Object.fromEntries(["published", "approved", "paid", "open", "ok", "connected", "tested", "completed", "verified"].map((k) => [k, "success"])),
+  ...Object.fromEntries(["sent", "scheduled", "configured", "running", "notice"].map((k) => [k, "info"])),
+  ...Object.fromEntries(["review", "pending", "hidden", "locked", "degraded", "needs attention", "warning"].map((k) => [k, "warning"])),
+  ...Object.fromEntries(["overdue", "failed", "spam", "removed", "reported", "down", "trash", "not working", "test failed", "verification failed", "critical"].map((k) => [k, "danger"])),
+  ...Object.fromEntries(["new"].map((k) => [k, "accent"])),
+  ...Object.fromEntries(["draft", "rejected", "void", "deleted", "closed", "read", "not configured", "off", "no live check", "info", "cancelled", "not verified"].map((k) => [k, "neutral"])),
+  ...Object.fromEntries(["archived", "not available"].map((k) => [k, "quiet"])),
+  "using defaults": "neutral",
 };
 
 /** A state as a small coloured label, in sentence case ("Not configured", "Test failed"). */
 export function StatusPill({ status }: { status: string }) {
   return (
-    <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${statusTones[status] ?? statusTones.draft}`}>
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[STATUS_TONE[status] ?? "neutral"]}`}>
       {status.charAt(0).toUpperCase() + status.slice(1)}
     </span>
   );

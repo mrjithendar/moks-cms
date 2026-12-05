@@ -101,3 +101,51 @@ describe("hero “Start here” picks (UI polish phase 3)", () => {
     expect(siteConfigSchema.safeParse(withSections({ ...hero, startHere: ["https://evil.example/x"] })).success).toBe(false);
   });
 });
+
+describe("admin settings shown in readable units and states (UI polish phase 4)", () => {
+  it("shows a scaled number in its unit and stores it in the variable's own", async () => {
+    const { toShown, toStored } = await import("@/lib/setting-units");
+    const mb = { scale: { factor: 1048576, unit: "MB" } };
+    expect(toShown(mb, "2097152")).toBe("2");
+    expect(toShown(mb, "65536")).toBe("0.0625");
+    expect(toStored(mb, "2")).toBe("2097152");
+    expect(toStored(mb, "1.5")).toBe("1572864");
+    expect(toShown(mb, "")).toBe("");
+    expect(toShown({}, "90000")).toBe("90000");
+    expect(toStored({ scale: { factor: 1000, unit: "seconds" } }, "90")).toBe("90000");
+  });
+
+  it("says “Using defaults” for a group that needs no key, and keeps “Not configured” for one that does", async () => {
+    const { groupStatus, source } = await import("@/components/admin/runtime-status");
+    const empty = { value: "", hasSecret: false, fromDeployment: undefined, secretInDeployment: false };
+    const state = { A: empty, K: empty };
+    expect(groupStatus({ fields: [{ env: "A", label: "A", type: "number" }] }, state as never)).toBe("using defaults");
+    expect(groupStatus({ fields: [{ env: "A", label: "A", type: "number" }, { env: "K", label: "K", type: "secret" }] }, state as never)).toBe("not configured");
+    expect(groupStatus({ fields: [{ env: "A", label: "A", type: "number" }] }, { A: { ...empty, value: "5" } } as never)).toBe("configured");
+    expect(source({ type: "number" }, empty as never)).toBe("Using the default.");
+    expect(source({ type: "secret" }, empty as never)).toBe("No key stored.");
+    expect(source({ type: "number", scale: { factor: 1048576, unit: "MB" } }, { ...empty, fromDeployment: "2097152" } as never)).toBe("From the deployment: 2 MB");
+  });
+
+  it("gives every status pill one of the fixed tones", async () => {
+    const { PILL_TONES, STATUS_TONE } = await import("@/components/admin/ui");
+    expect(STATUS_TONE["using defaults"]).toBe("neutral");
+    expect(STATUS_TONE["not working"]).toBe("danger");
+    expect(STATUS_TONE.connected).toBe("success");
+    for (const tone of Object.values(STATUS_TONE)) expect(PILL_TONES[tone]).toBeTruthy();
+    // Status colours come from the tokens, not raw red/emerald/amber/sky classes.
+    for (const cls of Object.values(PILL_TONES)) expect(cls).not.toMatch(/\b(red|emerald|amber|sky)-\d/);
+  });
+});
+
+describe("UTC hour hint (UI polish phase 4)", () => {
+  it("shows the saved hour in the site's time zone, with the day it falls on", async () => {
+    const { utcHourHint } = await import("@/lib/setting-units");
+    const on = new Date("2026-12-05T00:00:00Z");
+    expect(utcHourHint(21, "Asia/Kolkata", on)).toBe("21:00 UTC is 02:30 GMT+5:30 (Asia/Kolkata), the next day.");
+    expect(utcHourHint(9, "Asia/Kolkata", on)).toBe("09:00 UTC is 14:30 GMT+5:30 (Asia/Kolkata).");
+    expect(utcHourHint(3, "America/New_York", on)).toBe("03:00 UTC is 22:00 GMT-5 (America/New_York), the day before.");
+    expect(utcHourHint(5, "UTC", on)).toBe("05:00 UTC");
+    expect(utcHourHint(24, "Asia/Kolkata", on)).toBe("");
+  });
+});

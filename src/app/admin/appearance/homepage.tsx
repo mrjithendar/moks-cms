@@ -351,7 +351,7 @@ function ArticlePicker({
         Find published articles
       </label>
       <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by title" className={inputClass} aria-busy={pending || undefined} />
-      {error && <p className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
       <ul className="max-h-60 overflow-y-auto rounded-md border border-line">
         {results.length === 0 && <li className="px-3 py-2 text-sm text-fg-subtle">{pending ? "Searching…" : "No published articles match."}</li>}
         {results.map((r) => (

@@ -62,7 +62,7 @@ export default async function McpSection() {
                   {!g.revoked_at && (
                     <form action={revokeGrant}>
                       <input type="hidden" name="grantId" value={g.id} />
-                      <button className="min-h-9 rounded-md border border-line-strong px-3 text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10">Revoke</button>
+                      <button className="min-h-9 rounded-md border border-line-strong px-3 text-sm font-medium text-danger hover:bg-red-50 dark:hover:bg-red-500/10">Revoke</button>
                     </form>
                   )}
                 </td>

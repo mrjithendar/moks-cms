@@ -148,7 +148,7 @@ async function CodeFlowBody({ name, agent, item }: { name: string; agent: Map<st
             <Table head={<tr><th className={th}>Name</th><th className={th}>Type</th><th className={th}>Default</th></tr>}>
               {props.map(([k, s]) => (
                 <tr key={k}>
-                  <td className={`${td} font-mono text-xs text-fg`}>{k}{required.has(k) ? <span className="ml-1 text-red-700 dark:text-red-300" title="required">*</span> : null}</td>
+                  <td className={`${td} font-mono text-xs text-fg`}>{k}{required.has(k) ? <span className="ml-1 text-danger" title="required">*</span> : null}</td>
                   <td className={`${td} min-w-32 text-xs [overflow-wrap:anywhere]`}>{typeOf(s)}</td>
                   <td className={`${td} font-mono text-xs`}>{s.default === undefined ? "—" : JSON.stringify(s.default)}</td>
                 </tr>
@@ -172,7 +172,7 @@ async function CodeFlowBody({ name, agent, item }: { name: string; agent: Map<st
             <Table head={<tr><th className={th}>Schedule</th><th className={th}>When</th><th className={th}>Next</th></tr>}>
               {mine.map((s) => (
                 <tr key={s.id}>
-                  <td className={td}><span className="font-medium text-fg">{s.name}</span>{!s.enabled && <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">paused</span>}{Object.keys(s.inputs).length > 0 && <p className="font-mono text-xs text-fg-subtle">{JSON.stringify(s.inputs)}</p>}</td>
+                  <td className={td}><span className="font-medium text-fg">{s.name}</span>{!s.enabled && <span className="ml-2 text-xs text-warning">paused</span>}{Object.keys(s.inputs).length > 0 && <p className="font-mono text-xs text-fg-subtle">{JSON.stringify(s.inputs)}</p>}</td>
                   <td className={`${td} text-xs`}>{describeCron(s.cron)} <span className="text-fg-subtle">({s.timezone})</span></td>
                   <td className={`${td} text-xs`}>{s.nextAt ? <Ago iso={s.nextAt} /> : "—"}</td>
                 </tr>

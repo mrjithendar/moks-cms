@@ -166,7 +166,7 @@ export default async function ResultsPage() {
                   <tr key={m.version}>
                     <td className={td}>
                       v{m.version}
-                      {m.active && <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">active</span>}
+                      {m.active && <span className="ml-2 rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">active</span>}
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{date(m.createdAt, tz)}</td>
                     <td className={`${td} tabular-nums`}>{m.nSamples}</td>

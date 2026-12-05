@@ -11,7 +11,7 @@ import { ContentAudio, ContentVideo } from "./ContentMedia";
 function Todo({ children }: { children?: ReactNode }) {
   if (isProductionEnv()) return null;
   return (
-    <span className="rounded border border-amber-400 bg-amber-50 px-1 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+    <span className="rounded border border-amber-400 bg-amber-50 px-1 text-warning-strong dark:bg-amber-950">
       TODO(owner): {children}
     </span>
   );

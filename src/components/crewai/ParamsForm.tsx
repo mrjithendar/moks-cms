@@ -67,7 +67,7 @@ export function ParamsForm({ schema, value, onChange, idPrefix = "p" }: { schema
         const head = (
           <label htmlFor={id} className="block text-sm font-medium text-fg">
             {label(key, s)} <code className="ml-1 text-xs font-normal text-fg-subtle">{key}</code>
-            {k.optional ? <span className="font-normal text-fg-subtle"> (optional)</span> : <span className="font-normal text-red-700 dark:text-red-300"> (required)</span>}
+            {k.optional ? <span className="font-normal text-fg-subtle"> (optional)</span> : <span className="font-normal text-danger"> (required)</span>}
           </label>
         );
         const help = h ? <p id={`${id}-hint`} className="text-xs text-fg-subtle">{h}</p> : null;

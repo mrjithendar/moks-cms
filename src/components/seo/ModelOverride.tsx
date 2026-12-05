@@ -34,7 +34,7 @@ export function ModelOverride({ kind, value, endpoint, collection, name }: { kin
         <option value="rule">force the rule</option>
         <option value="model">force the model</option>
       </select>
-      {err && <span className="text-xs text-red-700 dark:text-red-300">{err}</span>}
+      {err && <span className="text-xs text-danger">{err}</span>}
     </label>
   );
 }

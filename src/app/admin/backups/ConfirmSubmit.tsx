@@ -14,7 +14,7 @@ export function ConfirmSubmit({ action, fields, question, children, className }:
       {Object.entries(fields).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <button type="submit" className={className ?? "font-semibold text-red-700 underline dark:text-red-400"}>
+      <button type="submit" className={className ?? "font-semibold text-danger underline"}>
         {children}
       </button>
     </form>

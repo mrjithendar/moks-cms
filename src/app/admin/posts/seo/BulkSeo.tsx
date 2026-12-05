@@ -183,7 +183,7 @@ export function BulkSeo({
                   onChange={(e) => edit(r.id, { seoDescription: e.target.value })} />
                 <p className="mt-1 text-xs text-fg-subtle">
                   {metaDescriptionCount(row.edit.seoDescription)}.{row.edit.seoDescription ? "" : " Empty: the summary is used."}
-                  {metaLength < shortBelow && <span className="text-amber-700 dark:text-amber-300"> Short: under {shortBelow} characters in search results.</span>}
+                  {metaLength < shortBelow && <span className="text-warning"> Short: under {shortBelow} characters in search results.</span>}
                 </p>
               </td>
               <td className={td}>
@@ -192,7 +192,7 @@ export function BulkSeo({
               </td>
               <td className={`${td} min-w-48`}>
                 {row.error ? (
-                  <div className="space-y-1 text-xs text-red-700 dark:text-red-300" role="alert">
+                  <div className="space-y-1 text-xs text-danger" role="alert">
                     <p className="font-semibold">Not saved: {row.error.message}</p>
                     {row.error.issues && row.error.issues.length > 0 && <ul className="list-disc pl-4">{row.error.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
                     {row.error.conflict && (
@@ -203,9 +203,9 @@ export function BulkSeo({
                     )}
                   </div>
                 ) : dirty ? (
-                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">Not saved yet</span>
+                  <span className="text-xs font-medium text-warning">Not saved yet</span>
                 ) : row.done ? (
-                  <span className="text-xs text-emerald-700 dark:text-emerald-300">{row.done}</span>
+                  <span className="text-xs text-success">{row.done}</span>
                 ) : null}
               </td>
             </tr>

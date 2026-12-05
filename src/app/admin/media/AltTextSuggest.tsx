@@ -95,7 +95,7 @@ export function AltTextSuggest({ mediaId, onAccepted }: { mediaId: string; onAcc
             {text.trim().length}/{ALT_TEXT_MAX} characters. Check that it describes what is visible and names no one; edit it if needed.
           </p>
           {suggestion.flags.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-800 dark:text-amber-200">
+            <ul className="list-disc space-y-0.5 pl-5 text-xs text-warning-strong">
               {suggestion.flags.map((f) => (
                 <li key={f}>{ALT_FLAG_LABEL[f]}</li>
               ))}

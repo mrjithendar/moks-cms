@@ -8,17 +8,17 @@ import { ApiButton } from "./ApiButton";
 
 const PHASE_TONE: Record<string, string> = {
   unscheduled: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  scheduled: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  published: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  scheduled: "bg-info-soft text-info ring-sky-600/20",
+  published: "bg-success-soft text-success ring-emerald-600/20",
 };
 const DRAFT_TONE: Record<string, string> = {
   none: "bg-surface text-fg-subtle ring-slate-600/20",
   outline: "bg-surface text-fg-muted ring-slate-600/20",
   writing: "bg-violet-50 text-violet-800 ring-violet-600/20 dark:bg-violet-500/10 dark:text-violet-300",
-  failed: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  ready: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  scheduled: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  published: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  failed: "bg-danger-soft text-danger ring-red-600/20",
+  ready: "bg-warning-soft text-warning ring-amber-600/20",
+  scheduled: "bg-info-soft text-info ring-sky-600/20",
+  published: "bg-success-soft text-success ring-emerald-600/20",
 };
 export const DRAFT_LABEL: Record<string, string> = {
   none: "No draft",
@@ -169,7 +169,7 @@ export function CalendarItemCard({
             ))}
             {!published && similarPosts.length > 0 && (
               <span
-                className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-200"
+                className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-strong ring-1 ring-inset ring-amber-600/20"
                 title={`Similar published post: ${similarPosts.map((p) => p.title).join("; ")}`}
               >
                 Similar post exists

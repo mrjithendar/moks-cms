@@ -74,7 +74,7 @@ export default async function TrackedPage() {
                   {g?.latest?.aiOverview && <Badge t="violet" title="The Google results page for this query shows an AI Overview">AI Overview</Badge>}
                   {g?.latest && <span className="text-fg-subtle">checked {g.latest.checkedOn}</span>}
                 </div>
-                {alert && r.last_alert_at && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">Alert {r.last_alert_at.slice(0, 10)}: {alert.from.toFixed(1)} → {alert.to.toFixed(1)}</p>}
+                {alert && r.last_alert_at && <p className="mt-1 text-xs text-warning">Alert {r.last_alert_at.slice(0, 10)}: {alert.from.toFixed(1)} → {alert.to.toFixed(1)}</p>}
                 <div className="mt-2"><TrendLine label={`Position for ${r.query} (lower is better)`} invert data={r.history.map((v, i) => ({ date: start ? addDays(start, i) : String(i), value: Number.isFinite(v) ? v : null }))} height={120} /></div>
                 {g?.latest?.top.length ? (
                   <details className="mt-2 text-sm">

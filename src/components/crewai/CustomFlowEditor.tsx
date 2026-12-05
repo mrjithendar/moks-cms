@@ -300,7 +300,7 @@ export function CustomFlowEditor({ initial, isNew, enabled, crews, flows, catego
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={busy} onClick={save}>{isNew ? "Create flow" : "Save as new version"}</Button>
           <Button variant="secondary" disabled={busy} onClick={() => call(() => api("/api/admin/crewai/catalog/flows/validate", "POST", { spec: clean(s) }), "The SEO agent accepts this flow.")}>Check</Button>
-          {dirty && !isNew && <span className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes</span>}
+          {dirty && !isNew && <span className="text-xs text-warning">Unsaved changes</span>}
         </div>
       </section>
 
@@ -339,7 +339,7 @@ function StepPanel({ step, index, count, ids, refs, crews, flows, onChange, onMo
         <div className="flex flex-wrap gap-1">
           <Button variant="ghost" size="sm" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Move step up">↑</Button>
           <Button variant="ghost" size="sm" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="Move step down">↓</Button>
-          <Button variant="ghost" size="sm" onClick={onRemove} className="text-red-700 dark:text-red-300">Remove</Button>
+          <Button variant="ghost" size="sm" onClick={onRemove} className="text-danger">Remove</Button>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

@@ -2,7 +2,9 @@ import { saveRuntimeSettings } from "@/app/admin/_actions/runtime-settings";
 import { Card, StatusPill } from "@/components/admin/ui";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
-import { GROUPS, runtimeSummary, type Field as SettingField, type FieldState, type Group } from "@/lib/runtime-settings";
+import { GROUPS, runtimeSummary, type Field as SettingField, type FieldState } from "@/lib/runtime-settings";
+import { toShown } from "@/lib/setting-units";
+import { groupStatus, source } from "./runtime-status";
 
 /**
  * The forms for runtime settings (lib/runtime-settings.ts), shown on the page each group belongs to. A value saved
@@ -28,7 +30,7 @@ export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[];
             <div className="sm:col-span-2"><Button type="submit">Save</Button></div>
           </form>
         );
-        const status = <StatusPill status={configured(g, state) ? "configured" : "not configured"} />;
+        const status = <StatusPill status={groupStatus(g, state)} />;
         return layout === "section" ? (
           <section key={g.id} id={g.id} aria-labelledby={`${g.id}-title`} className="scroll-mt-24 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -57,25 +59,19 @@ export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[];
   );
 }
 
-function configured(g: Group, state: Record<string, FieldState>): boolean {
-  return g.fields.some((f) => state[f.env]!.value || state[f.env]!.hasSecret || state[f.env]!.fromDeployment || state[f.env]!.secretInDeployment);
-}
-
-/** Where the value in effect comes from, shown under each field. */
-function source(f: SettingField, s: FieldState): string {
-  if (f.type === "secret") return s.hasSecret ? "Stored here (encrypted). Leave empty to keep it." : s.secretInDeployment ? "Set in the deployment. Enter a value here to override it." : "Not set.";
-  if (s.value) return s.fromDeployment ? "Set here (overrides the deployment)." : "Set here.";
-  return s.fromDeployment ? `From the deployment: ${s.fromDeployment.length > 60 ? `${s.fromDeployment.slice(0, 60)}…` : s.fromDeployment}` : "Not set.";
-}
-
 function Control({ f, s }: { f: SettingField; s: FieldState }) {
   const id = `f-${f.env}`;
-  const hint = [f.hint, source(f, s)].filter(Boolean).join(" ");
+  const hint = (
+    <>
+      {f.hint && <span className="block">{f.hint}</span>}
+      <span className="block text-fg-subtle">{source(f, s)}</span>
+    </>
+  );
   if (f.type === "boolean") {
     return (
       <label className="flex items-start gap-2 text-sm sm:col-span-2">
         <input type="hidden" name={f.env} value="" />
-        <input type="checkbox" name={f.env} value="true" defaultChecked={(s.value || s.fromDeployment) === "true"} className="mt-0.5" />
+        <input type="checkbox" name={f.env} value="true" defaultChecked={((s.value || s.fromDeployment) === "true") !== Boolean(f.invert)} className="mt-0.5" />
         <span>
           {f.label}
           <span className="block text-xs text-fg-subtle">{hint}</span>
@@ -85,7 +81,7 @@ function Control({ f, s }: { f: SettingField; s: FieldState }) {
   }
   return (
     <div className={f.type === "textarea" ? "sm:col-span-2" : ""}>
-      <Field label={f.label} htmlFor={id} hint={hint}>
+      <Field label={f.scale ? `${f.label} (${f.scale.unit})` : f.label} htmlFor={id} hint={hint}>
         {f.type === "secret" ? (
           <PasswordInput id={id} name={f.env} autoComplete="off" />
         ) : f.type === "select" ? (
@@ -96,7 +92,21 @@ function Control({ f, s }: { f: SettingField; s: FieldState }) {
         ) : f.type === "textarea" ? (
           <Textarea id={id} name={f.env} rows={4} defaultValue={s.value} className="font-mono text-xs" spellCheck={false} />
         ) : (
-          <Input id={id} name={f.env} type={f.type === "number" ? "number" : "text"} min={f.min} max={f.max} defaultValue={s.value} placeholder={s.fromDeployment ?? f.placeholder} autoComplete="off" spellCheck={false} />
+          f.scale ? (
+            <Input
+              id={id}
+              name={f.env}
+              type="number"
+              step="any"
+              min={toShown(f, String(f.min))}
+              max={toShown(f, String(f.max))}
+              defaultValue={toShown(f, s.value)}
+              placeholder={s.fromDeployment ? toShown(f, s.fromDeployment) : f.placeholder}
+              autoComplete="off"
+            />
+          ) : (
+            <Input id={id} name={f.env} type={f.type === "number" ? "number" : "text"} min={f.min} max={f.max} defaultValue={s.value} placeholder={s.fromDeployment ?? f.placeholder} autoComplete="off" spellCheck={false} />
+          )
         )}
       </Field>
       {f.type === "secret" && s.hasSecret && (

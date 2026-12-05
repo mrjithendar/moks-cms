@@ -69,7 +69,7 @@ export function RecommendationItem({ id, filter, reviewStatus, implementationSta
         >
           Undo
         </button>
-        {err && <span className="text-xs text-red-700 dark:text-red-300">{err}</span>}
+        {err && <span className="text-xs text-danger">{err}</span>}
       </li>
     );
   }
@@ -103,7 +103,7 @@ export function RecommendationItem({ id, filter, reviewStatus, implementationSta
           </Button>
         )}
         {impl !== "not_started" && <span className="text-xs text-fg-subtle">implementation: {impl.replace("_", " ")}</span>}
-        {err && <span role="alert" className="text-xs text-red-700 dark:text-red-300">{err}</span>}
+        {err && <span role="alert" className="text-xs text-danger">{err}</span>}
       </div>
       </Card>
     </li>

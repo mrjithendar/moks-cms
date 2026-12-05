@@ -16,8 +16,15 @@ Admin → Appearance (`docs/APPEARANCE.md`); those choices override the same CSS
 
 - `slate-*` is retuned to a near-neutral grey; `brand-*` is one muted blue (hue 255–259). `accent-400/500`
   alias brand so no second hue can reappear.
-- Semantic colours stay Tailwind's: red (errors, destructive), amber (warnings, corrections, preview),
-  emerald (success), yellow (sponsored disclosure).
+- Status colours are tokens (`theme-tokens.css`, 2026-12-05): `danger` (red: errors, destructive), `warning`
+  (amber: warnings, corrections, preview), `success` (emerald), `info` (sky). Each has `text-{tone}` (700 / dark 300),
+  `text-{tone}-strong` (body text in a callout, 900 / dark 200), `bg-{tone}-soft` (50 / dark 10 %), `bg-{tone}-muted`
+  (100 / dark 15 %) and `border-` / `ring-{tone}-line` (300 / dark 30 %). Use them instead of a raw light class plus
+  its `dark:` twin; one-off shades (hover fills, solid dots) may still use the scale. Yellow is kept for the sponsored
+  disclosure.
+- Status pills (`StatusPill`, `components/admin/ui.tsx`): every state maps to one tone in `STATUS_TONE`: success =
+  working or done, info = set up or in progress, warning = needs a look, danger = broken or failed, neutral = off or not
+  set up (a group that works on its defaults says "Using defaults", not "Not configured"), quiet = not applicable.
 - Category identity is a tinted glyph on a neutral tile (`categoryStyle.ts`); content types are neutral
   pills with a coloured dot. No gradients, glass or glow.
 

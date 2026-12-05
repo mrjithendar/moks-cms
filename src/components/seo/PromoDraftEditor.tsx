@@ -73,7 +73,7 @@ export function PromoDraftEditor({ id, label, hasTitle, title, body, maxChars, l
         </label>
       )}
       <label className="grid gap-1 text-xs text-fg-subtle">
-        <span>Text for {label} <span className={b.length > maxChars ? "font-semibold text-red-700 dark:text-red-300" : ""}>({b.length} / {maxChars} characters)</span></span>
+        <span>Text for {label} <span className={b.length > maxChars ? "font-semibold text-danger" : ""}>({b.length} / {maxChars} characters)</span></span>
         <textarea className={`${input} min-h-36 py-2`} value={b} maxLength={4000} onChange={(e) => setB(e.target.value)} />
       </label>
       <p className="text-xs text-fg-subtle [overflow-wrap:anywhere]">Tagged link: <code>{link}</code></p>

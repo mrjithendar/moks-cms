@@ -172,7 +172,7 @@ function ItemList({ rows, onChange }: { rows: Row[]; onChange: (rows: Row[]) => 
                     aria-invalid={!!error || undefined}
                     className={inputClass}
                   />
-                  {error && <p className="mt-1 text-sm text-red-700 dark:text-red-300">{error}</p>}
+                  {error && <p className="mt-1 text-sm text-danger">{error}</p>}
                 </div>
               </div>
             </div>

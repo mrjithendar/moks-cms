@@ -27,7 +27,7 @@ export function SponsoredBadge() {
 }
 
 export function PreviewBadge() {
-  return <span className={`${base} border border-dashed border-amber-500 bg-amber-50 font-semibold text-amber-900 ring-0 dark:bg-amber-500/10 dark:text-amber-200`}>Preview: not published</span>;
+  return <span className={`${base} border border-dashed border-amber-500 bg-warning-soft font-semibold text-warning-strong ring-0`}>Preview: not published</span>;
 }
 
 /** Sticky post (D-128), shown only when Appearance → Blog & articles → "Pinned" label on cards is on. */

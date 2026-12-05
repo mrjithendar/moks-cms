@@ -7,12 +7,12 @@ import { Alert, Button, buttonClass, inputClass } from "@/components/ui/form";
 
 const TONES: Record<string, string> = {
   queued: "bg-surface-sunken text-fg-muted ring-slate-600/20",
-  running: "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
-  completed: "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  failed: "bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300",
-  cancelled: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
-  sent: "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  retried: "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
+  running: "bg-info-soft text-info ring-sky-600/20",
+  completed: "bg-success-soft text-success ring-emerald-600/20",
+  failed: "bg-danger-soft text-danger ring-red-600/20",
+  cancelled: "bg-warning-soft text-warning ring-amber-600/20",
+  sent: "bg-success-soft text-success ring-emerald-600/20",
+  retried: "bg-warning-soft text-warning ring-amber-600/20",
 };
 
 export function ReportStatus({ status }: { status: string }) {
@@ -65,9 +65,9 @@ export function ReportProgress({ id, initial }: { id: string; initial: Live }) {
   if (done) {
     if (!finished) return null; // opened when it had already finished: nothing to announce
     return finished === "completed" ? (
-      <p role="status" className="mb-4 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-100">The report is ready.</p>
+      <p role="status" className="mb-4 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-strong">The report is ready.</p>
     ) : (
-      <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">The report {finished}. See below.</p>
+      <p role="status" className="mb-4 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">The report {finished}. See below.</p>
     );
   }
   return (
@@ -118,7 +118,7 @@ export function ReportActions({ id, status, files, kind, canEmail }: { id: strin
         {kind === "console" && ["failed", "cancelled"].includes(status) && <Button size="sm" loading={busy === "retry"} onClick={() => act("retry", async () => { await call(base, "POST", { action: "retry" }); router.refresh(); })}>Retry</Button>}
         {kind === "console" && <Button size="sm" variant="ghost" loading={busy === "again"} onClick={() => act("again", async () => { const r = await call(base, "POST", { action: "regenerate" }); router.push(`/admin/crewai/reports/${r.id}`); })}>Generate again</Button>}
         {kind === "console" && <Link className={buttonClass("ghost", "sm")} href={`/admin/crewai/reports/new?from=${id}`}>Edit and generate</Link>}
-        <Button size="sm" variant="ghost" className="text-red-700 dark:text-red-300" loading={busy === "delete"} onClick={() => { if (window.confirm("Delete this report and its files? This cannot be undone.")) void act("delete", async () => { await call(base, "DELETE"); router.push("/admin/crewai/reports"); }); }}>Delete</Button>
+        <Button size="sm" variant="ghost" className="text-danger" loading={busy === "delete"} onClick={() => { if (window.confirm("Delete this report and its files? This cannot be undone.")) void act("delete", async () => { await call(base, "DELETE"); router.push("/admin/crewai/reports"); }); }}>Delete</Button>
       </div>
       {error && <Alert>{error}</Alert>}
       {emailOpen && <EmailDialog id={id} onSent={() => router.refresh()} />}

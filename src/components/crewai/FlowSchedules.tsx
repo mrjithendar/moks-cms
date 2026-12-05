@@ -18,7 +18,7 @@ function Last({ s }: { s: Schedule }) {
         {s.last.runId ? <Link href={`/admin/crewai/runs/${s.last.runId}`} className="text-fg hover:underline">{LAST[s.last.status ?? ""] ?? s.last.status}</Link> : <span className="text-fg">{LAST[s.last.status ?? ""] ?? s.last.status}</span>}
       </p>
       <p className="text-fg-subtle"><Ago iso={s.last.firedAt} /></p>
-      {s.last.error && <p className="max-w-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-300">{s.last.error}</p>}
+      {s.last.error && <p className="max-w-xs text-danger [overflow-wrap:anywhere]">{s.last.error}</p>}
     </div>
   );
 }
@@ -59,7 +59,7 @@ export async function FlowSchedules({ flow }: { flow?: string | null }) {
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-fg">{s.name}</span>
                 {s.builtin && <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[11px] leading-none text-fg-subtle">built-in</span>}
-                {!s.enabled && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] leading-none text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">paused</span>}
+                {!s.enabled && <span className="rounded bg-warning-muted px-1.5 py-0.5 text-[11px] leading-none text-warning-strong">paused</span>}
               </p>
               <p className="mt-0.5 text-xs text-fg-subtle">
                 Flow <Link href={`/admin/crewai/flows/${s.flow}`} className="font-medium text-fg-muted hover:text-fg hover:underline">{flowInfo(s.flow).label}</Link>

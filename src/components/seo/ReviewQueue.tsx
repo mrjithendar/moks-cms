@@ -113,13 +113,13 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
                   <Link href={`/admin/review/${i.id}`} className="font-semibold text-fg after:absolute after:inset-0 hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
                   <p className="mt-0.5 truncate text-xs text-fg-subtle">{i.path}</p>
                   {i.evidence[0] && <p className="mt-1 line-clamp-2 text-sm text-fg-muted">{i.evidence[0]}</p>}
-                  {i.status === "generation_failed" && i.failureReason && <p className="mt-1 text-sm text-red-700 dark:text-red-300">{i.failureReason}</p>}
+                  {i.status === "generation_failed" && i.failureReason && <p className="mt-1 text-sm text-danger">{i.failureReason}</p>}
                   {i.news && (
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
-                      <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-900 dark:bg-sky-400/15 dark:text-sky-200">News</span>
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-info-strong dark:bg-sky-400/15">News</span>
                       <span>{i.news.job}{i.news.mode === "digest" ? " · digest" : ""}</span>
                       {i.news.score !== null && <span className="tabular-nums">· score {i.news.score.toFixed(2)}</span>}
-                      <span className={i.news.ageHours >= 48 ? "font-medium text-amber-800 dark:text-amber-200" : ""}>· {i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}</span>
+                      <span className={i.news.ageHours >= 48 ? "font-medium text-warning-strong" : ""}>· {i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}</span>
                     </p>
                   )}
                   {(i.kind === "new_article" || i.agent) && !i.news && (
@@ -132,7 +132,7 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
                 <div className="mt-3 md:mt-0">
                   <p className="text-sm font-medium text-fg tabular-nums">{i.changeCount ? `${i.changeCount} change${i.changeCount === 1 ? "" : "s"}` : i.status === "generating" ? (i.inBatch ? "In this week's batch…" : "Generating…") : "—"}</p>
                   {i.breakdown && <p className="text-xs text-fg-subtle">{i.breakdown}</p>}
-                  {i.errorFlags > 0 && <p className="text-xs font-medium text-red-700 dark:text-red-300">{i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</p>}
+                  {i.errorFlags > 0 && <p className="text-xs font-medium text-danger">{i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</p>}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-fg-subtle md:mt-0 md:justify-end">
                   <StatusBadge status={i.status} />

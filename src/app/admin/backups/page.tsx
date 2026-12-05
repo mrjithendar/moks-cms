@@ -128,7 +128,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
                         <button type="submit" className="link" disabled={Boolean(active)}>Verify</button>
                       </form>
                     )}
-                    {!me.demo && <Link className="font-semibold text-red-700 underline dark:text-red-400" href={`/admin/backups/${encodeURIComponent(b.name)}/restore`}>Restore…</Link>}
+                    {!me.demo && <Link className="font-semibold text-danger underline" href={`/admin/backups/${encodeURIComponent(b.name)}/restore`}>Restore…</Link>}
                     {!me.demo && !b.inUse && (
                       <ConfirmSubmit action={deleteBackupAction} fields={{ name: b.name }} question={`Delete ${b.name}? It is removed from the bucket for good.`}>
                         Delete

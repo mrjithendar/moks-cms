@@ -293,7 +293,7 @@ export function RepoBrowser({ webUrl }: { webUrl: string | null }) {
               <div className="rounded-lg border border-line">
                 <h3 className="border-b border-line px-3 py-2 text-sm font-semibold text-fg">{open.path} at {compare.sha.slice(0, 7)} → the editor</h3>
                 <pre className="max-h-96 overflow-auto p-3 font-mono text-xs leading-5">
-                  {compare.text === null ? <span className="text-fg-muted">The file did not exist at that commit.</span> : diffLines(compare.text, open.text).map((part, i) => <span key={i} className={part.added ? "block bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200" : part.removed ? "block bg-red-100 text-red-900 dark:bg-red-500/15 dark:text-red-200" : "block text-fg-muted"}>{part.value.replace(/\n$/, "").split("\n").map((l) => `${part.added ? "+ " : part.removed ? "- " : "  "}${l}`).join("\n")}</span>)}
+                  {compare.text === null ? <span className="text-fg-muted">The file did not exist at that commit.</span> : diffLines(compare.text, open.text).map((part, i) => <span key={i} className={part.added ? "block bg-success-muted text-success-strong" : part.removed ? "block bg-danger-muted text-danger-strong" : "block text-fg-muted"}>{part.value.replace(/\n$/, "").split("\n").map((l) => `${part.added ? "+ " : part.removed ? "- " : "  "}${l}`).join("\n")}</span>)}
                 </pre>
               </div>
             )}

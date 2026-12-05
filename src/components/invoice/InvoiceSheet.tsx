@@ -7,8 +7,8 @@ export const INVOICE_PRINT_CSS =
 const TONE: Record<InvoicePdfInput["status"], string> = {
   draft: "text-fg",
   sent: "text-fg",
-  paid: "text-emerald-700 dark:text-emerald-400",
-  void: "text-red-700 dark:text-red-400",
+  paid: "text-success",
+  void: "text-danger",
 };
 
 /**

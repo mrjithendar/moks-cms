@@ -182,7 +182,7 @@ export function Composer({
         <span>
           Markdown works too: **bold**, _italic_, `code`, links (pasted URLs become links), and ```bash code blocks (highlighted). Your name and avatar are shown with your comment.
         </span>
-        <span className={tooLong ? "font-semibold text-red-700 dark:text-red-300" : ""}>
+        <span className={tooLong ? "font-semibold text-danger" : ""}>
           {body.length}/{MAX}
         </span>
       </p>

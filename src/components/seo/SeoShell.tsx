@@ -38,9 +38,9 @@ export function SeoIcon({ name, className = "h-4 w-4" }: { name: SectionIcon; cl
 }
 
 const PILL: Record<SyncPill["state"], string> = {
-  ok: "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-400/10 dark:text-emerald-200",
-  stale: "bg-amber-50 text-amber-900 ring-amber-600/25 dark:bg-amber-400/10 dark:text-amber-200",
-  error: "bg-red-50 text-red-800 ring-red-600/20 dark:bg-red-400/10 dark:text-red-200",
+  ok: "bg-success-soft text-success-strong ring-emerald-600/20",
+  stale: "bg-warning-soft text-warning-strong ring-amber-600/25",
+  error: "bg-danger-soft text-danger-strong ring-red-600/20",
   disconnected: "bg-surface-muted text-fg-muted ring-line-strong",
   never_synced: "bg-surface-muted text-fg-muted ring-line-strong",
 };

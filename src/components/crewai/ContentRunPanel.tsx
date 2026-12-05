@@ -37,7 +37,7 @@ export function ContentRunPanel({ id, detail, logs }: { id: string; detail: Cont
             {run.dry_run ? " · dry run (nothing saved to the review queue)" : ""} · ${cost.toFixed(3)} with cover images ({Number(run.tokens).toLocaleString("en")} tokens)
             {run.parent_run_id ? <> · retry of <Link className="underline" href={`/admin/crewai/runs/${String(run.parent_run_id)}`}>{String(run.parent_run_id).slice(0, 8)}</Link></> : null}
           </p>
-          {run.error_summary ? <p className="mt-1 text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]">{String(run.error_summary)}</p> : null}
+          {run.error_summary ? <p className="mt-1 text-sm text-danger [overflow-wrap:anywhere]">{String(run.error_summary)}</p> : null}
         </div>
         {run.job_id && !live ? (
           <div className="flex flex-wrap gap-2">
@@ -57,12 +57,12 @@ export function ContentRunPanel({ id, detail, logs }: { id: string; detail: Cont
             const running = ss.some((s) => s.status === "running");
             const secs = ss.reduce((n, s) => n + Number((s.detail as { seconds?: number })?.seconds ?? 0), 0);
             const out = ss.reduce((n, s) => n + Number(s.output_count ?? 0), 0);
-            const tone = failed ? "border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-500/10" : done ? "border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10" : running ? "border-sky-300 bg-sky-50 dark:bg-sky-500/10" : "border-line bg-surface-muted opacity-60";
+            const tone = failed ? "border-danger-line bg-danger-soft" : done ? "border-success-line bg-success-soft" : running ? "border-sky-300 bg-info-soft" : "border-line bg-surface-muted opacity-60";
             return (
               <li key={name} className={`min-w-[7rem] rounded-lg border p-2 text-xs ${tone}`}>
                 <p className="font-semibold text-fg">{name}{ss.length > 1 ? ` ×${ss.length}` : ""}</p>
                 <p className="text-fg-subtle">{ss.length ? `${failed ? "failed" : running ? "running" : "done"} · ${out} out · ${secs.toFixed(1)} s` : "not run"}</p>
-                {failed && <p className="mt-1 text-red-700 dark:text-red-300 [overflow-wrap:anywhere]">{String(ss.find((s) => s.status === "failed")?.error ?? "")}</p>}
+                {failed && <p className="mt-1 text-danger [overflow-wrap:anywhere]">{String(ss.find((s) => s.status === "failed")?.error ?? "")}</p>}
               </li>
             );
           })}
@@ -85,7 +85,7 @@ export function ContentRunPanel({ id, detail, logs }: { id: string; detail: Cont
                   <StatusBadge status={String(a.status)} />
                   <span className="font-medium text-fg">{String(a.title ?? "(no title)")}</span>
                   <span className="text-xs text-fg-subtle">{String(a.mode)} · ${Number(a.cost_usd).toFixed(3)}</span>
-                  {q?.failed?.length ? <span className="text-xs text-red-700 dark:text-red-300">failed: {q.failed.join(", ")}</span> : null}
+                  {q?.failed?.length ? <span className="text-xs text-danger">failed: {q.failed.join(", ")}</span> : null}
                   {a.draft_id ? <Link className="ml-auto underline" href={`/admin/review/${String(a.draft_id)}`}>Review →</Link> : null}
                 </li>
               );
@@ -120,7 +120,7 @@ export function ContentRunPanel({ id, detail, logs }: { id: string; detail: Cont
                       </table></div>
                     </details>
                   </td>
-                  <td className={`${td} text-xs`}><span className={c.decision === "selected" ? "font-semibold text-emerald-700 dark:text-emerald-300" : ""}>{String(c.decision)}</span><p className="text-fg-subtle [overflow-wrap:anywhere]">{String(c.reason)}</p></td>
+                  <td className={`${td} text-xs`}><span className={c.decision === "selected" ? "font-semibold text-success" : ""}>{String(c.decision)}</span><p className="text-fg-subtle [overflow-wrap:anywhere]">{String(c.reason)}</p></td>
                 </tr>
               );
             })}

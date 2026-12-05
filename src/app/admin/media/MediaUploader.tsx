@@ -199,7 +199,7 @@ export function MediaUploader({ destinations = [] }: { destinations?: UploadDest
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     {x.state === "uploading" && <span className="tabular-nums text-fg-muted">{x.progress}%</span>}
-                    {x.state === "done" && <span className="font-medium text-emerald-700 dark:text-emerald-300">Uploaded</span>}
+                    {x.state === "done" && <span className="font-medium text-success">Uploaded</span>}
                     {editable && !busy && <button type="button" className="text-fg-subtle underline" onClick={() => setQueue((q) => q.filter((y) => y.key !== x.key))}>Remove</button>}
                   </div>
                   {x.state === "uploading" && (
@@ -224,7 +224,7 @@ export function MediaUploader({ destinations = [] }: { destinations?: UploadDest
                       <Input id={`player-${x.key}`} value={x.player} readOnly onFocus={(e) => e.currentTarget.select()} />
                     </div>
                   )}
-                  {x.warning && <p className="text-sm text-amber-700 sm:col-span-4 dark:text-amber-300">{x.warning}</p>}
+                  {x.warning && <p className="text-sm text-warning sm:col-span-4">{x.warning}</p>}
                   {x.error && <p className="text-sm text-red-600 sm:col-span-4">{x.error}</p>}
                 </li>
               );

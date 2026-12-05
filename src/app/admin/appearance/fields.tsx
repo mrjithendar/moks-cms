@@ -100,7 +100,7 @@ function FieldShell({ id, label, hint, error, field, children }: { id: string; l
       </div>
       {children}
       {error ? (
-        <p id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-red-700 dark:text-red-300">
+        <p id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-danger">
           <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
           {error}
         </p>
@@ -253,7 +253,7 @@ export function Choice<T extends string | number>({ path, label, options, hint }
           </label>
         ))}
       </div>
-      {f.error ? <p className="text-sm text-red-700 dark:text-red-300">{f.error}</p> : hint && <p className="text-sm text-fg-subtle">{hint}</p>}
+      {f.error ? <p className="text-sm text-danger">{f.error}</p> : hint && <p className="text-sm text-fg-subtle">{hint}</p>}
     </fieldset>
   );
 }
@@ -390,7 +390,7 @@ export function ImageField({ path, label, hint, focal = true, fit = true }: { pa
           </p>
         </div>
       )}
-      {f.error && <p className="text-sm text-red-700 dark:text-red-300">{f.error}</p>}
+      {f.error && <p className="text-sm text-danger">{f.error}</p>}
       <MediaPicker
         open={open}
         onClose={() => setOpen(false)}

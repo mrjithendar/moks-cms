@@ -98,7 +98,7 @@ export async function SeoOverview({ sp, controls }: { sp: Record<string, string 
                   <div><dt className="inline">Source: </dt><dd className="inline">{k.source}</dd></div>
                   <div><dt className="inline">Period: </dt><dd className="inline">{k.period}</dd></div>
                   {k.period !== "current" && <div><dt className="inline">Last sync: </dt><dd className="inline">{fmtWhen(k.lastSync)}</dd></div>}
-                  {k.note && <div className="text-amber-800 dark:text-amber-300">{k.note}</div>}
+                  {k.note && <div className="text-warning">{k.note}</div>}
                 </dl>
               </Card>
             </li>

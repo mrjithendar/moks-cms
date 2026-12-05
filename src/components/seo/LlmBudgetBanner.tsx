@@ -25,7 +25,7 @@ export async function LlmBudgetBanner() {
   }
   if (!stop) return null;
   return (
-    <div role="status" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+    <div role="status" className="mb-4 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-strong">
       <p className="font-medium">LLM calls paused: the LiteLLM budget of {stop.who} is used up</p>
       <p className="mt-0.5">
         ${stop.spentUsd.toFixed(2)} of ${stop.limitUsd.toFixed(2)} spent. Existing drafts can still be reviewed and approved. Raise the budget in LiteLLM, or wait for its reset (

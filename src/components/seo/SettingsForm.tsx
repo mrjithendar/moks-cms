@@ -54,7 +54,7 @@ function Meta({ dotted, value, ctx }: { dotted: string; value: Json; ctx: Ctx })
       {help && <span className="text-[11px] leading-snug text-fg-subtle">{help}</span>}
       {differs && <span className="text-[11px] text-fg-subtle">Default: {show(def)}</span>}
       {errs?.map((e) => (
-        <span key={e} id={`seo-${dotted.replaceAll(".", "-")}-err`} className="text-[11px] font-medium text-red-700 dark:text-red-300">
+        <span key={e} id={`seo-${dotted.replaceAll(".", "-")}-err`} className="text-[11px] font-medium text-danger">
           {e}
         </span>
       ))}

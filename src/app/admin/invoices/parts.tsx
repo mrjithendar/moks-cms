@@ -16,13 +16,18 @@ export function HiddenFromDemo() {
 }
 
 /** What still has to be set up before an invoice can be sent (or paid online). Nothing when everything is ready. */
-export function Readiness({ ready }: { ready: Awaited<ReturnType<typeof invoiceReadiness>> }) {
+export function Readiness({ ready, onSettingsPage = false }: { ready: Awaited<ReturnType<typeof invoiceReadiness>>; onSettingsPage?: boolean }) {
   const todo: ReactNode[] = [];
   if (!ready.business) {
+    // On Settings → Billing & payments → Invoices itself the form is right below: no link to the page you are on.
     todo.push(
-      <>
-        Add your business name and address in <Link href={settingsHref("invoices")} className="link">Settings → Billing &amp; payments → Invoices</Link>: they are printed on every invoice.
-      </>,
+      onSettingsPage ? (
+        <>Add your business name and address below: they are printed on every invoice.</>
+      ) : (
+        <>
+          Add your business name and address in <Link href={settingsHref("invoices")} className="link">Settings → Billing &amp; payments → Invoices</Link>: they are printed on every invoice.
+        </>
+      ),
     );
   }
   if (!ready.storage) {

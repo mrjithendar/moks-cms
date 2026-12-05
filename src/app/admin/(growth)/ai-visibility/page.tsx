@@ -17,7 +17,7 @@ type Cell = { cited: boolean; mentioned: boolean; cited_rank: number | null; err
 function CellView({ c }: { c: Cell }) {
   if (!c) return <span className="text-fg-subtle">—</span>;
   if (c.error === NO_AI_OVERVIEW) return <span className="text-xs text-fg-subtle" title="Google showed no AI Overview for this query">none</span>;
-  if (c.error) return <span className="text-xs text-red-800 dark:text-red-300" title={c.error}>error</span>;
+  if (c.error) return <span className="text-xs text-danger" title={c.error}>error</span>;
   if (c.cited) return <Badge t="green" title={`Cited as source #${c.cited_rank} (${c.run_on})`}>cited #{c.cited_rank}</Badge>;
   if (c.mentioned) return <Badge t="blue" title={`Named in the answer but not linked (${c.run_on})`}>mentioned</Badge>;
   return <span className="text-xs text-fg-subtle" title={c.run_on}>not cited</span>;

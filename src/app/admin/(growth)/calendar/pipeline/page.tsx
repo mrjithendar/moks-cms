@@ -34,7 +34,7 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
             </Link>
           </p>
           <p className="text-xs text-fg-subtle">
-            <span className={failed ? "font-semibold text-red-700 dark:text-red-300" : "font-medium text-fg-muted"}>{STATE_LABELS[r.state]}</span> since {when(r.stateAt, tz)}
+            <span className={failed ? "font-semibold text-danger" : "font-medium text-fg-muted"}>{STATE_LABELS[r.state]}</span> since {when(r.stateAt, tz)}
             {r.publishAt && ` · ${r.state === "published" ? "published" : "publishes"} ${when(r.publishAt, tz)}${r.scheduleOrigin === "automation" ? " (automatic)" : ""}`}
             {r.postId && ` · cover ${r.cover ? "✓" : "missing"}`}
             {r.images.inserted + r.images.failed + r.images.pending > 0 && ` · images: ${r.images.inserted} added${r.images.pending ? `, ${r.images.pending} running` : ""}${r.images.failed ? `, ${r.images.failed} failed` : ""}`}

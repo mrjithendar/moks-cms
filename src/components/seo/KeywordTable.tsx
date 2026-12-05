@@ -83,7 +83,7 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
       case "position":
         return <PositionBadge position={r.position} />;
       case "change":
-        return r.change === null ? <span className="text-fg-subtle">new</span> : <span className={r.change > 0.05 ? "text-emerald-800 dark:text-emerald-300" : r.change < -0.05 ? "text-red-800 dark:text-red-300" : "text-fg-subtle"}><span aria-hidden="true">{r.change > 0.05 ? "▲" : r.change < -0.05 ? "▼" : "■"} </span>{r.change > 0 ? "+" : ""}{r.change.toFixed(1)}</span>;
+        return r.change === null ? <span className="text-fg-subtle">new</span> : <span className={r.change > 0.05 ? "text-success" : r.change < -0.05 ? "text-danger" : "text-fg-subtle"}><span aria-hidden="true">{r.change > 0.05 ? "▲" : r.change < -0.05 ? "▼" : "■"} </span>{r.change > 0 ? "+" : ""}{r.change.toFixed(1)}</span>;
       case "impressions":
         return fmtInt(r.impressions);
       case "clicks":
@@ -97,7 +97,7 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
       case "volume":
         return r.volume === null ? <span className="text-fg-subtle">—</span> : fmtInt(r.volume);
       case "difficulty":
-        return r.difficulty === null ? <span className="text-fg-subtle">—</span> : <span className={r.difficulty >= 70 ? "text-red-800 dark:text-red-300" : r.difficulty >= 40 ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300"}>{r.difficulty}</span>;
+        return r.difficulty === null ? <span className="text-fg-subtle">—</span> : <span className={r.difficulty >= 70 ? "text-danger" : r.difficulty >= 40 ? "text-warning" : "text-success"}>{r.difficulty}</span>;
       case "trend":
         return <Sparkline values={r.spark} label={`Impressions per day, last ${days} days`} />;
       case "intent":

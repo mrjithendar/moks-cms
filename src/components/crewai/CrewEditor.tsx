@@ -82,7 +82,7 @@ function WordDiff({ before, after }: { before: string; after: string }) {
   const parts = useMemo(() => diffWords(before, after), [before, after]);
   return (
     <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-line bg-surface-muted p-3 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]" aria-label="Changes against the code's default">
-      {parts.map((p, i) => (p.added ? <ins key={i} className="bg-emerald-100 no-underline dark:bg-emerald-500/20">{p.value}</ins> : p.removed ? <del key={i} className="bg-red-100 dark:bg-red-500/20">{p.value}</del> : <span key={i}>{p.value}</span>))}
+      {parts.map((p, i) => (p.added ? <ins key={i} className="bg-success-muted no-underline">{p.value}</ins> : p.removed ? <del key={i} className="bg-danger-muted">{p.value}</del> : <span key={i}>{p.value}</span>))}
     </div>
   );
 }
@@ -95,7 +95,7 @@ function TextField({ id, label, value, def, onChange, rows, hint }: { id: string
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-sm font-medium text-fg">
           {label}
-          {changed && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-normal text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">changed</span>}
+          {changed && <span className="ml-2 rounded bg-warning-muted px-1.5 py-0.5 text-[11px] font-normal text-warning-strong">changed</span>}
         </label>
         {changed && (
           <span className="flex gap-3 text-xs">
@@ -174,7 +174,7 @@ export function CrewEditor({ crew, overlay, loaded, activeVersion, sources, pres
         {loaded.version != null && loaded.version === activeVersion ? " (the active version)" : ""} · {changes} change{changes === 1 ? "" : "s"} from the code&apos;s defaults{dirty ? " · not saved" : ""}.
       </p>
       {upstream && (
-        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <p role="status" className="rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
           The code&apos;s defaults for this crew changed after this version was saved (an agent update). Fields this version does not change follow the new defaults; compare the changed ones before you rely on it.
         </p>
       )}
@@ -290,7 +290,7 @@ export function VersionActions({ crew, version, active }: { crew: string; versio
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (active) return <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">active</span>;
+  if (active) return <span className="text-xs font-medium text-success">active</span>;
   const go = async () => {
     const what = version == null ? "Run this crew with the code's defaults again (no active version)?" : `Make v${version} the version this crew runs from its next run?`;
     if (!window.confirm(what)) return;
@@ -309,7 +309,7 @@ export function VersionActions({ crew, version, active }: { crew: string; versio
   return (
     <span className="inline-flex flex-col items-end">
       <Button type="button" size="sm" variant="ghost" loading={busy} onClick={() => void go()}>{version == null ? "Use the code's defaults" : "Activate"}</Button>
-      {error && <span role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
     </span>
   );
 }

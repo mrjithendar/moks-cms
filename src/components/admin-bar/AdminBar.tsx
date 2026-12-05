@@ -289,7 +289,7 @@ function Bar({ data, pathname, admin, pref, onPreference }: { data: AdminBarData
         open={open}
         toggle={toggle}
         label={`Hi, ${data.user.name}`}
-        icon={<UserAvatar name={data.user.name} image={data.user.image} size="xs" className="!h-5 !w-5 !text-[9px]" />}
+        icon={<UserAvatar name={data.user.name} image={data.user.image} size="xs" className="!h-5 !w-5 !bg-[#72aee6] !text-[9px] !text-[#1d2327]" />}
         align="right"
       >
         <div className="border-b border-white/10 px-3 py-2">

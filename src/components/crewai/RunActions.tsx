@@ -139,7 +139,7 @@ export function RunActions({ runId, live, inputs, blocked }: { runId: string; li
         <p className="mb-3 text-sm text-fg-muted">The flow checks the inputs against its own input model before it starts; a field it does not know is refused. The new run is a manual run in your name.</p>
         <label htmlFor="rerun-inputs" className="mb-1 block text-sm font-medium text-fg">Inputs (JSON)</label>
         <textarea id="rerun-inputs" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} rows={12} aria-invalid={draftError ? true : undefined} aria-describedby={draftError ? "rerun-error" : undefined} className="block w-full rounded-lg border border-line-strong bg-surface p-3 font-mono text-sm text-fg" />
-        {draftError && <p id="rerun-error" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{draftError}</p>}
+        {draftError && <p id="rerun-error" role="alert" className="mt-2 text-sm text-danger">{draftError}</p>}
       </Dialog>
     </div>
   );

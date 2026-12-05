@@ -109,7 +109,7 @@ export default async function ArticleSeoPage({ params, searchParams }: { params:
           </Card>
         </Section>
         <Section title="Structured data inputs" description="What the site's JSON-LD is built from: the article node (BlogPosting or NewsArticle), FAQPage from the FAQ block in the body, and the post's custom JSON-LD.">
-          <Card><ul className="space-y-1 text-sm">{p.structuredData.map((c) => <li key={c.check}><span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <span className={c.ok ? "" : "font-semibold text-red-700 dark:text-red-300"}>{c.check}</span><span className="sr-only">{c.ok ? " passes" : " fails"}</span></li>)}</ul></Card>
+          <Card><ul className="space-y-1 text-sm">{p.structuredData.map((c) => <li key={c.check}><span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <span className={c.ok ? "" : "font-semibold text-danger"}>{c.check}</span><span className="sr-only">{c.ok ? " passes" : " fails"}</span></li>)}</ul></Card>
         </Section>
       </div>
 

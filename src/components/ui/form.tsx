@@ -34,7 +34,7 @@ export function Field({
         </p>
       )}
       {error && (
-        <p id={`${htmlFor}-error`} className="flex items-start gap-1.5 text-sm text-red-700 dark:text-red-300">
+        <p id={`${htmlFor}-error`} className="flex items-start gap-1.5 text-sm text-danger">
           <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </p>
@@ -107,8 +107,8 @@ export function Spinner({ className = "h-4 w-4" }: { className?: string }) {
 
 export function Alert({ tone = "error", children }: { tone?: "error" | "success" | "info"; children: ReactNode }) {
   const tones = {
-    error: "border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200",
+    error: "border-danger-line bg-danger-soft text-danger-strong",
+    success: "border-success-line bg-success-soft text-success-strong",
     info: "border-line bg-surface-muted text-fg",
   };
   const Icon = tone === "success" ? CheckIcon : AlertIcon;

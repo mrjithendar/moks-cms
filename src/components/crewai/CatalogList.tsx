@@ -78,7 +78,7 @@ export function CatalogList({ page, filter, categories, basePath, newHref }: { p
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link href={itemHref(i)} className="font-medium text-fg hover:underline">{i.label}</Link>
                   <StateBadge enabled={i.enabled} deleted={Boolean(i.deletedAt)} />
-                  {i.runs.running > 0 && <span className="inline-flex items-center gap-1 text-xs text-sky-700 dark:text-sky-300"><RunStatusIcon status="running" size={12} decorative />{i.runs.running} running</span>}
+                  {i.runs.running > 0 && <span className="inline-flex items-center gap-1 text-xs text-info"><RunStatusIcon status="running" size={12} decorative />{i.runs.running} running</span>}
                 </div>
                 {i.description && <p className="line-clamp-2 text-sm text-fg-muted">{i.description}</p>}
                 <div className="flex flex-wrap items-center gap-2">

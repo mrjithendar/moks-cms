@@ -219,7 +219,7 @@ export async function ArticleView({
               </p>
             )}
             {expiry && (
-              <p role="note" className="mb-8 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+              <p role="note" className="mb-8 rounded-lg border border-warning-line bg-warning-soft p-4 text-sm leading-6 text-warning-strong">
                 This news may be outdated.{" "}
                 {expiry.newer ? (
                   <>
@@ -290,7 +290,7 @@ export async function ArticleView({
             )}
 
             {fm.corrections.length > 0 && (
-              <section aria-labelledby="corrections" className="mt-8 rounded-xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6 dark:border-amber-500/30 dark:bg-amber-500/5">
+              <section aria-labelledby="corrections" className="mt-8 rounded-xl border border-warning-line bg-amber-50/70 p-5 sm:p-6 dark:bg-amber-500/5">
                 <h2 id="corrections" className="text-lg font-semibold text-fg">
                   Corrections
                 </h2>

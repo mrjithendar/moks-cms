@@ -9,9 +9,9 @@ import { PauseAutomationButton } from "./PauseAutomationButton";
  */
 export function AutomationBanner({ settings, failed, settingsHref }: { settings: EditorialSettings; failed: number; settingsHref: string }) {
   const tone = settings.paused
-    ? "border-red-300 bg-red-50 text-red-950 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100"
+    ? "border-danger-line bg-danger-soft text-danger-strong"
     : settings.policy === null
-      ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"
+      ? "border-warning-line bg-warning-soft text-warning-strong"
       : "border-line bg-surface-muted text-fg";
   return (
     <section aria-label="Editorial automation" className={`mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${tone}`}>

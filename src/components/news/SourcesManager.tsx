@@ -93,7 +93,7 @@ export function SourcesManager({ sources, suggestions }: { sources: SourceRow[];
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
                 <div><dt className="text-fg-subtle">Last fetch</dt><dd>{ago(s.last_fetch_at)}</dd></div>
                 <div><dt className="text-fg-subtle">Last success</dt><dd>{ago(s.last_success_at)}</dd></div>
-                <div><dt className="text-fg-subtle">Error rate</dt><dd className={errRate > 0.2 ? "text-red-700 dark:text-red-300" : ""}>{(errRate * 100).toFixed(0)}% ({s.error_count}/{s.fetch_count})</dd></div>
+                <div><dt className="text-fg-subtle">Error rate</dt><dd className={errRate > 0.2 ? "text-danger" : ""}>{(errRate * 100).toFixed(0)}% ({s.error_count}/{s.fetch_count})</dd></div>
                 <div><dt className="text-fg-subtle">Items (7 d)</dt><dd className="tabular-nums">{s.items_7d} · avg {Number(s.avg_items).toFixed(1)}/fetch</dd></div>
                 <div><dt className="text-fg-subtle">In approved articles</dt><dd className="tabular-nums">{s.approved_articles}</dd></div>
                 <div><dt className="text-fg-subtle">“Inaccurate”</dt><dd className="tabular-nums">{s.inaccurate_articles}</dd></div>

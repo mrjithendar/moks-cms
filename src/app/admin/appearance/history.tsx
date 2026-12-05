@@ -50,7 +50,7 @@ export function HistoryPanel({ onLoaded, flush }: { onLoaded: (config: unknown, 
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-fg">
-                  Version {r.version} {i === 0 && <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100">Live</span>}
+                  Version {r.version} {i === 0 && <span className="ml-1 rounded-full bg-success-muted px-2 py-0.5 text-xs font-medium text-success-strong">Live</span>}
                 </p>
                 <p className="text-sm text-fg-subtle">
                   <LocalTime iso={r.createdAt} /> · {r.author ?? "unknown"} · {r.reason}

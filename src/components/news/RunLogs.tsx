@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 type Log = { id: number; step: string | null; level: string; message: string; context: Record<string, unknown>; at: string };
-const TONE: Record<string, string> = { error: "text-red-700 dark:text-red-300", warning: "text-amber-800 dark:text-amber-200", info: "text-fg-muted", debug: "text-fg-subtle" };
+const TONE: Record<string, string> = { error: "text-danger", warning: "text-warning-strong", info: "text-fg-muted", debug: "text-fg-subtle" };
 
 /**
  * Live run log: server-sent events from /api/admin/news/runs/{id}/logs while the run is going (the browser reconnects
@@ -48,7 +48,7 @@ export function RunLogs({ runId, initial, live }: { runId: string; initial: Log[
   return (
     <section aria-labelledby="logs" className="rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
-        <h2 id="logs" className="text-sm font-semibold text-fg">Log {status && ["queued", "running"].includes(status) && <span className="ml-2 inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />live</span>}</h2>
+        <h2 id="logs" className="text-sm font-semibold text-fg">Log {status && ["queued", "running"].includes(status) && <span className="ml-2 inline-flex items-center gap-1 text-xs text-success"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />live</span>}</h2>
         <label className="ml-auto flex items-center gap-2 text-xs">Level
           <select value={level} onChange={(e) => setLevel(e.target.value)} className="min-h-9 rounded border border-line bg-surface px-2">
             <option value="debug">all</option>

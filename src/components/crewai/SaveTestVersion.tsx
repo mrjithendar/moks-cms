@@ -32,7 +32,7 @@ export function SaveTestVersion({ crew, config, runId, label }: { crew: string; 
       </div>
       <Button type="button" size="sm" variant="secondary" loading={busy === "save"} onClick={() => void save(false)}>Save as new version</Button>
       <Button type="button" size="sm" loading={busy === "activate"} onClick={() => void save(true)}>Save and activate</Button>
-      {error && <p role="alert" className="w-full text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="w-full text-sm text-danger">{error}</p>}
     </div>
   );
 }

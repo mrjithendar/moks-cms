@@ -76,7 +76,7 @@ export function SaveIndicator({ state, dirty, status }: { state: SaveState; dirt
     tone = "text-red-600";
   } else if (dirty) {
     text = state.kind === "autosaved" ? `Unsaved changes (autosaved ${formatLocal(new Date(state.at).toISOString(), "time")})` : "Unsaved changes";
-    tone = "text-amber-700 dark:text-amber-300";
+    tone = "text-warning";
   } else text = state.kind === "saved" && state.message ? state.message : `Saved · ${status}`;
   return (
     <p role="status" aria-live="polite" className={`min-w-0 flex-1 truncate text-sm ${tone}`} title={text}>

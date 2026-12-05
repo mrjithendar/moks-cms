@@ -47,7 +47,7 @@ export async function SiteSection() {
         }
       />
       {pending && (
-        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <p role="status" className="rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-strong">
           The Appearance draft has changes to these settings that are not published yet. <Link href={APPEARANCE("general")} className="font-medium underline">Review and publish them</Link>.
         </p>
       )}

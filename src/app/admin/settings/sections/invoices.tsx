@@ -31,7 +31,7 @@ export default async function InvoicesSection() {
   return (
     <section aria-labelledby="invoices-title" className="space-y-4">
       <SectionHeading id="invoices-title" title="Invoices" description="Who the invoices are from, and what a new invoice starts with. Invoices already sent keep the details they were sent with." />
-      <Readiness ready={ready} />
+      <Readiness ready={ready} onSettingsPage />
       <form action={save} className="space-y-6">
         <Card>
           <fieldset className="grid gap-4 sm:grid-cols-2">

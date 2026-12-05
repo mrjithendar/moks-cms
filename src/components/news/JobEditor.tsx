@@ -344,7 +344,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
           <ol className="space-y-3">
             {versions.map((v, i) => (
               <li key={v.version} className="rounded-lg border border-line p-3 text-sm">
-                <p className="font-medium text-fg">v{v.version} {i === 0 && <span className="text-xs text-emerald-700 dark:text-emerald-300">current</span>}</p>
+                <p className="font-medium text-fg">v{v.version} {i === 0 && <span className="text-xs text-success">current</span>}</p>
                 <p className="text-xs text-fg-subtle">{when(v.created_at)} · {v.created_by ?? "?"}{v.note ? ` · ${v.note}` : ""}</p>
                 {v.diff.length > 0 && <details className="mt-1"><summary className="cursor-pointer text-xs">{v.diff.length} change{v.diff.length === 1 ? "" : "s"}</summary><DiffList diff={v.diff} /></details>}
                 {i > 0 && <Button size="sm" variant="ghost" className="mt-2" onClick={() => action({ action: "rollback", version: v.version }, `Roll back to v${v.version}? This saves it as a new version.`)}>Roll back to v{v.version}</Button>}
@@ -362,7 +362,7 @@ function DiffList({ diff }: { diff: { path: string; before: unknown; after: unkn
     <ul className="mt-2 space-y-1 text-xs">
       {diff.map((d) => (
         <li key={d.path} className="[overflow-wrap:anywhere]">
-          <code>{d.path}</code>: <del className="text-red-700 dark:text-red-300">{JSON.stringify(d.before)}</del> → <ins className="text-emerald-700 no-underline dark:text-emerald-300">{JSON.stringify(d.after)}</ins>
+          <code>{d.path}</code>: <del className="text-danger">{JSON.stringify(d.before)}</del> → <ins className="text-success no-underline">{JSON.stringify(d.after)}</ins>
         </li>
       ))}
     </ul>
