@@ -398,6 +398,7 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
     from psycopg_pool import AsyncConnectionPool
 
     from app.flows.jobs import JOB_FLOW_CLASSES
+    from app.flows.queue import QUEUE_FLOW_CLASSES
     from app.schedules import PgScheduleStore
     from tests.moks_cms import www
 
@@ -429,7 +430,8 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # image_generation_flow and video_generation_flow (D-112) neither: a schedule for them carries an admin's own inputs.
         # The SEO jobs' own flows (D-170) neither: the web app's scheduler starts them at the times in the owner's SEO
         # settings ("No new schedule rows"); only gsc_sync_flow, ga4_sync_flow and tech_audit_flow keep their built-in rows.
-        job_flows = set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}
+        # The queue flows (D-171) neither: the web worker starts one when a queued job of its kind is due.
+        job_flows = (set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}) | set(QUEUE_FLOW_CLASSES)
         assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
         runner = Runner()
         now = datetime.now(UTC).replace(hour=6, minute=10, second=5, microsecond=0)
