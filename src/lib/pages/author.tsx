@@ -36,7 +36,7 @@ export async function AuthorProfilePage({ slug, paged }: { slug: string; paged: 
         crumbs={listing.crumbs}
         icon={
           <span className="hidden sm:block">
-            <Avatar name={fm.name} size="lg" />
+            <Avatar name={fm.name} image={fm.image} size="lg" />
           </span>
         }
       >

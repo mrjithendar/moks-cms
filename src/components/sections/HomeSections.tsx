@@ -229,7 +229,7 @@ async function AuthorBio({ s }: { s: Of<"author"> }) {
   return (
     <Shell s={s} label="About the editor">
       <div className="grid gap-6 rounded-xl border border-line bg-surface-muted p-6 sm:grid-cols-[auto_minmax(0,1fr)] sm:p-8 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
-        <UserAvatar name={author.frontmatter.name} size="lg" />
+        <UserAvatar name={author.frontmatter.name} image={author.frontmatter.image} size="lg" />
         <div>
           {s.eyebrow && <p className="eyebrow">{s.eyebrow}</p>}
           <h2 id={`${s.id}-title`} className="mt-1 text-xl font-semibold tracking-tight text-fg">
