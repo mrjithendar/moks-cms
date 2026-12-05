@@ -351,6 +351,13 @@ QUALITY_REVIEW = (
     "Also set accept: false when the scene is crowded (too many things to read as a small thumbnail), when any word in it "
     "is hard to read or misspelled, or when the same title or word appears twice. Say which in issues."
 )
+# A look without words (every look but those with labels): the image must have none. 2026-12-05: an Infographic cover
+# went out with misspelled section titles and grey bars standing in for text; QUALITY_REVIEW only caught words it could
+# call misspelled. Not applied to a prompt the person wrote themselves (they may ask for words).
+NO_WORDS_REVIEW = (
+    "This look has no words: set accept: false when the image shows any title, heading, banner, caption, label, letters "
+    "or numbers, or rows of grey lines or bars standing in for text. Say which in issues."
+)
 # "Improve my prompt with AI" off: there is no brief, and the purpose's and look's rules are not the person's request (run
 # #15 was turned down for not being "a simpler labelled diagram", a look the person had not chosen).
 AS_WRITTEN_REVIEW = (
@@ -597,6 +604,8 @@ class VisualCrew:
         labels = [str(x) for x in (brief or {}).get("labels") or []] if labelled(job) else []
         if labels:
             rules.append(labels_review(labels))
+        elif not labelled(job) and job.get("enhance") is not False:
+            rules.append(NO_WORDS_REVIEW)
         contract = "\n".join([REVIEW_CONTRACT, *rules])
         return await self._look(cfg, "reviewer", "review", contract, ImageReview, blocks, (media_type, data))
 

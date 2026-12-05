@@ -339,6 +339,24 @@ body:has(> [data-ask-dock]) > footer {
   scroll-margin-top: calc(var(--spacing-chrome) + 1.5rem);
 }
 
+/* "#" section links (lib/mdx/headings.ts headingAnchors): quiet, shown on hover and focus; on touch screens, where
+   there is no hover, always faintly visible. */
+.prose a.heading-anchor {
+  @apply ml-2 inline-block font-normal text-fg-subtle no-underline opacity-0 transition-opacity;
+}
+.prose :where(h2, h3):hover > a.heading-anchor,
+.prose a.heading-anchor:focus-visible {
+  @apply opacity-100;
+}
+.prose a.heading-anchor:hover {
+  @apply text-accent-text;
+}
+@media (hover: none) {
+  .prose a.heading-anchor {
+    @apply opacity-40;
+  }
+}
+
 /* Inline code: a quiet pill instead of backticks. */
 .prose :not(pre) > code {
   @apply rounded-md border border-line bg-surface-muted px-1.5 py-0.5 font-mono text-[0.85em] font-medium text-fg;
@@ -457,6 +475,21 @@ nav a[aria-current="location"] {
 }
 .prose img {
   border-radius: var(--prose-image-radius);
+}
+
+/* Dark mode: bright raster images (covers, screenshots, illustrations) are toned down so they do not glare on the
+   dark canvas; hovering one shows it at full brightness. SVGs are left alone (diagrams and icons follow the theme). */
+@variant dark {
+  .prose img:not([src$=".svg"]),
+  .dim-in-dark {
+    filter: brightness(0.86) contrast(1.04);
+    transition: filter 0.2s ease;
+  }
+  .prose img:not([src$=".svg"]):hover,
+  a:hover .dim-in-dark,
+  a:focus-visible .dim-in-dark {
+    filter: none;
+  }
 }
 
 .prose blockquote {

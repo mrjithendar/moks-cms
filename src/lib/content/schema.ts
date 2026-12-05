@@ -121,6 +121,11 @@ export const authorFrontmatter = z.strictObject({
   jobTitle: z.string().min(1).optional(),
   url: z.url({ protocol: /^https$/ }).optional(),
   sameAs: z.array(z.url({ protocol: /^https$/ })).default([]),
+  /**
+   * The author's photo: an upload from the media library (`/media/…`) or, for a profile in the database, the
+   * account's own picture. Anything else is ignored when drawn (lib/avatar-url.ts), and initials are shown instead.
+   */
+  image: z.string().min(1).optional(),
 });
 
 export type AuthorFrontmatter = z.output<typeof authorFrontmatter>;

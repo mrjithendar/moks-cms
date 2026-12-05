@@ -7,7 +7,7 @@ import rehypeSlug from "rehype-slug";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import { faqBlocks, type FaqBlock } from "./faq-markup";
-import { collectHeadings, demoteH1, type Heading } from "./headings";
+import { collectHeadings, demoteH1, headingAnchors, type Heading } from "./headings";
 import { remarkShortcodes } from "./shortcodes";
 import { rehypeSafeUrls } from "./safe-urls";
 import { rehypeTableScroll } from "./tables";
@@ -80,6 +80,7 @@ export async function compileMdx(source: string): Promise<CompiledMdx> {
       rehypeTableScroll,
       rehypeSafeUrls,
       collectHeadings(headings),
+      headingAnchors,
       [
         rehypeShiki,
         {

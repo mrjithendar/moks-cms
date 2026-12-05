@@ -1,5 +1,6 @@
 import { absoluteUrl, site, siteUrl } from "@/config/site";
 import type { ContentType } from "@/config/taxonomy";
+import { displayableAvatar } from "@/lib/avatar-url";
 import type { Article, Author } from "@/lib/content";
 import { faqItems, type FaqBlock } from "@/lib/mdx/faq-markup";
 import { canonicalFor } from "./canonical";
@@ -14,6 +15,8 @@ export function serializeJsonLd(data: JsonLdObject | JsonLdObject[]): string {
 
 export function personLd(author: Author): JsonLdObject {
   const fm = author.frontmatter;
+  // Only a photo the site would draw (lib/avatar-url.ts) is announced to search engines.
+  const photo = displayableAvatar(fm.image);
   return {
     "@context": "https://schema.org",
     "@type": "Person",
@@ -22,6 +25,7 @@ export function personLd(author: Author): JsonLdObject {
     url: absoluteUrl(author.path),
     ...(fm.jobTitle ? { jobTitle: fm.jobTitle } : {}),
     ...(fm.sameAs.length > 0 ? { sameAs: fm.sameAs } : {}),
+    ...(photo ? { image: photo.startsWith("/") ? absoluteUrl(photo) : photo } : {}),
   };
 }
 

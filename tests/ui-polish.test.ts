@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, it } from "vitest";
+import { getAuthor } from "@/lib/content";
+import { compileMdx } from "@/lib/mdx/compile";
+import { personLd } from "@/lib/seo/jsonld";
 import { MERMAID_PALETTE, mermaidConfig } from "@/lib/mermaid-theme";
 import { socialLabel } from "@/lib/social-label";
+import { FIXTURES } from "./helpers";
 
 describe("socialLabel", () => {
   it("uses each service's own spelling", () => {
@@ -39,5 +45,29 @@ describe("mermaidConfig", () => {
     for (const palette of Object.values(MERMAID_PALETTE)) {
       for (const colour of Object.values(palette)) expect(colour).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+});
+
+describe("section links on headings", () => {
+  // The first compile starts Shiki; pay that once.
+  beforeAll(() => compileMdx("```bash\nwarm up\n```"), 60_000);
+
+  it("adds a labelled # link to each h2 and h3, and keeps it out of the table of contents", async () => {
+    const { Content, headings } = await compileMdx("## Set up the cluster\n\n### Install it\n\n#### Deep detail\n\nText");
+    expect(headings.map((h) => h.text)).toEqual(["Set up the cluster", "Install it"]);
+    const html = renderToStaticMarkup(createElement(Content));
+    expect(html).toContain('<a href="#set-up-the-cluster" class="heading-anchor" aria-label="Link to the section Set up the cluster">#</a>');
+    expect(html).toContain('<a href="#install-it" class="heading-anchor"');
+    expect(html).not.toContain('href="#deep-detail"');
+  });
+});
+
+describe("author photo", () => {
+  it("is announced as the Person's image only when the site would draw it", async () => {
+    const author = (await getAuthor("test-author", FIXTURES))!;
+    const withPhoto = (image: string) => personLd({ ...author, frontmatter: { ...author.frontmatter, image } });
+    expect(personLd(author).image).toBeUndefined();
+    expect(withPhoto("/media/0b7c1f4e-2d3a-4c5b-8e9f-0a1b2c3d4e5f/me.webp").image).toBe("https://jithendar.com/media/0b7c1f4e-2d3a-4c5b-8e9f-0a1b2c3d4e5f/me.webp");
+    expect(withPhoto("https://evil.example/tracker.png").image).toBeUndefined();
   });
 });

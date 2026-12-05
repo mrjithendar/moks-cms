@@ -257,7 +257,7 @@ const guides: GuideEntry[] = [
       "History lists every job (an admin sees everyone's) with its prompt, crew run, state, time, number of results and errors; open one to see the brief, the prompt sent to the model, the parameters and what LiteLLM charged.",
       "In the post and page editors there are three things, each one click and made in the background: under Featured image, ✨ Generate featured image makes one 16:9 image from the title, summary, category and tags; in the toolbar, ✨ AI image → Article image makes one 3:2 image of the selected text or the section you are in, and ✨ AI image → Infographic drafts an infographic from it. A small card shows where the job is (Queued, Preparing content, Generating image, Validating result, Saving image, Completed), how long it has run and why it failed; you can cancel it and keep writing. When it is done, check the image and its alt text, then Use as cover or Insert image (it goes where your cursor was, even if you wrote more meanwhile), Regenerate or Dismiss. Nothing in the post changes until you approve it and save. Every other option (styles, image types, several images, shapes, video) is in Media → Generate.",
       "News illustration is the image type for news stories: an editorial illustration that must never pass for a photograph of a real event or person (the Photorealistic and Cinematic looks are refused for it).",
-      "Images an image model made carry a small “AI-generated” label for readers, in articles and on listing cards. Drawn infographics and diagrams and your own uploads are never labelled. An admin can switch the label off in Editorial calendar → Settings → AI image labels.",
+      "Images an image model made carry a small “AI-generated” label for readers in articles, and a compact “AI” mark on listing cards. Drawn infographics and diagrams and your own uploads are never labelled. An admin can switch the label off in Editorial calendar → Settings → AI image labels.",
     ],
   },
   {
@@ -1288,7 +1288,7 @@ const guides: GuideEntry[] = [
     summary: "The public profile shown on your posts.",
     href: "/admin/profile",
     keywords: ["profile", "bio", "author page", "avatar", "byline"],
-    body: ["Your author profile is the public page shown on your posts (at /authors/your-slug). Create it if you do not have one, and keep the bio and links up to date."],
+    body: ["Your author profile is the public page shown on your posts (at /authors/your-slug). Create it if you do not have one, and keep the bio and links up to date.", "Your account picture (uploaded on your account page, or the one from Google or GitHub) is your author photo: it is shown in the byline of your posts, on your author page and on the home page's editor card. Without one, your initials are shown."],
   },
   {
     id: "privacy",

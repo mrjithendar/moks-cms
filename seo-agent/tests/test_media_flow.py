@@ -217,6 +217,7 @@ async def test_a_labelled_cover_plans_checks_and_reviews_the_articles_labels(llm
     assert "write every label from the brief's labels in double quotes" in prompt_call.user
     # The reviewer checks exactly the labels found in the article; the invented one is gone everywhere it is kept.
     assert 'The only words allowed are these labels: ["Terraform", "Ansible", "HAProxy", "Istio gateway"]' in review_call.user
+    assert "This look has no words" not in review_call.user
     [done] = web.of("complete")
     assert done["brief"]["labels"] == ["Terraform", "Ansible", "HAProxy", "Istio gateway"]
     [generated] = web.of("generate")
@@ -240,6 +241,7 @@ async def test_improve_my_prompt_off_runs_the_flow_with_the_prompt_as_written(ll
     review_call = llm.calls[0]
     assert written in review_call.user and "There is no brief" in review_call.user  # judged against the prompt as written
     assert '<data name="purpose"' not in review_call.user and "crowded" in review_call.user  # no purpose rules (run #15); the quality checks
+    assert "This look has no words" not in review_call.user  # the person's own prompt may ask for words
     [done] = web.of("complete")
     assert done["finalPrompt"] == written and done["brief"] == {}
     assert [o["keep"] for o in done["outputs"]] == [False, True] and done["outputs"][1]["metadata"]["alt"] == META["alt"]
@@ -395,6 +397,9 @@ async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
     assert {c.model for c in llm.calls} == {settings().llm_model}  # LITELLM_MODEL
     assert all(c.images and c.images[0][0] == "image/jpeg" for c in llm.calls[2:])
     assert "How nodes share work" in llm.calls[0].user
+    # A look without words (isometric): the reviewer turns down any title, label or grey lines standing in for text
+    # (2026-12-05: an Infographic cover with misspelled section titles and placeholder bars).
+    assert "This look has no words" in llm.calls[2].user and "standing in for text" in llm.calls[2].user
     # The alt text is written from the image: the metadata call never sees the generation prompt.
     assert "glowing blocks" not in llm.calls[-1].user
 

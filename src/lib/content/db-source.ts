@@ -33,7 +33,7 @@ export async function loadContentFromDb(): Promise<ContentStore> {
   const [postRows, authorRows, pageRows] = await Promise.all([
     db.select().from(schema.post),
     db
-      .select({ profile: schema.authorProfile, name: schema.user.name })
+      .select({ profile: schema.authorProfile, name: schema.user.name, image: schema.user.image })
       .from(schema.authorProfile)
       .innerJoin(schema.user, eq(schema.user.id, schema.authorProfile.userId)),
     db.select().from(schema.page),
@@ -41,12 +41,14 @@ export async function loadContentFromDb(): Promise<ContentStore> {
 
   const authors = new Map<string, Author>();
   const authorSlugById = new Map<string, string>();
-  for (const { profile } of authorRows) {
+  for (const { profile, image } of authorRows) {
     const parsed = authorFrontmatter.safeParse({
       name: profile.displayName,
       slug: profile.slug,
       ...(profile.jobTitle ? { jobTitle: profile.jobTitle } : {}),
       sameAs: profile.sameAs,
+      // The account's picture (an upload or the Google / GitHub one) is the author's photo.
+      ...(image ? { image } : {}),
     });
     if (!parsed.success) {
       log.error("invalid author profile skipped", { userId: profile.userId });
