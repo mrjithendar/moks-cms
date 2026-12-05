@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { addPrompt, suggestPrompts } from "@/lib/seo-intel/ai-visibility";
 import { json, parse, seoRoute, UUID } from "@/lib/seo-intel/http";
-import { enqueueSeoJob } from "@/lib/seo-intel/jobs";
+import { startSeoJob } from "@/lib/seo-intel/job-flows";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,9 @@ export const POST = seoRoute("ai-visibility", { mutating: true, rate: { max: 60,
       await ctx.audit("ai_visibility.prompt_remove", b.id, {});
       return json({ ok: true });
     case "run": {
-      const queued = await enqueueSeoJob({ type: "ai_visibility", trigger: "manual", actor: ctx.actor.label }, "seo:ai_visibility:manual");
-      await ctx.audit("ai_visibility.run", undefined, { queued });
-      return json({ queued }, 202);
+      const r = await startSeoJob({ type: "ai_visibility", trigger: "manual", actor: ctx.actor.label }, { dedupeKey: "seo:ai_visibility:manual" });
+      await ctx.audit("ai_visibility.run", undefined, { ...r });
+      return r.error ? json({ error: `The flow did not start: ${r.error}`, flow: r.flow }, 503) : json(r, 202);
     }
   }
 });

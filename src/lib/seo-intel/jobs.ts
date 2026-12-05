@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { enqueue } from "../jobs";
 import { log } from "../log";
 import { recordSeoSync } from "../metrics";
-import { currentTraceId } from "../trace";
+import { currentTraceId, withSpan } from "../trace";
 import { CredentialsError, readServiceAccount, SCOPES, type ServiceAccount } from "./google/auth";
 import { GSC_TIME_ZONE } from "./google/gsc";
 import { GoogleApiError, type ApiContext, type RunStats } from "./google/http";
@@ -27,7 +27,8 @@ export type JobType = (typeof JOB_TYPES)[number];
 export type Trigger = "schedule" | "manual" | "backfill";
 export const JOB_KIND = "seo";
 
-export type JobPayload = { type: JobType; trigger: Trigger; slot?: string; start?: string; end?: string; actor?: string; correlationId?: string };
+/** `flowRunId`: the CrewAI run that asked for this job (D-170); kept on the seo_sync_jobs row so Data sync links to it. */
+export type JobPayload = { type: JobType; trigger: Trigger; slot?: string; start?: string; end?: string; actor?: string; correlationId?: string; flowRunId?: string };
 export type RunOutcome = { status: "succeeded" | "partial" | "failed" | "skipped"; rows: number; error?: string; errorCode?: string; detail?: Record<string, unknown>; window?: { start: string; end: string } };
 
 /** Test seams: fake Google, no real sleeping, fixed clock. */
@@ -107,8 +108,19 @@ async function setIntegration(db: Db, provider: string, propertyId: string, stat
 
 export { setIntegration };
 
-/** Run one SEO job now (in this process). Never throws: the outcome is recorded in seo_sync_jobs. */
-export async function runSeoJob(payload: JobPayload, deps: RunDeps = {}): Promise<RunOutcome & { id: string; correlationId: string }> {
+/**
+ * Run one SEO job now (in this process). Never throws: the outcome is recorded in seo_sync_jobs. One span per run
+ * (`seo.job <type>`), a child of the flow run's callback span when a CrewAI flow asked for it (D-170).
+ */
+export function runSeoJob(payload: JobPayload, deps: RunDeps = {}): Promise<RunOutcome & { id: string; correlationId: string }> {
+  return withSpan(`seo.job ${payload.type}`, { "seo.job.type": payload.type, "seo.job.trigger": payload.trigger, ...(payload.flowRunId ? { "crewai.run_id": payload.flowRunId } : {}) }, async (span) => {
+    const r = await runSeoJobInSpan(payload, deps);
+    span.setAttributes({ "seo.job.id": r.id, "seo.job.status": r.status, "seo.job.rows": r.rows, ...(r.errorCode ? { "error.type": r.errorCode } : {}) });
+    return r;
+  });
+}
+
+async function runSeoJobInSpan(payload: JobPayload, deps: RunDeps): Promise<RunOutcome & { id: string; correlationId: string }> {
   const db = await getDb();
   const now = deps.now?.() ?? new Date();
   const correlationId = payload.correlationId ?? randomUUID();
@@ -117,7 +129,7 @@ export async function runSeoJob(payload: JobPayload, deps: RunDeps = {}): Promis
   const [row] = rowsOf<{ id: string }>(
     await db.execute(sql`
       insert into seo_sync_jobs (job_type, trigger, window_start, window_end, status, correlation_id, actor, detail)
-      values (${payload.type}, ${payload.trigger}, ${payload.start ?? null}, ${payload.end ?? null}, 'running', ${correlationId}, ${payload.actor ?? null}, ${JSON.stringify({ ...(payload.slot ? { slot: payload.slot } : {}), ...(currentTraceId() ? { traceId: currentTraceId() } : {}) })}::jsonb)
+      values (${payload.type}, ${payload.trigger}, ${payload.start ?? null}, ${payload.end ?? null}, 'running', ${correlationId}, ${payload.actor ?? null}, ${JSON.stringify({ ...(payload.slot ? { slot: payload.slot } : {}), ...(currentTraceId() ? { traceId: currentTraceId() } : {}), ...(payload.flowRunId ? { flowRunId: payload.flowRunId } : {}) })}::jsonb)
       returning id`),
   );
   const id = row!.id;
@@ -158,6 +170,7 @@ export async function runSeoJob(payload: JobPayload, deps: RunDeps = {}): Promis
     outcome: outcome.status,
     durationMs: Math.round(seconds * 1000),
     correlationId,
+    ...(payload.flowRunId ? { flowRunId: payload.flowRunId } : {}),
     rows: outcome.rows,
     apiRequests: stats.apiRequests,
     retries: stats.retries,
@@ -339,10 +352,15 @@ export function dueSlots(s: SeoSettings, now: Date): { type: JobType; slot: stri
 }
 
 /**
- * Called from the worker tick: enqueue each due slot once (a slot that already has a run is never re-enqueued).
- * While the seo-agent is on (endpoint.ts orchestrator() = crewai) the job types the CrewAI flows own (FLOW_OWNED_JOBS)
- * are triggered by their Kubernetes CronJobs instead and are skipped here, so every job runs once, through one
- * scheduler (v4 D-63). When the agent is disabled, this scheduler runs them all.
+ * Called from the worker tick: start each due slot once (a slot that already has a run is never started again).
+ * While the seo-agent is on (endpoint.ts orchestrator() = crewai):
+ * - the job types the built-in flow schedules own (FLOW_OWNED_JOBS, seo_flow_schedules) are skipped here, so every job
+ *   runs once, through one scheduler (v4 D-63);
+ * - every other job type starts its CrewAI flow (D-170, job-flows.ts), with "seo:<type>:<slot>" as idempotency key:
+ *   the agent returns the same run for the same slot, finished or not, so the tick asking again until the job has
+ *   written its row starts nothing new. If the agent does not answer, the slot is asked for again on the next tick;
+ *   nothing runs outside CrewAI instead.
+ * When the agent is disabled (legacy), this scheduler queues them all for the web worker, as before.
  */
 export async function seoTick(now = new Date(), env: Record<string, string | undefined> = process.env): Promise<number> {
   const db = await getDb();
@@ -358,15 +376,12 @@ export async function seoTick(now = new Date(), env: Record<string, string | und
       await db.execute(sql`select count(*)::int as n from seo_sync_jobs where job_type = ${type} and trigger = 'schedule' and detail->>'slot' = ${slot}`),
     );
     if (Number(seen[0]?.n ?? 0) > 0) continue;
-    if (type === "x_topic_counts" && orch === "crewai") {
-      try {
-        const { kickoff } = await import("../seo-agent/client");
-        const r = await kickoff("x_topic_spikes_flow", { slot }, { triggeredBy: "cron", actor: "schedule" }, { env });
-        if (!r.existing) queued++;
-        continue;
-      } catch (err) {
-        log.warn("x_topic_spikes_flow scheduled kickoff failed; falling back to local job", { event: "x_topic_spikes_flow_fallback", slot, err });
-      }
+    if (orch === "crewai") {
+      const { startSeoJob } = await import("./job-flows");
+      const r = await startSeoJob({ type, trigger: "schedule", slot }, { idempotencyKey: `seo:${type}:${slot}` }, { env });
+      if (r.error) log.warn("scheduled SEO job flow did not start; asking again on the next tick", { event: "seo_job_flow_start_failed", operation: `seo_${type}`, slot, flow: r.flow, errorCode: "agent_unavailable", reason: r.error });
+      if (r.queued) queued++;
+      continue;
     }
     if (await enqueueSeoJob({ type, trigger: "schedule", slot })) queued++;
   }

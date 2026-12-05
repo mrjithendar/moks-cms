@@ -46,13 +46,15 @@ export type Decision = { decision: "approve" | "reject" | "regenerate"; approval
 
 /** Flows a person or a schedule may start with POST /flows/{name}/kickoff. publish_flow is not one of them.
  * crew_test_flow is the CrewAI console's crew Test run (seo-agent/app/flows/crew_test.py), started by an admin only. */
-export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech_audit_flow" | "weekly_recommendations_flow" | "optimize_article_flow" | "internal_linking_flow" | "new_article_flow" | "reindex_flow" | "ask_gaps_flow" | "report_flow" | "seo_ml_flow" | "seo_intel_sync_flow" | "rag_reindex_flow" | "x_topic_spikes_flow" | "editorial_discovery_flow" | "editorial_selection_flow" | "topic_validation_flow" | "editorial_feedback_flow" | "promotion_flow" | "content_ideas_flow" | "crew_test_flow" | "custom_flow" | "image_generation_flow" | "video_generation_flow" | NewsFlowName;
+export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech_audit_flow" | SeoJobFlowName | "weekly_recommendations_flow" | "optimize_article_flow" | "internal_linking_flow" | "new_article_flow" | "reindex_flow" | "ask_gaps_flow" | "report_flow" | "seo_ml_flow" | "seo_intel_sync_flow" | "rag_reindex_flow" | "x_topic_spikes_flow" | "editorial_discovery_flow" | "editorial_selection_flow" | "topic_validation_flow" | "editorial_feedback_flow" | "promotion_flow" | "content_ideas_flow" | "crew_test_flow" | "custom_flow" | "image_generation_flow" | "video_generation_flow" | NewsFlowName;
+/** The SEO jobs' own flows (D-170, seo-agent/app/flows/jobs.py): each runs one web app job, no model call. */
+export type SeoJobFlowName = "recommendations_flow" | "keywords_refresh_flow" | "outcomes_flow" | "retention_flow" | "drafts_digest_flow" | "auto_links_flow" | "link_check_flow" | "dataforseo_keywords_flow" | "serp_ranks_flow" | "backlinks_flow" | "ai_visibility_flow";
 /** News desk flows a person may start (docs/news/ARCHITECTURE.md). The dispatcher is started by its CronJob only. */
 export type NewsFlowName = "news_job_flow" | "news_ingest_flow" | "news_train_flow";
 
 export const DISABLED_MESSAGE = "The SEO agent is disabled: none was found. Add its endpoint under Admin → Settings → Integrations → SEO agent.";
 
-async function call<T>(method: string, path: string, body: unknown, deps: AgentDeps = {}, timeoutMs = 15_000): Promise<T> {
+async function call<T>(method: string, path: string, body: unknown, deps: AgentDeps = {}, timeoutMs = 15_000, extraHeaders: Record<string, string> = {}): Promise<T> {
   const token = agentToken(deps.env);
   if (!token) throw new AgentError("The SEO agent is not configured (SEO_AGENT_TOKEN).", 503);
   const base = await agentBaseUrl(deps);
@@ -60,7 +62,7 @@ async function call<T>(method: string, path: string, body: unknown, deps: AgentD
   let res: Response;
   // W3C traceparent of the current span (D-147): a kickoff is stored with it and its run, in its own pod, continues
   // the same trace (seo-agent app/runs.py), so a generation job is one trace from the request to the last callback.
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const headers: Record<string, string> = { ...extraHeaders, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   propagation.inject(context.active(), headers);
   try {
     res = await (deps.fetchImpl ?? fetch)(`${base}${path}`, {
@@ -88,8 +90,9 @@ async function call<T>(method: string, path: string, body: unknown, deps: AgentD
   return data as T;
 }
 
-export const kickoff = (flow: FlowName, inputs: Record<string, unknown>, opts: { triggeredBy?: "manual" | "cron"; actor?: string } = {}, deps?: AgentDeps) =>
-  call<{ run_id: string; status: string; existing: boolean }>("POST", `/flows/${flow}/kickoff`, { inputs, triggered_by: opts.triggeredBy ?? "manual", actor: opts.actor ?? null }, deps);
+/** `idempotencyKey`: the agent returns the run an earlier kickoff with the same key made, finished or not (app/runs.py). */
+export const kickoff = (flow: FlowName, inputs: Record<string, unknown>, opts: { triggeredBy?: "manual" | "cron"; actor?: string; idempotencyKey?: string } = {}, deps?: AgentDeps) =>
+  call<{ run_id: string; status: string; existing: boolean }>("POST", `/flows/${flow}/kickoff`, { inputs, triggered_by: opts.triggeredBy ?? "manual", actor: opts.actor ?? null }, deps, undefined, opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 200) } : {});
 /** One flow as the agent's GET /flows describes it (CrewAI console: Run with parameters, schedules, crews). */
 export type AgentFlow = {
   name: string;

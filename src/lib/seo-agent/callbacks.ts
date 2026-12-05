@@ -11,7 +11,6 @@ import { blocksOf, linksIn, modelOutputSchema, toChanges, validateChangeSet, typ
 import { docsFetcher, type PageFetcher } from "../seo-intel/crawler";
 import { allowedCategories, buildPrompt, DRAFT_RULES, eligibleRecommendations, getDraft, loadBase, normalize, openDraft, renumber, reserveDraft, validationContext, type ExtraTask } from "../seo-intel/drafts";
 import { linkChangesFor } from "../seo-intel/internal-links";
-import { enqueueSeoJob } from "../seo-intel/jobs";
 import { safeQueries } from "../seo-intel/llm";
 import { mlIntentFor } from "../seo-intel/ml";
 import { publishWithApproval, verifyOnce } from "../seo-intel/publish";
@@ -402,7 +401,11 @@ export async function weeklyCandidates(body: unknown, now = new Date()) {
   const s = await getSeoSettings();
   const [last] = rowsOf<{ at: string | null }>(await db.execute(sql`select max(finished_at)::text as at from seo_sync_jobs where job_type = 'gsc_sync' and status in ('succeeded', 'partial')`));
   const fresh = Boolean(last?.at && now.getTime() - new Date(last.at).getTime() < 3 * 86_400_000);
-  if (!fresh) await enqueueSeoJob({ type: "gsc_sync", trigger: "schedule" }, `seo:gsc_sync:agent:${now.toISOString().slice(0, 10)}`);
+  // Through gsc_sync_flow while the agent is on (D-170): it is the agent asking, so the sync is a run of its own.
+  if (!fresh) {
+    const key = `seo:gsc_sync:agent:${now.toISOString().slice(0, 10)}`;
+    await (await import("../seo-intel/job-flows")).startSeoJob({ type: "gsc_sync", trigger: "schedule", actor: "weekly_recommendations_flow" }, { dedupeKey: key, idempotencyKey: key });
+  }
   const recs = await generateRecommendations({ llm: false, now });
   const candidates = rowsOf<{ article_id: string }>(
     await db.execute(sql`

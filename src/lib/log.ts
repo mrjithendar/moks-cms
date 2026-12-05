@@ -59,8 +59,62 @@ function serializeError(error: unknown): Fields {
   return { errorType: "NonError", error: String(error) };
 }
 
+// --- Capture (D-170) ------------------------------------------------------------------------------------------------
+//
+// A job the SEO agent runs through a CrewAI flow (POST /internal/seo-agent/jobs/run) is done in this process, so its
+// log lines would only reach stdout. captureLogs() also keeps the lines written inside one async call, and the
+// callback returns them: the flow writes each into its run log, so the CrewAI run page shows what the job did, in
+// order. Per call (AsyncLocalStorage), so concurrent jobs never see each other's lines.
+
+/** One captured line: what the stdout line says, minus the service fields; only short, flat values. */
+export type CapturedLine = { time: string; level: Level; msg: string; fields: Record<string, string | number | boolean> };
+type Capture = { lines: CapturedLine[]; max: number; dropped: number };
+type Als = { getStore(): Capture | undefined; run<T>(store: Capture, fn: () => T): T };
+let captureStore: Als | null | undefined;
+function captures(): Als | null {
+  if (captureStore === undefined) {
+    // Node's built-in, fetched at run time so no bundle (client, edge) ever has to resolve it; null where it is missing.
+    const hooks = (globalThis.process as { getBuiltinModule?: (id: string) => unknown } | undefined)?.getBuiltinModule?.("node:async_hooks") as typeof import("node:async_hooks") | undefined;
+    captureStore = hooks?.AsyncLocalStorage ? new hooks.AsyncLocalStorage<Capture>() : null;
+  }
+  return captureStore;
+}
+
+const SKIP_FIELDS = new Set(["event", "service", "version", "traceId", "spanId", "err", "error"]);
+function flatFields(fields: Fields): CapturedLine["fields"] {
+  const out: CapturedLine["fields"] = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (SKIP_FIELDS.has(k) || v === undefined || v === null) continue;
+    if (typeof v === "number" || typeof v === "boolean") out[k] = v;
+    else if (typeof v === "string") out[k] = v.slice(0, 300);
+    if (Object.keys(out).length >= 20) break;
+  }
+  return out;
+}
+
+/** Run `fn` and return, with its result, the log lines it wrote (at most `max`; the count of the rest). */
+export async function captureLogs<T>(fn: () => Promise<T>, max = 200): Promise<{ result: T; lines: CapturedLine[]; dropped: number }> {
+  const als = captures();
+  const cap: Capture = { lines: [], max, dropped: 0 };
+  const result = als ? await als.run(cap, fn) : await fn();
+  return { result, lines: cap.lines, dropped: cap.dropped };
+}
+
+function capture(level: Level, msg: string, fields: Fields) {
+  const cap = captureStore?.getStore();
+  if (!cap) return;
+  if (cap.lines.length >= cap.max) {
+    cap.dropped++;
+    return;
+  }
+  const err = fields.err;
+  const errText = err instanceof Error ? `${err.name}: ${err.message}` : err !== undefined ? String(err) : "";
+  cap.lines.push({ time: new Date().toISOString(), level, msg: (errText ? `${msg} (${errText})` : msg).slice(0, 1000), fields: flatFields(fields) });
+}
+
 function write(level: Level, msg: string, fields: Fields = {}) {
   if (order[level] < threshold) return;
+  capture(level, msg, fields);
   const { err, ...rest } = fields;
   if (level === "error" && err !== undefined) markActiveSpan(err);
   const line = JSON.stringify({

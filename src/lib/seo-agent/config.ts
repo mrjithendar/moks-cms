@@ -103,8 +103,10 @@ export const publicMcpEnabled = (env: Record<string, string | undefined> = proce
 export const adminMcpEnabled = (env: Record<string, string | undefined> = process.env) => env.ADMIN_MCP_ENABLED?.trim().toLowerCase() === "true";
 
 /**
- * Job types the CrewAI flows own in crewai mode (each runs once, through a flow triggered by its CronJob); the
- * in-process scheduler (seoTick) skips them then. The rest (keywords refresh, retention, outcomes, digest) stay there.
+ * Job types whose schedule is a built-in flow schedule in crewai mode (seo_flow_schedules, migration 0037); the
+ * in-process scheduler (seoTick) skips them then. Every other job type is still scheduled by seoTick from SEO
+ * settings, and in crewai mode it starts that job's own flow (D-170, seo-intel/job-flows.ts), so every SEO job runs
+ * as a CrewAI flow run.
  */
 export const FLOW_OWNED_JOBS = ["gsc_sync", "ga4_sync", "technical_scan", "recommendations", "drafts_weekly", "report_weekly", "report_monthly"] as const;
 

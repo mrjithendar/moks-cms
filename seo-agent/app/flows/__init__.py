@@ -40,7 +40,7 @@ from .custom import CustomFlow, CustomFlowInput
 from .editorial_discovery import EditorialDiscoveryFlow, EditorialDiscoveryInput
 from .editorial_feedback import EditorialFeedbackFlow, EditorialFeedbackInput
 from .editorial_selection import EditorialSelectionFlow, EditorialSelectionInput
-from .jobs import Ga4SyncFlow, GscSyncFlow, TechAuditFlow
+from .jobs import JOB_FLOW_CLASSES, Ga4SyncFlow, GscSyncFlow, TechAuditFlow
 from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
 from .media import ImageGenerationFlow, VideoGenerationFlow
 from .ml import SeoMlFlow
@@ -86,6 +86,9 @@ SPECS: dict[str, FlowSpec] = {
     "gsc_sync_flow": FlowSpec("gsc_sync_flow", GscSyncFlow.create, JobInput, _site),
     "ga4_sync_flow": FlowSpec("ga4_sync_flow", Ga4SyncFlow.create, JobInput, _site),
     "tech_audit_flow": FlowSpec("tech_audit_flow", TechAuditFlow.create, JobInput, _site),
+    # D-170: every other SEO job as its own flow (app/flows/jobs.py), one run at a time per job. The web app starts
+    # them (its scheduler, from SEO settings, with the slot as idempotency key; Run now buttons).
+    **{name: FlowSpec(name, cls.create, JobInput, _site) for name, (cls, _job) in JOB_FLOW_CLASSES.items() if name not in ("gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow")},
     "weekly_recommendations_flow": FlowSpec("weekly_recommendations_flow", WeeklyRecommendationsFlow.create, WeeklyInput, _site),
     "optimize_article_flow": FlowSpec("optimize_article_flow", OptimizeArticleFlow.create, OptimizeInput, _draft, _draft_of),
     "internal_linking_flow": FlowSpec("internal_linking_flow", InternalLinkingFlow.create, LinkingInput, _site),
@@ -133,7 +136,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -208,6 +211,19 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "ask_gaps_flow": {"label": "Ask the Blog gaps", "categories": ["research"], "start": "manual", "description": "Groups questions Ask the Blog could not answer into article ideas."},
     "gsc_sync_flow": {"label": "Search Console sync", "categories": ["seo", "automation"], "start": "manual", "description": "Imports Google Search Console data."},
     "ga4_sync_flow": {"label": "GA4 sync", "categories": ["seo", "automation"], "start": "manual", "description": "Imports Google Analytics 4 data."},
+    # D-170: the SEO jobs' own flows. Each asks the web app to run the job, passes on its log lines and result, and
+    # calls no model itself.
+    "recommendations_flow": {"label": "Recommendations", "categories": ["seo"], "start": "manual", "description": "Runs the SEO recommendation rules on the latest Search Console, GA4 and audit data (with a model's suggestions only when that is switched on in SEO settings). No drafts."},
+    "keywords_refresh_flow": {"label": "Keyword refresh", "categories": ["seo", "automation"], "start": "manual", "description": "After the daily Search Console sync: groups the queries into clusters, classifies new queries' intent and checks the tracked keywords for alerts."},
+    "outcomes_flow": {"label": "Outcomes", "categories": ["seo"], "start": "manual", "description": "Measures what applied recommendations, published drafts and editorial calendar articles achieved in Search Console and GA4."},
+    "retention_flow": {"label": "Data retention", "categories": ["automation"], "start": "manual", "description": "Deletes SEO data, job history and CrewAI run history older than the retention settings."},
+    "drafts_digest_flow": {"label": "Drafts digest", "categories": ["content"], "start": "manual", "description": "Emails the weekly digest of drafts waiting for review to its recipients."},
+    "auto_links_flow": {"label": "Automatic internal links", "categories": ["seo", "content"], "start": "manual", "description": "Adds the internal links the rules in SEO settings allow to published articles."},
+    "link_check_flow": {"label": "Broken link check", "categories": ["seo", "monitoring"], "start": "manual", "description": "Checks the links in published articles and records the broken ones."},
+    "dataforseo_keywords_flow": {"label": "Keyword volume and difficulty", "categories": ["seo", "automation"], "start": "manual", "description": "Buys search volume, keyword difficulty, CPC and intent from DataForSEO for the queries whose metrics are stale, within the monthly cap."},
+    "serp_ranks_flow": {"label": "Live Google ranks", "categories": ["seo", "automation"], "start": "manual", "description": "Checks the live Google position of every tracked keyword through DataForSEO, within the monthly cap."},
+    "backlinks_flow": {"label": "Backlinks", "categories": ["seo", "automation"], "start": "manual", "description": "Takes a snapshot of the site's referring domains from DataForSEO's Backlinks API, within the monthly cap."},
+    "ai_visibility_flow": {"label": "AI visibility", "categories": ["seo", "ai"], "start": "manual", "description": "Asks AI assistants the tracked prompts and records whether the site is cited, within the monthly cap. The web app calls the models."},
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
     "editorial_discovery_flow": {"label": "Topic discovery", "categories": ["content", "research"], "start": "schedule", "description": "Finds topics for the editorial calendar: X trends and searches (only the endpoints the account may call), the content sources' stories, Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published."},
     "editorial_selection_flow": {"label": "Topic selection", "categories": ["content", "research"], "start": "schedule", "description": "Scores the discovered topics (the owner's weights, or the evaluated topic model), selects by the owner's rules or the topics a person picked, has the Editorial planning crew plan each one, and adds it to the editorial calendar with a proposed publication time. Nothing is published."},

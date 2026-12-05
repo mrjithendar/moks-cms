@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { auditSafe } from "../audit";
+import { captureLogs } from "../log";
 import { articlePanel } from "../seo-intel/article-panel";
 import type { Change } from "../seo-intel/changeset";
 import { changeDiff } from "../seo-intel/diff-model";
@@ -34,23 +35,33 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 }
 const agentActor = (label: string) => ({ id: null, label: `seo-agent (${label.slice(0, 120)})` });
 
-// --- Jobs (gsc_sync_flow, ga4_sync_flow, tech_audit_flow) ---------------------------------------------------------
+// --- Jobs (the SEO jobs' flows: seo-agent/app/flows/jobs.py, D-170) --------------------------------------------
+
+const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * POST /jobs/run {type, slot, trigger} — the existing v1 job runner (lease, seo_sync_jobs row, metrics). A scheduled
- * run is idempotent per slot: if this job type already ran for the slot (from the CronJob or, before switching, the
- * in-process scheduler), it is skipped, so a job never runs twice for one schedule occurrence.
+ * POST /jobs/run {type, slot, trigger} — the existing job runner (lease, seo_sync_jobs row, metrics) for every job type
+ * a flow runs (job-flows.ts RUNNABLE_BY_FLOW). A scheduled run is idempotent per slot: if this job type already ran for
+ * the slot (from its flow or, before switching, the in-process scheduler), it is skipped, so a job never runs twice for
+ * one schedule occurrence.
+ *
+ * `runId` (header X-Flow-Run-Id, sent by the agent for calls made inside a run) is kept on the job row. The answer
+ * carries the log lines the job wrote while it ran (`lines`, at most 200, `droppedLines` for the rest): the flow writes
+ * each into its run log, so the run page shows what the job did, not only its result.
  */
-export async function runJob(body: unknown) {
+export async function runJob(body: unknown, runId?: string) {
   await import("../seo-intel/handlers"); // registers the technical_scan (and other) handlers
-  const b = parse(z.object({ type: z.enum(["gsc_sync", "ga4_sync", "technical_scan"]), slot: z.string().regex(/^[0-9A-Za-z:_-]{1,40}$/).nullable().optional(), trigger: z.enum(["schedule", "manual"]) }), body);
+  const { RUNNABLE_BY_FLOW } = await import("../seo-intel/job-flows");
+  const b = parse(z.object({ type: z.enum(RUNNABLE_BY_FLOW as [string, ...string[]]), slot: z.string().regex(/^[0-9A-Za-z:_-]{1,40}$/).nullable().optional(), trigger: z.enum(["schedule", "manual"]) }), body);
+  const type = b.type as (typeof RUNNABLE_BY_FLOW)[number];
   if (b.trigger === "schedule" && b.slot) {
     const db = await getDb();
-    const [seen] = rowsOf<{ id: string; status: string }>(await db.execute(sql`select id, status from seo_sync_jobs where job_type = ${b.type} and trigger = 'schedule' and detail->>'slot' = ${b.slot} order by started_at desc limit 1`));
-    if (seen) return { id: seen.id, status: "skipped", rows: 0, skipped: "slot already ran", previousStatus: seen.status };
+    const [seen] = rowsOf<{ id: string; status: string }>(await db.execute(sql`select id, status from seo_sync_jobs where job_type = ${type} and trigger = 'schedule' and detail->>'slot' = ${b.slot} order by started_at desc limit 1`));
+    if (seen) return { id: seen.id, status: "skipped", rows: 0, skipped: "slot already ran", previousStatus: seen.status, lines: [], droppedLines: 0 };
   }
-  const r = await runSeoJob({ type: b.type, trigger: b.trigger, slot: b.slot ?? undefined, actor: "seo-agent" });
-  return { id: r.id, status: r.status, rows: r.rows, error: r.error ?? null, errorCode: r.errorCode ?? null, window: r.window ?? null, correlationId: r.correlationId };
+  const flowRunId = runId && RUN_ID.test(runId) ? runId.toLowerCase() : undefined;
+  const { result: r, lines, dropped } = await captureLogs(() => runSeoJob({ type, trigger: b.trigger, slot: b.slot ?? undefined, actor: "seo-agent", flowRunId }));
+  return { id: r.id, status: r.status, rows: r.rows, error: r.error ?? null, errorCode: r.errorCode ?? null, window: r.window ?? null, correlationId: r.correlationId, lines, droppedLines: dropped };
 }
 
 // --- Drafts (review decision + admin MCP) ------------------------------------------------------------------------
