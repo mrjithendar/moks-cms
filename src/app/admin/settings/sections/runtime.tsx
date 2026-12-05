@@ -11,9 +11,9 @@ import { absoluteUrl } from "@/config/site";
  * Users, Media & storage, Payments, Bookings, Cache). Like every section, the async form is awaited here, never nested
  * as an element (the page calls a section's render directly).
  */
-export const runtimeSection = (id: string) =>
+export const runtimeSection = (id: string, opts: { fold?: boolean } = {}) =>
   async function RuntimeSection() {
-    return RuntimeSettings({ ids: [id], layout: "section" });
+    return RuntimeSettings({ ids: [id], layout: "section", fold: opts.fold });
   };
 
 /** Settings → Integrations → Razorpay: the keys, and how to connect the webhook (was on Billing → Payments). */

@@ -28,6 +28,7 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
   const [extraRules, setExtraRules] = useState(initial.extraRules);
   const [confirm, setConfirm] = useState(false);
 
+  const exceptions = Object.values(overrides).filter(Boolean).length;
   const policy = useMemo(() => mergeAiCrawlerPolicy(defaults, { search, training, overrides }), [defaults, search, training, overrides]);
   const check = useMemo(() => checkRobotsSettings({ policy, extraRules }), [policy, extraRules]);
   const preview = useMemo(() => buildRobotsTxt({ indexable: true, origin, policy, extraRules }), [origin, policy, extraRules]);
@@ -71,9 +72,12 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
             </Select>
           </Field>
         </div>
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-fg">Per-crawler exceptions</h3>
-          <p className="text-sm text-fg-subtle">A choice here wins over the crawler&apos;s group above.</p>
+        {/* Folded while none is set (UI polish phase 5): two group choices cover most sites; the 12-row table is for exceptions. */}
+        <details open={exceptions > 0 || undefined} className="space-y-2">
+          <summary className="cursor-pointer text-sm font-semibold text-fg">
+            Per-crawler exceptions <span className="font-normal text-fg-muted">({exceptions ? `${exceptions} set` : "none set"})</span>
+          </summary>
+          <p className="mt-2 text-sm text-fg-subtle">A choice here wins over the crawler&apos;s group above.</p>
           <Table head={<tr><th className={th}>Crawler</th><th className={th}>Vendor</th><th className={th}>Group</th><th className={th}>Decision</th></tr>}>
             {AI_CRAWLERS.map((c) => (
               <tr key={c.token}>
@@ -91,7 +95,7 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
               </tr>
             ))}
           </Table>
-        </div>
+        </details>
       </fieldset>
 
       <fieldset className="space-y-3">
@@ -138,14 +142,16 @@ export function RobotsSettings({ initial, defaults, origin, production }: { init
         )}
       </fieldset>
 
-      <section aria-labelledby="robots-preview-title" className="space-y-2">
-        <h3 id="robots-preview-title" className="text-base font-semibold text-fg">Preview</h3>
-        <p className="text-sm text-fg-muted">Exactly what {origin}/robots.txt serves in production once saved. It updates as you type.</p>
+      <details className="space-y-2">
+        <summary id="robots-preview-title" className="cursor-pointer text-base font-semibold text-fg">
+          Preview robots.txt
+        </summary>
+        <p className="mt-2 text-sm text-fg-muted">Exactly what {origin}/robots.txt serves in production once saved. It updates as you type.</p>
         {!production && (
           <Alert tone="info">This server is not the production site: its /robots.txt is always “User-agent: * / Allow: /” and every page sends noindex, whatever is set here.</Alert>
         )}
         <pre data-testid="robots-preview" className="max-h-[28rem] overflow-auto rounded-lg border border-line bg-surface-muted p-3 font-mono text-xs leading-5 text-fg">{preview}</pre>
-      </section>
+      </details>
 
       {state.ok && <Alert tone="success">{state.ok}</Alert>}
       {state.error && (

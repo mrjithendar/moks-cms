@@ -91,6 +91,7 @@ function Model({ title, caps }: { title: string; caps: KindCapabilities<object> 
 /** Editorial calendar → Settings → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
 export default async function MediaGenerationSection() {
   const [caps, all] = await Promise.all([mediaCapabilities(), presets()]);
+  const offered = all.filter((p) => p.enabled).length;
   return (
     <section aria-labelledby="media-generation-title" className="space-y-4">
       <SectionHeading
@@ -110,8 +111,10 @@ export default async function MediaGenerationSection() {
         <Model title="Images" caps={caps.image} />
         <Model title="Video" caps={caps.video} />
       </div>
+      {/* UI polish phase 5: reference and rarely changed blocks are folded, with what they hold in the summary. */}
       <Card>
-        <h3 className="font-semibold text-fg">Adding or changing a model</h3>
+        <details>
+        <summary className="cursor-pointer font-semibold text-fg">Adding or changing a model</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
           <li>
             In{" "}
@@ -128,10 +131,14 @@ export default async function MediaGenerationSection() {
             Extra controls appear only when the model info says so, under <code>media_controls</code>, e.g. <code className="break-all">{'{"sizes": ["1024x1024", "1536x1024"], "quality": ["low", "high"], "background": true}'}</code> (docs/MEDIA_GENERATION.md).
           </li>
         </ol>
+        </details>
       </Card>
       <Card>
-        <h3 className="font-semibold text-fg">Style presets</h3>
-        <p className="mt-1 text-sm text-fg-muted">The crew&apos;s prompt engineer works a preset&apos;s fields into the prompt; without the crew they are added after the words as written.</p>
+        <details>
+        <summary className="cursor-pointer font-semibold text-fg">
+          Style presets <span className="font-normal text-fg-muted">({offered} offered{all.length > offered ? `, ${all.length - offered} off` : ""})</span>
+        </summary>
+        <p className="mt-2 text-sm text-fg-muted">The crew&apos;s prompt engineer works a preset&apos;s fields into the prompt; without the crew they are added after the words as written.</p>
         <form action={saveMediaPresets} className="mt-4 space-y-2">
           {all.map((p) => (
             <details key={p.id} className="rounded-lg border border-line px-3 py-2">
@@ -169,6 +176,7 @@ export default async function MediaGenerationSection() {
           </details>
           <Button type="submit">Save presets</Button>
         </form>
+        </details>
       </Card>
       {!caps.image.enabled && <Alert tone="info">Until the image alias exists in LiteLLM, the editors explain what is missing instead of generating.</Alert>}
       <SeeAlso href="/admin/media/generate">Media → Generate: make images and video, and see every job</SeeAlso>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { LocalTime } from "@/components/LocalTime";
 import { MenuGlyph } from "@/components/admin/menu-icons";
 import { StatusPill } from "@/components/admin/ui";
@@ -68,11 +68,34 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
     return c;
   }, [all]);
   const words = fold(q).split(/\s+/).filter(Boolean);
+  const filtering = state !== "all" || group !== "all" || words.length > 0;
+  // Compact by default (UI polish phase 5): the services that are set up or need attention, with "Show all" for the
+  // rest, so the page is not 27 rows long. Everything is shown while filtering, when nothing is set up yet, and when
+  // the address points at a group or an integration (the settings list links to each group).
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      if (!/^#integrations?-/.test(window.location.hash)) return;
+      setExpanded(true);
+      // The target was in the markup but hidden, so the browser could not scroll to it: do it once it is shown.
+      const target = window.location.hash.slice(1);
+      requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView());
+    };
+    check();
+    window.addEventListener("hashchange", check);
+    return () => window.removeEventListener("hashchange", check);
+  }, []);
+  const inUse = counts.attention + counts.connected;
+  const compact = !expanded && !filtering && inUse > 0 && inUse < all.length;
   // The open row is always listed: a save can move it out of the state being shown.
   const matches = (c: DirectoryCard, g: DirectoryGroup) =>
-    c.id === open?.rowId || ((group === "all" || g.id === group) && (state === "all" || c.bucket === state) && words.every((w) => fold(`${c.name} ${c.description} ${g.label}`).includes(w)));
+    c.id === open?.rowId ||
+    ((group === "all" || g.id === group) &&
+      (state === "all" || c.bucket === state) &&
+      words.every((w) => fold(`${c.name} ${c.description} ${g.label}`).includes(w)));
+  // Rows the compact view leaves out stay in the markup, hidden, so every #integration-… address still has its target.
+  const concealed = (c: DirectoryCard) => compact && c.id !== open?.rowId && c.bucket !== "attention" && c.bucket !== "connected";
   const shown = groups.map((g) => ({ ...g, cards: g.cards.filter((c) => matches(c, g)) })).filter((g) => g.cards.length > 0);
-  const filtering = state !== "all" || group !== "all" || words.length > 0;
 
   return (
     <div className="space-y-6">
@@ -123,7 +146,10 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
       </div>
 
       <p className="text-sm text-fg-muted" aria-live="polite">
-        {filtering ? `${shown.reduce((n, g) => n + g.cards.length, 0)} of ${all.length} integrations shown.` :`${counts.connected} of ${all.length - counts.unavailable} connected or set up${counts.attention ? `, ${counts.attention} need${counts.attention === 1 ? "s" : ""} attention` : ""}.`}
+        {filtering
+          ? `${shown.reduce((n, g) => n + g.cards.length, 0)} of ${all.length} integrations shown.`
+          : `${counts.connected} of ${all.length - counts.unavailable} connected or set up${counts.attention ? `, ${counts.attention} need${counts.attention === 1 ? "s" : ""} attention` : ""}.`}
+        {compact && " Only those are listed below."}
         {filtering && (
           <>
             {" "}
@@ -145,7 +171,7 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
       {shown.length === 0 && <p className="text-sm text-fg-muted">No integration matches.</p>}
 
       {shown.map((g) => (
-        <section key={g.id} id={integrationGroupAnchor(g.id)} aria-labelledby={`${id}-${g.id}`} style={{ scrollMarginTop: "1rem" }} className="space-y-2">
+        <section key={g.id} hidden={g.cards.every(concealed)} id={integrationGroupAnchor(g.id)} aria-labelledby={`${id}-${g.id}`} style={{ scrollMarginTop: "1rem" }} className="space-y-2">
           <div className="min-w-0">
             <h3 id={`${id}-${g.id}`} className="text-sm font-semibold uppercase tracking-wide text-fg-subtle">
               {g.label}
@@ -154,13 +180,24 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
           </div>
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
             {g.cards.map((c) => (
-              <li key={c.id} className="min-w-0">
+              <li key={c.id} hidden={concealed(c)} className="min-w-0">
                 <IntegrationRow card={c} icon={g.icon} open={open?.rowId === c.id ? open : null} />
               </li>
             ))}
           </ul>
         </section>
       ))}
+
+      {compact && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-dashed border-line-strong px-4 py-3">
+          <p className="text-sm text-fg-muted">
+            {counts.unset} not set up{counts.unavailable ? ` and ${counts.unavailable} not available` : ""} are hidden.
+          </p>
+          <button type="button" className={buttonClass("secondary", "sm")} onClick={() => setExpanded(true)}>
+            Show all {all.length}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -188,7 +225,7 @@ function IntegrationRow({ card: c, icon, open }: { card: DirectoryCard; icon: Me
           {c.unavailable ? (
             <p className="mt-0.5 text-sm leading-6 text-fg-muted">{c.unavailable}</p>
           ) : (
-            c.detail && <p className={`mt-0.5 text-sm leading-6 [overflow-wrap:anywhere] ${c.status === "not working" ? "text-red-700 dark:text-red-300" : "text-fg"}`}>{c.detail}</p>
+            c.detail && <p className={`mt-0.5 text-sm leading-6 [overflow-wrap:anywhere] ${c.status === "not working" ? "text-danger" : "text-fg"}`}>{c.detail}</p>
           )}
         </div>
         {!muted && (
