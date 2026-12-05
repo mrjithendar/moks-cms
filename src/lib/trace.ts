@@ -1,4 +1,4 @@
-import { SpanStatusCode, trace, type Attributes, type Span } from "@opentelemetry/api";
+import { context, isSpanContextValid, propagation, ROOT_CONTEXT, SpanStatusCode, trace, type Attributes, type Link, type Span } from "@opentelemetry/api";
 
 /**
  * Custom OpenTelemetry spans for work Next.js does not trace by itself: background jobs, email, and the AWS SDK
@@ -39,6 +39,42 @@ export function markSpanError(span: Span | undefined, error: unknown) {
 /** Run `fn` in a child span of the current one (or a new trace for background work). Errors are recorded and rethrown. */
 export function withSpan<T>(name: string, attributes: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
   return tracer().startActiveSpan(name, { attributes }, async (span) => {
+    try {
+      return await fn(span);
+    } catch (error) {
+      markSpanError(span, error);
+      throw error;
+    } finally {
+      span.end();
+    }
+  });
+}
+
+const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[0-9a-f]$/;
+
+/**
+ * The current span's W3C traceparent, to keep with work that runs later (a queued job, D-171). Undefined when no span
+ * is active or no propagator is registered (tests, scripts).
+ */
+export function currentTraceparent(): string | undefined {
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  return carrier.traceparent && TRACEPARENT.test(carrier.traceparent) && !carrier.traceparent.includes("-00000000000000000000000000000000-") ? carrier.traceparent : undefined;
+}
+
+/**
+ * withSpan for work that was queued earlier with the traceparent of whoever queued it (D-171). With no active span
+ * (the worker's tick) the span continues that trace, so the request that queued the job and the job are one trace;
+ * inside another trace (a CrewAI flow run's callback) the span stays in that trace and links to the one that queued it.
+ */
+export function withQueuedSpan<T>(name: string, attributes: Attributes, queuedBy: string | null | undefined, fn: (span: Span) => Promise<T>): Promise<T> {
+  const parent = queuedBy && TRACEPARENT.test(queuedBy) ? trace.getSpanContext(propagation.extract(ROOT_CONTEXT, { traceparent: queuedBy })) : undefined;
+  const queued = parent && isSpanContextValid(parent) ? parent : undefined;
+  const active = trace.getActiveSpan()?.spanContext();
+  const inTrace = Boolean(active && isSpanContextValid(active));
+  const ctx = queued && !inTrace ? trace.setSpanContext(ROOT_CONTEXT, queued) : context.active();
+  const links: Link[] = queued && inTrace ? [{ context: queued }] : [];
+  return tracer().startActiveSpan(name, { attributes, links }, ctx, async (span) => {
     try {
       return await fn(span);
     } catch (error) {

@@ -43,7 +43,8 @@ DYNAMIC: dict[str, set[str]] = {
     "news_writing_profiles": {"SELECT"},
 }
 # The same word as a table, used for something else (mcp/common.py: a key whose value is redacted).
-NOT_A_TABLE = {"api_key"}
+# content_export: a queue kind (app/flows/queue.py, webapp.py QUEUE_TIMEOUT_S, D-171), named like the web app's table.
+NOT_A_TABLE = {"api_key", "content_export"}
 # Granted on these columns only, never on the table.
 BY_COLUMN: dict[str, dict[str, set[str]]] = {
     "user": {"SELECT": {"id", "role", "banned"}},

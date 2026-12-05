@@ -90,6 +90,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/run-history\/settings$/, () => runHistoryCallbackSettings()],
   // v4 (CrewAI flows + MCP service layer); literal paths before the /drafts/{id} patterns
   ["POST", /^\/jobs\/run$/, (_m, b, _q, h) => v4.runJob(b, header(h, "x-flow-run-id"))],
+  // D-171: the queue flows (seo-agent app/flows/queue.py) run the next due job of their kind.
+  ["POST", /^\/queue\/([a-z_]+)\/next$/, async (m, _b, _q, h) => (await import("../queue-flows")).runNextQueueJob(m[1]!, header(h, "x-flow-run-id"))],
   ["GET", /^\/drafts\/open-articles$/, (_m, _b, q) => v4.openDraftArticles(q)],
   ["GET", /^\/review\/queue$/, (_m, _b, q) => v4.reviewQueueCb(q)],
   ["GET", /^\/drafts\/([^/]+)$/, (m) => v4.draftSummary(m[1]!)],

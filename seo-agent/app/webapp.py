@@ -23,7 +23,11 @@ log = logging.getLogger("seo_agent.webapp")
 # Housekeeping reads (cached settings), and rag_reindex_flow's per-post sync (the flow writes its own line for each
 # post, with what came back): no line of their own in a run's log.
 # backup_flow polls its backup every 15 s and says itself what changed: no line per poll either.
-QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/x-topics/check", "/backups/runs/", "/media-gen/")
+# The queue flows ask for one job at a time and write their own line per job (D-171).
+QUIET_PATHS = ("/run-history/settings", "/flow-switches", "/rag/posts/sync", "/x-topics/check", "/backups/runs/", "/media-gen/", "/queue/")
+# One queued job per call: an export with its media files can take a long time; the rest are minutes at most.
+QUEUE_TIMEOUT_S = {"content_export": 1800.0}
+QUEUE_DEFAULT_TIMEOUT_S = 900.0
 # One post's sync waits for rag-api to embed it (30 s to minutes); the web app's own fetch gives up after 5 minutes.
 RAG_SYNC_TIMEOUT_S = 330.0
 # media_generate waits for the image model: up to four requests of 280 s each.
@@ -59,6 +63,7 @@ class WebApp(Protocol):
     async def plan_links(self, article_id: str, candidates: list[dict[str, Any]]) -> dict[str, Any]: ...
     async def calendar_brief(self, calendar_id: str) -> dict[str, Any]: ...
     async def run_job(self, job_type: str, slot: str | None, trigger: str) -> dict[str, Any]: ...
+    async def queue_next(self, kind: str) -> dict[str, Any]: ...
     async def draft_summary(self, draft_id: str) -> dict[str, Any]: ...
     async def reject_draft(self, draft_id: str, reason: str | None, actor: str) -> dict[str, Any]: ...
     async def add_review_note(self, draft_id: str, note: str, actor: str) -> dict[str, Any]: ...
@@ -227,6 +232,10 @@ class HttpWebApp:
 
     async def run_job(self, job_type: str, slot: str | None, trigger: str) -> dict[str, Any]:
         return await self._req("POST", "/jobs/run", json={"type": job_type, "slot": slot, "trigger": trigger}, timeout=900)
+
+    async def queue_next(self, kind: str) -> dict[str, Any]:
+        """D-171: the web app runs the next due job of this kind and says what happened ({empty: true} when none)."""
+        return dict(await self._req("POST", f"/queue/{kind}/next", json={}, timeout=QUEUE_TIMEOUT_S.get(kind, QUEUE_DEFAULT_TIMEOUT_S)))
 
     async def draft_summary(self, draft_id: str) -> dict[str, Any]:
         return await self._req("GET", f"/drafts/{draft_id}")

@@ -310,6 +310,9 @@ export async function contentExportTick(now = new Date()) {
   } catch (error) {
     log.warn("content export clean-up failed", { operation: "content_export_cleanup", err: error });
   }
+  // D-171: while the SEO agent is on, exports run in content_export_flow (the worker tick starts it), not here.
+  const { queueOnCrewai } = await import("../queue-flows");
+  if (await queueOnCrewai().catch(() => false)) return;
   const { runDueJobs } = await import("../jobs");
   await runDueJobs({ [EXPORT_JOB]: contentExportJobHandler }, now, 1, { kinds: [EXPORT_JOB] });
 }

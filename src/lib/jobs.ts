@@ -2,7 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "./log";
-import { withSpan } from "./trace";
+import { currentTraceparent, withQueuedSpan } from "./trace";
 
 /**
  * A small Postgres-backed job queue (no extra service): jobs survive restarts, run once across
@@ -13,10 +13,13 @@ import { withSpan } from "./trace";
  * lock (locked_until) that the worker renews while the handler runs. If the worker dies, the lock runs out and the
  * job goes back to `queued`. Whatever the first worker writes afterwards is ignored: every write names the attempt
  * it belongs to (`attempts`), so a claim that was taken over can no longer mark the job done, failed or queued.
+ *
+ * D-171: a job keeps the traceparent of whoever queued it, and its span continues that trace (or links to it when a
+ * CrewAI flow run runs the job, see queue-flows.ts); `flowRunId` names that run on the job row.
  */
 export class PermanentJobError extends Error {}
 
-export type JobRow = { id: string; kind: string; payload: Record<string, unknown>; attempts: number; max_attempts: number };
+export type JobRow = { id: string; kind: string; payload: Record<string, unknown>; attempts: number; max_attempts: number; traceparent: string | null };
 export type JobHandler = (payload: Record<string, unknown>) => Promise<void>;
 
 /** A claim lasts this long unless renewed; the worker renews it this often while a handler runs. */
@@ -27,8 +30,8 @@ export async function enqueue(kind: string, payload: Record<string, unknown>, op
   const db = await getDb();
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
-      insert into job (kind, dedupe_key, payload, run_at, max_attempts)
-      values (${kind}, ${opts.dedupeKey ?? null}, ${JSON.stringify(payload)}::jsonb, ${(opts.runAt ?? new Date()).toISOString()}, ${opts.maxAttempts ?? 5})
+      insert into job (kind, dedupe_key, payload, run_at, max_attempts, traceparent)
+      values (${kind}, ${opts.dedupeKey ?? null}, ${JSON.stringify(payload)}::jsonb, ${(opts.runAt ?? new Date()).toISOString()}, ${opts.maxAttempts ?? 5}, ${currentTraceparent() ?? null})
       on conflict do nothing
       returning id`),
   );
@@ -49,18 +52,26 @@ function kindCondition(f: KindFilter): SQL {
   return sql``;
 }
 
-/** The next due job, now `running` for this worker, or null when nothing is due. */
-async function claimNext(db: Db, now: Date, lockMs: number, filter: KindFilter = {}): Promise<JobRow | null> {
+/** The next due job, now `running` for this worker (and, D-171, the flow run that claimed it), or null when nothing is due. */
+async function claimNext(db: Db, now: Date, lockMs: number, filter: KindFilter = {}, flowRunId: string | null = null): Promise<JobRow | null> {
   const [job] = rowsOf<JobRow>(
     await db.execute(sql`
-      update job set status = 'running', attempts = attempts + 1, locked_until = ${new Date(now.getTime() + lockMs).toISOString()}
+      update job set status = 'running', attempts = attempts + 1, locked_until = ${new Date(now.getTime() + lockMs).toISOString()}, flow_run_id = ${flowRunId}
       where id = (select id from job where status = 'queued' and run_at <= ${now.toISOString()}${kindCondition(filter)} order by run_at limit 1 for update skip locked)
-      returning id, kind, payload, attempts, max_attempts`),
+      returning id, kind, payload, attempts, max_attempts, traceparent`),
   );
   return job ?? null;
 }
 
-export async function runDueJobs(handlers: Record<string, JobHandler>, now = new Date(), limit = 10, opts: { lockMs?: number; renewMs?: number } & KindFilter = {}) {
+/** What happened to one job in runDueJobs: done, back in the queue for a retry, failed for good, or taken over. */
+export type JobOutcome = { id: string; kind: string; attempt: number; maxAttempts: number; outcome: "done" | "retry" | "failed" | "lost"; error?: string; retryAt?: string; durationMs: number };
+
+export async function runDueJobs(
+  handlers: Record<string, JobHandler>,
+  now = new Date(),
+  limit = 10,
+  opts: { lockMs?: number; renewMs?: number; flowRunId?: string; onJob?: (outcome: JobOutcome) => void } & KindFilter = {},
+): Promise<{ done: number; retried: number; failed: number }> {
   const db = await getDb();
   const lockMs = opts.lockMs ?? JOB_LOCK_MS;
   const renewMs = opts.renewMs ?? JOB_RENEW_MS;
@@ -68,7 +79,7 @@ export async function runDueJobs(handlers: Record<string, JobHandler>, now = new
   await db.execute(sql`update job set status = 'queued' where status = 'running' and locked_until < ${now.toISOString()}`);
   const result = { done: 0, retried: 0, failed: 0 };
   for (let i = 0; i < limit; i++) {
-    const job = await claimNext(db, now, lockMs, opts);
+    const job = await claimNext(db, now, lockMs, opts, opts.flowRunId ?? null);
     if (!job) break;
     // Only this attempt of this job: a write after another worker took the job over changes nothing.
     const mine = sql`id = ${job.id} and status = 'running' and attempts = ${job.attempts}`;
@@ -80,22 +91,29 @@ export async function runDueJobs(handlers: Record<string, JobHandler>, now = new
     }, renewMs);
     renew.unref?.();
     const handler = handlers[job.kind];
+    const started = performance.now();
+    const outcome: JobOutcome = { id: job.id, kind: job.kind, attempt: job.attempts, maxAttempts: job.max_attempts, outcome: "lost", durationMs: 0 };
     let kept: boolean;
     try {
       if (!handler) throw new PermanentJobError(`no handler for ${job.kind}`);
-      // One trace per job run (background work has no request span to belong to).
-      await withSpan(`job ${job.kind}`, { "job.kind": job.kind, "job.attempt": job.attempts }, () =>
+      // One span per job run, in the trace of whoever queued the job (D-171; linked to it inside a flow run's trace).
+      await withQueuedSpan(`job ${job.kind}`, { "job.kind": job.kind, "job.attempt": job.attempts, ...(opts.flowRunId ? { "crewai.run_id": opts.flowRunId } : {}) }, job.traceparent, () =>
         handler(typeof job.payload === "string" ? JSON.parse(job.payload) : job.payload),
       );
       kept = await wrote(sql`update job set status = 'done', finished_at = ${new Date().toISOString()}, last_error = null`);
-      if (kept) result.done++;
+      if (kept) {
+        result.done++;
+        outcome.outcome = "done";
+      }
     } catch (error) {
       const message = messageOf(error);
+      outcome.error = message;
       if (error instanceof PermanentJobError || job.attempts >= job.max_attempts) {
         kept = await wrote(sql`update job set status = 'failed', finished_at = ${new Date().toISOString()}, last_error = ${message}`);
         if (kept) {
           log.error("job failed", { jobId: job.id, kind: job.kind, attempts: job.attempts, operation: job.kind, err: error });
           result.failed++;
+          outcome.outcome = "failed";
         }
       } else {
         const retryAt = new Date(now.getTime() + backoffMs(job.attempts)).toISOString();
@@ -103,11 +121,15 @@ export async function runDueJobs(handlers: Record<string, JobHandler>, now = new
         if (kept) {
           log.warn("job will retry", { jobId: job.id, kind: job.kind, attempts: job.attempts, operation: job.kind, err: error });
           result.retried++;
+          outcome.outcome = "retry";
+          outcome.retryAt = retryAt;
         }
       }
     } finally {
       clearInterval(renew);
     }
+    outcome.durationMs = Math.round(performance.now() - started);
+    opts.onJob?.(outcome);
     if (!kept) log.warn("job finished after another worker took it over; its result was not recorded", { event: "job_claim_lost", jobId: job.id, kind: job.kind, attempts: job.attempts, operation: job.kind });
   }
   return result;
