@@ -38,13 +38,28 @@ DataForSEO.
 
 ## Setup (a person)
 
-1. Create an account at dataforseo.com and add funds. API Access shows the API login and password (not the dashboard
-   password).
-2. `KUBE_CONTEXT=<name> scripts/set-dataforseo-config.sh` merges `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` into
-   Secret `jithendar-com-env`. Restart the site.
-3. Settings → Data sources → DataForSEO: tick **Enabled**, check the market and the monthly cap, save.
-4. Integrations → DataForSEO → **Run now** on "Volume and difficulty". Volume and KD appear on Keywords once it finishes
-   (Data sync shows the job).
+1. Create an account at dataforseo.com, add funds and **complete the account verification** in the user panel
+   (app.dataforseo.com). Until DataForSEO has verified the account, every data API refuses the requests (see
+   Troubleshooting) although the login works. API Access shows the API login and password (not the dashboard password).
+2. `KUBE_CONTEXT=<name> scripts/set-dataforseo-config.sh` (in the site's repository) merges `DATAFORSEO_LOGIN` and
+   `DATAFORSEO_PASSWORD` into Secret `jithendar-com-env`. Restart the site.
+3. Admin settings → Connections & AI → Integrations → DataForSEO → **Test connection**. It makes two free requests: the
+   account (the login and the balance) and the API status (whether DataForSEO accepts data requests from this account).
+4. **Configure** on the same row: tick **Enabled**, check the market and the monthly cap, save.
+5. In the same panel, **Run now** on "Volume and difficulty". Volume and KD appear on Keywords once it finishes (the job
+   line shows the last run; Data sync lists the job).
 
 Rollback: untick Enabled (nothing more is bought). The tables are dropped only by the manual
 `src/db/rollback/0030_seo_dataforseo.down.sql`.
+
+## Troubleshooting
+
+A failed job keeps DataForSEO's own reason on its row (`seo_sync_jobs.error`, shown on the job line and the
+Integrations row). The site no longer turns every HTTP 401/403 into "refused the credentials".
+
+| Reason on the job | Meaning | Fix |
+|---|---|---|
+| `DataForSEO 40104: Please verify your account before using the API…` | The login works, but DataForSEO has not verified the account; every data API answers HTTP 403. The account endpoint still answers, so a login check alone passes. | Finish the verification in DataForSEO's user panel, then Test connection and Run now again. |
+| `DataForSEO refused the credentials (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD).` | HTTP 401 without a reason: the login or the API password is wrong (the dashboard password does not work for the API). | Run the script again with the API password from API Access, restart. |
+| `DataForSEO 402xx: …` / `no funds left` | The balance is used up. | Add funds at DataForSEO. |
+| `Monthly DataForSEO budget … reached` | The monthly cap in Configure stopped the job before a request. | Raise the cap, or wait for the next month (UTC). |
