@@ -63,7 +63,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "topic-validation": { render: TopicValidationSection },
   "media-generation": { render: MediaGenerationSection, ownHeading: true },
   "draft-images": { render: DraftImagesSection },
-  "media-limits": { render: runtimeSection("media-limits"), ownHeading: true },
+  "media-limits": { render: runtimeSection("media-limits", { fold: true }), ownHeading: true },
   "media-ai-label": { render: runtimeSection("media-ai-label"), ownHeading: true },
   "media-alt-text": { render: MediaAltTextSection, ownHeading: true },
   "editorial-publishing": { render: EditorialPublishingSection },

@@ -233,6 +233,17 @@ describe("the live preview is the served file", () => {
     expect(unescape(pre)).toBe(body);
     expect(body).toContain("User-agent: Claude-User\nAllow: /\nDisallow: /api/\nDisallow: /drafts/\n");
     expect(html).toContain("Answer engines (AI search and citations)");
+    // UI polish phase 5: the exceptions table opens because one is set; the preview is folded until asked for.
+    expect(html).toMatch(/<details open=""[^>]*>\s*<summary[^>]*>Per-crawler exceptions <span[^>]*>\(1 set\)/);
+    expect(html).toMatch(/<details class="space-y-2"><summary id="robots-preview-title"[^>]*>Preview robots.txt/);
+  });
+
+  it("folds the per-crawler exceptions while none is set (UI polish phase 5)", async () => {
+    await saveRobotsSettings(actor, input({ search: "", training: "", overrides: {}, extraRules: "" }));
+    const { default: RobotsSection } = await import("@/app/admin/settings/sections/robots");
+    const html = renderToStaticMarkup(await RobotsSection());
+    expect(html).toMatch(/<details class="space-y-2"><summary[^>]*>Per-crawler exceptions <span[^>]*>\(none set\)/);
+    expect(html).toContain('name="override.GPTBot"'); // still in the form, so saving keeps it
   });
 });
 

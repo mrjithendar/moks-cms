@@ -13,7 +13,7 @@ import { groupStatus, source } from "./runtime-status";
  * layout "card": the title inside the card (pages whose cards carry their own titles: Storage, Bookings, Payments,
  * Users). layout "section": the title and description above the card (Integrations).
  */
-export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[]; layout?: "card" | "section" }) {
+export async function RuntimeSettings({ ids, layout = "card", fold = false }: { ids: string[]; layout?: "card" | "section"; fold?: boolean }) {
   const state = await runtimeSummary();
   const groups = ids.map((id) => {
     const g = GROUPS.find((x) => x.id === id);
@@ -30,7 +30,19 @@ export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[];
             <div className="sm:col-span-2"><Button type="submit">Save</Button></div>
           </form>
         );
-        const status = <StatusPill status={groupStatus(g, state)} />;
+        const st = groupStatus(g, state);
+        const status = <StatusPill status={st} />;
+        // fold (UI polish phase 5): a group that is rarely changed shows its fields only on request while every one is
+        // at its default; once anything is set they are always shown, so a value in effect is never hidden.
+        const body =
+          fold && st === "using defaults" ? (
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-fg">Show the {g.fields.length} settings <span className="font-normal text-fg-muted">(all at their defaults)</span></summary>
+              <div className="mt-4">{form}</div>
+            </details>
+          ) : (
+            form
+          );
         return layout === "section" ? (
           <section key={g.id} id={g.id} aria-labelledby={`${g.id}-title`} className="scroll-mt-24 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -40,7 +52,7 @@ export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[];
               </div>
               {status}
             </div>
-            <Card>{form}</Card>
+            <Card>{body}</Card>
           </section>
         ) : (
           <section key={g.id} id={g.id} aria-labelledby={`${g.id}-title`} className="scroll-mt-24">
@@ -50,7 +62,7 @@ export async function RuntimeSettings({ ids, layout = "card" }: { ids: string[];
                 {status}
               </div>
               <p className="mb-4 text-sm text-fg-muted">{g.description}</p>
-              {form}
+              {body}
             </Card>
           </section>
         );

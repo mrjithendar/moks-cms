@@ -27,9 +27,9 @@ beforeEach(async () => {
   await db.insert(schema.user).values({ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" });
 });
 
-async function render(ids: string[], layout?: "card" | "section") {
+async function render(ids: string[], layout?: "card" | "section", fold?: boolean) {
   const { RuntimeSettings } = await import("@/components/admin/RuntimeSettings");
-  return renderToStaticMarkup(await RuntimeSettings({ ids, layout }));
+  return renderToStaticMarkup(await RuntimeSettings({ ids, layout, fold }));
 }
 
 describe("runtime settings in the Settings area", () => {
@@ -60,6 +60,29 @@ describe("runtime settings in the Settings area", () => {
     expect(section).toContain('id="analytics"');
     expect(section).toMatch(/<h2 id="analytics-title"[^>]*>Analytics, ads and consent<\/h2>/);
     await expect(render(["no-such-group"])).rejects.toThrow(/Unknown settings group/);
+  });
+
+  it("folds a rarely changed group while every field is at its default, and shows it once anything is set (UI polish phase 5)", async () => {
+    const folded = await render(["media-limits"], "section", true);
+    expect(folded).toMatch(/<details><summary[^>]*>Show the \d+ settings <span[^>]*>\(all at their defaults\)/);
+    expect(folded).toContain('name="MEDIA_IMAGE_USER_HOURLY_LIMIT"'); // still in the form
+    expect(await render(["media-limits"], "section")).not.toContain("<details>"); // only where asked for
+    const { saveRuntimeGroup } = await import("@/lib/runtime-settings");
+    await saveRuntimeGroup(admin, "media-limits", { MEDIA_IMAGE_USER_HOURLY_LIMIT: "5" });
+    const open = await render(["media-limits"], "section", true);
+    expect(open).not.toContain("<details>");
+    expect(open).toContain(">Configured<");
+    const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
+    expect(renderToStaticMarkup(await SECTION_RENDERS["media-limits"]!.render({} as never))).toContain('value="5"');
+  });
+
+  it("folds the style presets and the model how-to on Image & video generation, the presets' count in the summary (UI polish phase 5)", async () => {
+    const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
+    const { BUILTIN_PRESETS } = await import("@/lib/media-gen/catalog");
+    const html = renderToStaticMarkup(await SECTION_RENDERS["media-generation"]!.render({} as never));
+    expect(html).toMatch(/<details><summary[^>]*>Adding or changing a model<\/summary>/);
+    expect(html).toMatch(new RegExp(`<details><summary[^>]*>Style presets <span[^>]*>\\(${BUILTIN_PRESETS.filter((p) => p.enabled !== false).length} offered`));
+    expect(html).toContain("Save presets"); // the form is inside, unchanged
   });
 
   it("saving returns to the group's section of Settings, with the message (it returned to #group before, which the sectioned pages ignored)", async () => {

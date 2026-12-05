@@ -188,6 +188,14 @@ describe("states, tests and pages", () => {
     expect(html).not.toContain("Connections used here"); // the directory is not a category that uses them
   });
 
+  it("lists what is set up first and hides the rest behind Show all, keeping every row's anchor (UI polish phase 5)", async () => {
+    const html = await page("integrations");
+    expect(html).toContain("Only those are listed below.");
+    expect(html).toMatch(/Show all <!-- -->\d+|Show all \d+/);
+    expect(html).toMatch(/<li hidden=""[^>]*><article id="integration-/); // hidden, not dropped: deep links still have a target
+    expect(html).not.toMatch(/<li hidden=""[^>]*><article id="integration-cloudflare"/); // Cloudflare is set
+  });
+
   it("starts an integration's own section with its state, and a category that uses integrations with Connections used here", async () => {
     const cf = await page("integrations", "cloudflare");
     expect(cf).toContain('id="integration-cloudflare"');
