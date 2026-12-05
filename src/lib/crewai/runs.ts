@@ -38,9 +38,19 @@ export type RunRow = {
   correlationId: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /**
+   * An SEO job's flow (seo-agent/app/flows/jobs.py, D-170): the job's note or error as the web app recorded it
+   * (outputs.result.error: why it was skipped, "nothing to buy", GA4's no-data warning), and what its paid API calls
+   * cost (outputs.result.costUsd: DataForSEO, AI visibility). Null for every other flow.
+   */
+  jobNote: string | null;
+  jobCostUsd: number | null;
 };
 
-const RUN_COLS = sql`r.run_id, r.flow_name, r.run_number, r.target_id, r.draft_id, r.status, r.current_step, r.outputs->>'outcome' as outcome, r.error, r.tokens, r.cost_usd, r.triggered_by, r.actor, r.correlation_id, r.started_at, r.finished_at`;
+// A job flow's result always carries the job's correlation id; other flows' `result` (a crew test's output) never counts.
+const RUN_COLS = sql`r.run_id, r.flow_name, r.run_number, r.target_id, r.draft_id, r.status, r.current_step, r.outputs->>'outcome' as outcome, r.error, r.tokens, r.cost_usd, r.triggered_by, r.actor, r.correlation_id, r.started_at, r.finished_at,
+  case when r.outputs->'result'->>'correlationId' is not null then r.outputs->'result'->>'error' end as job_note,
+  case when r.outputs->'result'->>'correlationId' is not null and jsonb_typeof(r.outputs->'result'->'costUsd') = 'number' then (r.outputs->'result'->>'costUsd')::float8 end as job_cost_usd`;
 
 function toRun(r: Record<string, unknown>): RunRow {
   return {
@@ -60,6 +70,8 @@ function toRun(r: Record<string, unknown>): RunRow {
     correlationId: r.correlation_id ? String(r.correlation_id) : null,
     startedAt: iso(r.started_at)!,
     finishedAt: iso(r.finished_at),
+    jobNote: r.job_note ? String(r.job_note) : null,
+    jobCostUsd: r.job_cost_usd == null ? null : Number(r.job_cost_usd),
   };
 }
 

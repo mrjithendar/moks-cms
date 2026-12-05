@@ -96,11 +96,16 @@ export default async function CrewaiRunsPage({ searchParams }: { searchParams: P
                         {r.outcome && !active ? ` · ${r.outcome.replace(/_/g, " ")}` : ""}
                       </p>
                       {r.status === "failed" && r.error && <p className="mt-1 line-clamp-1 text-xs text-danger [overflow-wrap:anywhere]">{r.error}</p>}
+                      {r.status !== "failed" && !active && r.jobNote && <p className="mt-1 line-clamp-1 text-xs text-fg-muted [overflow-wrap:anywhere]" title={r.jobNote}>{r.jobNote}</p>}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-4 pl-8 text-xs text-fg-subtle sm:pl-0">
                     <span className="hidden rounded-full border border-line px-2 py-0.5 md:inline">{info.group}</span>
-                    <span className="w-24 tabular-nums" title="Tokens · model cost">{r.tokens || r.costUsd ? `${formatTokens(r.tokens)} · ${formatUsd(Math.max(r.costUsd, c?.costUsd ?? 0))}` : c?.costUsd ? formatUsd(c.costUsd) : "no model calls"}</span>
+                    {r.tokens || r.costUsd || c?.costUsd || !r.jobCostUsd ? (
+                      <span className="w-24 tabular-nums" title="Tokens · model cost">{r.tokens || r.costUsd ? `${formatTokens(r.tokens)} · ${formatUsd(Math.max(r.costUsd, c?.costUsd ?? 0))}` : c?.costUsd ? formatUsd(c.costUsd) : "no model calls"}</span>
+                    ) : (
+                      <span className="w-24 tabular-nums" title="What the job's paid API calls cost in the web app (DataForSEO, AI visibility answers); the agent made no model calls">API {formatUsd(r.jobCostUsd)}</span>
+                    )}
                     <span className="w-28 text-right">
                       <Ago iso={r.startedAt} />
                       <span className="block tabular-nums">{active ? `${formatDuration(ms)} so far` : formatDuration(ms)}</span>

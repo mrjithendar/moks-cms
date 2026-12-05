@@ -551,7 +551,7 @@ const guides: GuideEntry[] = [
     keywords: ["links", "internal links", "backlinks", "referring domains", "dataforseo"],
     body: [
       "Internal linking shows how articles link to each other. A weekly job can add links on its own within strict limits; other link changes are reviewed as drafts.",
-      "Backlinks lists sites linking to this one, from DataForSEO's weekly snapshot. It is DataForSEO's crawl, not Google's, so counts differ from Search Console.",
+      "Backlinks lists sites linking to this one, from DataForSEO's weekly snapshot. It is DataForSEO's crawl, not Google's, so counts differ from Search Console. There is one snapshot a day: running it again the same day replaces that day's snapshot, so gained and lost still compare with the previous day it ran.",
     ],
   },
   {
@@ -1204,7 +1204,8 @@ const guides: GuideEntry[] = [
       "Checks are grouped: Core (database, cache, media storage), Publishing (scheduled posts, the editorial calendar, the news desk), SEO & AI (the SEO agent and its failing flows, LiteLLM, Search Console and Google Analytics syncs, ML models), Integrations (email, Turnstile, image generation, social sign-in, payments, breached-password check) and Operations (background jobs, tracing, TLS certificate, backups).",
       "Configure ↗ opens the page where that service is set up in a new tab, so the status page stays open. A service set in the deployment instead (the Kubernetes Secret) names its setting, for example REDIS_URL.",
       "The SEO agent is degraded only while a flow's latest run in the last 24 hours failed; the failing flows and their errors are listed.",
-      "Data sync lists every scheduled, manual and backfill run: window, status, rows written, Google API requests, retries and errors. Queued runs start within about 30 seconds.",
+      "Data sync lists every scheduled, manual and backfill run: window, status, who started it, rows written, API requests (with what DataForSEO charged), retries, and errors or notes. Queued runs start within about 30 seconds.",
+      "A run that writes nothing says why, as a grey note rather than a red error: DataForSEO volume and difficulty with nothing to buy shows up_to_date (every stored keyword was fetched recently, and the note gives the day the oldest are due again); Live Google ranks with no tracked keywords is skipped with no_tracked_keywords (add some on Keywords → Tracked keywords). The same note is under the run in AI & automation → Runs, where a DataForSEO run's cost shows as API $0.05 instead of no model calls.",
       "A GA4 run that reads no data at all still succeeds but carries the error code no_data, and the dashboard says Synced, but no data. When the GA4 measurement ID is not set, the site sends GA4 nothing: set it in Admin settings → Integrations → Analytics, ads & consent (a web data stream of the GA4 property). The warning clears on the first sync that reads data.",
       "ML models shows the models trained weekly; a model is only used when it beats its rule on held-out data.",
     ],

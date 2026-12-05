@@ -10,7 +10,12 @@ idempotent: the web app skips a job type whose scheduled run for that slot alrea
 
 The run log says which job it asked for, every line the job logged in the web app while it ran (D-170: the web app
 returns them with the result), and what came back: rows written, the date range, a partial or skipped run and why, the
-error. A job that calls a model (AI visibility, the optional recommendation suggestions) does so in the web app.
+error, what the job's paid API calls cost. A job that calls a model (AI visibility, the optional recommendation
+suggestions) does so in the web app.
+
+A job that succeeds with a note (errorCode without failing: "up_to_date" when DataForSEO had nothing stale to buy,
+"no_data" when GA4 read nothing) ends with that code as the run's outcome, so the run list says "up to date" rather
+than "done"; the note itself is in the log and in outputs.result.error.
 """
 
 from __future__ import annotations
@@ -60,9 +65,22 @@ def job_result(job: str, r: dict[str, Any]) -> str:
         out += f" for {w.get('start')} to {w.get('end')}"
     if r.get("skipped"):
         out += f" ({r['skipped']}" + (f"; that run {r['previousStatus']}" if r.get("previousStatus") else "") + ")"
+    cost = r.get("costUsd")
+    if isinstance(cost, int | float) and not isinstance(cost, bool) and cost > 0:
+        out += f", paid API calls ${cost:.2f}" if cost >= 0.01 else f", paid API calls ${cost:.4f}"
     if r.get("error"):
         out += f". {'Error' if st == 'failed' else 'Note'}" + (f" ({r['errorCode']})" if r.get("errorCode") else "") + f": {str(r['error'])[:300]}"
     return out
+
+
+def job_outcome(r: dict[str, Any]) -> str:
+    """The run's outcome from the web job's status: failed | skipped | partial, the note's code for a success that
+    carries one ("up_to_date", "no_data"), else "done"."""
+    st = str(r.get("status") or "")
+    if st in ("failed", "skipped", "partial"):
+        return st
+    code = str(r.get("errorCode") or "")
+    return code if st == "succeeded" and r.get("error") and code.replace("_", "").isalnum() and len(code) <= 40 else "done"
 
 
 def relay_job_lines(job: str, r: dict[str, Any]) -> int:
@@ -108,7 +126,7 @@ def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
                 relay_job_lines(self.JOB, r)
                 st = str(r.get("status") or "")
                 log.log(logging.WARNING if st == "failed" else logging.INFO, job_result(self.JOB, r), extra={"event": "job_result", "job": self.JOB, "status": st, "rows": r.get("rows")})
-                self.state.result = {k: r.get(k) for k in ("id", "status", "rows", "error", "errorCode", "window", "correlationId", "skipped")}
+                self.state.result = {k: r.get(k) for k in ("id", "status", "rows", "error", "errorCode", "window", "correlationId", "skipped", "costUsd")}
                 return r
 
         @listen(run_job)
@@ -116,8 +134,8 @@ def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
             async with self.step("record_stats"):
                 st = str(self.state.result.get("status") or "")
                 # The web job's own statuses: succeeded | partial | failed | skipped (skipped = slot already done,
-                # locked, or not configured; none of those is a failure of the flow).
-                self.state.outcome = {"failed": "failed", "skipped": "skipped", "partial": "partial"}.get(st, "done")
+                # locked, not configured or nothing to check; none of those is a failure of the flow).
+                self.state.outcome = job_outcome(self.state.result)
                 if st == "failed":
                     self.state.errors.append(f"{self.JOB}: {self.state.result.get('error') or 'failed'}")
 

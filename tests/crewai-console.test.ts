@@ -291,6 +291,29 @@ describe("pages", () => {
   });
 });
 
+describe("SEO job runs (D-173)", () => {
+  it("show the job's note and its paid API cost; other flows' results never count as one", async () => {
+    const result = (over: Record<string, unknown>) => ({ id: randomUUID(), status: "succeeded", rows: 0, error: null, errorCode: null, window: null, correlationId: randomUUID(), skipped: null, costUsd: 0, ...over });
+    const keywords = await seedRun({ flow: "dataforseo_keywords_flow", trigger: "manual", actor: "team@jithendar.com", outputs: { outcome: "up_to_date", result: result({ error: "Nothing to buy: all 293 stored keyword metrics are less than 30 days old.", errorCode: "up_to_date" }) } });
+    const backlinks = await seedRun({ flow: "backlinks_flow", trigger: "manual", outputs: { outcome: "done", result: result({ rows: 69, costUsd: 0.05052 }) } });
+    const crewTest = await seedRun({ flow: "crew_test_flow", trigger: "manual", outputs: { outcome: "done", result: { error: "the crew's own JSON", costUsd: 3 } } });
+    const list = await runs.listRuns({});
+    const by = (id: string) => list.find((r) => r.runId === id)!;
+    expect(by(keywords)).toMatchObject({ outcome: "up_to_date", jobNote: "Nothing to buy: all 293 stored keyword metrics are less than 30 days old.", jobCostUsd: 0 });
+    expect(by(backlinks)).toMatchObject({ jobNote: null, jobCostUsd: 0.05052 });
+    expect(by(crewTest)).toMatchObject({ jobNote: null, jobCostUsd: null });
+
+    const html = renderToStaticMarkup(await RunsPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("up to date");
+    expect(html).toContain("Nothing to buy: all 293 stored keyword metrics");
+    expect(html).toContain("API $0.05");
+    const page = renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id: keywords }) }));
+    expect(page).toContain("Note from the job");
+    const paid = renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id: backlinks }) }));
+    expect(paid).toContain("cost $0.05");
+  });
+});
+
 describe("overview totals", () => {
   it("leave out the housekeeping tick; each flow's health is over the same 7 days as its run count", async () => {
     const started = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();

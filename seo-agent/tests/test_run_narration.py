@@ -15,7 +15,7 @@ import pytest
 
 from app import narrate
 from app.crews.optimization import OptimizationResult
-from app.flows.jobs import job_result
+from app.flows.jobs import job_outcome, job_result
 from app.flows.ml import describe
 from app.logs import JsonFormatter
 from app.main import memory_container
@@ -68,6 +68,15 @@ def test_job_and_model_results_in_words() -> None:
     assert job_result("gsc_sync", {"status": "succeeded", "rows": 1234, "window": {"start": "2026-10-29", "end": "2026-11-25"}}) == "gsc_sync succeeded: 1,234 rows written for 2026-10-29 to 2026-11-25"
     assert job_result("gsc_sync", {"status": "skipped", "rows": 0, "skipped": "slot already ran", "previousStatus": "succeeded"}) == "gsc_sync skipped (slot already ran; that run succeeded)"
     assert job_result("ga4_sync", {"status": "failed", "rows": 0, "error": "token expired", "errorCode": "auth"}) == "ga4_sync failed: 0 rows written. Error (auth): token expired"
+    # D-173: what the job's paid API calls cost, and a note on a run that wrote nothing.
+    assert job_result("backlinks", {"status": "succeeded", "rows": 69, "costUsd": 0.05052}) == "backlinks succeeded: 69 rows written, paid API calls $0.05"
+    assert job_result("dataforseo_keywords", {"status": "succeeded", "rows": 0, "costUsd": 0, "error": "Nothing to buy.", "errorCode": "up_to_date"}) == "dataforseo_keywords succeeded: 0 rows written. Note (up_to_date): Nothing to buy."
+    assert job_result("serp_ranks", {"status": "skipped", "rows": 0, "costUsd": 0, "error": "No tracked keywords yet.", "errorCode": "no_tracked_keywords"}) == "serp_ranks skipped. Note (no_tracked_keywords): No tracked keywords yet."
+    assert job_outcome({"status": "succeeded", "rows": 0, "error": "Nothing to buy.", "errorCode": "up_to_date"}) == "up_to_date"
+    assert job_outcome({"status": "succeeded", "rows": 0, "error": "GA4 returned no data", "errorCode": "no_data"}) == "no_data"
+    assert job_outcome({"status": "succeeded", "rows": 12}) == "done"
+    assert job_outcome({"status": "skipped", "error": "No tracked keywords yet.", "errorCode": "no_tracked_keywords"}) == "skipped"
+    assert job_outcome({"status": "succeeded", "error": "x", "errorCode": "not a code!"}) == "done"
     r = {"queries": 221, "clusters": 45, "register": {"kind": "query_clusters", "version": 7, "run_status": "activated"}}
     assert describe("query_clusters", r) == "query_clusters (search queries that mean the same thing): queries 221, clusters 45; new version v7 activated: the web app uses it from now on"
     assert describe("rag_eval", {"skipped": "vector index unavailable"}).endswith(": skipped vector index unavailable")
@@ -85,6 +94,16 @@ async def test_a_job_run_says_what_it_asked_for_and_what_came_back(llm: Any, web
     assert "Asking the web app to run the Search Console sync (clicks, impressions and positions per page and query, into seo_gsc_* tables), started by hand" in text
     assert "gsc_sync succeeded: 42 rows written" in text
     assert "run_job succeeded" in text and text[-1] == "Finished: succeeded, outcome done"
+
+
+async def test_a_job_with_nothing_to_do_ends_with_its_note(llm: Any, web: FakeWebApp) -> None:
+    web.job_answer = {"rows": 0, "error": "Nothing to buy: all 293 stored keyword metrics are less than 30 days old.", "errorCode": "up_to_date", "costUsd": 0}
+    c = memory_container(settings(), llm=llm, web=web, history=True)
+    done, lines = await run_logged(c, "dataforseo_keywords_flow", {})
+    assert done["status"] == "succeeded"
+    assert done["outputs"]["outcome"] == "up_to_date"
+    assert done["outputs"]["result"]["errorCode"] == "up_to_date" and done["outputs"]["result"]["costUsd"] == 0
+    assert "dataforseo_keywords succeeded: 0 rows written. Note (up_to_date): Nothing to buy: all 293 stored keyword metrics are less than 30 days old." in said(lines)
 
 
 async def test_an_optimize_run_reads_as_a_story(llm: Any, web: FakeWebApp) -> None:

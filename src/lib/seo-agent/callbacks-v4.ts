@@ -45,9 +45,11 @@ const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * the slot (from its flow or, before switching, the in-process scheduler), it is skipped, so a job never runs twice for
  * one schedule occurrence.
  *
- * `runId` (header X-Flow-Run-Id, sent by the agent for calls made inside a run) is kept on the job row. The answer
- * carries the log lines the job wrote while it ran (`lines`, at most 200, `droppedLines` for the rest): the flow writes
- * each into its run log, so the run page shows what the job did, not only its result.
+ * `runId` (header X-Flow-Run-Id, sent by the agent for calls made inside a run) is kept on the job row, and a manual
+ * run's job row names the person who started the flow run (seo_flow_runs.actor), not the agent. The answer carries
+ * the log lines the job wrote while it ran (`lines`, at most 200, `droppedLines` for the rest): the flow writes each
+ * into its run log, so the run page shows what the job did, not only its result. `costUsd`: what the job's paid API
+ * calls cost (DataForSEO; AI visibility's answers), null for jobs that call none.
  */
 export async function runJob(body: unknown, runId?: string) {
   await import("../seo-intel/handlers"); // registers the technical_scan (and other) handlers
@@ -60,8 +62,17 @@ export async function runJob(body: unknown, runId?: string) {
     if (seen) return { id: seen.id, status: "skipped", rows: 0, skipped: "slot already ran", previousStatus: seen.status, lines: [], droppedLines: 0 };
   }
   const flowRunId = runId && RUN_ID.test(runId) ? runId.toLowerCase() : undefined;
-  const { result: r, lines, dropped } = await captureLogs(() => runSeoJob({ type, trigger: b.trigger, slot: b.slot ?? undefined, actor: "seo-agent", flowRunId }));
-  return { id: r.id, status: r.status, rows: r.rows, error: r.error ?? null, errorCode: r.errorCode ?? null, window: r.window ?? null, correlationId: r.correlationId, lines, droppedLines: dropped };
+  const actor = (b.trigger === "manual" && flowRunId ? await flowRunActor(flowRunId).catch(() => null) : null) ?? "seo-agent";
+  const { result: r, lines, dropped } = await captureLogs(() => runSeoJob({ type, trigger: b.trigger, slot: b.slot ?? undefined, actor, flowRunId }));
+  const cost = r.detail?.costUsd;
+  return { id: r.id, status: r.status, rows: r.rows, error: r.error ?? null, errorCode: r.errorCode ?? null, window: r.window ?? null, correlationId: r.correlationId, costUsd: typeof cost === "number" && Number.isFinite(cost) ? cost : null, lines, droppedLines: dropped };
+}
+
+/** Who started a flow run by hand (an admin's name or e-mail, or "mcp"), as the agent recorded it; null if unknown. */
+async function flowRunActor(runId: string): Promise<string | null> {
+  const db = await getDb();
+  const [row] = rowsOf<{ actor: string | null }>(await db.execute(sql`select actor from seo_flow_runs where run_id = ${runId}::uuid`)).filter((x) => x.actor?.trim());
+  return row ? row.actor!.trim().slice(0, 200) : null;
 }
 
 // --- Drafts (review decision + admin MCP) ------------------------------------------------------------------------

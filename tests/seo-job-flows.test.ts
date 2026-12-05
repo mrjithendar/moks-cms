@@ -137,6 +137,30 @@ describe("POST /jobs/run for the SEO jobs' flows", () => {
     expect((await syncHistory(10)).rows.find((x) => x.id === body.id)?.flowRunId).toBe(RUN);
   });
 
+  it("names the person who started the flow run on a manual job's row, and returns the job's cost (D-173)", async () => {
+    await saveSeoSettings(settingsInput(), "admin");
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${RUN}::uuid, 'retention_flow', 'site', 'running', 'manual', 'team@jithendar.com')`);
+    const r = await cb("/jobs/run", { type: "retention", trigger: "manual" }, { "x-flow-run-id": RUN });
+    const body = r.body as { id: string; costUsd: number | null };
+    expect(body.costUsd).toBeNull(); // retention calls no paid API
+    expect((await syncHistory(10)).rows.find((x) => x.id === body.id)?.actor).toBe("team@jithendar.com");
+    // Scheduled runs, and runs whose flow run is unknown, stay the agent's.
+    const other = "5f0c3d1e-9a6b-4c2d-8e7f-0123456789ab";
+    const unknown = await cb("/jobs/run", { type: "outcomes", trigger: "manual" }, { "x-flow-run-id": other });
+    expect((await syncHistory(10)).rows.find((x) => x.id === (unknown.body as { id: string }).id)?.actor).toBe("seo-agent");
+    const scheduled = await cb("/jobs/run", { type: "outcomes", trigger: "schedule", slot: "2026-12-05" }, { "x-flow-run-id": RUN });
+    expect((await syncHistory(10)).rows.find((x) => x.id === (scheduled.body as { id: string }).id)?.actor).toBe("seo-agent");
+  });
+
+  it("returns a DataForSEO job's cost and its note", async () => {
+    await saveSeoSettings(settingsInput({ dataforseo: { ...(await import("@/lib/seo-intel/settings")).DEFAULT_SEO_SETTINGS.dataforseo, enabled: true } }), "admin");
+    Object.assign(process.env, { DATAFORSEO_LOGIN: "login", DATAFORSEO_PASSWORD: "pw" });
+    const r = await cb("/jobs/run", { type: "serp_ranks", trigger: "manual" });
+    expect(r.body).toMatchObject({ status: "skipped", rows: 0, errorCode: "no_tracked_keywords", costUsd: 0 });
+    const row = (await syncHistory(10)).rows.find((x) => x.id === (r.body as { id: string }).id);
+    expect(row).toMatchObject({ status: "skipped", errorCode: "no_tracked_keywords", costUsd: 0 });
+  });
+
   it("ignores a malformed run id and refuses job types no flow runs this way", async () => {
     await saveSeoSettings(settingsInput(), "admin");
     const r = await cb("/jobs/run", { type: "outcomes", trigger: "manual" }, { "x-flow-run-id": "not-a-run" });

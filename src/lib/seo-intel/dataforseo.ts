@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { log } from "../log";
 import { SkipRun, type RunContext, type RunOutcome } from "./jobs";
 import type { SeoSettings } from "./settings";
 import { addDays } from "./sqlutil";
@@ -190,12 +191,29 @@ export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: D
   return rows.map((r) => r.query);
 }
 
+/**
+ * Why a keyword-metrics run bought nothing, in words for Data sync and the flow's run log: how many queries have
+ * metrics for this location and language, and the day the oldest of them is due again (`refreshDays` after it was
+ * fetched).
+ */
+export async function upToDateNote(db: Db, s: SeoSettings["dataforseo"]): Promise<string> {
+  const [r] = rowsOf<{ n: number; oldest: string | null }>(
+    await db.execute(sql`select count(*)::int as n, min(fetched_at)::text as oldest from seo_keyword_metrics where location_code = ${s.locationCode} and language_code = ${s.languageCode}`),
+  );
+  const n = Number(r?.n ?? 0);
+  const days = s.keywordMetrics.refreshDays;
+  if (!n) return "Nothing to buy: no Search Console query or tracked keyword needs metrics yet.";
+  const due = r?.oldest ? new Date(new Date(r.oldest).getTime() + days * 86_400_000).toISOString().slice(0, 10) : null;
+  return `Nothing to buy: all ${n.toLocaleString("en")} stored keyword metrics are less than ${days} day${days === 1 ? "" : "s"} old${due ? `; the oldest are due again on ${due}` : ""}. New queries are bought on the day they appear.`;
+}
+
 export async function runKeywordMetrics(ctx: RunContext, deps: DfsDeps = {}): Promise<RunOutcome> {
   const s = ctx.settings.dataforseo;
   if (!s.keywordMetrics.enabled) throw new SkipRun("Keyword metrics are switched off.", "disabled");
   const lookupTopics = await import("../editorial/ranking").then((m) => m.getRankingSettings()).then((r) => r.lookupKeywords).catch(() => false);
   const queries = await staleKeywords(ctx.db, s, ctx.now, { topics: lookupTopics });
-  if (!queries.length) return { status: "succeeded", rows: 0, detail: { costUsd: 0, upToDate: true } };
+  // Nothing stale: still a success, but it says why no row was written (the GA4 no_data pattern, D-172).
+  if (!queries.length) return { status: "succeeded", rows: 0, error: await upToDateNote(ctx.db, s), errorCode: "up_to_date", detail: { costUsd: 0, upToDate: true } };
   return metered(ctx, deps, async (c) => {
     let rows = 0;
     for (let i = 0; i < queries.length; i += KEYWORDS_PER_REQUEST) {
@@ -247,7 +265,8 @@ export async function runSerpRanks(ctx: RunContext, deps: DfsDeps = {}): Promise
   const s = ctx.settings.dataforseo;
   if (!s.rankTracking.enabled) throw new SkipRun("Rank tracking is switched off.", "disabled");
   const tracked = rowsOf<{ query: string }>(await ctx.db.execute(sql`select query from seo_tracked_keywords order by added_at`)).map((r) => r.query);
-  if (!tracked.length) return { status: "succeeded", rows: 0, detail: { costUsd: 0, tracked: 0 } };
+  // Like AI visibility without prompts: nothing to check is a skipped run that says what to do, not a silent success.
+  if (!tracked.length) return { status: "skipped", rows: 0, error: "No tracked keywords yet: add some on Keywords → Tracked keywords, or use “Track” on a row of Keyword opportunities.", errorCode: "no_tracked_keywords", detail: { costUsd: 0, tracked: 0 } };
   const host = siteOrigin(ctx.deps.env ?? process.env).hostname;
   const day = ctx.now.toISOString().slice(0, 10);
   const pages = Math.ceil(s.rankTracking.depth / 10);
@@ -287,9 +306,17 @@ export async function runBacklinks(ctx: RunContext, deps: DfsDeps = {}): Promise
       const chunk = items.slice(i, i + 200).map((d) => sql`(${snap!.id}, ${bare(d.domain)}, ${int(d.rank)}, ${int(d.backlinks)}, ${d.first_seen ? new Date(d.first_seen).toISOString() : null}, ${int(d.backlinks_spam_score)})`);
       await ctx.db.execute(sql`insert into seo_referring_domains (snapshot_id, domain, rank, backlinks, first_seen, spam_score) values ${sql.join(chunk, sql`, `)} on conflict do nothing`);
     }
+    // One snapshot per UTC day: a second run on the same day (Run now after the schedule, or twice by hand) replaces
+    // the earlier one, so "gained" and "lost" keep comparing with the last different day, not with an hour ago.
+    const day = ctx.now.toISOString().slice(0, 10);
+    const dayEnd = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString();
+    const replaced = rowsOf<{ id: string }>(
+      await ctx.db.execute(sql`delete from seo_backlink_snapshots where target = ${target} and id <> ${snap!.id} and taken_at >= ${`${day}T00:00:00Z`}::timestamptz and taken_at < ${dayEnd}::timestamptz returning id`),
+    ).length;
+    if (replaced) log.info("replaced the earlier backlink snapshot of the same day", { operation: "seo_backlinks", correlationId: ctx.correlationId, day, replaced });
     // Keep a year of snapshots.
     await ctx.db.execute(sql`delete from seo_backlink_snapshots where taken_at < ${new Date(ctx.now.getTime() - 365 * 86_400_000).toISOString()}`);
-    return { rows: items.length, detail: { snapshotId: snap!.id, referringDomains: sum.referring_domains ?? items.length } };
+    return { rows: items.length, detail: { snapshotId: snap!.id, referringDomains: sum.referring_domains ?? items.length, ...(replaced ? { replaced } : {}) } };
   });
 }
 
