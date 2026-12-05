@@ -1,5 +1,59 @@
 # Progress log — jithendar.com
 
+## UI polish, phase 3: homepage and navigation (2026-12-05)
+
+- **Why.** Phase 3 of the UI/UX review: the homepage's first screen, topics and footer.
+- **What changed.**
+  - Introduction buttons (`components/sections/HomeSections.tsx`): one filled main button; the second is an outlined
+    button from `sm` and a text link on phones; the third is always a text link. A phone's first screen now reaches
+    "Latest writing" (it was three stacked full-width buttons).
+  - "Start here" (`hero.startHere`, schema default `[]`, so saved configurations parse unchanged): up to four
+    hand-picked articles beside a left-aligned, text-only introduction from `lg`, where the right half was empty.
+    Picked in Appearance → Homepage → Introduction (the hand-picked articles picker, now with a limit and label).
+    Unpublished picks drop out; with none, nothing changes. Hidden on phones, where it would push the articles down.
+  - Topic cards: fewer than three articles say "New topic" rather than "1 article" (`lib/topic-count.ts`).
+  - Footer: a column with more than six links (every topic) takes two grid tracks from `lg`, so its two inner
+    columns are no longer squeezed into one track (`components/SiteFooter.tsx`); only while the row fits in four.
+- **Not changed.**
+  - Email subscription: the CMS has no newsletter service (Appearance → Homepage says so); subscribers, double
+    opt-in, unsubscribe and sending are a feature of their own, not polish.
+  - Cover styles: each image purpose already has its default look (covers: explainer); mixed looks are per-article
+    choices, so the fix is content: one look for covers, and regenerate the ones that differ.
+- **Also.** `seo-agent/tests/test_console.py`: the schedules SQL test leaves out the D-170 job flows (master's CI was
+  red since #323; separate PR, merged into this branch).
+- **Tests.** `tests/ui-polish.test.ts`: topic count labels; `startHere` default for older configurations, at most
+  four article paths, no external URLs.
+- **Commands.** `npx tsc --noEmit`, eslint on the changed files: pass. `npm test`: 192 files, 2150 passed, 1 skipped. `next build`: pass.
+  Screenshots of `/` (desktop 1440, phone 390) with and without "Start here" picks on the seeded database.
+
+## UI polish, phase 2: article reading (2026-12-05)
+
+- **Why.** Phase 2 of the UI/UX review: what a reader sees on an article page.
+- **What changed.**
+  - AI images: the default Infographic look no longer asks for titles, banners or captions it cannot spell (the
+    composition is visual groups joined by arrows, and areas are filled with icons, never with lines standing in for
+    text); `lib/media-gen/catalog.ts`. For any look without words, the image reviewer is now told "This look has no
+    words", so lettering gets the image turned down (`seo-agent/app/crews/visual.py`). Customised presets keep their
+    own text.
+  - Dark mode: raster images in articles, and covers (`.dim-in-dark`), are dimmed slightly (brightness 0.86) and
+    shown at full brightness on hover or focus; SVGs are left alone (`app/globals.css`, `components/CoverImage.tsx`).
+  - Covers: the "AI-generated image" pill on cards is a compact "AI" mark with a spark icon; the full label stays
+    for screen readers and as its tooltip.
+  - Author photo: an author profile shows its account picture (Better Auth `user.image`, the same rules as
+    `UserAvatar`: `/media/…` or Google and GitHub avatars) in the byline, author card, author page and the home
+    page's editor card, and in Person JSON-LD (`lib/content/db-source.ts`, `schema.ts`, `seo/jsonld.ts`).
+  - Section links: every h2/h3 with an id gets a "#" link (shown on hover or focus, faint on touch screens);
+    `lib/mdx/headings.ts` `headingAnchors()`, after the table of contents is collected, so contents stay clean.
+  - Reading progress: a 3px bar under the header fills as the article body is read (`components/ReadingProgress.tsx`,
+    decorative, hidden in print and from assistive technology, not on previews).
+  - Contents on mobile and series next/previous already existed: nothing to add.
+- **Tests.** `tests/ui-polish.test.ts`: section links (exact HTML, clean contents, no h4 links), author photo in
+  JSON-LD (only allowed hosts, absolute URL). `tests/media-generation.test.ts`: the Infographic avoid list.
+  `seo-agent/tests/test_media_flow.py`: the no-words rule only for looks without words.
+- **Commands.** `npx tsc --noEmit`: pass. eslint on the changed files: pass. `npm test`: 2139 passed, 1 skipped.
+  seo-agent `pytest`: 927 passed, 20 skipped; `ruff check`, `mypy`: pass. `next build`: pass. Screenshots of
+  `/blog/e2e-ingress-tls` (light, dark, mobile) and `/authors/e2e-admin` on the seeded database.
+
 ## UI polish, phase 1: diagrams, profile labels, Sign in, admin directions (2026-12-05)
 
 - **Why.** A UI/UX review of the live site and every Admin settings group (screenshots at 1440 px and on a Pixel 7)

@@ -161,7 +161,7 @@ describe("what the workspace offers", () => {
     expect(text).toMatch(/Avoid: clutter, perspective distortion, text, logos, brand marks, mascots\.$/); // logos listed once
     // Whatever the preset: the reviewer turns a logo down as unsafe (image generation #24, the Docker whale).
     const infographic = mergePresets(null).find((p) => p.id === "infographic")!;
-    expect(composePrompt({ prompt: "Container images.", preset: infographic })).toMatch(/Avoid: readable text, numbers, gibberish lettering, logos, brand marks, mascots\.$/);
+    expect(composePrompt({ prompt: "Container images.", preset: infographic })).toMatch(/Avoid: titles, section headings, numbered banners, captions, placeholder text lines, readable text, numbers, gibberish lettering, logos, brand marks, mascots\.$/);
     expect(composePrompt({ prompt: "Container images." })).toBe("Container images. Avoid: logos, brand marks, mascots.");
     expect(nearestSize(["1024x1024", "1536x1024", "1024x1536"], 16 / 9)).toBe("1536x1024");
   });

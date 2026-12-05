@@ -25,6 +25,7 @@ import { RelatedClickTracker } from "@/components/RelatedClickTracker";
 import { HireCta } from "@/components/hire/HireCta";
 import { getAuthor, getPublishedArticle, readingTimeMinutes, seriesNeighbours, type Article, type Author } from "@/lib/content";
 import { relatedForArticle } from "@/lib/seo-intel/related-ab";
+import { ReadingProgress } from "@/components/ReadingProgress";
 import { ScrollSpy } from "@/components/ScrollSpy";
 import { formatDateTime } from "@/lib/dates";
 import { compileMdx } from "@/lib/mdx/compile";
@@ -173,7 +174,7 @@ export async function ArticleView({
             <h1 className="mt-4 text-title font-bold text-fg text-balance [overflow-wrap:anywhere]">{fm.title}</h1>
             <p className="mt-4 text-[1.0625rem] leading-relaxed text-fg-muted text-pretty sm:text-lg">{fm.description}</p>
             <div className="mt-8 flex items-center gap-3 border-y border-line py-4">
-              {a.showAuthor && <Avatar name={author.frontmatter.name} size="sm" />}
+              {a.showAuthor && <Avatar name={author.frontmatter.name} image={author.frontmatter.image} size="sm" />}
               <div className="min-w-0 text-sm leading-6">
                 {a.showAuthor && (
                   <p className="font-semibold text-fg">
@@ -338,6 +339,7 @@ export async function ArticleView({
           </div>
 
           {hasToc && <ScrollSpy />}
+          {!article.preview && <ReadingProgress />}
       {sidebarToc && (
             <aside className="hidden pt-10 xl:col-start-3 xl:row-start-2 xl:block">
               <div className="sticky top-[calc(var(--spacing-header)+2rem)] max-h-[calc(100dvh-var(--spacing-header)-4rem)] overflow-y-auto pb-4">

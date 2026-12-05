@@ -145,6 +145,15 @@ function SectionEditor({ s, i, ctx }: { s: Section; i: number; ctx: Ctx }) {
             <Choice path={p("align")} label="Alignment" options={opts({ start: "Left", center: "Centred" })} />
           </Grid>
           {s.layout !== "text" && <BannerField path={p("image")} label="Introduction" showHeight={s.layout === "banner"} />}
+          {s.layout === "text" && s.align === "start" && (
+            <ArticlePicker
+              path={p("startHere")}
+              selected={s.startHere}
+              max={4}
+              label="“Start here” articles"
+              emptyText="None picked: the introduction is shown alone. Picked articles are listed beside it on wide screens (text-only layout, left-aligned)."
+            />
+          )}
         </>
       );
     case "latest":
@@ -284,7 +293,19 @@ function TopicPicker({ path, selected, ctx }: { path: string; selected: string[]
 }
 
 /** Search published articles and pick up to six, in order. */
-function ArticlePicker({ path, selected }: { path: string; selected: string[] }) {
+function ArticlePicker({
+  path,
+  selected,
+  max = 6,
+  label = "Articles",
+  emptyText = "None picked yet. The section is not shown until it has at least one published article.",
+}: {
+  path: string;
+  selected: string[];
+  max?: number;
+  label?: string;
+  emptyText?: string;
+}) {
   const { set } = useEditor();
   const id = useId();
   const [q, setQ] = useState("");
@@ -309,8 +330,10 @@ function ArticlePicker({ path, selected }: { path: string; selected: string[] })
 
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium text-fg">Articles ({selected.length}/6)</p>
-      {selected.length === 0 && <p className="text-sm text-fg-subtle">None picked yet. The section is not shown until it has at least one published article.</p>}
+      <p className="text-sm font-medium text-fg">
+        {label} ({selected.length}/{max})
+      </p>
+      {selected.length === 0 && <p className="text-sm text-fg-subtle">{emptyText}</p>}
       <ol className="space-y-1">
         {selected.map((sp, j) => (
           <li key={sp} className="flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm">
@@ -336,7 +359,7 @@ function ArticlePicker({ path, selected }: { path: string; selected: string[] })
             <span className="min-w-0 flex-1 truncate text-fg">
               {r.title} <span className="text-fg-subtle">· {r.collection}</span>
             </span>
-            <Button type="button" size="sm" variant="ghost" disabled={selected.includes(r.path) || selected.length >= 6} onClick={() => set(path, [...selected, r.path])}>
+            <Button type="button" size="sm" variant="ghost" disabled={selected.includes(r.path) || selected.length >= max} onClick={() => set(path, [...selected, r.path])}>
               Add
             </Button>
           </li>

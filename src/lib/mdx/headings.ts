@@ -23,3 +23,22 @@ export function demoteH1() {
     });
   };
 }
+
+/**
+ * Rehype plugin, after collectHeadings (so the TOC text stays clean): a "#" link at the end of every h2/h3 with an id,
+ * so a reader can link to a section. It is shown on hover and keyboard focus (globals.css `.heading-anchor`), and its
+ * accessible name says what it does instead of reading "#".
+ */
+export function headingAnchors() {
+  return (tree: Root) => {
+    visit(tree, "element", (node: Element) => {
+      if ((node.tagName !== "h2" && node.tagName !== "h3") || typeof node.properties.id !== "string") return;
+      node.children.push({
+        type: "element",
+        tagName: "a",
+        properties: { href: `#${node.properties.id}`, className: ["heading-anchor"], ariaLabel: `Link to the section ${toString(node)}` },
+        children: [{ type: "text", value: "#" }],
+      });
+    });
+  };
+}
