@@ -89,7 +89,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // Run history (CrewAI console): whether the agent keeps model-call transcripts (seo-agent/app/run_history.py).
   ["GET", /^\/run-history\/settings$/, () => runHistoryCallbackSettings()],
   // v4 (CrewAI flows + MCP service layer); literal paths before the /drafts/{id} patterns
-  ["POST", /^\/jobs\/run$/, (_m, b) => v4.runJob(b)],
+  ["POST", /^\/jobs\/run$/, (_m, b, _q, h) => v4.runJob(b, header(h, "x-flow-run-id"))],
   ["GET", /^\/drafts\/open-articles$/, (_m, _b, q) => v4.openDraftArticles(q)],
   ["GET", /^\/review\/queue$/, (_m, _b, q) => v4.reviewQueueCb(q)],
   ["GET", /^\/drafts\/([^/]+)$/, (m) => v4.draftSummary(m[1]!)],

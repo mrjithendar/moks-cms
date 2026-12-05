@@ -12,6 +12,7 @@ import pytest
 
 from app.crews.optimization import OptimizationResult
 from app.crews.report import ReportCrewResult
+from app.flows.jobs import JOB_FLOW_CLASSES
 from app.llm import BudgetExceeded
 from app.main import memory_container
 from app.runs import RunError
@@ -246,12 +247,53 @@ async def test_weekly_releases_its_reserved_drafts_when_it_stops_before_fan_out(
     assert [web.drafts[d]["status"] for d in drafts] == ["generation_failed", "generation_failed"]
 
 
-@pytest.mark.parametrize(("flow", "job"), [("gsc_sync_flow", "gsc_sync"), ("ga4_sync_flow", "ga4_sync"), ("tech_audit_flow", "technical_scan")])
+@pytest.mark.parametrize(("flow", "job"), sorted((name, job) for name, (_cls, job) in JOB_FLOW_CLASSES.items()))
 async def test_job_flows_wrap_the_existing_v1_jobs(llm, web, flow: str, job: str) -> None:
     r = await run(container(llm, web), flow, {}, "cron")
     assert r["status"] == "succeeded" and web.jobs[0][0] == job and web.jobs[0][2] == "schedule" and web.jobs[0][1]  # dated slot
     web.job_status = "failed"
     assert (await run(container(llm, web), flow, {}, "manual"))["status"] == "failed"
+
+
+def test_every_seo_job_is_a_schedulable_flow_with_words() -> None:
+    """D-170: the web app starts every SEO job as its flow (src/lib/seo-intel/job-flows.ts JOB_FLOWS), from its own
+    scheduler with triggered_by=cron: each must be registered, schedulable, described and counted in the metrics."""
+    from app import metrics
+    from app.flows import CRON_FLOWS, FLOW_INFO, SPECS
+    from app.flows.jobs import JOB_WORDS
+
+    assert len(JOB_FLOW_CLASSES) == 14
+    for name, (_cls, job) in JOB_FLOW_CLASSES.items():
+        assert name in SPECS and name in CRON_FLOWS and name in metrics.FLOWS, name
+        assert FLOW_INFO[name]["label"] and FLOW_INFO[name]["description"], name
+        assert job in JOB_WORDS, job
+
+
+async def test_job_flow_writes_the_web_apps_log_lines_into_the_run_log(llm, web, caplog: pytest.LogCaptureFixture) -> None:
+    """D-170: the web app returns the lines the job logged; the run log shows them, in order, at their level."""
+    caplog.set_level(logging.INFO, logger="seo_agent.flows.jobs")
+    web.job_lines = [
+        {"time": "2026-12-05T03:23:14Z", "level": "info", "msg": "DataForSEO keyword metrics: 310 queries are stale", "fields": {"stale": 310}},
+        {"time": "2026-12-05T03:23:15Z", "level": "warn", "msg": "seo job finished", "fields": {"outcome": "failed", "errorCode": "auth"}},
+        {"level": "info", "msg": "   "},
+        "not a line",
+    ]
+    web.job_status = "failed"
+    await run(container(llm, web), "dataforseo_keywords_flow", {}, "manual")
+    got = [(r.levelno, r.getMessage()) for r in caplog.records if r.getMessage().startswith("web app:")]
+    assert got == [
+        (logging.INFO, "web app: DataForSEO keyword metrics: 310 queries are stale (stale 310)"),
+        (logging.WARNING, "web app: seo job finished (outcome failed, errorCode auth)"),
+    ]
+
+
+def test_relay_says_how_many_lines_the_web_app_left_out(caplog: pytest.LogCaptureFixture) -> None:
+    from app.flows.jobs import relay_job_lines
+
+    caplog.set_level(logging.INFO, logger="seo_agent.flows.jobs")
+    assert relay_job_lines("retention", {"lines": [{"level": "info", "msg": "pruned"}], "droppedLines": 3}) == 1
+    assert [r.getMessage() for r in caplog.records][-1].startswith("web app: 3 more lines of this job not shown here")
+    assert relay_job_lines("retention", {}) == 0
 
 
 async def test_internal_linking_merges_into_open_drafts(llm, web, retriever) -> None:

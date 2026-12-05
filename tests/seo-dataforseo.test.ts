@@ -65,6 +65,13 @@ describe("DfsClient", () => {
     expect(calls[0]!.auth).toBe(`Basic ${Buffer.from("l:p").toString("base64")}`);
     const denied = new DfsClient({ login: "l", password: "p" }, 1, (async () => new Response("", { status: 401 })) as unknown as typeof fetch);
     await expect(denied.post("x", {}, 0)).rejects.toBeInstanceOf(DataForSeoError);
+    await expect(denied.post("x", {}, 0)).rejects.toMatchObject({ code: "auth", message: "DataForSEO refused the credentials (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)." });
+    // An account DataForSEO has not verified: HTTP 403 with its own reason, which is what the job row must show.
+    const unverified = new DfsClient({ login: "l", password: "p" }, 1, (async () =>
+      Response.json({ status_code: 40104, status_message: "Please verify your account before using the API." }, { status: 403 })) as unknown as typeof fetch);
+    await expect(unverified.post("x", {}, 0)).rejects.toMatchObject({ code: "auth", message: "DataForSEO 40104: Please verify your account before using the API." });
+    const noFunds = new DfsClient({ login: "l", password: "p" }, 1, (async () => new Response("not json", { status: 402 })) as unknown as typeof fetch);
+    await expect(noFunds.post("x", {}, 0)).rejects.toMatchObject({ code: "quota", message: "DataForSEO account has no funds left." });
     const funds = new DfsClient({ login: "l", password: "p" }, 1, (async () => Response.json({ status_code: 20000, tasks: [{ status_code: 40210, status_message: "Insufficient funds." }] })) as unknown as typeof fetch);
     await expect(funds.post("x", {}, 0)).rejects.toMatchObject({ code: "quota" });
   });

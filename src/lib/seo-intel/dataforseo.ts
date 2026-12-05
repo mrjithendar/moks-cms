@@ -76,19 +76,44 @@ export class DfsClient {
       throw new DataForSeoError(`DataForSEO request failed: ${(e as Error).message}`.slice(0, 300), "network");
     }
     this.requests++;
-    if (res.status === 401 || res.status === 403) throw new DataForSeoError("DataForSEO refused the credentials (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD).", "auth");
-    if (res.status === 402) throw new DataForSeoError("DataForSEO account has no funds left.", "quota");
-    if (!res.ok) throw new DataForSeoError(`DataForSEO HTTP ${res.status}.`, "api");
+    if (!res.ok) throw dfsRefusal(res.status, await res.json().catch(() => null));
     const body = (await res.json()) as DfsResponse<T>;
     this.spent += Number(body.cost ?? 0);
     const task = body.tasks?.[0];
     const code = task?.status_code ?? body.status_code;
     if (code !== 20000) {
       const msg = `DataForSEO ${code}: ${task?.status_message ?? body.status_message}`.slice(0, 300);
-      throw new DataForSeoError(msg, code >= 40100 && code < 40200 ? "auth" : code >= 40200 && code < 40300 ? "quota" : "api");
+      throw new DataForSeoError(msg, dfsErrorKind(200, code));
     }
     return (task?.result?.[0] ?? null) as T;
   }
+}
+
+function dfsErrorKind(httpStatus: number, code: number | null): DataForSeoError["code"] {
+  if (httpStatus === 402 || (code !== null && code >= 40200 && code < 40300)) return "quota";
+  if (httpStatus === 401 || httpStatus === 403 || (code !== null && code >= 40100 && code < 40200)) return "auth";
+  return "api";
+}
+
+/**
+ * The error for a request DataForSEO turned down with an HTTP error. Its body still carries DataForSEO's own
+ * status_code and status_message, and that reason is what a person needs: an account that is not verified yet answers
+ * HTTP 403 with 40104 "Please verify your account before using the API" on every data API, while the login itself
+ * works (the free account endpoint answers). Only without such a body is the reason guessed from the HTTP status.
+ */
+export function dfsRefusal(httpStatus: number, body: unknown): DataForSeoError {
+  const b = (body && typeof body === "object" ? body : {}) as { status_code?: unknown; status_message?: unknown };
+  const code = typeof b.status_code === "number" ? b.status_code : null;
+  const kind = dfsErrorKind(httpStatus, code);
+  if (code !== null && typeof b.status_message === "string" && b.status_message.trim()) {
+    return new DataForSeoError(`DataForSEO ${code}: ${b.status_message.trim()}`.slice(0, 300), kind);
+  }
+  const guess =
+    httpStatus === 401 ? "DataForSEO refused the credentials (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)."
+    : httpStatus === 402 ? "DataForSEO account has no funds left."
+    : httpStatus === 403 ? "DataForSEO refused the request (HTTP 403) without a reason."
+    : `DataForSEO HTTP ${httpStatus}.`;
+  return new DataForSeoError(guess, kind);
 }
 
 /** USD spent on DataForSEO this calendar month (UTC), from the job rows. */

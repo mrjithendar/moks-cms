@@ -141,6 +141,28 @@ async def test_web_app_calls_are_info_in_a_run_and_debug_outside(caplog: pytest.
     await web.close()
 
 
+async def test_calls_made_inside_a_run_say_which_run_asked() -> None:
+    """D-170: X-Flow-Run-Id on every call made inside a run (the web app keeps it on what it records, e.g. an SEO job's
+    row, so Data sync links back to the run); none outside a run."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"id": "j1", "status": "succeeded", "rows": 1})
+
+    web = HttpWebApp("http://web", "t" * 40, transport=httpx.MockTransport(handler))
+    run_id = str(uuid.uuid4())
+    token = CURRENT_RUN_ID.set(run_id)
+    try:
+        await web.run_job("retention", None, "manual")
+    finally:
+        CURRENT_RUN_ID.reset(token)
+    await web.run_job("retention", None, "manual")
+    assert seen[0].headers["x-flow-run-id"] == run_id
+    assert "x-flow-run-id" not in seen[1].headers
+    await web.close()
+
+
 # --- crews ---------------------------------------------------------------------------------------------------------
 
 

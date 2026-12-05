@@ -70,22 +70,39 @@ describe("service status and tests", () => {
   it("tests DataForSEO with the free account endpoint, keeps the result, and never returns the login", async () => {
     process.env.DATAFORSEO_LOGIN = "me@example.com";
     process.env.DATAFORSEO_PASSWORD = "secret-password-123";
-    let auth = "";
+    const urls: string[] = [];
+    const auths = new Set<string>();
     const fetchImpl = (async (url: string, init?: RequestInit) => {
-      expect(String(url)).toBe("https://api.dataforseo.com/v3/appendix/user_data");
-      auth = String((init?.headers as Record<string, string>).Authorization);
-      return Response.json({ status_code: 20000, tasks: [{ result: [{ money: { balance: 12.5 } }] }] });
+      urls.push(String(url));
+      auths.add(String((init?.headers as Record<string, string>).Authorization));
+      return String(url).endsWith("/appendix/user_data")
+        ? Response.json({ status_code: 20000, tasks: [{ result: [{ money: { balance: 12.5 } }] }] })
+        : Response.json({ status_code: 20000, tasks: [] });
     }) as typeof fetch;
     const r = await integrations.testIntegration("dataforseo", null, { fetchImpl });
-    expect(r).toEqual({ ok: true, detail: "Login works; balance $12.50." });
-    expect(auth.startsWith("Basic ")).toBe(true);
+    expect(r).toEqual({ ok: true, detail: "Login works; balance $12.50; data requests are accepted." });
+    expect(urls).toEqual(["https://api.dataforseo.com/v3/appendix/user_data", "https://api.dataforseo.com/v3/appendix/status"]);
+    expect([...auths]).toHaveLength(1);
+    expect([...auths][0]!.startsWith("Basic ")).toBe(true);
     expect(JSON.stringify(r)).not.toContain("secret-password-123");
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
     const row = (await integrations.integrationStatuses()).find((x) => x.id === "dataforseo")!;
-    expect(row.lastTest).toMatchObject({ ok: true, detail: "Login works; balance $12.50." });
+    expect(row.lastTest).toMatchObject({ ok: true, detail: "Login works; balance $12.50; data requests are accepted." });
     expect(row.testable).toBe(true);
 
     const refused = await integrations.testIntegration("dataforseo", null, { fetchImpl: (async () => new Response("", { status: 401 })) as typeof fetch });
-    expect(refused).toEqual({ ok: false, detail: "DataForSEO refused the login (401)." });
+    expect(refused).toEqual({ ok: false, detail: "DataForSEO refused the credentials (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)." });
+  });
+
+  it("fails the DataForSEO test for an account DataForSEO has not verified, although the login works", async () => {
+    process.env.DATAFORSEO_LOGIN = "me@example.com";
+    process.env.DATAFORSEO_PASSWORD = "secret-password-123";
+    const verify = "Please verify your account before using the API. You can complete verification in the user panel: https://app.dataforseo.com/ .";
+    const fetchImpl = (async (url: string) =>
+      String(url).endsWith("/appendix/user_data")
+        ? Response.json({ status_code: 20000, tasks: [{ result: [{ money: { balance: 56 } }] }] })
+        : Response.json({ status_code: 40104, status_message: verify }, { status: 403 })) as typeof fetch;
+    const r = await integrations.testIntegration("dataforseo", null, { fetchImpl });
+    expect(r).toEqual({ ok: false, detail: `Login works; balance $56.00, but data requests are refused: DataForSEO 40104: ${verify}` });
   });
 });

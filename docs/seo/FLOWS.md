@@ -88,6 +88,7 @@ flowchart LR
 | `gsc_sync_flow` | CronJob daily 06:10 UTC; "Sync now" | run_job (v1 GSC sync) → record_stats | done |
 | `ga4_sync_flow` | CronJob daily 06:20 UTC; "Sync now" | run_job (v1 GA4 sync) → record_stats | done |
 | `tech_audit_flow` | CronJob Mon 03:00; MCP | run_job (v1 crawler + audit) → record_stats | done |
+| `recommendations_flow`, `keywords_refresh_flow`, `outcomes_flow`, `retention_flow`, `drafts_digest_flow`, `auto_links_flow`, `link_check_flow`, `dataforseo_keywords_flow`, `serp_ranks_flow`, `backlinks_flow`, `ai_visibility_flow` (D-170) | the web app's scheduler from SEO settings (one run per slot, Idempotency-Key `seo:<type>:<slot>`); the Run now buttons; Run; an admin's schedule (no built-in one) | run_job (the web app's SEO job; its log lines come back into the run log) → record_stats | done; no model is called by the flow |
 | `ask_gaps_flow` | CronJob Mon 04:30 | cluster (unanswered questions → "Asked on site" content gaps) | done |
 | `weekly_recommendations_flow` | CronJob Mon 07:00; "Run now" | prepare (freshness → rules → scoring → top N without an open draft → reserve drafts) → fan_out (≤ 2 `optimize_article_flow` at once) | done |
 | `optimize_article_flow` | weekly flow; "Draft/Fix with Claude"; keyword actions; regenerate; MCP | fetch_context → analyze → draft (**Optimization Crew**) → validate_draft → router: ok → save_draft · retry once → draft · fail → failed | **draft awaiting review** |
@@ -316,8 +317,11 @@ schedules (`builtin`, the times the per-flow CronJobs had until 2026-11-19) can 
 Without the table the dispatcher answers 503 and starts nothing. Pause everything with
 `kubectl -n jithendar patch cronjob seo-flow-dispatcher -p '{"spec":{"suspend":true}}'`. While the agent is on the web app's
 in-process scheduler skips these job types (`FLOW_OWNED_JOBS`): gsc_sync, ga4_sync, technical_scan, recommendations,
-drafts_weekly, drafts_poll, report_weekly, report_monthly. Keywords refresh, retention, outcomes and the digest stay in
-the web worker (they are not AI workflows and the brief lists no flow for them).
+drafts_weekly, report_weekly, report_monthly. Every other SEO job (keyword refresh, retention, outcomes, the digest,
+links, DataForSEO, AI visibility, X topic spikes) is still made due by that scheduler from SEO settings, and since
+D-170 it starts the job's own flow instead of queueing it (`src/lib/seo-intel/job-flows.ts`), with the slot as the
+kickoff's Idempotency-Key; if the agent does not answer, the slot is asked for again on the next tick and nothing runs
+in the web worker instead.
 
 ## Internal API (seo-agent :8080, bearer `SEO_AGENT_TOKEN`)
 
