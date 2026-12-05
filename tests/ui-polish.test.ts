@@ -71,3 +71,33 @@ describe("author photo", () => {
     expect(withPhoto("https://evil.example/tracker.png").image).toBeUndefined();
   });
 });
+
+describe("topic counts (UI polish phase 3)", () => {
+  it("says “New topic” rather than “1 article” for a thin topic", async () => {
+    const { topicCountLabel, TOPIC_COUNT_MIN } = await import("@/lib/topic-count");
+    expect(topicCountLabel(0)).toBe("Coverage starting soon");
+    expect(topicCountLabel(1)).toBe("New topic");
+    expect(topicCountLabel(TOPIC_COUNT_MIN - 1)).toBe("New topic");
+    expect(topicCountLabel(TOPIC_COUNT_MIN)).toBe(`${TOPIC_COUNT_MIN} articles`);
+    expect(topicCountLabel(22)).toBe("22 articles");
+  });
+});
+
+describe("hero “Start here” picks (UI polish phase 3)", () => {
+  it("defaults to none for configurations saved before the field existed, and allows at most four article paths", async () => {
+    const { defaultConfig, siteConfigSchema } = await import("@/lib/site-config/schema");
+    const cfg = defaultConfig();
+    const hero = cfg.homepage.sections.find((s) => s.type === "hero")!;
+    expect(hero.type === "hero" && hero.startHere).toEqual([]);
+    const legacy: Record<string, unknown> = { ...hero };
+    delete legacy.startHere;
+    const withSections = (h: object) => ({ ...cfg, homepage: { ...cfg.homepage, sections: cfg.homepage.sections.map((s) => (s.type === "hero" ? h : s)) } });
+    const parsed = siteConfigSchema.safeParse(withSections(legacy));
+    expect(parsed.success).toBe(true);
+    const parsedHero = parsed.success ? parsed.data.homepage.sections.find((s) => s.type === "hero") : undefined;
+    expect(parsedHero && parsedHero.type === "hero" && parsedHero.startHere).toEqual([]);
+    expect(siteConfigSchema.safeParse(withSections({ ...hero, startHere: ["/blog/a", "/news/b"] })).success).toBe(true);
+    expect(siteConfigSchema.safeParse(withSections({ ...hero, startHere: ["/blog/a", "/blog/b", "/blog/c", "/blog/d", "/blog/e"] })).success).toBe(false);
+    expect(siteConfigSchema.safeParse(withSections({ ...hero, startHere: ["https://evil.example/x"] })).success).toBe(false);
+  });
+});

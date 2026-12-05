@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getCategories } from "@/lib/categories";
 import { articlesInCategory } from "@/lib/content";
+import { topicCountLabel } from "@/lib/topic-count";
 import { toneFor } from "./categoryStyle";
 import { ArrowRight, CategoryIcon } from "./icons";
 
@@ -30,7 +31,7 @@ export async function TopicGrid({ only = [], layout = "cards" }: { only?: string
                 <span className="block font-semibold leading-snug text-fg">{c.label}</span>
                 {!compact && <span className="mt-2 hidden flex-1 text-sm leading-6 text-fg-muted sm:line-clamp-3">{c.intro}</span>}
                 <span className={`mt-1 block text-sm text-fg-subtle ${compact ? "" : "sm:mt-4"}`}>
-                  {count > 0 ? `${count} article${count === 1 ? "" : "s"}` : "Coverage starting soon"}
+                  {topicCountLabel(count)}
                 </span>
               </span>
               <ArrowRight className={`h-4 w-4 shrink-0 text-fg-subtle transition-colors group-hover:text-accent-text ${compact ? "" : "sm:hidden"}`} />

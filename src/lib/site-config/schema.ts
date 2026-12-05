@@ -283,6 +283,9 @@ const sectionSchema = z.discriminatedUnion("type", [
     layout: z.enum(["text", "split", "banner"]),
     align: z.enum(["start", "center"]),
     image: banner,
+    // Added 2026-12-05. Up to four hand-picked articles, listed beside a left-aligned, text-only introduction on wide
+    // screens ("Start here"), where the introduction otherwise leaves the right half empty. Empty: nothing is shown.
+    startHere: z.array(z.string().regex(/^\/(blog|news|projects)\/[a-z0-9-]{1,120}$/)).max(4).default([]),
   }),
   z.object({
     ...sectionBase,
@@ -677,6 +680,7 @@ export function defaultConfig(): SiteConfig {
           layout: "text",
           align: "start",
           image: emptyBanner(),
+          startHere: [],
         },
         { id: "latest", type: "latest", hidden: false, spacing: "md", background: "none", heading: "Latest writing", description: "", layout: "featured-grid", count: 7, collections: ["blog", "news"], showViewAll: true },
         {

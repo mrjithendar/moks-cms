@@ -9,7 +9,7 @@ import { TopicGrid } from "@/components/TopicGrid";
 import { buttonClass } from "@/components/ui/form";
 import { UserAvatar } from "@/components/UserAvatar";
 import { getCategoryMap } from "@/lib/categories";
-import { getAuthor, getPublishedContent, type Article } from "@/lib/content";
+import { getAuthor, getPublishedContent, readingTimeMinutes, type Article } from "@/lib/content";
 import { homeListing } from "@/lib/pages/listings";
 import { SECTION_TYPES, type Section, type SiteConfig } from "@/lib/site-config/schema";
 import { socialLabel } from "@/lib/social-label";
@@ -72,12 +72,63 @@ function ButtonLink({ href, label, variant }: { href: string; label: string; var
   );
 }
 
+/**
+ * A quieter call to action: a text link with an arrow. The introduction's third link always looks like this, and its
+ * second on phones, so a phone's first screen has one button and reaches the content sooner.
+ */
+function TextLink({ href, label, className = "" }: { href: string; label: string; className?: string }) {
+  if (!href || !label) return null;
+  const cls = `inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-accent-text hover:underline ${className}`;
+  const body = (
+    <>
+      {href.endsWith(".xml") && <RssIcon className="h-4 w-4" />}
+      {label} <ArrowRight className="h-4 w-4" />
+    </>
+  );
+  return href.startsWith("/") && !href.endsWith(".xml") ? (
+    <Link href={href} className={cls}>
+      {body}
+    </Link>
+  ) : (
+    <a href={href} className={cls} rel={href.startsWith("/") ? undefined : "noopener"}>
+      {body}
+    </a>
+  );
+}
+
+/** "Start here": hand-picked articles beside a text-only introduction on wide screens (hero.startHere). */
+async function StartHere({ items }: { items: Article[] }) {
+  const cats = await getCategoryMap();
+  return (
+    <nav aria-labelledby="start-here-title" className="hidden rounded-xl border border-line bg-surface-muted p-6 lg:block">
+      <h2 id="start-here-title" className="eyebrow">
+        Start here
+      </h2>
+      <ol className="mt-4 divide-y divide-line">
+        {items.map((a) => (
+          <li key={a.path}>
+            <Link href={a.path} className="group block py-3.5 first:pt-0">
+              <span className="block text-sm text-fg-subtle">
+                {cats.get(a.frontmatter.category)?.label ?? a.frontmatter.category} · {readingTimeMinutes(a.body)} min read
+              </span>
+              <span className="mt-1 block font-semibold leading-snug text-fg group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4">{a.frontmatter.title}</span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 const HERO_HEIGHT = { sm: "min-h-[18rem]", md: "min-h-[24rem] sm:min-h-[28rem]", lg: "min-h-[28rem] sm:min-h-[36rem]" };
 
-function Hero({ s }: { s: Of<"hero"> }) {
+function Hero({ s, ctx }: { s: Of<"hero">; ctx: Ctx }) {
   const banner = s.layout === "banner" && !!s.image.desktop;
   const split = s.layout === "split" && !!s.image.desktop;
   const center = s.align === "center" && !split;
+  // Only published articles: a pick that is unpublished or deleted drops out, and with none left nothing is shown.
+  const byPath = new Map(ctx.articles.map((a) => [a.path, a]));
+  const startHere = s.layout === "text" && !center ? s.startHere.map((p) => byPath.get(p)).filter((a): a is Article => !!a) : [];
   const text = (
     <div className={`max-w-5xl ${center ? "mx-auto text-center" : ""}`}>
       {s.eyebrow && <p className="eyebrow">{s.eyebrow}</p>}
@@ -86,10 +137,17 @@ function Hero({ s }: { s: Of<"hero"> }) {
       </h1>
       {s.subtitle && <p className={`mt-5 max-w-3xl text-[1.0625rem] leading-relaxed text-fg-muted text-pretty sm:text-lg ${center ? "mx-auto" : ""}`}>{s.subtitle}</p>}
       {(s.primary.href || s.secondary.href || s.tertiary.href) && (
-        <div className={`mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap ${center ? "sm:justify-center" : ""}`}>
+        <div className={`mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 sm:gap-x-3 ${center ? "justify-center" : ""}`}>
           <ButtonLink href={s.primary.href} label={s.primary.label} variant="primary" />
-          <ButtonLink href={s.secondary.href} label={s.secondary.label} variant="secondary" />
-          <ButtonLink href={s.tertiary.href} label={s.tertiary.label} variant="secondary" />
+          {s.secondary.href && s.secondary.label && (
+            <>
+              <span className="hidden sm:contents">
+                <ButtonLink href={s.secondary.href} label={s.secondary.label} variant="secondary" />
+              </span>
+              <TextLink href={s.secondary.href} label={s.secondary.label} className="sm:hidden" />
+            </>
+          )}
+          <TextLink href={s.tertiary.href} label={s.tertiary.label} className="sm:ml-3" />
         </div>
       )}
     </div>
@@ -116,6 +174,11 @@ function Hero({ s }: { s: Of<"hero"> }) {
               className={`h-auto w-full rounded-xl border border-line ${s.image.desktop!.fit === "contain" ? "object-contain" : "object-cover"}`}
               style={{ objectPosition: `${s.image.desktop!.focalX}% ${s.image.desktop!.focalY}%` }}
             />
+          </div>
+        ) : startHere.length > 0 ? (
+          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-16">
+            {text}
+            <StartHere items={startHere} />
           </div>
         ) : (
           text
@@ -307,7 +370,7 @@ export async function HomeSections({ config }: { config: SiteConfig }) {
       {visible.map((s) => {
         switch (s.type) {
           case "hero":
-            return <Hero key={s.id} s={s} />;
+            return <Hero key={s.id} s={s} ctx={ctx} />;
           case "latest":
             return <Latest key={s.id} s={s} ctx={ctx} />;
           case "featured":

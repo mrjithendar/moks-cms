@@ -33,9 +33,9 @@ function FooterLink({ l, className }: { l: FooterItem; className: string }) {
   );
 }
 
-function Column({ title, links, wide }: { title: string; links: FooterItem[]; wide: boolean }) {
+function Column({ title, links, wide, span = false }: { title: string; links: FooterItem[]; wide: boolean; span?: boolean }) {
   return (
-    <nav aria-label={title}>
+    <nav aria-label={title} className={span ? "lg:col-span-2" : undefined}>
       <h2 className="text-sm font-semibold text-fg">{title}</h2>
       <ul className={`mt-3 grid gap-x-6 sm:mt-4 ${wide ? "grid-cols-2" : ""}`}>
         {links.map((l) => (
@@ -115,7 +115,14 @@ export async function SiteFooter() {
   );
 
   const showColumns = f.preset !== "simple" && columns.length > 0;
-  const gridCols = ["", "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(2,minmax(0,1fr))]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]"][columns.length] ?? "";
+  // A long column (more than six links, e.g. every topic) is set in two inner columns; it gets two tracks of the grid
+  // so the links are not squeezed into one track and wrapped ("DevOps, SRE & / Platform / Engineering"). Only while
+  // the row still fits in four tracks; otherwise every column takes one track, as before.
+  const longCol = (c: { links: unknown[] }) => c.links.length > 6;
+  const tracks = columns.reduce((n, c) => n + (longCol(c) ? 2 : 1), 0);
+  const widen = tracks <= 4;
+  const units = widen ? tracks : columns.length;
+  const gridCols = ["", "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(2,minmax(0,1fr))]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))]", "lg:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]"][units] ?? "";
 
   return (
     <footer className={`relative isolate mt-section border-t border-line ${bg} ${inverse ? "chrome-inverse" : ""}`} style={style}>
@@ -135,7 +142,8 @@ export async function SiteFooter() {
         ) : (
           <div className={`grid gap-10 sm:grid-cols-2 lg:gap-12 ${showColumns ? gridCols : ""}`}>
             {brand && <div className="sm:col-span-2 lg:col-span-1">{brand}</div>}
-            {showColumns && columns.map((c) => <Column key={c.title} title={c.title} links={c.links} wide={c.links.length > 6} />)}
+            {showColumns &&
+              columns.map((c) => <Column key={c.title} title={c.title} links={c.links} wide={longCol(c)} span={widen && longCol(c)} />)}
           </div>
         )}
         <div className={`mt-10 flex flex-col gap-5 border-t border-line pt-6 text-sm text-fg-subtle lg:flex-row lg:items-center ${centered ? "items-center text-center lg:justify-center" : "lg:justify-between"}`}>

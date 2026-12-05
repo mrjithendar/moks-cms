@@ -682,6 +682,7 @@ const guides: GuideEntry[] = [
     keywords: ["theme", "design", "colours", "colors", "fonts", "logo", "header", "footer", "menu", "navigation", "homepage", "maintenance", "branding"],
     body: [
       "Change the public site without code: general details, branding (logos, favicon, share image), header, navigation menus, footer, typography and colours (with live contrast ratios), the homepage sections, blog listings and the Hire me page.",
+      "Homepage → Introduction: the main button is the one call to action drawn as a filled button; the third link (and the second, on phones) is a text link, so a phone's first screen reaches the articles. With the text-only layout, left-aligned, “Start here” articles (up to four, picked like hand-picked articles) are listed beside the introduction on wide screens. Topics with fewer than three articles say “New topic” instead of a count.",
       "Changes go into a private draft that you preview on the real pages, then publish explicitly. History lets you roll back, and settings can be exported and imported.",
       "General also holds the site's identity and turns comments, reader sign-up, the contact form, the public user guide and maintenance mode on or off. Settings → General shows these as readers see them now and links here to change them; Settings → Appearance & theme lists the editor's parts.",
       "SEO & integrations holds the homepage title, the title separator and the title and description templates for each type of page, with a search-result preview of each.",
