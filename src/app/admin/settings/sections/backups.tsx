@@ -48,7 +48,7 @@ export default async function BackupsSection() {
             </Alert>
           </div>
         )}
-        <form action={general} className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-4">
+        <form action={general} className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
           <Field label="Built-in schedule" htmlFor="schedule">
             <Select id="schedule" name="schedule" defaultValue={b.schedule}><option value="off">Off (manual only)</option><option value="daily">Daily</option><option value="weekly">Weekly</option></Select>
           </Field>
@@ -59,7 +59,7 @@ export default async function BackupsSection() {
           <Field label="Keep the newest" htmlFor="retention" hint="Per type: full, database only, before a restore."><Input id="retention" name="retention" type="number" min={1} max={365} defaultValue={b.retention} /></Field>
           <Field label="Delete backups older than (days)" htmlFor="maxAgeDays" optional hint="Empty: no age limit. The newest of each type is always kept."><Input id="maxAgeDays" name="maxAgeDays" type="number" min={1} max={3650} defaultValue={b.maxAgeDays ?? ""} /></Field>
           <Field label="Largest backup allowed (MB)" htmlFor="maxSizeMb" optional hint="Empty: no limit. A backup expected to be larger does not start."><Input id="maxSizeMb" name="maxSizeMb" type="number" min={1} defaultValue={b.maxSizeMb ?? ""} /></Field>
-          <div className="space-y-1 xl:col-span-4">
+          <div className="space-y-1 sm:col-span-2">
             <label className="flex items-center gap-2 text-sm font-medium text-fg">
               <input type="checkbox" name="encrypt" defaultChecked={b.encrypt} /> Encrypt backups stored in R2 (AES-256)
             </label>
@@ -70,14 +70,14 @@ export default async function BackupsSection() {
               {b.legacyPassphrase ? " A passphrase set before 2026-11-18 is still kept, only to restore the older backups made with it." : ""}
             </p>
           </div>
-          <div className="xl:col-span-4"><Button type="submit">Save</Button></div>
+          <div className="sm:col-span-2"><Button type="submit">Save</Button></div>
         </form>
       </Card>
 
       <Card>
         <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold text-fg">Storage bucket (Cloudflare R2 or Amazon S3)</h2><StatusPill status={b.r2?.enabled ? "ok" : b.r2 ? "read" : "not configured"} /></div>
         <p className="mb-4 text-sm text-fg-muted">
-          Backups use the storage account and keys from <Link href={settingsHref("media-storage")} className="link">Settings → Media &amp; storage</Link> (Cloudflare R2 or Amazon S3) and are written to{" "}
+          Backups use the storage account and keys from <Link href={settingsHref("media-storage")} className="link">Settings → Integrations → Cloudflare R2 / Amazon S3</Link> and are written to{" "}
           <code className="text-xs">{BACKUP_ROOT}/</code> in the bucket below. A separate private bucket is recommended: anything in a bucket with a public custom domain can be
           fetched by URL (backups are encrypted, but keep them private anyway). The key must be able to read and write objects in that bucket.
         </p>

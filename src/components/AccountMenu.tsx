@@ -24,10 +24,12 @@ export function AccountMenu() {
   if (!data) {
     // On the login page itself, "Sign in" would only reload it.
     if (pathname === "/login") return null;
+    // An outlined control, not a filled accent button: most visitors are readers, and a solid blue "Sign in" in every
+    // header competed with the page's own calls to action. Semantic colours keep it legible on inverse headers too.
     return (
       <Link
         href={loginHref(pathname)}
-        className="inline-flex h-9 items-center rounded-lg bg-accent px-3.5 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover"
+        className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg transition-colors hover:bg-surface-sunken"
       >
         Sign in
       </Link>

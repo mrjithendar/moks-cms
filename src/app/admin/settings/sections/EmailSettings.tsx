@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { StatusPill } from "@/components/admin/ui";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Alert, Button, Field, Input, Select } from "@/components/ui/form";
 import type { EmailSummary, Provider, SendingProvider } from "@/lib/mail";
+import { settingsHref } from "@/lib/settings-areas";
 import { saveEmailAction, testEmailAction, type EmailFormState } from "./email-actions";
 
 const LABELS: Record<Provider, string> = { disabled: "Disabled", smtp: "SMTP", mailgun: "Mailgun", ses: "Amazon SES" };
@@ -169,7 +171,13 @@ export function EmailSettings({ initial, adminEmail, part = "all" }: { initial: 
       )}
 
       {part === "test" && (provider === "disabled" || !summary.providers[provider].configured) && (
-        <p className="text-sm text-fg-muted">Save a provider first (the Provider section); then send a test with its saved settings here.</p>
+        <p className="text-sm text-fg-muted">
+          Save a provider first in{" "}
+          <Link href={settingsHref("email")} className="link">
+            Settings → Integrations → Email delivery
+          </Link>
+          ; then send a test with its saved settings here.
+        </p>
       )}
       {part !== "provider" && provider !== "disabled" && summary.providers[provider].configured && (
         <form onSubmit={submitWith(test)} className={`space-y-4 ${part === "all" ? "border-t border-line pt-6" : ""}`}>

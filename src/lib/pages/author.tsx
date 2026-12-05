@@ -11,6 +11,7 @@ import { Pagination } from "@/components/Pagination";
 import { getAuthor, type Article, type Paged } from "@/lib/content";
 import { compileMdx } from "@/lib/mdx/compile";
 import { breadcrumbLd, profilePageLd } from "@/lib/seo/jsonld";
+import { socialLabel } from "@/lib/social-label";
 import { listingMetadata } from "./listing";
 import { authorListing } from "./listings";
 
@@ -18,9 +19,6 @@ export async function authorMetadata(slug: string, page = 1): Promise<Metadata> 
   return listingMetadata(await authorListing(slug), page);
 }
 
-function hostLabel(url: string): string {
-  return new URL(url).hostname.replace(/^www\./, "");
-}
 
 export async function AuthorProfilePage({ slug, paged }: { slug: string; paged: Paged<Article> }) {
   const listing = await authorListing(slug);
@@ -53,7 +51,7 @@ export async function AuthorProfilePage({ slug, paged }: { slug: string; paged: 
                 >
                   {url.includes("github.com") && <GitHubIcon className="h-4 w-4" />}
                   {url.includes("linkedin.com") && <LinkedInIcon className="h-4 w-4" />}
-                  {hostLabel(url)}
+                  {socialLabel(url)}
                 </a>
               </li>
             ))}

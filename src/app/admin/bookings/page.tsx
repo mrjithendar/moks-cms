@@ -37,7 +37,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Fla
       {!env.CAL_WEBHOOK_SECRET && (
         <Card>
           <p className="text-sm text-fg-muted">
-            Not connected yet. Add the webhook secret in <Link href={settingsHref("calcom")} className="link">Settings → Payments &amp; bookings → Cal.com bookings</Link>, which also
+            Not connected yet. Add the webhook secret in <Link href={settingsHref("calcom")} className="link">Settings → Integrations → Cal.com</Link>, which also
             shows the subscriber URL to give Cal.com.
           </p>
         </Card>
@@ -80,7 +80,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Fla
           </Card>
         ))}
       </div>
-      <SettingsElsewhere href={settingsHref("calcom")}>the Cal.com webhook secret is in Settings → Payments &amp; bookings → Cal.com bookings.</SettingsElsewhere>
+      <SettingsElsewhere href={settingsHref("calcom")}>the Cal.com webhook secret is in Settings → Integrations → Cal.com.</SettingsElsewhere>
     </>
   );
 }

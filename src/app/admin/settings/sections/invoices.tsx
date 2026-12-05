@@ -100,7 +100,7 @@ export default async function InvoicesSection() {
               <span className="font-medium">Add a Razorpay payment link to every invoice</span>
               <span className="block text-fg-muted">
                 The client gets a Pay button and the invoice is marked paid when Razorpay confirms the payment. Uses the keys in{" "}
-                <Link href={settingsHref("razorpay")} className="link">Settings → Payments &amp; bookings → Razorpay</Link>. Switch it off to send invoices that are paid by bank transfer only.
+                <Link href={settingsHref("razorpay")} className="link">Settings → Integrations → Razorpay</Link>. Switch it off to send invoices that are paid by bank transfer only.
               </span>
             </span>
           </label>

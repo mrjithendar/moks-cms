@@ -51,7 +51,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Fla
         <Card>
           <p className="text-sm text-fg-muted">
             {!keys.keyId || !keys.keySecret ? "Not connected yet: add the Key ID and Key secret" : "Add the webhook secret"} in{" "}
-            <Link href={settingsHref("razorpay")} className="link">Settings → Payments &amp; bookings → Razorpay</Link>, which also shows the webhook URL and its events. Then switch on
+            <Link href={settingsHref("razorpay")} className="link">Settings → Integrations → Razorpay</Link>, which also shows the webhook URL and its events. Then switch on
             paid calls in <Link href="/admin/appearance?section=hireMe" className="link">Appearance → Hire me</Link>.
           </p>
         </Card>
@@ -99,7 +99,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Fla
           </Card>
         ))}
       </div>
-      <SettingsElsewhere href={settingsHref("razorpay")}>the Razorpay keys and webhook are in Settings → Payments &amp; bookings → Razorpay.</SettingsElsewhere>
+      <SettingsElsewhere href={settingsHref("razorpay")}>the Razorpay keys and webhook are in Settings → Integrations → Razorpay.</SettingsElsewhere>
     </>
   );
 }
