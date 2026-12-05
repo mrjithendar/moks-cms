@@ -50,6 +50,12 @@ class JobInput(_In):
     slot: str | None = Field(default=None, max_length=40, pattern=r"^[0-9A-Za-z:_-]+$")
 
 
+class QueueInput(_In):
+    """A queue flow (app/flows/queue.py, D-171): at most this many jobs in one run (empty: the flow's own cap)."""
+
+    limit: int | None = Field(default=None, ge=1, le=200)
+
+
 class WeeklyInput(_In):
     limit: int | None = Field(default=None, ge=1, le=25)
 
@@ -137,6 +143,13 @@ class JobState(RunState):
     job_type: str = ""
     slot: str | None = None
     result: dict[str, Any] = Field(default_factory=dict)
+
+
+class QueueState(RunState):
+    limit: int | None = None
+    kind: str = ""
+    # {"done": n, "retry": n, "failed": n, "lost": n, "jobs": [{id, outcome, attempt, error?}, …]} (the run's output)
+    results: dict[str, Any] = Field(default_factory=dict)
 
 
 class WeeklyState(RunState):

@@ -389,7 +389,8 @@ describe("wiring", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 
   it("runs bulk batches on the job queue and checks staff in every action", () => {
-    expect(read("src/lib/scheduler.ts")).toContain("[ALT_JOB_KIND]: altTextJobHandler()");
+    // The queue's handlers: the worker's, and in crewai mode alt_text_flow's through the queue callback (D-171).
+    expect(read("src/lib/queue-flows.ts")).toContain("[ALT_JOB_KIND]: altTextJobHandler()");
     const actions = read("src/app/admin/media/alt-text-actions.ts");
     // Each exported action's signature is one line; its first statement checks the session.
     const exported = actions.split("\nexport async function ").slice(1).map((chunk) => chunk.split("\n"));
