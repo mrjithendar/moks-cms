@@ -6,7 +6,8 @@ import { Button, type ButtonVariant } from "@/components/ui/form";
 
 /**
  * Calls an /api/admin/seo endpoint with a JSON body and refreshes the page. Shows the API's own message (errors
- * are already redacted server-side). `confirm` asks first for anything that queues heavy work.
+ * are already redacted server-side). `confirm` asks first for anything that queues heavy work. When the answer names
+ * a page (`href`, e.g. the CrewAI run a Run now started, D-170), the message links to it unless `followHref` opens it.
  */
 export function ApiButton({ url, method = "POST", body, label, confirm, variant = "secondary", size = "sm", followHref, onDone }: {
   url: string;
@@ -21,7 +22,7 @@ export function ApiButton({ url, method = "POST", body, label, confirm, variant 
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
   return (
     <span className="inline-flex flex-col gap-1">
       <Button
@@ -38,7 +39,8 @@ export function ApiButton({ url, method = "POST", body, label, confirm, variant 
             const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; reference?: string; href?: string };
             if (!res.ok) setMsg({ ok: false, text: [data.error ?? `HTTP ${res.status}`, ...(data.issues ?? [])].join(" ") + (data.reference ? ` (ref ${data.reference})` : "") });
             else {
-              setMsg({ ok: true, text: "Done." });
+              const href = typeof data.href === "string" && data.href.startsWith("/") ? data.href : undefined;
+              setMsg(href && !followHref ? { ok: true, text: "Started.", href } : { ok: true, text: "Done." });
               onDone?.(data);
               if (followHref && typeof data.href === "string" && data.href.startsWith("/")) router.push(data.href);
               else router.refresh();
@@ -52,7 +54,19 @@ export function ApiButton({ url, method = "POST", body, label, confirm, variant 
       >
         {label}
       </Button>
-      {msg && <span role="status" className={`text-xs ${msg.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{msg.text}</span>}
+      {msg && (
+        <span role="status" className={`text-xs ${msg.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>
+          {msg.text}
+          {msg.href && (
+            <>
+              {" "}
+              <a href={msg.href} className="underline">
+                Open the run
+              </a>
+            </>
+          )}
+        </span>
+      )}
     </span>
   );
 }

@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { AgentError, kickoff } from "@/lib/seo-agent/client";
-import { orchestrator } from "@/lib/seo-agent/endpoint";
+import { startSeoJob } from "@/lib/seo-intel/job-flows";
 import { backfillRange, enqueueSeoJob, type JobType } from "@/lib/seo-intel/jobs";
 import { json, parse, seoRoute } from "@/lib/seo-intel/http";
 
@@ -28,18 +27,11 @@ export const POST = seoRoute("sync", { mutating: true, rate: { max: 5, windowSec
       const range = backfillRange(b.months ?? 16);
       const type: JobType = src === "gsc" ? "gsc_backfill" : "ga4_backfill";
       queued.push({ type, ...range, queued: await enqueueSeoJob({ type, trigger: "backfill", ...range, actor: ctx.actor.label }) });
-    } else if ((await orchestrator()) === "crewai") {
-      const type: JobType = src === "gsc" ? "gsc_sync" : "ga4_sync";
-      try {
-        const r = await kickoff(src === "gsc" ? "gsc_sync_flow" : "ga4_sync_flow", {}, { actor: ctx.actor.label });
-        queued.push({ type, queued: !r.existing, runId: r.run_id } );
-      } catch (e) {
-        if (!(e instanceof AgentError)) throw e;
-        queued.push({ type, queued: false, error: e.message } );
-      }
     } else {
+      // gsc_sync_flow / ga4_sync_flow while the SEO agent is on, the web worker otherwise (job-flows.ts, D-170).
       const type: JobType = src === "gsc" ? "gsc_sync" : "ga4_sync";
-      queued.push({ type, queued: await enqueueSeoJob({ type, trigger: "manual", actor: ctx.actor.label }, `seo:${type}:manual`) });
+      const r = await startSeoJob({ type, trigger: "manual", actor: ctx.actor.label }, { dedupeKey: `seo:${type}:manual` });
+      queued.push({ type, queued: r.queued, ...(r.runId ? { runId: r.runId } : {}), ...(r.error ? { error: r.error } : {}) });
     }
   }
   await ctx.audit(b.mode === "backfill" ? "sync.backfill" : "sync.now", b.source, { queued });

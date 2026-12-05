@@ -14,7 +14,7 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
   const d = await syncHistory(50, offset, sp.jobType);
   return (
     <>
-      <AdminHeader title="Data sync" description="Every scheduled, manual and backfill run: window, status, rows written, Google API requests, retries and errors. Queued runs start within about 30 seconds." />
+      <AdminHeader title="Data sync" description="Every scheduled, manual and backfill run: window, status, rows written, Google API requests, retries and errors. While the SEO agent is on, each job runs as a CrewAI flow run: its run page has the job's log and trace." />
       <Section title="Run now" description="Sync now re-fetches the trailing window (default 4 days, which also corrects provisional data). Backfill fetches up to 16 months in resumable slices; it never runs on a schedule.">
         <Card>
           <div className="flex flex-wrap gap-3">
@@ -31,7 +31,15 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
               <tr key={r.id}>
                 <td className={`${td} whitespace-nowrap`}>{fmtWhen(r.startedAt)}</td>
                 <td className={td}>{r.jobType}</td>
-                <td className={td}>{r.trigger}{r.actor ? <span className="block text-xs text-fg-subtle">{r.actor}</span> : null}</td>
+                <td className={td}>
+                  {r.trigger}
+                  {r.actor ? <span className="block text-xs text-fg-subtle">{r.actor}</span> : null}
+                  {r.flowRunId ? (
+                    <a href={`/admin/crewai/runs/${r.flowRunId}`} className="block text-xs underline">
+                      CrewAI run
+                    </a>
+                  ) : null}
+                </td>
                 <td className={`${td} whitespace-nowrap`}>{r.window ?? "—"}</td>
                 <td className={td}><StatusPill status={tone(r.status)} /> <span className="text-xs">{r.status}</span></td>
                 <td className={`${td} tabular-nums`}>{r.rows}</td>

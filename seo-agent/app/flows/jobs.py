@@ -1,12 +1,16 @@
-"""gsc_sync_flow, ga4_sync_flow, tech_audit_flow: data-only flows (no LLM) around the existing v1 job runner.
+"""The SEO jobs' flows: data-only flows (no LLM) around the web app's job runner.
 
-lock (the run manager's advisory lock) → run the existing job in the web app (`runSeoJob`: Search Console sync,
-GA4 sync, or the SSRF-safe crawler + audit; it keeps its own per-type lease, seo_sync_jobs row and metrics) →
-record its stats on the run. The slot (e.g. the date) makes a scheduled run idempotent: the web app skips a job
-type whose scheduled run for that slot already exists, so the CronJob and the legacy scheduler can never both run it.
+gsc_sync_flow, ga4_sync_flow and tech_audit_flow since v4; since D-170 every other SEO job as well (recommendations,
+keyword refresh, outcomes, retention, drafts digest, automatic links, broken links, the three DataForSEO jobs and AI
+visibility), so every SEO job the site runs is a CrewAI flow run with a log and a trace.
 
-The run log says which job it asked for and what came back: rows written, the date range, a partial or skipped run
-and why, the error.
+lock (the run manager's advisory lock) → run the existing job in the web app (`runSeoJob`: it keeps its own per-type
+lease, seo_sync_jobs row and metrics) → record its stats on the run. The slot (e.g. the date) makes a scheduled run
+idempotent: the web app skips a job type whose scheduled run for that slot already exists.
+
+The run log says which job it asked for, every line the job logged in the web app while it ran (D-170: the web app
+returns them with the result), and what came back: rows written, the date range, a partial or skipped run and why, the
+error. A job that calls a model (AI visibility, the optional recommendation suggestions) does so in the web app.
 """
 
 from __future__ import annotations
@@ -28,7 +32,20 @@ JOB_WORDS = {
     "gsc_sync": "the Search Console sync (clicks, impressions and positions per page and query, into seo_gsc_* tables)",
     "ga4_sync": "the Google Analytics 4 sync (sessions and engagement per page, into seo_ga4_* tables)",
     "technical_scan": "the technical audit (crawls the site's pages and records their issues)",
+    "recommendations": "the SEO recommendation rules (on the latest Search Console, GA4 and audit data)",
+    "keywords_refresh": "the keyword refresh (query clusters, intent of new queries, tracked-keyword alerts)",
+    "outcomes": "the outcome measurement (what recommendations, drafts and calendar articles achieved)",
+    "retention": "the data retention clean-up (SEO data, job history and run history past their retention)",
+    "drafts_digest": "the drafts digest e-mail (drafts waiting for review)",
+    "auto_links": "the automatic internal links (the link rules in SEO settings)",
+    "link_check": "the broken link check (links in published articles)",
+    "dataforseo_keywords": "the DataForSEO keyword metrics (search volume, difficulty, CPC and intent of stale queries)",
+    "serp_ranks": "the DataForSEO live Google ranks (every tracked keyword)",
+    "backlinks": "the DataForSEO backlinks snapshot (the site's referring domains)",
+    "ai_visibility": "the AI visibility check (the tracked prompts asked to AI assistants)",
 }
+LEVELS = {"debug": logging.DEBUG, "info": logging.INFO, "warn": logging.WARNING, "error": logging.ERROR}
+MAX_LINES = 200
 STATUS_WORDS = {"succeeded": "succeeded", "partial": "partly done (the next run carries on)", "failed": "failed", "skipped": "skipped"}
 
 
@@ -46,6 +63,26 @@ def job_result(job: str, r: dict[str, Any]) -> str:
     if r.get("error"):
         out += f". {'Error' if st == 'failed' else 'Note'}" + (f" ({r['errorCode']})" if r.get("errorCode") else "") + f": {str(r['error'])[:300]}"
     return out
+
+
+def relay_job_lines(job: str, r: dict[str, Any]) -> int:
+    """The log lines the web app wrote while it ran the job (POST /jobs/run `lines`, D-170), into this run's log, in
+    order, at their own level: "web app: DataForSEO request refused (status 403, code 40104)". Returns how many."""
+    lines = r.get("lines")
+    n = 0
+    for line in lines[:MAX_LINES] if isinstance(lines, list) else []:
+        if not isinstance(line, dict) or not str(line.get("msg") or "").strip():
+            continue
+        raw = line.get("fields")
+        fields: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        said = ", ".join(f"{k} {v}" for k, v in list(fields.items())[:12] if isinstance(v, str | int | float | bool))
+        msg = str(line["msg"]).strip()[:1000]
+        log.log(LEVELS.get(str(line.get("level")), logging.INFO), f"web app: {msg}" + (f" ({said})" if said else ""), extra={"event": "job_log", "job": job, "web_time": str(line.get("time") or "")[:40]})
+        n += 1
+    dropped = int(r.get("droppedLines") or 0)
+    if dropped:
+        log.info(f"web app: {narrate.count(dropped, 'more line')} of this job not shown here (the web app's own logs have them)", extra={"event": "job_log_dropped", "job": job, "dropped": dropped})
+    return n
 
 
 def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
@@ -68,6 +105,7 @@ def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
                     extra={"event": "job_requested", "job": self.JOB, "slot": slot, "trigger": trigger},
                 )
                 r = await self.retry(lambda: self.deps.web.run_job(self.JOB, slot, trigger))
+                relay_job_lines(self.JOB, r)
                 st = str(r.get("status") or "")
                 log.log(logging.WARNING if st == "failed" else logging.INFO, job_result(self.JOB, r), extra={"event": "job_result", "job": self.JOB, "status": st, "rows": r.get("rows")})
                 self.state.result = {k: r.get(k) for k in ("id", "status", "rows", "error", "errorCode", "window", "correlationId", "skipped")}
@@ -90,3 +128,24 @@ def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
 GscSyncFlow = _job_flow("gsc_sync_flow", "gsc_sync")
 Ga4SyncFlow = _job_flow("ga4_sync_flow", "ga4_sync")
 TechAuditFlow = _job_flow("tech_audit_flow", "technical_scan")
+# D-170: every other SEO job (moks-cms src/lib/seo-intel/job-flows.ts JOB_FLOWS; the web app starts them).
+RecommendationsFlow = _job_flow("recommendations_flow", "recommendations")
+KeywordsRefreshFlow = _job_flow("keywords_refresh_flow", "keywords_refresh")
+OutcomesFlow = _job_flow("outcomes_flow", "outcomes")
+RetentionFlow = _job_flow("retention_flow", "retention")
+DraftsDigestFlow = _job_flow("drafts_digest_flow", "drafts_digest")
+AutoLinksFlow = _job_flow("auto_links_flow", "auto_links")
+LinkCheckFlow = _job_flow("link_check_flow", "link_check")
+DataForSeoKeywordsFlow = _job_flow("dataforseo_keywords_flow", "dataforseo_keywords")
+SerpRanksFlow = _job_flow("serp_ranks_flow", "serp_ranks")
+BacklinksFlow = _job_flow("backlinks_flow", "backlinks")
+AiVisibilityFlow = _job_flow("ai_visibility_flow", "ai_visibility")
+
+# flow name → (class, job type): app/flows/__init__.py registers each.
+JOB_FLOW_CLASSES: dict[str, tuple[type[SeoFlow[JobState]], str]] = {
+    cls.FLOW: (cls, cls.JOB)  # type: ignore[attr-defined]
+    for cls in (
+        GscSyncFlow, Ga4SyncFlow, TechAuditFlow, RecommendationsFlow, KeywordsRefreshFlow, OutcomesFlow, RetentionFlow, DraftsDigestFlow,
+        AutoLinksFlow, LinkCheckFlow, DataForSeoKeywordsFlow, SerpRanksFlow, BacklinksFlow, AiVisibilityFlow,
+    )
+}

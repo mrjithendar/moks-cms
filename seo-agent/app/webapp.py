@@ -154,8 +154,12 @@ class HttpWebApp:
     async def _req(self, method: str, path: str, **kw: Any) -> Any:
         started = time.monotonic()
         try:
-            # traceparent: the web app's handling of this call joins the flow run's trace.
-            r = await self.client.request(method, path, headers=tracing.inject(dict(kw.pop("headers", None) or {})), **kw)
+            # traceparent: the web app's handling of this call joins the flow run's trace. X-Flow-Run-Id: which run
+            # asked (D-170), so what the web app records for it (an SEO job's row) can point back to the run.
+            headers = tracing.inject(dict(kw.pop("headers", None) or {}))
+            if (run_id := CURRENT_RUN_ID.get()) is not None:
+                headers.setdefault("X-Flow-Run-Id", str(run_id))
+            r = await self.client.request(method, path, headers=headers, **kw)
         except httpx.HTTPError as e:
             _said(method, path, 0, started, error=f"unreachable ({type(e).__name__})")
             raise WebAppError(0, f"{type(e).__name__}", "unreachable") from e

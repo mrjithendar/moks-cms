@@ -386,7 +386,7 @@ export async function syncHistory(limit = 50, offset = 0, jobType?: string) {
   const db = await getDb();
   const filter = jobType && /^[a-z0-9_]{1,40}$/.test(jobType) ? sql`where job_type = ${jobType}` : sql``;
   const rows = await q<Record<string, unknown>>(db, sql`
-    select id, job_type, trigger, window_start::text, window_end::text, status, started_at, finished_at, rows_written, api_requests, retries, error, error_code, correlation_id, actor, count(*) over ()::int as total
+    select id, job_type, trigger, window_start::text, window_end::text, status, started_at, finished_at, rows_written, api_requests, retries, error, error_code, correlation_id, actor, detail->>'flowRunId' as flow_run_id, count(*) over ()::int as total
     from seo_sync_jobs ${filter} order by started_at desc limit ${Math.min(100, Math.max(1, limit))} offset ${Math.max(0, offset)}`);
   return {
     total: Number(rows[0]?.total ?? 0),
@@ -405,6 +405,8 @@ export async function syncHistory(limit = 50, offset = 0, jobType?: string) {
       errorCode: (r.error_code as string | null) ?? null,
       correlationId: String(r.correlation_id),
       actor: (r.actor as string | null) ?? null,
+      /** The CrewAI run that ran this job (D-170), when a flow asked for it. */
+      flowRunId: typeof r.flow_run_id === "string" && /^[0-9a-f-]{36}$/.test(r.flow_run_id) ? r.flow_run_id : null,
     })),
   };
 }

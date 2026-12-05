@@ -275,7 +275,12 @@ def test_the_default_schedules_name_flows_a_schedule_may_start() -> None:
     # custom_flow (crew-jobs plan PR 6) and seo_intel_sync_flow (moks-rag, 2026-11-26) are scheduled by an admin's own
     # schedule rows, never by a built-in one; so are rag_reindex_flow (D-107), x_topic_spikes_flow (D-140) and backup_flow (D-108: the site's crewconfig).
     # image and video generation (D-112) can be scheduled with an admin's own inputs, never by a built-in schedule.
-    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
+    # The SEO jobs' own flows (D-170) are started by the web app's scheduler from the owner's SEO settings (one run per
+    # slot, the slot as idempotency key): no built-in schedule row either; an admin may still add one.
+    from app.flows.jobs import JOB_FLOW_CLASSES
+
+    seo_job_flows = set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}
+    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - seo_job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
     for _name, flow, cron, inputs in rows:
         Cron(cron, "Etc/UTC")
         SPECS[flow].input_model.model_validate(json.loads(inputs))
