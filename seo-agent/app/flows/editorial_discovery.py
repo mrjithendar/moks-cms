@@ -13,6 +13,10 @@
 Nothing is ranked, written, scheduled or published here: topic ranking decides what reaches the calendar. The web app
 holds the X bearer token; this agent never sees it. An X error stops the X part (no more credits are spent on it) and
 the run goes on with the other sources.
+
+A source that is on but finds nothing says why (D-174): no X searches or places, no content source switched on, no
+new story since the last run, no Search Console cluster above the gap minimum, no content idea waiting. The notes go
+into the run log and onto the run's row (`/finish`, `notes`), so the discovery history shows them.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, ClassVar
 
@@ -42,6 +46,8 @@ log = logging.getLogger("seo_agent.flows.editorial_discovery")
 SITE_COVERED_SCORE = 0.86
 # X errors after which no more X requests are made in this run (the request reached X and was refused or charged).
 X_STOP_CODES = frozenset({"x_auth", "x_quota", "x_rate_limited", "x_budget", "x_off", "x_not_permitted", "discovery_off"})
+# Run-log labels of the sources a note can be about (the web app's discovery history uses the same keys).
+NOTE_LABELS = {"x": "X", "news": "News", "gaps": "Search Console gaps", "ideas": "Content ideas"}
 
 
 class EditorialDiscoveryInput(_In):
@@ -85,9 +91,18 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
     _topics: list[dict[str, Any]] = PrivateAttr(default_factory=list)
     _counts: dict[str, int] = PrivateAttr(default_factory=dict)
     _x_stopped: str | None = PrivateAttr(default=None)
+    _notes: dict[str, str] = PrivateAttr(default_factory=dict)
 
     def _tally(self, key: str, n: int = 1) -> None:
         self._counts[key] = self._counts.get(key, 0) + n
+
+    def _note(self, source: str, text: str) -> None:
+        """Why a source found nothing, in words: the run log now, the run's row on finish."""
+        text = text.strip()[:600]
+        if not text:
+            return
+        self._notes[source] = text
+        log.info("%s: %s", NOTE_LABELS.get(source, source), text, extra={"event": "discovery_source_empty", "source": source})
 
     def _add(self, title: str, *, summary: str = "", keywords: list[str] | None = None, category: str | None = None, time_sensitive: bool = False, source: dict[str, Any], signals: dict[str, Any], site_match: dict[str, Any] | None = None) -> None:
         title = title.strip()[:300]
@@ -124,6 +139,15 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
             x = self._plan.get("x") or {}
             if not x.get("configured"):
                 rec.detail["skipped"] = "no X bearer token"
+                self._note("x", "No X bearer token (X_BEARER_TOKEN) is set, so X was not asked.")
+                return
+            if not x.get("woeids") and not x.get("queries"):
+                rec.detail["skipped"] = "no searches or places"
+                why = "No searches and no places are set in Topic discovery"
+                spikes = int(x.get("spikeTopics") or 0)
+                if spikes and x.get("useSpikeTopics") is False:
+                    why += f', and "Also search the X topic spikes topics" is off ({spikes} topics there)'
+                self._note("x", why + ": there was nothing to ask X.")
                 return
             run_id = self.state.id
             if x.get("trends"):
@@ -156,6 +180,16 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
                 )
                 self._tally("x_topics")
             rec.detail.update({"topics": self._counts.get("x_topics", 0), "trends": self._counts.get("x_trends", 0), "stopped": self._x_stopped})
+            if not self._x_stopped and not self._counts.get("x_topics") and not self._counts.get("x_trends"):
+                closed = []
+                if x.get("woeids") and not x.get("trends"):
+                    closed.append("trends")
+                if x.get("queries") and not x.get("search") and not x.get("counts"):
+                    closed.append("recent search and post counts")
+                if closed:
+                    self._note("x", f"X does not open {' or '.join(closed)} to this account (last Check X access), so nothing was asked.")
+                else:
+                    self._note("x", f"X answered {self._counts.get('x_requests', 0)} requests, but no topic came back from them.")
 
     async def _x_call(self, body: dict[str, Any], what: str) -> dict[str, Any] | None:
         if self._x_stopped:
@@ -192,6 +226,9 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
             if not n.get("enabled"):
                 rec.detail["skipped"] = "news sources are off for discovery"
                 return
+            if n.get("sources") == 0:
+                self._note("news", "No content source is switched on (Editorial calendar → Content sources).")
+            ingested: int | None = None
             try:
                 d = await self.desk()
                 news_rec, _ = await self.open_run(d, kind="ingest", job=None, trigger="flow", actor="editorial_discovery_flow")
@@ -201,6 +238,7 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
                         r = await nd.ingest(ing_d, news_rec, force=False, llm_ok=d.news.enabled)
                     await self.close_run(d, news_rec, "succeeded")
                     rec.detail["ingest"] = {"new": r.get("new"), "clusters": len(r.get("clusters") or [])}
+                    ingested = int(r.get("new") or 0)
                 except Exception as e:
                     await self.close_run(d, news_rec, "failed", f"{type(e).__name__}: {str(e)[:300]}")
                     raise
@@ -239,6 +277,9 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
                 )
                 self._tally("news_found")
             rec.detail["topics"] = self._counts.get("news_found", 0)
+            if not clusters and "news" not in self._notes:
+                fetched = f" ({ingested} new {'item' if ingested == 1 else 'items'} fetched in this run)" if ingested is not None else ""
+                self._note("news", f"No new or updated story in the content sources since {(since.astimezone(UTC) if since.tzinfo else since):%Y-%m-%d %H:%M} UTC{fetched}.")
 
     @listen(news)
     async def seo(self) -> None:
@@ -254,6 +295,12 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
             except WebAppError as e:
                 self.state.errors.append(f"seo: {e.message}"[:300])
                 return
+            for err in sig.get("errors") or []:
+                self.state.errors.append(f"seo: {err}"[:300])
+                log.warning("%s", err, extra={"event": "discovery_seo_failed"})
+            for key, text in (sig.get("notes") or {}).items():
+                if key in ("gaps", "ideas") and isinstance(text, str):
+                    self._note(key, text)
             for g in sig.get("gaps") or []:
                 self._add(
                     str(g.get("topic") or ""),
@@ -360,8 +407,8 @@ class EditorialDiscoveryFlow(NewsHelpers, SeoFlow[EditorialDiscoveryState]):
                     for kind in {str(src.get("kind") or "") for src in t.get("sources") or [] if isinstance(src, dict)}:
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             status = "skipped" if s.outcome == "disabled" else ("partial" if s.errors else "succeeded")
-            await self.retry(lambda: self.deps.web.editorial_discovery_finish({"runId": s.id, "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts}))
-            s.result = {"topics": len(self._topics), "created": created, "updated": updated, **self._counts, **({"x_stopped": self._x_stopped} if self._x_stopped else {})}
+            await self.retry(lambda: self.deps.web.editorial_discovery_finish({"runId": s.id, "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes)}))
+            s.result = {"topics": len(self._topics), "created": created, "updated": updated, **self._counts, **({"x_stopped": self._x_stopped} if self._x_stopped else {}), **({"notes": dict(self._notes)} if self._notes else {})}
             # Topic ranking (D-151): "select after discovery" starts selection (score, plan, calendar) as a child run.
             if s.outcome == "topics_found" and self._plan.get("selectAfter"):
                 try:

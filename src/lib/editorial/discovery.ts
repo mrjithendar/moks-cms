@@ -4,6 +4,7 @@ import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
+import type { ContentGapRow } from "../seo-intel/keywords";
 import { monthRequests, parseTopic, spikeOf, fetchDailyCounts, XApiError, xToken } from "../seo-intel/x-topics";
 import { DEFAULT_DISCOVERY_SETTINGS, discoverySettingsSchema, usable, type DiscoverySettings, type XCapabilities, type XEndpoint } from "./discovery-policy";
 import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizePosts, topicFingerprint, trendsByWoeid, usefulTrend, X_DISCOVERY_JOB } from "./x-api";
@@ -84,6 +85,8 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
   const since = settings.news.windowHours !== null ? new Date(now.getTime() - settings.news.windowHours * 3_600_000) : lastRun?.at ? new Date(lastRun.at) : null;
   // Open topics, so the flow can merge a new story into one it found before (the newest 500).
   const open = rowsOf<{ id: string; title: string; fingerprint: string }>(await db.execute(sql`select id, title, fingerprint from seo_topic_candidates where status in ('discovered', 'selected') order by last_seen_at desc limit 500`));
+  // So the run can say why news found nothing (D-174).
+  const [sources] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from news_sources where enabled and deleted_at is null`));
   return {
     enabled: settings.enabled,
     x: {
@@ -95,12 +98,14 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
       counts: usable(caps?.endpoints.counts_recent),
       woeids: settings.x.woeids,
       queries,
+      useSpikeTopics: settings.x.useSpikeTopics,
+      spikeTopics: seo.x.topics.length,
       postsPerQuery: settings.x.postsPerQuery,
       monthlyRequestCap: cap,
       usedThisMonth: used,
       remainingThisMonth: cap === null ? null : Math.max(0, cap - used),
     },
-    news: { enabled: settings.news.enabled, since: since ? since.toISOString() : null },
+    news: { enabled: settings.news.enabled, since: since ? since.toISOString() : null, sources: Number(sources?.n ?? 0) },
     seo: settings.seo,
     open,
     // Topic ranking (D-151): start selection (score, plan, calendar entries) when discovery has stored its topics.
@@ -181,22 +186,35 @@ export async function discoveryX(raw: unknown, deps: { fetchImpl?: typeof fetch;
   }
 }
 
-/** GET /editorial/discovery/seo-signals — Search Console gaps and content ideas, as the settings allow. */
+/**
+ * GET /editorial/discovery/seo-signals — Search Console gaps and content ideas, as the settings allow. `notes` says
+ * why a source that is on found nothing; `errors` carries a failure, which the run reports instead of a silent 0 (D-174).
+ */
 export async function discoverySeoSignals() {
   const settings = await getDiscoverySettings();
   const db = await getDb();
-  const gaps = settings.seo.contentGaps
-    ? await (async () => {
-        const kw = await import("../seo-intel/keywords");
-        return kw.contentGaps(kw.parseKwParams({ days: "28", limit: "50" })).catch(() => []);
-      })()
-    : [];
+  const notes: { gaps?: string; ideas?: string } = {};
+  const errors: string[] = [];
+  let gaps: ContentGapRow[] = [];
+  if (settings.seo.contentGaps) {
+    const kw = await import("../seo-intel/keywords");
+    const p = kw.parseKwParams({ days: "28", limit: "50" });
+    try {
+      gaps = await kw.contentGaps(p);
+      if (!gaps.length) notes.gaps = await kw.contentGapsEmptyReason(p).catch(() => "No Search Console gaps.");
+    } catch (e) {
+      errors.push(`Search Console gaps failed: ${(e as Error).message}`.slice(0, 300));
+    }
+  }
   const ideas = settings.seo.contentIdeas
     ? rowsOf<{ id: string; title: string; angle: string; target_query: string | null; score: number; source: string }>(await db.execute(sql`select id, title, angle, target_query, score, source from seo_content_ideas where status in ('new', 'saved') order by score desc, created_at desc limit 50`))
     : [];
+  if (settings.seo.contentIdeas && !ideas.length) notes.ideas = "No content idea is waiting (new or saved): the Content ideas flow adds them on its schedule.";
   return {
     gaps: gaps.map((g) => ({ topic: g.parentTopic, queries: g.topQueries, impressions: g.impressions, clicks: g.clicks, bestPosition: g.bestPosition })),
     ideas: ideas.map((i) => ({ id: i.id, title: i.title, angle: i.angle, targetQuery: i.target_query, score: Number(i.score), source: i.source })),
+    notes,
+    errors,
   };
 }
 
@@ -285,19 +303,38 @@ const finishBody = z.object({
   updated: z.number().int().min(0).default(0),
   error: z.string().max(500).nullable().optional(),
   counts: z.record(z.string(), z.number()).default({}),
+  /** Why a source gave nothing, per source (x, news, gaps, ideas), in words (D-174). */
+  notes: z
+    .record(z.string().max(40), z.string().max(600))
+    .refine((v) => Object.keys(v).length <= 12, "at most 12 notes")
+    .default({}),
 });
 
-/** POST /editorial/discovery/finish — one seo_sync_jobs row for the run (status, counts) and the X row closed. */
+const FLOW_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * How the flow run started (seo_flow_runs): a schedule's run is `schedule` / seo-agent, any other is `manual` with the
+ * person who started it (as D-173 does for job flows). Unknown runs stay manual / seo-agent.
+ */
+async function runOrigin(db: Db, runId: string): Promise<{ trigger: "schedule" | "manual"; actor: string }> {
+  if (!FLOW_RUN_ID.test(runId)) return { trigger: "manual", actor: "seo-agent" };
+  const [row] = rowsOf<{ triggered_by: string | null; actor: string | null }>(await db.execute(sql`select triggered_by, actor from seo_flow_runs where run_id = ${runId.toLowerCase()}::uuid`));
+  if (row?.triggered_by === "cron") return { trigger: "schedule", actor: "seo-agent" };
+  return { trigger: "manual", actor: row?.actor?.trim() ? row.actor.trim().slice(0, 200) : "seo-agent" };
+}
+
+/** POST /editorial/discovery/finish — one seo_sync_jobs row for the run (status, counts, notes) and the X row closed. */
 export async function discoveryFinish(raw: unknown, now = new Date()) {
   const r = finishBody.safeParse(raw ?? {});
   if (!r.success) throw new CallbackError(`Invalid request: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
   const b = r.data;
   const db = await getDb();
   await recordRequests(db, X_DISCOVERY_JOB, b.runId, 0, b.status === "skipped" ? "skipped" : b.status).catch(() => {});
+  const origin = await runOrigin(db, b.runId).catch(() => ({ trigger: "manual" as const, actor: "seo-agent" }));
   await db.execute(sql`
     insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
-    values ('editorial_discovery', 'manual', ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, 'seo-agent',
-      ${JSON.stringify({ via: "editorial_discovery_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts })}::jsonb)`);
+    values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
+      ${JSON.stringify({ via: "editorial_discovery_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}) })}::jsonb)`);
   return { ok: true, usedThisMonth: await monthRequests(db, now) };
 }
 
