@@ -25,6 +25,25 @@ DataForSEO.
 - All three use the market in Settings: `locationCode` (2840 United States, 2356 India, 2826 United Kingdom) and
   `languageCode`. Changing the market makes every keyword stale, so the next daily run re-buys them.
 
+## Runs that buy nothing, and who started a run
+
+Each job runs as its CrewAI flow (`dataforseo_keywords_flow`, `serp_ranks_flow`, `backlinks_flow`, D-170). A run that
+writes no row says why, on the job row (`error` + `error_code`, shown as a neutral note in Data sync), in the flow's run
+log and under the run in AI & automation → Runs:
+
+| Job | Nothing written because | Status / code | Run outcome |
+|---|---|---|---|
+| `dataforseo_keywords` | no stored metric is older than `refreshDays`; the note gives the count and the day the oldest are due again | `succeeded` / `up_to_date` | up to date |
+| `serp_ranks` | there are no tracked keywords; the note says where to add them | `skipped` / `no_tracked_keywords` | skipped |
+
+- `backlinks` keeps **one snapshot per UTC day**: a second run on the same day (Run now after the scheduled one, or
+  twice by hand) still buys a snapshot but replaces that day's earlier one (`detail.replaced`, a line in the run log),
+  so gained and lost keep comparing with the last different day.
+- The job row's actor is the person who pressed Run now (the flow run's actor), not `seo-agent`; scheduled runs stay
+  `seo-agent`.
+- What a run cost (`detail.costUsd`) is on its Data sync row under the request count, in the flow's run log
+  ("paid API calls $0.05"), and in AI & automation → Runs as "API $0.05" (these flows make no model calls).
+
 ## Cost control
 
 - Every response carries DataForSEO's own `cost`; each job stores the sum on its row (`seo_sync_jobs.detail.costUsd`).

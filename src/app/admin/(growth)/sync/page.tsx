@@ -2,6 +2,7 @@ import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin
 import { ApiButton } from "@/components/seo/ApiButton";
 import { SyncErrorCell } from "@/components/seo/SyncErrorCell";
 import { Empty, fmtWhen, Pager, Section } from "@/components/seo/ui";
+import { formatUsd } from "@/lib/crewai/format";
 import { syncHistory } from "@/lib/seo-intel/queries";
 
 export const metadata = { title: "Data sync" };
@@ -14,7 +15,7 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
   const d = await syncHistory(50, offset, sp.jobType);
   return (
     <>
-      <AdminHeader title="Data sync" description="Every scheduled, manual and backfill run: window, status, rows written, Google API requests, retries and errors. While the SEO agent is on, each job runs as a CrewAI flow run: its run page has the job's log and trace." />
+      <AdminHeader title="Data sync" description="Every scheduled, manual and backfill run: window, status, rows written, API requests (and what paid ones cost), retries, errors and notes. While the SEO agent is on, each job runs as a CrewAI flow run: its run page has the job's log and trace." />
       <Section title="Run now" description="Sync now re-fetches the trailing window (default 4 days, which also corrects provisional data). Backfill fetches up to 16 months in resumable slices; it never runs on a schedule.">
         <Card>
           <div className="flex flex-wrap gap-3">
@@ -26,7 +27,7 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
       </Section>
       <Section title={`${d.total} runs`}>
         {d.rows.length ? (
-          <Table head={<tr><th className={th}>Started</th><th className={th}>Job</th><th className={th}>Trigger</th><th className={th}>Window</th><th className={th}>Status</th><th className={th}>Rows</th><th className={th}>Requests</th><th className={th}>Retries</th><th className={th}>Error</th></tr>}>
+          <Table head={<tr><th className={th}>Started</th><th className={th}>Job</th><th className={th}>Trigger</th><th className={th}>Window</th><th className={th}>Status</th><th className={th}>Rows</th><th className={th}>Requests</th><th className={th}>Retries</th><th className={th}>Error or note</th></tr>}>
             {d.rows.map((r) => (
               <tr key={r.id}>
                 <td className={`${td} whitespace-nowrap`}>{fmtWhen(r.startedAt)}</td>
@@ -43,10 +44,13 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
                 <td className={`${td} whitespace-nowrap`}>{r.window ?? "—"}</td>
                 <td className={td}><StatusPill status={tone(r.status)} /> <span className="text-xs">{r.status}</span></td>
                 <td className={`${td} tabular-nums`}>{r.rows}</td>
-                <td className={`${td} tabular-nums`}>{r.apiRequests}</td>
+                <td className={`${td} tabular-nums`}>
+                  {r.apiRequests}
+                  {r.costUsd ? <span className="block text-xs text-fg-subtle" title="What DataForSEO (or AI visibility's answers) charged for this run">{formatUsd(r.costUsd)}</span> : null}
+                </td>
                 <td className={`${td} tabular-nums`}>{r.retries}</td>
                 <td className={`${td} text-xs`}>
-                  <SyncErrorCell error={r.error} errorCode={r.errorCode} correlationId={r.correlationId} job={r.jobType} />
+                  <SyncErrorCell error={r.error} errorCode={r.errorCode} correlationId={r.correlationId} job={r.jobType} status={r.status} />
                   <span className="block text-fg-subtle">id {r.correlationId.slice(0, 8)}</span>
                 </td>
               </tr>

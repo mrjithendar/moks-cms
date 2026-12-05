@@ -192,6 +192,13 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
         </section>
       )}
 
+      {run.status !== "failed" && !live && run.jobNote && (
+        <section aria-labelledby="job-note" className="mb-6 rounded-xl border border-line bg-surface-muted p-4">
+          <h2 id="job-note" className="mb-1 text-sm font-semibold text-fg">{run.outcome === "skipped" ? "Why the job was skipped" : "Note from the job"}</h2>
+          <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{run.jobNote}</p>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-4 lg:self-start">
           <nav aria-label="Run" className="space-y-5 text-sm">
@@ -279,7 +286,12 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
           <section id="cost" aria-labelledby="cost-h">
             <h2 id="cost-h" className="mb-3 text-base font-semibold text-fg">Cost by agent and model</h2>
             {run.usage.length === 0 ? (
-              <Card><p className="text-sm text-fg-muted">This run made no model calls{live ? " yet" : ""}.</p></Card>
+              <Card>
+                <p className="text-sm text-fg-muted">
+                  This run made no model calls{live ? " yet" : ""}.
+                  {run.jobCostUsd ? ` The job's paid API calls in the web app (DataForSEO, AI visibility answers) cost ${formatUsd(run.jobCostUsd)}.` : ""}
+                </p>
+              </Card>
             ) : (
               <Table head={<tr><th className={th}>Agent</th><th className={th}>Model</th><th className={th}>Calls</th><th className={th}>Tokens in / out</th><th className={th}>Model time</th><th className={th}>Cost</th></tr>}>
                 {run.usage.map((u) => (

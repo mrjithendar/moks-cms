@@ -122,6 +122,9 @@ describe("DataForSEO jobs", () => {
 
     const again = await runSeoJob({ type: "dataforseo_keywords", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
     expect(again.detail).toMatchObject({ upToDate: true });
+    // Nothing bought is a success that says why (D-173), not a silent "0 rows".
+    expect(again).toMatchObject({ status: "succeeded", rows: 0, errorCode: "up_to_date" });
+    expect(again.error).toBe("Nothing to buy: all 4 stored keyword metrics are less than 30 days old; the oldest are due again on 2026-12-11. New queries are bought on the day they appear.");
     expect(calls).toHaveLength(1);
 
     const t = await keywordTable({ ...parseKwParams({ days: "90" }), sort: "volume:desc" });
@@ -136,6 +139,16 @@ describe("DataForSEO jobs", () => {
     expect(calls).toHaveLength(1);
     const next = await runSeoJob({ type: "serp_ranks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
     expect(next).toMatchObject({ status: "skipped", errorCode: "budget" });
+  });
+
+  it("skips Live Google ranks without tracked keywords and says where to add them", async () => {
+    await saveSeoSettings(on(), "admin");
+    await db.execute(sql`delete from seo_tracked_keywords`);
+    const { fetchImpl, calls } = fakeDfs(() => ({ items: [] }));
+    const out = await runSeoJob({ type: "serp_ranks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    expect(out).toMatchObject({ status: "skipped", rows: 0, errorCode: "no_tracked_keywords" });
+    expect(out.error).toContain("Keywords → Tracked keywords");
+    expect(calls).toHaveLength(0);
   });
 
   it("records live positions of tracked keywords", async () => {
@@ -161,5 +174,24 @@ describe("DataForSEO jobs", () => {
     expect(o!.gained.map((d) => d.domain)).toEqual(["c.example"]);
     expect(o!.lost.map((d) => d.domain)).toEqual(["b.example"]);
     expect(o!.top.map((d) => d.domain)).toEqual(["a.example", "c.example"]);
+  });
+
+  it("keeps one backlink snapshot per UTC day: a second run that day replaces the first", async () => {
+    await saveSeoSettings(on({ backlinks: { enabled: true, weekday: 0, hourUtc: 5 } }), "admin");
+    let domains = [{ domain: "a.example", rank: 300, backlinks: 2 }, { domain: "b.example", rank: 100, backlinks: 1 }];
+    const { fetchImpl } = fakeDfs((path) => (path.startsWith("backlinks/summary") ? { backlinks: 3, referring_domains: domains.length, rank: 50 } : { items: domains }));
+    await runSeoJob({ type: "backlinks", trigger: "schedule", slot: "2026-11-01" }, { env: ENV, fetchImpl, now: () => new Date("2026-11-01T05:00:00Z") });
+    domains = [{ domain: "a.example", rank: 300, backlinks: 2 }];
+    await runSeoJob({ type: "backlinks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => new Date("2026-11-08T05:00:00Z") });
+    domains = [{ domain: "a.example", rank: 300, backlinks: 2 }, { domain: "c.example", rank: 200, backlinks: 4 }];
+    const second = await runSeoJob({ type: "backlinks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => new Date("2026-11-08T23:30:00Z") });
+    expect(second).toMatchObject({ status: "succeeded", rows: 2, detail: { replaced: 1 } });
+    const snaps = rowsOf<{ taken_at: string }>(await db.execute(sql`select taken_at::text from seo_backlink_snapshots order by taken_at`));
+    expect(snaps).toHaveLength(2); // Nov 1 and the later Nov 8 one
+    // Gained and lost still compare with Nov 1, not with the replaced Nov 8 snapshot.
+    const o = await backlinkOverview();
+    expect(o!.previousAt!.slice(0, 10)).toBe("2026-11-01");
+    expect(o!.gained.map((d) => d.domain)).toEqual(["c.example"]);
+    expect(o!.lost.map((d) => d.domain)).toEqual(["b.example"]);
   });
 });
