@@ -426,7 +426,13 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # x_topic_spikes_flow (D-140) neither: Settings → Search & SEO → Search Console & GA4 → X topic spikes (or its daily hourUtc) starts it.
         # backup_flow (D-108) neither: when a site backs up is its own choice (jithendar.com crewconfig: website-full-backup).
         # image_generation_flow and video_generation_flow (D-112) neither: a schedule for them carries an admin's own inputs.
-        assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
+        # The SEO jobs' own flows (D-170: the web app's scheduler starts them from SEO settings) and the queue flows (D-171:
+        # the web worker starts them when a job is due) neither.
+        from app.flows.jobs import JOB_FLOW_CLASSES
+        from app.flows.queue import QUEUE_FLOW_CLASSES
+
+        started_by_the_web_app = (set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}) | set(QUEUE_FLOW_CLASSES)
+        assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - started_by_the_web_app - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
         runner = Runner()
         now = datetime.now(UTC).replace(hour=6, minute=10, second=5, microsecond=0)
         out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=now)
