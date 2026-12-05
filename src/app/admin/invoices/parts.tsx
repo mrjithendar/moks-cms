@@ -21,14 +21,14 @@ export function Readiness({ ready }: { ready: Awaited<ReturnType<typeof invoiceR
   if (!ready.business) {
     todo.push(
       <>
-        Add your business name and address in <Link href={settingsHref("invoices")} className="link">Settings → Invoices</Link>: they are printed on every invoice.
+        Add your business name and address in <Link href={settingsHref("invoices")} className="link">Settings → Billing &amp; payments → Invoices</Link>: they are printed on every invoice.
       </>,
     );
   }
   if (!ready.storage) {
     todo.push(
       <>
-        Connect file storage in <Link href={settingsHref("media-storage")} className="link">Settings → Media &amp; storage</Link>: the invoice PDF is stored there, and an invoice cannot be sent without it.
+        Connect file storage in <Link href={settingsHref("media-storage")} className="link">Settings → Integrations → Cloudflare R2 / Amazon S3</Link>: the invoice PDF is stored there, and an invoice cannot be sent without it.
       </>,
     );
   }
@@ -36,14 +36,14 @@ export function Readiness({ ready }: { ready: Awaited<ReturnType<typeof invoiceR
     todo.push(
       <>
         Razorpay is not connected, so invoices go out without a Pay button. Add the Key ID and Key secret in{" "}
-        <Link href={settingsHref("razorpay")} className="link">Settings → Razorpay</Link>.
+        <Link href={settingsHref("razorpay")} className="link">Settings → Integrations → Razorpay</Link>.
       </>,
     );
   }
   if (ready.online && !ready.webhook) {
     todo.push(
       <>
-        Add the Razorpay webhook secret in <Link href={settingsHref("razorpay")} className="link">Settings → Razorpay</Link> and switch on the events payment_link.paid, payment_link.cancelled and
+        Add the Razorpay webhook secret in <Link href={settingsHref("razorpay")} className="link">Settings → Integrations → Razorpay</Link> and switch on the events payment_link.paid, payment_link.cancelled and
         payment_link.expired for the webhook in Razorpay. Without it a payment is only recorded when the client returns to the invoice page after paying.
       </>,
     );

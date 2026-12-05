@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { FALLBACK_FONT, mermaidConfig } from "@/lib/mermaid-theme";
 
 function subscribeTheme(onChange: () => void) {
   const obs = new MutationObserver(onChange);
@@ -36,7 +37,9 @@ export function MermaidBlock(props: ComponentProps<"pre">) {
     let cancelled = false;
     import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
+        // The site's colours and font (lib/mermaid-theme.ts), not Mermaid's default lavender and Trebuchet MS.
+        const font = getComputedStyle(document.body).fontFamily || FALLBACK_FONT;
+        mermaid.initialize(mermaidConfig(dark, font));
         const { svg } = await mermaid.render(id, source);
         if (!cancelled) setSvg(svg);
       })

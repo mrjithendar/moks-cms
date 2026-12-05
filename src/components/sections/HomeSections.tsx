@@ -12,6 +12,7 @@ import { getCategoryMap } from "@/lib/categories";
 import { getAuthor, getPublishedContent, type Article } from "@/lib/content";
 import { homeListing } from "@/lib/pages/listings";
 import { SECTION_TYPES, type Section, type SiteConfig } from "@/lib/site-config/schema";
+import { socialLabel } from "@/lib/social-label";
 
 type Of<T extends Section["type"]> = Extract<Section, { type: T }>;
 type Ctx = { config: SiteConfig; articles: Article[] };
@@ -244,7 +245,7 @@ async function AuthorBio({ s }: { s: Of<"author"> }) {
             <a key={url} href={url} rel="me noopener" className={buttonClass("secondary")}>
               {url.includes("github.com") && <GitHubIcon className="h-4 w-4" />}
               {url.includes("linkedin.com") && <LinkedInIcon className="h-4 w-4" />}
-              {new URL(url).hostname.replace(/^www\./, "").replace(/\.com$/, "").replace(/^./, (c) => c.toUpperCase())}
+              {socialLabel(url)}
             </a>
           ))}
         </div>

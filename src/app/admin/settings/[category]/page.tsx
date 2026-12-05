@@ -119,12 +119,17 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
       last = h;
     }
     const related = SETTINGS_RELATED_PAGES[category.id];
+    const connections = await IntegrationReferences({ category: category.id });
     body = (
       <div className="space-y-8">
-        {await IntegrationReferences({ category: category.id })}
+        {/* The connections card opens the page, except where the section's own heading stands for the page's
+            (sameTitle, e.g. Python practice): above that heading it would open the page with no title, so it follows
+            the section there. */}
+        {!sameTitle && connections}
         {!flashIn && <Flash ok={query.ok} error={query.error} />}
         {waiting > 0 && <AgentHiddenNotice shown={shown.length} hidden={waiting} reason={seoAgent?.reason} />}
         {await StackedSections({ sections: shown, query, flashIn, single, eyebrows })}
+        {sameTitle && connections}
         {related && <RelatedPagesCard {...related} />}
       </div>
     );
