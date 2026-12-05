@@ -27,6 +27,7 @@ from ..state import (
     OptimizeInput,
     PromotionInput,
     PublishInput,
+    QueueInput,
     RagReindexInput,
     ReindexInput,
     ReportInput,
@@ -54,6 +55,7 @@ from .news import (
 from .optimize_article import OptimizeArticleFlow
 from .promotion import ContentIdeasFlow, PromotionFlow
 from .publish import PublishFlow
+from .queue import QUEUE_FLOW_CLASSES
 from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .seo_intel import SeoIntelSyncFlow
@@ -89,6 +91,9 @@ SPECS: dict[str, FlowSpec] = {
     # D-170: every other SEO job as its own flow (app/flows/jobs.py), one run at a time per job. The web app starts
     # them (its scheduler, from SEO settings, with the slot as idempotency key; Run now buttons).
     **{name: FlowSpec(name, cls.create, JobInput, _site) for name, (cls, _job) in JOB_FLOW_CLASSES.items() if name not in ("gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow")},
+    # D-171: the web app's queued work, one flow per kind (app/flows/queue.py), one run at a time per kind. The web
+    # worker starts one when a job of its kind is due; the run drains the kind.
+    **{name: FlowSpec(name, cls.create, QueueInput, _site) for name, (cls, _kind) in QUEUE_FLOW_CLASSES.items()},
     "weekly_recommendations_flow": FlowSpec("weekly_recommendations_flow", WeeklyRecommendationsFlow.create, WeeklyInput, _site),
     "optimize_article_flow": FlowSpec("optimize_article_flow", OptimizeArticleFlow.create, OptimizeInput, _draft, _draft_of),
     "internal_linking_flow": FlowSpec("internal_linking_flow", InternalLinkingFlow.create, LinkingInput, _site),
@@ -136,7 +141,7 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -213,6 +218,15 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "ga4_sync_flow": {"label": "GA4 sync", "categories": ["seo", "automation"], "start": "manual", "description": "Imports Google Analytics 4 data."},
     # D-170: the SEO jobs' own flows. Each asks the web app to run the job, passes on its log lines and result, and
     # calls no model itself.
+    # D-171: the queue flows. Each runs the queued jobs of one kind until none is due; the web app does each job and
+    # returns its log lines. No model is called by the flow.
+    "search_submission_flow": {"label": "Search engine submission", "categories": ["seo", "automation"], "start": "manual", "description": "Sends changed posts to search engines (IndexNow, the Google sitemap, URL inspection) from the queue, one batch at a time."},
+    "rag_sync_flow": {"label": "Hybrid RAG sync", "categories": ["ai", "automation"], "start": "manual", "description": "Sends each post that was published or changed to the shared Hybrid RAG service (moks-rag, collection cms_content), and removes unpublished ones, from the queue."},
+    "report_data_flow": {"label": "Report data", "categories": ["seo"], "start": "manual", "description": "Builds the data of each queued report, stores it and starts the Report flow that writes it."},
+    "report_email_flow": {"label": "Report e-mail", "categories": ["seo", "automation"], "start": "manual", "description": "Sends the queued report e-mails."},
+    "alt_text_flow": {"label": "AI alt text", "categories": ["content", "ai"], "start": "manual", "description": "Writes alt text for the queued batches of media library images (the web app calls the vision model)."},
+    "content_export_flow": {"label": "Content export", "categories": ["automation"], "start": "manual", "description": "Builds each queued content export with its media files and stores the archive."},
+    "seo_backfill_flow": {"label": "SEO backfill", "categories": ["seo", "automation"], "start": "manual", "description": "Runs the queued Search Console and GA4 backfill slices (each slice queues the next), and any SEO job queued while the agent was off."},
     "recommendations_flow": {"label": "Recommendations", "categories": ["seo"], "start": "manual", "description": "Runs the SEO recommendation rules on the latest Search Console, GA4 and audit data (with a model's suggestions only when that is switched on in SEO settings). No drafts."},
     "keywords_refresh_flow": {"label": "Keyword refresh", "categories": ["seo", "automation"], "start": "manual", "description": "After the daily Search Console sync: groups the queries into clusters, classifies new queries' intent and checks the tracked keywords for alerts."},
     "outcomes_flow": {"label": "Outcomes", "categories": ["seo"], "start": "manual", "description": "Measures what applied recommendations, published drafts and editorial calendar articles achieved in Search Console and GA4."},

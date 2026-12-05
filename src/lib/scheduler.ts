@@ -1,4 +1,3 @@
-import { indexNowHandler } from "./indexnow";
 import { runDueJobs } from "./jobs";
 import { log } from "./log";
 import { publishDuePosts } from "./posts";
@@ -8,7 +7,8 @@ import { publishDuePosts } from "./posts";
  * - publishing: scheduled posts whose time has come go live. On its own loop, so a long job (a crawl, a report, a
  *   model call) can never hold a scheduled post back;
  * - jobs: the job queue (IndexNow, SEO jobs, Hybrid RAG sync, media alt text runs), the practice sweeps, the editorial
- *   pipeline (D-148), scheduled SEO drafts and the daily clean-up;
+ *   pipeline (D-148), scheduled SEO drafts and the daily clean-up. While the SEO agent is on, the queue kinds that have
+ *   a CrewAI flow (queue-flows.ts, D-171) are not run here: this tick starts their flows, which run them;
  * - media generation (every 10 s, D-112): image and video jobs (dispatch, restart, the direct runner);
  * - backups (every 15 s, D-108): the built-in backup schedule and the backup jobs (backups, verifications, restores),
  *   one at a time, on their own loop so a backup of many minutes never holds the other jobs back. While a restore
@@ -33,16 +33,19 @@ async function restoring(): Promise<boolean> {
 
 export async function workerTick(now = new Date()) {
   if (await restoring()) return;
-  const { seoJobHandler, draftJobHandler, verifyJobHandler, submissionJobHandler } = await import("./seo-intel/handlers");
-  // Reports (D-102): building a report and sending its emails run here, never in a request.
-  const { reportJobHandler } = await import("./reports/service");
-  const { reportEmailHandler } = await import("./reports/email");
-  // Hybrid RAG (moks-rag, D-104): published posts indexed in, and unpublished ones removed from, cms_content.
-  const { RAG_JOB_KIND, ragSyncHandler } = await import("./rag/sync");
-  // AI alt text for the media library (D-132): a bulk run, one batch of images per job.
-  const { ALT_JOB_KIND, altTextJobHandler } = await import("./media-gen/alt-text");
-  const jobs = await runDueJobs({ indexnow: indexNowHandler, seo: seoJobHandler, seo_draft: draftJobHandler, seo_verify: verifyJobHandler, seo_submit: submissionJobHandler, report: reportJobHandler, report_email: reportEmailHandler, [RAG_JOB_KIND]: ragSyncHandler(), [ALT_JOB_KIND]: altTextJobHandler() }, now, 10, { excludeKinds: ["backup", "media_generation", "content_export"] });
+  const { QUEUE_KINDS, queueHandlers, queueOnCrewai, startQueueFlows } = await import("./queue-flows");
+  // D-171: while the SEO agent is on, the kinds with a CrewAI flow run in their flows' runs, not here.
+  const crewai = await queueOnCrewai().catch(() => false);
+  const jobs = await runDueJobs(await queueHandlers(), now, 10, { excludeKinds: ["backup", "media_generation", "content_export", ...(crewai ? QUEUE_KINDS : [])] });
   if (jobs.done || jobs.retried || jobs.failed) log.info("jobs processed", jobs);
+  if (crewai) {
+    try {
+      const started = (await startQueueFlows(now)).filter((s) => s.runId && !s.existing);
+      if (started.length) log.info("queue flows started", { count: started.length, kinds: started.map((s) => s.kind).join(",") });
+    } catch (error) {
+      log.warn("queue flows start failed", { operation: "queue_flows", err: error });
+    }
+  }
   await practiceTick(now);
   await editorialTick(now);
   await seoDraftTick(now);

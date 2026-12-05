@@ -58,6 +58,9 @@ class FakeWebApp:
     jobs: list[tuple[str, str | None, str]] = field(default_factory=list)
     job_status: str = "succeeded"
     job_lines: list[dict[str, Any]] = field(default_factory=list)
+    # D-171 queue flows: answers queue_next gives in order (then {"empty": True}); the kinds asked for.
+    queue_answers: list[dict[str, Any] | Exception] = field(default_factory=list)
+    queue_calls: list[str] = field(default_factory=list)
     # Custom crews and flows (app/crews/custom.py, app/flows/custom.py): what GET /custom-crews|flows serve.
     custom_crew_rows: list[dict[str, Any]] = field(default_factory=list)
     custom_flow_rows: list[dict[str, Any]] = field(default_factory=list)
@@ -188,6 +191,15 @@ class FakeWebApp:
     async def run_job(self, job_type: str, slot: str | None, trigger: str) -> dict[str, Any]:
         self.jobs.append((job_type, slot, trigger))
         return {"id": f"job-{len(self.jobs)}", "status": self.job_status, "rows": 42, "error": "boom" if self.job_status == "failed" else None, "lines": list(self.job_lines), "droppedLines": 0}
+
+    async def queue_next(self, kind: str) -> dict[str, Any]:
+        self.queue_calls.append(kind)
+        if not self.queue_answers:
+            return {"empty": True, "lines": [], "droppedLines": 0}
+        a = self.queue_answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
 
     async def draft_summary(self, draft_id: str) -> dict[str, Any]:
         return {"id": draft_id, "kind": self.draft_kind, "articleId": ARTICLE, "calendarId": CALENDAR, "status": (self.drafts.get(draft_id) or {}).get("status", "ready_for_review"), "recommendationIds": ["r1"]}

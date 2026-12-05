@@ -260,6 +260,9 @@ export const job = pgTable(
     lastError: text("last_error"),
     createdAt: ts("created_at").notNull().defaultNow(),
     finishedAt: ts("finished_at"),
+    /** D-171: the traceparent of whoever queued the job; the CrewAI run that ran its last attempt. */
+    traceparent: text("traceparent"),
+    flowRunId: uuid("flow_run_id"),
   },
   (t) => [index("job_due_idx").on(t.status, t.runAt)],
 );
