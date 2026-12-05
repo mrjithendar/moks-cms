@@ -47,7 +47,11 @@ Admin → SEO intelligence → Settings (which then win).
    Google succeeded). GA4 also reports the property's time zone.
 2. **Sync history** → **Backfill Search Console (16 months)** and **Backfill GA4 (16 months)**. Refresh until the last
    run of each is `succeeded` (GA4 may stop as `partial` on quota; run it again later).
-3. **Sync history**: rows written > 0, errors empty. **Overview**: KPIs show values and "Last sync".
+3. **Sync history**: rows written > 0, errors empty. **Overview**: KPIs show values and "Last sync". A GA4 run that
+   reads no rows at all still says `succeeded`, with error code `no_data` and a warning that also shows on the GA4
+   integration ("Synced, but no data"). Most often the site sends no GA4 tag: set Admin settings → Integrations →
+   Analytics, ads & consent → **GA4 measurement ID** (`G-…`, a web data stream of the same property; env
+   `GA4_MEASUREMENT_ID`). A new property can also take a day or two to report data.
 4. **Recommendations** → **Generate now**; **Technical SEO** → **Scan now**.
 
 ## 7. Optional

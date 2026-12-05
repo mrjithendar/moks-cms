@@ -7,7 +7,7 @@ import { getSeoSettings } from "@/lib/seo-intel/settings";
 import { xStatus } from "@/lib/seo-intel/x-topics";
 import { settingsHref } from "@/lib/settings-areas";
 
-const pill = (s: string) => (s === "ok" || s === "connected" ? "ok" : s === "disconnected" || s === "not_configured" ? "not configured" : s === "stale" || s === "never_synced" ? "degraded" : "down");
+const pill = (s: string) => (s === "ok" || s === "connected" ? "ok" : s === "disconnected" || s === "not_configured" ? "not configured" : s === "stale" || s === "never_synced" || s === "no_data" ? "degraded" : "down");
 
 /**
  * Settings → Integrations → Search Console & GA4: the service account, each property's state, sync health and the
@@ -40,7 +40,7 @@ export async function GoogleConnection() {
           const row = d.integrations.find((i) => i.provider === p);
           return (
             <Card key={p}>
-              <h3 className="flex items-center gap-2 font-semibold text-fg">{p === "gsc" ? "Search Console" : "Google Analytics 4"} <StatusPill status={pill(row?.status ?? st.state)} /></h3>
+              <h3 className="flex items-center gap-2 font-semibold text-fg">{p === "gsc" ? "Search Console" : "Google Analytics 4"} <StatusPill status={pill(st.state === "no_data" ? st.state : (row?.status ?? st.state))} /></h3>
               <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-fg-subtle">Property</dt><dd className="[overflow-wrap:anywhere]">{(p === "gsc" ? d.gscProperty : d.ga4PropertyId) || "not set (Settings or SEO_GSC_PROPERTY / SEO_GA4_PROPERTY_ID)"}</dd>
                 {p === "gsc" && <><dt className="text-fg-subtle">Search types</dt><dd>{d.searchTypes.join(", ")}</dd></>}

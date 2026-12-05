@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { isRedirectedOrGone } from "@/config/redirects";
 import { absoluteUrl } from "@/config/site";
 import { collectionLabels, collections, type Collection } from "@/config/taxonomy";
 import { getCategories } from "@/lib/categories";
@@ -38,13 +39,15 @@ function newest(articles: Article[]): string | undefined {
 
 /**
  * Whether a published article is listed in the sitemaps. The one rule both sitemaps use: a published article is
- * listed unless it points its canonical at another URL or is marked noindex. Trashed posts never get here (the
+ * listed unless it points its canonical at another URL, is marked noindex, or its URL is answered by the site folder's
+ * redirects or 410s (config/redirects.json, config/gone.json: the proxy sends readers elsewhere before the page
+ * renders, and a sitemap must not list a URL that redirects). Trashed posts never get here (the
  * content loader drops them, like drafts, review and future items). Members-only articles are listed: readers see a
  * public preview and the page carries the paywall markup search engines ask for. A new kind of hidden article (for
  * example private or password-protected posts) is left out here, and both sitemaps follow.
  */
 export function isListedArticle(article: Article): boolean {
-  return isSelfCanonical(article) && !article.frontmatter.noindex;
+  return isSelfCanonical(article) && !article.frontmatter.noindex && !isRedirectedOrGone(article.path);
 }
 
 /** Whether a page from Admin → Pages is listed: every page that is not marked noindex (trashed pages never get here). */
@@ -54,7 +57,8 @@ export function isListedPage(page: Page): boolean {
 
 /**
  * Canonical, indexable, published URLs only. Pages that render noindex (empty listings, thin taxonomy, tag pages,
- * search, pagination beyond page 1) are left out.
+ * search, pagination beyond page 1) are left out, and so is any URL the site folder redirects or answers 410
+ * (isRedirectedOrGone), whatever kind of page it is.
  */
 export async function sitemapEntries(now: Date = new Date()): Promise<SitemapEntry[]> {
   const query = { now, preview: false };
@@ -104,7 +108,7 @@ export async function sitemapEntries(now: Date = new Date()): Promise<SitemapEnt
       ...(fm.featuredImage ? { image: fm.featuredImage.src } : {}),
     });
   }
-  return entries;
+  return entries.filter((e) => !isRedirectedOrGone(e.path));
 }
 
 /** /sitemap.xml (src/app/sitemap.ts). */

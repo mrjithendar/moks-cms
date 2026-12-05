@@ -34,6 +34,10 @@ export function articleRow(a: Article, authorId: string) {
     membersOnly: fm.membersOnly,
     previewPercent: fm.previewPercent ?? null,
     customJsonLd: fm.customJsonLd ?? null,
+    // The search-result overrides only when the file sets them: a push of a file without them (post-files.ts,
+    // scripts/push-post.ts) leaves the values an editor typed in the CMS alone instead of clearing them.
+    ...(fm.seoTitle ? { seoTitle: fm.seoTitle } : {}),
+    ...(fm.seoDescription ? { seoDescription: fm.seoDescription } : {}),
     authorId,
   };
 }

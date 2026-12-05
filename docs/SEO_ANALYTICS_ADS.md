@@ -40,7 +40,8 @@ features whether a rule answers a path.
 - Metadata per page: unique title (SEO title override), description (meta description override), absolute canonical,
   Open Graph/Twitter cards (social overrides, social image → cover image fallback), `lang="en"`, landmarks.
 - `/sitemap.xml` (canonical, indexable, published URLs only, `lastmod` from the last substantive update, image entries
-  for covers) and `/news-sitemap.xml`; regenerated per request, so publishing/unpublishing is reflected immediately.
+  for covers; never a URL the site folder redirects or answers 410, `config/redirects.json` and `config/gone.json`) and
+  `/news-sitemap.xml`; regenerated per request, so publishing/unpublishing is reflected immediately.
   Split with `generateSitemaps` if it ever nears 50,000 URLs (a warning is logged at 45,000).
 - `/sitemap`, the readers' sitemap (D-121): the same URLs as `/sitemap.xml` (`sitemapEntries()` in
   `src/lib/seo/sitemap.ts` feeds both; `tests/html-sitemap.test.ts` checks they match), grouped as Pages, Topics,

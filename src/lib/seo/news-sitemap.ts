@@ -1,3 +1,4 @@
+import { isRedirectedOrGone } from "@/config/redirects";
 import { site } from "@/config/site";
 import { newsSitemapTypes } from "@/config/taxonomy";
 import type { Article } from "@/lib/content";
@@ -7,11 +8,14 @@ import { escapeXml } from "./xml";
 export const NEWS_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const NEWS_MAX_URLS = 1000;
 
-/** Articles eligible for the Google News sitemap at `now`: news/analysis published in the last 48 hours. */
+/**
+ * Articles eligible for the Google News sitemap at `now`: news/analysis published in the last 48 hours, self-canonical
+ * and not redirected or 410 by the site folder (config/redirects.json, config/gone.json).
+ */
 export function newsSitemapEntries(published: Article[], now: Date): Article[] {
   const cutoff = now.getTime() - NEWS_WINDOW_MS;
   return published
-    .filter((a) => newsSitemapTypes.includes(a.frontmatter.contentType) && isSelfCanonical(a))
+    .filter((a) => newsSitemapTypes.includes(a.frontmatter.contentType) && isSelfCanonical(a) && !isRedirectedOrGone(a.path))
     .filter((a) => {
       const at = Date.parse(a.frontmatter.publishedAt!);
       return at >= cutoff && at <= now.getTime();

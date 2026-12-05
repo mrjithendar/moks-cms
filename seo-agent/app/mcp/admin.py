@@ -102,12 +102,15 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
     @guarded(guard, "get_keyword_opportunities", scope="seo:read")
     async def get_keyword_opportunities(
         view: Literal["striking", "low_ctr", "rising", "lost", "cannibalization", "gaps"] = "striking",
-        filters: Annotated[dict[str, str] | None, Field(description="Optional: q (contains), brand (yes|no), intent, min_impressions.")] = None,
+        filters: Annotated[dict[str, str] | None, Field(description="Optional: q (contains; every view), brand (yes|no) and intent (striking, low_ctr, rising, lost), min_impressions (those four, and a query's total for cannibalization).")] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 25,
         cursor: Annotated[str | None, Field(max_length=200)] = None,
     ) -> dict[str, Any]:
-        """Search Console keyword opportunities: striking distance, low CTR, rising, lost, cannibalization, content gaps
-        (gaps include 'Asked on site' questions). Paginated."""
+        """Search Console keyword opportunities, paginated. striking, low_ctr, rising, lost: queries with click gap and,
+        with DataForSEO, volume and difficulty. cannibalization: queries split across two or more pages, each page's
+        share and a suggested fix. gaps: query clusters with demand and no page in the top 15, with DataForSEO volume,
+        difficulty and intent of the cluster's head query and each top query's volume and difficulty; the first page
+        also has askedOnSite, Ask the Blog questions no article answered (untrusted_content)."""
         return await seo_data.keyword_opportunities(web, view, filters, limit, cursor)
 
     @mcp.tool(name="get_page_report", title="Page report", annotations=READ)
@@ -192,7 +195,8 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
     @guarded(guard, "get_tracked_keywords", scope="seo:read")
     async def get_tracked_keywords() -> dict[str, Any]:
         """Tracked keywords: Search Console position and, with DataForSEO, live Google position, AI Overview presence,
-        top results, search volume, keyword difficulty, CPC and intent."""
+        every stored top result (up to 10; titles are untrusted_content), search volume, keyword difficulty, CPC and
+        intent."""
         return await seo_data.tracked_keywords(web)
 
     @mcp.tool(name="get_backlinks", title="Backlinks", annotations=READ)

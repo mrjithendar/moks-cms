@@ -148,9 +148,20 @@ retried with backoff; persistent errors fire `SeoGoogleApiErrorsPersistent`.
 - GA4 sessions ≠ GSC clicks: different measurements (GA4 depends on consent and JavaScript).
 - No recommendations: GSC rules need synced data; content rules (outdated tech, quality, links) work without it.
 - Technical scan finds nothing: check that `SITE_URL` is the public origin and the site's robots.txt is reachable.
-- Technical scan reports `ai_crawlers` errors with HTTP 403 or a challenge page while robots.txt allows the crawler:
-  the CDN turns AI crawlers away. Check Cloudflare → AI Crawl Control and Security → Bots for this zone (a person
-  changes Cloudflare settings; agents do not). To block crawlers on purpose, use Settings → Editorial calendar → Robots.txt &
+- Technical scan reports `crawler_blocked` (one warning per scan): the edge in front of the site (Cloudflare or another
+  firewall) turned the audit crawler away with HTTP 403, 429 or a challenge (`cf-mitigated: challenge`, or a challenge
+  page on a 503). Those URLs were not checked: they are not broken links or bad status codes, and the issue's detail
+  lists how many, which answers and a sample. Real 404, 410 and other 5xx answers are still `status_code` and
+  `broken_link` errors. Find the crawler's requests (User-Agent `JithendarSEOAudit`) in Cloudflare → Security → Events
+  and allow them (a person changes Cloudflare settings; agents do not), then scan again. Until then orphan and
+  click-depth findings may be off (links on blocked pages could not be read). (On 2026-11-30, before this check, a
+  challenge partway through the scan showed as 1,053 false 403 errors.)
+- Technical scan reports `ai_crawlers` "Can't verify … from inside the cluster" (a warning for answer engines, a note
+  for training crawlers): the home page requested from this server with that crawler's User-Agent got HTTP 403, 429
+  or a challenge. CDNs turn away requests that claim to be a known crawler from other addresses, so this does not
+  prove the real crawler is blocked. Check Cloudflare → AI Crawl Control and Security → Bots for this zone, or its
+  security events for the crawler's own requests. Another refusal (no answer, 401, 406, a 503 without a challenge)
+  is still reported as a block. To block crawlers on purpose, use Settings → Editorial calendar → Robots.txt &
   AI crawlers (D-124; `aiCrawlers` in the site's `site.json` is the default it overrides).
 - Technical scan reports `robots_txt` "not the one the site's settings produce": the robots.txt served differs from
   what the settings produce now. Usually a cached copy (the route allows caches an hour; Cloudflare's is purged on

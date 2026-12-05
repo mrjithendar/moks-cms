@@ -6,6 +6,7 @@ import { CalendarError, createDraftFromItem, getItem } from "../seo-intel/calend
 import { holdScheduledPost } from "../seo-intel/calendar-schedule";
 import { DraftError, getDraft, loadBase, openDraft, queueDraft, rejectDraft, reserveDraft, type ExtraTask } from "../seo-intel/drafts";
 import { recordApproval } from "../seo-intel/publish";
+import { failDraftsWithoutRun } from "../seo-intel/stuck-drafts";
 import { AgentError, decide, kickoff, type AgentDeps, type Decision } from "./client";
 import { orchestrator } from "./endpoint";
 
@@ -26,7 +27,16 @@ export async function requestDraft(articleId: string, opts: { mode?: "auto" | "r
   if (base.status !== "published") return { queued: false, orchestrator: "crewai" as const, reason: "Only published articles get optimisation drafts." };
   const d = await reserveDraft(db, articleId, base, opts.trigger ?? "manual", { threadManaged: true });
   if (d.thread_id !== d.id) return { queued: await queueDraft(articleId, opts), orchestrator: "legacy" as const, reason: "An open legacy draft exists for this article." };
-  const r = await kickoff("optimize_article_flow", { article_id: articleId, draft_id: d.id, recommendation_ids: opts.recommendationIds ?? [], extra: opts.extra ?? [], trigger: opts.trigger ?? "manual" }, { actor: opts.actor }, deps);
+  let r: Awaited<ReturnType<typeof kickoff>>;
+  try {
+    r = await kickoff("optimize_article_flow", { article_id: articleId, draft_id: d.id, recommendation_ids: opts.recommendationIds ?? [], extra: opts.extra ?? [], trigger: opts.trigger ?? "manual" }, { actor: opts.actor }, deps);
+  } catch (e) {
+    // The draft was reserved "generating" and no run will write it: show it failed (Regenerate) instead of "being
+    // written" for ever. Not when a run for it is queued or running (one already was, or the agent recorded this
+    // kickoff and only its answer was lost). If this fails too, the agent's sweep releases the draft later.
+    await failDraftsWithoutRun(db, { draftId: d.id, olderThanSeconds: 0, reason: `The SEO agent did not start drafting: ${e instanceof Error ? e.message : String(e)}`, actor: opts.actor }).catch(() => []);
+    throw e;
+  }
   return { queued: !r.existing, orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id };
 }
 

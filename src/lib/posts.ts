@@ -19,6 +19,7 @@ import { queueRagSync, syncable } from "./rag/sync";
 import { pageNodeIds, parseCustomJsonLd } from "./seo/custom-jsonld";
 import { clearAutosave, recordRevision } from "./revisions";
 import { FOCUS_KEYPHRASE_MAX } from "./seo/field-limits";
+import { changedDuplicateFields, duplicateIssues, findDuplicatePosts, isLiveStatus, onlyFields, type DuplicatePost } from "./post-duplicates";
 
 export type Actor = { id: string; role: Role; label: string };
 
@@ -105,6 +106,42 @@ export class PostError extends Error {
   ) {
     super(message);
   }
+}
+
+/** The post repeats the title or meta description of a live post (lib/post-duplicates.ts). `duplicates` names them. */
+export class DuplicatePostError extends PostError {
+  constructor(readonly duplicates: DuplicatePost[]) {
+    super("Another post already has this title or meta description.", 409, duplicateIssues(duplicates));
+  }
+}
+
+/**
+ * Duplicate posts (lib/post-duplicates.ts): when the check runs and what it does with a match.
+ * - A save that makes a post live (published or scheduled, a new post or an existing one) is refused.
+ * - A live post that stays live is only checked for the field the save changes (title or description): an edit never
+ *   fails on a duplicate that was already there. Posts that were duplicates before this check can still be edited,
+ *   unpublished or archived.
+ * - A draft or a post in review, made or saved by a person (the editor, a content import) or by a crew: a "to fix"
+ *   warning, never refused. Publishing is the gate, so nobody is stopped from writing.
+ * - `refuseDuplicates` (the API's POST /api/v1/posts and file pushes, lib/post-files.ts): a new draft is refused too
+ *   (409, naming the post to update). A machine would otherwise make the second copy and nobody would read the warning.
+ * - `allowDuplicate` from an admin (the editor's "Publish this copy anyway") lets the save through; the audit entry
+ *   names the duplicates (`duplicateOf`). Ignored for anyone else. Automation never sends it.
+ */
+async function duplicateCheck(actor: Actor, next: ParsedInput, current: PostRow | null, opts: { refuseDuplicates?: boolean; allowDuplicate?: boolean }): Promise<{ warnings: string[]; overridden: string[] }> {
+  const none = { warnings: [], overridden: [] };
+  const live = isLiveStatus(next.status);
+  const stayingLive = current !== null && live && isLiveStatus(current.status);
+  const changed = stayingLive ? changedDuplicateFields(current, next) : null;
+  if (changed && !changed.length) return none;
+  if (current && !live && next.status !== "draft" && next.status !== "review") return none;
+  const all = await findDuplicatePosts(await getDb(), next, current?.id);
+  const found = changed ? onlyFields(all, changed) : all;
+  if (!found.length) return none;
+  const refuse = live || (!current && opts.refuseDuplicates === true);
+  if (!refuse) return { warnings: duplicateIssues(found), overridden: [] };
+  if (opts.allowDuplicate && actor.role === "admin") return { warnings: [], overridden: found.map((d) => d.path) };
+  throw new DuplicatePostError(found);
 }
 
 async function authorSlugFor(userId: string): Promise<string> {
@@ -340,21 +377,27 @@ export async function listPosts(actor: Actor, filter: { status?: string; collect
     .offset(filter.offset ?? 0);
 }
 
-/** `authorId`: an admin creating a post in another author's name (a content import, lib/content-export/import.ts). */
-export async function createPost(actor: Actor, raw: unknown, opts: { incompleteDrafts?: boolean; authorId?: string } = {}): Promise<SavedPost> {
+/**
+ * `authorId`: an admin creating a post in another author's name (a content import, lib/content-export/import.ts).
+ * `allowDuplicate`: an admin's deliberate "Publish this copy anyway" past the duplicate check (duplicateCheck).
+ * `refuseDuplicates`: a new draft that repeats a live post is refused, not saved with a warning (the API, file pushes).
+ */
+export async function createPost(actor: Actor, raw: unknown, opts: { incompleteDrafts?: boolean; authorId?: string; allowDuplicate?: boolean; refuseDuplicates?: boolean } = {}): Promise<SavedPost> {
   if (actor.role === "user") throw new PostError("Not allowed.", 403);
   if (opts.authorId && opts.authorId !== actor.id && actor.role !== "admin") throw new PostError("Only admins can create a post in another author's name.", 403);
   const authorId = opts.authorId ?? actor.id;
   const input = postInput.parse(raw);
   const pin = pinColumns(actor, raw, null);
-  const { data, warnings } = await validate(input, authorId, undefined, opts.incompleteDrafts);
+  const { data, warnings: checked } = await validate(input, authorId, undefined, opts.incompleteDrafts);
+  const dup = await duplicateCheck(actor, input, null, opts);
+  const warnings = [...checked, ...dup.warnings];
   const db = await getDb();
   let row: PostRow;
   try {
     row = await db.transaction(async (tx) => {
       const [created] = await tx.insert(schema.post).values({ ...toRow(input, data), ...pin, authorId }).returning();
       await recordRevision(within(tx), "post", created!.id, created!.version, "create", snapshot(created!), actor.id);
-      await audit(actor, "post.create", created!.id, { slug: created!.slug, status: created!.status }, { db: within(tx) });
+      await audit(actor, "post.create", created!.id, { slug: created!.slug, status: created!.status, ...(dup.overridden.length ? { duplicateOf: dup.overridden } : {}) }, { db: within(tx) });
       return created!;
     });
   } catch (error) {
@@ -382,7 +425,7 @@ const snapshot = (row: PostRow) => {
  * Partial update: fields not supplied keep their current values. With `baseVersion`, the save only
  * succeeds if nobody committed since the editor loaded that version (optimistic concurrency).
  */
-export async function updatePost(actor: Actor, id: string, patch: unknown, opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean } = {}): Promise<SavedPost> {
+export async function updatePost(actor: Actor, id: string, patch: unknown, opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean; allowDuplicate?: boolean } = {}): Promise<SavedPost> {
   const current = await getPostRow(actor, id);
   if (current.deletedAt) throw new PostError("This post is in the trash. Restore it first.", 409);
   if (opts.baseVersion !== undefined && opts.baseVersion !== current.version) throw new ConflictError({ version: current.version, savedAt: current.savedAt.toISOString() });
@@ -394,7 +437,9 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
     updatedAt: iso(current.updatedAt),
     ...(typeof patch === "object" && patch ? patch : {}),
   });
-  const { data, warnings } = await validate(merged, current.authorId, id, opts.incompleteDrafts);
+  const { data, warnings: checked } = await validate(merged, current.authorId, id, opts.incompleteDrafts);
+  const dup = await duplicateCheck(actor, merged, current, opts);
+  const warnings = [...checked, ...dup.warnings];
   const db = await getDb();
   let row: PostRow | undefined;
   try {
@@ -418,7 +463,7 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
       await recordRevision(within(tx), "post", id, updated.version, opts.reason ?? (updated.status === "published" ? "update" : "save"), snapshot(updated), actor.id);
       await clearAutosave(actor, "post", id, within(tx));
       const pinNote = pinChanged(current, updated) ? { pin: updated.pinnedAt ? (updated.pinnedUntil ? `until ${updated.pinnedUntil.toISOString()}` : "pinned") : "unpinned" } : {};
-      await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version, ...pinNote }, { db: within(tx) });
+      await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version, ...pinNote, ...(dup.overridden.length ? { duplicateOf: dup.overridden } : {}) }, { db: within(tx) });
       return updated;
     });
   } catch (error) {
@@ -437,7 +482,7 @@ export async function updatePost(actor: Actor, id: string, patch: unknown, opts:
  * Publish now, or schedule when the publication time is in the future. Keeps the original
  * publication date of a post that was published before (e.g. imported or republished).
  */
-export async function publishPost(actor: Actor, id: string, patch: Record<string, unknown>, opts: { baseVersion?: number } = {}, now = new Date()) {
+export async function publishPost(actor: Actor, id: string, patch: Record<string, unknown>, opts: { baseVersion?: number; allowDuplicate?: boolean } = {}, now = new Date()) {
   const current = await getPostRow(actor, id);
   const when = typeof patch.publishedAt === "string" && patch.publishedAt ? new Date(patch.publishedAt) : (current.publishedAt ?? now);
   const scheduled = when.getTime() > now.getTime() + 30_000;
@@ -449,16 +494,18 @@ export async function publishPost(actor: Actor, id: string, patch: Record<string
  * strictly as publishing: when the post is not ready, nothing is stored. Saving a draft first and publishing it
  * second left that draft behind on a failed check, holding the slug the next attempt needed.
  */
-export async function createPublishedPost(actor: Actor, raw: Record<string, unknown>, now = new Date()): Promise<SavedPost> {
+export async function createPublishedPost(actor: Actor, raw: Record<string, unknown>, now = new Date(), opts: { allowDuplicate?: boolean } = {}): Promise<SavedPost> {
   const when = typeof raw.publishedAt === "string" && raw.publishedAt ? new Date(raw.publishedAt) : now;
   const scheduled = when.getTime() > now.getTime() + 30_000;
-  return createPost(actor, { ...raw, status: scheduled ? "scheduled" : "published", publishedAt: toIsoOffset(when) });
+  return createPost(actor, { ...raw, status: scheduled ? "scheduled" : "published", publishedAt: toIsoOffset(when) }, opts);
 }
 
 /**
  * What would stop this post from being published as it is now: the same checks as publishing (schema, category,
- * images, links…), without saving anything. [] when it is ready. Used by the editorial automation (D-148) before it
- * schedules a post and again just before it publishes one.
+ * images, links…, and a live post with the same title or meta description), without saving anything. [] when it is
+ * ready. Used by the editorial automation (D-148) before it schedules a post and again just before it publishes one:
+ * a duplicate holds the post (validation_failed, its note names the other post's address). Automation has no
+ * override; a person decides.
  */
 export async function publishIssues(id: string, now = new Date()): Promise<string[]> {
   const db = await getDb();
@@ -467,13 +514,15 @@ export async function publishIssues(id: string, now = new Date()): Promise<strin
   const iso = (d: Date | null) => (d ? toIsoOffset(d) : null);
   const parsed = postInput.safeParse({ ...current, publishedAt: iso(current.publishedAt) ?? toIsoOffset(now), updatedAt: iso(current.updatedAt), status: "published" });
   if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".") || "post"}: ${i.message}`);
+  const issues: string[] = [];
   try {
     await validate(parsed.data, current.authorId, id, false);
-    return [];
   } catch (e) {
-    if (e instanceof PostError) return e.issues.length ? [...e.issues] : [e.message];
-    throw e;
+    if (!(e instanceof PostError)) throw e;
+    issues.push(...(e.issues.length ? e.issues : [e.message]));
   }
+  issues.push(...duplicateIssues(await findDuplicatePosts(db, parsed.data, id)));
+  return issues;
 }
 
 /**

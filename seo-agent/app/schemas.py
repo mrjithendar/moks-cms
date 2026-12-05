@@ -70,6 +70,9 @@ class NewArticleDraft(BaseModel):
     meta_description: str
     outline: list[str]
     body_mdx: str
+    # The SEO editor's search-result title (post.seoTitle) when the headline is too long for a result; "" = the title.
+    # The web app applies it only to a post that has no SEO title yet (seo-intel/handoff.ts, publish.ts).
+    seo_title: str = ""
     code_blocks: list[CodeBlock] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
     fact_check_flags: list[FactCheckFlag] = Field(default_factory=list)

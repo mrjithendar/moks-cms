@@ -157,7 +157,12 @@ afterEach(() => {
 const ragJobs = async () => rowsOf<{ status: string; payload: { collection: string; slug: string }; attempts: number; last_error: string | null }>(await db.execute(sql`select status, payload, attempts, last_error from job where kind = ${RAG_JOB_KIND} order by created_at`));
 /** Run the due jobs with the fake rag-api; `later` moves the clock past the retry backoff. */
 const runJobs = (rag: ReturnType<typeof fakeRag>, laterMs = 0) => runDueJobs({ [RAG_JOB_KIND]: ragSyncHandler({ fetchImpl: rag.fetchImpl, sleep: noSleep, timeoutMs: 50 }) }, new Date(Date.now() + laterMs));
-const publish = async (overrides: Record<string, unknown> = {}) => createPost(admin, { ...draft, ...overrides, status: "published", publishedAt: PUBLISHED_AT });
+/**
+ * Two live posts may not share a title or description (lib/post-duplicates.ts): a post published under another slug than
+ * the fixture's gets its own, made from its slug, unless the test sets them.
+ */
+const own = (slug: unknown) => (typeof slug === "string" && slug !== draft.slug ? { title: `${draft.title}: ${slug}`, description: `${draft.description} (${slug})` } : {});
+const publish = async (overrides: Record<string, unknown> = {}) => createPost(admin, { ...draft, ...own(overrides.slug), ...overrides, status: "published", publishedAt: PUBLISHED_AT });
 
 describe("content sync", () => {
   it("queues nothing for drafts, and nothing at all while it is off", async () => {
@@ -260,7 +265,7 @@ describe("content sync", () => {
     resetRagPause();
     const up = fakeRag();
     expect(await runJobs(up, 5 * 60_000)).toMatchObject({ done: 2 });
-    expect(up.calls.map((c) => c.body!.title).sort()).toEqual([draft.title, "Saved while rag-api is down"]);
+    expect(up.calls.map((c) => c.body!.title).sort()).toEqual([`${draft.title}: a-second-post`, "Saved while rag-api is down"]);
   });
 
   it("retries a timeout, and fails a refused token at once instead of retrying it", async () => {
@@ -350,7 +355,7 @@ describe("Hybrid RAG reindex flow (D-107)", () => {
       ["blog:still-a-draft", "remove", "draft"],
     ]);
     const members = plan.posts[0]!;
-    expect(members).toMatchObject({ membersOnly: true, title: draft.title });
+    expect(members).toMatchObject({ membersOnly: true, title: `${draft.title}: members-guide` });
     expect(members.characters).toBeGreaterThan(0);
     expect(plan.posts.at(-1)!.characters).toBe(0);
     vi.stubEnv("RAG_BEARER_TOKEN", "");
@@ -361,7 +366,7 @@ describe("Hybrid RAG reindex flow (D-107)", () => {
     await posts();
     const fresh = fakeRag(() => 200, { chunks_ingested: 3 });
     expect(await ragSyncNow({ collection: "blog", slug: "older-post" }, { fetchImpl: fresh.fetchImpl })).toMatchObject({
-      docId: "blog:older-post", operation: "ingest", reason: null, chunks: 3, unchanged: false, passes: 1, membersOnly: false, title: draft.title,
+      docId: "blog:older-post", operation: "ingest", reason: null, chunks: 3, unchanged: false, passes: 1, membersOnly: false, title: `${draft.title}: older-post`,
     });
     const same = fakeRag(() => 200, { chunks_ingested: 3, unchanged: true });
     expect(await ragSyncNow({ collection: "blog", slug: "older-post" }, { fetchImpl: same.fetchImpl })).toMatchObject({ operation: "ingest", unchanged: true });

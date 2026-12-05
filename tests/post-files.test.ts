@@ -80,6 +80,24 @@ describe("PUT /api/v1/posts/by-path", () => {
     expect(await db.select().from(schema.post)).toHaveLength(1);
   });
 
+  it("carries the file's SEO title and meta description, and keeps the CMS's values when the file has none", async () => {
+    const seo = (title: string) => `seoTitle: ${title}\nseoDescription: A meta description from the file, comfortably longer than fifty characters.\n`;
+    const first = (await put(draftKey, "blog/seo-file", mdx("seo-file", "Body text.", seo("Search title from the file")))).data!;
+    expect(first.action).toBe("created");
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ seoTitle: "Search title from the file", seoDescription: "A meta description from the file, comfortably longer than fifty characters." });
+    expect((await put(draftKey, "blog/seo-file", mdx("seo-file", "Body text.", seo("Search title from the file")))).data).toMatchObject({ action: "unchanged" });
+
+    // An editor types other values in the CMS. A file without the fields changes the body and keeps them.
+    await db.update(schema.post).set({ seoTitle: "Typed by an editor in the CMS", seoDescription: "Typed by an editor in the CMS, also longer than fifty characters." }).where(eq(schema.post.id, first.id));
+    expect((await put(draftKey, "blog/seo-file", mdx("seo-file"))).data).toMatchObject({ action: "unchanged" });
+    expect((await put(draftKey, "blog/seo-file", mdx("seo-file", "Second version."))).data).toMatchObject({ action: "updated" });
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ body: "Second version.\n", seoTitle: "Typed by an editor in the CMS", seoDescription: "Typed by an editor in the CMS, also longer than fifty characters." });
+
+    // A file that sets them wins, like every other field it sets.
+    expect((await put(draftKey, "blog/seo-file", mdx("seo-file", "Second version.", seo("A newer search title in the file")))).data).toMatchObject({ action: "updated" });
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ seoTitle: "A newer search title in the file", seoDescription: "A meta description from the file, comfortably longer than fifty characters." });
+  });
+
   it("drops updatedAt for a post that has no publication date", async () => {
     // The schema refuses updatedAt without publishedAt, and a pushed file never sets the publication date.
     const source = mdx("dated-file", "Body text.", "updatedAt: 2026-10-28T09:00:00+05:30\n");

@@ -303,17 +303,25 @@ export async function dataForSeoStatus(s: SeoSettings, env: Record<string, strin
   return { enabled: s.dataforseo.enabled, credentials: Boolean(dfsCredentials(env)), budgetUsd: s.dataforseo.monthlyBudgetUsd, spentUsd: round(await monthSpend(db)), lastRuns: jobs };
 }
 
+/** One stored organic result (readSerp's `top`); rows written before url/title were kept may lack them. */
+export type SerpTopResult = { position: number; domain: string; url?: string; title?: string };
+type SerpHistory = { latest: { position: number | null; aiOverview: boolean; checkedOn: string; top: SerpTopResult[] } | null; positions: (number | null)[] };
+
+/**
+ * Live Google positions of tracked queries over `days`, oldest first, and the latest check with every stored top
+ * result (up to 10, readSerp): with all of them, the domains ranking above the site are complete at positions 6–10 too.
+ */
 export async function serpHistory(queries: string[], days = 120) {
-  if (!queries.length) return new Map<string, { latest: { position: number | null; aiOverview: boolean; checkedOn: string; top: { position: number; domain: string }[] } | null; positions: (number | null)[] }>();
+  if (!queries.length) return new Map<string, SerpHistory>();
   const db = await getDb();
-  const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: { position: number; domain: string }[] }>(
+  const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: SerpTopResult[] | null }>(
     await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and checked_on > current_date - ${days}::int order by query, checked_on`),
   );
-  const out = new Map<string, { latest: { position: number | null; aiOverview: boolean; checkedOn: string; top: { position: number; domain: string }[] } | null; positions: (number | null)[] }>();
+  const out = new Map<string, SerpHistory>();
   for (const r of rows) {
     const e = out.get(r.query) ?? { latest: null, positions: [] };
     e.positions.push(r.position === null ? null : Number(r.position));
-    e.latest = { position: r.position === null ? null : Number(r.position), aiOverview: Boolean(r.ai_overview), checkedOn: r.checked_on, top: (r.top_results ?? []).slice(0, 5) };
+    e.latest = { position: r.position === null ? null : Number(r.position), aiOverview: Boolean(r.ai_overview), checkedOn: r.checked_on, top: r.top_results ?? [] };
     out.set(r.query, e);
   }
   return out;

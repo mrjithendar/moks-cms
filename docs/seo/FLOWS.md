@@ -252,7 +252,19 @@ finished_at, updated_at, triggered_by (cron · manual · approval · flow · mcp
   connection closes and releases it). A second kickoff returns the existing run (`existing: true`).
 - **Failures:** a step that raises marks the run `failed` with the error. A rerun starts from the beginning; steps are
   idempotent (upserts, one open draft per article, single-use approvals). On start-up, runs the previous process left
-  queued/running are failed ("interrupted by a restart") and their drafts set to "regenerate".
+  queued/running are failed ("interrupted by a restart") and their drafts set to "regenerate". A drafting run that
+  fails, times out, is cancelled or stopped, or whose pod is lost marks its draft `generation_failed` (Regenerate).
+- **Drafts left "generating":** the same sweep (start-up, then every minute on every agent) calls the web app's
+  `POST /drafts/reconcile` (`src/lib/seo-intel/stuck-drafts.ts`): every draft the agent owns that is still
+  `generating`, untouched for `SEO_FLOW_TIMEOUT_SECONDS` + 300 s (the sweep's own "a live run would have timed out"
+  margin), with no queued/running run naming it becomes `generation_failed` with "No drafting run is working on this
+  draft any more". That grace is the longest a reserved draft waits for its run: `weekly_recommendations_flow` reserves
+  all its drafts, then starts their runs a few at a time within its own wall-clock limit. The check and the update are
+  one statement, and a run's writes (save, status) accept a failed draft, so a run recorded meanwhile still delivers.
+  It catches a pod that died without reporting, a best-effort marking that failed, and a draft reserved for a run that
+  was never created (21 such optimisation drafts, 2026-11-21 to 11-30, were found on 2026-12-05). A weekly run that is
+  cancelled or reaches its limit releases at once the drafts whose runs it had not started yet, and "Draft/Fix with
+  Claude" releases its draft when the kickoff fails.
 - **Wall clock:** `SEO_FLOW_TIMEOUT_SECONDS` (1800) per run; crews have their own shorter limit. A cancelled or timed-out
   run also stops its crew: the crew's worker thread makes no further model call (CREWS.md "Cancellation").
 - **Publish retries:** `cms_publish` sends the approval id as `Idempotency-Key`. If a publish commits and its response is

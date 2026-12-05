@@ -213,7 +213,8 @@ describe("the cornerstone flag on a post", () => {
   it("the link graph lists cornerstone articles first", async () => {
     const published = { status: "published", publishedAt: "2026-06-01T10:00:00+05:30" };
     await createPost(admin, { ...valid, ...published, slug: "aaa-first-by-title", title: "Aaa first by title and inbound count" });
-    await createPost(admin, { ...valid, ...published, slug: "zzz-key-article", title: "Zzz key article that is cornerstone", cornerstone: true });
+    // Its own description: two live posts may not share one (lib/post-duplicates.ts).
+    await createPost(admin, { ...valid, ...published, slug: "zzz-key-article", title: "Zzz key article that is cornerstone", description: "The cornerstone article's own description, comfortably longer than fifty characters.", cornerstone: true });
     const r = await L.linkReport(db, DEFAULT_SEO_SETTINGS);
     expect(r.rows.map((x) => [x.title, x.cornerstone])).toEqual([
       ["Zzz key article that is cornerstone", true],

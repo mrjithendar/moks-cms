@@ -361,6 +361,22 @@ describe("new articles (editorial crew)", () => {
     expect(post).toMatchObject({ status: "published", title: DOC.title, slug: "rotate-cert-manager-certificates" });
   });
 
+  it("publishes the crew's SEO title with the approval when the post has none, and keeps one an editor set", async () => {
+    const approveAndPublish = async (title: string, existing: string | null) => {
+      const tag = Math.random().toString(36).slice(2, 8);
+      const doc = { ...DOC, title, meta_description: `${DOC.meta_description.slice(0, 120)} (${tag})`, seo_title: "Rotate cert-manager certificates safely", slug_suggestion: `rotate-certs-${tag}` };
+      const { postId, draftId } = await crewDraft(doc);
+      if (existing) await db.execute(sql`update post set seo_title = ${existing} where id = ${postId}`); // no new version: the draft still applies
+      await cb("POST", `/drafts/${draftId}/save`, { kind: "new_article", document: doc, changes: [], flags: [], threadId: draftId });
+      const r = await orch.approve(draftId, admin, null);
+      expect(await cb("POST", `/drafts/${draftId}/publish`, { approvalId: r!.approvalId, acceptedChangeIds: [] })).toMatchObject({ status: 200, body: { status: "published" } });
+      return (await db.select().from(schema.post).where(sql`id = ${postId}`))[0]!;
+    };
+    expect(await approveAndPublish("Rotate cert-manager certificates safely without downtime on any ingress", null)).toMatchObject({ status: "published", title: "Rotate cert-manager certificates safely without downtime on any ingress", seoTitle: "Rotate cert-manager certificates safely" });
+    await db.execute(sql`update seo_drafts set status = 'superseded' where status <> 'published'`);
+    expect(await approveAndPublish("Rotating cert-manager certificates by hand when renewal is stuck in production", "Typed by an editor in the CMS")).toMatchObject({ status: "published", seoTitle: "Typed by an editor in the CMS" });
+  });
+
   it("an incomplete crew draft cannot be approved", async () => {
     const { draftId } = await crewDraft({ ...DOC, incomplete: true, incomplete_reason: "token cap" });
     await cb("POST", `/drafts/${draftId}/save`, { kind: "new_article", document: { ...DOC, incomplete: true }, changes: [], flags: [], threadId: draftId });

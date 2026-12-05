@@ -7,7 +7,7 @@ import { isIndexableHost } from "@/config/site";
 import { AI_CRAWLERS, aiCrawlerAllowed, aiCrawlerExceptions, aiCrawlerPolicy, type AiCrawlerPolicy } from "@/lib/seo/ai-crawlers";
 import { effectiveAiCrawlerPolicy, servedRobotsTxt } from "@/lib/seo/robots-settings";
 import { structuredDataSummary, type LdProblem } from "@/lib/seo/structured-data-checks";
-import { parseRobots, robotsAllows, safeFetcher, type FetchResult, type PageFetcher, type Robots } from "./crawler";
+import { parseRobots, robotsAllows, safeFetcher, USER_AGENT, type FetchResult, type PageFetcher, type Robots } from "./crawler";
 import type { RunContext, RunOutcome } from "./jobs";
 import { normalizeUrl, siteOrigin } from "./urls";
 
@@ -22,6 +22,9 @@ import { normalizeUrl, siteOrigin } from "./urls";
  * those settings produce (a stale CDN copy or a rule in front of the site shows here). Optional: URL Inspection
  * (Google's last-known state) and PageSpeed Insights / CrUX.
  * Private paths are never crawled.
+ * A URL the edge turns away (HTTP 403 or 429, a Cloudflare challenge: `edgeBlock`) was not checked: it is not a
+ * broken link or a bad status code. The scan records one `crawler_blocked` warning for all of them (on 2026-11-30 a
+ * challenge that started partway through a crawl made 1,053 false errors).
  */
 export type Issue = { url: string; check: string; severity: "error" | "warning" | "info"; message: string; detail?: Record<string, unknown> };
 export type PageInfo = {
@@ -50,6 +53,8 @@ export type PageInfo = {
   scripts: number;
   elapsedMs: number | null;
   error?: string;
+  /** The edge turned the audit crawler away (edgeBlock); the page itself was not seen. */
+  blocked?: EdgeBlock | null;
 };
 
 /** Thresholds for the content and performance checks. */
@@ -81,7 +86,25 @@ const metaContent = (html: string, key: "name" | "property", value: string) => {
   return null;
 };
 
+/** A challenge page in the body. Only read on error answers: Cloudflare also adds its challenge-platform script to
+ * normal 200 pages (bot detection), and that is not a challenge. */
+const challengePage = (r: Pick<FetchResult, "status" | "body">) => r.status >= 400 && /cf-chl|challenge-platform|Just a moment\.\.\.|Attention Required!/i.test(r.body.slice(0, 20_000));
+
+export type EdgeBlock = { status: number; challenge: boolean };
+
+/**
+ * The edge in front of the site (Cloudflare, a firewall, a rate limit) turned the request away, so the site's own
+ * answer was never seen: HTTP 403 or 429, or a challenge (Cloudflare's `cf-mitigated: challenge` header, or a challenge
+ * page on an error answer such as 503). It says nothing about the page, so it is never a broken link; 404, 410 and
+ * other 5xx answers are not edge blocks and stay errors.
+ */
+export function edgeBlock(r: Pick<FetchResult, "status" | "headers" | "body">): EdgeBlock | null {
+  const challenge = /challenge/i.test(r.headers["cf-mitigated"] ?? "") || challengePage(r);
+  return challenge || r.status === 403 || r.status === 429 ? { status: r.status, challenge } : null;
+}
+
 export function parsePage(res: FetchResult, origin: URL): PageInfo {
+  const blocked = edgeBlock(res);
   const html = (res.headers["content-type"] ?? "").includes("text/html");
   const body = html ? res.body : "";
   const head = body.slice(0, body.search(/<\/head>/i) > 0 ? body.search(/<\/head>/i) : body.length);
@@ -128,12 +151,14 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
     ogTitle: Boolean(metaContent(head, "property", "og:title")),
     ogImage: Boolean(metaContent(head, "property", "og:image")),
     viewport: Boolean(metaContent(head, "name", "viewport")),
-    links: [...new Set(links)],
+    // A block or challenge page's links are the edge's, not the site's: they would skew orphans and click depth.
+    links: blocked ? [] : [...new Set(links)],
     html,
     words: html ? visibleWords(body) : 0,
     scripts: [...body.matchAll(/<script\b/gi)].length,
     elapsedMs: res.elapsedMs ?? null,
     error: res.error,
+    blocked,
   };
 }
 
@@ -144,8 +169,36 @@ export function parseSitemap(xml: string): { urls: string[]; sitemaps: string[] 
 
 const noindex = (p: PageInfo) => /noindex/i.test(p.metaRobots ?? "") || /noindex/i.test(p.xRobots ?? "");
 
-/** Pure checks over crawled pages (unit-tested). */
-export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string>, origin: URL): Issue[] {
+/** A URL the edge turned the audit crawler away from (robots.txt, a sitemap or a page). */
+export type BlockedUrl = { url: string; block: EdgeBlock };
+
+/**
+ * One warning for everything the edge turned away in a scan, instead of an error per page and per link to it.
+ * `links`: links on crawled pages that point at a blocked page (not counted as broken).
+ */
+export function crawlerBlockedIssue(blocked: BlockedUrl[], origin: URL, o: { crawled: number; links: number }): Issue | null {
+  if (!blocked.length) return null;
+  const kinds = new Map<string, number>();
+  for (const b of blocked) {
+    const k = b.block.challenge ? `challenge (HTTP ${b.block.status})` : `HTTP ${b.block.status}`;
+    kinds.set(k, (kinds.get(k) ?? 0) + 1);
+  }
+  const byKind = [...kinds].sort((a, b) => b[1] - a[1]);
+  const agent = USER_AGENT.split("/")[0];
+  return {
+    url: new URL("/", origin).href,
+    check: "crawler_blocked",
+    severity: "warning",
+    message: `The edge in front of the site (Cloudflare or another firewall) turned the audit crawler away on ${blocked.length} URL(s) (${byKind.map(([k, n]) => `${k} × ${n}`).join(", ")}), so they were not checked${o.links ? ` and the ${o.links} link(s) to them are not counted as broken` : ""}. Readers and search engines may still get these pages. Look for the crawler's requests (User-Agent ${agent}) in the CDN's security events and allow it, then scan again. Orphan and click-depth findings may be off until then (links on blocked pages could not be read).`,
+    detail: { urls: blocked.length, crawled: o.crawled, links: o.links, byAnswer: Object.fromEntries(byKind), challenges: blocked.filter((b) => b.block.challenge).length, sample: blocked.slice(0, 20).map((b) => b.url) },
+  };
+}
+
+/**
+ * Pure checks over crawled pages (unit-tested). `edge`: robots.txt or sitemaps the edge turned away before the pages
+ * were crawled; they join the pages' `crawler_blocked` warning.
+ */
+export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string>, origin: URL, edge: BlockedUrl[] = []): Issue[] {
   const issues: Issue[] = [];
   const norm = (u: string) => normalizeUrl(u, origin)?.url ?? u;
   const inbound = new Map<string, number>();
@@ -153,16 +206,19 @@ export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string
   const titles = new Map<string, string[]>();
   const descs = new Map<string, string[]>();
   const depth = clickDepths(pages, origin);
+  const blocked: BlockedUrl[] = [...edge];
+  let blockedLinks = 0;
   for (const p of pages.values()) {
     const u = p.url;
     if (p.error && p.status === 0) {
       issues.push({ url: u, check: "fetch_error", severity: "error", message: p.error });
       continue;
     }
-    if (p.status >= 400) issues.push({ url: u, check: "status_code", severity: "error", message: `HTTP ${p.status}.`, detail: { linkedFrom: inbound.get(norm(u)) ?? 0, inSitemap: sitemapUrls.has(norm(u)) } });
+    if (p.blocked) blocked.push({ url: u, block: p.blocked });
+    else if (p.status >= 400) issues.push({ url: u, check: "status_code", severity: "error", message: `HTTP ${p.status}.`, detail: { linkedFrom: inbound.get(norm(u)) ?? 0, inSitemap: sitemapUrls.has(norm(u)) } });
     if (p.redirects.length > 1) issues.push({ url: u, check: "redirect_chain", severity: "warning", message: `Redirect chain of ${p.redirects.length} hops: ${[p.redirects[0]!.from, ...p.redirects.map((r) => r.to)].join(" → ")}.` });
     if (p.redirects.length && sitemapUrls.has(norm(u))) issues.push({ url: u, check: "sitemap_redirect", severity: "warning", message: "The sitemap lists a URL that redirects; list the final URL instead." });
-    if (p.elapsedMs !== null && p.elapsedMs >= SLOW_MS.info) issues.push({ url: u, check: "slow_response", severity: p.elapsedMs >= SLOW_MS.warning ? "warning" : "info", message: `Took ${(p.elapsedMs / 1000).toFixed(1)} s to answer (audit crawler, redirects included).`, detail: { elapsedMs: p.elapsedMs } });
+    if (!p.blocked && p.elapsedMs !== null && p.elapsedMs >= SLOW_MS.info) issues.push({ url: u, check: "slow_response", severity: p.elapsedMs >= SLOW_MS.warning ? "warning" : "info", message: `Took ${(p.elapsedMs / 1000).toFixed(1)} s to answer (audit crawler, redirects included).`, detail: { elapsedMs: p.elapsedMs } });
     if (p.status !== 200 || !p.html) continue;
     const indexable = !noindex(p);
     const isHome = new URL(norm(u)).pathname === "/";
@@ -180,7 +236,7 @@ export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string
     else if (canon !== norm(p.finalUrl)) {
       issues.push({ url: u, check: "canonical", severity: sitemapUrls.has(norm(u)) ? "warning" : "info", message: `Canonical points to ${p.canonical}.`, detail: { inSitemap: sitemapUrls.has(norm(u)) } });
       const target = pages.get(canon!);
-      if (target && target.status !== 200) issues.push({ url: u, check: "canonical", severity: "error", message: `Canonical target answers HTTP ${target.status}.` });
+      if (target && !target.blocked && target.status !== 200) issues.push({ url: u, check: "canonical", severity: "error", message: `Canonical target answers HTTP ${target.status}.` });
     }
     if (!p.title) issues.push({ url: u, check: "title", severity: "error", message: "Missing <title>." });
     else titles.set(p.title, [...(titles.get(p.title) ?? []), u]);
@@ -198,9 +254,12 @@ export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string
     if (noindex(p) && canon && canon !== norm(p.finalUrl)) issues.push({ url: u, check: "indexability", severity: "warning", message: "noindex combined with a canonical to another URL sends conflicting signals." });
     for (const l of p.links) {
       const t = pages.get(norm(l));
-      if (t && t.status >= 400) issues.push({ url: u, check: "broken_link", severity: "error", message: `Links to ${new URL(l).pathname} (HTTP ${t.status}).` });
+      if (t?.blocked) blockedLinks++;
+      else if (t && t.status >= 400) issues.push({ url: u, check: "broken_link", severity: "error", message: `Links to ${new URL(l).pathname} (HTTP ${t.status}).` });
     }
   }
+  const edgeIssue = crawlerBlockedIssue(blocked, origin, { crawled: pages.size, links: blockedLinks });
+  if (edgeIssue) issues.push(edgeIssue);
   for (const [t, urls] of titles) if (urls.length > 1) for (const u of urls) issues.push({ url: u, check: "duplicate_title", severity: "warning", message: `Title shared with ${urls.length - 1} other page(s): "${t.slice(0, 80)}".` });
   for (const [, urls] of descs) if (urls.length > 1) for (const u of urls) issues.push({ url: u, check: "duplicate_description", severity: "info", message: `Meta description shared with ${urls.length - 1} other page(s).` });
   for (const s of sitemapUrls) {
@@ -231,14 +290,16 @@ export function clickDepths(pages: Map<string, PageInfo>, origin: URL): Map<stri
   return depth;
 }
 
-const BLOCKED_STATUS = new Set([0, 401, 403, 406, 429, 503]);
-const challenge = (r: FetchResult) => /cf-chl|challenge-platform|Just a moment\.\.\.|Attention Required!/i.test(r.body.slice(0, 20_000));
+/** Answers to the live AI-crawler request that are not edge blocks but still mean the crawler did not get the page. */
+const REFUSED_STATUS = new Set([0, 401, 406, 503]);
 
 /**
  * AI crawlers: robots.txt must say what the site's policy says, and an allowed crawler must actually get the page. A CDN
  * or firewall rule (Cloudflare's AI bot blocking, Bot Fight Mode, a WAF rule) can turn them away whatever robots.txt
- * says. The live request comes from this server with the crawler's User-Agent, not from the vendor's addresses, so a
- * block here is a strong hint, not proof: the CDN may treat the real crawler differently.
+ * says. The live request comes from this server with the crawler's User-Agent, not from the vendor's addresses, and
+ * CDNs turn away requests that claim to be a known crawler from another address (as they should). So an edge block
+ * (HTTP 403 or 429, a challenge) here can't be verified from inside the cluster: a warning for answer engines and a
+ * note for training crawlers, never an error claiming the crawler is blocked.
  */
 export async function checkAiCrawlers(robots: Robots, origin: URL, policy: AiCrawlerPolicy, opts: { homeStatus: number | null; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult>; sleep: (ms: number) => Promise<void>; gap: number }): Promise<Issue[]> {
   const issues: Issue[] = [];
@@ -253,8 +314,11 @@ export async function checkAiCrawlers(robots: Robots, origin: URL, policy: AiCra
     if (!want || !robotsSays || !c.userAgent || !opts.fetchAs || opts.homeStatus !== 200) continue;
     await opts.sleep(opts.gap);
     const r = await opts.fetchAs(home, c.userAgent);
-    if (BLOCKED_STATUS.has(r.status) || challenge(r)) {
-      issues.push({ url: home, check: "ai_crawlers", severity: c.purpose === "search" ? "error" : "warning", message: `${c.token} (${c.vendor}) ${challenge(r) ? "got a bot challenge page" : r.status ? `got HTTP ${r.status}` : "was refused"} for the home page, while the audit crawler got 200: a CDN or firewall rule seems to block it even though robots.txt allows it. Check the CDN's AI crawler and bot settings. (Tested with its User-Agent from this server, not from ${c.vendor}'s addresses.)`, detail: { token: c.token, purpose: c.purpose, status: r.status, challenge: challenge(r) } });
+    const block = edgeBlock(r);
+    if (block) {
+      issues.push({ url: home, check: "ai_crawlers", severity: c.purpose === "search" ? "warning" : "info", message: `Can't verify ${c.token} (${c.vendor}) from inside the cluster: requested with its User-Agent from this server, the home page ${block.challenge ? "got a bot challenge" : `got HTTP ${block.status}`}. CDNs turn away requests that claim to be ${c.vendor}'s crawler from other addresses, so the real crawler may still get through. To be sure, check the CDN's AI crawler and bot settings, or its security events for ${c.token}'s own requests.`, detail: { token: c.token, purpose: c.purpose, status: r.status, challenge: block.challenge, verifiable: false } });
+    } else if (REFUSED_STATUS.has(r.status)) {
+      issues.push({ url: home, check: "ai_crawlers", severity: c.purpose === "search" ? "error" : "warning", message: `${c.token} (${c.vendor}) ${r.status ? `got HTTP ${r.status}` : "was refused"} for the home page, while the audit crawler got 200: a CDN or firewall rule seems to block it even though robots.txt allows it. Check the CDN's AI crawler and bot settings. (Tested with its User-Agent from this server, not from ${c.vendor}'s addresses.)`, detail: { token: c.token, purpose: c.purpose, status: r.status, challenge: false } });
     }
   }
   const exceptions = aiCrawlerExceptions(policy).map((c) => `${c.token} ${policy.overrides![c.token]}`);
@@ -283,7 +347,11 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
   const robotsUrl = new URL("/robots.txt", origin).href;
   const robotsRes = await fetcher(robotsUrl);
   let robots: Robots = { groups: [], sitemaps: [] };
-  if (robotsRes.status !== 200) issues.push({ url: robotsUrl, check: "robots_txt", severity: "error", message: `robots.txt not reachable (${robotsRes.error ?? `HTTP ${robotsRes.status}`}).` });
+  // robots.txt or a sitemap the edge turned away was not checked: it joins the pages' crawler_blocked warning.
+  const edge: BlockedUrl[] = [];
+  const robotsBlock = robotsRes.status !== 200 ? edgeBlock(robotsRes) : null;
+  if (robotsBlock) edge.push({ url: robotsUrl, block: robotsBlock });
+  else if (robotsRes.status !== 200) issues.push({ url: robotsUrl, check: "robots_txt", severity: "error", message: `robots.txt not reachable (${robotsRes.error ?? `HTTP ${robotsRes.status}`}).` });
   else {
     robots = parseRobots(robotsRes.body);
     if (!robots.groups.length) issues.push({ url: robotsUrl, check: "robots_txt", severity: "warning", message: "robots.txt has no User-agent groups." });
@@ -301,7 +369,9 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
     await sleep(gap);
     const res = await fetcher(sm);
     if (res.status !== 200) {
-      issues.push({ url: sm, check: "sitemap", severity: "error", message: `Sitemap not reachable (${res.error ?? `HTTP ${res.status}`}).` });
+      const block = edgeBlock(res);
+      if (block) edge.push({ url: sm, block });
+      else issues.push({ url: sm, check: "sitemap", severity: "error", message: `Sitemap not reachable (${res.error ?? `HTTP ${res.status}`}).` });
       continue;
     }
     const parsed = parseSitemap(res.body);
@@ -331,7 +401,7 @@ export async function crawl(fetcher: PageFetcher, origin: URL, opts: { maxPages:
       }
     }
   }
-  issues.push(...checkPages(pages, sitemapUrls, origin));
+  issues.push(...checkPages(pages, sitemapUrls, origin, edge));
   if (robotsRes.status === 200) {
     const homeStatus = pages.get(normalizeUrl(new URL("/", origin).href, origin)!.url)?.status ?? null;
     issues.push(...(await checkAiCrawlers(robots, origin, opts.aiPolicy ?? aiCrawlerPolicy(), { homeStatus, fetchAs: opts.fetchAs, sleep, gap })));

@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 const { isBlockedAddress, isBlockedLiteral, publicFetcher, safeFetcher, parseRobots, robotsAllows, allowedHosts } = await import("@/lib/seo-intel/crawler");
-const { crawl, parsePage, parseSitemap, runTechnicalScan, latestScan } = await import("@/lib/seo-intel/technical");
+const { crawl, edgeBlock, parsePage, parseSitemap, runTechnicalScan, latestScan } = await import("@/lib/seo-intel/technical");
 import type { FetchResult } from "@/lib/seo-intel/crawler";
 
 describe("SSRF protection", () => {
@@ -144,6 +144,11 @@ describe("technical crawl (fixture site)", () => {
     expect(has("orphan", "/blog/a")).toBe(false);
   });
 
+  it("finds no crawler_blocked issue when nothing was blocked", async () => {
+    const r = await crawl(fakeFetch, ORIGIN, { maxPages: 50, requestsPerSecond: 1, sleep: async () => {} });
+    expect(r.issues.some((i) => i.check === "crawler_blocked")).toBe(false);
+  });
+
   describe("as a job", () => {
     let db: Db;
     beforeEach(async () => {
@@ -164,5 +169,76 @@ describe("technical crawl (fixture site)", () => {
       expect(latest!.scan.pagesCrawled).toBeGreaterThan(4);
       expect(latest!.byCheck.some((b) => b.check === "orphan")).toBe(true);
     });
+  });
+});
+
+// --- The edge turning the audit crawler away (2026-11-30: 1,053 false 403 errors) ----------------------------------
+describe("edge blocks (Cloudflare challenges, 403, 429)", () => {
+  const r = (status: number, body = "", headers: Record<string, string> = {}) => ({ status, body, headers: { "content-type": "text/html", ...headers } });
+  it.each([
+    ["403", r(403), { status: 403, challenge: false }],
+    ["429 rate limit", r(429), { status: 429, challenge: false }],
+    ["403 with cf-mitigated: challenge", r(403, "", { "cf-mitigated": "challenge" }), { status: 403, challenge: true }],
+    ["503 challenge page", r(503, "<title>Just a moment...</title><script src='/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1'></script>"), { status: 503, challenge: true }],
+    ["403 Cloudflare block page", r(403, "<title>Attention Required! | Cloudflare</title>"), { status: 403, challenge: true }],
+    ["200 with Cloudflare's bot-detection script", r(200, '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>'), null],
+    ["404", r(404, "<title>Not found</title>"), null],
+    ["410", r(410), null],
+    ["500", r(500), null],
+    ["503 without a challenge", r(503, "upstream connect error"), null],
+  ])("%s", (_name, res, want) => expect(edgeBlock(res)).toEqual(want));
+
+  const EDGE: Record<string, { status?: number; html?: string; type?: string; headers?: Record<string, string> }> = {
+    "/robots.txt": { type: "text/plain", html: "User-agent: *\nAllow: /\nSitemap: https://jithendar.com/sitemap.xml\nSitemap: https://jithendar.com/news-sitemap.xml\n" },
+    "/sitemap.xml": { type: "application/xml", html: `<urlset><url><loc>https://jithendar.com/</loc></url><url><loc>https://jithendar.com/blog/ok</loc></url></urlset>` },
+    "/news-sitemap.xml": { status: 403, headers: { "cf-mitigated": "challenge" }, html: "<title>Just a moment...</title>" },
+    "/": { html: `<html>${head({ title: "Home", desc: "d0", canonical: "https://jithendar.com/" })}<body><h1>Home</h1>${["/blog/ok", "/blog/canon", "/blog/cf1", "/blog/cf2", "/blog/limited", "/blog/js-challenge", "/blog/gone", "/blog/down"].map((p) => `<a href="${p}">x</a>`).join("")}</body></html>` },
+    "/blog/ok": { html: `<html>${head({ title: "OK", desc: "d1", canonical: "https://jithendar.com/blog/ok" })}<body><h1>OK</h1><a href="/">home</a><a href="/blog/cf1">cf1</a></body></html>` },
+    "/blog/canon": { html: `<html>${head({ title: "Canon", desc: "d2", canonical: "https://jithendar.com/blog/cf1" })}<body><h1>C</h1><a href="/">home</a></body></html>` },
+    "/blog/cf1": { status: 403, headers: { "cf-mitigated": "challenge" }, html: `<html><head><title>Just a moment...</title></head><body><a href="/blog/edge-only">x</a></body></html>` },
+    "/blog/cf2": { status: 403, html: "" },
+    "/blog/limited": { status: 429, html: "" },
+    "/blog/js-challenge": { status: 503, html: "<title>Just a moment...</title>" },
+    "/blog/gone": { status: 410, html: "<html><head><title>Gone</title></head></html>" },
+    "/blog/down": { status: 503, html: "upstream connect error" },
+  };
+  const asked: string[] = [];
+  const edgeFetch = async (url: string): Promise<FetchResult> => {
+    const u = new URL(url);
+    asked.push(u.pathname);
+    const page = EDGE[u.pathname] ?? { status: 404, html: "" };
+    return { url, finalUrl: u.href, status: page.status ?? 200, headers: { "content-type": page.type ?? "text/html; charset=utf-8", ...page.headers }, body: page.html ?? "", redirects: [], truncated: false };
+  };
+
+  it("records one crawler_blocked warning instead of broken links and status codes, and keeps real 404/410/5xx errors", async () => {
+    asked.length = 0;
+    const r = await crawl(edgeFetch, ORIGIN, { maxPages: 50, requestsPerSecond: 1, sleep: async () => {} });
+    const at = (check: string) => r.issues.filter((i) => i.check === check);
+    const blockedPaths = ["/blog/cf1", "/blog/cf2", "/blog/limited", "/blog/js-challenge"];
+    // Real errors stay errors.
+    expect(at("broken_link").map((i) => i.message).sort()).toEqual(["Links to /blog/down (HTTP 503).", "Links to /blog/gone (HTTP 410)."]);
+    expect(at("status_code").map((i) => new URL(i.url).pathname).sort()).toEqual(["/blog/down", "/blog/gone"]);
+    // Nothing about the blocked URLs is an error: no status code, broken link, sitemap or canonical-target error.
+    expect(r.issues.filter((i) => i.severity === "error" && blockedPaths.some((p) => i.url.endsWith(p) || i.message.includes(p)))).toEqual([]);
+    expect(at("sitemap")).toEqual([]);
+    expect(r.issues.some((i) => i.message.startsWith("Canonical target answers"))).toBe(false);
+    // One warning for the scan, with what was blocked and how.
+    const blocked = at("crawler_blocked");
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0]).toMatchObject({ url: "https://jithendar.com/", severity: "warning" });
+    expect(blocked[0]!.detail).toMatchObject({ urls: 5, links: 5, challenges: 3, byAnswer: { "challenge (HTTP 403)": 2, "HTTP 403": 1, "HTTP 429": 1, "challenge (HTTP 503)": 1 } });
+    expect((blocked[0]!.detail!.sample as string[]).sort()).toEqual(["https://jithendar.com/news-sitemap.xml", ...blockedPaths.map((p) => `https://jithendar.com${p}`)].sort());
+    expect(blocked[0]!.message).toMatch(/turned the audit crawler away on 5 URL\(s\).+not counted as broken.+User-Agent JithendarSEOAudit/);
+    // A challenge page's links are the edge's, not the site's.
+    expect(asked).not.toContain("/blog/edge-only");
+  });
+
+  it("folds a blocked robots.txt into the same warning instead of a robots_txt error", async () => {
+    const fetcher = async (url: string): Promise<FetchResult> => (new URL(url).pathname === "/robots.txt" ? { url, finalUrl: url, status: 403, headers: { "cf-mitigated": "challenge" }, body: "", redirects: [], truncated: false } : edgeFetch(url));
+    const r = await crawl(fetcher, ORIGIN, { maxPages: 50, requestsPerSecond: 1, sleep: async () => {} });
+    expect(r.issues.some((i) => i.check === "robots_txt")).toBe(false);
+    const blocked = r.issues.filter((i) => i.check === "crawler_blocked");
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0]!.detail!.sample).toContain("https://jithendar.com/robots.txt");
   });
 });

@@ -79,6 +79,11 @@ class FakeWebApp:
     promo_ideas: list[dict[str, Any]] = field(default_factory=list)
     skills: list[dict[str, Any]] = field(default_factory=list)  # GET /skills (D-96); none unless a test sets them
     skills_error: Exception | None = None
+    # POST /drafts/reconcile: the older_than_s of each call, and the drafts the web app would find "generating" with
+    # no queued/running run (only those still "generating" here are released).
+    reconciles: list[float] = field(default_factory=list)
+    stuck_drafts: list[str] = field(default_factory=list)
+    reconcile_error: Exception | None = None
 
     def approve(self, draft_id: str, approval_id: str = "appr-1") -> dict[str, Any]:
         """What the admin approve route does before resuming: record an approval for the accepted changes."""
@@ -203,6 +208,15 @@ class FakeWebApp:
 
     async def draft_summary(self, draft_id: str) -> dict[str, Any]:
         return {"id": draft_id, "kind": self.draft_kind, "articleId": ARTICLE, "calendarId": CALENDAR, "status": (self.drafts.get(draft_id) or {}).get("status", "ready_for_review"), "recommendationIds": ["r1"]}
+
+    async def reconcile_drafts(self, older_than_s: float) -> dict[str, Any]:
+        self.reconciles.append(older_than_s)
+        if self.reconcile_error is not None:
+            raise self.reconcile_error
+        released = [d for d in self.stuck_drafts if (self.drafts.get(d) or {}).get("status") == "generating"]
+        for d in released:
+            self.drafts[d]["status"] = "generation_failed"
+        return {"released": len(released), "draftIds": released}
 
     async def reject_draft(self, draft_id: str, reason: str | None, actor: str) -> dict[str, Any]:
         self.rejected.append((draft_id, reason))

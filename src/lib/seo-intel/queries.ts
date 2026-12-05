@@ -63,7 +63,8 @@ export const change = (cur: number | null, prev: number | null) => (cur === null
 
 // --- Source status (disconnected / stale / error) ---------------------------------------------------------------
 
-export type SourceState = "disconnected" | "never_synced" | "error" | "stale" | "ok";
+/** `no_data`: the last GA4 sync succeeded but read no rows at all (jobs.ts ga4NoDataWarning; the message says why). */
+export type SourceState = "disconnected" | "never_synced" | "error" | "stale" | "no_data" | "ok";
 export type SourceStatus = { source: "gsc" | "ga4"; state: SourceState; message: string; lastSuccessAt: string | null; lastError: string | null; latestDate: string | null };
 
 export async function sourceStatus(db: Db, s: SeoSettings, source: "gsc" | "ga4", now = new Date(), env: Record<string, string | undefined> = process.env): Promise<SourceStatus> {
@@ -76,7 +77,7 @@ export async function sourceStatus(db: Db, s: SeoSettings, source: "gsc" | "ga4"
   }
   const jobType = source === "gsc" ? "gsc_%" : "ga4_%";
   const [last] = await q<{ finished_at: string | null }>(db, sql`select finished_at from seo_sync_jobs where job_type like ${jobType} and status in ('succeeded', 'partial') order by finished_at desc nulls last limit 1`);
-  const [integ] = await q<{ status: string; last_error: string | null }>(db, sql`select status, last_error from seo_integrations where provider = ${source}`);
+  const [integ] = await q<{ status: string; last_error: string | null; no_data: { message?: unknown } | null }>(db, sql`select status, last_error, config->'noData' as no_data from seo_integrations where provider = ${source}`);
   const table = source === "gsc" ? sql`seo_gsc_daily_totals` : sql`seo_ga4_page_daily`;
   const [latest] = await q<{ d: string | null }>(db, sql`select max(date)::text as d from ${table}`);
   const lastSuccessAt = last?.finished_at ? new Date(last.finished_at).toISOString() : null;
@@ -87,6 +88,8 @@ export async function sourceStatus(db: Db, s: SeoSettings, source: "gsc" | "ga4"
   if (!lastSuccessAt) return { ...base, state: "never_synced", message: `${label} is configured but has not synced yet. Run a sync or backfill from Sync history.` };
   const ageH = (now.getTime() - new Date(lastSuccessAt).getTime()) / 3_600_000;
   if (ageH > s.sync.staleAfterHours) return { ...base, state: "stale", message: `${label} data is stale: last successful sync ${Math.round(ageH)} hours ago.` };
+  const noData = integ?.no_data?.message;
+  if (typeof noData === "string" && noData) return { ...base, state: "no_data", message: noData };
   return { ...base, state: "ok", message: `${label} last synced ${lastSuccessAt}.` };
 }
 

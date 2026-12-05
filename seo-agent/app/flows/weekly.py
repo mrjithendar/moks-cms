@@ -63,10 +63,12 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
             sem = asyncio.Semaphore(self.deps.settings.fanout_concurrency)
             if items:
                 log.info(f"Starting optimize_article_flow for each of the {count(len(items), 'article')}, {self.deps.settings.fanout_concurrency} at a time; each one ends at its draft in the review queue", extra={"event": "weekly_fan_out", "articles": len(items)})
+            kicked_off: set[str] = set()  # drafts whose run exists; the others still wait for their turn
 
             async def one(it: dict[str, Any]) -> dict[str, Any]:
                 async with sem:
                     started = await runner.kickoff("optimize_article_flow", {"article_id": it["articleId"], "draft_id": it["draftId"], "recommendation_ids": it.get("recommendationIds", []), "trigger": "weekly"}, triggered_by="flow", correlation_id=self.state.id)
+                    kicked_off.add(str(it["draftId"]))
                     done = started if started.get("existing") else await runner.wait(started["run_id"])
                     child_state = done.get("outputs") if isinstance(done.get("outputs"), dict) else {}
                     log.info(
@@ -77,7 +79,18 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
                     # Children's cost stays on the children's own runs (summing runs must not count it twice).
                     return {"article_id": it["articleId"], "draft_id": it["draftId"], "run_id": str(done.get("run_id") or started.get("run_id")), "status": done.get("status"), "outcome": (child_state or {}).get("outcome"), "cost_usd": float(done.get("cost_usd") or 0)}
 
-            results = await asyncio.gather(*(one(it) for it in items), return_exceptions=True)
+            try:
+                results = await asyncio.gather(*(one(it) for it in items), return_exceptions=True)
+            except BaseException:
+                # This run was cancelled or reached its wall-clock limit (a run waits for each child, so ten articles
+                # two at a time can take longer than one run may) while some children were still waiting for their
+                # turn: their drafts would stay "generating" with no run behind them. Release them for Regenerate.
+                waiting = [str(it["draftId"]) for it in items if str(it["draftId"]) not in kicked_off]
+                if waiting:
+                    log.warning(f"Stopped before starting {count(len(waiting), 'drafting run')}: their drafts are marked failed (Regenerate starts them)", extra={"event": "weekly_released", "drafts": len(waiting)})
+                for draft_id in waiting:
+                    await self._release(draft_id)
+                raise
             children = []
             for it, r in zip(items, results, strict=True):
                 if isinstance(r, BaseException):

@@ -14,6 +14,7 @@ import { linkChangesFor } from "../seo-intel/internal-links";
 import { safeQueries } from "../seo-intel/llm";
 import { mlIntentFor } from "../seo-intel/ml";
 import { publishWithApproval, verifyOnce } from "../seo-intel/publish";
+import { crewSeoTitle } from "../seo-intel/handoff";
 import { generateRecommendations, windowMetrics } from "../seo-intel/recommendations";
 import { DRAFT_CATEGORIES, getSeoSettings } from "../seo-intel/settings";
 import { addDays } from "../seo-intel/sqlutil";
@@ -111,10 +112,13 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
   const flags: Flag[] = [];
   const title = String(doc.title ?? "").trim();
   const meta = String(doc.meta_description ?? "").trim();
+  // The SEO editor's optional search title (NewArticleDraft.seo_title): results show it instead of a long headline.
+  const seoTitle = crewSeoTitle(doc);
   const body = String(doc.body_mdx ?? "");
   const sources = (Array.isArray(doc.sources) ? doc.sources : []) as { url?: string }[];
   if (!title) errors.push("title: missing");
-  if (title.length > 60) flags.push({ code: "title_length", severity: "warning", message: `Title is ${title.length} characters (≤ 60 shows fully in results).` });
+  if (seoTitle && seoTitle.length > 60) flags.push({ code: "title_length", severity: "warning", message: `SEO title is ${seoTitle.length} characters (≤ 60 shows fully in results).` });
+  else if (!seoTitle && title.length > 60) flags.push({ code: "title_length", severity: "warning", message: `Title is ${title.length} characters (≤ 60 shows fully in results).` });
   if (meta.length < 120 || meta.length > 155) flags.push({ code: "meta_length", severity: "warning", message: `Meta description is ${meta.length} characters (aim for 120–155).` });
   if (!body.trim()) errors.push("body: empty");
   if (MDX_H1.test(body.replace(/(```|~~~)[\s\S]*?\1/g, ""))) errors.push("body: contains an H1 (the title is the H1)");
@@ -136,6 +140,10 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
   }
   const dup = rowsOf<{ id: string }>(await db.execute(sql`select id from post where deleted_at is null and status = 'published' and lower(coalesce(nullif(seo_title, ''), title)) = ${title.toLowerCase()} and id <> ${articleId} limit 1`));
   if (dup.length) errors.push("title: another published article already uses this title");
+  if (seoTitle) {
+    const dupSeo = rowsOf<{ id: string }>(await db.execute(sql`select id from post where deleted_at is null and status = 'published' and lower(coalesce(nullif(seo_title, ''), title)) = ${seoTitle.toLowerCase()} and id <> ${articleId} limit 1`));
+    if (dupSeo.length) flags.push({ code: "duplicate_seo_title", severity: "warning", message: "Another published article already shows this SEO title in search results." });
+  }
   // The reason carries up to 500 characters: a note the crew moved out of the body ("Note left in the draft") is a
   // whole instruction for the editor (what to verify, which output to capture). The message limit is 1,000.
   for (const f of (Array.isArray(doc.fact_check_flags) ? doc.fact_check_flags : []) as { claim?: string; reason?: string; severity?: string }[]) {
@@ -144,7 +152,7 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
   // An entry planned from a ranked topic (D-151/D-152): its primary keyword belongs in the title or meta description.
   const [planned] = rowsOf<{ brief: { primaryKeyword?: string } | null }>(await db.execute(sql`select brief from seo_editorial_calendar where post_id = ${articleId} and status <> 'dropped' limit 1`));
   const keyword = String(planned?.brief?.primaryKeyword ?? "").trim().toLowerCase();
-  if (keyword && title && !title.toLowerCase().includes(keyword) && !meta.toLowerCase().includes(keyword)) {
+  if (keyword && title && !title.toLowerCase().includes(keyword) && !(seoTitle ?? "").toLowerCase().includes(keyword) && !meta.toLowerCase().includes(keyword)) {
     flags.push({ code: "primary_keyword", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" is in neither the title nor the meta description.` });
   }
   if (keyword && body.trim() && !body.toLowerCase().includes(keyword)) flags.push({ code: "primary_keyword_body", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" does not appear in the article.` });

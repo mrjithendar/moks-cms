@@ -17,7 +17,7 @@ import { llmConfig } from "@/lib/llm/client";
  */
 export type ConnectionRow = { key: string; name: string; status: "ok" | "degraded" | "down" | "not configured" | "configured"; detail: string; href?: string };
 
-const sourcePill = (state: string): ConnectionRow["status"] => (state === "ok" ? "ok" : state === "disconnected" ? "not configured" : state === "stale" || state === "never_synced" ? "degraded" : "down");
+const sourcePill = (state: string): ConnectionRow["status"] => (state === "ok" ? "ok" : state === "disconnected" ? "not configured" : state === "stale" || state === "never_synced" || state === "no_data" ? "degraded" : "down");
 
 export async function loadConnections(env: Record<string, string | undefined> = process.env): Promise<ConnectionRow[]> {
   const iv = await integrationsView();

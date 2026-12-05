@@ -12,6 +12,7 @@ import {
   createPost,
   createPublishedPost,
   deletePostPermanently,
+  DuplicatePostError,
   duplicatePost,
   getPostRow,
   PostError,
@@ -27,7 +28,7 @@ import { clearAutosave, getRevision, listRevisions, saveAutosave } from "@/lib/r
 export type SaveIntent = "save" | "publish" | "unpublish";
 export type SaveResult =
   | { ok: true; id: string; version: number; status: string; savedAt: string; publishedAt: string | null; message: string; warnings?: string[] }
-  | { ok: false; error: string; issues?: string[]; conflict?: { version: number; savedAt: string } };
+  | { ok: false; error: string; issues?: string[]; conflict?: { version: number; savedAt: string }; duplicate?: { canOverride: boolean } };
 
 const ok = (row: PostRow & { warnings?: string[] }, message: string): SaveResult => ({
   ok: true,
@@ -40,8 +41,13 @@ const ok = (row: PostRow & { warnings?: string[] }, message: string): SaveResult
   ...(row.warnings?.length ? { warnings: row.warnings } : {}),
 });
 
-function failure(error: unknown): SaveResult {
+/**
+ * `actor`: who saved, when known. A duplicate (lib/post-duplicates.ts) tells an admin's editor to offer "Publish this
+ * copy anyway".
+ */
+function failure(error: unknown, actor?: Actor | null): SaveResult {
   if (error instanceof ConflictError) return { ok: false, error: error.message, conflict: error.current };
+  if (error instanceof DuplicatePostError) return { ok: false, error: error.message, issues: error.issues, duplicate: { canOverride: actor?.role === "admin" } };
   if (error instanceof PostError) return { ok: false, error: error.message, issues: error.issues };
   throw error;
 }
@@ -52,8 +58,8 @@ function failure(error: unknown): SaveResult {
  * (bulkSeoAction) saves through here too, so both get the same permission, validation and version checks and record a
  * revision the same way.
  */
-function saveExisting(actor: Actor, id: string, patch: Partial<PostFormValue>, baseVersion?: number) {
-  return updatePost(actor, id, patch, { baseVersion, incompleteDrafts: true });
+function saveExisting(actor: Actor, id: string, patch: Partial<PostFormValue>, baseVersion?: number, allowDuplicate?: boolean) {
+  return updatePost(actor, id, patch, { baseVersion, incompleteDrafts: true, allowDuplicate });
 }
 
 const savedMessage = (row: PostRow) => (row.status === "published" ? "Updated." : row.status === "scheduled" ? "Saved. Still scheduled." : "Draft saved.");
@@ -61,33 +67,37 @@ const savedMessage = (row: PostRow) => (row.status === "published" ? "Updated." 
 /**
  * Commit the editor's value. "save" keeps the status (Save draft / Update), "publish" publishes now or
  * schedules (future date), "unpublish" returns it to draft. `baseVersion` guards against overwriting a
- * newer save from another tab or editor; pass the latest version to overwrite deliberately.
+ * newer save from another tab or editor; pass the latest version to overwrite deliberately. `allowDuplicate`: the
+ * admin pressed "Publish this copy anyway" after the duplicate check refused the save (only an admin's counts;
+ * audited).
  */
-export async function savePostAction(id: string | null, data: PostFormValue, intent: SaveIntent, baseVersion?: number): Promise<SaveResult> {
+export async function savePostAction(id: string | null, data: PostFormValue, intent: SaveIntent, baseVersion?: number, opts: { allowDuplicate?: boolean } = {}): Promise<SaveResult> {
+  let actor: Actor | null = null;
   try {
-    const actor = await editorActor();
+    actor = await editorActor();
+    const allowDuplicate = opts.allowDuplicate === true;
     if (!id) {
       if (intent === "publish") {
         // One write. A draft saved first stayed behind when the post was not ready to publish: the editor had no
         // id for it, so the next Publish tried to create it again and failed on its slug.
-        const row = await createPublishedPost(actor, { ...data });
+        const row = await createPublishedPost(actor, { ...data }, undefined, { allowDuplicate });
         return ok(row, row.status === "scheduled" ? "Scheduled." : "Published.");
       }
       const created = await createPost(actor, { ...data, status: data.status === "published" || data.status === "scheduled" ? "draft" : data.status }, { incompleteDrafts: true });
       return ok(created, "Draft saved.");
     }
     if (intent === "publish") {
-      const row = await publishPost(actor, id, { ...data }, { baseVersion });
+      const row = await publishPost(actor, id, { ...data }, { baseVersion, allowDuplicate });
       return ok(row, row.status === "scheduled" ? "Scheduled." : "Published.");
     }
     if (intent === "unpublish") {
       const row = await updatePost(actor, id, { ...data, status: "draft" }, { baseVersion, reason: "unpublish", incompleteDrafts: true });
       return ok(row, "Switched to draft. It is no longer public.");
     }
-    const row = await saveExisting(actor, id, data, baseVersion);
+    const row = await saveExisting(actor, id, data, baseVersion, allowDuplicate);
     return ok(row, savedMessage(row));
   } catch (error) {
-    return failure(error);
+    return failure(error, actor);
   } finally {
     revalidatePath("/admin/posts");
   }

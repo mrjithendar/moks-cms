@@ -124,7 +124,8 @@ describe("publishing a new post", () => {
     const now = new Date("2026-11-14T10:00:00Z");
     const later = await createPublishedPost(admin, { ...valid, slug: "later", publishedAt: "2099-01-01T09:00:00+05:30" }, now);
     expect(later.status).toBe("scheduled");
-    const earlier = await createPublishedPost(admin, { ...valid, slug: "earlier", publishedAt: "2026-10-27T18:00:00+05:30" }, now);
+    // A title and description of its own: the scheduled post above already has valid's (lib/post-duplicates.ts).
+    const earlier = await createPublishedPost(admin, { ...valid, slug: "earlier", title: "A second post, dated in the past", description: "A second description that is comfortably longer than fifty characters for the schema.", publishedAt: "2026-10-27T18:00:00+05:30" }, now);
     expect(earlier.status).toBe("published");
     expect(earlier.publishedAt?.toISOString()).toBe("2026-10-27T12:30:00.000Z");
   });

@@ -126,6 +126,7 @@ const guides: GuideEntry[] = [
       "Posts lists every article, news item and project with its status: draft, review, published or archived. Filter and search the list, then open a post in the editor.",
       "A post needs a title, a slug (its address), a description used for listings and search results, a category and a content type. News and curated posts also need at least one source.",
       "Publish or schedule from the editor's own buttons, or schedule an item from the Editorial calendar. A calendar item becomes published when its linked post is published.",
+      "Publishing or scheduling is refused when another published or scheduled post already has the same title or meta description (letter case, accents and punctuation aside); the message names that post, so update it instead of adding a second copy. An admin can press Publish this copy anyway. Files pushed from the site's repository and the API get the same refusal (HTTP 409), also for a new draft, and a file pushed to an address that now redirects to a post is refused with that post's address.",
       "Each published post has an Insights view with its search and visitor data.",
     ],
   },
@@ -412,6 +413,7 @@ const guides: GuideEntry[] = [
       "- Not reviewed lists published articles that were never reviewed, or not in the last 90 days, and have no draft in the queue, oldest first, with when they were last reviewed and their open recommendations. Review now (one article) or select up to 25 and press Review selected.",
       "- Rescan for re-review, at the top, sends the next 5, 10 or 25 articles on that list for an AI review: each gets a fresh check of its facts, versions, links, title and meta description. Each one is a model run with a cost, so you confirm first. The drafts appear under Articles as they finish.",
       "- Select drafts to Regenerate them (a fresh review replaces their pending changes) or Reject them together. Approving stays one article at a time, from its review page.",
+      "A draft shown as being written with no drafting run behind it (the run failed, was stopped or never started) turns Failed by itself once the agent's flow time limit plus 5 minutes has passed (about 35 minutes by default); open it and press Try again, or select it and Regenerate. Failed drafts are not counted as waiting.",
     ],
   },
   {
@@ -498,6 +500,7 @@ const guides: GuideEntry[] = [
     body: [
       "Keyword opportunities (Editorial calendar → Keywords, or the calendar's SEO tab) come from your Search Console data (anonymised queries are not included, so totals are partial). Search volume and keyword difficulty come from DataForSEO when it is configured. Its views (All queries, Striking distance, Low CTR, Rising, New, Lost / declining, Cannibalization and Content gaps) are the list on the left of the SEO tab, with Tracked keywords after them; switching view keeps your filters (period, contains, position, impressions, intent, cluster, device, country, brand). On a phone the list is a drop-down. The menu lists Striking distance, Content gaps and Cannibalization by name. Track the keywords you care about.",
       "Each query offers Plan in calendar (Add an item on the calendar, with the query as the target keyword), Draft new article, Draft optimization for the page that ranks, Track and Ignore.",
+      "The Contains filter also narrows Cannibalization (queries that contain the words) and Content gaps (clusters whose topic or any of whose queries contains them). Content gaps show the head query's search volume, difficulty and intent from DataForSEO when they are known.",
       "Recommendations are rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations are labelled and should be verified. Narrow the list with the filter bar above it: Status (pending, approved, rejected or all, with counts) and Category.",
     ],
   },
@@ -514,6 +517,7 @@ const guides: GuideEntry[] = [
       "Content audit lists every published article, weakest first; the Collection filter above it shows articles or news, with their counts. Hover, tap or focus a number to see the issues behind it.",
       "Technical health is a weekly polite crawl of the public site: robots.txt, sitemaps, status codes, redirects, canonicals, titles, meta descriptions, headings, alt text, structured data (including FAQPage that must match the page and custom JSON-LD that must follow the site's rules), broken links, orphan pages and more.",
       "Its AI crawler check compares robots.txt with the policy in Settings → AI & SEO → Robots.txt & AI crawlers (site.json's default with your choices over it) and requests the home page as each allowed AI crawler; it also warns when the robots.txt served is not the one those settings produce, for example a stale cached copy.",
+      "When Cloudflare or another firewall turns the crawler away (HTTP 403 or 429, or a challenge page), the scan shows one Crawler blocked warning with how many addresses were refused, instead of broken links and status errors: allow the crawler (User-Agent JithendarSEOAudit) at the CDN and scan again. An AI crawler request refused that way from the site's own server is reported as can't verify, not as an error.",
     ],
   },
   {
@@ -856,7 +860,7 @@ const guides: GuideEntry[] = [
       "- A crew is a small team of AI helpers (agents). Each agent has one job, a short description of who it is, and a few tools. They work one after another, like an assembly line, and each passes its work to the next.",
       "The crews on this site:",
       "- Optimization crew (improving an existing article): an SEO analyst explains what is wrong from the search data, an editor writes the smallest useful change, and a technical reviewer checks every command and fact against official documentation.",
-      "- Editorial crew (a new article): a researcher collects sources, a technical writer writes the draft, a technical reviewer checks it, and an SEO editor suggests the title, description and headings.",
+      "- Editorial crew (a new article): a researcher collects sources, a technical writer writes the draft, a technical reviewer checks it, and an SEO editor suggests the title, description and headings. When the title is longer than 60 characters, the SEO editor also suggests a shorter SEO title for search results. It goes into the post only when the post has no SEO title yet, so it never replaces one you typed.",
       "- Report crew: one writer turns already-calculated numbers into a short summary. Every number it writes is checked against the real figures; one wrong number and the summary is thrown away.",
       "- Promotion crew: a copywriter drafts social posts for an article, and a content strategist suggests new article ideas with evidence.",
       "Safety rails: agents can only read (no publishing, no deleting, no code running), each has a limit on steps, time and tokens, every call counts against the monthly budget, and article text is treated as data, never as instructions. When a crew finishes, the flow checks its output and saves a draft. Only a person approving in the Review queue can publish it.",
@@ -1201,6 +1205,7 @@ const guides: GuideEntry[] = [
       "Configure ↗ opens the page where that service is set up in a new tab, so the status page stays open. A service set in the deployment instead (the Kubernetes Secret) names its setting, for example REDIS_URL.",
       "The SEO agent is degraded only while a flow's latest run in the last 24 hours failed; the failing flows and their errors are listed.",
       "Data sync lists every scheduled, manual and backfill run: window, status, rows written, Google API requests, retries and errors. Queued runs start within about 30 seconds.",
+      "A GA4 run that reads no data at all still succeeds but carries the error code no_data, and the dashboard says Synced, but no data. When the GA4 measurement ID is not set, the site sends GA4 nothing: set it in Admin settings → Integrations → Analytics, ads & consent (a web data stream of the GA4 property). The warning clears on the first sync that reads data.",
       "ML models shows the models trained weekly; a model is only used when it beats its rule on held-out data.",
     ],
   },
@@ -1413,6 +1418,7 @@ const faqs: GuideEntry[] = [
   faq("faq-html-sitemap", "Site settings", "Is there a sitemap page for readers?", [
     "Yes: /sitemap lists every page, topic, author and published article, the articles grouped by section (Articles, News, Projects) and topic, newest first. It is made from the same list as sitemap.xml, so the two always show the same addresses.",
     "Left out of both: drafts, posts waiting for review or scheduled for later, the trash, posts and pages marked noindex, posts whose canonical URL points to another site, and topic pages too thin to be indexed (they show as plain headings). Members-only posts are listed, because readers see their free preview.",
+    "Also left out, of these and of the news sitemap, the feeds and llms.txt: addresses that the site folder redirects (config/redirects.json) or answers as gone (config/gone.json).",
     "The page is always there and search engines may index it. To link to it, turn on Appearance → Footer → Sitemap link and publish: the footer then shows Sitemap next to the policy links, and sitemap.xml lists /sitemap too. You can also add it to any menu.",
   ], { href: "/admin/appearance", keywords: ["sitemap", "html sitemap", "site map", "all pages", "archive", "index of articles", "footer link"] }),
   faq("faq-who-changed", "Operations", "How do I find out who changed something?", [

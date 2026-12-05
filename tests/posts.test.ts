@@ -63,6 +63,17 @@ describe("post service", () => {
     }
   });
 
+  it("imports the files' SEO title and meta description, and leaves them empty for a file without them", async () => {
+    await importFromFiles(db, path.resolve(import.meta.dirname, "../content"), new Map([["jithendar-dharmapuri", "admin"]]));
+    const [withSeo] = await db.select().from(schema.post).where(eq(schema.post.slug, "ssg-isr-nextjs-jithendar-com"));
+    expect(withSeo).toMatchObject({
+      seoTitle: "SSG and ISR in Next.js: Implementation and Benefits",
+      seoDescription: "What static site generation and incremental static regeneration are, and how jithendar.com moved to ISR with a cross-replica page cache in Next.js 16.",
+    });
+    const [without] = await db.select().from(schema.post).where(eq(schema.post.slug, "roboshop-ai-microservices"));
+    expect(without).toMatchObject({ seoTitle: null, seoDescription: null });
+  });
+
   it("lets authors publish their own posts but not touch others'", async () => {
     const mine = await createPost(author, { ...valid, slug: "authors-post" });
     expect((await updatePost(author, mine.id, { status: "published", publishedAt: "2026-10-27T18:00:00+05:30" })).status).toBe("published");
