@@ -335,7 +335,8 @@ async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>,
 export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
 const EDITORIAL_FAILED = ["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"];
 const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", ...EDITORIAL_FAILED];
-const TOPIC_STATUSES = ["discovered", "selected", "rejected", "scheduled", "expired", "routed"];
+const TOPIC_STATUSES = ["new", "scheduled", "rejected", "routed", "expired"];
+const TOPIC_VALIDATION_STATUSES = ["new", "valid", "invalid", "held", "failed"];
 const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];
 const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_context", "no_credits", "unauthorized", "error"];
 const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery"]);
@@ -367,9 +368,9 @@ export function recordEditorialTick(outcome: "ok" | "error", seconds: number, do
   for (const action of ["drafted", "advanced", "scheduled"] as const) if (done?.[action]) r.tickItems.inc({ action }, done[action]);
 }
 
-/** D-161: one topic decided by the validation gate. */
+/** D-161/D-178: one topic decided by validate_calendar_topic_flow (valid, invalid, held, failed) or by the Search Console check. */
 export function recordEditorialTopicValidation(outcome: string) {
-  editorialRegistry().validation.inc({ outcome: oneOf(outcome, ["valid", "update_existing", "technical", "rejected"]) });
+  editorialRegistry().validation.inc({ outcome: oneOf(outcome, ["valid", "invalid", "held", "failed", "update_existing", "technical", "rejected"]) });
 }
 
 export function recordEditorialPublishHeld() {
@@ -417,6 +418,8 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
   try {
     const topics = rowsOf<{ status: string; n: number }>(await db.execute(sql`select status, count(*)::int as n from seo_topic_candidates group by 1`));
     out.push(gauge("moks_editorial_topics", "Discovered topics now, by status.", TOPIC_STATUSES.map((s) => ({ labels: { status: s }, value: Number(topics.find((t) => t.status === s)?.n ?? 0) }))));
+    const verdicts = rowsOf<{ v: string; n: number }>(await db.execute(sql`select validation_status as v, count(*)::int as n from seo_topic_candidates where status = 'new' group by 1`));
+    out.push(gauge("moks_editorial_topics_open", "Open (new) topics now, by validation status (D-178).", TOPIC_VALIDATION_STATUSES.map((v) => ({ labels: { validation_status: v }, value: Number(verdicts.find((t) => t.v === v)?.n ?? 0) }))));
     const [d] = rowsOf<{ last: number | null; failures: number }>(
       await db.execute(sql`
         select (select extract(epoch from max(coalesce(finished_at, started_at)))::float8 from seo_sync_jobs where job_type = 'editorial_discovery' and status in ('succeeded', 'partial')) as last,

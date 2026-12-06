@@ -94,18 +94,49 @@ waited. Generate draft and the other buttons a person presses are never held bac
 - Roll back: pause first (the pre-D-148 code schedules every dated item by itself), then the app, then
   `src/db/rollback/0068_editorial_automation.down.sql`.
 
-## Topic discovery (D-150)
+## Topic flows (D-178)
 
-`editorial_discovery_flow` (agent; Settings → Editorial calendar → Topic discovery; Run now or a schedule):
+Three flows replace topic discovery (D-150), selection (D-151) and research (D-162). Topics live in
+`seo_topic_candidates`: `title` and `summary` are the original words and are never changed; `status` is where the topic
+is (`new` → `scheduled`, or `rejected` / `routed` / `expired`) and `validation_status` what the validator decided (`new`,
+`valid`, `invalid`, `held`, `failed`). Every hand-over between runs is an atomic claim (`FOR UPDATE SKIP LOCKED`, a
+lease for a run that dies). The chain runs on the workflow engine's event triggers (D-176,
+`seo-agent/app/workflows/catalogue.py`): validation after a discovery run that left topics waiting, scheduling after
+a validation run that left valid topics waiting. Each event carries no inputs: the next flow claims its own work.
+
+```
+find_content_topics_flow  (schedule find-content-topics, * * * * *)
+   │  pending_validation > 0
+   ▼
+validate_calendar_topic_flow  (Editorial Strategist, cms-primary)
+   │  valid_waiting > 0 (not after a person's single Validate)
+   ▼
+schedule_topic_flow  (deterministic ranking, at most five)  →  seo_editorial_calendar (calendar_created)
+```
+
+### find_content_topics_flow
+
+Runs every minute. Each source has its own rate limit and failure state (`seo_discovery_sources`): the plan says which
+sources are due (the owner's interval in Settings → Topic discovery → Rate limits; empty = every run, DataForSEO only
+with an interval) and only those are asked. A failing source is recorded `failed` and waits 1, 2, 4 … minutes (at most
+6 hours, or its interval when longer) while the others carry on. Run now (`force`) asks every source that is on.
 
 | Step | Source | Notes |
 |---|---|---|
-| plan | `GET /editorial/discovery/plan` | switch, X token set (never the token), last capability check, monthly budget, sources, open topics |
-| x | `POST /editorial/discovery/x` | trends per WOEID; per query post counts (velocity) + recent search (engagement); only usable endpoints; refusal stops X for the run |
-| news | content sources | same ingest as news_ingest_flow, then recent clusters (new / update candidate) |
-| seo | `GET /editorial/discovery/seo-signals` | Search Console gaps (Content & links thresholds), content ideas |
-| merge | in the agent | same words; then cosine ≥ the model's `cluster_join_cosine`; against open topics (`mergeInto`); site match via retriever |
-| store | `POST /editorial/discovery/candidates`, `/finish` | `seo_topic_candidates` (status discovered), `seo_sync_jobs` row `editorial_discovery` |
+| plan | `GET /editorial/discovery/plan` | switch, `sources` (due, reason, failures), X token set (never the token), capabilities, budgets, open topics |
+| x | `POST /editorial/discovery/x` | trends per WOEID; per query post counts (velocity) + recent search (engagement); only usable endpoints; a refusal stops X for the run and backs it off |
+| dataforseo | `POST /editorial/discovery/dataforseo` | Labs keyword ideas (Live) for the seed keywords, within the monthly DataForSEO budget; ideas without search volume are dropped; metrics stored in `seo_keyword_metrics`; one `seo_sync_jobs` row `dataforseo_discovery` with the cost |
+| news | content sources (RSS and news) | same ingest as news_ingest_flow (each source keeps its own fetch interval), then clusters since the last successful read |
+| seo | `GET /editorial/discovery/seo-signals` | Search Console gaps (source `gsc`) and content ideas (source `ideas`), each asked when due |
+| merge | in the agent | normalize titles and keywords; same words; then cosine ≥ the model's `cluster_join_cosine`; against open topics (`mergeInto`); site match via retriever |
+| store | `POST /editorial/discovery/candidates`, `/finish` | idempotent (below); new topics `status new`, `validation_status new`; `/finish` records each source's outcome and returns `pendingValidation` |
+
+Idempotent ingestion: every source item (a news cluster, an X search, a trend by place and name, a Search Console gap,
+a content idea, a DataForSEO keyword; else its normalized URL) is recorded once in `seo_topic_source_items`. An item seen
+before leads to the topic it became; a topic already updated by this run (a retried request) is not counted again.
+Duplicates are never stored: a topic that repeats an open calendar entry or an article published or scheduled in the
+last year, or that the site already covers (not time-sensitive), is dropped with the reason, and its items are recorded
+so they are not looked at again. A run that asked no source (nothing due) leaves no `seo_sync_jobs` row.
 
 X capability states: available, rate_limited, not_permitted, needs_user_context, no_credits, unauthorized, error
 (setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
@@ -125,52 +156,62 @@ Topic discovery:
 A Search Console gaps failure is reported (`errors`, the run ends `partial`) instead of counting as 0 gaps. The run's
 row records `trigger` `schedule` for a scheduled run and `manual` with the person for any other (from `seo_flow_runs`).
 
-## Topic validation (D-161)
-
-A quality gate inside `shortlist` (lib/editorial/validation.ts): a topic that passes the owner's selection rules, or
-that a person picked, is checked before it is selected. Settings → Editorial calendar → Topic validation; off by default.
-
-| Check | How | Outcome |
-|---|---|---|
-| Search Console | the topic's queries (title, keywords, idea target query, gap queries) matched with the site's queries over 28 days, word order and stop words ignored | one article in the top 20 → `update_existing`; two or more → `technical`; none → passes |
-| Demand | Search Console impressions or search volume ≥ the owner's minimum (either one); both empty = not checked | below → `rejected`; no data → the owner's choice |
-| News | time-sensitive topics skip both | `valid` |
-| Add anyway | a person's override on the topic | `valid`, recorded |
-
-| Outcome | Topic status | Where it shows |
-|---|---|---|
-| `valid` | `selected` (then planned) | the brief's `topic.validation` |
-| `update_existing` | `routed` | `content_update` recommendation on the article: Content audit (Open recs), Recommendations |
-| `technical` | `routed` | `cannibalization` recommendation: Technical SEO → From topic validation, Recommendations |
-| `rejected` | `rejected` | Topics → Rejected, with the reason |
-
-The topic keeps the verdict (`validation`, `validated_at`, `recommendation_id`); its content idea is dismissed. Add
-anyway: `POST /api/admin/editorial/topics/{id}` `{"action": "override", "reason": "…"}` (audit
-`editorial.topic.override`), then selection runs for it. Metric `moks_editorial_topic_validation_total{outcome}`.
-
-## Topic research (D-162)
-
-With "Research each topic before it is planned" (setting `editorial_validation.research`), a selection run that has
-selected topics hands them to `topic_validation_flow` and stops; that flow plans only the valid ones.
+### validate_calendar_topic_flow
 
 | Step | What |
 |---|---|
-| load | `POST /editorial/validation/topics`: the topics (scored, not stored), their queries, the categories, the research minimums |
-| context | moks-rag: passages of the site's articles, the articles that may already cover the keyword (cannibalization check), the author's repositories when `RAG_REPOS_COLLECTION` is set |
-| review | Topic validation crew, one topic per run: premise, substance, verdict, facts and caveats (tools: vector_search, read_article, fetch_allowlisted_docs) |
-| report | code rules (`decide`) → `POST /editorial/validation/result` |
-| plan | plan on: the valid topics → planning crew → calendar (as selection does) |
+| claim | `POST /editorial/topics/validation/claim`: up to 10 topics, new ones first, then recoverable ones; with `candidate_ids` (Topics → Validate) just those |
+| context | moks-rag: the site's articles on the topic and those that may already cover its keyword (cannibalization check); the web app adds Search Console's facts about the site's own pages for its queries |
+| review | the Editorial Strategist (`editorial_intelligence.strategist`, D-175; tier cms-primary; skills content-research and seo-content-optimization), 5 topics per call |
+| store | code rules (`decide`) → `POST /editorial/topics/validation/result` |
 
 | Outcome | Rule | Topic |
 |---|---|---|
-| valid | verdict valid, premise not false, sources at or above Research checks' minimum | stays selected (planned when the flow plans) |
-| update_existing | verdict update_existing, or substance section, with a published article named (else the flagged overlap) | routed: `content_update` recommendation, rule `content_update.topic_research` |
-| rejected | premise false, verdict reject, or fewer independent sources than the minimum | rejected |
-| held | no finished review, an unknown verdict, or no article named | unchanged: checked again at the next run |
+| valid | the strategist's verdict valid (with the Search Console rules on: no article of the site ranks for it) | `status new`, waits for scheduling |
+| invalid | verdict invalid, or the Search Console / demand rules | `rejected`, or `routed` with a Content audit (`content_update.topic_research`, `content_update.topic_validation`) or Technical SEO (`cannibalization.topic_validation`) recommendation |
+| held | verdict held, unknown, or skipped by the model | `status new`; claimed again after 24 hours |
+| failed | the call failed (timeout, model access, budget) or crashed | `status new`, `validation_error`; claimed again after 15 minutes × 2^(attempts − 1) |
 
-The research (`validation.research`: outcome, reason, premise, facts, caveats, sources, run) is shown on Topics; its
-facts and caveats are added to the calendar entry's notes, which the Editorial crew reads. Topics → Check runs the flow on
-one topic with `plan: false`. Metric `seo_editorial_topic_research_total{outcome}`.
+Recovery: a claim older than its lease (30 minutes) belongs to a run that died and is taken over; each topic is
+claimed at most three times, then `failed` with why (a person's Validate still takes it). While a validation run holds
+live claims the web app reports no pending topic, so an every-minute discovery never queues validation runs behind
+each other. Stored per topic: `improved_title`, `improved_description`, `angle`, `audience`, `improved_keywords`,
+`validation_score`, `validation_explanation`, `validation_evidence` (only URLs the strategist was given or fetched),
+`validation_model` (execution id, alias, tokens, cost, skills; never prompts) and `validation` (scores, reasons,
+checks, overlap, Search Console verdict, override). Search metrics come from the sources only: the strategist judges.
+
+### schedule_topic_flow
+
+| Step | What |
+|---|---|
+| load | `POST /editorial/topics/schedule/candidates`: valid topics not on the calendar, with the validator's scores, signals, keyword metrics, category and priority |
+| rank | `seo-agent/app/topic_ranking.py`, pure Python (below) |
+| commit | `POST /editorial/topics/schedule/commit`: every topic's score, factors and explanation stored; the selected ones (at most five) claimed atomically; each gets a slot and a calendar entry under one advisory lock |
+
+| Factor | Weight | From |
+|---|---|---|
+| SEO opportunity | 25 % | Search Console impressions and DataForSEO volume (log scale against the batch; difficulty halves volume at 100), averaged with the validator's score |
+| Trending potential | 20 % | X velocity and trend rank, news sources and burst (log scale against the batch), averaged with the validator's score |
+| Audience relevance | 20 % | the validator's score (relevance when missing) |
+| Freshness | 15 % | 0.5^(hours since last seen / half-life): 24 hours for news, 14 days for evergreen |
+| Search intent | 10 % | the validator's score |
+| Editorial priority | 10 % | the owner's category priority (0–100), 0 when none |
+
+A factor without data counts 0 and is named in the explanation. Penalties multiply the score: repeats an open calendar
+entry or a recent article ×0.5, repeats a better-ranked topic of the batch ×0.6, the validator named an overlapping
+article ×0.8. Ties: the validator's score, then newest, then id. The best topics in allowed categories are selected, at
+most the owner's cap and never more than five. Slots follow Publishing and scheduling (times, per day, per week,
+minimum gap; evergreen after the preparation lead; spread categories when asked) and count scheduled posts and the
+planned times of dated calendar entries. The entry (fingerprint `topic:<id>`, `pipeline_state calendar_created`,
+events `topic_selected` + `calendar_created`) carries the improved title and a brief with the angle, audience,
+keywords, sources and `topic` (original title and summary, score, explanation, validation). No slot in 90 days: the
+topic is released and stays valid. Nothing is drafted here: writing starts as the preparation lead says, or by a person.
+
+Settings that moved: Topic ranking keeps allowed categories, category priorities (editorial priority), at most per run
+(≤ 5), keyword lookups and spreading categories; its weights, intents, minimum score, "select after discovery" and the
+topic-model switch are gone. Topic validation keeps its Search Console and demand rules (`enabled` now means "also apply
+them to valid verdicts"); "research before planning" is gone (every topic is validated). The topic model of the SEO
+feedback loop (D-156) trains over these six factors against the fixed weights and is reported, never used to rank.
 
 ## Images in drafts (D-153)
 

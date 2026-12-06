@@ -1,0 +1,334 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+
+const flows = await import("@/lib/editorial/topic-flows");
+const discovery = await import("@/lib/editorial/discovery");
+const ranking = await import("@/lib/editorial/ranking");
+const validation = await import("@/lib/editorial/validation");
+const editorialSettings = await import("@/lib/editorial/settings");
+const pipeline = await import("@/lib/editorial/pipeline");
+
+/**
+ * D-178: the web side of find_content_topics_flow → validate_calendar_topic_flow → schedule_topic_flow
+ * (lib/editorial/topic-flows.ts). Claims are atomic, unprocessed topics are recovered, verdicts keep the original words,
+ * scheduling takes at most five, never twice, and never drafts.
+ */
+
+let db: Db;
+const env = { ...process.env };
+const NOW = new Date("2027-06-15T04:30:00Z");
+const min = (m: number) => new Date(NOW.getTime() + m * 60_000);
+
+beforeEach(async () => {
+  db = await freshDb();
+  process.env.SEO_ORCHESTRATOR = "legacy";
+  delete process.env.SITE_URL;
+  await db.insert(schema.user).values({ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" });
+  await db.insert(schema.authorProfile).values({ userId: "admin", slug: "admin", displayName: "Admin" });
+});
+afterEach(() => {
+  setDbForTests(undefined);
+  process.env = { ...env };
+});
+
+const TITLES = ["Kubernetes 1.36 deprecates in-tree volume plugins", "Terraform state locking with DynamoDB", "Argo CD sync waves and hooks", "Prometheus remote write tuning", "Istio ambient mesh migration", "Cilium network policies explained", "Karpenter consolidation settings", "Helm chart unit testing"];
+
+async function seed(n = 3): Promise<string[]> {
+  const r = await discovery.saveCandidates({
+    runId: "disc-1",
+    candidates: TITLES.slice(0, n).map((title, i) => ({ title, summary: `Original summary ${i}`, keywords: [title.split(" ")[0]!.toLowerCase()], timeSensitive: i === 0, sources: [{ kind: "news" as const, ref: `c${i}`, url: `https://example.org/${i}` }], signals: { news_source_count: i + 1 } })),
+  });
+  return r.createdIds;
+}
+
+type Row = { id: string; title: string; summary: string; status: string; validation_status: string; validation_claimed_by: string | null; validation_attempts: number; improved_title: string | null; validation_explanation: string | null; validation_error: string | null; recommendation_id: string | null; calendar_id: string | null; score: number | null; explanation: string | null; schedule_claimed_by: string | null; scheduled_for: string | null };
+const topic = async (id: string) => rowsOf<Row>(await db.execute(sql`select * from seo_topic_candidates where id = ${id}`))[0]!;
+const claim = (runId: string, limit = 10, candidateIds: string[] = [], now = NOW) => flows.validationClaimCallback({ runId, limit, candidateIds }, now);
+const result = (runId: string, results: Record<string, unknown>[], now = NOW) => flows.validationResultCallback({ runId, results }, now);
+const valid = (candidateId: string, over: Record<string, unknown> = {}) => ({ candidateId, outcome: "valid", improvedTitle: "Improved title for the topic", improvedDescription: "Improved description.", angle: "Migration checklist", audience: "Platform engineers", keywords: ["kubernetes 1.36"], score: 0.8, scores: { audience_relevance: 0.9, seo_opportunity: 0.6, search_intent: 0.7 }, explanation: "Worth an article.", evidence: [{ url: "https://kubernetes.io/blog/x", title: "Release", note: "" }], model: { execution_id: "e1", model_alias: "cms-claude-sonnet-latest" }, ...over });
+
+describe("validation claims", () => {
+  it("claims new topics atomically: two runs at once never get the same topic", async () => {
+    const ids = await seed(6);
+    const [a, b] = await Promise.all([claim("run-a", 3), claim("run-b", 3)]);
+    const got = [...a.topics, ...b.topics].map((t) => t.id);
+    expect(a.topics).toHaveLength(3);
+    expect(b.topics).toHaveLength(3);
+    expect(new Set(got).size).toBe(6);
+    expect(new Set(got)).toEqual(new Set(ids));
+    const c = await claim("run-c", 3);
+    expect(c.topics).toEqual([]); // all held by live claims
+    const t = await topic(ids[0]!);
+    expect(t.validation_attempts).toBe(1);
+  });
+
+  it("gives each topic its evidence: sources, signals without history, keyword metrics, the Search Console check and existing titles", async () => {
+    const [id] = await seed(1);
+    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty) values ('kubernetes', 2356, 'en', 5400, 40)`);
+    await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('An entry on the calendar', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
+    const r = await claim("run-a");
+    const t = r.topics[0]!;
+    expect(t).toMatchObject({ id, title: TITLES[0], summary: "Original summary 0", sourceUrl: "https://example.org/0", validationStatus: "new", attempts: 1, keywordMetrics: [{ query: "kubernetes", searchVolume: 5400 }], searchConsole: { outcome: "valid" } });
+    expect(t.signals).not.toHaveProperty("history");
+    expect(t.signals).not.toHaveProperty("runId");
+    expect(r.existingTitles).toContain("An entry on the calendar");
+  });
+
+  it("recovers unprocessed topics: a dead run's claim after its lease, failed ones after a back-off, held ones after a day", async () => {
+    const [a, b, c] = await seed(3);
+    await claim("dead-run", 10); // claims all three, then dies
+    expect(await flows.pendingValidation(db, min(1))).toBe(0); // a run holds live claims: no second run is started
+    expect((await claim("run-2", 10, [], min(29))).topics).toEqual([]);
+    const after = await claim("run-2", 1, [], min(flows.VALIDATION_LEASE_MINUTES + 1));
+    expect(after.topics).toHaveLength(1);
+    // failed: retried after 15 minutes × 2^(attempts − 1), here attempts 1 → 15 min
+    await db.execute(sql`update seo_topic_candidates set validation_claimed_by = null, validation_status = 'failed', validation_attempts = 1, validated_at = ${NOW.toISOString()}::timestamptz where id = ${b}`);
+    await db.execute(sql`update seo_topic_candidates set validation_claimed_by = null, validation_status = 'held', validation_attempts = 1, validated_at = ${NOW.toISOString()}::timestamptz where id = ${c}`);
+    await db.execute(sql`update seo_topic_candidates set validation_claimed_by = null, validation_status = 'valid' where id = ${a}`);
+    expect(await flows.pendingValidation(db, min(10))).toBe(0);
+    expect((await claim("run-3", 10, [], min(10))).topics).toEqual([]);
+    expect(await flows.pendingValidation(db, min(16))).toBe(1);
+    expect((await claim("run-4", 10, [], min(16))).topics.map((t) => t.id)).toEqual([b]);
+    // run-4 died too: its claim on b expires and b (attempt 2 of 3) is retried; the held topic still waits for its day.
+    expect((await claim("run-5", 10, [], min(23 * 60))).topics.map((t) => t.id)).toEqual([b]);
+    // run-5 died as well: b has had its three attempts; the held topic's day has passed.
+    expect((await claim("run-6", 10, [], min(24 * 60 + 1))).topics.map((t) => t.id)).toEqual([c]);
+  });
+
+  it("stops after three attempts and says why, so a topic that crashes every run is failed, not retried for ever", async () => {
+    const [id] = await seed(1);
+    await db.execute(sql`update seo_topic_candidates set validation_attempts = ${flows.MAX_VALIDATION_ATTEMPTS} where id = ${id}`);
+    const r = await claim("run-a");
+    expect(r).toMatchObject({ topics: [], exhausted: 1 });
+    expect(await topic(id!)).toMatchObject({ validation_status: "failed", validation_error: expect.stringContaining("did not finish in 3 attempts") });
+    // A person's Validate still takes it.
+    expect((await claim("run-b", 10, [id!])).topics.map((t) => t.id)).toEqual([id]);
+  });
+});
+
+describe("validation results", () => {
+  it("stores a valid verdict with the improved words, scores, evidence and model, and keeps the original title and summary", async () => {
+    const [id] = await seed(1);
+    await claim("run-a");
+    const r = await result("run-a", [valid(id!)]);
+    expect(r).toMatchObject({ results: [{ candidateId: id, stored: true, outcome: "valid", status: "new" }], validUnscheduled: 1 });
+    const t = rowsOf<Record<string, unknown>>(await db.execute(sql`select * from seo_topic_candidates where id = ${id}`))[0]!;
+    expect(t).toMatchObject({ title: TITLES[0], summary: "Original summary 0", status: "new", validation_status: "valid", improved_title: "Improved title for the topic", improved_description: "Improved description.", angle: "Migration checklist", audience: "Platform engineers", validation_score: 0.8, validation_explanation: "Worth an article.", validation_claimed_by: null });
+    expect(t.validation_evidence).toEqual([{ url: "https://kubernetes.io/blog/x", title: "Release", note: "" }]);
+    expect(t.validation_model).toEqual({ execution_id: "e1", model_alias: "cms-claude-sonnet-latest" });
+    expect(t.validation).toMatchObject({ outcome: "valid", scores: { audience_relevance: 0.9 }, runId: "run-a" });
+  });
+
+  it("rejects an invalid topic and dismisses its content idea; routes one that names a published article to Content audit", async () => {
+    const [idea] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_content_ideas (fingerprint, title, angle, target_query, score, source) values ('fp-1', 'Idea', 'x', 'y', 10, 'gsc') returning id`));
+    const r1 = await discovery.saveCandidates({ runId: "d", candidates: [{ title: "Champions League final tonight", sources: [{ kind: "content_idea", ref: idea!.id }], signals: {} }] });
+    const r2 = await discovery.saveCandidates({ runId: "d", candidates: [{ title: "Next.js on Kubernetes self hosted", sources: [{ kind: "gsc_gap", ref: "next.js kubernetes" }], signals: {} }] });
+    await db.insert(schema.post).values({ collection: "projects", slug: "nextjs-site-on-kubernetes", title: "How jithendar.com runs", description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "## A\n\nx", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "published", publishedAt: new Date("2026-10-29T00:00:00Z"), authorId: "admin" });
+    await claim("run-a");
+    const r = await result("run-a", [
+      { candidateId: r1.createdIds[0], outcome: "invalid", explanation: "Not technology.", reasons: ["Sports"] },
+      { candidateId: r2.createdIds[0], outcome: "invalid", explanation: "The project page already answers it.", overlapPath: "/projects/nextjs-site-on-kubernetes" },
+    ]);
+    expect(r.results.map((x) => x.status)).toEqual(["rejected", "routed"]);
+    const [ideaRow] = rowsOf<{ status: string }>(await db.execute(sql`select status from seo_content_ideas where id = ${idea!.id}`));
+    expect(ideaRow!.status).toBe("dismissed");
+    const routed = await topic(r2.createdIds[0]!);
+    expect(routed).toMatchObject({ status: "routed", validation_status: "invalid" });
+    expect((await discovery.listCandidates({ status: "routed" }))[0]!.validation).toMatchObject({ routedTo: "content_audit", overlapPath: "/projects/nextjs-site-on-kubernetes" });
+    const [rec] = rowsOf<{ category: string; rule_key: string }>(await db.execute(sql`select category, rule_key from seo_recommendations where id = ${routed.recommendation_id}`));
+    expect(rec).toMatchObject({ category: "content_update", rule_key: "content_update.topic_research" });
+  });
+
+  it("keeps held and failed topics new for a later run, with the error", async () => {
+    const [a, b] = await seed(2);
+    await claim("run-a");
+    await result("run-a", [
+      { candidateId: a, outcome: "held", explanation: "Not enough to decide." },
+      { candidateId: b, outcome: "failed", explanation: "Validation failed: timeout", error: "timeout: no answer in 120 s" },
+    ]);
+    expect(await topic(a!)).toMatchObject({ status: "new", validation_status: "held", validation_claimed_by: null });
+    expect(await topic(b!)).toMatchObject({ status: "new", validation_status: "failed", validation_error: "timeout: no answer in 120 s" });
+  });
+
+  it("never stores a late run's verdict over a claim another run took", async () => {
+    const [id] = await seed(1);
+    await claim("slow-run");
+    await claim("new-run", 10, [], min(flows.VALIDATION_LEASE_MINUTES + 1));
+    const r = await result("slow-run", [valid(id!)]);
+    expect(r.results[0]).toMatchObject({ stored: false, reason: expect.stringContaining("Another run holds") });
+    expect(await topic(id!)).toMatchObject({ validation_status: "new", validation_claimed_by: "new-run" });
+  });
+
+  it("with the Search Console rules on, routes a valid topic an article already ranks for", async () => {
+    const [p] = await db.insert(schema.post).values({ collection: "projects", slug: "nextjs-site-on-kubernetes", title: "How jithendar.com runs", description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "## A\n\nx", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "published", publishedAt: new Date("2026-10-29T00:00:00Z"), authorId: "admin" }).returning({ id: schema.post.id });
+    for (const day of ["2026-11-20", "2026-11-21", "2026-12-03"]) {
+      await db.execute(sql`insert into seo_gsc_daily_totals (date, search_type, clicks, impressions, ctr, position) values (${day}, 'web', 10, 500, 0.02, 9)`);
+      await db.execute(sql`insert into seo_gsc_query_daily (date, page, query, search_type, device, country, clicks, impressions, ctr, position) values (${day}, 'https://jithendar.com/projects/nextjs-site-on-kubernetes', 'next.js vs traefik', 'web', 'DESKTOP', 'ind', 0, 12, 0, 10.5)`);
+    }
+    const r1 = await discovery.saveCandidates({ runId: "d", candidates: [{ title: "Next.js vs Traefik: Why They Aren't Alternatives", keywords: ["next.js vs traefik"], sources: [{ kind: "gsc_gap", ref: "next.js vs traefik" }], signals: {} }] });
+    const id = r1.createdIds[0]!;
+    const c = await claim("run-a");
+    expect(c.topics[0]!.searchConsole).toMatchObject({ outcome: "update_existing", target: { path: "/projects/nextjs-site-on-kubernetes" } });
+    await validation.saveValidationSettings({ enabled: true, demand: { minImpressions: null, minSearchVolume: null, whenNoData: "pass" } }, "admin");
+    const r = await result("run-a", [valid(id)]);
+    expect(r.results[0]).toMatchObject({ outcome: "invalid", status: "routed", reason: expect.stringContaining("already ranks") });
+    const [rec] = rowsOf<{ article_id: string }>(await db.execute(sql`select article_id from seo_recommendations where id = ${(await topic(id)).recommendation_id}`));
+    expect(rec!.article_id).toBe(p!.id);
+  });
+
+  it("lets a person add a topic anyway, and reject or restore one (back to new, validated again)", async () => {
+    const [a, b] = await seed(2);
+    await flows.vouchForTopic(a!, "I know this one", { id: "admin", label: "admin@example.com" });
+    expect(await topic(a!)).toMatchObject({ status: "new", validation_status: "valid", validation_explanation: "Added anyway by admin@example.com: I know this one" });
+    await ranking.decideTopic(b!, "reject", "Out of scope", { id: "admin", label: "admin@example.com" });
+    expect(await topic(b!)).toMatchObject({ status: "rejected", explanation: "Rejected by admin@example.com: Out of scope" });
+    await ranking.decideTopic(b!, "restore", "", { id: "admin", label: "admin@example.com" });
+    expect(await topic(b!)).toMatchObject({ status: "new", validation_status: "new", validation_attempts: 0 });
+    await expect(ranking.decideTopic(b!, "restore", "", { id: "admin", label: "admin" })).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+// --- Scheduling ------------------------------------------------------------------------------------------------------
+
+async function validTopics(n: number) {
+  const ids = await seed(n);
+  await claim("v", 10);
+  await result("v", ids.map((id, i) => valid(id, { improvedTitle: `${TITLES[i]}: improved` })));
+  return ids;
+}
+const ranked = (ids: string[]) => ids.map((candidateId, i) => ({ candidateId, score: 0.9 - i * 0.05, factors: { seo_opportunity: 0.5, freshness: 1 }, contributions: { seo_opportunity: 0.125, freshness: 0.15 }, penalties: [], explanation: `Rank ${i + 1} of ${ids.length}` }));
+const commit = (runId: string, ids: string[], selected: string[], now = NOW) => flows.scheduleCommitCallback({ runId, method: "weights-v1", ranked: ranked(ids), selected }, now);
+
+describe("schedule candidates and commit", () => {
+  it("serves only valid unscheduled topics, with what the ranking needs, and at most five per run", async () => {
+    const ids = await validTopics(3);
+    await discovery.saveCandidates({ runId: "d2", candidates: [{ title: "A topic still waiting for validation", sources: [{ kind: "gsc_gap", ref: "waiting" }], signals: {} }] });
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: { kubernetes: 80 } }, selection: { maxPerRun: 9 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    const r = await flows.scheduleCandidatesCallback({ runId: "s" }, NOW);
+    expect(r.topics.map((t) => t.id).sort()).toEqual([...ids].sort());
+    expect(r.maxPerRun).toBe(5); // the owner's 9 cannot raise the cap
+    expect(r.priorities).toEqual({ kubernetes: 80 });
+    expect(r.weights).toMatchObject({ seo_opportunity: 0.25 });
+    const t = r.topics.find((x) => x.id === ids[0])!;
+    expect(t).toMatchObject({ title: `${TITLES[0]}: improved`, originalTitle: TITLES[0], validationScore: 0.8, scores: { audience_relevance: 0.9 }, timeSensitive: true });
+  });
+
+  it("refuses more than five selected topics", async () => {
+    const ids = await validTopics(6);
+    await expect(commit("s", ids, ids)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("stores every topic's ranking, schedules the selected ones on calendar dates, and leaves the rest valid", async () => {
+    const ids = await validTopics(4);
+    await editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, times: ["09:00", "15:00"], limits: { ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS.limits, perDay: 1 } }, { id: "admin", label: "admin" });
+    const r = await commit("s", ids, ids.slice(0, 2));
+    expect(r.scheduled).toHaveLength(2);
+    // At most one a day, on a publishing time: the first in the next free slot today (10:00 IST now → 15:00), the second
+    // the next day at 09:00. The run's own entries count as taken.
+    expect(r.scheduled.map((x) => [x.targetDate, x.targetTime])).toEqual([["2027-06-15", "15:00"], ["2027-06-16", "09:00"]]);
+    const days = r.scheduled.map((x) => x.targetDate);
+    expect(new Set(days).size).toBe(2); // per day 1
+    for (const s of r.scheduled) expect(["09:00", "15:00"]).toContain(s.targetTime);
+    const first = await topic(ids[0]!);
+    expect(first).toMatchObject({ status: "scheduled", calendar_id: r.scheduled[0]!.calendarId, schedule_claimed_by: null, explanation: "Rank 1 of 4" });
+    expect(first.scheduled_for).not.toBeNull();
+    const rest = await topic(ids[3]!);
+    expect(rest).toMatchObject({ status: "new", validation_status: "valid", calendar_id: null, explanation: "Rank 4 of 4" });
+    expect(Number(rest.score)).toBeCloseTo(0.75, 5);
+    const [item] = rowsOf<{ title: string; fingerprint: string; post_id: string | null; pipeline_state: string; brief: Record<string, unknown> }>(await db.execute(sql`select title, fingerprint, post_id, pipeline_state, brief from seo_editorial_calendar where id = ${r.scheduled[0]!.calendarId}`));
+    expect(item).toMatchObject({ title: `${TITLES[0]}: improved`, fingerprint: `topic:${ids[0]}`, post_id: null, pipeline_state: "calendar_created" });
+    expect(item!.brief).toMatchObject({ source: "discovery", angle: "Migration checklist", audience: "Platform engineers", primaryKeyword: "kubernetes 1.36", collection: "news", assignedFlow: "new_article_flow", topic: { candidateId: ids[0], originalTitle: TITLES[0], originalSummary: "Original summary 0", description: "Improved description.", method: "weights-v1" } });
+    expect((item!.brief.sources as { url: string }[]).map((s) => s.url)).toEqual(["https://example.org/0", "https://kubernetes.io/blog/x"]);
+    expect((await pipeline.listEvents(r.scheduled[0]!.calendarId)).map((e) => e.state).reverse()).toEqual(["topic_selected", "calendar_created"]);
+    // Nothing is drafted or published here.
+    expect(rowsOf(await db.execute(sql`select 1 from seo_drafts`))).toHaveLength(0);
+    expect(rowsOf(await db.execute(sql`select 1 from post`))).toHaveLength(0);
+  });
+
+  it("never schedules a topic twice when two runs commit at once, and a retry finds it done", async () => {
+    const ids = await validTopics(3);
+    const [a, b] = await Promise.all([commit("run-a", ids, ids), commit("run-b", ids, ids)]);
+    const scheduled = [...a.scheduled, ...b.scheduled].map((x) => x.candidateId);
+    expect(scheduled.sort()).toEqual([...ids].sort());
+    expect(a.skipped.length + b.skipped.length).toBe(3);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_editorial_calendar where fingerprint like 'topic:%'`))).toHaveLength(3);
+    const again = await commit("run-a", ids, ids);
+    expect(again.scheduled).toEqual([]);
+    expect(again.skipped).toHaveLength(3);
+  });
+
+  it("releases a topic with no slot in the horizon: it stays valid for a later run", async () => {
+    const ids = await validTopics(1);
+    await editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, times: ["09:00"], limits: { ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS.limits, perWeek: 1 } }, { id: "admin", label: "admin" });
+    // Every week of the next 90 days already has a publication.
+    for (let w = 0; w < 15; w++) {
+      const at = new Date(NOW.getTime() + w * 7 * 86_400_000).toISOString();
+      await db.insert(schema.post).values({ collection: "blog", slug: `p-${w}`, title: `Post ${w}`, description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "x", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "scheduled", publishedAt: new Date(at), authorId: "admin" });
+    }
+    const r = await commit("s", ids, ids);
+    expect(r.scheduled).toEqual([]);
+    expect(r.noSlot[0]!.reason).toContain("No publication slot");
+    expect(await topic(ids[0]!)).toMatchObject({ status: "new", validation_status: "valid", schedule_claimed_by: null });
+  });
+
+  it("gives evergreen topics the preparation lead and spreads categories when asked", async () => {
+    const ids = await validTopics(2);
+    await editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, times: ["09:00"], preparation: { leadHours: 24 } }, { id: "admin", label: "admin" });
+    await db.execute(sql`update seo_topic_candidates set category = 'iac' where id = ${ids[1]}`);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: null }, lookupKeywords: false, spreadCategories: true }, "admin");
+    await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, category, target_date, target_time) values ('Another IaC piece', 'approved', 'editorial_idea', 'iac', '2027-06-16', '09:00')`);
+    const r = await commit("s", ids, [ids[1]!]);
+    // 24 h lead → earliest 2027-06-16 10:00 IST; publishing time 09:00 → 2027-06-17; nothing of iac on the 17th.
+    expect(r.scheduled[0]).toMatchObject({ targetDate: "2027-06-17", targetTime: "09:00" });
+  });
+
+  it("queues open topics' keywords for DataForSEO only when asked", async () => {
+    await seed(2);
+    const { staleKeywords } = await import("@/lib/seo-intel/dataforseo");
+    const { getSeoSettings } = await import("@/lib/seo-intel/settings");
+    const dfs = (await getSeoSettings()).dataforseo;
+    expect(await staleKeywords(db, dfs, new Date())).not.toContain("terraform state locking with dynamodb");
+    expect(await staleKeywords(db, dfs, new Date(), { topics: true })).toContain("terraform state locking with dynamodb");
+  });
+});
+
+// --- Migration 0075 --------------------------------------------------------------------------------------------------
+
+const statements = (file: string) => readFileSync(path.resolve(import.meta.dirname, file), "utf8").split("--> statement-breakpoint").map((x) => x.trim()).filter(Boolean);
+
+describe("migration 0075", () => {
+  it("maps old topics onto the new statuses, and rolls back", async () => {
+    for (const s of statements("../src/db/rollback/0075_editorial_topic_flows.down.sql")) await db.execute(sql.raw(s));
+    await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, status, validation) values
+      ('f1', 'Discovered one', 'discovered', null),
+      ('f2', 'Selected and researched valid', 'selected', '{"research": {"outcome": "valid"}}'::jsonb),
+      ('f3', 'Selected not researched', 'selected', '{"outcome": "valid"}'::jsonb),
+      ('f4', 'Rejected one', 'rejected', null),
+      ('f5', 'Routed one', 'routed', null)`);
+    for (const s of statements("../src/db/migrations/0075_editorial_topic_flows.sql")) await db.execute(sql.raw(s));
+    const rows = rowsOf<{ fingerprint: string; status: string; validation_status: string }>(await db.execute(sql`select fingerprint, status, validation_status from seo_topic_candidates order by fingerprint`));
+    expect(rows.map((r) => [r.fingerprint, r.status, r.validation_status])).toEqual([
+      ["f1", "new", "new"],
+      ["f2", "new", "valid"],
+      ["f3", "new", "new"],
+      ["f4", "rejected", "invalid"],
+      ["f5", "routed", "invalid"],
+    ]);
+    await expect(db.execute(sql`update seo_topic_candidates set status = 'selected'`)).rejects.toThrow();
+    const [sched] = rowsOf<{ cron: string; enabled: boolean; builtin: boolean }>(await db.execute(sql`select cron, enabled, builtin from seo_flow_schedules where name = 'find-content-topics'`));
+    expect(sched).toEqual({ cron: "* * * * *", enabled: true, builtin: true });
+    for (const s of statements("../src/db/rollback/0075_editorial_topic_flows.down.sql")) await db.execute(sql.raw(s));
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from seo_topic_candidates where fingerprint = 'f1'`))[0]!.status).toBe("discovered");
+    expect(rowsOf(await db.execute(sql`select column_name from information_schema.columns where table_name = 'seo_topic_candidates' and column_name = 'validation_status'`))).toEqual([]);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_flow_schedules where name = 'find-content-topics'`))).toEqual([]);
+  });
+});

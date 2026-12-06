@@ -1,0 +1,119 @@
+"""schedule_topic_flow (D-178): the best valid topics get editorial calendar dates. Replaces editorial_selection_flow.
+
+    load    (POST /editorial/topics/schedule/candidates: every valid topic not on the calendar yet, with the validator's
+             scores, the sources' signals, keyword metrics, its category and the owner's priority for it)
+      → rank    deterministic Python (app/topic_ranking.py): six factors with fixed weights, normalisation against the
+                batch, freshness decay, duplicate penalties, an explanation for every topic; no model
+      → commit  (POST /editorial/topics/schedule/commit) every topic's score and explanation are stored; the best ones
+                in allowed categories, at most five (the owner may set fewer), are claimed atomically and each gets the
+                earliest publication slot the publishing settings allow and a calendar entry. A topic another run or a
+                person is scheduling at the same moment is skipped, never scheduled twice; one with no slot stays valid
+
+Unselected valid topics remain eligible for the next run. Nothing is written or published here: the calendar entry is
+where the editorial pipeline takes over (drafting at its preparation time, D-148).
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from functools import partial
+from typing import Annotated, Any, ClassVar
+
+from crewai.flow import listen, persist, start
+from pydantic import Field, PrivateAttr
+
+from .. import metrics, topic_ranking
+from ..narrate import count
+from ..runs import INSTANCE_ONLY
+from ..state import RunState, _In
+from .base import SeoFlow
+
+log = logging.getLogger("seo_agent.flows.schedule_topic")
+
+FLOW_NAME = "schedule_topic_flow"
+UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
+
+class ScheduleTopicInput(_In):
+    # A person's Schedule (Topics): just these valid topics. Empty: every valid topic.
+    candidate_ids: list[Annotated[str, Field(pattern=UUID)]] = Field(default_factory=list, max_length=20)
+    actor: str | None = Field(default=None, max_length=200)
+    slot: str | None = Field(default=None, max_length=80, pattern=r"^[0-9A-Za-z:_.+-]+$")
+
+
+class ScheduleTopicState(RunState):
+    candidate_ids: list[str] = Field(default_factory=list)
+    actor: str | None = None
+    slot: str | None = None
+    scheduled: list[dict[str, Any]] = Field(default_factory=list)
+    # The calendar entries this run made (the next flows, e.g. drafting, start from them).
+    calendar_ids: list[str] = Field(default_factory=list)
+    topic_ids: list[str] = Field(default_factory=list)
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+def _now(s: str | None) -> datetime:
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")) if s else datetime.now(UTC)
+    except ValueError:
+        return datetime.now(UTC)
+
+
+@persist(INSTANCE_ONLY)
+class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
+    FLOW: ClassVar[str] = FLOW_NAME
+    _data: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _ranked: list[topic_ranking.Ranked] = PrivateAttr(default_factory=list)
+    _selected: list[topic_ranking.Ranked] = PrivateAttr(default_factory=list)
+
+    @start()
+    async def load(self) -> None:
+        s = self.state
+        async with self.step("load") as rec:
+            self._data = await self.retry(partial(self.deps.web.editorial_schedule_candidates, {"runId": s.id, "candidateIds": list(s.candidate_ids)}))
+            topics = [t for t in self._data.get("topics") or [] if isinstance(t, dict) and t.get("id")]
+            self._data["topics"] = topics
+            rec.detail.update({"valid": len(topics), "max_per_run": self._data.get("maxPerRun")})
+            if not topics:
+                s.outcome = "nothing_valid"
+                log.info("Nothing to schedule: no valid topic is waiting for a date", extra={"event": "schedule_nothing"})
+
+    @listen(load)
+    async def rank(self) -> None:
+        s = self.state
+        if s.outcome == "nothing_valid":
+            return
+        async with self.step("rank") as rec:
+            d = self._data
+            self._ranked = topic_ranking.rank(d["topics"], now=_now(d.get("now")), priorities=d.get("priorities") or {}, existing_titles=[str(x) for x in d.get("existingTitles") or []])
+            self._selected = topic_ranking.select(self._ranked, d.get("maxPerRun"))
+            rec.detail.update({"ranked": len(self._ranked), "selected": len(self._selected), "top": [{"title": r.title[:80], "score": round(r.score, 3)} for r in self._ranked[:5]]})
+            for r in self._ranked[:10]:
+                log.info("“%s”: %s", r.title[:120], r.explanation[:600], extra={"event": "schedule_rank"})
+            if not self._selected:
+                log.info("No topic can be scheduled: %s", "every valid topic is in a category you do not allow" if self._ranked else "none ranked", extra={"event": "schedule_none_allowed"})
+
+    @listen(rank)
+    async def commit(self) -> None:
+        s = self.state
+        if s.outcome == "nothing_valid":
+            return
+        async with self.step("commit") as rec:
+            body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [r.payload() for r in self._ranked[:500]], "selected": [r.id for r in self._selected]}
+            r = await self.retry(partial(self.deps.web.editorial_schedule_commit, body))
+            titles = {x.id: x.title for x in self._ranked}
+            s.scheduled = [dict(x) for x in r.get("scheduled") or []]
+            s.calendar_ids = [str(x["calendarId"]) for x in s.scheduled if x.get("calendarId")]
+            s.topic_ids = [str(x["candidateId"]) for x in s.scheduled if x.get("candidateId")]
+            for x in s.scheduled:
+                metrics.EDITORIAL_PLANNED.labels(planned_by="ranking", outcome="scheduled").inc()
+                log.info("“%s” scheduled for %s %s (calendar entry %s)", titles.get(str(x.get("candidateId")), "")[:120], x.get("targetDate"), x.get("targetTime"), x.get("calendarId"), extra={"event": "schedule_scheduled"})
+            for key, outcome in (("noSlot", "no_slot"), ("skipped", "skipped")):
+                for x in r.get(key) or []:
+                    metrics.EDITORIAL_PLANNED.labels(planned_by="ranking", outcome=outcome).inc()
+                    log.info("“%s” not scheduled: %s", titles.get(str(x.get("candidateId")), "")[:120], str(x.get("reason") or "")[:300], extra={"event": f"schedule_{outcome}"})
+            s.result = {"ranked": len(self._ranked), "selected": len(self._selected), "scheduled": len(s.scheduled), "no_slot": len(r.get("noSlot") or []), "skipped": len(r.get("skipped") or [])}
+            s.outcome = "scheduled" if s.scheduled else "none_scheduled"
+            rec.detail.update(s.result)
+            log.info("%s of %s scheduled; the rest stay valid for the next run", count(len(s.scheduled), "topic"), count(len(self._ranked), "valid topic"), extra={"event": "schedule_done"})

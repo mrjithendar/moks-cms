@@ -24,7 +24,7 @@ export function AutomationOverview({ o, timeZone, windows }: { o: Overview; time
         Last topic discovery: {o.lastDiscovery ? `${when(o.lastDiscovery.at, timeZone)} (${o.lastDiscovery.status}${o.lastDiscovery.topics !== null ? `, ${o.lastDiscovery.topics} topics` : ""})` : "never"} · Next scheduled: {o.nextDiscovery ? when(o.nextDiscovery, timeZone) : "none (add a schedule in AI & automation → Schedules)"}
         {o.lastSelection && (
           <>
-            {" · "}Last selection:{" "}
+            {" · "}Last scheduling:{" "}
             <Link className="underline" href={`/admin/crewai/runs/${o.lastSelection.runId}`}>
               {when(o.lastSelection.at, timeZone)} ({o.lastSelection.status})
             </Link>
@@ -32,13 +32,13 @@ export function AutomationOverview({ o, timeZone, windows }: { o: Overview; time
         )}
       </p>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        <Stat label="Topics discovered" value={o.topicsDiscovered} />
-        <Stat label="Topics selected" value={o.topicsSelected} hint={[o.topicsRouted ? `${o.topicsRouted} sent to update an article` : "", o.topicsRejected ? `${o.topicsRejected} rejected` : ""].filter(Boolean).join(", ") || undefined} />
+        <Stat label="Topics discovered" value={o.topicsDiscovered} hint={o.topicsValidated ? `${o.topicsValidated} validated` : undefined} />
+        <Stat label="Topics scheduled" value={o.topicsSelected} hint={[o.topicsRouted ? `${o.topicsRouted} sent to update an article` : "", o.topicsRejected ? `${o.topicsRejected} rejected` : ""].filter(Boolean).join(", ") || undefined} />
         <Stat label="Articles generated" value={o.articlesGenerated} />
         <Stat label="Images generated" value={o.imagesGenerated} hint="drafts whose images are done" />
         <Stat label="Articles scheduled" value={o.articlesScheduled} />
         <Stat label="Articles published" value={o.articlesPublished} />
-        <Stat label="Failed jobs" value={o.failedJobs} hint="discovery, selection, writing, images" />
+        <Stat label="Failed jobs" value={o.failedJobs} hint="discovery, validation, scheduling, writing, images" />
         <Stat label="Need attention" value={o.itemsNeedingAttention} hint="items at a failed step now" />
       </div>
     </section>

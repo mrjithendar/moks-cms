@@ -174,8 +174,9 @@ def test_every_flow_is_a_workflow_with_a_version_schemas_and_how_it_starts() -> 
         assert w["version"] and w["inputs_schema"]["type"] == "object" and w["outputs_schema"]["type"] == "object"
         assert w["triggers"]["schedule"] == (name in CRON_FLOWS) and w["triggers"]["approval"] == (name in APPROVAL_ONLY)
         assert w["retry"]["attempts_now"] == (4 if w["retry"]["retryable"] else 1)
-    # Before D-176 no run was retried: no existing flow is marked retryable, so none is, whatever the setting.
-    assert not any(w["retry"]["retryable"] for w in described.values())
+    # Before D-176 no run was retried: no flow that existed then is marked retryable. D-178's discovery and scheduling are
+    # (idempotent ingestion per source item; atomic schedule claims), still only once the owner sets Automatic retries.
+    assert {n for n, w in described.items() if w["retry"]["retryable"]} == {"find_content_topics_flow", "schedule_topic_flow"}
     # Flows that only call the web app's own jobs get neither the model's key nor moks-rag's.
     assert described["gsc_sync_flow"]["credentials"] == [] and described["backup_flow"]["credentials"] == [] and described["search_submission_flow"]["credentials"] == []
     assert described["new_article_flow"]["credentials"] is None  # everything the template mounts

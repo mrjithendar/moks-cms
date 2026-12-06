@@ -39,9 +39,8 @@ from ..state import (
 from .backup import BackupFlow
 from .crew_test import CrewTestFlow, CrewTestInput
 from .custom import CustomFlow, CustomFlowInput
-from .editorial_discovery import EditorialDiscoveryFlow, EditorialDiscoveryInput
 from .editorial_feedback import EditorialFeedbackFlow, EditorialFeedbackInput
-from .editorial_selection import EditorialSelectionFlow, EditorialSelectionInput
+from .find_content_topics import FindContentTopicsFlow, FindContentTopicsInput
 from .jobs import JOB_FLOW_CLASSES, Ga4SyncFlow, GscSyncFlow, TechAuditFlow
 from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
 from .media import ImageGenerationFlow, VideoGenerationFlow
@@ -60,8 +59,9 @@ from .queue import QUEUE_FLOW_CLASSES
 from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .seo_intel import SeoIntelSyncFlow
-from .topic_validation import TopicValidationFlow, TopicValidationInput
-from .topic_validation import lock_target as _topics
+from .schedule_topic import ScheduleTopicFlow, ScheduleTopicInput
+from .validate_calendar_topic import ValidateCalendarTopicFlow, ValidateCalendarTopicInput
+from .validate_calendar_topic import lock_target as _topics
 from .weekly import WeeklyRecommendationsFlow
 from .x_topic_spikes import XTopicSpikesFlow
 
@@ -120,12 +120,12 @@ SPECS: dict[str, FlowSpec] = {
     # Promotion (docs/seo/PROMOTION.md): one run per article (or one site-wide run); ideas are site-wide.
     "promotion_flow": FlowSpec("promotion_flow", PromotionFlow.create, PromotionInput, lambda i: str(i.get("article_id") or "site")),
     "content_ideas_flow": FlowSpec("content_ideas_flow", ContentIdeasFlow.create, NoInput, _site),
-    # Topic discovery (D-150): X, news, Search Console and ideas into topic candidates. One run at a time.
-    "editorial_discovery_flow": FlowSpec("editorial_discovery_flow", EditorialDiscoveryFlow.create, EditorialDiscoveryInput, _site),
-    # Topic selection (D-151): score, select, plan (Editorial planning crew), calendar entries. One run at a time.
-    "editorial_selection_flow": FlowSpec("editorial_selection_flow", EditorialSelectionFlow.create, EditorialSelectionInput, _site),
-    # Topic validation (D-162): research the selected topics, plan only the valid ones. One run per set of topics.
-    "topic_validation_flow": FlowSpec("topic_validation_flow", TopicValidationFlow.create, TopicValidationInput, _topics),
+    # D-178: topic discovery (every minute, per-source rate limits), validation (the Editorial Strategist) and scheduling
+    # (deterministic ranking, at most five a run). One discovery and one scheduling run at a time; validation: one queue
+    # run, and a person's Validate of some topics beside it (claims keep topics apart).
+    "find_content_topics_flow": FlowSpec("find_content_topics_flow", FindContentTopicsFlow.create, FindContentTopicsInput, _site),
+    "validate_calendar_topic_flow": FlowSpec("validate_calendar_topic_flow", ValidateCalendarTopicFlow.create, ValidateCalendarTopicInput, _topics),
+    "schedule_topic_flow": FlowSpec("schedule_topic_flow", ScheduleTopicFlow.create, ScheduleTopicInput, _site),
     # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
     "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
@@ -144,7 +144,7 @@ metrics.FLOWS.update(SPECS)
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -242,10 +242,10 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "backlinks_flow": {"label": "Backlinks", "categories": ["seo", "automation"], "start": "manual", "description": "Takes a snapshot of the site's referring domains from DataForSEO's Backlinks API, within the monthly cap."},
     "ai_visibility_flow": {"label": "AI visibility", "categories": ["seo", "ai"], "start": "manual", "description": "Asks AI assistants the tracked prompts and records whether the site is cited, within the monthly cap. The web app calls the models."},
     "promotion_flow": {"label": "Promotion", "categories": ["content"], "start": "manual", "description": "The Promotion crew scores where to share new articles and drafts the posts."},
-    "editorial_discovery_flow": {"label": "Topic discovery", "categories": ["content", "research"], "start": "schedule", "description": "Finds topics for the editorial calendar: X trends and searches (only the endpoints the account may call), the content sources' stories, Search Console gaps and content ideas; merges the same story found in several places and stores the topics with their measurements. Nothing is written, scheduled or published."},
-    "editorial_selection_flow": {"label": "Topic selection", "categories": ["content", "research"], "start": "schedule", "description": "Scores the discovered topics (the owner's weights, or the evaluated topic model), selects by the owner's rules or the topics a person picked, has the Editorial planning crew plan each one, and adds it to the editorial calendar with a proposed publication time. Nothing is published."},
-    "topic_validation_flow": {"label": "Topic validation", "categories": ["content", "research"], "start": "manual", "description": "Researches each selected topic before it is planned: the Topic validation crew checks its premise against the site's articles, the author's repositories and official documentation, and whether a new article is needed. Valid topics are planned and added to the editorial calendar; one an existing article should answer becomes a Content audit suggestion; the rest are rejected or held, with the reason. Nothing is published."},
-    "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at selection against what the articles achieved. A model is activated only when it ranks held-out articles better than the owner's weights; topic ranking uses it only when the owner switches it on. No model call; nothing is changed or published."},
+    "find_content_topics_flow": {"label": "Find content topics", "categories": ["content", "research"], "start": "schedule", "description": "Runs every minute and asks each topic source only when it is due (its interval; a back-off after failures): X trends and searches, DataForSEO keyword ideas for the seed keywords, the content sources' stories (RSS and news), Search Console gaps and content ideas. Normalizes them, merges the same story found in several places, drops repeats of topics it has and of articles published or scheduled, and stores only new topics (status new, validation new) with their sources, times and signals. A failing source never stops the others. Nothing is validated, ranked, scheduled or written."},
+    "validate_calendar_topic_flow": {"label": "Validate calendar topics", "categories": ["content", "research"], "start": "manual", "description": "The Editorial Strategist (cms-primary; skills content-research and seo-content-optimization) validates new topics: relevance, freshness, search intent, SEO opportunity, originality, plausibility and overlap with the site's articles. Keeps the original title and description and stores an improved title, description, angle, audience, keywords, a score, an explanation, evidence and model metadata. Each topic becomes valid, invalid, held or failed. Starts after discovery finds topics and recovers any left unprocessed. Nothing is scheduled or written."},
+    "schedule_topic_flow": {"label": "Schedule topics", "categories": ["content", "research"], "start": "manual", "description": "Ranks the valid topics with deterministic code and fixed weights (SEO opportunity 25 %, trending potential 20 %, audience relevance 20 %, freshness 15 %, search intent 10 %, editorial priority 10 %), with normalisation, freshness decay and duplicate penalties, and gives the best (at most five a run) calendar dates under the publishing settings. Atomic claims: never schedules a topic twice. Unselected valid topics stay eligible. Nothing is written or published."},
+    "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at scheduling against what the articles achieved. A model is activated only when it ranks held-out articles better than the fixed ranking weights; it is reported, scheduling always uses the weights. No model call; nothing is changed or published."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},

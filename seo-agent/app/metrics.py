@@ -14,8 +14,9 @@ REGISTRY = CollectorRegistry(auto_describe=True)
 # The flows with a metric label of their own; app/flows/__init__.py adds every flow in SPECS (D-184), so one added
 # there never counts as "other". The names here only keep a label for a flow a release removes.
 FLOWS = {
-    "editorial_discovery_flow",
-    "editorial_selection_flow",
+    "find_content_topics_flow",
+    "validate_calendar_topic_flow",
+    "schedule_topic_flow",
     "editorial_feedback_flow",
     "gsc_sync_flow",
     "ga4_sync_flow",
@@ -59,7 +60,7 @@ FLOWS = {
     "image_generation_flow",
     "video_generation_flow",
 }
-CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning", "topic_validation", "editorial_intelligence", "visual_quality", "performance_intelligence"}
+CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "editorial_intelligence", "visual_quality", "performance_intelligence"}
 PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", "classify", "ml_label", "news.crew", "news.classify", "news.vision", "news.style", "news.playground", "crew.prompt_review", "news.crew.prompt_review", "other"}
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
@@ -163,11 +164,12 @@ NEWS_SOURCE_FAILING_SINCE = Gauge("news_source_failing_seconds", "Seconds since 
 NEWS_JOB_CONSECUTIVE_FAILURES = Gauge("news_job_consecutive_failures", "Consecutive failed runs per job.", ["news_job"], registry=REGISTRY)
 
 # Editorial automation (moks-cms D-150 to D-157). Fixed label sets; a run pod's counts reach the manager (D-114).
-EDITORIAL_TOPIC_SOURCES = {"x_trend", "x_search", "news", "gsc_gap", "content_idea"}
+EDITORIAL_TOPIC_SOURCES = {"x_trend", "x_search", "news", "gsc_gap", "content_idea", "dataforseo"}
 EDITORIAL_TOPICS_FOUND = Counter("seo_editorial_topics_found_total", "Topics a discovery run stored, by source (a topic found in several places counts once for each).", ["source"], registry=REGISTRY)
 EDITORIAL_RESEARCH_GATE = Counter("seo_editorial_research_gate_total", "Research checks before writing (each attempt), by result: passed, insufficient, exempt (first-hand article or revision).", ["result"], registry=REGISTRY)
-EDITORIAL_TOPIC_RESEARCH = Counter("seo_editorial_topic_research_total", "Topics the Topic validation crew checked before planning (D-162), by outcome: valid, update_existing, rejected, held (the review did not finish).", ["outcome"], registry=REGISTRY)
-EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Selected topics sent to the calendar, by who planned them (crew, fallback) and outcome (scheduled, existing, failed).", ["planned_by", "outcome"], registry=REGISTRY)
+EDITORIAL_TOPIC_RESEARCH = Counter("seo_editorial_topic_research_total", "Topics validate_calendar_topic_flow decided (D-178), by outcome: valid, invalid, held, failed.", ["outcome"], registry=REGISTRY)
+EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Topics schedule_topic_flow tried to put on the calendar (D-178), by planned_by (ranking) and outcome (scheduled, no_slot, skipped).", ["planned_by", "outcome"], registry=REGISTRY)
+EDITORIAL_SOURCE_RUNS = Counter("seo_editorial_discovery_source_total", "Topic sources find_content_topics_flow asked (D-178), by source and status: succeeded, empty, failed, skipped (off), not_due.", ["source", "status"], registry=REGISTRY)
 EDITORIAL_TOPIC_MODEL = Counter("seo_editorial_topic_model_trainings_total", "SEO feedback runs, by result: activated, not_better, collecting_data.", ["result"], registry=REGISTRY)
 
 

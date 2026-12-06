@@ -29,7 +29,7 @@ afterEach(() => {
   process.env = { ...env };
 });
 
-const FACTORS = { contentGap: 1, freshness: 0.5, searchVolume: null, trendVelocity: 0.8 };
+const FACTORS = { seo_opportunity: 1, freshness: 0.5, search_intent: null, trending_potential: 0.8 };
 
 /** A published calendar article from a discovered topic, with its URL in the URL map. */
 async function published(title: string, publishedAt: string, topic: Record<string, unknown> | null = { candidateId: "11111111-1111-4111-8111-111111111111", score: 0.72, method: "weights", factors: FACTORS, sourceKinds: ["x_trend", "news"] }) {
@@ -121,22 +121,22 @@ describe("calendar article outcomes (D-156)", () => {
 });
 
 describe("feedback callbacks for editorial_feedback_flow", () => {
-  it("returns the training rows: frozen factors, 28-day clicks, the owner's weights", async () => {
+  it("returns the training rows: frozen factors, 28-day clicks, the fixed ranking weights", async () => {
     const a = await published("Article with outcomes", "2026-09-01T09:00:00Z");
     await published("Manual article without factors", "2026-09-01T09:00:00Z", null);
     await gsc([a.url], "2026-09-01", "2026-09-30");
     const r = await feedback.feedbackTrainingCallback({ runId: "run-1" });
     expect(r.rows).toHaveLength(1);
-    expect(r.rows[0]).toMatchObject({ calendarId: a.id, clicks28: 56, impressions28: 1400, predicted: 0.72, factors: { contentGap: 1, freshness: 0.5, searchVolume: null, trendVelocity: 0.8, evergreen: null } });
-    expect(Object.keys(r.weights)).toHaveLength(12);
+    expect(r.rows[0]).toMatchObject({ calendarId: a.id, clicks28: 56, impressions28: 1400, predicted: 0.72, factors: { seo_opportunity: 1, freshness: 0.5, search_intent: null, trending_potential: 0.8, audience_relevance: null, editorial_priority: null } });
+    expect(r.weights).toEqual({ seo_opportunity: 0.25, trending_potential: 0.2, audience_relevance: 0.2, freshness: 0.15, search_intent: 0.1, editorial_priority: 0.1 });
     await expect(feedback.feedbackTrainingCallback({})).rejects.toMatchObject({ status: 400 });
   });
 
   it("activates a model that passed, deactivates it when a retrain does not pass, and refuses a pass without a positive interval", async () => {
-    const body = { runId: "run-1", coefficients: { contentGap: 2.1, freshness: 0.2 }, intercept: -1, means: { contentGap: 0.5, freshness: 0.5 }, nSamples: 120 };
+    const body = { runId: "run-1", coefficients: { seo_opportunity: 2.1, freshness: 0.2 }, intercept: -1, means: { seo_opportunity: 0.5, freshness: 0.5 }, nSamples: 120 };
     expect(await feedback.feedbackModelCallback({ ...body, passed: true, metrics: { auc_model: 0.9, auc_weights: 0.6, ci_low: 0.12, ci_high: 0.4 }, note: "passed" })).toEqual({ version: 1, active: true, previous: null });
     const { activeTopicModel } = await import("@/lib/editorial/ranking");
-    expect(await activeTopicModel()).toMatchObject({ version: 1, coefficients: { contentGap: 2.1 } });
+    expect(await activeTopicModel()).toMatchObject({ version: 1, coefficients: { seo_opportunity: 2.1 } });
     expect(await feedback.feedbackModelCallback({ ...body, passed: false, metrics: { auc_model: 0.6, auc_weights: 0.62, ci_low: -0.1, ci_high: 0.05 }, note: "not better" })).toEqual({ version: 2, active: false, previous: 1 });
     expect(await activeTopicModel()).toBeNull();
     await expect(feedback.feedbackModelCallback({ ...body, passed: true, metrics: { ci_low: -0.01 }, note: "x" })).rejects.toMatchObject({ status: 400 });

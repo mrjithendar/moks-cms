@@ -5,19 +5,18 @@ import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { Alert, Button, Field, Input, Select } from "@/components/ui/form";
 
-type Settings = { enabled: boolean; research: boolean; demand: { minImpressions: number | null; minSearchVolume: number | null; whenNoData: "pass" | "reject" } };
+type Settings = { enabled: boolean; demand: { minImpressions: number | null; minSearchVolume: number | null; whenNoData: "pass" | "reject" } };
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial calendar → Settings → Topic validation (D-161): the quality gate between topic selection and the calendar.
- * A topic an existing article already ranks for becomes a Content audit suggestion on that article (two or more
- * competing articles: Technical SEO) instead of a calendar entry; one below the owner's demand minimum is rejected.
+ * Editorial calendar → Settings → Topic validation (D-161, D-178): validate_calendar_topic_flow's Editorial Strategist
+ * validates every new topic; these rules can turn a valid verdict into a Content audit suggestion on an existing article
+ * (two or more competing articles: Technical SEO), and reject a topic below the owner's demand minimum.
  */
 export function TopicValidationCard({ initial }: { initial: Settings }) {
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
-  const [research, setResearch] = useState(initial.research);
   const [minImpressions, setMinImpressions] = useState(initial.demand.minImpressions?.toString() ?? "");
   const [minVolume, setMinVolume] = useState(initial.demand.minSearchVolume?.toString() ?? "");
   const [whenNoData, setWhenNoData] = useState(initial.demand.whenNoData);
@@ -29,12 +28,12 @@ export function TopicValidationCard({ initial }: { initial: Settings }) {
     setBusy(true);
     setMsg(null);
     try {
-      const body: Settings = { enabled, research, demand: { minImpressions: numOrNull(minImpressions), minSearchVolume: numOrNull(minVolume), whenNoData } };
+      const body: Settings = { enabled, demand: { minImpressions: numOrNull(minImpressions), minSearchVolume: numOrNull(minVolume), whenNoData } };
       const res = await fetch("/api/admin/editorial/validation", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
-        setMsg({ ok: true, text: "Saved. The next selection run uses it." });
+        setMsg({ ok: true, text: "Saved. The next validation run uses it." });
         router.refresh();
       }
     } catch {
@@ -48,22 +47,16 @@ export function TopicValidationCard({ initial }: { initial: Settings }) {
     <form onSubmit={save} className="space-y-6">
       <Card>
         <fieldset className="space-y-4">
-          <legend className="text-base font-semibold text-fg">Before a topic is planned</legend>
+          <legend className="text-base font-semibold text-fg">Before a topic counts as valid</legend>
+          <p className="text-sm text-fg-muted">
+            Every new topic is validated by the <strong>Editorial Strategist</strong> (flow Validate calendar topics): relevance, freshness, search intent, SEO opportunity, originality, plausibility and overlap with your articles. It sees what Search Console shows about your own pages for the topic&apos;s queries whether or not the rules below are on. Its verdicts (valid, invalid, held, failed) show on Editorial calendar → Topics.
+          </p>
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             <span>
-              <span className="block font-medium text-fg">Validate topics before they reach the calendar</span>
+              <span className="block font-medium text-fg">Also apply the Search Console and demand rules</span>
               <span className="block text-fg-muted">
-                Each topic your rules would select (and each one you Select) is checked first. If one of your articles already ranks in the top 20 for its query in Search Console, the topic is not planned: it becomes a suggestion on that article in <strong>Content audit</strong> (answer the query there instead). If two or more of your articles rank for it, they already compete: the suggestion goes to <strong>Technical SEO</strong>. A topic below your demand minimum is rejected. Time-sensitive news is only checked for repeats. Every decision and its reason shows on Editorial calendar → Topics, where <strong>Add anyway</strong> skips the checks for one topic. Off: topics are planned as before.
-              </span>
-            </span>
-          </label>
-          <label className="flex items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-1" checked={research} disabled={!enabled} onChange={(e) => setResearch(e.target.checked)} />
-            <span>
-              <span className="block font-medium text-fg">Research each topic before it is planned</span>
-              <span className="block text-fg-muted">
-                The topics that pass the checks above go to the <strong>Topic validation crew</strong> (flow Topic validation), one at a time. It checks that what the topic names is real and described correctly (official documentation, and your own repositories for claims about your systems), and whether a new article is needed or an existing one should answer it. Only topics it finds valid are planned and added to the calendar; one an existing article should answer becomes a suggestion in Content audit; one with a false premise, or with fewer sources than Research checks asks for, is rejected. A review that does not finish holds the topic for the next run: it is never let through. Costs one crew run per topic. Topics also get a <strong>Check</strong> button.
+                A topic the strategist finds valid is checked once more. If one of your articles already ranks in the top 20 for its query in Search Console, the topic is not scheduled: it becomes a suggestion on that article in <strong>Content audit</strong> (answer the query there instead). If two or more of your articles rank for it, they already compete: the suggestion goes to <strong>Technical SEO</strong>. A topic below your demand minimum is rejected. Time-sensitive news is only checked for repeats. Every decision and its reason shows on Editorial calendar → Topics, where <strong>Add anyway</strong> skips validation for one topic. Off: the strategist&apos;s verdict stands.
               </span>
             </span>
           </label>

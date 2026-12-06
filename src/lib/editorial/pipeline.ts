@@ -160,6 +160,22 @@ export async function automationActor(db: Db, preferIds: (string | null | undefi
   return { id: admin.id, role: "admin", label: AUTOMATION };
 }
 
+/**
+ * Planned times of dated calendar entries whose post is not scheduled or published yet (those count through their post),
+ * around `from`: topic scheduling (D-178, `calendarTaken`) gives each new entry a time no other entry has planned.
+ */
+async function calendarTimes(db: Db, from: Date, settings: EditorialSettings, tz = editorialTimeZone()): Promise<Date[]> {
+  const rows = rowsOf<{ target_date: string; target_time: string | null }>(
+    await db.execute(sql`
+      select c.target_date::text as target_date, c.target_time::text as target_time from seo_editorial_calendar c
+      left join post p on p.id = c.post_id and p.deleted_at is null
+      where c.status not in ('dropped', 'published') and c.target_date is not null and c.target_date >= ${new Date(from.getTime() - 8 * 86_400_000).toISOString().slice(0, 10)}::date
+        and (p.id is null or p.status not in ('scheduled', 'published'))`),
+  );
+  const first = [...settings.times].sort()[0] ?? DEFAULT_TIME;
+  return rows.map((r) => zonedToUtc(String(r.target_date).slice(0, 10), r.target_time ? String(r.target_time).slice(0, 5) : first, tz));
+}
+
 /** Publication times already taken around `from` (scheduled and published posts), except `exceptPostId`. */
 async function takenTimes(db: Db, from: Date, exceptPostId: string | null): Promise<Date[]> {
   const rows = rowsOf<{ at: string }>(
@@ -190,9 +206,9 @@ export function earliestFor(item: { target_date: string | null; target_time: str
  * `category` (Topic ranking → spread categories), days that already have an entry or a post of that category are
  * avoided when another day fits.
  */
-export async function proposeSlot(settings: EditorialSettings, earliest: Date, exceptPostId: string | null = null, db?: Db, opts: { category?: string } = {}): Promise<Date | null> {
+export async function proposeSlot(settings: EditorialSettings, earliest: Date, exceptPostId: string | null = null, db?: Db, opts: { category?: string; calendarTaken?: boolean } = {}): Promise<Date | null> {
   db ??= await getDb();
-  const taken = await takenTimes(db, earliest, exceptPostId);
+  const taken = [...(await takenTimes(db, earliest, exceptPostId)), ...(opts.calendarTaken ? await calendarTimes(db, earliest, settings) : [])];
   const rules = slotRules(settings);
   if (opts.category) {
     const tz = editorialTimeZone();

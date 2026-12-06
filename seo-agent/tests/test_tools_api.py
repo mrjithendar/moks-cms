@@ -257,6 +257,27 @@ def test_the_cluster_runs_one_dispatcher_cronjob() -> None:
             assert trigger.NAME.match(name) and name in CRON_FLOWS, name
 
 
+def test_topic_discovery_runs_every_minute_from_a_built_in_schedule() -> None:
+    """moks-cms migration 0075 (D-178): find_content_topics_flow's built-in schedule fires every minute (each source keeps
+    its own interval); validation and scheduling are started by the flows before them, with no row of their own."""
+    import json
+    import re
+
+    from app.flows import CRON_FLOWS, SPECS
+    from app.news.cron import Cron
+    from tests.moks_cms import www
+
+    sql = www("src/db/migrations/0075_editorial_topic_flows.sql").read_text()
+    rows = re.findall(r"\('([a-z0-9-]+)', '([a-z0-9_]+_flow)', '(?:[^']|'')*', '([^']+)', '([^']+)', '(\{[^']*\})'::jsonb, true", sql)
+    assert rows == [("find-content-topics", "find_content_topics_flow", "* * * * *", "Etc/UTC", "{}")]
+    for _name, flow, cron, tz, inputs in rows:
+        assert flow in CRON_FLOWS
+        Cron(cron, tz)
+        SPECS[flow].input_model.model_validate(json.loads(inputs))
+    for old in ("editorial_discovery_flow", "editorial_selection_flow", "topic_validation_flow"):
+        assert f"'{old}'" in sql  # their rows are removed or moved
+
+
 def test_the_default_schedules_name_flows_a_schedule_may_start() -> None:
     """moks-cms migration 0037 seeds the fifteen schedules the CronJobs ran; each must be a flow the dispatcher starts,
     with inputs the flow accepts, and a cron the dispatcher's evaluator reads."""
@@ -282,7 +303,7 @@ def test_the_default_schedules_name_flows_a_schedule_may_start() -> None:
     from app.flows.queue import QUEUE_FLOW_CLASSES
 
     seo_job_flows = (set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}) | set(QUEUE_FLOW_CLASSES)
-    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - seo_job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "editorial_discovery_flow", "editorial_selection_flow", "editorial_feedback_flow", "news_train_flow"}
+    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - seo_job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow"}
     for _name, flow, cron, inputs in rows:
         Cron(cron, "Etc/UTC")
         SPECS[flow].input_model.model_validate(json.loads(inputs))

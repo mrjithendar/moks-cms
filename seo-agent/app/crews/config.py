@@ -45,7 +45,7 @@ from .common import OBJECTIVE_MAX, AgentDef
 log = logging.getLogger("seo_agent.crews")
 
 FETCH_TIMEOUT_S = 5.0
-CREW_IDS = ("editorial", "optimization", "report", "promotion", "news", "visual", "planning", "topic_validation")
+CREW_IDS = ("editorial", "optimization", "report", "promotion", "news", "visual")
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 # A LiteLLM model alias (app/config.py ALIAS_RE). Which provider and model it stands for is set in LiteLLM.
 MODEL_RE = r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"
@@ -265,9 +265,9 @@ def catalogue(crew: CrewDef) -> dict[str, Any]:
 def registry() -> dict[str, CrewDef]:
     """Every crew's definition, from the crew modules (imported here, not at module load: they import this one)."""
     from ..news import crew as news
-    from . import editorial, optimization, planning, promotion, report, topic_validation, visual
+    from . import editorial, optimization, promotion, report, visual
 
-    return {c.crew: c for c in (editorial.CREW, optimization.CREW, report.CREW, promotion.CREW, news.CREW, visual.CREW, planning.CREW, topic_validation.CREW)}
+    return {c.crew: c for c in (editorial.CREW, optimization.CREW, report.CREW, promotion.CREW, news.CREW, visual.CREW)}
 
 
 # --- the configuration a run uses ---------------------------------------------------------------------------------------
