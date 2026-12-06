@@ -15,6 +15,9 @@ const label = (c: string) => c.replace(/_/g, " ");
 /** The category as a filter chip. */
 const CATEGORY_LABEL: Record<string, string> = { low_ctr: "Low CTR", striking_distance: "Striking distance", content_decay: "Content decay", content_gap: "Content gap", internal_links: "Internal links", outdated_tech: "Outdated tech", quality: "Quality", cornerstone_stale: "Stale cornerstone", content_update: "Content update", cannibalization: "Cannibalization" };
 const STATUSES = ["pending", "approved", "rejected", "all"] as const;
+/** D-182: what an evidence number is. Rules evidence before D-182 has no basis recorded. */
+const BASIS: Record<string, string> = { actual: "measured", estimate: "estimate", missing: "missing" };
+const CREW: Record<string, string> = { seo_strategy: "SEO Strategist", content_performance: "Content Performance Analyst" };
 const fmtVal = (metric: string, v: number | null) => (v === null ? "—" : /ctr|change|overlap/.test(metric) && Math.abs(v) <= 1 ? `${(v * 100).toFixed(1)}%` : Number.isInteger(v) ? Intl.NumberFormat("en").format(v) : v.toFixed(2));
 
 export default async function RecommendationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -50,6 +53,7 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
                     <span className="font-semibold text-fg">{r.priorityBand} priority · {(r.priorityScore * 100).toFixed(0)}/100</span>
                     <span className="text-fg-subtle">· {label(r.category)} · confidence {r.confidence} · analysed {r.analysisDate}</span>
                     <StatusPill status={r.reviewStatus} />
+                    {r.origin === "crew" && <span className="text-xs text-fg-subtle">· proposed by the {CREW[r.ruleKey.split(".")[1] ?? ""] ?? "SEO crew"}{r.reviewStatus === "pending" ? ": nothing changes until you approve it" : ""}</span>}
                   </div>
                   <h2 className="mt-2 font-semibold text-fg [overflow-wrap:anywhere]">
                     {r.articleId ? <Link className="underline" href={`/admin/posts/${r.articleId}/insights`}>{r.articleTitle}</Link> : r.url ? new URL(r.url).pathname : "Site-wide"}
@@ -77,8 +81,8 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
                   <details className="mt-3 text-sm">
                     <summary className="cursor-pointer text-fg-muted">Evidence ({r.evidence.length}) and score inputs</summary>
                     <div className="overflow-x-auto"><table className="mt-2 w-full text-left text-xs tabular-nums">
-                      <thead><tr className="text-fg-subtle"><th className="py-1 pr-3">Metric</th><th className="pr-3">Period</th><th className="pr-3">Value</th><th>Source</th></tr></thead>
-                      <tbody>{r.evidence.map((e, i) => <tr key={i}><td className="py-0.5 pr-3">{e.metric}</td><td className="pr-3">{e.period}</td><td className="pr-3 min-w-48 [overflow-wrap:anywhere]">{e.valueText ?? fmtVal(e.metric, e.value)}</td><td>{e.source}</td></tr>)}</tbody>
+                      <thead><tr className="text-fg-subtle"><th className="py-1 pr-3">Metric</th><th className="pr-3">Period</th><th className="pr-3">Value</th><th className="pr-3">Source</th><th>Basis</th></tr></thead>
+                      <tbody>{r.evidence.map((e, i) => <tr key={i}><td className="py-0.5 pr-3">{e.metric}</td><td className="pr-3">{e.period}</td><td className="pr-3 min-w-48 [overflow-wrap:anywhere]">{e.valueText ?? fmtVal(e.metric, e.value)}</td><td className="pr-3">{e.source}</td><td>{e.basis ? BASIS[e.basis] ?? e.basis : "—"}</td></tr>)}</tbody>
                     </table></div>
                     <p className="mt-2 text-xs text-fg-subtle">Inputs used: {si.used?.join(", ") || "none"}{si.missing?.length ? `; missing (excluded, weights renormalised): ${si.missing.join(", ")}` : ""}.</p>
                   </details>

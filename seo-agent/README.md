@@ -165,6 +165,11 @@ This service provides what that catalogue runs and shows:
   optional output schema (checked after each run). A test run (`dry_run`) may carry an unsaved `draft` flow and
   `crew_draft` crew; it never creates drafts or starts other flows.
 - **`POST /crews/{crew}/as-spec`** turns a code crew into a spec under a new key (the admin's Duplicate).
+- **Performance intelligence** (D-182, moks-cms `docs/seo/PERFORMANCE_INTELLIGENCE.md`): `seo_strategist_flow` and
+  `content_performance_audit_flow` (`window_days` 7/30/60/90, `deep_max`) run task variants of the Phase 3 agents
+  (`app/agents/performance.py`) on data from `POST /performance/{strategy,audit}/data` and store reports and pending
+  recommendations through `POST /performance/{strategy,audit}`. Every number is actual, estimate or missing, and is
+  checked after the model. Recommendation-only.
 - **Skill registry** (`app/skill_registry/`, D-177, `docs/seo/SKILLS.md`): versioned SKILL.md packages in
   `app/data/skills/`, assigned to agents by `app/data/skill_assignments.yaml`, locked by `app/data/skills.lock.json`.
   `uv run python -m app.skill_registry validate | list | lock`. Internal API: `GET /skills/registry`,

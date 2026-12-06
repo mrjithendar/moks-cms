@@ -502,6 +502,8 @@ const guides: GuideEntry[] = [
       "Each query offers Plan in calendar (Add an item on the calendar, with the query as the target keyword), Draft new article, Draft optimization for the page that ranks, Track and Ignore.",
       "The Contains filter also narrows Cannibalization (queries that contain the words) and Content gaps (clusters whose topic or any of whose queries contains them). Content gaps show the head query's search volume, difficulty and intent from DataForSEO when they are known.",
       "Recommendations are rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations are labelled and should be verified. Narrow the list with the filter bar above it: Status (pending, approved, rejected or all, with counts) and Category.",
+      "Two flows add recommendations of their own: SEO strategy (the SEO Strategist: new topics, metadata, refreshes, expansions, internal links, cannibalization, search intent) and Content performance audit (the Content Performance Analyst, over 7, 30, 60 or 90 days). Their recommendations say which agent proposed them, and nothing changes until you approve one. Until then it is not used for automatic drafts, and an approved one still becomes a draft you review before anything is published. Start them in CrewAI console → Run, or schedule them there (the audit takes the number of days; one schedule per window).",
+      "Each piece of evidence says what kind of number it is: measured (Search Console, GA4, a live Google rank check, the CMS), estimate (DataForSEO search volume and difficulty, intent labels, the expected CTR for a position) or missing (no data for that period: shown as —, never as 0). Confidence is high when every number is measured, medium when estimates are mixed in and low when none is measured.",
     ],
   },
   {
@@ -1437,6 +1439,13 @@ const faqs: GuideEntry[] = [
   faq("faq-stale-data", "Insights", "The search or analytics numbers look out of date. Why?", [
     "Search Console data is usually two to three days behind. Check Admin → Data sync for the latest run and its errors; queued runs start within about 30 seconds.",
   ], { href: "/admin/sync", adminOnly: true, keywords: ["stale", "old", "missing", "data", "sync", "delay"] }),
+  faq("faq-crew-recommendations", "Insights", "A recommendation says it was proposed by the SEO Strategist or the Content Performance Analyst. What happens if I approve it?", [
+    "Nothing changes on the site when these recommendations are made: the SEO strategy and Content performance audit flows only read Search Console, GA4, DataForSEO and your published articles, and suggest. They never edit an article, its title or description, its canonical URL or its dates, and never republish.",
+    "- While it is pending, it is not used for automatic drafts.",
+    "- Approve it and it can become a draft, like any recommendation in its category. The draft waits in the Review queue for you; only an approved draft is published.",
+    "- Reject it and later runs leave it rejected.",
+    "Each run's report also records how fresh each data source was (the latest day it has, how many days of the period it covers, and whether its last sync failed), so a recommendation made from stale data can be recognised.",
+  ], { href: "/admin/recommendations", adminOnly: true, keywords: ["seo strategy", "content performance", "audit", "approve", "crew", "estimate", "measured", "missing data"] }),
   faq("faq-numbers-differ", "Insights", "Why do backlink counts differ from Google Search Console?", [
     "Backlinks come from DataForSEO's own crawl, not Google's, so their counts differ. Read both as trends.",
   ], { href: "/admin/backlinks", adminOnly: true, keywords: ["backlinks", "different", "mismatch"] }),

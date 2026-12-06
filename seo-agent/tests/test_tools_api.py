@@ -303,7 +303,7 @@ def test_the_default_schedules_name_flows_a_schedule_may_start() -> None:
     from app.flows.queue import QUEUE_FLOW_CLASSES
 
     seo_job_flows = (set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}) | set(QUEUE_FLOW_CLASSES)
-    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - seo_job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow"}
+    assert {flow for _, flow, _, _ in rows} == CRON_FLOWS - seo_job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "seo_strategist_flow", "content_performance_audit_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow"}
     for _name, flow, cron, inputs in rows:
         Cron(cron, "Etc/UTC")
         SPECS[flow].input_model.model_validate(json.loads(inputs))

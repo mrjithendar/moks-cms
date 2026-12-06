@@ -78,7 +78,7 @@ export async function proposeOptimizations(articleId: string, opts: { llm?: bool
   const row = await postRow(db, articleId);
   const article = (await loadArticles(db, { includeDrafts: true })).find((a) => a.id === articleId)!;
   const queries = await topQueries(db, article.url);
-  const recs = rowsOf<{ id: string; category: string; query: string | null }>(await db.execute(sql`select id, category, query from seo_recommendations where article_id = ${articleId} and review_status <> 'rejected' order by priority_score desc`));
+  const recs = rowsOf<{ id: string; category: string; query: string | null }>(await db.execute(sql`select id, category, query from seo_recommendations where article_id = ${articleId} and review_status <> 'rejected' and (origin <> 'crew' or review_status = 'approved') order by priority_score desc`));
   const lowCtr = recs.find((r) => r.category === "low_ctr" && r.query);
   const linkRec = recs.find((r) => r.category === "internal_links");
   const proposals: Proposal[] = [];

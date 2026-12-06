@@ -91,11 +91,15 @@ export async function storeCandidate(db: Db, c: Candidate, s: SeoSettings, analy
   const scoreInputs = { inputs: sc.inputs, used: sc.used, missing: sc.missing, renormalized: sc.renormalized, weights: sc.weights };
   const [row] = rowsOf<{ id: string; inserted: boolean }>(
     await db.execute(sql`
-      insert into seo_recommendations (fingerprint, article_id, url, query, category, rule_key, problem, proposed_action, analysis_date, priority_score, priority_band, score_inputs, confidence, expected_impact)
-      values (${c.fingerprint}, ${c.articleId}, ${c.url}, ${c.query}, ${c.category}, ${c.ruleKey}, ${c.problem}, ${c.proposedAction}, ${analysisDate}, ${sc.score}, ${sc.band}, ${JSON.stringify(scoreInputs)}::jsonb, ${c.confidence}, ${c.expectedImpact})
+      insert into seo_recommendations (fingerprint, article_id, url, query, category, rule_key, problem, proposed_action, analysis_date, priority_score, priority_band, score_inputs, confidence, expected_impact, origin, report_id, ai_explanation, ai_prompt_version)
+      values (${c.fingerprint}, ${c.articleId}, ${c.url}, ${c.query}, ${c.category}, ${c.ruleKey}, ${c.problem}, ${c.proposedAction}, ${analysisDate}, ${sc.score}, ${sc.band}, ${JSON.stringify(scoreInputs)}::jsonb, ${c.confidence}, ${c.expectedImpact},
+        ${c.origin ?? "rules"}, ${c.reportId ?? null}, ${c.explanation ?? null}, ${c.explanation ? (c.promptVersion ?? null) : null})
       on conflict (fingerprint) do update set article_id = excluded.article_id, url = excluded.url, rule_key = excluded.rule_key, problem = excluded.problem,
         proposed_action = excluded.proposed_action, analysis_date = excluded.analysis_date, priority_score = excluded.priority_score, priority_band = excluded.priority_band,
-        score_inputs = excluded.score_inputs, confidence = excluded.confidence, expected_impact = excluded.expected_impact, updated_at = now()
+        score_inputs = excluded.score_inputs, confidence = excluded.confidence, expected_impact = excluded.expected_impact, origin = excluded.origin,
+        report_id = coalesce(excluded.report_id, seo_recommendations.report_id),
+        ai_explanation = case when excluded.origin = 'crew' then excluded.ai_explanation else seo_recommendations.ai_explanation end,
+        ai_prompt_version = case when excluded.origin = 'crew' then excluded.ai_prompt_version else seo_recommendations.ai_prompt_version end, updated_at = now()
       where seo_recommendations.review_status = 'pending'
       returning id, (xmax = 0) as inserted`),
   );
@@ -109,8 +113,8 @@ async function writeEvidence(db: Db, id: string, c: Candidate) {
   await db.execute(sql`delete from seo_recommendation_evidence where recommendation_id = ${id}`);
   for (const e of c.evidence) {
     await db.execute(sql`
-      insert into seo_recommendation_evidence (recommendation_id, metric, period, value, value_text, source, detail)
-      values (${id}, ${e.metric}, ${e.period}, ${e.value}, ${e.valueText ?? null}, ${e.source}, ${JSON.stringify(e.detail ?? {})}::jsonb)`);
+      insert into seo_recommendation_evidence (recommendation_id, metric, period, value, value_text, source, basis, detail)
+      values (${id}, ${e.metric}, ${e.period}, ${e.value}, ${e.valueText ?? null}, ${e.source}, ${e.basis ?? null}, ${JSON.stringify(e.detail ?? {})}::jsonb)`);
   }
 }
 
@@ -219,6 +223,8 @@ export async function listRecommendations(raw: Record<string, unknown>) {
       expectedImpact: String(r.expected_impact),
       aiExplanation: (r.ai_explanation as string | null) ?? null,
       aiPromptVersion: (r.ai_prompt_version as string | null) ?? null,
+      origin: (r.origin as string | null) ?? "rules",
+      reportId: (r.report_id as string | null) ?? null,
       reviewStatus: String(r.review_status),
       implementationStatus: String(r.implementation_status),
       reviewNote: (r.review_note as string | null) ?? null,
@@ -227,7 +233,7 @@ export async function listRecommendations(raw: Record<string, unknown>) {
       baseline: r.baseline_metrics ?? null,
       after28: r.post_metrics_28d ?? null,
       after56: r.post_metrics_56d ?? null,
-      evidence: ev.filter((e) => e.recommendation_id === r.id).map((e) => ({ metric: String(e.metric), period: String(e.period), value: e.value === null ? null : Number(e.value), valueText: (e.value_text as string | null) ?? null, source: String(e.source), detail: e.detail })),
+      evidence: ev.filter((e) => e.recommendation_id === r.id).map((e) => ({ metric: String(e.metric), period: String(e.period), value: e.value === null ? null : Number(e.value), valueText: (e.value_text as string | null) ?? null, source: String(e.source), basis: (e.basis as string | null) ?? null, detail: e.detail })),
     })),
   };
 }
