@@ -108,7 +108,7 @@ lease for a run that dies). The chain runs on the workflow engine's event trigge
 a validation run that left valid topics waiting. Each event carries no inputs: the next flow claims its own work.
 
 ```
-find_content_topics_flow  (schedule find-content-topics, * * * * *)
+find_content_topics_flow  (schedule find-content-topics, 0 * * * *)
    │  pending_validation > 0
    ▼
 validate_calendar_topic_flow  (Editorial Strategist, cms-primary)
@@ -119,7 +119,7 @@ schedule_topic_flow  (deterministic ranking, at most five)  →  seo_editorial_c
 
 ### find_content_topics_flow
 
-Runs every minute. Each source has its own rate limit and failure state (`seo_discovery_sources`): the plan says which
+Runs every hour (D-185; was every minute). Each source has its own rate limit and failure state (`seo_discovery_sources`): the plan says which
 sources are due (Settings → Topic discovery → Rate limits; defaults: `news` 60, `ideas` 60, `x` 360, `gsc` 1440,
 `dataforseo` empty; empty skips the source on scheduled runs while Run now still asks enabled non-paid sources;
 DataForSEO always requires both seeds and an interval) and only those are asked. Existing rows with `last_attempt_at`
@@ -181,7 +181,7 @@ row records `trigger` `schedule` for a scheduled run and `manual` with the perso
 
 Recovery: a claim older than its lease (30 minutes) belongs to a run that died and is taken over; each topic is
 claimed at most three times, then `failed` with why (a person's Validate still takes it). While a validation run holds
-live claims the web app reports no pending topic, so an every-minute discovery never queues validation runs behind
+live claims the web app reports no pending topic, so discovery never queues validation runs behind
 each other. Stored per topic: `improved_title`, `improved_description`, `angle`, `audience`, `improved_keywords`,
 `validation_score`, `validation_explanation`, `validation_evidence` (only URLs the strategist was given or fetched),
 `validation_model` (execution id, alias, tokens, cost, skills; never prompts) and `validation` (scores, reasons,

@@ -128,14 +128,14 @@ afterEach(() => {
 });
 
 describe("migration 0037 + 0054", () => {
-  it("seeds the thirteen active built-in schedules (after retiring legacy news flows in 0054; topic discovery every minute since 0075), in UTC, enabled", async () => {
+  it("seeds the thirteen active built-in schedules (after retiring legacy news flows in 0054; topic discovery every minute since 0075, hourly since 0082), in UTC, enabled", async () => {
     const list = await schedules.listSchedules();
     expect(list).toHaveLength(13);
     expect(list.every((s) => s.builtin && s.enabled && s.timezone === "Etc/UTC" && s.defaults?.cron === s.cron)).toBe(true);
     const by = new Map(list.map((s) => [s.name, s]));
     expect(by.get("gsc-sync")).toMatchObject({ flow: "gsc_sync_flow", cron: "10 6 * * *" });
     expect(by.get("report-monthly")).toMatchObject({ flow: "report_flow", cron: "0 8 2 * *", inputs: { period: "monthly" } });
-    expect(by.get("find-content-topics")).toMatchObject({ flow: "find_content_topics_flow", cron: "* * * * *", inputs: {} });
+    expect(by.get("find-content-topics")).toMatchObject({ flow: "find_content_topics_flow", cron: "0 * * * *", inputs: {} });
     // Legacy news schedules were retired in migration 0054.
     expect(by.get("news-dispatch")).toBeUndefined();
     expect(by.get("news-train")).toBeUndefined();

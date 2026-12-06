@@ -1,5 +1,16 @@
 # Progress log — jithendar.com
 
+## Topic discovery runs hourly (D-185, 2026-12-06)
+
+- **Why.** The every-minute `find-content-topics` schedule started a pod per minute (about 16 s each) while the shortest source interval is 60 minutes; open issue of the D-178 fix.
+- **What changed.**
+  - Migration `0082_find_topics_hourly.sql` (+ rollback): `find-content-topics` cron `* * * * *` -> `0 * * * *` (also default cron, description, `armed_at`), only where still the seeded value; an owner-edited schedule is left alone.
+  - `src/lib/editorial/discovery.ts`: `sourceDue()` is due up to `DUE_GRACE_MINUTES` (5, at most a tenth of the wait) early so a source asked at 13:00:03 is due at 14:00:00.
+  - "Every minute" wording updated in the agent (flow description, catalogue, docstring), the web (flow catalogue, settings copy, user guide, comments) and `docs/seo/EDITORIAL_AUTOMATION.md`, `FLOWS.md`.
+  - Tests: `tests/editorial-topic-flows.test.ts` (migration 0082: apply, rollback, re-apply, owner-edited cron), `tests/editorial-discovery.test.ts` (grace edge case), `tests/crewai-console-config.test.ts`, `tests/editorial-views.test.ts`, `seo-agent/tests/test_tools_api.py`.
+- **Open issues.** Validation recovery after a failed run now waits for the next hourly discovery run (up to an hour); see D-185 for the smallest fix (a second schedule row for `validate_calendar_topic_flow`).
+- **Manual steps.** None. A schedule edited in AI & automation → Schedules keeps its cron.
+
 ## Performance intelligence: SEO strategy and content performance audits (D-182, 2026-12-06)
 
 - **Why.** The owner's Phase 9 brief: `seo_strategist_flow` and `content_performance_audit_flow` on the Phase 3 agents
@@ -130,7 +141,7 @@
   - `npm test`: 194 passed + 4 loopback-server files (`backup-s3`, `observability`, `seo-agent-endpoint`, `seo-v4-agent`, 52 tests) passed outside sandbox = 198/198 tracked test files passed (2,308 passed, 1 skipped); 1 pre-existing untracked file (`tests/session-hint.test.ts`) failed.
   - `npm run build` (on clean tree excluding untracked `services/`): pass (compiled in 20.5s, TypeScript 20.0s).
   - `seo-agent`: `ruff check app tests` pass, `mypy app` pass (151 files), `pytest -q -rs` pass (1,130 passed, 23 skipped for Postgres/Docker/model-dir).
-- **Open issues.** Every-minute `find-content-topics` cron (`* * * * *`) still launches a K8s pod every minute even when `nothing_due` (per D-178); pre-flight skipping in `/schedules/dispatch` would also need to account for `pendingValidation > 0` recovery for `validate_calendar_topic_flow` (flagged for owner decision).
+- **Open issues.** (Resolved by D-185: hourly since migration 0082.) Every-minute `find-content-topics` cron (`* * * * *`) still launched a K8s pod every minute even when `nothing_due` (per D-178); pre-flight skipping in `/schedules/dispatch` would also need to account for `pendingValidation > 0` recovery for `validate_calendar_topic_flow` (flagged for owner decision).
 - **Manual steps.** None required for legacy settings or `next_due_at IS NULL` rows; if `editorial_discovery` was already saved with explicit all-`null` intervals after #340, set desired intervals in Editorial calendar → Settings → Topic discovery → Rate limits (or delete the `intervals` key to use defaults).
 
 ## Topic discovery, validation and scheduling: three flows (D-178, 2026-12-06)

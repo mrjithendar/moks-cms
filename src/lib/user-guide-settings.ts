@@ -359,7 +359,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     description: "What the flow Find content topics reads (D-150, D-178). It runs on its schedule and asks each source only when it is due; it stores only new topics with their sources, times and measurements, and never validates, ranks, schedules or writes. Filter and sample-size numbers start empty; rate limits start with sensible defaults while DataForSEO stays empty.",
     href: settingsHref("topic-discovery"),
     rows: [
-      r("Discover topics", "The switch: the flow does nothing while it is off. Its built-in schedule (AI & automation → Schedules, find-content-topics) runs it every minute; Run now asks every source that is on, whatever its interval.", "off"),
+      r("Discover topics", "The switch: the flow does nothing while it is off. Its built-in schedule (AI & automation → Schedules, find-content-topics) runs it every hour; Run now asks every source that is on, whatever its interval.", "off"),
       r("Trends for places", "Yahoo WOEIDs (1 = worldwide). Each place is one X request per run, when trends are open to the account.", "none"),
       r("Searches", '"Label | X search query", one per line: post counts (how fast the topic grows) and recent posts (engagement), when those endpoints are open to the account.', "none"),
       r("Also search the X topic spikes topics", "Adds the topics from Data sources → X topic spikes to the searches.", "on"),
