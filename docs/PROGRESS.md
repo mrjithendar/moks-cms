@@ -1,5 +1,21 @@
 # Progress log — jithendar.com
 
+## Specialized agents in three logical crews (D-175, 2026-12-06)
+
+- **Why.** Phase 3 of the editorial CrewAI plan: reusable agents for the workflows to come.
+- **What changed.**
+  - seo-agent `app/agents/`: `catalogue.py` (seven agents in the Editorial Intelligence, Visual Quality and Performance
+    Intelligence crews), `schemas.py` (structured input and output), `aliases.py` (`cms-primary`, `cms-fast`,
+    `cms-vision`), `runner.py` (`run_agent`: one agent per execution, timeouts, retries, error codes, execution metadata).
+  - seo-agent `app/langfuse.py` + `app/tracing.py`: optional Langfuse export of agent executions (OTLP, metadata only).
+  - seo-agent `app/config.py`: `CMS_MODEL_PRIMARY/FAST/VISION`, `CMS_AGENT_TIMEOUTS`, `CMS_AGENT_RETRIES`,
+    `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`. `app/metrics.py`: `seo_agent_runs_total`, `seo_agent_duration_seconds`.
+  - Tests: `test_agents.py`, `test_agents_runner.py`, `test_langfuse.py`.
+  - Docs: `docs/seo/CREWS.md` (Specialized agents), `docs/LLM_GATEWAY.md` (aliases), `seo-agent/README.md`, D-175.
+- **Manual steps.** None until a workflow calls the agents. Then: add `cms-primary`, `cms-fast` and `cms-vision` in
+  LiteLLM and to the agent key's models. For Langfuse: deploy it and set the three `LANGFUSE_*` values in
+  `seo-agent-env`.
+
 ## Topic discovery explains empty sources (D-174, 2026-12-05)
 
 - **Why.** Review of topic discovery (owner, 2026-12-05): X had been idle since 12-04 with no reason shown, Search

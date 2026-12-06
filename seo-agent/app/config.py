@@ -159,6 +159,15 @@ class Settings:
     crew_max_iters: dict[str, int] = field(default_factory=dict)
     # The LiteLLM alias that reviews a crew's tasks before it starts (app/crews/prompt_review.py, D-116). Empty: no review.
     crew_prompt_review_model: str = ""
+    # Specialized agents (app/agents, Phase 3). The LiteLLM alias of each model tier (CMS_MODEL_PRIMARY, CMS_MODEL_FAST,
+    # CMS_MODEL_VISION; default the tier's own name, added in LiteLLM by hand), and per-agent "<crew>.<agent>" overrides of
+    # the time limit per attempt (CMS_AGENT_TIMEOUTS, seconds; others use crew_timeout_s) and of the retries of a transient
+    # failure (CMS_AGENT_RETRIES, 0–5; others 1). SEO_CREW_MODELS sets an agent's alias.
+    agent_model_primary: str = "cms-primary"
+    agent_model_fast: str = "cms-fast"
+    agent_model_vision: str = "cms-vision"
+    agent_timeouts: dict[str, int] = field(default_factory=dict)
+    agent_retries: dict[str, int] = field(default_factory=dict)
     # Per-request timeout of a LiteLLM call. A 16k-token article body on a larger model can take minutes.
     llm_timeout_s: float = 120.0
     fanout_concurrency: int = 2
@@ -190,6 +199,11 @@ class Settings:
     rag_reranker_max_concurrent: int = 0
     production: bool = False
     otel_endpoint: str = ""
+    # Langfuse (app/langfuse.py): agent and crew spans (metadata only, no prompt or answer text) also go to Langfuse's
+    # OTLP endpoint when all three are set (LANGFUSE_HOST, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY). Not deployed (D-51).
+    langfuse_host: str = ""
+    langfuse_public_key: str = field(default="", repr=False)
+    langfuse_secret_key: str = field(default="", repr=False)
     service_name: str = "seo-agent"
     # v4: MCP (docs/seo/MCP.md). Both servers are off until switched on; the admin one only after OAuth is verified.
     site_url: str = "https://jithendar.com"
@@ -321,6 +335,21 @@ def _max_iters(raw: str) -> dict[str, int]:
     return {k: n for k, n in v.items() if isinstance(k, str) and re.fullmatch(r"[a-z_]+\.[a-z_]+", k) and isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 20}
 
 
+def _per_agent_ints(raw: str, lo: int, hi: int) -> dict[str, int]:
+    """CMS_AGENT_TIMEOUTS / CMS_AGENT_RETRIES: JSON object of "<crew>.<agent>" → an integer in [lo, hi]; anything
+    malformed is ignored."""
+    import json
+    import re
+
+    try:
+        v = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return {}
+    if not isinstance(v, dict):
+        return {}
+    return {k: n for k, n in v.items() if isinstance(k, str) and re.fullmatch(r"[a-z_]+\.[a-z_]+", k) and isinstance(n, int) and not isinstance(n, bool) and lo <= n <= hi}
+
+
 def embeddings_model_name(provider: str, model_dir: str, ollama_model: str) -> str:
     """What make_embeddings(...).name will be, without loading the model (app/calibration.py keys on it)."""
     if provider == "onnx":
@@ -363,6 +392,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         crew_models=_models(env.get("SEO_CREW_MODELS", "")),
         crew_max_iters=_max_iters(env.get("SEO_CREW_MAX_ITERS", "")),
         crew_prompt_review_model=_alias(env.get("CREW_PROMPT_REVIEW_MODEL", "")),
+        agent_model_primary=_alias(env.get("CMS_MODEL_PRIMARY", "")) or Settings.agent_model_primary,
+        agent_model_fast=_alias(env.get("CMS_MODEL_FAST", "")) or Settings.agent_model_fast,
+        agent_model_vision=_alias(env.get("CMS_MODEL_VISION", "")) or Settings.agent_model_vision,
+        agent_timeouts=_per_agent_ints(env.get("CMS_AGENT_TIMEOUTS", ""), 1, 86_400),
+        agent_retries=_per_agent_ints(env.get("CMS_AGENT_RETRIES", ""), 0, 5),
         llm_timeout_s=max(30.0, min(900.0, _float("SEO_LLM_TIMEOUT_SECONDS", Settings.llm_timeout_s, env))),
         fanout_concurrency=max(1, _int("SEO_AGENT_FANOUT_CONCURRENCY", Settings.fanout_concurrency, env)),
         weekly_max_articles=_int("SEO_AGENT_WEEKLY_MAX_ARTICLES", Settings.weekly_max_articles, env),
@@ -387,6 +421,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         rag_reranker_max_concurrent=max(0, min(64, _int("RAG_RERANKER_MAX_CONCURRENT", 0, env))),
         production=env.get("APP_ENV", "") == "production",
         otel_endpoint=env.get("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
+        langfuse_host=env.get("LANGFUSE_HOST", "").strip().rstrip("/"),
+        langfuse_public_key=env.get("LANGFUSE_PUBLIC_KEY", "").strip(),
+        langfuse_secret_key=env.get("LANGFUSE_SECRET_KEY", "").strip(),
         service_name=env.get("OTEL_SERVICE_NAME", "seo-agent"),
         site_url=(env.get("SITE_URL", "").strip() or Settings.site_url).rstrip("/"),
         public_mcp_enabled=_bool("PUBLIC_MCP_ENABLED", False, env),

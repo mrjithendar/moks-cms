@@ -280,6 +280,59 @@ new links per article per draft, ≤ 1 internal link per 250 words, one link per
 captions or the first sentence, ≥ 100 words between new links, ≤ 5 new inbound links per target per weekly run,
 anchors from existing text and varied, never a redirect, `noindex` or 404 target.
 
+## Specialized agents in three logical crews (D-175)
+
+`seo-agent/app/agents/`: seven agents that workflows call one at a time with `run_agent`. A crew here is a grouping,
+not a service and not a pipeline: a workflow runs only the agent it needs and chains agents itself. Ranking,
+scheduling, database writes and publishing stay in the workflows' deterministic code. These agents only read and judge.
+No flow calls them yet; the workflow phases do.
+
+| Crew | Agent (key) | Tier | Tools |
+|---|---|---|---|
+| Editorial Intelligence (`editorial_intelligence`) | Editorial Researcher (`researcher`) | `cms-primary` | vector_search, read_article, fetch_allowlisted_docs, gsc_queries_for_topic |
+| | Editorial Strategist (`strategist`) | `cms-primary` | vector_search, read_article, gsc_queries_for_topic, fetch_allowlisted_docs |
+| | Content Writer (`writer`) | `cms-primary` | read_article, style_guide |
+| | SEO Strategist (`seo_strategist`) | `cms-fast` | gsc_queries_for_topic, vector_search |
+| | Editorial Quality Reviewer (`quality_reviewer`) | `cms-primary` | fetch_allowlisted_docs, read_article, style_guide |
+| Visual Quality (`visual_quality`) | Visual Auditor (`visual_auditor`) | `cms-vision` | none: the images come with the input |
+| Performance Intelligence (`performance_intelligence`) | Content Performance Analyst (`performance_analyst`) | `cms-fast` | gsc_queries_for_page, read_article |
+
+- **Definition** (`catalogue.py`): each agent has a role, goal, backstory, responsibilities, tier, read-only tools from
+  the allowlist, input and output schemas (`schemas.py`), its task and a deterministic post-processing step. Its key
+  for skills, `SEO_CREW_MODELS` and the per-agent settings is `<crew>.<agent>`, e.g. `editorial_intelligence.strategist`.
+  The crew keys are new, so skills written for the older crews (`editorial.writer`) never reach these agents.
+- **Running** (`runner.py`): `await run_agent("strategist", StrategistInput(...), AgentDeps(settings, llm, web,
+  retriever))`. A crew agent is one CrewAI agent on one task through `crews/common.py` (LiteLLM adapter, tool
+  allowlist, skills, token cap, wall clock, cancellation, spans, metrics). The Visual Auditor is one structured LiteLLM
+  call with the images, because a CrewAI agent cannot send images.
+- **Model tiers** (`aliases.py`): `cms-primary`, `cms-fast` and `cms-vision` are LiteLLM aliases, added in LiteLLM by
+  hand (docs/LLM_GATEWAY.md). Which alias is asked for: `run_agent(model=...)`, then `SEO_CREW_MODELS`, then
+  `CMS_MODEL_PRIMARY` / `CMS_MODEL_FAST` / `CMS_MODEL_VISION`, then the tier's own name. No provider or model name is in
+  the code.
+- **Schemas**: inputs refuse unknown fields; outputs accept a partial answer (every field has a default, scores are
+  clamped to 0–1, an unknown verdict becomes the cautious one: `held`, `revise`, `fix`, `unknown`).
+- **Post-processing**: the strategist returns exactly one decision per input topic (a skipped topic is `held`), and the
+  researcher and strategist keep only sources they were given or actually fetched. The SEO strategist links only to
+  existing paths. A review with a blocker cannot approve. The Visual Auditor returns one audit per image.
+- **Timeouts and retries**: each attempt is bounded by `CMS_AGENT_TIMEOUTS` `{"<crew>.<agent>": seconds}`, else
+  `CREW_TIMEOUT_SECONDS`. A transient failure (timeout, rate limit, LiteLLM unavailable, an answer that misses the
+  schema) is retried `CMS_AGENT_RETRIES` times (0–5, else 1), with backoff.
+- **Errors**: `AgentResult(status="failed", error=AgentError(code, message, retryable))`, never an exception. Codes:
+  timeout, rate_limited, unavailable, invalid_output, truncated, refusal, token_cap, model_access, auth, bad_request,
+  not_configured, tool_error, bad_input, internal. A LiteLLM budget refusal raises `AgentBudgetExceeded` (a
+  `BudgetExceeded`: the flow pauses), and cancellation propagates.
+- **Execution metadata** (`AgentResult.metadata`): execution_id, run_id, crew, agent, alias and the models LiteLLM
+  answered with, attempts, duration, input, output and cache tokens, cost (LiteLLM's), tool calls and skills. The same
+  numbers are on the `agent.<crew>.<agent>` span, the `agent_finished` log line and `seo_agent_runs_total` /
+  `seo_agent_duration_seconds`.
+- **Langfuse** (`app/langfuse.py`, off unless `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are
+  set): each agent execution and everything under it (crew, task and tool spans, each LiteLLM call as a generation) also
+  goes to Langfuse's OTLP endpoint, with the agent span as the trace root and the flow run as the session. Metadata
+  only: no prompt, answer or article text. Jaeger keeps getting every span unchanged.
+- **Tests**: `tests/test_agents.py` (catalogue, aliases, real CrewAI agents, schemas, post-processing),
+  `tests/test_agents_runner.py` (CrewAI runs with real tool calls, LiteLLM through a mocked gateway, timeouts, retries,
+  errors, metadata, logs) and `tests/test_langfuse.py`.
+
 ## Tests (no API calls)
 
 `tests/test_crews.py` runs the real CrewAI crews with a deterministic model (scripted ReAct turns, real tool calls through

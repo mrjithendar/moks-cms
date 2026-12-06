@@ -1,0 +1,357 @@
+"""Structured input and output of every specialized agent (Phase 3).
+
+Inputs are what a workflow hands an agent: strict (extra fields refused), so a typo in a workflow fails before any model
+call. Outputs are what the model returns: lenient, so a partial answer still parses. Every field has a default, unknown
+fields are ignored, scores are clamped to 0–1 and an unknown verdict falls back to the cautious one. Nested items are
+typed models, never dict[str, Any]: a free-form dict in a structured-output schema comes back empty from some providers.
+
+Agents only read and judge. Nothing in an output is written anywhere by the agent itself: the workflow that called it
+decides, with deterministic code, what to store, rank, schedule or publish.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _unit(v: Any) -> float | None:
+    """A 0–1 score: clamped, None for anything that is not a finite number."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return min(1.0, max(0.0, f)) if math.isfinite(f) else None
+
+
+def _one_of(v: Any, allowed: tuple[str, ...], fallback: str) -> str:
+    s = str(v or "").strip().lower()
+    return s if s in allowed else fallback
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Out(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+# --- shared parts -----------------------------------------------------------------------------------------------------
+
+
+class Evidence(_Out):
+    """A source an agent relied on. Only URLs the agent was given or fetched survive post-processing."""
+
+    url: str = ""
+    title: str = ""
+    note: str = ""
+
+
+class ResearchFact(_Out):
+    claim: str = ""
+    source_url: str = ""  # a URL or a site path ("/blog/…"); "" = unsourced, which a reviewer flags
+    source_title: str = ""
+    confidence: float | None = None
+
+    _c = field_validator("confidence", mode="before")(staticmethod(_unit))
+
+
+class RelatedArticle(_Out):
+    path: str = ""
+    title: str = ""
+    relevance: str = ""
+
+
+class InternalLink(_Out):
+    target_path: str = ""
+    anchor: str = ""
+    reason: str = ""
+
+
+# --- Editorial Researcher ---------------------------------------------------------------------------------------------
+
+
+class ResearcherInput(_In):
+    topic: str = Field(min_length=1)
+    angle: str = ""
+    questions: list[str] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+    source_urls: list[str] = Field(default_factory=list)  # URLs the workflow already has (the topic's sources)
+    notes: str = ""
+
+
+class ResearcherOutput(_Out):
+    summary: str = ""
+    facts: list[ResearchFact] = Field(default_factory=list)
+    related_articles: list[RelatedArticle] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+    sources: list[Evidence] = Field(default_factory=list)
+
+
+# --- Editorial Strategist ---------------------------------------------------------------------------------------------
+
+
+class TopicCandidate(_In):
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    summary: str = ""
+    description: str = ""
+    source: str = ""  # where it came from (news source, Search Console, X, …)
+    source_url: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    signals: dict[str, Any] = Field(default_factory=dict)  # raw measurements: gsc_impressions, news_source_count, …
+    first_seen: str = ""  # ISO 8601
+    last_seen: str = ""
+
+
+class StrategistInput(_In):
+    topics: list[TopicCandidate] = Field(min_length=1)
+    site_context: str = ""  # what the site covers and for whom
+    existing_titles: list[str] = Field(default_factory=list)
+    research_notes: str = ""
+
+
+class TopicScores(_Out):
+    relevance: float | None = None
+    freshness: float | None = None
+    search_intent: float | None = None
+    seo_opportunity: float | None = None
+    originality: float | None = None
+    plausibility: float | None = None
+    audience_relevance: float | None = None
+    trending_potential: float | None = None
+
+    _c = field_validator("*", mode="before")(staticmethod(_unit))
+
+
+TopicVerdict = Literal["valid", "invalid", "held"]
+
+
+class TopicDecision(_Out):
+    topic_id: str = ""
+    verdict: TopicVerdict = "held"  # held: not enough information to decide
+    reasons: list[str] = Field(default_factory=list)
+    explanation: str = ""
+    angle: str = ""
+    audience: str = ""
+    format: str = ""
+    target_keyword: str = ""
+    improved_title: str = ""
+    improved_description: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    score: float | None = None
+    scores: TopicScores = Field(default_factory=TopicScores)
+    overlap_path: str = ""  # an existing site article that already covers it; "" if none
+    evidence: list[Evidence] = Field(default_factory=list)
+    confidence: float | None = None
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _verdict(cls, v: Any) -> str:
+        return _one_of(v, ("valid", "invalid", "held"), "held")
+
+    _c = field_validator("score", "confidence", mode="before")(staticmethod(_unit))
+
+
+class StrategistOutput(_Out):
+    decisions: list[TopicDecision] = Field(default_factory=list)
+    summary: str = ""
+
+
+# --- Content Writer ---------------------------------------------------------------------------------------------------
+
+
+class WriterInput(_In):
+    title: str = Field(min_length=1)
+    angle: str = ""
+    audience: str = ""
+    outline: list[str] = Field(default_factory=list)
+    target_keyword: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    facts: list[ResearchFact] = Field(default_factory=list)  # the researcher's facts: the only facts to state
+    style_guide: str = ""
+    internal_links: list[InternalLink] = Field(default_factory=list)
+    notes: str = ""
+
+
+class WriterOutput(_Out):
+    title: str = ""
+    body_mdx: str = ""
+    summary: str = ""
+    sources_used: list[str] = Field(default_factory=list)
+    needs_fact_check: list[str] = Field(default_factory=list)
+
+
+# --- SEO Strategist ---------------------------------------------------------------------------------------------------
+
+
+class SeoStrategistInput(_In):
+    title: str = Field(min_length=1)
+    body: str = ""  # the draft, or an excerpt of it
+    target_keyword: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    audience: str = ""
+    existing_paths: list[str] = Field(default_factory=list)  # internal link targets the site really has
+
+
+class SeoStrategistOutput(_Out):
+    seo_title: str = ""
+    meta_description: str = ""
+    slug: str = ""
+    primary_keyword: str = ""
+    secondary_keywords: list[str] = Field(default_factory=list)
+    search_intent: str = ""  # informational | navigational | commercial | transactional
+    heading_suggestions: list[str] = Field(default_factory=list)
+    internal_links: list[InternalLink] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+    @field_validator("search_intent", mode="before")
+    @classmethod
+    def _intent(cls, v: Any) -> str:
+        return _one_of(v, ("informational", "navigational", "commercial", "transactional"), "")
+
+
+# --- Editorial Quality Reviewer ---------------------------------------------------------------------------------------
+
+
+class ReviewIssue(_Out):
+    severity: Literal["blocker", "major", "minor"] = "minor"
+    category: str = ""  # accuracy | sourcing | clarity | structure | style | seo | safety
+    location: str = ""  # a heading or a short quote
+    problem: str = ""
+    suggestion: str = ""
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _sev(cls, v: Any) -> str:
+        return _one_of(v, ("blocker", "major", "minor"), "minor")
+
+
+class QualityReviewInput(_In):
+    title: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    facts: list[ResearchFact] = Field(default_factory=list)
+    style_guide: str = ""
+    checklist: list[str] = Field(default_factory=list)
+
+
+class QualityReviewOutput(_Out):
+    verdict: Literal["approve", "revise", "reject"] = "revise"
+    score: float | None = None
+    issues: list[ReviewIssue] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _verdict(cls, v: Any) -> str:
+        return _one_of(v, ("approve", "revise", "reject"), "revise")
+
+    _c = field_validator("score", mode="before")(staticmethod(_unit))
+
+
+# --- Visual Auditor ---------------------------------------------------------------------------------------------------
+
+
+class VisualAsset(_In):
+    model_config = ConfigDict(extra="forbid", ser_json_bytes="base64", val_json_bytes="base64")
+    name: str = Field(min_length=1)
+    media_type: Literal["image/png", "image/jpeg", "image/webp", "image/gif"]
+    data: bytes = Field(min_length=1)
+    purpose: Literal["featured", "diagram", "inline", "infographic"] = "inline"
+    alt_text: str = ""
+    caption: str = ""
+
+
+class VisualAuditInput(_In):
+    assets: list[VisualAsset] = Field(min_length=1)
+    article_title: str = ""
+    article_summary: str = ""
+    requirements: list[str] = Field(default_factory=list)  # what the images must show or avoid
+
+
+class AssetAudit(_Out):
+    name: str = ""
+    verdict: Literal["pass", "fix", "fail"] = "fix"
+    score: float | None = None
+    issues: list[str] = Field(default_factory=list)
+    alt_text_ok: bool | None = None
+    suggested_alt_text: str = ""
+    missing_requirements: list[str] = Field(default_factory=list)
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _verdict(cls, v: Any) -> str:
+        return _one_of(v, ("pass", "fix", "fail"), "fix")
+
+    _c = field_validator("score", mode="before")(staticmethod(_unit))
+
+
+class VisualAuditOutput(_Out):
+    audits: list[AssetAudit] = Field(default_factory=list)
+    summary: str = ""
+
+
+# --- Content Performance Analyst --------------------------------------------------------------------------------------
+
+
+class Metric(_In):
+    name: str = Field(min_length=1)  # e.g. pageviews, avg_engagement_seconds, clicks
+    value: float
+    previous: float | None = None  # the same metric for the period before
+    unit: str = ""
+    period: str = ""  # e.g. "28d"
+
+
+class QueryMetric(_In):
+    query: str = Field(min_length=1)
+    clicks: float = 0
+    impressions: float = 0
+    ctr: float | None = None
+    position: float | None = None
+
+
+class PerformanceInput(_In):
+    article_id: str = ""  # fixes the Search Console tool to this article
+    path: str = Field(min_length=1)
+    title: str = ""
+    published_at: str = ""
+    metrics: list[Metric] = Field(default_factory=list)
+    queries: list[QueryMetric] = Field(default_factory=list)
+    notes: str = ""
+
+
+class Finding(_Out):
+    metric: str = ""
+    observation: str = ""
+    evidence: str = ""  # the numbers it rests on, copied from the input
+
+
+class Recommendation(_Out):
+    action: str = ""
+    reason: str = ""
+    expected_impact: str = ""
+    priority: Literal["high", "medium", "low"] = "medium"
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def _prio(cls, v: Any) -> str:
+        return _one_of(v, ("high", "medium", "low"), "medium")
+
+
+class PerformanceOutput(_Out):
+    health: Literal["growing", "stable", "declining", "unknown"] = "unknown"
+    findings: list[Finding] = Field(default_factory=list)
+    recommendations: list[Recommendation] = Field(default_factory=list)
+    refresh_needed: bool = False
+    summary: str = ""
+
+    @field_validator("health", mode="before")
+    @classmethod
+    def _health(cls, v: Any) -> str:
+        return _one_of(v, ("growing", "stable", "declining", "unknown"), "unknown")

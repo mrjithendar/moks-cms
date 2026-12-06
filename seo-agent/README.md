@@ -66,6 +66,10 @@ no price table and no budget of its own.
 | `LITELLM_MODEL_FAST` | The fast alias: classifying, Ask the Blog, the news desk's quick calls (default `ops-claude-haiku-latest`) |
 | `SEO_CREW_MODELS` | Optional per-agent aliases, `{"<crew>.<agent>": "<alias>"}`, e.g. `{"editorial.writer": "moks-cms-quality"}` |
 | `SEO_LLM_TIMEOUT_SECONDS` | Per-request timeout (30–900, default 120) |
+| `CMS_MODEL_PRIMARY`, `CMS_MODEL_FAST`, `CMS_MODEL_VISION` | The specialized agents' tier aliases (`app/agents`, D-175; defaults `cms-primary`, `cms-fast`, `cms-vision`) |
+| `CMS_AGENT_TIMEOUTS` | Optional per-agent time limit per attempt, `{"<crew>.<agent>": seconds}` (others: `CREW_TIMEOUT_SECONDS`) |
+| `CMS_AGENT_RETRIES` | Optional per-agent retries of a transient failure, `{"<crew>.<agent>": 0–5}` (others: 1) |
+| `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional: agent executions also traced to Langfuse (all three, or off) |
 
 - **Not configured** (no URL or no key): the service starts and logs a warning, and every model call fails at once with
   `LlmNotConfigured`. There is no fallback to a provider.
