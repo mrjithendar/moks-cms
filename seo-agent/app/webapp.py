@@ -14,6 +14,7 @@ import logging
 import time
 from contextvars import ContextVar
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx
 
@@ -131,6 +132,12 @@ class WebApp(Protocol):
     async def editorial_validation_store(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # Article quality validation (moks-cms src/lib/editorial/quality/callbacks.ts, D-180): reads and reports, never edits.
+    async def quality_images(self, quality_run_id: str) -> dict[str, Any]: ...
+    async def quality_image_data(self, quality_run_id: str, key: str) -> dict[str, Any]: ...
+    async def quality_visual_result(self, quality_run_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def quality_article(self, quality_run_id: str) -> dict[str, Any]: ...
+    async def quality_editorial_result(self, quality_run_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
     # SEO feedback loop (moks-cms src/lib/editorial/feedback.ts, D-156)
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_feedback_model(self, body: dict[str, Any]) -> dict[str, Any]: ...
@@ -453,6 +460,26 @@ class HttpWebApp:
     async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
         """Store the ranking; claim at most five and give them calendar dates (D-178)."""
         return dict(await self._req("POST", "/editorial/topics/schedule/commit", json=body, timeout=90.0))
+
+    async def quality_images(self, quality_run_id: str) -> dict[str, Any]:
+        """The images of a check run's post: {article, requirements, diagramRequirements, images: [{key, purpose, alt, caption, section, sectionText, available}]}."""
+        return dict(await self._req("GET", f"/editorial/quality/runs/{quote(quality_run_id, safe='')}/images", timeout=60.0))
+
+    async def quality_image_data(self, quality_run_id: str, key: str) -> dict[str, Any]:
+        """One image's actual file as a downscaled JPEG: {contentType, data (base64), width, height}."""
+        return dict(await self._req("GET", f"/editorial/quality/runs/{quote(quality_run_id, safe='')}/images/{quote(key, safe='')}", timeout=60.0))
+
+    async def quality_visual_result(self, quality_run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The Visual Auditor's result (or why there is none): {runId, images, status, readiness}."""
+        return dict(await self._req("POST", f"/editorial/quality/runs/{quote(quality_run_id, safe='')}/visual", json=body, timeout=60.0))
+
+    async def quality_article(self, quality_run_id: str) -> dict[str, Any]:
+        """The article to review: {title, body, facts, styleGuide, checklist, technical}."""
+        return dict(await self._req("GET", f"/editorial/quality/runs/{quote(quality_run_id, safe='')}/article", timeout=60.0))
+
+    async def quality_editorial_result(self, quality_run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The Editorial Quality Reviewer's result (or why there is none): {runId, checks, status, readiness}."""
+        return dict(await self._req("POST", f"/editorial/quality/runs/{quote(quality_run_id, safe='')}/editorial", json=body, timeout=60.0))
 
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]:
         """Record due outcomes, then the training rows: {tracked, added, measured, factors, weights, rows}."""

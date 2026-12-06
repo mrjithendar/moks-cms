@@ -12,8 +12,9 @@ Publishing and scheduling.
 | `calendar_created` | `createItemWithMeta`; the column's default | writing starts (Generate, a date, the preparation lead, news at once) |
 | `article_research` | `runEditorialCrew` before kickoff; agent `POST /drafts/{id}/status generating` | `article_drafted` or `generation_failed` |
 | `article_drafted` | `handOffToCms` (draft written into the post, cover job started) | tick: `images_generated` / `image_generation_failed` |
-| `images_generated` | tick: post has a cover and no image job is running | tick: `content_validated` / `validation_failed` |
-| `content_validated` | tick: `publishIssues` empty, no fact-check errors, cover present | policy |
+| `images_generated` | tick: post has a cover and no image job is running | tick: `content_validated` / `validation_failed`; with the quality gate on (D-180), a check run, then `ready_for_review` / `validation_failed` |
+| `ready_for_review` | quality gate on: every mandatory check passed on the post as it is now | a person's Approve: `content_validated`; an edit: `images_generated` (checked again) |
+| `content_validated` | tick: `publishIssues` empty, no fact-check errors, cover present; with the gate on, a person's approval | policy (gate on: an item never approved, or edited after approval, goes back to `images_generated`) |
 | `scheduled` | tick under `auto`, or a person's Schedule | publish tick: `published` |
 | `published` | publish tick (`calendarPublished`), or `syncPublished` for posts published in the editor | end |
 | `research_failed` | research gate (later PR) | person |
@@ -248,6 +249,42 @@ requested, it returns 422 with the reason and the state is unchanged.
 - editorial_feedback_flow then trains the topic model (agent `app/seo_ml/topics.py`) and stores it through
   `/editorial/feedback/model`. It is active only when it beats the owner's weights on held-out articles.
 - Editorial calendar → Results shows the outcomes, the groups by source and category, and the models.
+
+## Article quality validation and human review (D-180)
+
+Settings → Editorial calendar → Quality review (`setting` key `editorial_quality`). Off by default: the pipeline then
+validates as above (D-148), and a check run starts only from an item's quality report (Check again).
+
+With the gate on, an item at `images_generated` gets a **check run** (`src/lib/editorial/quality/`, migration 0077) of
+its post as it is now:
+
+1. **Rules** (web app, at once, `checks.ts ruleChecks`): content (research sources, the crew's fact-check, duplicate
+   content, readability, structure), SEO (title and H1, meta description, slug, focus keyphrase, canonical, Open Graph,
+   structured data, internal links, cannibalization), images (cover, requested assets, broken references, alt text,
+   dimensions, file size, attribution, duplicates) and workflow (validated topic, calendar association, duplicate
+   scheduling, planned date, approval status, the publishing checks).
+2. **Visual Auditor** (`visual_auditor_flow`, cms-vision, skills image-seo + technical-diagram-review): each image's
+   actual file (`GET /editorial/quality/runs/{id}/images/{key}`, a downscaled JPEG) with its alt text, caption and the
+   text of its section: relevance, accuracy, alt text, caption, sharpness, crop, shape, legibility; for infographics,
+   whether they say what the section says. A broken reference is failed without a model call.
+3. **Editorial Quality Reviewer** (`editorial_quality_flow`, cms-primary, skills fact-checking, content-quality-review,
+   seo-content-optimization): unsupported claims (quoted), technical accuracy (technical articles only), search intent,
+   relevance, completeness, originality, a verdict.
+
+Each check stores passed / failed / warning / unverified / skipped with its explanation, evidence, check version and
+time (`seo_quality_checks`); each image's audit is a row of `seo_visual_audits`. A source that cannot start, or whose
+flow run ends without reporting (the worker asks the agent each tick), gets every one of its checks as **unverified**;
+a vision failure is never a pass. With nothing pending the run is `ready_for_review` (every mandatory check passed) or
+`blocked`. Blocked: the item goes to `validation_failed` with the reasons; editing the post checks it again (manual
+correction → re-audit); Check again re-runs without an edit. Ready: the item waits at `ready_for_review` until a person
+approves it on Editorial calendar → Pipeline → the item (`/admin/calendar/pipeline/{id}`). Approval is stored on the run
+(so on that version of the post: `content_hash`), recorded in the item's history and the audit log, and moves the
+item to `content_validated`; the publishing policy then applies as before. Nothing here publishes, and no audit changes
+an image, alt text or post.
+
+The owner's limits (all empty at first, so not checked): minimum image width and height, maximum image file size,
+duplicate-content similarity. `qualityGate({calendarId})` / `visualAuditGate` (gate.ts) are what other code reads:
+`passed` only for a complete run about the current content; `approval` only for that same run.
 
 ## Metrics, logs and traces (D-157)
 

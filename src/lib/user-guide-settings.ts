@@ -426,6 +426,19 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "quality-review",
+    area: areaOf("quality-review"),
+    title: "Editorial calendar: quality review",
+    description: "The quality gate before human review (D-180): the rules, the Visual Auditor and the Editorial Quality Reviewer check each draft; a person approves it.",
+    href: settingsHref("quality-review"),
+    rows: [
+      r("Check every calendar draft and wait for a person's approval", "On: once its images are in, a draft is checked and waits as Ready for review (every mandatory check passed) or stops as Validation failed. A check that could not be made counts as failed. Off: drafts are validated as before (D-148).", "off"),
+      r("Minimum image width and height (px)", "Every image the article shows must be at least this large. Empty: not checked.", "empty (not checked)"),
+      r("Largest image file (KB)", "Every image file must be at most this large. Empty: not checked.", "empty (not checked)"),
+      r("Duplicate content: text similarity (%)", "At or above it, the duplicate-content check fails. Empty: the closest live post is reported, never failed.", "empty (reported only)"),
+    ],
+  },
+  {
     id: "integrations-rag",
     area: areaOf("rag"),
     title: "Hybrid RAG sync",

@@ -27,6 +27,7 @@ import { CalcomSection, CloudflareSection, RazorpaySection, runtimeSection } fro
 import SeoAgentSection from "./seo-agent";
 import SocialSection from "./social";
 import { MediaStorageSection, moveMediaAvailable, MoveMediaSection } from "./storage";
+import QualityReviewSection from "./quality-review";
 
 export type { SectionRender };
 
@@ -63,6 +64,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "topic-validation": { render: TopicValidationSection },
   "media-generation": { render: MediaGenerationSection, ownHeading: true },
   "draft-images": { render: DraftImagesSection },
+  "quality-review": { render: QualityReviewSection },
   "media-limits": { render: runtimeSection("media-limits", { fold: true }), ownHeading: true },
   "media-ai-label": { render: runtimeSection("media-ai-label"), ownHeading: true },
   "media-alt-text": { render: MediaAltTextSection, ownHeading: true },

@@ -78,6 +78,13 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/editorial\/topics\/validation\/result$/, async (_m, b) => (await import("../editorial/topic-flows")).validationResultCallback(b)],
   ["POST", /^\/editorial\/topics\/schedule\/candidates$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCandidatesCallback(b)],
   ["POST", /^\/editorial\/topics\/schedule\/commit$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCommitCallback(b)],
+  // Article quality validation (D-180, lib/editorial/quality/callbacks.ts): the Visual Auditor reads each image's file and
+  // reports its audit; the Editorial Quality Reviewer reads the article and reports its review. Neither changes the post.
+  ["GET", /^\/editorial\/quality\/runs\/([^/]+)\/images$/, async (m) => (await import("../editorial/quality/callbacks")).qualityImages(m[1]!)],
+  ["GET", /^\/editorial\/quality\/runs\/([^/]+)\/images\/([^/]+)$/, async (m) => (await import("../editorial/quality/callbacks")).qualityImageData(m[1]!, decodeURIComponent(m[2]!))],
+  ["POST", /^\/editorial\/quality\/runs\/([^/]+)\/visual$/, async (m, b) => (await import("../editorial/quality/callbacks")).qualityVisualResult(m[1]!, b)],
+  ["GET", /^\/editorial\/quality\/runs\/([^/]+)\/article$/, async (m) => (await import("../editorial/quality/callbacks")).qualityArticle(m[1]!)],
+  ["POST", /^\/editorial\/quality\/runs\/([^/]+)\/editorial$/, async (m, b) => (await import("../editorial/quality/callbacks")).qualityEditorialResult(m[1]!, b)],
   // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
   ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],
   ["POST", /^\/editorial\/feedback\/model$/, async (_m, b) => (await import("../editorial/feedback")).feedbackModelCallback(b)],

@@ -20,7 +20,7 @@ export const POST = seoRoute<{ id: string }>("editorial-item", { mutating: true,
     await db.execute(sql`select c.post_id, c.title, c.owner_id, c.pipeline_state, (p.featured_image is not null) as featured, p.description, p.title as ptitle from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${id} and c.status <> 'dropped'`),
   );
   if (!item?.post_id) throw new SeoApiError("This item has no draft post yet.", 409, "conflict");
-  if (!["image_generation_failed", "images_generated", "content_validated", "validation_failed"].includes(item.pipeline_state)) throw new SeoApiError("Images can be retried once the draft is written and its images were tried.", 409, "conflict");
+  if (!["image_generation_failed", "images_generated", "ready_for_review", "content_validated", "validation_failed"].includes(item.pipeline_state)) throw new SeoApiError("Images can be retried once the draft is written and its images were tried.", 409, "conflict");
   const actor = { ...(await automationActor(db, [item.owner_id])), label: ctx.actor.label };
   if (!item.featured) {
     const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("@/lib/media-gen/jobs"), import("@/lib/media-gen/simple")]);

@@ -55,6 +55,9 @@ from .news import (
 from .optimize_article import OptimizeArticleFlow
 from .promotion import ContentIdeasFlow, PromotionFlow
 from .publish import PublishFlow
+from .quality import EditorialQualityFlow, QualityInput, VisualAuditorFlow
+from .quality import lock_editorial as _quality_editorial
+from .quality import lock_visual as _quality_visual
 from .queue import QUEUE_FLOW_CLASSES
 from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
@@ -126,6 +129,10 @@ SPECS: dict[str, FlowSpec] = {
     "find_content_topics_flow": FlowSpec("find_content_topics_flow", FindContentTopicsFlow.create, FindContentTopicsInput, _site),
     "validate_calendar_topic_flow": FlowSpec("validate_calendar_topic_flow", ValidateCalendarTopicFlow.create, ValidateCalendarTopicInput, _topics),
     "schedule_topic_flow": FlowSpec("schedule_topic_flow", ScheduleTopicFlow.create, ScheduleTopicInput, _site),
+    # Article quality validation (D-180, app/flows/quality.py): the Visual Auditor and the Editorial Quality Reviewer of
+    # one quality check run, started by the web app; one run of each per check run. They report; they never edit.
+    "visual_auditor_flow": FlowSpec("visual_auditor_flow", VisualAuditorFlow.create, QualityInput, _quality_visual),
+    "editorial_quality_flow": FlowSpec("editorial_quality_flow", EditorialQualityFlow.create, QualityInput, _quality_editorial),
     # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
     "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
@@ -246,6 +253,8 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "validate_calendar_topic_flow": {"label": "Validate calendar topics", "categories": ["content", "research"], "start": "manual", "description": "The Editorial Strategist (cms-primary; skills content-research and seo-content-optimization) validates new topics: relevance, freshness, search intent, SEO opportunity, originality, plausibility and overlap with the site's articles. Keeps the original title and description and stores an improved title, description, angle, audience, keywords, a score, an explanation, evidence and model metadata. Each topic becomes valid, invalid, held or failed. Starts after discovery finds topics and recovers any left unprocessed. Nothing is scheduled or written."},
     "schedule_topic_flow": {"label": "Schedule topics", "categories": ["content", "research"], "start": "manual", "description": "Ranks the valid topics with deterministic code and fixed weights (SEO opportunity 25 %, trending potential 20 %, audience relevance 20 %, freshness 15 %, search intent 10 %, editorial priority 10 %), with normalisation, freshness decay and duplicate penalties, and gives the best (at most five a run) calendar dates under the publishing settings. Atomic claims: never schedules a topic twice. Unselected valid topics stay eligible. Nothing is written or published."},
     "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at scheduling against what the articles achieved. A model is activated only when it ranks held-out articles better than the fixed ranking weights; it is reported, scheduling always uses the weights. No model call; nothing is changed or published."},
+    "visual_auditor_flow": {"label": "Visual audit", "categories": ["content", "ai"], "start": "internal", "description": "The Visual Auditor (cms-vision, with the image-seo and technical-diagram-review skills) looks at every image file of a draft: relevance to the article and its section, accuracy, alt text, caption, sharpness, crop, shape, legibility and, for diagrams, whether they say what the article says. It reports per image; an image it could not judge is unverified, never passed. It never changes an image or a post. Started by the web app's quality check run."},
+    "editorial_quality_flow": {"label": "Editorial quality review", "categories": ["content", "ai"], "start": "internal", "description": "The Editorial Quality Reviewer reads a draft against its research facts, sources and the style guide: unsupported claims, technical accuracy, search intent, relevance, completeness and originality, with a verdict. It reports; it never edits. Started by the web app's quality check run."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},

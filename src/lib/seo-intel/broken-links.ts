@@ -68,7 +68,8 @@ export async function collectLinks(db: Db, origin?: string): Promise<Map<string,
   return out;
 }
 
-async function checkInternal(db: Db, key: string): Promise<{ status: LinkStatus; finalUrl?: string; httpStatus?: number }> {
+/** One internal path: a published post, a page, an app route (ok), a redirect, or broken (also used by the quality checks, D-180). */
+export async function checkInternal(db: Db, key: string): Promise<{ status: LinkStatus; finalUrl?: string; httpStatus?: number }> {
   const path = key.split("?")[0]!;
   if (ASSET.test(path)) return { status: "skipped" };
   if (APP_ROUTES.some((r) => r.test(path))) return { status: "ok" };
