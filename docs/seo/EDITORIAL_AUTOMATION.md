@@ -78,10 +78,12 @@ scheduling and publishing; with this on, the work that spends model budget stops
 - no draft starts on its own: preparation time (the tick), a date picked for an item, news topics, content ideas. The
   item is put on the calendar with the note "Writing waits …" and `brief.writingDeferred`; a news topic is recorded by
   its flow as scheduled (no run);
-- no image job starts: a drafted item stays `article_drafted`.
+- no image job starts: not the automatic cover when a draft that was already being written is handed off, and not the
+  tick's image step. A drafted item without its cover stays `article_drafted` with the note "Images wait …"; one whose
+  cover is there (a person added it) still moves on, and finished images are still placed.
 
-After Resume the tick writes every held-back item at once (whatever the preparation lead) and drafted items move on to
-their images. Generate draft and the other buttons a person presses are never held back.
+After Resume the tick writes every held-back item at once (whatever the preparation lead) and requests the covers that
+waited. Generate draft and the other buttons a person presses are never held back.
 
 ## Operations
 

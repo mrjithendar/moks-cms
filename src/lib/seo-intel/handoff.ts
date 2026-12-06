@@ -117,8 +117,12 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   // Automatically generate a featured cover image via `image_generation_flow` when the post has none yet: the same
   // simple request as the editor's Generate (lib/media-gen/simple.ts, owner 2026-12-04), one 16:9 image from the title
   // and summary as written.
+  // D-184: not while the editorial calendar is paused with "also stop writing and images" (a draft that was being written
+  // when the pause began): the item waits as drafted and the tick requests its cover after Resume.
+  const [{ getEditorialSettings }, { workHalted, IMAGES_HELD_NOTE }] = await Promise.all([import("../editorial/settings"), import("../editorial/policy")]);
+  const imagesHeld = !r.p_featured_image && workHalted(await getEditorialSettings());
   let imageJobId: string | null = null;
-  if (!r.p_featured_image) {
+  if (!r.p_featured_image && !imagesHeld) {
     try {
       const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
       const created = await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(title || r.p_title, meta || r.p_description), null, { purpose: "featured", postId: r.article_id }));
@@ -129,7 +133,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   }
 
   const { moveTo } = await import("../editorial/pipeline");
-  await moveTo(r.calendar_id, "article_drafted", { actor: "new_article_flow", db, note: imageJobId ? "Cover image requested." : null, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}) } });
+  await moveTo(r.calendar_id, "article_drafted", { actor: "new_article_flow", db, note: imageJobId ? "Cover image requested." : imagesHeld ? IMAGES_HELD_NOTE : null, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}) } });
 
   log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
   return { handedOff: true, version: row.version, imageJobId };

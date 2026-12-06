@@ -177,6 +177,31 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
     expect((await cal.getItem(calId))!.pipelineState).toBe("article_drafted");
   });
 
+  it("hands off without requesting a cover while paused with \"also stop writing and images\" (D-184)", async () => {
+    const { saveEditorialSettings, DEFAULT_EDITORIAL_SETTINGS } = await import("@/lib/editorial/settings");
+    await saveEditorialSettings({ ...DEFAULT_EDITORIAL_SETTINGS, paused: true, pauseStopsWork: true }, { id: "admin", label: "admin@example.com" });
+    const calId = (await cal.createItemWithMeta({ title: "Envoy Gateway 1.6 adds rate limit observability", category: "kubernetes", targetDate: "2027-07-02", targetTime: "11:00" }, { source: "news", brief: { collection: "news" } }))!;
+    const draftPost = await cal.createDraftFromItem(calId, ADMIN);
+    const [pRow] = rowsOf<{ body: string; version: number }>(await db.execute(sql`select body, version from post where id = ${draftPost.postId}`));
+    const doc = {
+      title: "Envoy Gateway 1.6 adds rate limit observability",
+      meta_description: "Envoy Gateway 1.6 exposes rate limit decisions as metrics for Kubernetes operators.",
+      body_mdx: "## What changed\n\nEnvoy Gateway 1.6 exports every rate limit decision as a Prometheus metric, labelled by route and descriptor.\n\n## How to verify\n\n```bash\nkubectl -n envoy-gateway-system get pods\n```\n\nOperators can alert on rejected requests per route.",
+    };
+    const [dRow] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, document, base_snapshot, flags)
+        values (${draftPost.postId}, 'news', 'new_article', 'manual', 'ready_for_review', ${Number(pRow!.version)}, ${calId}::uuid, ${JSON.stringify(doc)}::jsonb, ${JSON.stringify({ body: pRow!.body })}::jsonb, '[]'::jsonb)
+        returning id`),
+    );
+    const out = await handoff.handOffToCms(dRow!.id, db);
+    expect(out).toMatchObject({ handedOff: true, imageJobId: null });
+    expect(await db.select().from(schema.mediaGenerationJob)).toEqual([]);
+    const item = (await cal.getItem(calId))!;
+    expect(item.pipelineState).toBe("article_drafted");
+    expect(agentCalls.some((c) => c.path === "/flows/image_generation_flow/kickoff")).toBe(false);
+  });
+
   it("auto-attaches a completed featured image from image_generation_flow onto a post without featuredImage", async () => {
     const [post] = await db
       .insert(schema.post)
