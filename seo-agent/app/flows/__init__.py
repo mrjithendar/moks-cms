@@ -58,8 +58,8 @@ from .publish import PublishFlow
 from .queue import QUEUE_FLOW_CLASSES
 from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
-from .seo_intel import SeoIntelSyncFlow
 from .schedule_topic import ScheduleTopicFlow, ScheduleTopicInput
+from .seo_intel import SeoIntelSyncFlow
 from .validate_calendar_topic import ValidateCalendarTopicFlow, ValidateCalendarTopicInput
 from .validate_calendar_topic import lock_target as _topics
 from .weekly import WeeklyRecommendationsFlow

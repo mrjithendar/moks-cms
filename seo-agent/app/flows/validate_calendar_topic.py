@@ -136,7 +136,7 @@ def decide(topic: dict[str, Any], decision: dict[str, Any] | None, run: Strategi
         explanation = {"valid": "The Editorial Strategist found it worth an article.", "invalid": "The Editorial Strategist found it not worth an article.", "held": "The Editorial Strategist could not decide with what it had."}[verdict]
     scores_in = decision.get("scores") or {}
     scores = {k: _unit(scores_in.get(k)) for k in SCORE_KEYS if _unit(scores_in.get(k)) is not None}
-    evidence = []
+    evidence: list[dict[str, str]] = []
     for e in decision.get("evidence") or []:
         url = str((e or {}).get("url") or "").strip()
         if url.startswith(("https://", "http://")) and len(url) <= 2000 and url not in {x["url"] for x in evidence}:
@@ -273,7 +273,7 @@ class ValidateCalendarTopicFlow(SeoFlow[ValidateCalendarTopicState]):
                         s.errors.append(budget_hit[:300])
                         log.warning("The LLM budget stopped validation: the remaining topics are failed for now and tried again later", extra={"event": "validation_budget"})
                         run = StrategistRun("failed", [], "budget", budget_hit)
-                    except Exception as e:  # noqa: BLE001 - a crash fails this batch only
+                    except Exception as e:  # a crash fails this batch only
                         run = StrategistRun("failed", [], "internal", f"{type(e).__name__}: {str(e)[:300]}")
                         s.errors.append(f"strategist: {run.error}"[:300])
                 by_id = {str(d.get("topic_id")): d for d in run.decisions if isinstance(d, dict)}

@@ -159,7 +159,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         found = {"n": 0}
         try:
             yield found
-        except Exception as e:  # noqa: BLE001 - one source's failure must not stop the others
+        except Exception as e:  # one source's failure must not stop the others
             msg = f"{type(e).__name__}: {e}"[:500] if not isinstance(e, (SourceFailed, WebAppError)) else str(getattr(e, "message", e))[:500]
             self._sources[source] = {"status": "failed", "found": found["n"], "error": msg}
             if not any(msg[:80] in e for e in self.state.errors):
@@ -415,7 +415,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             except WebAppError as e:
                 for src in [k for k, w in (("gsc", want_gsc), ("ideas", want_ideas)) if w]:
                     async with self._asking(src):
-                        raise SourceFailed(e.message)
+                        raise SourceFailed(e.message) from e
                 return
             notes = sig.get("notes") or {}
             errors = [str(x) for x in sig.get("errors") or []]
