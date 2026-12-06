@@ -67,6 +67,7 @@ from .flows import catalogue as flow_catalogue
 from .flows.base import Deps
 from .flows.switches import FlowSwitches
 from .index import MemoryRetriever
+from .langfuse import LangfuseConfig
 from .llm import MemorySpendStore, PgSpendStore, UsageLedger
 from .llm_gateway import Gateway, GatewayLlm, gateway_status, list_aliases
 from .logs import configure_logging
@@ -498,7 +499,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         owned = c is None
         if c is None:  # standalone (uvicorn app.main:create_app --factory); run() builds the container itself
             settings = load_settings()
-            setup_tracing(settings.otel_endpoint, settings.service_name, VERSION)
+            setup_tracing(settings.otel_endpoint, settings.service_name, VERSION, LangfuseConfig.from_settings(settings))
             c = await build_container(settings)
             await startup(c)
         app.state.c = c
@@ -838,7 +839,7 @@ async def serve() -> None:
     settings = load_settings()
     if settings.production and (len(settings.agent_token) < 32 or len(settings.callback_token) < 32):
         raise RuntimeError("SEO_AGENT_TOKEN and SEO_AGENT_CALLBACK_TOKEN must be set (≥ 32 characters)")
-    setup_tracing(settings.otel_endpoint, settings.service_name, VERSION)
+    setup_tracing(settings.otel_endpoint, settings.service_name, VERSION, LangfuseConfig.from_settings(settings))
     c = await build_container(settings)
     await startup(c)
     internal = uvicorn.Server(uvicorn.Config(create_app(c), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), proxy_headers=False, access_log=False, lifespan="on"))  # noqa: S104 - ClusterIP

@@ -1,7 +1,7 @@
 """OpenTelemetry tracing to the cluster's existing collector (OTLP/HTTP, OTEL_EXPORTER_OTLP_ENDPOINT, e.g.
 http://otel-collector.observability:4318 → Jaeger, like the web app). One span per flow step (flow.<flow>.<step>) and
 per crew run (crew.<name>). No endpoint → spans are created but not exported. CrewAI's own tracing and telemetry stay
-off (config.py)."""
+off (config.py). Agent executions can also go to Langfuse (app/langfuse.py, off unless LANGFUSE_* are set)."""
 
 from __future__ import annotations
 
@@ -15,16 +15,23 @@ from opentelemetry import trace
 _tracer = trace.get_tracer("seo-agent")
 
 
-def setup_tracing(endpoint: str, service_name: str, version: str = "dev") -> bool:
-    if not endpoint:
+def setup_tracing(endpoint: str, service_name: str, version: str = "dev", langfuse: Any = None) -> bool:
+    """`langfuse`: a LangfuseConfig (app/langfuse.py) to also send agent executions to Langfuse; None: Jaeger only."""
+    if not endpoint and langfuse is None:
         return False
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
     provider = TracerProvider(resource=Resource.create({"service.name": service_name, "service.version": version}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
+    if endpoint:
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
+    if langfuse is not None:
+        from .langfuse import processor
+
+        provider.add_span_processor(processor(langfuse))
     trace.set_tracer_provider(provider)
     return True
 

@@ -75,6 +75,10 @@ LiteLLM does not have fails with "Invalid model name". The names moks-cms asks f
 
 Add each alias to the team `jithendar.com`'s models too (if the team has a model list).
 
+The specialized agents (D-175, `seo-agent/app/agents`) ask for tiers, not new aliases: `cms-primary` and `cms-vision`
+use `LITELLM_MODEL`, `cms-fast` uses `LITELLM_MODEL_FAST`, unless `CMS_MODEL_PRIMARY` / `CMS_MODEL_FAST` /
+`CMS_MODEL_VISION` name another alias. Nothing new has to be added in LiteLLM for them.
+
 To change what an alias answers with, edit it in LiteLLM: https://jithendar.com/llm/ui → Models + Endpoints → the model
 → Edit Settings. It takes effect at once, without a deploy.
 
