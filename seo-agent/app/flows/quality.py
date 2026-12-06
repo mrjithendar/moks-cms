@@ -194,7 +194,7 @@ class VisualAuditorFlow(SeoFlow[QualityState]):
                 media, data = self._files[key]
                 infographic = bool(img.get("infographic")) or purpose_of(img) in ("infographic", "diagram")
                 payload = s.VisualAuditInput(
-                    assets=[s.VisualAsset(name=key, media_type=media, data=data, purpose=purpose_of(img), alt_text=str(img.get("alt") or "")[:500], caption=str(img.get("caption") or "")[:500])],  # type: ignore[arg-type]
+                    assets=[s.VisualAsset(name=key, media_type=media, data=data, purpose=purpose_of(img), alt_text=str(img.get("alt") or "")[:500], caption=str(img.get("caption") or "")[:500])],
                     article_title=str(self._article.get("title") or ""),
                     article_summary=summary_for(self._article, img),
                     requirements=[*self._requirements, *(self._diagram_requirements if infographic else [])],
@@ -208,7 +208,7 @@ class VisualAuditorFlow(SeoFlow[QualityState]):
                     log.warning("The LLM budget stopped the visual audit: the remaining images are not judged", extra={"event": "quality_budget"})
                     continue
                 st.add_cost(res.metadata.cost_usd, res.metadata.total_tokens)
-                if res.ok and (a := audit_of(key, res.output)) is not None:
+                if res.ok and res.output is not None and (a := audit_of(key, res.output)) is not None:
                     self._audits.append(a)
                     if (m := model_of(res)) and m not in self._models:
                         self._models.append(m)
@@ -301,7 +301,7 @@ class EditorialQualityFlow(SeoFlow[QualityState]):
                 return
             st.add_cost(res.metadata.cost_usd, res.metadata.total_tokens)
             self._model = model_of(res) or None
-            if not res.ok:
+            if not res.ok or res.output is None:
                 self._error = failure_of(res)
                 log.warning("No review: %s", self._error, extra={"event": "quality_review_failed"})
                 return
