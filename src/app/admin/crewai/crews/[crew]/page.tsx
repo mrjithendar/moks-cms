@@ -11,7 +11,7 @@ import { RunHistory } from "@/components/crewai/RunHistory";
 import { flowsUsing, getItem, listCategories, specVersions, syncFromAgent } from "@/lib/crewai/catalog";
 import { agentCrews } from "@/lib/crewai/catalogue";
 import { CREW_ID, listVersions } from "@/lib/crewai/crews";
-import { flowInfo } from "@/lib/crewai/flows";
+import { ACTIVE_STATUSES, flowInfo } from "@/lib/crewai/flows";
 import { listRuns } from "@/lib/crewai/runs";
 import { hasSchedules } from "@/lib/crewai/schedules";
 
@@ -95,7 +95,7 @@ async function CodeCrewEditor({ id, crews, sp }: { id: string; crews: Awaited<Re
   const loaded = sp.version === "0" ? null : (want ?? active);
   const runs = crew ? (await Promise.all(crew.replay_flows.map((f) => listRuns({ flow: f, limit: 15 })))).flat() : [];
   const sources: SourceRun[] = runs
-    .filter((r) => !["queued", "running"].includes(r.status))
+    .filter((r) => !ACTIVE_STATUSES.includes(r.status))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .slice(0, 30)
     .map((r) => ({ runId: r.runId, flow: r.flow, label: flowInfo(r.flow).label, number: r.number, status: r.status, startedAt: r.startedAt }));

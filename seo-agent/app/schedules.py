@@ -12,7 +12,8 @@ On each call, for every enabled schedule:
 - The slot (that time in UTC, `20261119T0610Z`) is claimed with one conditional UPDATE (`last_slot < slot`), so a
   second call, a retried CronJob or a second pod start it once.
 - The flow starts like any other run: FlowRunner.kickoff(triggered_by="cron", actor="schedule:<name>") with the
-  schedule's inputs, which the flow's input model checks. A run of the same flow and target that is still going
+  schedule's inputs, which the flow's input model checks, and the idempotency key `schedule:<id>:<slot>` (D-176): a
+  slot claimed twice (a restored database, a retried call after the claim) still starts one run. A run of the same flow and target that is still going
   counts as fired (`already_running`), as it did with the CronJobs.
 - The outcome goes back on the row: last_status (started | already_running | failed), last_run_id, last_error. Those
   and last_slot / last_fired_at are the only columns the agent writes (scripts/db-role.sql).
@@ -135,7 +136,7 @@ async def dispatch(store: ScheduleStore, runner: Any, *, schedulable: frozenset[
             err = f"{flow} cannot be scheduled"
         else:
             try:
-                r = await runner.kickoff(flow, dict(row.get("inputs") or {}), triggered_by="cron", actor=f"schedule:{name}")
+                r = await runner.kickoff(flow, dict(row.get("inputs") or {}), triggered_by="cron", actor=f"schedule:{name}", idempotency_key=f"schedule:{row['id']}:{slot}")
                 run_id = str(r.get("run_id") or "") or None
                 status = "already_running" if r.get("existing") else "started"
             except RunError as e:

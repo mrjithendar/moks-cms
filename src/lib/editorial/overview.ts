@@ -62,7 +62,7 @@ export async function automationOverview(windowDays: number, now = new Date(), d
   );
   const [f] = rowsOf<{ runs: number; media: number }>(
     await db.execute(sql`
-      select (select count(*)::int from seo_flow_runs where status = 'failed' and started_at >= ${since} and flow_name in ('editorial_discovery_flow', 'editorial_selection_flow', 'new_article_flow', 'image_generation_flow')) as runs,
+      select (select count(*)::int from seo_flow_runs where status in ('failed', 'timed_out') and started_at >= ${since} and flow_name in ('editorial_discovery_flow', 'editorial_selection_flow', 'new_article_flow', 'image_generation_flow')) as runs,
         (select count(*)::int from media_generation_job where status = 'failed' and created_at >= ${since} and (post_id in (select post_id from seo_editorial_calendar where post_id is not null) or kind = 'infographic')) as media`),
   ).map((r) => r);
   const [a] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where status <> 'dropped' and pipeline_state = any(${`{${[...FAILED_STATES].join(",")}}`}::text[])`));

@@ -5,6 +5,8 @@ export const STATUS_TONE: Record<string, string> = {
   succeeded: "text-emerald-600 dark:text-emerald-400",
   failed: "text-red-600 dark:text-red-400",
   running: "text-amber-500 dark:text-amber-400",
+  retrying: "text-amber-600 dark:text-amber-400",
+  timed_out: "text-red-600 dark:text-red-400",
   queued: "text-fg-subtle",
   cancelled: "text-fg-subtle",
   paused_budget: "text-amber-600 dark:text-amber-400",
@@ -51,6 +53,19 @@ export function RunStatusIcon({ status, size = 16, className = "", decorative = 
         <svg {...common} fill="none" stroke="currentColor" strokeWidth="1.5">
           <circle cx="8" cy="8" r="6.75" />
           <path d="M3.5 12.5l9-9" strokeLinecap="round" />
+        </svg>
+      );
+    case "retrying":
+      return (
+        <svg {...common} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13.25 8A5.25 5.25 0 1 1 11.7 4.3" />
+          <path d="M12.25 1.75v3h-3" />
+        </svg>
+      );
+    case "timed_out":
+      return (
+        <svg {...common} fill="currentColor">
+          <path d="M8 16A8 8 0 1 1 8 0a8 8 0 0 1 0 16Zm.75-11.25a.75.75 0 0 0-1.5 0V8c0 .2.08.39.22.53l2 2a.75.75 0 1 0 1.06-1.06L8.75 7.69V4.75Z" />
         </svg>
       );
     case "paused_budget":

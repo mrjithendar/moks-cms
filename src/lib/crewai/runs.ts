@@ -155,7 +155,26 @@ export async function flowsWithRuns(db?: Db): Promise<string[]> {
  * errors, a condition and whether it held, the crew and its version, a child run, tokens, cost, input and output metadata. */
 export type RunStep = { id: number; seq: number; step: string; status: string; startedAt: string; finishedAt: string | null; error: string | null; seconds: number | null; detail: Record<string, unknown> };
 export type UsageRow = { agent: string | null; model: string; calls: number; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; failed: number };
+/** D-176: the workflow engine's record of a run (migration 0074): attempts, the definition's version, what it concerns. */
+export type RunExecution = {
+  version: string | null;
+  attempt: number;
+  maxAttempts: number;
+  nextAttemptAt: string | null;
+  errorType: string | null;
+  runningAt: string | null;
+  /** Topic candidates (seo_topic_candidates), editorial calendar items and articles the run concerns. */
+  topicIds: string[];
+  calendarIds: string[];
+  articleIds: string[];
+  /** The run whose end started this one (an event trigger), or the run a person retried. */
+  triggerRun: RunRow | null;
+  /** The earlier attempts, each ended by a failure, a time limit or a lost pod and retried. */
+  attempts: { attempt: number; status: string; errorType: string | null; error: string | null; step: string | null; endedAt: string | null }[];
+};
+
 export type RunDetail = RunRow & {
+  execution: RunExecution;
   inputs: Record<string, unknown>;
   outputs: Record<string, unknown>;
   steps: RunStep[];
@@ -171,11 +190,15 @@ export type RunDetail = RunRow & {
 export async function runDetail(runId: string, db?: Db): Promise<RunDetail | null> {
   if (!UUID.test(runId)) return null;
   const d = db ?? (await getDb());
-  const [r] = rowsOf<Record<string, unknown>>(await d.execute(sql`select ${RUN_COLS}, r.inputs, r.outputs from seo_flow_runs r where r.run_id = ${runId}::uuid`));
+  const [r] = rowsOf<Record<string, unknown>>(
+    await d.execute(sql`select ${RUN_COLS}, r.inputs, r.outputs, r.workflow_version, r.attempt, r.max_attempts, r.next_attempt_at, r.error_type, r.running_at, r.topic_ids, r.calendar_ids, r.article_ids, r.trigger_run_id, r.attempts
+      from seo_flow_runs r where r.run_id = ${runId}::uuid`),
+  );
   if (!r) return null;
   const run = toRun(r);
   const history = await hasRunHistory(d);
-  const [steps, usage, parent, children, around, calls] = await Promise.all([
+  const triggerRunId = r.trigger_run_id ? String(r.trigger_run_id) : null;
+  const [steps, usage, parent, children, around, calls, trigger] = await Promise.all([
     history ? rowsOf<Record<string, unknown>>(await d.execute(sql`select id, seq, step, status, started_at, finished_at, error, detail from seo_flow_run_steps where run_id = ${runId}::uuid order by seq`)) : [],
     rowsOf<Record<string, unknown>>(
       await d.execute(sql`select agent, model, count(*)::int as calls, coalesce(sum(input_tokens), 0)::int as input_tokens, coalesce(sum(output_tokens), 0)::int as output_tokens,
@@ -193,13 +216,35 @@ export async function runDetail(runId: string, db?: Db): Promise<RunDetail | nul
             union all (select run_id, run_number, status, 'next' as dir from seo_flow_runs where flow_name = ${run.flow} and run_number > ${run.number} order by run_number asc limit 1)`),
         ),
     history ? rowsOf<{ n: number }>(await d.execute(sql`select count(*)::int as n from seo_flow_run_calls where run_id = ${runId}::uuid`)) : [],
+    triggerRunId ? rowsOf<Record<string, unknown>>(await d.execute(sql`select ${RUN_COLS} from seo_flow_runs r where r.run_id = ${triggerRunId}::uuid`)) : [],
   ]);
+  const earlier = Array.isArray(r.attempts) ? (r.attempts as Record<string, unknown>[]) : [];
   const nav = (dir: string) => {
     const x = around.find((a) => a.dir === dir);
     return x ? { runId: String(x.run_id), number: x.run_number == null ? null : Number(x.run_number), status: String(x.status) } : null;
   };
   return {
     ...run,
+    execution: {
+      version: r.workflow_version ? String(r.workflow_version) : null,
+      attempt: Number(r.attempt ?? 1),
+      maxAttempts: Number(r.max_attempts ?? 1),
+      nextAttemptAt: iso(r.next_attempt_at),
+      errorType: r.error_type ? String(r.error_type) : null,
+      runningAt: iso(r.running_at),
+      topicIds: Array.isArray(r.topic_ids) ? r.topic_ids.map(String) : [],
+      calendarIds: Array.isArray(r.calendar_ids) ? r.calendar_ids.map(String) : [],
+      articleIds: Array.isArray(r.article_ids) ? r.article_ids.map(String) : [],
+      triggerRun: trigger[0] ? toRun(trigger[0]) : null,
+      attempts: earlier.map((a) => ({
+        attempt: Number(a.attempt ?? 0),
+        status: String(a.status ?? "failed"),
+        errorType: a.error_type ? String(a.error_type) : null,
+        error: a.error ? String(a.error) : null,
+        step: a.step ? String(a.step) : null,
+        endedAt: a.ended_at ? String(a.ended_at) : null,
+      })),
+    },
     inputs: obj(r.inputs),
     outputs: obj(r.outputs),
     steps: steps.map((s) => ({ id: Number(s.id), seq: Number(s.seq), step: String(s.step), status: String(s.status), startedAt: iso(s.started_at)!, finishedAt: iso(s.finished_at), error: s.error ? String(s.error) : null, seconds: obj(s.detail).seconds == null ? null : Number(obj(s.detail).seconds), detail: obj(s.detail) })),
@@ -280,27 +325,27 @@ export async function overview(now: Date = new Date(), db?: Db): Promise<Overvie
   const nowIso = now.toISOString();
   const work = BACKGROUND_FLOWS.length ? sql`flow_name not in (${sql.join(BACKGROUND_FLOWS.map((f) => sql`${f}`), sql`, `)})` : sql`true`;
   const [[day], [week], perDay, active, failures, flows] = await Promise.all([
-    d.execute(sql`select count(*)::int as runs, count(*) filter (where status = 'succeeded')::int as succeeded, count(*) filter (where status = 'failed')::int as failed,
-        (select count(*)::int from seo_flow_runs where status in ('queued', 'running') and ${work}) as active
+    d.execute(sql`select count(*)::int as runs, count(*) filter (where status = 'succeeded')::int as succeeded, count(*) filter (where status in ('failed', 'timed_out'))::int as failed,
+        (select count(*)::int from seo_flow_runs where status in ('queued', 'running', 'retrying') and ${work}) as active
       from seo_flow_runs where started_at > ${nowIso}::timestamptz - interval '1 day' and ${work}`).then((x) => rowsOf<Record<string, unknown>>(x)),
     d.execute(sql`select count(*) filter (where ${work})::int as runs, count(*) filter (where status = 'succeeded' and ${work})::int as succeeded,
-        count(*) filter (where status = 'failed' and ${work})::int as failed,
+        count(*) filter (where status in ('failed', 'timed_out') and ${work})::int as failed,
         coalesce(sum(cost_usd) filter (where ${work}), 0)::float8 as cost_usd, coalesce(sum(tokens) filter (where ${work}), 0)::bigint as tokens,
         percentile_cont(0.5) within group (order by extract(epoch from (finished_at - started_at)) * 1000) filter (where finished_at is not null and ${work}) as p50,
         percentile_cont(0.95) within group (order by extract(epoch from (finished_at - started_at)) * 1000) filter (where finished_at is not null and ${work}) as p95,
         count(*) filter (where not (${work}))::int as background
       from seo_flow_runs where started_at > ${nowIso}::timestamptz - interval '7 days'`).then((x) => rowsOf<Record<string, unknown>>(x)),
     d.execute(sql`select to_char(date_trunc('day', started_at at time zone 'UTC'), 'YYYY-MM-DD') as day, count(*) filter (where status = 'succeeded')::int as succeeded,
-        count(*) filter (where status = 'failed')::int as failed, count(*) filter (where status not in ('succeeded', 'failed'))::int as other
+        count(*) filter (where status in ('failed', 'timed_out'))::int as failed, count(*) filter (where status not in ('succeeded', 'failed', 'timed_out'))::int as other
       from seo_flow_runs where started_at > ${nowIso}::timestamptz - interval '14 days' and ${work} group by 1 order by 1`).then((x) => rowsOf<Record<string, unknown>>(x)),
-    d.execute(sql`select ${RUN_COLS} from seo_flow_runs r where r.status in ('queued', 'running') order by r.started_at desc limit 20`).then((x) => rowsOf<Record<string, unknown>>(x)),
-    d.execute(sql`select ${RUN_COLS} from seo_flow_runs r where r.status = 'failed' and r.started_at > ${nowIso}::timestamptz - interval '7 days' order by r.started_at desc limit 6`).then((x) => rowsOf<Record<string, unknown>>(x)),
+    d.execute(sql`select ${RUN_COLS} from seo_flow_runs r where r.status in ('queued', 'running', 'retrying') order by r.started_at desc limit 20`).then((x) => rowsOf<Record<string, unknown>>(x)),
+    d.execute(sql`select ${RUN_COLS} from seo_flow_runs r where r.status in ('failed', 'timed_out') and r.started_at > ${nowIso}::timestamptz - interval '7 days' order by r.started_at desc limit 6`).then((x) => rowsOf<Record<string, unknown>>(x)),
     d.execute(sql`with ranked as (select r.*, row_number() over (partition by flow_name order by started_at desc, run_id desc) as rn from seo_flow_runs r)
       select ${RUN_COLS},
         (select array_agg(x.status order by x.rn) from ranked x where x.flow_name = r.flow_name and x.rn <= 10) as recent,
         (select count(*)::int from seo_flow_runs y where y.flow_name = r.flow_name and y.started_at > ${nowIso}::timestamptz - interval '7 days') as runs_7d,
         (select count(*)::int from seo_flow_runs y where y.flow_name = r.flow_name and y.status = 'succeeded' and y.started_at > ${nowIso}::timestamptz - interval '7 days') as succeeded_7d,
-        (select count(*)::int from seo_flow_runs y where y.flow_name = r.flow_name and y.status = 'failed' and y.started_at > ${nowIso}::timestamptz - interval '7 days') as failed_7d,
+        (select count(*)::int from seo_flow_runs y where y.flow_name = r.flow_name and y.status in ('failed', 'timed_out') and y.started_at > ${nowIso}::timestamptz - interval '7 days') as failed_7d,
         (select coalesce(sum(cost_usd), 0)::float8 from seo_flow_runs y where y.flow_name = r.flow_name and y.started_at > ${nowIso}::timestamptz - interval '7 days') as cost_7d,
         (select percentile_cont(0.5) within group (order by extract(epoch from (x.finished_at - x.started_at)) * 1000) from ranked x where x.flow_name = r.flow_name and x.rn <= 10 and x.status = 'succeeded') as median_ms
       from ranked r where r.rn = 1 order by r.started_at desc`).then((x) => rowsOf<Record<string, unknown>>(x)),

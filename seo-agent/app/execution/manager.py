@@ -10,6 +10,12 @@ as a run is queued:
    of a run that was cancelled is deleted if it has not stopped by itself;
 4. what the finished pods counted is added to this process's metrics.
 
+Workflows (D-176): before each pass, the retrying runs whose next attempt is due are queued again; each attempt gets a
+Job of its own (an earlier attempt's Job is only ever removed, never read as the run's state); a workflow's own limit on
+runs at once (WorkflowDefinition.max_concurrent) holds its queued runs back like the global one; a Job that reached its
+deadline ends its run timed_out; and every EVENTS_EVERY_S the events of ended runs that nobody fired yet are fired
+(app/workflows/events.py).
+
 Everything is safe to repeat, and nothing is kept in memory that a restart would lose. With several replicas one at a
 time reconciles (an advisory lock)."""
 
@@ -17,14 +23,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from .. import metrics
 from ..config import Settings
-from ..runs import BUILD, TERMINAL, FlowRunner
-from .jobs import RUN_LABEL, TemplateError, build_job, config_env, job_state, load_template, run_id_of, selector, why_failed
+from ..runs import BUILD, LIVE, TERMINAL, FlowRunner
+from .jobs import DEADLINE_ERROR, RUN_LABEL, TemplateError, attempt_of, build_job, config_env, job_state, load_template, run_id_of, selector, why_failed
 from .kube import Kube, KubeError
 
 log = logging.getLogger("seo_agent.execution")
@@ -36,6 +44,8 @@ GONE_GRACE_S = 15.0
 STOP_GRACE_S = 60.0
 LEADER_LOCK = "execution-manager"
 GONE_ERROR = "its pod is gone (deleted, or lost with its node) before it recorded a result; rerun to start again"
+# How often the events of ended runs that are still pending are fired (most are fired by the pod that ended the run).
+EVENTS_EVERY_S = 10.0
 
 
 class ExecutionManager:
@@ -47,6 +57,7 @@ class ExecutionManager:
         self.problem: str | None = None  # why the last pass did not work, for /readyz
         self._wake = asyncio.Event()
         self._leader: Any = None
+        self._events_at = 0.0
 
     def wake(self) -> None:
         self._wake.set()
@@ -81,16 +92,22 @@ class ExecutionManager:
         if not await self._leading():
             return
         namespace = self.settings.flow_runs_namespace
+        await self.runner.requeue_retries()  # retrying → queued when due: this pass gives them their pods
         # Jobs first, rows second: a Job that is finished here had already written its run's end when the row is read.
-        jobs = {run_id_of(j): j for j in await self.kube.list_jobs(namespace, selector()) if run_id_of(j)}
+        listed = [j for j in await self.kube.list_jobs(namespace, selector()) if run_id_of(j)]
         active = {str(r["run_id"]): r for r in await self.runner.store.isolated_active()}
+        # Each queued/running run's Job of its current attempt. A Job of an earlier attempt is only removed (_remove).
+        jobs = {run_id_of(j): j for j in listed if run_id_of(j) in active and attempt_of(j) == int(active[run_id_of(j)].get("attempt") or 1)}
         await self._record_lost(active, jobs)
         await self._dispatch(active, jobs)
-        await self._remove(jobs)
+        await self._remove(listed)
         for run_id in await self.runner.store.runs_with_pod_metrics():
             counted = await self.runner.store.take_pod_metrics(run_id)
             if counted:
                 metrics.apply(counted)
+        if time.monotonic() - self._events_at >= EVENTS_EVERY_S:
+            self._events_at = time.monotonic()
+            await self.runner.fire_pending_events()
 
     async def _record_lost(self, active: dict[str, dict[str, Any]], jobs: dict[str, dict[str, Any]]) -> None:
         for run_id, row in active.items():
@@ -107,21 +124,30 @@ class ExecutionManager:
             except KubeError:
                 pods = []
             why = why_failed(reason, pods) if state == "failed" else "its pod ended without recording a result"
-            await self.runner.fail_lost(run_id, why)
+            if why == DEADLINE_ERROR:  # the Job's deadline (the workflow's time limit plus the time to start), nothing else
+                await self.runner.fail_lost(run_id, why, error_type="timeout", status="timed_out")
+            else:
+                await self.runner.fail_lost(run_id, why)
 
     async def _dispatch(self, active: dict[str, dict[str, Any]], jobs: dict[str, dict[str, Any]]) -> None:
         limit = self.settings.flow_max_concurrent
         # Pods held by runs that are not children (only these count against the limit).
-        busy = sum(1 for run_id, job in jobs.items() if job_state(job)[0] == "active" and run_id in active and not active[run_id].get("parent_run_id"))
+        running = [run_id for run_id, job in jobs.items() if job_state(job)[0] == "active" and run_id in active]
+        busy = sum(1 for run_id in running if not active[run_id].get("parent_run_id"))
+        # Pods per workflow, for a workflow's own limit (WorkflowDefinition.max_concurrent).
+        per_flow = Counter(str(active[run_id]["flow_name"]) for run_id in running)
         queued = [r for run_id, r in active.items() if r["status"] == "queued" and run_id not in jobs]
         queued.sort(key=lambda r: (not r.get("parent_run_id"), -float(r.get("age_s") or 0)))  # children, then oldest
         for row in queued:
             root = not row.get("parent_run_id")
+            run_id, flow = str(row["run_id"]), str(row["flow_name"])
             if root and limit and busy >= limit:
                 continue
-            run_id, flow = str(row["run_id"]), str(row["flow_name"])
+            own = self.runner.workflows.get(flow).max_concurrent
+            if root and own and per_flow[flow] >= own:
+                continue
             try:
-                await self._create(run_id, flow, row.get("run_number"))
+                await self._create(row)
             except TemplateError as e:
                 await self.runner.fail_lost(run_id, f"no pod could be made: {e}")
                 continue
@@ -136,35 +162,52 @@ class ExecutionManager:
                 else:
                     await self.runner.fail_lost(run_id, f"Kubernetes refused its pod ({e.status}): {e.message[:300]}")
                     continue
+            per_flow[flow] += 1
             if root:
                 busy += 1
 
-    async def _create(self, run_id: str, flow: str, run_number: int | None) -> None:
+    async def _create(self, row: dict[str, Any]) -> None:
         s = self.settings
+        run_id, flow = str(row["run_id"]), str(row["flow_name"])
+        wf = self.runner.workflows.get(flow)
+        attempt = int(row.get("attempt") or 1)
         job = build_job(
             load_template(s.flow_job_template),
             run_id=run_id,
             flow=flow,
-            run_number=run_number,
+            run_number=row.get("run_number"),
             namespace=s.flow_runs_namespace,
             env=config_env(s.flow_env_dir),
-            # The run has its own limit (SEO_FLOW_TIMEOUT_SECONDS); this one also covers waiting for a node and the start.
-            deadline_s=int(s.flow_timeout_s) + s.flow_pod_start_s,
+            # The run has its own limit (the workflow's, else SEO_FLOW_TIMEOUT_SECONDS); this one also covers waiting
+            # for a node and the start.
+            deadline_s=int(self.runner.time_limit(flow)) + s.flow_pod_start_s,
             ttl_s=s.flow_job_ttl_s,
             build=BUILD,
+            attempt=attempt,
+            triggered_by=str(row.get("triggered_by") or "") or None,
+            version=str(row.get("workflow_version") or "") or None,
+            correlation_id=str(row.get("correlation_id") or "") or None,
+            resources=wf.resources.as_k8s() if wf.resources else None,
+            credentials=wf.credentials,
         )
         await self.kube.create_job(s.flow_runs_namespace, job)
         name = job["metadata"]["name"]
-        log.info(f"Asked Kubernetes for a pod (Job {name})", extra={"event": "flow_pod_requested", "run_id": run_id, "flow": flow, "job": name})
+        said = f"Asked Kubernetes for a pod (Job {name})" + (f" for attempt {attempt}" if attempt > 1 else "")
+        log.info(said, extra={"event": "flow_pod_requested", "run_id": run_id, "flow": flow, "job": name, "attempt": attempt})
 
-    async def _remove(self, jobs: dict[str, dict[str, Any]]) -> None:
-        for run_id, job in jobs.items():
+    async def _remove(self, listed: list[dict[str, Any]]) -> None:
+        for job in listed:
+            run_id = run_id_of(job)
             row = await self.runner.store.get(run_id)
             state, _, finished = job_state(job)
-            if row is not None and row.get("status") not in TERMINAL:
-                continue
+            current = row is not None and attempt_of(job) == int(row.get("attempt") or 1)
+            if row is not None and current and row.get("status") in LIVE:
+                continue  # its run's current attempt, still going
             if row is not None:
-                since = finished if state != "active" else row.get("finished_at")
+                # The run ended, is waiting to retry, or this is an earlier attempt's Job: removed once it has ended and
+                # the log collector had its pause, or STOP_GRACE_S after the run moved on while its pod still runs.
+                moved_on = row.get("finished_at") if row.get("status") in TERMINAL else row.get("updated_at")
+                since = finished if state != "active" else moved_on
                 keep = self.settings.flow_job_keep_s if state != "active" else STOP_GRACE_S
                 if isinstance(since, datetime) and (self.now() - since).total_seconds() < keep:
                     continue

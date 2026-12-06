@@ -157,7 +157,7 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
     @guarded(guard, "list_flow_runs", scope="seo:read")
     async def list_flow_runs(
         flow: Annotated[str | None, Field(max_length=40, pattern=r"^[a-z_]+_flow$")] = None,
-        status: Literal["queued", "running", "succeeded", "failed", "cancelled", "paused_budget"] | None = None,
+        status: Literal["queued", "running", "retrying", "succeeded", "failed", "timed_out", "cancelled", "paused_budget"] | None = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
         cursor: Annotated[str | None, Field(max_length=200)] = None,
     ) -> dict[str, Any]:

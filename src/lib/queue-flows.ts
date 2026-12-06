@@ -90,7 +90,7 @@ export async function startQueueFlows(now = new Date(), deps: { env?: Record<str
   const flows = due.map((r) => QUEUE_FLOWS[r.kind as QueueKind]);
   const active = new Set(
     rowsOf<{ flow_name: string }>(
-      await db.execute(sql`select distinct flow_name from seo_flow_runs where status in ('queued', 'running') and flow_name in (select jsonb_array_elements_text(${JSON.stringify(flows)}::jsonb))`),
+      await db.execute(sql`select distinct flow_name from seo_flow_runs where status in ('queued', 'running', 'retrying') and flow_name in (select jsonb_array_elements_text(${JSON.stringify(flows)}::jsonb))`),
     ).map((r) => r.flow_name),
   );
   const { kickoff, AgentError } = await import("./seo-agent/client");

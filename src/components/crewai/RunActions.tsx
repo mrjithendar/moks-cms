@@ -22,7 +22,7 @@ const message = (d: { error?: string; issues?: string[]; reference?: string }) =
  * Cancel (while the run is going), Re-run (once it has finished: same inputs, or edited ones) and Copy run ID. `blocked`
  * says why this flow is not re-run from the console (drafting, publish, per-story news runs). A re-run opens the new run.
  */
-export function RunActions({ runId, live, inputs, blocked }: { runId: string; live: boolean; inputs: Record<string, unknown>; blocked: string | null }) {
+export function RunActions({ runId, live, inputs, blocked, retrying = false }: { runId: string; live: boolean; inputs: Record<string, unknown>; blocked: string | null; retrying?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -60,6 +60,16 @@ export function RunActions({ runId, live, inputs, blocked }: { runId: string; li
     if (r.data.runId) router.push(`/admin/crewai/runs/${r.data.runId}`);
   };
 
+  // D-176: a run waiting to retry skips the rest of its wait.
+  const retryNow = async () => {
+    setBusy("retry");
+    setResult(null);
+    const r = await post(runId, { action: "retry" });
+    setBusy(null);
+    setResult(r.ok ? { ok: true, text: "The next attempt starts now." } : { ok: false, text: message(r.data) });
+    router.refresh();
+  };
+
   const cancel = async () => {
     if (!window.confirm("Cancel this run? Work already saved stays; the current step stops.")) return;
     setBusy("cancel");
@@ -73,6 +83,11 @@ export function RunActions({ runId, live, inputs, blocked }: { runId: string; li
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
       <div className="flex flex-wrap gap-2">
+        {retrying && (
+          <Button type="button" variant="secondary" size="sm" loading={busy === "retry"} onClick={() => void retryNow()}>
+            Retry now
+          </Button>
+        )}
         {live && (
           <Button type="button" variant="danger" size="sm" loading={busy === "cancel"} onClick={() => void cancel()}>
             Cancel run

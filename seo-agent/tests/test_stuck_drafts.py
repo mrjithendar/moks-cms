@@ -97,7 +97,7 @@ async def test_a_weekly_run_that_stops_early_releases_the_drafts_it_never_starte
             await asyncio.sleep(0.01)
         await c.runner.cancel(started["run_id"])
     weekly = await c.runner.wait(started["run_id"], 10)
-    assert weekly["status"] == ("failed" if stop == "time_limit" else "cancelled")
+    assert weekly["status"] == ("timed_out" if stop == "time_limit" else "cancelled")  # D-176: a time limit is timed_out
     children = [r for r in c.store.rows.values() if r["flow_name"] == "optimize_article_flow"]
     assert [r["draft_id"] for r in children] == [drafts[0]]  # one at a time: only the first child was started
     reason = "The drafting run could not be started; regenerate to try again."

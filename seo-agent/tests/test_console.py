@@ -51,10 +51,12 @@ class Runner:
 
     def __init__(self, answer: Any = None) -> None:
         self.calls: list[tuple[str, dict[str, Any], str, str | None]] = []
+        self.keys: list[str | None] = []
         self.answer = answer
 
-    async def kickoff(self, name: str, inputs: dict[str, Any], *, triggered_by: str, actor: str | None = None) -> dict[str, Any]:
+    async def kickoff(self, name: str, inputs: dict[str, Any], *, triggered_by: str, actor: str | None = None, idempotency_key: str | None = None) -> dict[str, Any]:
         self.calls.append((name, inputs, triggered_by, actor))
+        self.keys.append(idempotency_key)
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer or {"run_id": str(uuid.uuid4()), "status": "queued", "existing": False}
@@ -70,6 +72,7 @@ async def test_a_due_schedule_starts_its_flow_once() -> None:
     out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW)
     assert out["checked"] == 2 and [f["schedule"] for f in out["fired"]] == ["gsc-sync"]
     assert runner.calls == [("gsc_sync_flow", {}, "cron", "schedule:gsc-sync")]
+    assert runner.keys == ["schedule:a:20261123T0610Z"]  # D-176: one run per schedule and slot, whatever claims it
     row = store.rows["a"]
     assert row["last_slot"] == "20261123T0610Z" and row["last_status"] == "started" and row["last_run_id"]
     # The next minute's call (or a retried CronJob) finds the slot taken: nothing starts twice.

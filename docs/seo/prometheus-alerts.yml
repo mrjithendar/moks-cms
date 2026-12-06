@@ -59,7 +59,8 @@ groups:
           summary: 'The seo-agent service is down or not scraped: no CrewAI flow runs, MCP is unavailable, and the web app switches to the legacy path within a minute'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#operations'
       - alert: SeoFlowRepeatedFailures
-        expr: sum by (flow) (increase(seo_flow_runs_total{job="seo-agent", status="failed"}[6h])) >= 3
+        # timed_out (D-176) is a failure too; a retried attempt is not counted until the run ends.
+        expr: sum by (flow) (increase(seo_flow_runs_total{job="seo-agent", status=~"failed|timed_out"}[6h])) >= 3
         labels:
           severity: warning
         annotations:

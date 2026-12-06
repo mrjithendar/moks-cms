@@ -232,6 +232,10 @@ class Settings:
     # Runs that may have a pod at once, not counting runs started by another run. 0 = no limit.
     flow_max_concurrent: int = 0
     flow_pod_start_s: int = 600  # added to the flow's own limit for the Job's deadline: waiting for a node and starting
+    # D-176 automatic retries of a workflow that may be retried (app/workflows/retry.py). 0 = none, the default.
+    flow_retry_attempts: int = 0
+    flow_retry_backoff_s: int = 60  # before the second attempt; doubled for each next one
+    flow_retry_backoff_max_s: int = 3600  # the longest wait between two attempts
     flow_job_keep_s: int = 30  # a finished Job and its pod are removed this long after they end
     flow_job_ttl_s: int = 600  # Kubernetes removes a finished Job after this if the manager did not
     # Ephemeral lab verification (namespace jithendar): short-lived Jobs spawned via seo-agent-manager for
@@ -445,6 +449,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         flow_env_dir=env.get("FLOW_ENV_DIR", "").strip(),
         flow_max_concurrent=_int("FLOW_MAX_CONCURRENT", 0, env),
         flow_pod_start_s=max(60, _int("FLOW_POD_START_SECONDS", Settings.flow_pod_start_s, env)),
+        flow_retry_attempts=min(10, max(0, _int("FLOW_RETRY_ATTEMPTS", 0, env))),
+        flow_retry_backoff_s=max(1, _int("FLOW_RETRY_BACKOFF_SECONDS", Settings.flow_retry_backoff_s, env)),
+        flow_retry_backoff_max_s=max(1, _int("FLOW_RETRY_BACKOFF_MAX_SECONDS", Settings.flow_retry_backoff_max_s, env)),
         flow_job_keep_s=_int("FLOW_JOB_KEEP_SECONDS", Settings.flow_job_keep_s, env),
         flow_job_ttl_s=max(60, _int("FLOW_JOB_TTL_SECONDS", Settings.flow_job_ttl_s, env)),
         lab_verification_enabled=_bool("SEO_LAB_VERIFICATION_ENABLED", False, env),

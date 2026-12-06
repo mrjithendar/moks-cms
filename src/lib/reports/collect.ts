@@ -77,7 +77,7 @@ export const family = (promptVersion: string | null | undefined) => String(promp
 
 async function runTotals(ctx: Ctx, b: { from: string; to: string }) {
   const [r] = await q(ctx, sql`
-    select count(*)::int as total, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status = 'failed')::int as failed,
+    select count(*)::int as total, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status in ('failed', 'timed_out'))::int as failed,
       count(*) filter (where status = 'cancelled')::int as cancelled, count(*) filter (where status = 'paused_budget')::int as paused,
       percentile_cont(0.5) within group (order by extract(epoch from finished_at - started_at) * 1000) filter (where finished_at is not null) as p50,
       percentile_cont(0.95) within group (order by extract(epoch from finished_at - started_at) * 1000) filter (where finished_at is not null) as p95
@@ -99,10 +99,10 @@ export const crewai: Builder = async (ctx) => {
     kpi(ctx, "Median run time", cur.p50, prev.p50, "ms", "down"),
     kpi(ctx, "95th percentile run time", cur.p95, prev.p95, "ms", "down"),
   );
-  const perDay = await q(ctx, sql`select ${istDay("r.started_at")} as d, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status = 'failed')::int as failed from seo_flow_runs r where ${inRange("r.started_at", ctx.cur)} and ${runScope(ctx)} group by 1`);
+  const perDay = await q(ctx, sql`select ${istDay("r.started_at")} as d, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status in ('failed', 'timed_out'))::int as failed from seo_flow_runs r where ${inRange("r.started_at", ctx.cur)} and ${runScope(ctx)} group by 1`);
   p.charts.push(daily(ctx, "Runs per day", perDay, [{ key: "ok", name: "succeeded" }, { key: "failed", name: "failed" }], "runs"));
   const flows = await q(ctx, sql`
-    select r.flow_name as flow, count(*)::int as runs, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status = 'failed')::int as failed,
+    select r.flow_name as flow, count(*)::int as runs, count(*) filter (where status = 'succeeded')::int as ok, count(*) filter (where status in ('failed', 'timed_out'))::int as failed,
       percentile_cont(0.5) within group (order by extract(epoch from finished_at - started_at) * 1000) filter (where finished_at is not null) as p50,
       coalesce(sum(cost_usd), 0)::float8 as cost, coalesce(sum(tokens), 0)::int as tokens
     from seo_flow_runs r where ${inRange("r.started_at", ctx.cur)} and ${runScope(ctx)} group by 1 order by 2 desc limit 30`);
@@ -122,7 +122,7 @@ export const crewai: Builder = async (ctx) => {
     const runs = int(f.runs);
     const failed = int(f.failed);
     if (!failed || (failed < 3 && failed / runs < 0.2)) continue;
-    const [top] = await q<{ error: string | null; n: number }>(ctx, sql`select left(coalesce(error, ''), 400) as error, count(*)::int as n from seo_flow_runs r where ${inRange("r.started_at", ctx.cur)} and flow_name = ${String(f.flow)} and status = 'failed' group by 1 order by 2 desc limit 1`);
+    const [top] = await q<{ error: string | null; n: number }>(ctx, sql`select left(coalesce(error, ''), 400) as error, count(*)::int as n from seo_flow_runs r where ${inRange("r.started_at", ctx.cur)} and flow_name = ${String(f.flow)} and status in ('failed', 'timed_out') group by 1 order by 2 desc limit 1`);
     const ev = [flowTable.id];
     if (top?.error) ev.push(ctx.untrusted("error", `${String(f.flow)}: ${top.error}`));
     const sev: Severity = failed / runs >= 0.5 ? "high" : failed / runs >= 0.2 ? "medium" : "low";
@@ -144,7 +144,7 @@ export const reliability: Builder = async (ctx) => {
   p.rows.flow_runs = cur.total;
   const errors = await q(ctx, sql`
     select r.flow_name as flow, left(regexp_replace(coalesce(r.error, 'no error recorded'), '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<id>', 'g'), 300) as error, count(*)::int as n, max(r.started_at)::text as last
-    from seo_flow_runs r where r.status = 'failed' and ${inRange("r.started_at", ctx.cur)} and ${runScope(ctx)} group by 1, 2 order by 3 desc limit 15`);
+    from seo_flow_runs r where r.status in ('failed', 'timed_out') and ${inRange("r.started_at", ctx.cur)} and ${runScope(ctx)} group by 1, 2 order by 3 desc limit 15`);
   const stuck = await q<{ n: number }>(ctx, sql`select count(*)::int as n from seo_flow_runs r where status in ('queued', 'running') and started_at < now() - interval '2 hours' and ${runScope(ctx)}`);
   const steps = await q(ctx, sql`
     select r.flow_name as flow, s.step, count(*)::int as n, left(max(coalesce(s.error, '')), 300) as error

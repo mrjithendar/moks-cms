@@ -13,7 +13,7 @@ import { RunStatus, RunStatusIcon } from "@/components/crewai/RunStatusIcon";
 import { SaveTestVersion } from "@/components/crewai/SaveTestVersion";
 import { buttonClass } from "@/components/ui/form";
 import { LocalTime } from "@/components/LocalTime";
-import { CREW_OF_FLOW, flowInfo, rerunBlocked, TRIGGER_LABELS } from "@/lib/crewai/flows";
+import { ACTIVE_STATUSES, CREW_OF_FLOW, FAILED_STATUSES, flowInfo, rerunBlocked, TRIGGER_LABELS } from "@/lib/crewai/flows";
 import { formatDuration, formatTokens, formatUsd, runDurationMs } from "@/lib/crewai/format";
 import { runDetail, runLogs, type RunDetail, type RunStep } from "@/lib/crewai/runs";
 import { runDetail as contentRunDetail, runLogs as contentRunLogs } from "@/lib/news/service";
@@ -138,7 +138,8 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
   const contentId = content?.run.job_id ? String(content.run.job_id) : null;
   const title = contentName && run.flow === "news_job_flow" ? contentName : info.label;
   const logs = await runLogs(id, 0, { limit: FIRST_PAGE });
-  const live = run.status === "queued" || run.status === "running";
+  const live = ACTIVE_STATUSES.includes(run.status);
+  const exec = run.execution;
   const ms = runDurationMs(run.startedAt, run.finishedAt);
   const steps = stepViews(run.steps);
   const errors = Array.isArray(run.outputs.errors) ? (run.outputs.errors as unknown[]).map(String).filter((e) => e && e !== run.error) : [];
@@ -167,9 +168,23 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
             {run.previous && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.previous.runId}`}>← #{run.previous.number}</Link></>}
             {run.next && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.next.runId}`}>#{run.next.number} →</Link></>}
           </p>
+          {(exec.maxAttempts > 1 || exec.version || exec.triggerRun) && (
+            <p className="mt-1 text-xs text-fg-subtle">
+              {exec.version && <>workflow version <code>{exec.version}</code></>}
+              {exec.maxAttempts > 1 && <> · attempt {exec.attempt} of {exec.maxAttempts}</>}
+              {run.status === "retrying" && exec.nextAttemptAt && <> · next attempt <Ago iso={exec.nextAttemptAt} /></>}
+              {exec.triggerRun && (
+                <>
+                  {" "}· {run.triggeredBy === "event" ? "started after" : "retries"}{" "}
+                  <Link className="hover:underline" href={`/admin/crewai/runs/${exec.triggerRun.runId}`}>{exec.triggerRun.flow} #{exec.triggerRun.number ?? "?"}</Link>
+                </>
+              )}
+              {exec.topicIds.length > 0 && <> · {exec.topicIds.length} topic{exec.topicIds.length > 1 ? "s" : ""}</>}
+            </p>
+          )}
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <RunActions runId={run.runId} live={live} inputs={run.inputs} blocked={rerunBlocked(run.flow)} />
+          <RunActions runId={run.runId} live={live} inputs={run.inputs} blocked={rerunBlocked(run.flow)} retrying={run.status === "retrying"} />
           {CREW_OF_FLOW[run.flow] && !live && (
             <Link href={`/admin/crewai/crews/${CREW_OF_FLOW[run.flow]}?source=${run.runId}`} className={buttonClass("ghost", "sm")} title="Edit the crew's prompts and run the crew again on this run's inputs; nothing is saved">
               Replay with edited prompts
@@ -178,11 +193,35 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
         </div>
       </header>
 
-      {(run.status === "failed" || run.status === "paused_budget" || errors.length > 0) && (
+      {run.status === "retrying" && (
+        <section aria-labelledby="retrying" className="mb-6 rounded-xl border border-line bg-surface-muted p-4">
+          <h2 id="retrying" className="mb-1 flex items-center gap-2 text-sm font-semibold text-fg">
+            <RunStatusIcon status="retrying" decorative />
+            Attempt {exec.attempt} of {exec.maxAttempts} {exec.errorType === "timeout" ? "timed out" : "failed"}; attempt {exec.attempt + 1} starts {exec.nextAttemptAt ? <Ago iso={exec.nextAttemptAt} /> : "soon"}
+          </h2>
+          {run.error && <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{run.error}</p>}
+        </section>
+      )}
+
+      {exec.attempts.length > 0 && run.status !== "retrying" && (
+        <section aria-labelledby="attempts" className="mb-6 rounded-xl border border-line p-4">
+          <h2 id="attempts" className="mb-2 text-sm font-semibold text-fg">Earlier attempts</h2>
+          <ol className="space-y-1 text-sm text-fg-muted [overflow-wrap:anywhere]">
+            {exec.attempts.map((a) => (
+              <li key={a.attempt} className="flex gap-2">
+                <RunStatusIcon status={a.status} decorative className="mt-0.5" />
+                <span>Attempt {a.attempt}: {a.status.replace(/_/g, " ")}{a.step ? ` in ${a.step}` : ""}{a.error ? `: ${a.error}` : ""}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {(FAILED_STATUSES.includes(run.status) || run.status === "paused_budget" || errors.length > 0) && (
         <section aria-labelledby="annotations" className="mb-6 rounded-xl border border-danger-line bg-danger-soft p-4">
           <h2 id="annotations" className="mb-1 flex items-center gap-2 text-sm font-semibold text-danger-strong">
-            <RunStatusIcon status={run.status === "paused_budget" ? "paused_budget" : "failed"} decorative />
-            {run.status === "paused_budget" ? "Paused: the model budget was reached" : `${errors.length + (run.error ? 1 : 0) || 1} error${errors.length + (run.error ? 1 : 0) > 1 ? "s" : ""}`}
+            <RunStatusIcon status={run.status === "paused_budget" || run.status === "timed_out" ? run.status : "failed"} decorative />
+            {run.status === "paused_budget" ? "Paused: the model budget was reached" : run.status === "timed_out" ? "Timed out: the run reached its time limit" : `${errors.length + (run.error ? 1 : 0) || 1} error${errors.length + (run.error ? 1 : 0) > 1 ? "s" : ""}`}
           </h2>
           <ul className="space-y-1 text-sm text-danger-strong [overflow-wrap:anywhere]">
             {run.error && <li>{run.error}</li>}
@@ -192,7 +231,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
         </section>
       )}
 
-      {run.status !== "failed" && !live && run.jobNote && (
+      {!FAILED_STATUSES.includes(run.status) && !live && run.jobNote && (
         <section aria-labelledby="job-note" className="mb-6 rounded-xl border border-line bg-surface-muted p-4">
           <h2 id="job-note" className="mb-1 text-sm font-semibold text-fg">{run.outcome === "skipped" ? "Why the job was skipped" : "Note from the job"}</h2>
           <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{run.jobNote}</p>

@@ -5,6 +5,11 @@ The deployment owns the pod: image, resources, volumes, Secrets, security contex
 name, the run's ids, the time limits, its own build wherever the image says {build}, and the agent's configuration (FLOW_ENV_DIR, the same ConfigMap the agent reads,
 mounted as files). Inputs are never put in the pod spec: the pod reads them from the run's row.
 
+Per workflow (D-176, app/workflows/): its time limit (the Job's deadline), its resources (over the template's), its
+credentials (a workflow that declares which it needs gets only those keys of the template's projected Secrets), and the
+run's metadata as labels and annotations: attempt, trigger, workflow version, correlation id. Each attempt of a run is a
+Job of its own: attempt 1 is `<flow>-<number>`, attempt 2 `<flow>-<number>-retry1`, and so on.
+
 Fixed whatever the template says: one pod, never restarted or retried, and no Kubernetes API token in it."""
 
 from __future__ import annotations
@@ -21,6 +26,18 @@ MANAGED_BY = "app.kubernetes.io/managed-by"
 MANAGER = "seo-agent-manager"
 RUN_LABEL = "seo-agent/run-id"
 FLOW_LABEL = "seo-agent/flow"
+ATTEMPT_LABEL = "seo-agent/attempt"
+TRIGGER_LABEL = "seo-agent/trigger"
+VERSION_ANNOTATION = "seo-agent/workflow-version"
+CORRELATION_ANNOTATION = "seo-agent/correlation-id"
+NUMBER_ANNOTATION = "seo-agent/run-number"
+# The Secret keys (file names in the run pod's projected volume) of each credential group a workflow may leave out
+# (app/workflows/definition.py CREDENTIALS). Everything else the template mounts (the database, the web app's callback
+# token, the settings key) every run needs.
+CREDENTIAL_KEYS = {"llm": frozenset({"LITELLM_API_KEY"}), "rag": frozenset({"RAG_API_URL", "RAG_BEARER_TOKEN"})}
+LABEL_VALUE = re.compile(r"[^A-Za-z0-9_.-]")
+# The Job reached its deadline with no more specific cause (the pod ran): the run is recorded timed_out (D-176).
+DEADLINE_ERROR = "its pod reached the time limit before the run ended (or never started)"
 CONTAINER = "flow"
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,99}")
 # A Job name may have 63 characters, and its pod's adds "-xxxxx": this long, the pod's name still fits in 63.
@@ -35,13 +52,15 @@ def selector() -> str:
     return f"{MANAGED_BY}={MANAGER}"
 
 
-def job_name(flow: str, run_number: int | None, run_id: str) -> str:
+def job_name(flow: str, run_number: int | None, run_id: str, attempt: int = 1) -> str:
     """<flow>-<run number>, so a pod says which run it is: run #12 of backup_flow is Job backup-flow-12 (Kubernetes names
     take no underscore). The database numbers each flow's runs (migration 0036), so one run has one name, and asking for
-    it twice can never make a second Job (the API answers 409). A run without a number is named after its id."""
+    it twice can never make a second Job (the API answers 409). A run without a number is named after its id. A retry
+    is a Job of its own: the second attempt of run #12 is backup-flow-12-retry1."""
+    again = f"-retry{attempt - 1}" if attempt > 1 else ""
     if not run_number:
-        return f"flow-{run_id}"
-    number = f"-{run_number}"
+        return f"flow-{run_id}{again}"
+    number = f"-{run_number}{again}"
     name = re.sub(r"[^a-z0-9-]", "-", flow.lower())[: NAME_MAX - len(number)].strip("-")
     return f"{name or 'flow'}{number}"
 
@@ -70,20 +89,80 @@ def config_env(directory: str) -> dict[str, str]:
     return out
 
 
-def build_job(template: dict[str, Any], *, run_id: str, flow: str, run_number: int | None = None, namespace: str, env: dict[str, str], deadline_s: int, ttl_s: int, build: str) -> dict[str, Any]:
+def label_value(value: str) -> str:
+    return LABEL_VALUE.sub("-", value)[:63].strip("-_.")
+
+
+def attempt_of(job: dict[str, Any]) -> int:
+    """The attempt a Job runs (its label; a Job made before D-176 has none: attempt 1)."""
+    try:
+        return int(((job.get("metadata") or {}).get("labels") or {}).get(ATTEMPT_LABEL) or 1)
+    except ValueError:
+        return 1
+
+
+def withhold(pod_spec: dict[str, Any], credentials: frozenset[str] | None) -> set[str]:
+    """Removes from the pod's projected Secret volumes the keys of every credential group not in `credentials` (None:
+    keep all). A Secret source left with no keys is removed. Returns the keys withheld."""
+    if credentials is None:
+        return set()
+    drop = set().union(*(keys for group, keys in CREDENTIAL_KEYS.items() if group not in credentials))
+    for volume in pod_spec.get("volumes") or []:
+        projected = volume.get("projected")
+        if not isinstance(projected, dict):
+            continue
+        kept = []
+        for source in projected.get("sources") or []:
+            secret = source.get("secret") if isinstance(source, dict) else None
+            if isinstance(secret, dict) and secret.get("items"):
+                items = [i for i in secret["items"] if str(i.get("path") or i.get("key")) not in drop]
+                if not items:
+                    continue
+                secret["items"] = items
+            kept.append(source)
+        projected["sources"] = kept
+    return drop
+
+
+def build_job(
+    template: dict[str, Any],
+    *,
+    run_id: str,
+    flow: str,
+    run_number: int | None = None,
+    namespace: str,
+    env: dict[str, str],
+    deadline_s: int,
+    ttl_s: int,
+    build: str,
+    attempt: int = 1,
+    triggered_by: str | None = None,
+    version: str | None = None,
+    correlation_id: str | None = None,
+    resources: dict[str, dict[str, str]] | None = None,
+    credentials: frozenset[str] | None = None,
+) -> dict[str, Any]:
     job = copy.deepcopy(template)
-    labels = {MANAGED_BY: MANAGER, RUN_LABEL: run_id, FLOW_LABEL: flow}
+    labels = {MANAGED_BY: MANAGER, RUN_LABEL: run_id, FLOW_LABEL: flow, ATTEMPT_LABEL: str(attempt)}
+    if triggered_by:
+        labels[TRIGGER_LABEL] = label_value(triggered_by)
+    annotations = {k: str(v)[:500] for k, v in ((VERSION_ANNOTATION, version), (CORRELATION_ANNOTATION, correlation_id), (NUMBER_ANNOTATION, run_number)) if v}
     job["apiVersion"], job["kind"] = "batch/v1", "Job"
     meta = job.setdefault("metadata", {})
     meta.pop("generateName", None)
-    meta.update({"name": job_name(flow, run_number, run_id), "namespace": namespace, "labels": {**(meta.get("labels") or {}), **labels}})
+    meta.update({"name": job_name(flow, run_number, run_id, attempt), "namespace": namespace, "labels": {**(meta.get("labels") or {}), **labels}})
+    if annotations:
+        meta["annotations"] = {**(meta.get("annotations") or {}), **annotations}
     spec = job["spec"]
     spec.update({"parallelism": 1, "completions": 1, "backoffLimit": 0, "activeDeadlineSeconds": deadline_s, "ttlSecondsAfterFinished": ttl_s})
     pod = spec["template"]
     pod_meta = pod.setdefault("metadata", {})
     pod_meta["labels"] = {**(pod_meta.get("labels") or {}), **labels}
+    if annotations:
+        pod_meta["annotations"] = {**(pod_meta.get("annotations") or {}), **annotations}
     pod_spec = pod["spec"]
     pod_spec.update({"restartPolicy": "Never", "automountServiceAccountToken": False})
+    withheld = withhold(pod_spec, credentials)
     for c in pod_spec["containers"]:
         if c.get("name") != CONTAINER:
             continue
@@ -94,7 +173,11 @@ def build_job(template: dict[str, Any], *, run_id: str, flow: str, run_number: i
         merged = {k: {"name": k, "value": v} for k, v in env.items()}  # the agent's configuration…
         merged.update({e["name"]: e for e in c.get("env") or []})  # …which the template may override…
         merged.update({"RUN_ID": {"name": "RUN_ID", "value": run_id}, "RUN_FLOW": {"name": "RUN_FLOW", "value": flow}})
-        c["env"] = list(merged.values())
+        c["env"] = [e for name, e in merged.items() if name not in withheld]
+        if resources:  # the workflow's own requests and limits over the template's
+            current = c.setdefault("resources", {})
+            for kind, values in resources.items():
+                current[kind] = {**(current.get(kind) or {}), **values}
     return job
 
 
@@ -143,5 +226,5 @@ def why_failed(job_reason: str, pods: list[dict[str, Any]]) -> str:
             if c.get("type") == "PodScheduled" and c.get("status") == "False":
                 return f"no node had room for its pod: {str(c.get('message') or c.get('reason') or '')[:200]}"
     if job_reason == "DeadlineExceeded":
-        return "its pod reached the time limit before the run ended (or never started)"
+        return DEADLINE_ERROR
     return f"its pod failed before it recorded a result ({job_reason or 'no reason given'})"

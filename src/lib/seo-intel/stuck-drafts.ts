@@ -34,7 +34,7 @@ export async function failDraftsWithoutRun(db: Db, opts: { olderThanSeconds: num
         ${opts.olderThanSeconds > 0 ? sql`and d.updated_at < now() - make_interval(secs => ${opts.olderThanSeconds})` : sql``}
         and not exists (
           select 1 from seo_flow_runs r
-          where r.status in ('queued', 'running') and (r.draft_id = d.id or r.inputs ->> 'draft_id' = d.id::text))
+          where r.status in ('queued', 'running', 'retrying') and (r.draft_id = d.id or r.inputs ->> 'draft_id' = d.id::text))
       returning d.id, d.kind, d.calendar_id`),
   );
   const released = rows.map((r) => ({ id: String(r.id), kind: String(r.kind ?? "optimize"), calendarId: r.calendar_id ? String(r.calendar_id) : null }));

@@ -182,7 +182,7 @@ export async function failingFlows(): Promise<{ flow: string; at: string; error:
       select distinct on (flow_name) flow_name as flow, finished_at::text as at, error, status from seo_flow_runs
       where finished_at > now() - interval '24 hours' order by flow_name, finished_at desc`),
   )
-    .filter((r) => (r as unknown as { status: string }).status === "failed")
+    .filter((r) => ["failed", "timed_out"].includes((r as unknown as { status: string }).status))
     .map((r) => ({ flow: r.flow, at: r.at.slice(0, 16).replace("T", " "), error: (r.error ?? "no error recorded").slice(0, 160) }));
 }
 
