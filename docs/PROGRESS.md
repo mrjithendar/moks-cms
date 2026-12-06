@@ -162,7 +162,7 @@
   - `npm test`: 194 passed + 4 loopback-server files (`backup-s3`, `observability`, `seo-agent-endpoint`, `seo-v4-agent`, 52 tests) passed outside sandbox = 198/198 tracked test files passed (2,308 passed, 1 skipped); 1 pre-existing untracked file (`tests/session-hint.test.ts`) failed.
   - `npm run build` (on clean tree excluding untracked `services/`): pass (compiled in 20.5s, TypeScript 20.0s).
   - `seo-agent`: `ruff check app tests` pass, `mypy app` pass (151 files), `pytest -q -rs` pass (1,130 passed, 23 skipped for Postgres/Docker/model-dir).
-- **Open issues.** Every-minute `find-content-topics` cron (`* * * * *`) still launches a K8s pod every minute even when `nothing_due` (per D-178); pre-flight skipping in `/schedules/dispatch` would also need to account for `pendingValidation > 0` recovery for `validate_calendar_topic_flow` (flagged for owner decision).
+- **Open issues.** (Resolved by D-185: hourly since migration 0082.) Every-minute `find-content-topics` cron (`* * * * *`) still launched a K8s pod every minute even when `nothing_due` (per D-178); pre-flight skipping in `/schedules/dispatch` would also need to account for `pendingValidation > 0` recovery for `validate_calendar_topic_flow` (flagged for owner decision).
 - **Manual steps.** None required for legacy settings or `next_due_at IS NULL` rows; if `editorial_discovery` was already saved with explicit all-`null` intervals after #340, set desired intervals in Editorial calendar → Settings → Topic discovery → Rate limits (or delete the `intervals` key to use defaults).
 
 ## Topic discovery, validation and scheduling: three flows (D-178, 2026-12-06)

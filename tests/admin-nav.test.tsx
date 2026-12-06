@@ -158,6 +158,10 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     const ids = new Set(MENU_GROUPS.map((g) => g.id));
     expect(MENU_PLACES.filter(([, place]) => !ids.has(place.group)).map(([href]) => href)).toEqual([]);
     expect(new Set(MENU_PLACES.map(([href]) => href)).size).toBe(MENU_PLACES.length);
+    // And the other way: a place the layout never lists is a page nobody finds in the sidebar (D-183's Workflows and
+    // Agents were placed but not listed).
+    const shown = new Set(listed);
+    expect(MENU_PLACES.map(([href]) => href).filter((href) => !shown.has(href)), "places in lib/admin-menu.ts that src/app/admin/layout.tsx never lists").toEqual([]);
   });
 
   it("the current page is the longest matching link, and a link with a query only matches that query", () => {

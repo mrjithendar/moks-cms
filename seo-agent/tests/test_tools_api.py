@@ -257,9 +257,9 @@ def test_the_cluster_runs_one_dispatcher_cronjob() -> None:
             assert trigger.NAME.match(name) and name in CRON_FLOWS, name
 
 
-def test_topic_discovery_runs_every_minute_from_a_built_in_schedule() -> None:
-    """moks-cms migration 0075 (D-178): find_content_topics_flow's built-in schedule fires every minute (each source keeps
-    its own interval); validation and scheduling are started by the flows before them, with no row of their own."""
+def test_topic_discovery_runs_every_hour_from_a_built_in_schedule() -> None:
+    """moks-cms migrations 0075 (D-178) and 0082 (D-185): find_content_topics_flow's built-in schedule is seeded every minute
+    and moved to every hour (each source keeps its own interval); validation and scheduling are started by the flows before them, with no row of their own."""
     import json
     import re
 
@@ -270,9 +270,12 @@ def test_topic_discovery_runs_every_minute_from_a_built_in_schedule() -> None:
     sql = www("src/db/migrations/0075_editorial_topic_flows.sql").read_text()
     rows = re.findall(r"\('([a-z0-9-]+)', '([a-z0-9_]+_flow)', '(?:[^']|'')*', '([^']+)', '([^']+)', '(\{[^']*\})'::jsonb, true", sql)
     assert rows == [("find-content-topics", "find_content_topics_flow", "* * * * *", "Etc/UTC", "{}")]
+    hourly = www("src/db/migrations/0082_find_topics_hourly.sql").read_text()
+    assert "SET \"cron\" = '0 * * * *'" in hourly and "\"cron\" = '* * * * *'" in hourly  # only the seeded row moves
     for _name, flow, cron, tz, inputs in rows:
         assert flow in CRON_FLOWS
         Cron(cron, tz)
+        Cron("0 * * * *", tz)
         SPECS[flow].input_model.model_validate(json.loads(inputs))
     for old in ("editorial_discovery_flow", "editorial_selection_flow", "topic_validation_flow"):
         assert f"'{old}'" in sql  # their rows are removed or moved

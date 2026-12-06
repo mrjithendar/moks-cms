@@ -72,7 +72,7 @@ DECLARED: tuple[WorkflowDefinition, ...] = (
 
 
 # --- Editorial topic flows (D-178) ----------------------------------------------------------------------------------
-# find_content_topics_flow (every minute) → validate_calendar_topic_flow → schedule_topic_flow. Each event carries no
+# find_content_topics_flow (every hour) → validate_calendar_topic_flow → schedule_topic_flow. Each event carries no
 # inputs: the next flow claims its own work from the web app. "Nothing to do" (None) when the run that ended left
 # nothing waiting: the web app reports no pending topic while a validation run holds claims, so at most one validation
 # run waits behind the one that is going.
@@ -99,7 +99,7 @@ def schedule_after_validation(run: Mapping[str, Any]) -> dict[str, Any] | None:
 EDITORIAL_TOPIC_FLOWS: tuple[WorkflowDefinition, ...] = (
     WorkflowDefinition(
         "find_content_topics_flow",
-        description="Topic discovery, every minute: each source on its own rate limit; ingestion is idempotent per source item.",
+        description="Topic discovery, every hour: each source on its own rate limit; ingestion is idempotent per source item.",
         retry=RetryPolicy(retryable=True),
     ),
     WorkflowDefinition(

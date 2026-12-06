@@ -43,7 +43,7 @@ export const discoverySettingsSchema = z.object({
   /**
    * DataForSEO keyword ideas (D-178): Labs keyword ideas (Live) for these seed keywords, within DataForSEO's monthly
    * budget (Settings → Data sources). Off while the seed list is empty, and while its interval below is empty (a
-   * paid source is never asked on every run of an every-minute flow by default).
+   * paid source is never asked on every run of an hourly flow by default).
    */
   dataforseo: z.object({
     seeds: z.array(z.string().trim().min(2).max(80)).max(50),

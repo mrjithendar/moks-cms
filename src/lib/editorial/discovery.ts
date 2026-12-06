@@ -14,7 +14,7 @@ import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizeP
  * through the callback API. The flow fetches the content sources and reads their story clusters itself, asks here for
  * X trends and searches (the web app holds the token), Search Console gaps and content ideas, merges what is the same
  * story by meaning, and stores the result here as topic candidates (status new, validation_status new). Validation,
- * ranking and scheduling are not here (lib/editorial/topic-flows.ts). The flow runs every minute; each source is asked
+ * ranking and scheduling are not here (lib/editorial/topic-flows.ts). The flow runs every hour; each source is asked
  * only when it is due (its interval, a back-off after failures: seo_discovery_sources).
  *
  * Callbacks (lib/seo-agent/internal-server.ts):
@@ -95,6 +95,9 @@ export function backoffMinutes(failures: number): number {
   return failures <= 0 ? 0 : Math.min(2 ** (failures - 1), 360);
 }
 
+/** How early a source may be asked ahead of its interval so that an hourly flow never slips a whole hour (see sourceDue). */
+export const DUE_GRACE_MINUTES = 5;
+
 type SourceStateRow = { source: string; last_attempt_at: string | null; last_success_at: string | null; last_status: string | null; last_error: string | null; last_note: string | null; last_found: number | null; consecutive_failures: number; next_due_at: string | null };
 export type SourceDue = { due: boolean; reason: string | null; nextDueAt: string | null; failures: number; lastStatus: string | null; lastAttemptAt: string | null; lastError: string | null };
 
@@ -103,6 +106,7 @@ export type SourceDue = { due: boolean; reason: string | null; nextDueAt: string
  * - an explicit `null` interval is never due on scheduled runs (still runnable via manual Run now / `force: true`);
  * - when an interval is set and `last_attempt_at` is recorded (including legacy rows where `next_due_at` is NULL),
  *   the effective next due time respects `max(intervalMinutes, backoffMinutes(failures))` from `last_attempt_at`;
+ * - a source is due up to DUE_GRACE_MINUTES (at most a tenth of the wait) early, so an hourly run does not slip an hour;
  * - otherwise falls back to `next_due_at`, or `due: true` when the source has never been asked.
  */
 export function sourceDue(
@@ -129,7 +133,11 @@ export function sourceDue(
   const stored = state?.next_due_at ? new Date(state.next_due_at) : null;
   const next = inferred ?? stored;
   const base = { nextDueAt: next ? next.toISOString() : null, failures, lastStatus: state?.last_status ?? null, lastAttemptAt, lastError: state?.last_error ?? null };
-  if (!next || next.getTime() <= now.getTime()) return { ...base, due: true, reason: null };
+  // The flow runs hourly, a few seconds into the hour: a source asked at 13:00:03 is 59m57s old at 14:00:00 and would wait
+  // until 15:00 for a 60-minute interval. Due a little early instead (at most 5 minutes, and never more than a tenth of
+  // the wait, so a short interval still means what it says).
+  const graceMs = Math.min(DUE_GRACE_MINUTES, wait / 10) * 60_000;
+  if (!next || next.getTime() - graceMs <= now.getTime()) return { ...base, due: true, reason: null };
   const at = `${next.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const reason = failures > 0 ? `Waiting until ${at} after ${failures} failure${failures === 1 ? "" : "s"} in a row${state?.last_error ? ` (last: ${state.last_error.slice(0, 200)})` : ""}.` : `Not due until ${at} (its interval in Topic discovery).`;
   return { ...base, due: false, reason };
@@ -557,7 +565,7 @@ export function nextSourceState(prev: { consecutive_failures: number } | undefin
 
 /**
  * POST /editorial/discovery/finish — each asked source's state (rate limits, back-off), one seo_sync_jobs row for a run
- * that asked any source (an every-minute run with nothing due leaves no row), the X row closed. Returns how many topics
+ * that asked any source (a run with nothing due leaves no row), the X row closed. Returns how many topics
  * are waiting for validation: the flow starts validate_calendar_topic_flow when there are any.
  */
 export async function discoveryFinish(raw: unknown, now = new Date()) {

@@ -94,7 +94,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
             <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} className="mt-1" />
             <span>
               <span className="block font-medium text-fg">Discover topics</span>
-              <span className="block text-fg-muted">The flow Find content topics runs every minute (its schedule in AI &amp; automation → Schedules) and asks each source below only when it is due (Rate limits). It keeps only new topics, with their sources, times and measurements, and the flow Validate calendar topics then validates them. Nothing is written, scheduled or published by discovery itself. While this is off the runs do nothing.</span>
+              <span className="block text-fg-muted">The flow Find content topics runs every hour (its schedule in AI &amp; automation → Schedules) and asks each source below only when it is due (Rate limits). It keeps only new topics, with their sources, times and measurements, and the flow Validate calendar topics then validates them. Nothing is written, scheduled or published by discovery itself. While this is off the runs do nothing.</span>
             </span>
           </label>
         </Card>

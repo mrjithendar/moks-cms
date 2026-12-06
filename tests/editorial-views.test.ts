@@ -57,8 +57,8 @@ describe("automation overview and pipeline board (D-155)", () => {
     await seed();
     const o = await overview.automationOverview(7);
     expect(o).toMatchObject({ windowDays: 7, topicsDiscovered: 2, topicsRejected: 1, articlesGenerated: 2, imagesGenerated: 0, itemsNeedingAttention: 1, lastDiscovery: { status: "succeeded", topics: 2, created: 2 } });
-    // The built-in find-content-topics schedule (D-178) fires every minute.
-    expect(new Date(o.nextDiscovery!).getTime() - Date.now()).toBeLessThanOrEqual(60_000);
+    // The built-in find-content-topics schedule (D-178) fires every hour (since migration 0082).
+    expect(new Date(o.nextDiscovery!).getTime() - Date.now()).toBeLessThanOrEqual(3_600_000);
   });
 
   it("lists every item with its state, images, score and recent history", async () => {
