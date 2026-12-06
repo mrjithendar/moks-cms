@@ -17,6 +17,7 @@ import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
  *
  *   topic_selected → calendar_created → article_research → article_drafted → images_generated → content_validated
  *     → scheduled → published
+ *   with the quality gate on (D-180, quality/): images_generated → ready_for_review → (a person approves) → content_validated
  *   failures: research_failed, generation_failed, image_generation_failed, validation_failed, publish_failed, cancelled
  *
  * Writing and images run in the SEO agent's flow pods (new_article_flow, image_generation_flow); this module only
@@ -33,6 +34,7 @@ export const PIPELINE_STATES = [
   "article_research",
   "article_drafted",
   "images_generated",
+  "ready_for_review",
   "content_validated",
   "scheduled",
   "published",
@@ -53,6 +55,7 @@ export const STATE_LABELS: Record<PipelineState, string> = {
   article_research: "Researching and writing",
   article_drafted: "Drafted, images pending",
   images_generated: "Images ready, checking",
+  ready_for_review: "Ready for review",
   content_validated: "Validated",
   scheduled: "Scheduled",
   published: "Published",
@@ -240,6 +243,10 @@ type ReadyRow = {
   post_status: string;
   post_author: string;
   post_saved_at: string;
+  /** The post was saved after the item last changed state (a person's correction). */
+  changed: boolean;
+  /** A person approved a quality check run of this item (D-180). */
+  quality_approved: boolean;
   featured: boolean;
   outline: boolean;
   generating: boolean;
@@ -249,8 +256,9 @@ type ReadyRow = {
 const readySelect = () => sql`
   select c.id, c.title, c.pipeline_state, c.pipeline_at, c.post_id, c.target_date::text as target_date, c.target_time::text as target_time, c.brief, c.owner_id,
     c.schedule_origin, c.priority_score, p.status as post_status, p.author_id as post_author, p.saved_at as post_saved_at,
-    (p.featured_image is not null) as featured, (ltrim(p.body) like ${`${OUTLINE_MARKER}%`}) as outline,
+    (p.saved_at > c.pipeline_at) as changed, (p.featured_image is not null) as featured, (ltrim(p.body) like ${`${OUTLINE_MARKER}%`}) as outline,
     exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating') as generating,
+    exists (select 1 from seo_quality_runs q where q.calendar_id = c.id and q.post_id = c.post_id and q.approved_at is not null) as quality_approved,
     coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
       where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
         and f->>'severity' = 'error'), 0) as agent_errors
@@ -316,6 +324,62 @@ async function validate(db: Db, item: ReadyRow): Promise<void> {
   issues.push(...(await publishIssues(item.post_id)));
   if (issues.length) await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: issues.join(" · ").slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
   else await moveTo(item.id, "content_validated", { actor: AUTOMATION, db, note: null });
+}
+
+/**
+ * The quality gate (D-180), when it is on, replaces validate(): a check run of the post as it is now (the rules at once,
+ * the Visual Auditor and the Editorial Quality Reviewer in the SEO agent). Every mandatory check passed → "Ready for
+ * review", where a person approves it; anything failed or unverified → "Validation failed" with the reasons. A person's
+ * correction (an edit of the post) brings a failed item back here and checks it again.
+ */
+async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
+  const [{ latestRun, runChecks }, service, { readinessOf }] = await Promise.all([import("./quality/store"), import("./quality/service"), import("./quality/checks")]);
+  const hash = await service.currentHash(db, item.post_id);
+  if (!hash) return;
+  let run = await latestRun(db, { calendarId: item.id });
+  const usable = run && run.postId === item.post_id && run.contentHash === hash && run.status !== "cancelled";
+  if (!run || !usable) {
+    run = await service.startQualityRun({ postId: item.post_id, calendarId: item.id }, { trigger: item.pipeline_state === "validation_failed" ? "edit" : "pipeline", actor: { label: AUTOMATION }, db });
+  } else if (run.status === "running") {
+    run = await service.pollRun(db, run);
+  }
+  if (run.status === "running") {
+    const waiting = run.pending.map((p) => (p === "visual" ? "the visual audit" : "the editorial review")).join(" and ");
+    return noteOn(db, item.id, `Checking quality: waiting for ${waiting}.`);
+  }
+  const checks = await runChecks(db, run.id);
+  const { readiness, failures } = readinessOf(checks);
+  if (readiness === "ready_for_review") {
+    const warnings = checks.filter((c) => c.status === "warning").length;
+    await moveTo(item.id, "ready_for_review", {
+      actor: AUTOMATION,
+      db,
+      from: ["images_generated", "validation_failed"],
+      note: `Every mandatory check passed${warnings ? ` (${warnings} warning${warnings === 1 ? "" : "s"})` : ""}. A person reviews and approves it.`,
+      detail: { qualityRunId: run.id, summary: run.summary },
+    });
+    return;
+  }
+  const lines = failures.map((f) => `${f.label}: ${f.explanation}`);
+  await moveTo(item.id, "validation_failed", {
+    actor: AUTOMATION,
+    db,
+    from: ["images_generated", "validation_failed"],
+    note: lines.join(" · ").slice(0, 1000),
+    detail: { qualityRunId: run.id, failures: failures.slice(0, 30).map((f) => ({ checkId: f.checkId, status: f.status, explanation: f.explanation.slice(0, 300) })) },
+  });
+}
+
+/**
+ * An item waiting for a person's review: nothing moves it on but an approval (quality/approve.ts). An edit of the post
+ * sends it back to be checked again; with the gate switched off it goes through the D-148 validation instead.
+ */
+async function awaitReview(db: Db, item: ReadyRow, qualityOn: boolean): Promise<void> {
+  if (!qualityOn) {
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["ready_for_review"], note: "The quality gate was switched off: validating as before." });
+    return;
+  }
+  if (item.changed) await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["ready_for_review"], note: "Changed while waiting for review: checking it again." });
 }
 
 /**
@@ -477,12 +541,12 @@ export function shouldDraftNow(item: { targetDate: string | null; targetTime: st
 }
 
 /** Move drafted items on: images → validation → policy. `seen`: item:state pairs already handled in this tick. */
-async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen: Set<string>): Promise<{ advanced: number; scheduled: number }> {
+async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen: Set<string>, qualityOn: boolean): Promise<{ advanced: number; scheduled: number }> {
   const rows = rowsOf<ReadyRow>(
     await db.execute(sql`
       ${readySelect()}
       where c.status not in ('dropped', 'published') and p.status in ('draft', 'review')
-        and (c.pipeline_state in ('article_drafted', 'images_generated', 'content_validated')
+        and (c.pipeline_state in ('article_drafted', 'images_generated', 'content_validated', 'ready_for_review')
           or (c.pipeline_state = 'validation_failed' and p.saved_at > c.pipeline_at)
           or (c.pipeline_state = 'image_generation_failed' and p.featured_image is not null))
       order by c.pipeline_at limit ${TICK_BATCH}`),
@@ -502,9 +566,17 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
       if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
         await checkImages(db, item, actor, { start: !halted });
       } else if (item.pipeline_state === "images_generated" || item.pipeline_state === "validation_failed") {
-        await validate(db, item);
+        if (qualityOn) await qualityStep(db, item);
+        else await validate(db, item);
+      } else if (item.pipeline_state === "ready_for_review") {
+        await awaitReview(db, item, qualityOn);
       } else if (item.pipeline_state === "content_validated") {
-        if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;
+        // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
+        // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
+        if (qualityOn && (!item.quality_approved || item.changed)) {
+          const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";
+          await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["content_validated"], note });
+        } else if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;
       }
       advanced++;
     } catch (err) {
@@ -519,12 +591,16 @@ export async function editorialTick(now = new Date()): Promise<{ drafted: number
   const db = await getDb();
   const settings = await getEditorialSettings();
   const drafted = await startDueDrafts(db, settings, now);
+  // Quality check runs whose agent run ended without reporting get those checks as unverified (D-180).
+  const quality = await import("./quality/service");
+  await quality.pollRunning().catch((err) => log.warn("quality runs not polled", { operation: "quality_poll", err }));
+  const qualityOn = (await (await import("./quality/settings")).getQualitySettings(db)).enabled;
   // Up to three passes, so a drafted item can go images → checks → policy in one tick; each item:state once.
   const seen = new Set<string>();
   let advanced = 0;
   let scheduled = 0;
   for (let pass = 0; pass < 3; pass++) {
-    const r = await advanceReady(db, settings, now, seen);
+    const r = await advanceReady(db, settings, now, seen, qualityOn);
     advanced += r.advanced;
     scheduled += r.scheduled;
     if (!r.advanced) break;

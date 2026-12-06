@@ -332,9 +332,9 @@ async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>,
 // callbacks); gauges from the database at scrape time, the same on every replica. Fixed label sets only.
 
 /** lib/editorial/pipeline.ts PIPELINE_STATES (tests/editorial-metrics.test.ts keeps the two equal). */
-export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
+export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "ready_for_review", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
 const EDITORIAL_FAILED = ["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"];
-const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "content_validated", ...EDITORIAL_FAILED];
+const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "ready_for_review", "content_validated", ...EDITORIAL_FAILED];
 const TOPIC_STATUSES = ["new", "scheduled", "rejected", "routed", "expired"];
 const TOPIC_VALIDATION_STATUSES = ["new", "valid", "invalid", "held", "failed"];
 const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];

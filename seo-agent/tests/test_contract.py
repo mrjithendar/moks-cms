@@ -96,6 +96,11 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.editorial_validation_store({"runId": "run-1", "results": [{"candidateId": UUID, "outcome": "held", "explanation": "Held."}]})
     await web.editorial_schedule_candidates({"runId": "run-1", "candidateIds": []})
     await web.editorial_schedule_commit({"runId": "run-1", "method": "weights-v1", "ranked": [], "selected": []})
+    await web.quality_images(UUID)  # D-180
+    await web.quality_image_data(UUID, "body:1")
+    await web.quality_visual_result(UUID, {"flowRunId": "run-1", "audits": []})
+    await web.quality_article(UUID)
+    await web.quality_editorial_result(UUID, {"flowRunId": "run-1", "error": "x"})
     # SEO feedback loop (D-156)
     await web.editorial_feedback_training({"runId": "run-1"})
     await web.editorial_feedback_model({"runId": "run-1", "passed": False, "coefficients": {"freshness": 0.5}, "intercept": -0.2, "means": {"freshness": 0.4}, "metrics": {"auc_model": 0.55, "ci_low": -0.1}, "nSamples": 40, "note": "not better than the weights"})

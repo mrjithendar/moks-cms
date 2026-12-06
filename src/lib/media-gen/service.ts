@@ -32,7 +32,8 @@ export type ServiceDeps = { env?: Env; fetchImpl?: typeof fetch; signal?: AbortS
 
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 const MAX_REFERENCE_BYTES = 20 * 1024 * 1024;
-const REVIEW_SIDE = 1280;
+/** The longest side of the copy a vision model is shown (media reviewer, Visual Auditor). */
+export const REVIEW_SIDE = 1280;
 const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const md5 = (b: Buffer) => createHash("md5").update(b).digest("base64");
 

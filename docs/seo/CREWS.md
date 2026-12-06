@@ -289,7 +289,9 @@ anchors from existing text and varied, never a redirect, `noindex` or 404 target
 `seo-agent/app/agents/`: seven agents that workflows call one at a time with `run_agent`. A crew here is a grouping,
 not a service and not a pipeline: a workflow runs only the agent it needs and chains agents itself. Ranking,
 scheduling, database writes and publishing stay in the workflows' deterministic code. These agents only read and judge.
-No flow calls them yet; the workflow phases do.
+The workflow phases call them: the Visual Auditor and the Editorial Quality Reviewer run in `visual_auditor_flow` and
+`editorial_quality_flow` (D-180, `app/flows/quality.py`, one quality check run each; they catch a budget refusal and
+report it as unverified instead of pausing).
 
 | Crew | Agent (key) | Tier | Tools |
 |---|---|---|---|

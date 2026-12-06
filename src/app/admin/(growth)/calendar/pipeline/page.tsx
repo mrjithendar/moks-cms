@@ -13,11 +13,14 @@ export const dynamic = "force-dynamic";
 const GROUPS: { id: string; label: string; states: PipelineState[] }[] = [
   { id: "attention", label: "Needs attention", states: [...FAILED_STATES] },
   { id: "progress", label: "In progress", states: ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated"] },
+  { id: "review", label: "Ready for review", states: ["ready_for_review"] },
   { id: "ready", label: "Ready (validated)", states: ["content_validated"] },
   { id: "scheduled", label: "Scheduled", states: ["scheduled"] },
   { id: "published", label: "Published (last 14 days)", states: ["published"] },
 ];
 const WINDOWS = [7, 30];
+/** States with a quality report to read (D-180): checked, waiting for review, failed its checks, or approved. */
+const QUALITY_STATES: ReadonlySet<PipelineState> = new Set(["images_generated", "ready_for_review", "validation_failed", "content_validated", "scheduled"]);
 
 const when = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
 
@@ -53,6 +56,11 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
         <div className="flex shrink-0 flex-wrap gap-2">
           {(r.state === "generation_failed" || r.state === "research_failed") && <ApiButton url={`/api/admin/seo/calendar/${r.id}/draft`} label="Generate again" confirm="Start the SEO agent on this draft again?" />}
           {r.state === "image_generation_failed" && <ApiButton url={`/api/admin/editorial/items/${r.id}`} body={{ action: "retry_images" }} label="Retry images" />}
+          {r.postId && QUALITY_STATES.has(r.state) && (
+            <Link className={buttonClass(r.state === "ready_for_review" ? "primary" : "secondary", "sm")} href={`/admin/calendar/pipeline/${r.id}`}>
+              {r.state === "ready_for_review" ? "Review" : "Quality report"}
+            </Link>
+          )}
           {running && r.runId && <ApiButton url={`/api/admin/crewai/runs/${r.runId}`} body={{ action: "cancel" }} label="Cancel" variant="ghost" confirm="Stop this writing run? The draft is marked failed; you can generate it again." />}
           {r.postId && (
             <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${r.postId}`}>
