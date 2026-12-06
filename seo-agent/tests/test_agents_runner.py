@@ -98,12 +98,13 @@ async def test_strategist_runs_as_one_crewai_agent_with_a_real_tool_call() -> No
     assert (t2.topic_id, t2.verdict) == ("t2", "held")  # the model skipped it: held, never silently dropped
 
     m = r.metadata
-    assert (m.execution_id, m.run_id, m.crew, m.agent, m.agent_ref, m.model_alias, m.mode) == ("exec-1", "run-123", "editorial_intelligence", "strategist", "editorial_intelligence.strategist", "cms-primary", "crew")
+    primary = d.settings.llm_model  # the primary tier is the service's default alias
+    assert (m.execution_id, m.run_id, m.crew, m.agent, m.agent_ref, m.model_alias, m.mode) == ("exec-1", "run-123", "editorial_intelligence", "strategist", "editorial_intelligence.strategist", primary, "crew")
     assert (m.status, m.attempts, m.llm_calls) == ("completed", 1, 2)
     assert (m.input_tokens, m.output_tokens, m.total_tokens) == (2400, 600, 3000) and m.cost_usd == pytest.approx(0.0108)
     assert m.tool_calls == ["fetch_allowlisted_docs"] and m.duration_ms >= 0 and m.started_at <= m.finished_at
     # Every call asked LiteLLM for the tier alias and is attributed to the agent and the run.
-    assert {c.model for c in llm.calls} == {"cms-primary"} and {c.agent for c in llm.calls} == {"strategist"} and {c.run_id for c in llm.calls} == {"run-123"}
+    assert {c.model for c in llm.calls} == {primary} and {c.agent for c in llm.calls} == {"strategist"} and {c.run_id for c in llm.calls} == {"run-123"}
     assert metric("seo_agent_runs_total", crew="editorial_intelligence", agent="strategist", status="completed") == before + 1
 
 
@@ -204,7 +205,7 @@ async def test_a_crew_agent_calls_litellm_by_alias() -> None:
     (req,) = server.requests
     body = server.bodies()[0]
     assert str(req.url) == "http://litellm.test/v1/chat/completions" and req.headers["authorization"] == "Bearer sk-agent-key"
-    assert body["model"] == "cms-fast" and body["metadata"]["purpose"] == "crew"
+    assert body["model"] == settings().llm_model_fast and body["metadata"]["purpose"] == "crew"
     assert "sk-agent-key" not in json.dumps(body)
     m = r.metadata
     assert m.models == ["model-behind-alias"] and m.cost_usd == pytest.approx(0.0042) and (m.input_tokens, m.output_tokens) == (1000, 200)
@@ -219,7 +220,7 @@ async def test_the_visual_auditor_sends_its_images_to_the_vision_alias() -> None
     assert r.ok and isinstance(r.output, s.VisualAuditOutput)
     assert [(a.name, a.verdict) for a in r.output.audits] == [("cover", "pass"), ("diagram", "fix")]  # one audit per image
     body = server.bodies()[0]
-    assert body["model"] == "cms-vision" and body["response_format"]["type"] == "json_schema"
+    assert body["model"] == settings().llm_model and body["response_format"]["type"] == "json_schema"  # vision tier: the default alias
     content = body["messages"][-1]["content"]
     images = [c for c in content if c["type"] == "image_url"]
     assert len(images) == 2 and images[0]["image_url"]["url"].startswith("data:image/png;base64,")
@@ -315,7 +316,7 @@ async def test_the_finished_line_names_the_execution(caplog: pytest.LogCaptureFi
     caplog.set_level(logging.INFO, logger="seo_agent.agents")
     r = await run_agent("visual_auditor", vision_input(), deps(llm)[0], execution_id="exec-log")
     (rec,) = [x for x in caplog.records if getattr(x, "event", None) == "agent_finished"]
-    assert rec.execution_id == "exec-log" and rec.agent_ref == "visual_quality.visual_auditor" and rec.model_alias == "cms-vision"  # type: ignore[attr-defined]
+    assert rec.execution_id == "exec-log" and rec.agent_ref == "visual_quality.visual_auditor" and rec.model_alias == settings().llm_model  # type: ignore[attr-defined]
     assert rec.status == "completed" and rec.total_tokens == r.metadata.total_tokens  # type: ignore[attr-defined]
     assert rec.getMessage().startswith("Visual Auditor (visual_quality.visual_auditor) completed in ")
 

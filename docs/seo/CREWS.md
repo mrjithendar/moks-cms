@@ -297,6 +297,9 @@ No flow calls them yet; the workflow phases do.
 | Visual Quality (`visual_quality`) | Visual Auditor (`visual_auditor`) | `cms-vision` | none: the images come with the input |
 | Performance Intelligence (`performance_intelligence`) | Content Performance Analyst (`performance_analyst`) | `cms-fast` | gsc_queries_for_page, read_article |
 
+- **Direction: replace** (owner, 2026-12-06). These agents become the editorial agents. Each workflow phase that
+  moves a job to them switches its flow over and retires the older agent (`editorial.*`, `planning.planner`,
+  `topic_validation.reviewer`) in the same phase, so only one path is ever live.
 - **Definition** (`catalogue.py`): each agent has a role, goal, backstory, responsibilities, tier, read-only tools from
   the allowlist, input and output schemas (`schemas.py`), its task and a deterministic post-processing step. Its key
   for skills, `SEO_CREW_MODELS` and the per-agent settings is `<crew>.<agent>`, e.g. `editorial_intelligence.strategist`.
@@ -305,10 +308,11 @@ No flow calls them yet; the workflow phases do.
   retriever))`. A crew agent is one CrewAI agent on one task through `crews/common.py` (LiteLLM adapter, tool
   allowlist, skills, token cap, wall clock, cancellation, spans, metrics). The Visual Auditor is one structured LiteLLM
   call with the images, because a CrewAI agent cannot send images.
-- **Model tiers** (`aliases.py`): `cms-primary`, `cms-fast` and `cms-vision` are LiteLLM aliases, added in LiteLLM by
-  hand (docs/LLM_GATEWAY.md). Which alias is asked for: `run_agent(model=...)`, then `SEO_CREW_MODELS`, then
-  `CMS_MODEL_PRIMARY` / `CMS_MODEL_FAST` / `CMS_MODEL_VISION`, then the tier's own name. No provider or model name is in
-  the code.
+- **Model tiers** (`aliases.py`): `cms-primary`, `cms-fast` and `cms-vision` are logical roles, not LiteLLM models.
+  By default they resolve to the aliases the service already uses (owner, 2026-12-06): primary and vision →
+  `LITELLM_MODEL`, fast → `LITELLM_MODEL_FAST`, so nothing has to be added in LiteLLM. Which alias is asked for:
+  `run_agent(model=...)`, then `SEO_CREW_MODELS`, then `CMS_MODEL_PRIMARY` / `CMS_MODEL_FAST` / `CMS_MODEL_VISION`
+  (empty by default), then the service's alias. No provider or model name is in the code.
 - **Schemas**: inputs refuse unknown fields; outputs accept a partial answer (every field has a default, scores are
   clamped to 0–1, an unknown verdict becomes the cautious one: `held`, `revise`, `fix`, `unknown`).
 - **Post-processing**: the strategist returns exactly one decision per input topic (a skipped topic is `held`), and the

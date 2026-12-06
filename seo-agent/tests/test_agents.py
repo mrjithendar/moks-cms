@@ -108,17 +108,21 @@ def test_no_provider_or_model_name_is_configured_in_code() -> None:
     for mod in (catalogue_mod, aliases_mod):
         assert not providers.search(inspect.getsource(mod)), mod.__name__
     st = settings()
-    assert (st.agent_model_primary, st.agent_model_fast, st.agent_model_vision) == ("cms-primary", "cms-fast", "cms-vision")
+    assert (st.agent_model_primary, st.agent_model_fast, st.agent_model_vision) == ("", "", "")  # empty: the service's aliases
 
 
 def test_alias_resolution_order() -> None:
     st = settings()
     a = AGENTS["strategist"]
-    assert resolve_alias(a.ref, a.tier, st) == "cms-primary"
+    # By default a tier is one of the service's aliases (owner, 2026-12-06): nothing new to add in LiteLLM.
+    assert resolve_alias(a.ref, a.tier, st) == st.llm_model
+    assert tier_alias(ModelAlias.FAST, st) == st.llm_model_fast and tier_alias(ModelAlias.VISION, st) == st.llm_model
+    assert tier_alias(ModelAlias.FAST, settings(llm_model_fast="cms-quick")) == "cms-quick"
     assert resolve_alias(a.ref, a.tier, settings(agent_model_primary="cms-primary-eu")) == "cms-primary-eu"
     assert resolve_alias(a.ref, a.tier, settings(crew_models={a.ref: "cms-strategist"})) == "cms-strategist"
     assert resolve_alias(a.ref, a.tier, settings(crew_models={a.ref: "cms-strategist"}), "cms-once") == "cms-once"
-    assert tier_alias(ModelAlias.VISION, settings(agent_model_vision="")) == "cms-vision"
+    assert tier_alias(ModelAlias.VISION, settings(agent_model_vision="cms-eyes")) == "cms-eyes"
+    assert tier_alias(ModelAlias.FAST, settings(llm_model_fast="")) == "cms-fast"  # last resort: the tier's own name
 
 
 def test_settings_from_the_environment() -> None:
@@ -134,7 +138,8 @@ def test_settings_from_the_environment() -> None:
             "LANGFUSE_SECRET_KEY": "sk-lf-1",
         }
     )
-    assert (st.agent_model_primary, st.agent_model_fast, st.agent_model_vision) == ("cms-primary-v2", "cms-fast", "cms-vision")
+    assert (st.agent_model_primary, st.agent_model_fast, st.agent_model_vision) == ("cms-primary-v2", "", "")
+    assert tier_alias(ModelAlias.FAST, st) == st.llm_model_fast
     assert resolve_alias("visual_quality.visual_auditor", ModelAlias.VISION, st) == "cms-vision-hq"
     assert st.agent_timeouts == {"editorial_intelligence.writer": 900}
     assert st.agent_retries == {"editorial_intelligence.writer": 2}  # 9 is out of range (0–5)

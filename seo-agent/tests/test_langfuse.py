@@ -76,12 +76,12 @@ async def test_an_agent_execution_is_exported_as_its_own_langfuse_trace(langfuse
     assert root.parent is None  # Langfuse needs the trace's root span; the flow step above it is not sent
     assert a["langfuse.observation.type"] == "agent" and a["langfuse.trace.name"] == "editorial_intelligence.strategist"
     assert a["langfuse.session.id"] == "exec-9"  # no flow run id in this test: the execution is the session
-    assert a["langfuse.trace.metadata.execution_id"] == "exec-9" and a["langfuse.trace.metadata.model_alias"] == "cms-primary"
+    assert a["langfuse.trace.metadata.execution_id"] == "exec-9" and a["langfuse.trace.metadata.model_alias"] == settings().llm_model
     assert json.loads(a["langfuse.observation.usage_details"])["input"] == 1000 and json.loads(a["langfuse.observation.cost_details"]) == {"total": pytest.approx(0.0042)}
 
     gen = spans["llm.call"]
     g = dict(gen.attributes or {})
-    assert g["langfuse.observation.type"] == "generation" and g["langfuse.observation.model.name"] == "model-behind-alias" and g["gen_ai.request.model"] == "cms-primary"
+    assert g["langfuse.observation.type"] == "generation" and g["langfuse.observation.model.name"] == "model-behind-alias" and g["gen_ai.request.model"] == settings().llm_model
     assert json.loads(g["langfuse.observation.usage_details"]) == {"input": 1000, "output": 200, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "total": 1200}
     assert gen.parent is not None and gen.context.trace_id == root.context.trace_id
     assert dict(spans["crew.editorial_intelligence"].attributes or {})["langfuse.observation.type"] == "chain"

@@ -159,13 +159,14 @@ class Settings:
     crew_max_iters: dict[str, int] = field(default_factory=dict)
     # The LiteLLM alias that reviews a crew's tasks before it starts (app/crews/prompt_review.py, D-116). Empty: no review.
     crew_prompt_review_model: str = ""
-    # Specialized agents (app/agents, Phase 3). The LiteLLM alias of each model tier (CMS_MODEL_PRIMARY, CMS_MODEL_FAST,
-    # CMS_MODEL_VISION; default the tier's own name, added in LiteLLM by hand), and per-agent "<crew>.<agent>" overrides of
-    # the time limit per attempt (CMS_AGENT_TIMEOUTS, seconds; others use crew_timeout_s) and of the retries of a transient
-    # failure (CMS_AGENT_RETRIES, 0–5; others 1). SEO_CREW_MODELS sets an agent's alias.
-    agent_model_primary: str = "cms-primary"
-    agent_model_fast: str = "cms-fast"
-    agent_model_vision: str = "cms-vision"
+    # Specialized agents (app/agents, D-175). The LiteLLM alias of each model tier (CMS_MODEL_PRIMARY, CMS_MODEL_FAST,
+    # CMS_MODEL_VISION; empty = the service's aliases: llm_model for primary and vision, llm_model_fast for fast), and
+    # per-agent "<crew>.<agent>" overrides of the time limit per attempt (CMS_AGENT_TIMEOUTS, seconds; others use
+    # crew_timeout_s) and of the retries of a transient failure (CMS_AGENT_RETRIES, 0–5; others 1). SEO_CREW_MODELS sets
+    # one agent's alias.
+    agent_model_primary: str = ""
+    agent_model_fast: str = ""
+    agent_model_vision: str = ""
     agent_timeouts: dict[str, int] = field(default_factory=dict)
     agent_retries: dict[str, int] = field(default_factory=dict)
     # Per-request timeout of a LiteLLM call. A 16k-token article body on a larger model can take minutes.
@@ -392,9 +393,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         crew_models=_models(env.get("SEO_CREW_MODELS", "")),
         crew_max_iters=_max_iters(env.get("SEO_CREW_MAX_ITERS", "")),
         crew_prompt_review_model=_alias(env.get("CREW_PROMPT_REVIEW_MODEL", "")),
-        agent_model_primary=_alias(env.get("CMS_MODEL_PRIMARY", "")) or Settings.agent_model_primary,
-        agent_model_fast=_alias(env.get("CMS_MODEL_FAST", "")) or Settings.agent_model_fast,
-        agent_model_vision=_alias(env.get("CMS_MODEL_VISION", "")) or Settings.agent_model_vision,
+        agent_model_primary=_alias(env.get("CMS_MODEL_PRIMARY", "")),
+        agent_model_fast=_alias(env.get("CMS_MODEL_FAST", "")),
+        agent_model_vision=_alias(env.get("CMS_MODEL_VISION", "")),
         agent_timeouts=_per_agent_ints(env.get("CMS_AGENT_TIMEOUTS", ""), 1, 86_400),
         agent_retries=_per_agent_ints(env.get("CMS_AGENT_RETRIES", ""), 0, 5),
         llm_timeout_s=max(30.0, min(900.0, _float("SEO_LLM_TIMEOUT_SECONDS", Settings.llm_timeout_s, env))),

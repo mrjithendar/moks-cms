@@ -3135,9 +3135,16 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   The Visual Auditor is one structured call, because a CrewAI agent cannot send images to the model.
 - **New crew keys.** `editorial_intelligence`, `visual_quality` and `performance_intelligence`. Reusing `editorial` or
   `visual` would hand these agents the older crews' skills and per-agent models.
-- **Tiers, not models.** The code names a tier alias only. `CMS_MODEL_*` can rename a tier and `SEO_CREW_MODELS` can
-  give one agent another alias. The aliases must be added in LiteLLM by hand before a workflow uses them (the owner's
-  rule: nothing creates a model).
+- **Tiers on the current aliases** (owner, 2026-12-06, after the Phase 1 audit's D-2). `cms-primary`, `cms-fast` and
+  `cms-vision` are logical roles. By default primary and vision resolve to `LITELLM_MODEL` (`cms-claude-sonnet-latest`)
+  and fast to `LITELLM_MODEL_FAST` (`ops-claude-haiku-latest`). `CMS_MODEL_*` can point a tier at another alias and
+  `SEO_CREW_MODELS` one agent. Rejected: new LiteLLM aliases named `cms-*`, which would make every agent call fail with
+  `model_access` until they were added by hand.
+- **Replace, not wrap** (owner, 2026-12-06, the audit's D-10, for the agents). Five of the seven agents do jobs older
+  agents do (`editorial.researcher/writer/reviewer/seo_editor`, `planning.planner`, `topic_validation.reviewer`). These
+  agents become the editorial agents. Each later phase switches its flow over and retires the older agent in the same
+  phase, so there is never a second live path. The older skills that name `editorial.*` must be re-pointed to the new
+  keys when their agent is retired.
 - **Timeouts and retries are the owner's numbers.** Per agent they come from `CMS_AGENT_TIMEOUTS` and
   `CMS_AGENT_RETRIES`. Without them, the crew time limit and one retry apply, as CrewAI's own `max_retry_limit` does.
   Only a transient failure is retried.
@@ -3148,7 +3155,7 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
 - **Langfuse as an option (D-51 stays: not deployed).** An extra OTel span processor sends only agent executions and
   their subtree to Langfuse's OTLP endpoint, without the Langfuse SDK and with metadata only. Off unless all three
   `LANGFUSE_*` settings are set.
-- **Not in this decision.** The workflows that call these agents, the Admin's crews catalogue and editor for them
-  (they are not in `crews/config.py`'s registry yet), the Grafana panels for `seo_agent_*`, and adding the three aliases
-  to LiteLLM.
+- **Not in this decision.** The workflows that call these agents and the retirement of the older agents (the later
+  phases), the Admin's crews catalogue and editor for them (they are not in `crews/config.py`'s registry yet), and the
+  Grafana panels for `seo_agent_*`.
 

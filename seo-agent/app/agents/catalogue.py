@@ -6,7 +6,7 @@ and chains agents itself when it needs several, so no step pays for a whole crew
 and publishing stay in deterministic Python in the workflows; an agent only reads and judges.
 
 Each agent is defined once, as data: role, goal, a backstory for this publication, its responsibilities, its model tier
-(a LiteLLM alias, app/agents/aliases.py), its read-only tools (from the allowlist in app/tools), its input and output
+(resolved to a LiteLLM alias, app/agents/aliases.py), its read-only tools (from the allowlist in app/tools), its input and output
 schemas (app/agents/schemas.py), the task it is given, and a deterministic post-processing step that keeps only what the
 agent could know (e.g. sources it was given or actually fetched).
 

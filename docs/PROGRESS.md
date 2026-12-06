@@ -12,9 +12,8 @@
     `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`. `app/metrics.py`: `seo_agent_runs_total`, `seo_agent_duration_seconds`.
   - Tests: `test_agents.py`, `test_agents_runner.py`, `test_langfuse.py`.
   - Docs: `docs/seo/CREWS.md` (Specialized agents), `docs/LLM_GATEWAY.md` (aliases), `seo-agent/README.md`, D-175.
-- **Manual steps.** None until a workflow calls the agents. Then: add `cms-primary`, `cms-fast` and `cms-vision` in
-  LiteLLM and to the agent key's models. For Langfuse: deploy it and set the three `LANGFUSE_*` values in
-  `seo-agent-env`.
+- **Manual steps.** None. The tiers use the service's current aliases (nothing to add in LiteLLM). For Langfuse,
+  later: deploy it and set the three `LANGFUSE_*` values in `seo-agent-env`.
 
 ## Topic discovery explains empty sources (D-174, 2026-12-05)
 
