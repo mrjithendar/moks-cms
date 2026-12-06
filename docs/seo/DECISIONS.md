@@ -3318,7 +3318,8 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   shows (src, alt, caption, credit, size). Results and approval are about that hash: an edit makes them stale
   (`qualityGate` status `stale`), approval of an earlier version never carries over, and the workflow check says so.
   A newer run of a post cancels its running one; a late result of a cancelled run, or from another flow run than the one
-  the run started, is refused (409).
+  the run started, is refused (409). Each flow's report is a D-184 step (`SeoFlow.once`), so a retried attempt of the
+  same flow run gets the first stored answer back instead of that 409.
 - **Unverified is the default, not passed.** A source that cannot start (agent off, kickoff refused), whose run ends
   without reporting (failed, cancelled, timed out, out of budget, lost: the worker tick asks the agent), or whose model
   failed, gets every one of its checks as unverified. A mandatory check with no result at all counts as unverified.
@@ -3337,7 +3338,8 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   the item to `content_validated`; the owner's publishing policy then applies unchanged.
 - **Off by default.** New pipeline behaviour behind a setting (`editorial_quality.enabled`). The owner's Phase 8 choice
   (approval required at release) is a separate decision; turning this gate on is a one-click setting. With the gate off,
-  items waiting for review go through the D-148 validation instead.
+  items waiting for review go through the D-148 validation instead. The D-184 pause ("also stop writing and images")
+  does not hold checks back: a check writes nothing on the post (it does call the vision and review models).
 - **No preset limits.** Minimum image size, maximum file size and duplicate similarity are the owner's settings, empty
   = not checked (sizes still reported, the closest post still named). An upload with no credit or source is
   `image_attribution` unverified: the site cannot know its right to use it.
