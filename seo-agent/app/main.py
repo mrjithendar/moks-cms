@@ -12,8 +12,12 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
     POST /crews/{crew}/validate         {config} → {config} as it would be stored (only what differs), or 422
     POST /custom/validate               {kind: crew|flow, spec} → {spec} as it would run, or 422 {issues} (custom crews and flows)
     GET  /flows/runs                    ?flow=&status=&draft_id=&limit=
-    GET  /flows/runs/{run_id}           status, current step, outputs, errors, cost
+    GET  /flows/runs/{run_id}           status, current step, outputs, errors, cost, attempts (D-176)
     POST /flows/runs/{run_id}/cancel
+    POST /flows/runs/{run_id}/retry     {actor?} a retrying run's next attempt now; a failed, timed-out or cancelled run
+                                        once more as a new run (same inputs)
+    GET  /workflows                     every workflow: version, input/output schema, triggers, dependencies, retry policy,
+                                        time limit, runs at once, resources, credentials (app/workflows/, D-176)
     POST /review/{draft_id}/decision    {approve|reject|regenerate, approval_id, accepted_change_ids, edits, feedback}
     POST /ask                           public RAG, proxied by the web app (rate-limited there)
     GET  /llm-status                    LiteLLM (the only model gateway, D-110): configured, reachable, aliases, keys' and team's spend and budgets
@@ -88,6 +92,7 @@ from .services.ask_pipeline import AskPipeline
 from .services.content import ContentError
 from .tracing import setup_tracing
 from .webapp import HttpWebApp
+from .workflows.registry import default_registry
 
 log = logging.getLogger("seo_agent")
 ALIAS_REFRESH_SECONDS = 600  # how often the crew editor's alias list is read again from LiteLLM
@@ -98,6 +103,11 @@ class Kickoff(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inputs: dict[str, Any] = Field(default_factory=dict)
     triggered_by: Literal["cron", "manual"] = "manual"
+    actor: str | None = Field(default=None, max_length=200)
+
+
+class RetryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     actor: str | None = Field(default=None, max_length=200)
 
 
@@ -291,7 +301,7 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     _news(deps, PgNewsStore(pool), embeddings)
     _ml(deps, PgMlStore(pool), embeddings)
     _rag(deps, rag, PgRagDocStore(pool))
-    runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff)
+    runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
     runner.isolated = settings.flow_execution == "kubernetes"  # D-114: this service only records runs
     deps.runner = runner
@@ -319,7 +329,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     _news(deps, MemoryNewsStore(), HashEmbeddings())
     _ml(deps, MemoryMlStore(), HashEmbeddings())
     _rag(deps, None, MemoryRagDocStore())
-    runner = FlowRunner(SPECS, store, MemoryLocks(), lambda: MemoryFlowPersistence().bind(store), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff)
+    runner = FlowRunner(SPECS, store, MemoryLocks(), lambda: MemoryFlowPersistence().bind(store), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
     runner.isolated = settings.flow_execution == "kubernetes"
     deps.runner = runner
@@ -578,6 +588,11 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def flows() -> dict[str, Any]:
         return {"items": flow_catalogue()}
 
+    @app.get("/workflows", dependencies=[Depends(auth)])
+    async def workflows(request: Request) -> dict[str, Any]:
+        c = ctr(request)
+        return {"items": c.runner.workflows.describe(c.settings)}
+
     @app.post("/flows/{flow_name}/validate", dependencies=[Depends(auth)])
     async def validate_inputs(flow_name: str, body: FlowInputs) -> Any:
         spec = SPECS.get(flow_name)
@@ -702,6 +717,11 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.post("/flows/runs/{run_id}/cancel", dependencies=[Depends(auth)])
     async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
         return await ctr(request).runner.cancel(run_id)
+
+    @app.post("/flows/runs/{run_id}/retry", dependencies=[Depends(auth)])
+    async def retry_run(run_id: str, body: RetryBody, request: Request) -> JSONResponse:
+        r = await ctr(request).runner.retry(run_id, actor=body.actor)
+        return JSONResponse(r, status_code=200 if r.get("existing") else 202)
 
     @app.post("/review/{draft_id}/decision", dependencies=[Depends(auth)])
     async def decision(draft_id: str, body: Decision, request: Request) -> JSONResponse:

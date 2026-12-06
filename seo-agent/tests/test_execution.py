@@ -217,28 +217,30 @@ async def test_a_run_and_the_runs_it_starts_each_get_a_pod(llm, web, template) -
 
 
 @pytest.mark.parametrize(
-    ("condition", "reason", "pods", "says"),
+    ("condition", "reason", "pods", "says", "status"),
     [
-        ("Failed", "BackoffLimitExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"terminated": {"reason": "OOMKilled", "exitCode": 137}}}]}}], "out of memory"),
-        ("Failed", "BackoffLimitExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"terminated": {"reason": "Error", "exitCode": 1}}}]}}], "exited with code 1"),
-        ("Failed", "DeadlineExceeded", [], "time limit"),
-        ("Failed", "DeadlineExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}}], "ImagePullBackOff"),
-        ("Failed", "DeadlineExceeded", [{"status": {"conditions": [{"type": "PodScheduled", "status": "False", "message": "Insufficient memory"}]}}], "no node had room"),
-        ("Complete", "", [], "without recording a result"),
+        ("Failed", "BackoffLimitExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"terminated": {"reason": "OOMKilled", "exitCode": 137}}}]}}], "out of memory", "failed"),
+        ("Failed", "BackoffLimitExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"terminated": {"reason": "Error", "exitCode": 1}}}]}}], "exited with code 1", "failed"),
+        # D-176: the deadline itself is a time limit (timed_out); a pod that could not start or find a node is not.
+        ("Failed", "DeadlineExceeded", [], "time limit", "timed_out"),
+        ("Failed", "DeadlineExceeded", [{"status": {"containerStatuses": [{"name": CONTAINER, "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}}], "ImagePullBackOff", "failed"),
+        ("Failed", "DeadlineExceeded", [{"status": {"conditions": [{"type": "PodScheduled", "status": "False", "message": "Insufficient memory"}]}}], "no node had room", "failed"),
+        ("Complete", "", [], "without recording a result", "failed"),
     ],
 )
-async def test_a_job_that_ends_without_a_result_fails_the_run_and_says_why(llm, web, template, condition, reason, pods, says) -> None:
+async def test_a_job_that_ends_without_a_result_fails_the_run_and_says_why(llm, web, template, condition, reason, pods, says, status) -> None:
     c, manager, cluster = service(llm, web, template)
     web.drafts[DRAFT] = {"status": "generating"}  # what the web app reserves before a drafting run
     r = await c.runner.kickoff("optimize_article_flow", OPT)
     await manager.tick()
     cluster.pods[r["run_id"]] = pods
     cluster.end(r["run_id"], condition, reason)
-    before = metrics.FLOW_RUNS.labels(flow="optimize_article_flow", status="failed")._value.get()
+    before = metrics.FLOW_RUNS.labels(flow="optimize_article_flow", status=status)._value.get()
     await manager.tick()
     got = row(c, r["run_id"])
-    assert got["status"] == "failed" and says in got["error"]
-    assert metrics.FLOW_RUNS.labels(flow="optimize_article_flow", status="failed")._value.get() == before + 1
+    assert got["status"] == status and says in got["error"]
+    assert got["error_type"] == ("timeout" if status == "timed_out" else "lost")
+    assert metrics.FLOW_RUNS.labels(flow="optimize_article_flow", status=status)._value.get() == before + 1
     assert web.drafts[DRAFT]["status"] == "generation_failed"  # the review queue offers "regenerate"
 
 

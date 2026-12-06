@@ -29,6 +29,17 @@
   kickoff. It only records the run (queued, executor "kubernetes"); the execution manager (app/execution/) creates one
   Kubernetes Job per run, and the Job's pod (app/runner.py) claims the row (queued → running) and runs it. The manager,
   not the lock sweep, decides when such a run is lost: its Job says so.
+- Workflows (D-176, app/workflows/, docs/seo/EXECUTION.md "Workflows"): each flow has a definition (version, output
+  schema, retry policy, time limit, runs at once, event triggers). The lifecycle is
+  queued → running → succeeded | failed | timed_out | cancelled | paused_budget, and, for a workflow that may be
+  retried, failed/timed out → retrying → queued (the next attempt, after an exponential backoff) → running → …
+  One row is the whole execution: `attempt` and `max_attempts`, the earlier attempts in `attempts`, the topic
+  candidate, calendar item and article ids it concerns, the run whose end started it (`trigger_run_id`; not
+  `parent_run_id`, which is the running run whose step started it and waits for it). A retrying run still holds its flow +
+  target (the unique index counts it), so nothing else starts meanwhile. When a run ends, the workflows waiting for it
+  start (app/workflows/events.py), with the same correlation id.
+- The columns of migration 0074 are used once the web app has applied it (`PgRunStore.has_engine`): before that, a
+  run is recorded as before (no retries, no events, a time limit is "failed").
 """
 
 from __future__ import annotations
@@ -50,13 +61,23 @@ from crewai.flow.persistence.base import FlowPersistence
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from . import metrics, narrate, tracing
+from .workflows.retry import backoff_s, max_attempts, should_retry
 
 log = logging.getLogger("seo_agent.runs")
 # How a run was started, in its first log line.
-TRIGGER_WORDS = {"manual": "started by hand", "cron": "on its schedule", "schedule": "on its schedule", "flow": "by another flow", "api": "through the API", "mcp": "through MCP", "review": "from the review queue", "approval": "by an approval"}
+TRIGGER_WORDS = {"manual": "started by hand", "cron": "on its schedule", "schedule": "on its schedule", "flow": "by another flow", "api": "through the API", "mcp": "through MCP", "review": "from the review queue", "approval": "by an approval", "event": "after the run it waits for ended"}
+# The three kinds of trigger (D-176): a person (or MCP, an approval), a schedule, an event (another run).
+TRIGGER_TYPES = {"cron": "scheduled", "schedule": "scheduled", "event": "event", "flow": "event"}
 
-ACTIVE = ("queued", "running")
-TERMINAL = ("succeeded", "failed", "cancelled", "paused_budget")
+# One run per flow + target among these (the unique index), and cancel stops them.
+ACTIVE = ("queued", "running", "retrying")
+# Waiting for, or holding, a process or pod now. A retrying run holds neither until its next attempt is queued.
+LIVE = ("queued", "running")
+TERMINAL = ("succeeded", "failed", "cancelled", "paused_budget", "timed_out")
+# Ends that a retry policy may turn into "retrying".
+RETRIABLE_ENDS = ("failed", "timed_out")
+# Local mode: how often a run waiting for a slot of its workflow (WorkflowDefinition.max_concurrent) looks again.
+SLOT_WAIT_S = 2.0
 # Several agents (module docstring): how often each one stops its runs that ended elsewhere, and sweeps orphans.
 WATCH_EVERY_S = 5.0
 SWEEP_EVERY_S = 60.0
@@ -72,6 +93,9 @@ FAILED_OUTCOMES = {"generation_failed", "publish_failed", "verify_failed", "repo
 # The flow run the current task belongs to (set by FlowRunner._drive and SeoFlow.step). Crews copy it into
 # CallSpec.run_id so every model call can be attributed to its run.
 CURRENT_RUN_ID: ContextVar[str | None] = ContextVar("seo_flow_run_id", default=None)
+# The correlation id of the run the current task belongs to: every log line has it (app/logs.py), and a run started by
+# this one (a child, or an event when it ends) keeps it, so one id finds a whole chain of workflows.
+CURRENT_CORRELATION_ID: ContextVar[str | None] = ContextVar("seo_flow_correlation_id", default=None)
 # `executor` of a run that a pod of its own runs; None/absent: the process that recorded it runs it.
 ISOLATED = "kubernetes"
 BUILD = os.environ.get("GIT_SHA", "dev")
@@ -112,9 +136,22 @@ class RunError(Exception):
 
 # --- Store --------------------------------------------------------------------------------------------------------
 
-# The last five came with web migration 0048 (isolated execution); a run that needs none of them never names them.
-_COLS = ("flow_name", "target_id", "draft_id", "status", "current_step", "state_json", "inputs", "outputs", "error", "tokens", "cost_usd", "started_at", "finished_at", "triggered_by", "correlation_id", "actor", "executor", "parent_run_id", "idempotency_key", "definition", "pod_metrics")
-_JSON = ("state_json", "inputs", "outputs", "definition", "pod_metrics")
+# The five after "actor" came with web migration 0048 (isolated execution); a run that needs none of them never names
+# them. ENGINE_COLS came with migration 0074 (D-176): named only once the table has them (PgRunStore.has_engine).
+_COLS = ("flow_name", "target_id", "draft_id", "status", "current_step", "state_json", "inputs", "outputs", "error", "tokens", "cost_usd", "started_at", "finished_at", "triggered_by", "correlation_id", "actor", "executor", "parent_run_id", "idempotency_key", "definition", "pod_metrics",
+         "workflow_version", "attempt", "max_attempts", "next_attempt_at", "running_at", "claimed_at", "error_type", "attempts", "article_ids", "topic_ids", "calendar_ids", "trigger_run_id", "events_pending")  # fmt: skip
+ENGINE_COLS = frozenset({"workflow_version", "attempt", "max_attempts", "next_attempt_at", "running_at", "claimed_at", "error_type", "attempts", "article_ids", "topic_ids", "calendar_ids", "trigger_run_id", "events_pending"})
+_JSON = ("state_json", "inputs", "outputs", "definition", "pod_metrics", "attempts")
+_ARRAYS = ("article_ids", "topic_ids", "calendar_ids")
+# Engine columns read without failing before migration 0074 (a missing key is null): to_jsonb of the whole row.
+_ENGINE_READ = """coalesce((to_jsonb(seo_flow_runs) ->> 'attempt')::int, 1) as attempt, coalesce((to_jsonb(seo_flow_runs) ->> 'max_attempts')::int, 1) as max_attempts,
+                  to_jsonb(seo_flow_runs) ->> 'workflow_version' as workflow_version, correlation_id"""
+# How long "the table has no engine columns yet" is believed before asking again (the web app applies 0074 when it starts).
+ENGINE_RECHECK_S = 30.0
+
+
+def _cast(k: str) -> str:
+    return "::jsonb" if k in _JSON else ("::text[]" if k in _ARRAYS else "")
 
 
 class RunStore(Protocol):
@@ -130,23 +167,53 @@ class RunStore(Protocol):
     # Isolated execution (app/execution/).
     async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None: ...
     async def claim(self, run_id: str) -> bool: ...
-    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None: ...
+    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None: ...
     async def isolated_active(self) -> list[dict[str, Any]]: ...
     async def runs_with_pod_metrics(self) -> list[str]: ...
     async def take_pod_metrics(self, run_id: str) -> dict[str, Any] | None: ...
+    # Workflows (D-176).
+    async def has_engine(self) -> bool: ...
+    async def schedule_retry(self, run_id: str, *, delay_s: float, error: str | None, error_type: str, attempts: list[dict[str, Any]]) -> dict[str, Any] | None: ...
+    async def requeue_due(self, limit: int = 20) -> list[dict[str, Any]]: ...
+    async def retry_now(self, run_id: str) -> bool: ...
+    async def pending_events(self, older_than_s: float, limit: int = 50) -> list[dict[str, Any]]: ...
 
 
 class PgRunStore:
     def __init__(self, pool: Any):
         self.pool = pool
+        self._engine: bool | None = None
+        self._engine_checked = 0.0
+
+    async def has_engine(self) -> bool:
+        """Whether migration 0074 (D-176) is applied. True is kept; False is asked again after ENGINE_RECHECK_S."""
+        if self._engine or (self._engine is False and time.monotonic() - self._engine_checked < ENGINE_RECHECK_S):
+            return bool(self._engine)
+        try:
+            async with self.pool.connection() as c:
+                await c.execute("select attempt, events_pending, article_ids from seo_flow_runs limit 0")
+            self._engine = True
+        except psycopg.errors.UndefinedColumn:
+            self._engine = False
+            log.warning("seo_flow_runs has no workflow columns yet (moks-cms migration 0074): runs are recorded as before", extra={"event": "workflow_columns_missing"})
+        self._engine_checked = time.monotonic()
+        return self._engine
+
+    async def _fields(self, fields: dict[str, Any]) -> dict[str, Any]:
+        f = {k: v for k, v in fields.items() if k in _COLS}
+        if not await self.has_engine():
+            f = {k: v for k, v in f.items() if k not in ENGINE_COLS}
+            if f.get("status") in ("timed_out", "retrying"):  # the old CHECK has neither
+                f["status"] = "failed"
+        for k in _JSON:
+            if k in f and f[k] is not None:
+                f[k] = json.dumps(f[k], default=str)
+        return f
 
     async def create(self, row: dict[str, Any]) -> dict[str, Any]:
-        f = {k: row[k] for k in _COLS if k in row}
-        for k in _JSON:
-            if k in f:
-                f[k] = json.dumps(f[k], default=str)
+        f = await self._fields(row)
         cols = ", ".join(f)
-        vals = ", ".join(f"%({k})s" + ("::jsonb" if k in _JSON else "") for k in f)
+        vals = ", ".join(f"%({k})s" + _cast(k) for k in f)
         async with self.pool.connection() as c:
             # Column names come only from the fixed _COLS allowlist; values are bound parameters.
             cur = await c.execute(
@@ -162,20 +229,17 @@ class PgRunStore:
                 existing = await cur.fetchone()
             if not existing:
                 cur = await c.execute(
-                    "select * from seo_flow_runs where flow_name = %s and target_id = %s and status in ('queued', 'running') order by started_at desc limit 1",
+                    "select * from seo_flow_runs where flow_name = %s and target_id = %s and status in ('queued', 'running', 'retrying') order by started_at desc limit 1",
                     (row["flow_name"], row["target_id"]),
                 )
                 existing = await cur.fetchone()
         raise RunConflict(dict(existing) if existing else {"flow_name": row["flow_name"], "target_id": row["target_id"]})
 
     async def update(self, run_id: str, **fields: Any) -> None:
-        f = {k: v for k, v in fields.items() if k in _COLS}
+        f = await self._fields(fields)
         if not f:
             return
-        for k in _JSON:
-            if k in f and f[k] is not None:
-                f[k] = json.dumps(f[k], default=str)
-        sets = ", ".join(f"{k} = %({k})s" + ("::jsonb" if k in _JSON else "") for k in f)
+        sets = ", ".join(f"{k} = %({k})s" + _cast(k) for k in f)
         async with self.pool.connection() as c:
             await c.execute(f"update seo_flow_runs set {sets}, updated_at = now() where run_id = %(run_id)s", {"run_id": run_id, **f})  # noqa: S608
 
@@ -206,29 +270,41 @@ class PgRunStore:
             return int((await cur.fetchone())["n"])
 
     async def active_runs(self, older_than_s: float) -> list[dict[str, Any]]:
-        """Queued/running rows started more than `older_than_s` ago, with their age by the database's clock (`age_s`), so
-        the agents' own clocks never matter."""
+        """Queued/running rows recorded and last touched more than `older_than_s` ago, with the age of their current
+        attempt by the database's clock (`age_s`), so the agents' own clocks never matter. A retrying row is not here:
+        no process holds it while it waits."""
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """select run_id, flow_name, target_id, draft_id, status, extract(epoch from now() - started_at)::float8 as age_s,
+                """select run_id, flow_name, target_id, draft_id, status,
+                          extract(epoch from now() - coalesce((to_jsonb(seo_flow_runs) ->> 'claimed_at')::timestamptz, started_at))::float8 as age_s,
                           to_jsonb(seo_flow_runs) ->> 'executor' as executor
                      from seo_flow_runs where status in ('queued', 'running') and started_at < now() - make_interval(secs => %s)
+                      and updated_at < now() - make_interval(secs => %s)
                      order by started_at""",
-                (older_than_s,),
+                (older_than_s, older_than_s),
             )
             return [dict(r) for r in await cur.fetchall()]
 
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None:
         """Marks one orphaned run failed. None when it is no longer queued/running (it ended, or another agent swept it)."""
-        return await self.fail_active(run_id, ORPHAN_ERROR)
+        return await self.fail_active(run_id, ORPHAN_ERROR, error_type="lost")
 
-    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None:
+    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None:
+        """Ends a queued/running run that nobody will end (its process or pod is gone): `status` failed or timed_out.
+        With the engine columns, its kind of failure and whether its events are due are written in the same UPDATE."""
         async with self.pool.connection() as c:
-            cur = await c.execute(
-                """update seo_flow_runs set status = 'failed', error = %s, finished_at = now(), updated_at = now()
-                     where run_id = %s and status in ('queued', 'running') returning *""",
-                (error, run_id),
-            )
+            if await self.has_engine():
+                cur = await c.execute(
+                    """update seo_flow_runs set status = %s, error = %s, error_type = %s, events_pending = %s, finished_at = now(), updated_at = now()
+                         where run_id = %s and status in ('queued', 'running') returning *""",
+                    (status, error, error_type, events_pending, run_id),
+                )
+            else:
+                cur = await c.execute(
+                    """update seo_flow_runs set status = 'failed', error = %s, finished_at = now(), updated_at = now()
+                         where run_id = %s and status in ('queued', 'running') returning *""",
+                    (error, run_id),
+                )
             got = await cur.fetchone()
             return dict(got) if got else None
 
@@ -240,19 +316,18 @@ class PgRunStore:
 
     async def claim(self, run_id: str) -> bool:
         """queued → running, once: the run pod's claim. False when it was cancelled or claimed already."""
+        engine = await self.has_engine()
+        sets = "status = 'running', updated_at = now()" + (", running_at = coalesce(running_at, now()), claimed_at = now()" if engine else "")
         async with self.pool.connection() as c:
-            cur = await c.execute(
-                "update seo_flow_runs set status = 'running', updated_at = now() where run_id = %s and status = 'queued' returning run_id",
-                (run_id,),
-            )
+            cur = await c.execute(f"update seo_flow_runs set {sets} where run_id = %s and status = 'queued' returning run_id", (run_id,))  # noqa: S608
             return bool(await cur.fetchone())
 
     async def isolated_active(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """select run_id::text as run_id, flow_name, run_number, target_id, draft_id, status, triggered_by, parent_run_id::text as parent_run_id,
-                          extract(epoch from now() - started_at)::float8 as age_s, extract(epoch from now() - updated_at)::float8 as idle_s
-                     from seo_flow_runs where executor = 'kubernetes' and status in ('queued', 'running') order by started_at"""
+                f"""select run_id::text as run_id, flow_name, run_number, target_id, draft_id, status, triggered_by, parent_run_id::text as parent_run_id,
+                          extract(epoch from now() - started_at)::float8 as age_s, extract(epoch from now() - updated_at)::float8 as idle_s, {_ENGINE_READ}
+                     from seo_flow_runs where executor = 'kubernetes' and status in ('queued', 'running') order by started_at"""  # noqa: S608
             )
             return [dict(r) for r in await cur.fetchall()]
 
@@ -273,6 +348,48 @@ class PgRunStore:
             got = await cur.fetchone()
             return dict(got["pod_metrics"]) if got else None
 
+    async def schedule_retry(self, run_id: str, *, delay_s: float, error: str | None, error_type: str, attempts: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """queued/running → retrying, its next attempt due in `delay_s` (the database's clock). None when the run is no
+        longer live (cancelled or ended meanwhile): then nothing is written."""
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                """update seo_flow_runs set status = 'retrying', next_attempt_at = now() + make_interval(secs => %s), error = %s, error_type = %s,
+                          attempts = %s::jsonb, current_step = null, updated_at = now()
+                     where run_id = %s and status in ('queued', 'running') returning *""",
+                (delay_s, error, error_type, json.dumps(attempts, default=str), run_id),
+            )
+            got = await cur.fetchone()
+            return dict(got) if got else None
+
+    async def requeue_due(self, limit: int = 20) -> list[dict[str, Any]]:
+        """retrying → queued for every run whose next attempt is due, the attempt counted up, in one statement (skip
+        locked: two managers or agents never take the same row)."""
+        if not await self.has_engine():
+            return []
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                """update seo_flow_runs t set status = 'queued', attempt = t.attempt + 1, next_attempt_at = null, claimed_at = null, updated_at = now()
+                     from (select run_id from seo_flow_runs where status = 'retrying' and next_attempt_at <= now() order by next_attempt_at limit %s for update skip locked) due
+                    where t.run_id = due.run_id and t.status = 'retrying' returning t.*""",
+                (limit,),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def retry_now(self, run_id: str) -> bool:
+        async with self.pool.connection() as c:
+            cur = await c.execute("update seo_flow_runs set next_attempt_at = now(), updated_at = now() where run_id::text = %s and status = 'retrying' returning run_id", (run_id,))
+            return bool(await cur.fetchone())
+
+    async def pending_events(self, older_than_s: float, limit: int = 50) -> list[dict[str, Any]]:
+        if not await self.has_engine():
+            return []
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                "select * from seo_flow_runs where events_pending and updated_at < now() - make_interval(secs => %s) order by finished_at limit %s",
+                (older_than_s, limit),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
     async def statuses(self, run_ids: list[str]) -> dict[str, str]:
         if not run_ids:
             return {}
@@ -289,6 +406,11 @@ class PgRunStore:
 @dataclass
 class MemoryRunStore:
     rows: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # A stand-in for the database's clock (tests move it to make a retry due).
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+
+    async def has_engine(self) -> bool:
+        return True
 
     async def create(self, row: dict[str, Any]) -> dict[str, Any]:
         if row.get("idempotency_key"):
@@ -298,8 +420,9 @@ class MemoryRunStore:
         for r in self.rows.values():
             if r["flow_name"] == row["flow_name"] and r["target_id"] == row["target_id"] and r["status"] in ACTIVE:
                 raise RunConflict(r)
-        now = datetime.now(UTC)
-        r = {"tokens": 0, "cost_usd": 0.0, "started_at": now, "updated_at": now, "finished_at": None, "current_step": None, "error": None, "outputs": None, "state_json": None, **_jsonable(row)}
+        now = self.clock()
+        r = {"tokens": 0, "cost_usd": 0.0, "started_at": now, "updated_at": now, "finished_at": None, "current_step": None, "error": None, "outputs": None, "state_json": None,
+             "attempt": 1, "max_attempts": 1, "attempts": [], "article_ids": [], "topic_ids": [], "calendar_ids": [], "events_pending": False, "next_attempt_at": None, "running_at": None, "claimed_at": None, "error_type": None, **_jsonable(row)}  # fmt: skip
         r["started_at"] = now
         if r.get("run_number") is None:  # as the database does (moks-cms migration 0036): #N per flow
             r["run_number"] = 1 + max((x.get("run_number") or 0 for x in self.rows.values() if x["flow_name"] == r["flow_name"]), default=0)
@@ -309,7 +432,7 @@ class MemoryRunStore:
     async def update(self, run_id: str, **fields: Any) -> None:
         if run_id in self.rows:
             self.rows[run_id].update({k: (_jsonable(v) if k in _JSON else v) for k, v in fields.items() if k in _COLS})
-            self.rows[run_id]["updated_at"] = datetime.now(UTC)
+            self.rows[run_id]["updated_at"] = self.clock()
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         return self.rows.get(run_id)
@@ -325,22 +448,23 @@ class MemoryRunStore:
         return sum(1 for r in self.rows.values() if r["status"] == status)
 
     async def active_runs(self, older_than_s: float) -> list[dict[str, Any]]:
-        now = datetime.now(UTC)
+        now = self.clock()
         out = []
         for r in sorted(self.rows.values(), key=lambda r: r["started_at"]):
-            age = (now - r["started_at"]).total_seconds()
-            if r["status"] in ACTIVE and age > older_than_s:
+            age = (now - (r.get("claimed_at") or r["started_at"])).total_seconds()
+            idle = (now - (r.get("updated_at") or r["started_at"])).total_seconds()
+            if r["status"] in LIVE and (now - r["started_at"]).total_seconds() > older_than_s and idle > older_than_s:
                 out.append({**r, "age_s": age})
         return out
 
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None:
-        return await self.fail_active(run_id, ORPHAN_ERROR)
+        return await self.fail_active(run_id, ORPHAN_ERROR, error_type="lost")
 
-    async def fail_active(self, run_id: str, error: str) -> dict[str, Any] | None:
+    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None:
         r = self.rows.get(run_id)
-        if r is None or r["status"] not in ACTIVE:
+        if r is None or r["status"] not in LIVE:
             return None
-        r.update(status="failed", error=error, finished_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+        r.update(status=status, error=error, error_type=error_type, events_pending=events_pending, finished_at=self.clock(), updated_at=self.clock())
         return r
 
     async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None:
@@ -350,12 +474,13 @@ class MemoryRunStore:
         r = self.rows.get(run_id)
         if r is None or r["status"] != "queued":
             return False
-        r.update(status="running", updated_at=datetime.now(UTC))
+        now = self.clock()
+        r.update(status="running", updated_at=now, running_at=r.get("running_at") or now, claimed_at=now)
         return True
 
     async def isolated_active(self) -> list[dict[str, Any]]:
-        now = datetime.now(UTC)
-        rows = sorted((r for r in self.rows.values() if r.get("executor") == ISOLATED and r["status"] in ACTIVE), key=lambda r: r["started_at"])
+        now = self.clock()
+        rows = sorted((r for r in self.rows.values() if r.get("executor") == ISOLATED and r["status"] in LIVE), key=lambda r: r["started_at"])
         return [{**r, "age_s": (now - r["started_at"]).total_seconds(), "idle_s": (now - r["updated_at"]).total_seconds()} for r in rows]
 
     async def runs_with_pod_metrics(self) -> list[str]:
@@ -367,11 +492,39 @@ class MemoryRunStore:
             return None
         return r.pop("pod_metrics", None)
 
+    async def schedule_retry(self, run_id: str, *, delay_s: float, error: str | None, error_type: str, attempts: list[dict[str, Any]]) -> dict[str, Any] | None:
+        from datetime import timedelta
+
+        r = self.rows.get(run_id)
+        if r is None or r["status"] not in LIVE:
+            return None
+        r.update(status="retrying", next_attempt_at=self.clock() + timedelta(seconds=delay_s), error=error, error_type=error_type, attempts=_jsonable(attempts), current_step=None, updated_at=self.clock())
+        return r
+
+    async def requeue_due(self, limit: int = 20) -> list[dict[str, Any]]:
+        now = self.clock()
+        due = sorted((r for r in self.rows.values() if r["status"] == "retrying" and r.get("next_attempt_at") and r["next_attempt_at"] <= now), key=lambda r: r["next_attempt_at"])[:limit]
+        for r in due:
+            r.update(status="queued", attempt=int(r.get("attempt") or 1) + 1, next_attempt_at=None, claimed_at=None, updated_at=now)
+        return due
+
+    async def retry_now(self, run_id: str) -> bool:
+        r = self.rows.get(run_id)
+        if r is None or r["status"] != "retrying":
+            return False
+        r.update(next_attempt_at=self.clock(), updated_at=self.clock())
+        return True
+
+    async def pending_events(self, older_than_s: float, limit: int = 50) -> list[dict[str, Any]]:
+        now = self.clock()
+        rows = [r for r in self.rows.values() if r.get("events_pending") and (now - r["updated_at"]).total_seconds() > older_than_s]
+        return sorted(rows, key=lambda r: r.get("finished_at") or now)[:limit]
+
     async def statuses(self, run_ids: list[str]) -> dict[str, str]:
         return {rid: str(self.rows[rid]["status"]) for rid in run_ids if rid in self.rows}
 
     async def recent_kickoffs(self, actor: str, since_s: int) -> int:
-        cutoff = datetime.now(UTC).timestamp() - since_s
+        cutoff = self.clock().timestamp() - since_s
         return sum(1 for r in self.rows.values() if r.get("actor") == actor and r["started_at"].timestamp() > cutoff)
 
 
@@ -523,9 +676,13 @@ class FlowRunner:
     """Creates runs, executes flows as background tasks in this process, cancels them, and (with several agents, see
     the module docstring) sweeps the orphans of agents that are gone and stops its own runs that ended elsewhere
     (`recover`, `stop_runs_ended_elsewhere`, both driven by `maintain_forever`). `kickoff` is the only entry point:
-    the HTTP API, the review decision, the CronJob trigger, weekly fan-out and the admin MCP tool all call it."""
+    the HTTP API, the review decision, the CronJob trigger, weekly fan-out, event triggers and the admin MCP tool all
+    call it. Each run follows its workflow's definition (app/workflows/): version, time limit, retries, runs at once,
+    and the workflows that start when it ends."""
 
-    def __init__(self, specs: dict[str, FlowSpec], store: RunStore, locks: Locks, persistence: Callable[[], FlowPersistence], deps: Any, timeout_s: float = 1800, policy: Callable[[str, str], None] | None = None):
+    def __init__(self, specs: dict[str, FlowSpec], store: RunStore, locks: Locks, persistence: Callable[[], FlowPersistence], deps: Any, timeout_s: float = 1800, policy: Callable[[str, str], None] | None = None, workflows: Any = None):
+        from .workflows.registry import Registry
+
         self.specs = specs
         self.policy = policy
         self.store = store
@@ -533,6 +690,9 @@ class FlowRunner:
         self.persistence = persistence
         self.deps = deps
         self.timeout_s = timeout_s
+        # The workflow registry (app/workflows/registry.py). Without one, every flow has the defaults (no retries, no
+        # events, the run time limit), which is how runs worked before D-176.
+        self.workflows = workflows if workflows is not None else Registry(specs)
         self.tasks: dict[str, asyncio.Task[None]] = {}
         # Runs of this process whose end is being recorded here (never stopped as "ended elsewhere" meanwhile), and runs
         # another agent ended, with the status it recorded (their task is cancelled without writing over it).
@@ -544,12 +704,18 @@ class FlowRunner:
         self.isolated = False
         self.wake: Callable[[], None] = lambda: None
         self._stop_reason: dict[str, str] = {}
+        # Runs whose end is a retry: the time limit or the error is not "the end" of the run.
+        self._attempt_started: dict[str, datetime] = {}
 
     @staticmethod
     def lock_key(flow: str, target_id: str) -> str:
         """The advisory lock of a flow + target: the target as the run row stores it (200 characters), so an agent can
         test a row's lock from the row alone."""
         return f"{flow}:{target_id[:200]}"
+
+    def time_limit(self, flow: str) -> float:
+        """The workflow's own time limit, else the admin's (SEO_FLOW_TIMEOUT_SECONDS)."""
+        return float(self.workflows.get(flow).timeout_s or self.timeout_s)
 
     async def kickoff(
         self,
@@ -561,12 +727,15 @@ class FlowRunner:
         correlation_id: str | None = None,
         idempotency_key: str | None = None,
         trace_parent: str | None = None,
+        trigger_run_id: str | None = None,
     ) -> dict[str, Any]:
         spec = self.specs.get(name)
         if spec is None:
             raise RunError(404, f"unknown flow {name}")
         if self.policy is not None:
             self.policy(name, triggered_by)  # publish_flow: approval only (app/flows/__init__.py check_kickoff)
+        if triggered_by == "event" and not self.workflows.event_started(name):
+            raise RunError(403, f"{name} has no event trigger; nothing may start it as an event")
         if self.switches is not None:
             await self.switches.check(name)  # switched off in the admin: refused, whoever starts it
         try:
@@ -579,6 +748,9 @@ class FlowRunner:
             if same:  # the same request again: its run, finished or not
                 return {"run_id": str(same.get("run_id", "")), "status": same.get("status"), "existing": True}
         run_id = str(uuid.uuid4())
+        wf = self.workflows.get(name)
+        # A run another run starts keeps that run's correlation id, so one id finds the whole chain.
+        correlation = correlation_id or (CURRENT_CORRELATION_ID.get() if triggered_by == "flow" else None) or run_id
         row = {
             "run_id": run_id,
             "flow_name": name,
@@ -587,9 +759,16 @@ class FlowRunner:
             "status": "queued",
             "inputs": clean,
             "triggered_by": triggered_by,
-            "correlation_id": correlation_id or run_id,
+            "correlation_id": correlation[:200],
             "actor": (actor or None) and str(actor)[:200],
+            # D-176 (dropped by the store before migration 0074): the definition this run follows and what it concerns.
+            "workflow_version": str(wf.version)[:50],
+            "attempt": 1,
+            "max_attempts": max_attempts(wf, getattr(self.deps, "settings", None)),
+            **self.workflows.subjects(name, clean),
         }
+        if trigger_run_id:
+            row["trigger_run_id"] = trigger_run_id
         if key:
             row["idempotency_key"] = key
         # The caller's W3C traceparent (D-147), kept with the run so its root span continues the caller's trace even in
@@ -610,14 +789,33 @@ class FlowRunner:
             log.info(f"Queued {name}: a pod of its own will run it", extra={"event": "flow_queued", "flow": name, "run_id": run_id, "triggered_by": triggered_by})
             self.wake()
         else:
-            self._start(spec, run_id, clean, triggered_by, parent=parent_trace)
+            self._start(spec, run_id, clean, triggered_by, parent=parent_trace, correlation=row["correlation_id"])
         return {"run_id": run_id, "status": "queued", "existing": False}
 
-    def _start(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None) -> asyncio.Task[None]:
-        t = asyncio.create_task(self._drive(spec, run_id, inputs, triggered_by, claim=claim, parent=parent), name=f"flow:{spec.name}:{run_id}")
+    def _start(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None, correlation: str | None = None, attempt: int = 1) -> asyncio.Task[None]:
+        t = asyncio.create_task(self._drive(spec, run_id, inputs, triggered_by, claim=claim, parent=parent, correlation=correlation, attempt=attempt), name=f"flow:{spec.name}:{run_id}")
         self.tasks[run_id] = t
-        t.add_done_callback(lambda _t: self._forget(run_id))
+        t.add_done_callback(lambda done: self._forget(run_id, done))
         return t
+
+    def _start_row(self, row: dict[str, Any]) -> asyncio.Task[None] | None:
+        """Runs a recorded queued run in this process (a run pod's run, or a retry's next attempt in local mode)."""
+        run_id, name = str(row["run_id"]), str(row["flow_name"])
+        spec = self.specs.get(name)
+        if spec is None:
+            return None
+        definition = row.get("definition")
+        stored: dict[str, Any] = definition if isinstance(definition, dict) else {}
+        return self._start(
+            spec,
+            run_id,
+            dict(row.get("inputs") or {}),
+            str(row.get("triggered_by") or "manual"),
+            claim=True,
+            parent=tracing.valid_traceparent(stored.get("traceparent")),
+            correlation=str(row.get("correlation_id") or run_id),
+            attempt=int(row.get("attempt") or 1),
+        )
 
     async def execute(self, run_id: str) -> str | None:
         """Runs one recorded run in this process: a run pod's whole work (app/runner.py). Returns the status it ended
@@ -626,13 +824,11 @@ class FlowRunner:
         if not row or row.get("status") != "queued":
             return None
         name = str(row["flow_name"])
-        spec = self.specs.get(name)
-        if spec is None:
-            await self._finish(run_id, name, "failed", None, error=f"this release has no flow named {name}")
+        if self.specs.get(name) is None:
+            await self._finish(run_id, name, "failed", None, error=f"this release has no flow named {name}", error_type="error")
             return "failed"
-        definition = row.get("definition")
-        stored: dict[str, Any] = definition if isinstance(definition, dict) else {}
-        task = self._start(spec, run_id, dict(row.get("inputs") or {}), str(row.get("triggered_by") or "manual"), claim=True, parent=tracing.valid_traceparent(stored.get("traceparent")))
+        task = self._start_row(row)
+        assert task is not None
         await asyncio.wait([task])
         error = None if task.cancelled() else task.exception()
         if error is not None:
@@ -666,11 +862,40 @@ class FlowRunner:
             except (asyncio.CancelledError, TimeoutError, Exception):  # noqa: S110 - the task records its own end
                 pass
         run = await self.store.get(run_id) or {}
-        if run.get("status") in ACTIVE:
-            await self._finish(run_id, run.get("flow_name", "other"), "cancelled", None, error="cancelled")
+        if run.get("status") in ACTIVE:  # queued, running elsewhere, or waiting to retry
+            await self._finish(run_id, run.get("flow_name", "other"), "cancelled", None, error="cancelled", error_type="cancelled")
             await self._draft_failed(str(run.get("flow_name")), run.get("draft_id"), "The run was cancelled; regenerate to try again.")
         self.wake()  # isolated: its pod is removed (it also notices the row itself within WATCH_EVERY_S)
         return {"run_id": run_id, "status": "cancelled"}
+
+    async def retry(self, run_id: str, *, actor: str | None = None) -> dict[str, Any]:
+        """A person's retry (POST /flows/runs/{id}/retry). A run waiting to retry starts its next attempt now. A run that
+        failed, timed out or was cancelled starts again as a new run with the same inputs, once (the idempotency key
+        `retry:<run id>`: retrying it twice opens the same new run; to try again, retry that one)."""
+        run = await self.store.get(run_id)
+        if not run:
+            raise RunError(404, "run not found")
+        status = str(run.get("status"))
+        if status == "retrying":
+            await self.store.retry_now(run_id)
+            if self.isolated:
+                self.wake()
+            else:
+                await self.requeue_retries()
+            return {"run_id": run_id, "status": "retrying", "existing": True, "retry": "now"}
+        if status in LIVE:
+            raise RunError(409, "the run is still going")
+        if status in ("succeeded", "paused_budget"):
+            raise RunError(409, f"the run ended {status}; start a new run instead")
+        return await self.kickoff(
+            str(run["flow_name"]),
+            dict(run.get("inputs") or {}),
+            triggered_by="manual",
+            actor=actor,
+            correlation_id=str(run.get("correlation_id") or "") or None,
+            idempotency_key=f"retry:{run_id}",
+            trigger_run_id=run_id,
+        )
 
     async def cancel_for_draft(self, draft_id: str, flows: tuple[str, ...]) -> list[str]:
         out = []
@@ -680,11 +905,14 @@ class FlowRunner:
                 out.append(str(r["run_id"]))
         return out
 
-    def _forget(self, run_id: str) -> None:
+    def _forget(self, run_id: str, task: asyncio.Task[None] | None = None) -> None:
+        if task is not None and self.tasks.get(run_id) is not task:
+            return  # an earlier attempt's task: the run's next attempt may already have its own here
         self.tasks.pop(run_id, None)
         self._finishing.discard(run_id)
         self._ended_elsewhere.pop(run_id, None)
         self._stop_reason.pop(run_id, None)
+        self._attempt_started.pop(run_id, None)
 
     async def wait(self, run_id: str, limit_s: float | None = None) -> dict[str, Any]:
         t = self.tasks.get(run_id)
@@ -720,7 +948,9 @@ class FlowRunner:
 
     async def maintain_forever(self, watch_every_s: float = WATCH_EVERY_S, sweep_every_s: float = SWEEP_EVERY_S) -> None:
         """Background task of every agent (app/main.py startup): stops its runs that ended elsewhere every
-        `watch_every_s` and sweeps orphans every `sweep_every_s`. Errors wait for the next period."""
+        `watch_every_s` (and, in local mode, starts the retries that are due) and sweeps orphans and missed events every
+        `sweep_every_s`. Errors wait for the next period. In isolated mode the execution manager starts retries and
+        fires missed events; a run pod (sweep_every_s = inf) only watches its own run."""
         last_sweep = time.monotonic()
         while True:
             await asyncio.sleep(watch_every_s)
@@ -728,39 +958,64 @@ class FlowRunner:
                 await self.stop_runs_ended_elsewhere()
             except Exception:  # the next period tries again
                 log.warning("flow run watch failed", extra={"event": "flow_run_watch_failed"})
+            if not self.isolated:
+                try:
+                    await self.requeue_retries()
+                except Exception:  # the next period tries again
+                    log.warning("starting due retries failed", extra={"event": "flow_retries_failed"})
             if time.monotonic() - last_sweep >= sweep_every_s:
                 last_sweep = time.monotonic()
                 try:
                     await self.recover()
                 except Exception:  # the next period tries again
                     log.warning("orphaned flow run sweep failed", extra={"event": "flow_runs_sweep_failed"})
+                if not self.isolated:
+                    try:
+                        await self.fire_pending_events()
+                    except Exception:  # the next sweep tries again
+                        log.warning("missed workflow events sweep failed", extra={"event": "workflow_events_sweep_failed"})
+
+    async def requeue_retries(self) -> list[str]:
+        """Queues the next attempt of every retrying run that is due. In local mode it starts here at once; in isolated
+        mode (the execution manager calls this) the manager gives it a pod. Returns the run ids."""
+        rows = await self.store.requeue_due()
+        for row in rows:
+            n, of = int(row.get("attempt") or 2), int(row.get("max_attempts") or 1)
+            log.info(f"Attempt {n} of {of} of {row['flow_name']} queued", extra={"event": "flow_retry_queued", "flow": row["flow_name"], "run_id": str(row["run_id"]), "attempt": n})
+            if not self.isolated:
+                self._start_row(row)
+        if rows and self.isolated:
+            self.wake()
+        return [str(r["run_id"]) for r in rows]
+
+    async def fire_pending_events(self) -> int:
+        from .workflows.events import fire_pending
+
+        return await fire_pending(self)
 
     async def recover(self, grace_s: float = ORPHAN_GRACE_S) -> list[str]:
         """Fails the queued/running runs no live process runs (not resumed; see module docstring): at start-up and then
-        every SWEEP_EVERY_S. A row older than `grace_s` is an orphan when its advisory lock is free (taken here for the
-        moment of the update, so the run cannot start meanwhile), or when it is older than the wall-clock limit plus
-        ORPHAN_STALE_MARGIN_S. This process's own runs are never touched. A drafting run's draft is marked
-        generation_failed so the review queue shows "regenerate"."""
+        every SWEEP_EVERY_S. A row older than `grace_s` (and untouched for as long) is an orphan when its advisory lock is
+        free (taken here for the moment of the update, so the run cannot start meanwhile), or when its current attempt
+        is older than its time limit plus ORPHAN_STALE_MARGIN_S. This process's own runs and retrying runs are never
+        touched. A drafting run's draft is marked generation_failed so the review queue shows "regenerate"."""
         rows: list[dict[str, Any]] = []
         for cand in await self.store.active_runs(grace_s):
             run_id = str(cand["run_id"])
             if run_id in self.tasks or cand.get("executor") == ISOLATED:
                 continue  # a pod's run: the execution manager watches its Job
             handle = None
-            if float(cand.get("age_s") or 0) <= self.timeout_s + ORPHAN_STALE_MARGIN_S:
+            if float(cand.get("age_s") or 0) <= self.time_limit(str(cand["flow_name"])) + ORPHAN_STALE_MARGIN_S:
                 handle = await self.locks.acquire(self.lock_key(str(cand["flow_name"]), str(cand["target_id"] or "")))
                 if handle is None:
                     continue  # its lock is held: an agent that is alive runs it
             try:
-                row = await self.store.fail_orphan(run_id)
+                ended = await self.fail_lost(run_id, ORPHAN_ERROR, quiet=True)
             finally:
                 if handle is not None:
                     await self.locks.release(handle)
-            if row is not None:  # None: it ended, or another agent swept it first
-                rows.append(row)
-        for r in rows:
-            metrics.FLOW_RUNS.labels(flow=metrics.flow_label(r["flow_name"]), status="failed").inc()
-            await self._draft_failed(r["flow_name"], r.get("draft_id"), "Interrupted by a restart; regenerate to try again.")
+            if ended:  # False: it ended, or another agent swept it first
+                rows.append(cand)
         if rows:
             log.info("orphaned flow runs failed", extra={"event": "flow_runs_swept", "count": len(rows)})
         await self.reconcile_drafts()
@@ -811,68 +1066,185 @@ class FlowRunner:
                 await self.deps.sleep(wait_s)
         return await self.locks.acquire(key)
 
-    async def fail_lost(self, run_id: str, error: str) -> bool:
-        """The execution manager: a run whose pod ended (or never started) without recording an end."""
-        row = await self.store.fail_active(run_id, error)
-        if row is None:
+    async def _acquire_slot(self, flow: str, slots: int) -> Any:
+        """Local mode: one of the workflow's `slots` (WorkflowDefinition.max_concurrent), an advisory lock each, shared
+        by every agent. Waits until one is free (the caller's time limit applies). Isolated mode never gets here: the
+        execution manager does not make a pod while the workflow's runs fill its slots."""
+        said = False
+        while True:
+            for i in range(slots):
+                handle = await self.locks.acquire(f"slot:{flow}:{i}")
+                if handle is not None:
+                    return handle
+            if not said:
+                log.info(f"Waiting: {narrate.count(slots, 'run')} of {flow} at once already", extra={"event": "flow_slot_wait", "flow": flow, "slots": slots})
+                said = True
+            await self.deps.sleep(SLOT_WAIT_S)
+
+    async def _engine(self) -> bool:
+        has = getattr(self.store, "has_engine", None)
+        return bool(await has()) if has is not None else False
+
+    async def fail_lost(self, run_id: str, error: str, *, error_type: str = "lost", status: str = "failed", quiet: bool = False) -> bool:
+        """A run whose process or pod ended (or never started) without recording an end: the execution manager (its Job
+        failed, hit its deadline: status timed_out, or disappeared) and the orphan sweep. Retried when its workflow
+        allows. False when the run is no longer queued/running (it ended, or another agent recorded it first)."""
+        row = await self.store.get(run_id)
+        if row is None or row.get("status") not in LIVE:
             return False
-        metrics.FLOW_RUNS.labels(flow=metrics.flow_label(row["flow_name"]), status="failed").inc()
-        await self._draft_failed(row["flow_name"], row.get("draft_id"), "The run did not finish; regenerate to try again.")
+        flow = str(row["flow_name"])
+        if status in RETRIABLE_ENDS and await self._retry(run_id, flow, status, None, error, error_type, row=row):
+            return True
+        engine = await self._engine()
+        wants = engine and self._wants_events(flow, status)
+        ended = await self.store.fail_active(run_id, error, status=status, error_type=error_type, events_pending=wants)
+        if ended is None:
+            return False
+        status = str(ended.get("status") or status)
+        metrics.FLOW_RUNS.labels(flow=metrics.flow_label(flow), status=status).inc()
+        await self._draft_failed(flow, ended.get("draft_id"), "Interrupted by a restart; regenerate to try again." if error == ORPHAN_ERROR else "The run did not finish; regenerate to try again.")
         history = getattr(self.deps, "history", None)
         if history is not None:
-            await history.run_finished(run_id, "failed")
-        log.warning(f"Finished: failed. {error}", extra={"event": "flow_finished", "flow": row["flow_name"], "run_id": run_id, "status": "failed", "error": error[:300]})
+            await history.run_finished(run_id, status)
+        if not quiet:
+            log.warning(f"Finished: {status}. {error}", extra={"event": "flow_finished", "flow": flow, "run_id": run_id, "status": status, "error_type": error_type, "error": error[:300]})
+        if wants:
+            await self._fire_events(run_id)
         return True
 
-    async def _finish(self, run_id: str, flow: str, status: str, state: Any, error: str | None = None) -> None:
+    def _wants_events(self, flow: str, status: str) -> bool:
+        from .workflows.events import wants_events
+
+        return wants_events(self.workflows, flow, status)
+
+    async def _fire_events(self, run_id: str) -> None:
+        """Starts the workflows waiting for this run, now. A failure leaves the run's flag set for the sweep."""
+        from .workflows.events import fire
+
+        try:
+            row = await self.store.get(run_id)
+            if row is not None and row.get("events_pending"):
+                await fire(self, row)
+        except Exception as e:
+            log.warning(f"Could not start the workflows that wait for this run yet ({type(e).__name__}); the sweep will", extra={"event": "workflow_events_deferred", "run_id": run_id, "error": type(e).__name__})
+
+    async def _retry(self, run_id: str, flow: str, status: str, state: Any, error: str | None, error_type: str, *, row: dict[str, Any] | None = None) -> bool:
+        """Turns this attempt's end into "retrying" when the workflow allows another attempt. True when the run is not
+        to be ended here: it will be retried, or another process ended it meanwhile (its status stands)."""
+        if not await self._engine():
+            return False
+        wf = self.workflows.get(flow)
+        row = row if row is not None else (await self.store.get(run_id) or {})
+        attempt, attempts = int(row.get("attempt") or 1), int(row.get("max_attempts") or 1)
+        if not should_retry(wf, error_type, attempt, attempts):
+            return False
+        st = _state_dict(state) if state is not None else {}
+        entry = {
+            "attempt": attempt,
+            "status": status,
+            "error_type": error_type,
+            "error": (error or "")[:1000] or None,
+            "step": row.get("current_step"),
+            "started_at": self._attempt_started.get(run_id) or row.get("claimed_at"),
+            "ended_at": datetime.now(UTC),
+            "tokens": int(st.get("tokens") or row.get("tokens") or 0),
+            "cost_usd": float(st.get("cost_usd") or row.get("cost_usd") or 0),
+        }
+        delay = backoff_s(attempt, getattr(self.deps, "settings", None))
+        earlier = list(row.get("attempts") or [])
+        got = await self.store.schedule_retry(run_id, delay_s=delay, error=error, error_type=error_type, attempts=[*earlier, entry])
+        history = getattr(self.deps, "history", None)
+        if got is None:  # cancelled or ended elsewhere since: that end stands
+            if history is not None:
+                await history.run_finished(run_id, str((await self.store.get(run_id) or {}).get("status") or "failed"))
+            return True
+        metrics.FLOW_RETRIES.labels(flow=metrics.flow_label(flow), error_type=error_type).inc()
+        if run_id in self.tasks:
+            self._finishing.add(run_id)
+        tracing.annotate({"flow.status": "retrying", "flow.attempt": attempt}, error=error_type)
+        log.warning(
+            f"Attempt {attempt} of {attempts} ended {status.replace('_', ' ')}" + (f" ({(error or '')[:300]})" if error else "") + f"; attempt {attempt + 1} starts in {narrate.seconds(delay)}",
+            extra={"event": "flow_retry_scheduled", "flow": flow, "run_id": run_id, "attempt": attempt, "max_attempts": attempts, "error_type": error_type, "delay_s": delay},
+        )
+        if history is not None:  # this attempt's open steps end with it; its last log lines are written now
+            await history.run_finished(run_id, "failed")
+        return True
+
+    async def _end(self, run_id: str, spec: FlowSpec, status: str, state: Any, *, error: str | None, error_type: str | None, inputs: dict[str, Any], draft_why: str | None = None) -> None:
+        """The end of an attempt: a retry when the workflow allows one, else the run's end."""
+        if status in RETRIABLE_ENDS and error_type and await self._retry(run_id, spec.name, status, state, error, error_type):
+            return
+        await self._finish(run_id, spec.name, status, state, error=error, error_type=error_type, inputs=inputs)
+        if draft_why:
+            await self._draft_failed(spec.name, spec.draft_of(inputs), draft_why)
+
+    async def _finish(self, run_id: str, flow: str, status: str, state: Any, error: str | None = None, error_type: str | None = None, inputs: dict[str, Any] | None = None) -> None:
         if run_id in self.tasks:
             self._finishing.add(run_id)  # recording its end here: not "ended elsewhere" while the row turns terminal
+        engine = await self._engine()
+        if status == "timed_out" and not engine:
+            status = "failed"  # before migration 0074 the status does not exist
         st = _state_dict(state) if state is not None else None
-        fields: dict[str, Any] = {"status": status, "finished_at": datetime.now(UTC), "error": error}
+        fields: dict[str, Any] = {"status": status, "finished_at": datetime.now(UTC), "error": error, "error_type": error_type}
         definition = RUN_DEFINITION.get()
         if definition is not None:
             fields["definition"] = definition
         if st is not None:
             fields.update(state_json=st, outputs={k: st.get(k) for k in _OUTPUT_KEYS if st.get(k) not in (None, [], {}, "")}, tokens=int(st.get("tokens") or 0), cost_usd=float(st.get("cost_usd") or 0))
+        if inputs is not None:
+            fields.update(self.workflows.subjects(flow, inputs, fields.get("outputs") or {}))
+        wants = engine and self._wants_events(flow, status)
+        if wants:
+            fields["events_pending"] = True  # in the same UPDATE as the end (app/workflows/events.py)
         await self.store.update(run_id, **fields)
         metrics.FLOW_RUNS.labels(flow=metrics.flow_label(flow), status=status).inc()
         outcome = (st or {}).get("outcome")
         tokens, cost = fields.get("tokens", 0), round(float(fields.get("cost_usd", 0.0)), 6)
         # The run's root span (_drive) and one log line carry the result, so Jaeger and Loki can be searched by it.
-        tracing.annotate({"flow.status": status, "flow.outcome": outcome, "flow.tokens": tokens, "flow.cost_usd": cost}, error=status if status == "failed" else None)
-        ended = f"Finished: {status}" + (f", outcome {outcome}" if outcome and outcome != status else "")
+        tracing.annotate({"flow.status": status, "flow.outcome": outcome, "flow.tokens": tokens, "flow.cost_usd": cost}, error=status if status in ("failed", "timed_out") else None)
+        ended = f"Finished: {status.replace('_', ' ')}" + (f", outcome {outcome}" if outcome and outcome != status else "")
         if tokens:
             ended += f", {narrate.count(int(tokens), 'token')}, ${cost:.4f}"
         if error:
             ended += f". Error: {error[:300]}"
         log.log(
-            logging.WARNING if status == "failed" else logging.INFO,
+            logging.WARNING if status in ("failed", "timed_out") else logging.INFO,
             ended,
-            extra={"event": "flow_finished", "flow": flow, "run_id": run_id, "status": status, "outcome": outcome, "tokens": tokens, "cost_usd": cost, "error": (error or "")[:300] or None},
+            extra={"event": "flow_finished", "flow": flow, "run_id": run_id, "status": status, "outcome": outcome, "tokens": tokens, "cost_usd": cost, "error_type": error_type, "error": (error or "")[:300] or None},
         )
         history = getattr(self.deps, "history", None)
         if history is not None:  # steps left open end with the run; its last log lines are written now
             await history.run_finished(run_id, status)
+        if wants:
+            await self._fire_events(run_id)
 
-    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None) -> None:
+    async def _drive(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, *, claim: bool = False, parent: str | None = None, correlation: str | None = None, attempt: int = 1) -> None:
         # This task belongs to this run from its first line: a child run started by another flow's step would otherwise
         # carry the parent's run id here (the task copies the caller's context) and log "started" into the parent's log.
         CURRENT_RUN_ID.set(run_id)
+        CURRENT_CORRELATION_ID.set(correlation or run_id)
         RUN_DEFINITION.set({"build": BUILD, "flow": spec.name, **({"traceparent": parent} if parent else {})} if claim else None)
+        wf = self.workflows.get(spec.name)
         # One root span per run (flow.<name>): its steps, crews, model calls, tool calls and web app calls nest under it.
         # With the caller's traceparent (D-147) it is a child of the caller's span, also in the run's own pod.
-        with tracing.span(f"flow.{spec.name}", {"flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "target_id": spec.target(inputs)}, parent=parent):
+        attrs = {"flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "target_id": spec.target(inputs), "workflow.version": wf.version, "workflow.attempt": attempt, "correlation_id": correlation or run_id}
+        with tracing.span(f"flow.{spec.name}", attrs, parent=parent):
             given = narrate.facts(inputs, skip=("id", "triggered_by", "trigger"), limit=6)
+            again = f", attempt {attempt}" if attempt > 1 else ""
             log.info(
-                f"Started {spec.name} ({TRIGGER_WORDS.get(triggered_by, triggered_by)})" + (f" with {given}" if given else ""),
-                extra={"event": "flow_started", "flow": spec.name, "run_id": run_id, "triggered_by": triggered_by},
+                f"Started {spec.name} ({TRIGGER_WORDS.get(triggered_by, triggered_by)}{again})" + (f" with {given}" if given else ""),
+                extra={"event": "flow_started", "flow": spec.name, "run_id": run_id, "triggered_by": triggered_by, "attempt": attempt, "workflow_version": wf.version},
             )
             await self._drive_run(spec, run_id, inputs, triggered_by, claim)
 
     async def _drive_run(self, spec: FlowSpec, run_id: str, inputs: dict[str, Any], triggered_by: str, claim: bool) -> None:
         handle = None
+        slot = None
         flow = None
         started = time.monotonic()
+        wf = self.workflows.get(spec.name)
+        limit = self.time_limit(spec.name)
+        waiting = False
         try:
             handle = await self._acquire_lock(self.lock_key(spec.name, spec.target(inputs)))
             if handle is None:
@@ -880,19 +1252,36 @@ class FlowRunner:
                     await self.deps.sleep(2.0)
                     if (await self.store.get(run_id) or {}).get("status") != "queued":
                         return
-                await self._finish(run_id, spec.name, "cancelled", None, error="another run for this flow and target holds the lock")
+                await self._finish(run_id, spec.name, "cancelled", None, error="another run for this flow and target holds the lock", error_type="cancelled")
                 return
+            if wf.max_concurrent and not self.isolated:  # the run stays queued while it waits
+                waiting = True
+                slot = await asyncio.wait_for(self._acquire_slot(spec.name, wf.max_concurrent), limit)
+                waiting = False
             if not claim:
-                await self.store.update(run_id, status="running")
+                fields: dict[str, Any] = {"status": "running"}
+                if await self._engine():
+                    now = datetime.now(UTC)
+                    fields.update(running_at=now, claimed_at=now)
+                await self.store.update(run_id, **fields)
             elif not await self.store.claim(run_id):
                 return  # cancelled (or claimed) since it was read
+            self._attempt_started[run_id] = datetime.now(UTC)
             CURRENT_RUN_ID.set(run_id)  # this task's context only; CrewAI's step tasks inherit it
             flow = spec.factory(self.deps, self.persistence())
-            await asyncio.wait_for(flow.kickoff_async(inputs={**inputs, "id": run_id, "triggered_by": triggered_by}), self.timeout_s)
+            await asyncio.wait_for(flow.kickoff_async(inputs={**inputs, "id": run_id, "triggered_by": triggered_by}), limit)
             st = flow.state
             outcome = getattr(st, "outcome", None) or "done"
             status = "paused_budget" if outcome == "paused_budget" else ("failed" if outcome in FAILED_OUTCOMES else "succeeded")
-            await self._finish(run_id, spec.name, status, st, error="; ".join(st.errors[-3:])[:1000] if status == "failed" and getattr(st, "errors", None) else None)
+            error = "; ".join(st.errors[-3:])[:1000] if status == "failed" and getattr(st, "errors", None) else None
+            error_type = {"failed": "outcome", "paused_budget": "budget"}.get(status)
+            if status == "succeeded" and wf.output_model is not None:
+                outputs = {k: _state_dict(st).get(k) for k in _OUTPUT_KEYS if _state_dict(st).get(k) not in (None, [], {}, "")}
+                try:
+                    wf.output_model.model_validate(outputs)
+                except ValueError as e:
+                    status, error_type, error = "failed", "output", f"its outputs do not match {spec.name} version {wf.version}'s output schema: {str(e)[:500]}"
+            await self._end(run_id, spec, status, st, error=error, error_type=error_type, inputs=inputs)
         except asyncio.CancelledError:
             # cancel()/cancel_for_draft: the CancelledError reaches the running step first; a crew in a worker thread
             # marks its CrewRun cancelled there (crews/common.run_crew), so it stops calling the model.
@@ -903,22 +1292,22 @@ class FlowRunner:
                     await history.run_finished(run_id, ended)
                 raise
             why = self._stop_reason.get(run_id)
-            if why:  # the pod is being ended, nobody cancelled the run
-                await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=why)
-                await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was stopped; regenerate to try again.")
+            if why:  # the pod is being ended, nobody cancelled the run: a lost attempt, which a retry policy may repeat
+                await self._end(run_id, spec, "failed", flow.state if flow else None, error=why, error_type="lost", inputs=inputs, draft_why="The run was stopped; regenerate to try again.")
             else:
-                await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled")
+                await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled", error_type="cancelled", inputs=inputs)
                 await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was cancelled; regenerate to try again.")
             raise
         except TimeoutError:
             # wait_for cancelled the flow task first (same path as above inside the step), then raised TimeoutError here.
-            await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=f"flow wall-clock limit {self.timeout_s:.0f}s reached")
-            await self._draft_failed(spec.name, spec.draft_of(inputs), "The run took too long; regenerate to try again.")
-        except Exception as e:  # a step raised: the run is failed; a rerun starts from the beginning
+            what = f"waited {limit:.0f}s for a slot ({narrate.count(int(wf.max_concurrent or 0), 'run')} of {spec.name} at once)" if waiting else f"flow time limit {limit:.0f}s reached"
+            await self._end(run_id, spec, "timed_out", flow.state if flow else None, error=what, error_type="timeout", inputs=inputs, draft_why="The run took too long; regenerate to try again.")
+        except Exception as e:  # a step raised: the attempt failed; a rerun or retry starts from the beginning
             log.exception("flow run failed", extra={"event": "flow_failed", "flow": spec.name})
-            await self._finish(run_id, spec.name, "failed", flow.state if flow else None, error=f"{type(e).__name__}: {str(e)[:500]}")
-            await self._draft_failed(spec.name, spec.draft_of(inputs), "The run failed; regenerate to try again.")
+            await self._end(run_id, spec, "failed", flow.state if flow else None, error=f"{type(e).__name__}: {str(e)[:500]}", error_type="error", inputs=inputs, draft_why="The run failed; regenerate to try again.")
         finally:
+            if slot is not None:
+                await self.locks.release(slot)
             if handle is not None:
                 await self.locks.release(handle)
             metrics.FLOW_DURATION.labels(flow=metrics.flow_label(spec.name)).observe(time.monotonic() - started)
@@ -946,10 +1335,31 @@ def view(r: dict[str, Any], *, with_state: bool = False) -> dict[str, Any]:
         "tokens": int(r.get("tokens") or 0),
         "cost_usd": round(float(r.get("cost_usd") or 0), 6),
         "triggered_by": r.get("triggered_by"),
+        "trigger_type": TRIGGER_TYPES.get(str(r.get("triggered_by")), "manual"),
         "correlation_id": r.get("correlation_id"),
         "started_at": iso(r.get("started_at")),
         "finished_at": iso(r.get("finished_at")),
     }
+    if "attempt" in r:  # D-176: the execution record of the workflow engine
+        earlier = [a for a in (r.get("attempts") or []) if isinstance(a, dict)]
+        began, ended = r.get("running_at"), r.get("finished_at")
+        out.update(
+            workflow_version=r.get("workflow_version"),
+            attempt=int(r.get("attempt") or 1),
+            max_attempts=int(r.get("max_attempts") or 1),
+            retry_count=int(r.get("attempt") or 1) - 1,
+            next_attempt_at=iso(r.get("next_attempt_at")),
+            running_at=iso(began),
+            duration_s=round((ended - began).total_seconds(), 3) if isinstance(began, datetime) and isinstance(ended, datetime) else None,
+            error_type=r.get("error_type"),
+            attempts=earlier,
+            total_tokens=int(r.get("tokens") or 0) + sum(int(a.get("tokens") or 0) for a in earlier),
+            total_cost_usd=round(float(r.get("cost_usd") or 0) + sum(float(a.get("cost_usd") or 0) for a in earlier), 6),
+            topic_ids=list(r.get("topic_ids") or []),
+            calendar_ids=list(r.get("calendar_ids") or []),
+            article_ids=list(r.get("article_ids") or []),
+            trigger_run_id=str(r["trigger_run_id"]) if r.get("trigger_run_id") else None,
+        )
     if r.get("executor"):  # isolated execution: where it ran and what it was made of
         out["executor"] = r["executor"]
         out["parent_run_id"] = str(r["parent_run_id"]) if r.get("parent_run_id") else None

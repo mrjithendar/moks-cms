@@ -34,7 +34,7 @@ function Health({ flow }: { flow: FlowHealth }) {
 
 /** The last ten runs, oldest first (left), as small status squares. */
 function Recent({ recent }: { recent: string[] }) {
-  const tone: Record<string, string> = { succeeded: "bg-emerald-500", failed: "bg-red-500", running: "bg-amber-400", queued: "bg-slate-300 dark:bg-white/25", cancelled: "bg-slate-300 dark:bg-white/25", paused_budget: "bg-amber-600" };
+  const tone: Record<string, string> = { succeeded: "bg-emerald-500", failed: "bg-red-500", timed_out: "bg-red-500", retrying: "bg-amber-600", running: "bg-amber-400", queued: "bg-slate-300 dark:bg-white/25", cancelled: "bg-slate-300 dark:bg-white/25", paused_budget: "bg-amber-600" };
   const list = [...recent].reverse();
   return (
     <span className="inline-flex gap-0.5" role="img" aria-label={`Last ${list.length} runs, oldest first: ${list.map((s) => STATUS_LABELS[s] ?? s).join(", ")}`}>

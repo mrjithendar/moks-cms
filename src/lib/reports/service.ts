@@ -239,7 +239,8 @@ export async function reconcileOpen(db: Db, id?: string) {
       where r.status in ('queued', 'running') and r.request is not null and r.deleted_at is null ${id ? sql`and r.id = ${id}` : sql``}`,
   ).catch(() => []);
   for (const r of open) {
-    if (r.run_status === "failed" || r.run_status === "paused_budget") await finish(db, r.id, "failed", `The report flow ${r.run_status === "paused_budget" ? "stopped on the LLM budget" : "failed"}: ${String(r.run_error ?? "no error recorded").slice(0, 400)}`);
+    if (r.run_status === "failed" || r.run_status === "timed_out" || r.run_status === "paused_budget")
+      await finish(db, r.id, "failed", `The report flow ${r.run_status === "paused_budget" ? "stopped on the LLM budget" : r.run_status === "timed_out" ? "timed out" : "failed"}: ${String(r.run_error ?? "no error recorded").slice(0, 400)}`);
     else if (r.run_status === "cancelled") await finish(db, r.id, "cancelled", "The report flow was cancelled.");
     else if (r.run_status === "succeeded") {
       const [row] = await q<{ files: unknown }>(db, sql`select files from seo_reports where id = ${r.id}`);

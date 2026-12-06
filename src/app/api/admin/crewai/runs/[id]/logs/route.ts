@@ -1,4 +1,4 @@
-import { flowLabel } from "@/lib/crewai/flows";
+import { ACTIVE_STATUSES, flowLabel } from "@/lib/crewai/flows";
 import { logLineText } from "@/lib/crewai/format";
 import { runDetail, runLogs, runStatus } from "@/lib/crewai/runs";
 import { json, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
@@ -49,7 +49,7 @@ export const GET = seoRoute<{ id: string }>("crewai-run-logs", { rate: { max: 12
           const status = await runStatus(p.id);
           send(`event: status\ndata: ${JSON.stringify({ status: status ?? "unknown" })}\n\n`);
           // A finished run: one more read picks up the lines the agent wrote with the final status.
-          if (!status || !["queued", "running"].includes(status)) {
+          if (!status || !ACTIVE_STATUSES.includes(status)) {
             if (rows.length === 0) break;
             continue;
           }

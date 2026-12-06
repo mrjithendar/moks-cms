@@ -28,7 +28,7 @@ export type RunView = {
   flow: string;
   target_id: string;
   draft_id: string | null;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "paused_budget";
+  status: "queued" | "running" | "retrying" | "succeeded" | "failed" | "timed_out" | "cancelled" | "paused_budget";
   current_step: string | null;
   outcome: string | null;
   outputs: Record<string, unknown>;
@@ -182,6 +182,9 @@ export const listRuns = (q: { flow?: string; status?: string; draftId?: string; 
   return call<{ items: RunView[] }>("GET", `/flows/runs?${p}`, undefined, deps, 5_000);
 };
 export const cancelRun = (runId: string, deps?: AgentDeps) => call<{ status: string }>("POST", `/flows/runs/${encodeURIComponent(runId)}/cancel`, {}, deps);
+/** D-176: a run waiting to retry starts its next attempt now; a failed, timed-out or cancelled run starts once more as a new run. */
+export const retryRun = (runId: string, actor: string | null, deps?: AgentDeps) =>
+  call<{ run_id: string; status: string; existing?: boolean; retry?: string }>("POST", `/flows/runs/${encodeURIComponent(runId)}/retry`, { actor }, deps);
 export const decide = (draftId: string, d: Decision, deps?: AgentDeps) => call<{ run_id?: string; status: string; existing?: boolean }>("POST", `/review/${encodeURIComponent(draftId)}/decision`, d, deps);
 
 export type AskTurn = { q: string; a: string };

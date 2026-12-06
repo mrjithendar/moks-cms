@@ -30,7 +30,8 @@ RUN_ONLY = "run_only"
 
 
 def _context() -> dict[str, str]:
-    """trace_id/span_id of the current span (Grafana links a Loki line to its Jaeger trace) and the flow run id."""
+    """trace_id/span_id of the current span (Grafana links a Loki line to its Jaeger trace), the flow run id and the
+    run's correlation id."""
     out: dict[str, str] = {}
     try:
         from .tracing import current_ids
@@ -38,11 +39,14 @@ def _context() -> dict[str, str]:
         ids = current_ids()
         if ids:
             out["trace_id"], out["span_id"] = ids
-        from .runs import CURRENT_RUN_ID
+        from .runs import CURRENT_CORRELATION_ID, CURRENT_RUN_ID
 
         run_id = CURRENT_RUN_ID.get()
         if run_id:
             out["run_id"] = run_id
+        correlation = CURRENT_CORRELATION_ID.get()
+        if correlation:  # D-176: one id for a chain of workflow runs
+            out["correlation_id"] = correlation
     except Exception:  # noqa: S110 - a log line must never fail because of its context
         pass
     return out

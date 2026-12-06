@@ -76,7 +76,7 @@ const FLOW_RUNS = sql`
   flow_runs as (
     select f.key,
       count(x.run_id)::int as runs_total,
-      (count(x.run_id) filter (where x.status in ('queued', 'running')))::int as runs_running,
+      (count(x.run_id) filter (where x.status in ('queued', 'running', 'retrying')))::int as runs_running,
       (array_agg(json_build_object('runId', x.run_id, 'status', x.status, 'number', x.run_number, 'startedAt', x.started_at) order by x.started_at desc) filter (where x.run_id is not null))[1] as last_run
     from crewai_flows f
     left join seo_flow_runs x on (

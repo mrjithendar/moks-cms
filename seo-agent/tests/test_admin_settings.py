@@ -75,11 +75,13 @@ def test_a_registry_with_a_duplicate_or_a_bad_name_is_refused() -> None:
         check_registry([Group("g1", "G", "", (Field("SOME_CHOICE", "site_url", "L", "H", "select"),))])
 
 
-def test_the_agent_limits_group_has_the_eleven_fields_and_only_copied_values_need_a_restart() -> None:
+def test_the_agent_limits_group_has_the_fourteen_fields_and_only_copied_values_need_a_restart() -> None:
     fields = {f.env: f for f in agent_limits.GROUP.fields}
     assert set(fields) == {
         "CREW_MAX_ITER", "CREW_MAX_RPM", "CREW_MAX_TOKENS_PER_RUN", "CREW_TIMEOUT_SECONDS", "SEO_FLOW_TIMEOUT_SECONDS", "SEO_LLM_TIMEOUT_SECONDS",
         "SEO_AGENT_FANOUT_CONCURRENCY", "SEO_AGENT_WEEKLY_MAX_ARTICLES", "SCHEDULE_CATCHUP_MINUTES", "SEO_AGENT_DOCS_ALLOWLIST", "FLOW_MAX_CONCURRENT",
+        # D-176: retries are read when a run is recorded and when an attempt ends, so they apply at once.
+        "FLOW_RETRY_ATTEMPTS", "FLOW_RETRY_BACKOFF_SECONDS", "FLOW_RETRY_BACKOFF_MAX_SECONDS",
     }  # fmt: skip
     # The flow runner and the model client copy their limit when they are built (app/main.py build_container).
     assert {e for e, f in fields.items() if f.apply == "restart"} == {"SEO_FLOW_TIMEOUT_SECONDS", "SEO_LLM_TIMEOUT_SECONDS"}

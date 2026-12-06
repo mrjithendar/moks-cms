@@ -16,7 +16,7 @@ const COMPLETE = "\u0000complete";
 const RANK: Record<string, number> = { debug: 0, info: 1, warning: 2, error: 3 };
 const LEVEL_TONE: Record<string, string> = { error: "text-danger", warning: "text-warning-strong", info: "text-fg", debug: "text-fg-subtle" };
 const LEVEL_BG: Record<string, string> = { error: "bg-danger-soft", warning: "bg-amber-50/70 dark:bg-amber-500/10" };
-const FINISHED = ["succeeded", "failed", "cancelled", "paused_budget"];
+const FINISHED = ["succeeded", "failed", "timed_out", "cancelled", "paused_budget"];
 const MAX_LINES = 20_000;
 
 /** Lines → groups in run order: "Set up run" (before the first step), one group per step, "Complete run". */

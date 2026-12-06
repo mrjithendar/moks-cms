@@ -143,11 +143,14 @@ class PgHistorySink:
         return ok
 
     async def open_step(self, run_id: str, seq: int, step: str) -> int | None:
+        # A retry's attempt (D-176) runs in a new process whose count starts at 1 again: its steps follow the earlier
+        # attempts' (the run page lists steps by seq).
         async with self.pool.connection() as c:
             cur = await c.execute(
-                """insert into seo_flow_run_steps (run_id, seq, step) select %s::uuid, %s, %s
+                """insert into seo_flow_run_steps (run_id, seq, step)
+                   select %s::uuid, greatest(%s, coalesce((select max(seq) + 1 from seo_flow_run_steps where run_id = %s::uuid), 1)), %s
                    where exists (select 1 from seo_flow_runs where run_id = %s::uuid) returning id""",
-                (run_id, seq, step, run_id),
+                (run_id, seq, run_id, step, run_id),
             )
             row = await cur.fetchone()
             return int(row["id"]) if row else None
@@ -212,6 +215,7 @@ class MemoryHistorySink:
     async def open_step(self, run_id: str, seq: int, step: str) -> int | None:
         if not self._exists(run_id):
             return None
+        seq = max(seq, 1 + max((s["seq"] for s in self.steps if s["run_id"] == run_id), default=0))
         self.steps.append({"id": len(self.steps) + 1, "run_id": run_id, "seq": seq, "step": step, "status": "running", "error": None, "seconds": None, "detail": {}})
         return len(self.steps)
 

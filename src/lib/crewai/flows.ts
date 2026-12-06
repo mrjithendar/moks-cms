@@ -165,10 +165,14 @@ export function rerunBlocked(name: string): string | null {
   }
 }
 
-export const RUN_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled", "paused_budget"] as const;
+// D-176: "retrying" (waiting for its next attempt) and "timed_out" (its time limit) come from the workflow engine.
+export const RUN_STATUSES = ["queued", "running", "retrying", "succeeded", "failed", "timed_out", "cancelled", "paused_budget"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
-export const ACTIVE_STATUSES: readonly string[] = ["queued", "running"];
-export const TRIGGERS = ["cron", "manual", "approval", "flow", "mcp"] as const;
+/** Not ended yet: waiting for a pod, running, or waiting to retry. One per flow + target; Cancel stops each. */
+export const ACTIVE_STATUSES: readonly string[] = ["queued", "running", "retrying"];
+/** Ended without succeeding. */
+export const FAILED_STATUSES: readonly string[] = ["failed", "timed_out"];
+export const TRIGGERS = ["cron", "manual", "approval", "flow", "mcp", "event"] as const;
 
-export const TRIGGER_LABELS: Record<string, string> = { cron: "Schedule", manual: "Manual", approval: "Approval", flow: "Another flow", mcp: "MCP client" };
-export const STATUS_LABELS: Record<string, string> = { queued: "Queued", running: "In progress", succeeded: "Success", failed: "Failure", cancelled: "Cancelled", paused_budget: "Paused: budget" };
+export const TRIGGER_LABELS: Record<string, string> = { cron: "Schedule", manual: "Manual", approval: "Approval", flow: "Another flow", mcp: "MCP client", event: "After another run" };
+export const STATUS_LABELS: Record<string, string> = { queued: "Queued", running: "In progress", retrying: "Waiting to retry", succeeded: "Success", failed: "Failure", timed_out: "Timed out", cancelled: "Cancelled", paused_budget: "Paused: budget" };

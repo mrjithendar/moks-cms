@@ -29,7 +29,9 @@ function describe(r: RunSummary): { tone: Tone; label: string; detail: string } 
   if (active(r.status)) return { tone: "blue", label: "Agent working", detail: r.currentNode ? NODE[r.currentNode] ?? r.currentNode : "starting" };
   if (r.outcome === "draft_ready") return { tone: "amber", label: "Waiting for your review", detail: "The drafting run has finished. Nothing is published until you approve here." };
   if (r.status === "paused_budget") return { tone: "red", label: "Paused: budget", detail: "The monthly LLM budget would be exceeded; nothing was sent." };
+  if (r.status === "retrying") return { tone: "blue", label: "Agent retrying", detail: r.error ? `The last attempt failed: ${r.error}` : "Waiting for the next attempt." };
   if (r.status === "failed") return { tone: "red", label: "Run failed", detail: r.error ?? "See the logs." };
+  if (r.status === "timed_out") return { tone: "red", label: "Run timed out", detail: r.error ?? "The run reached its time limit." };
   if (r.status === "cancelled") return { tone: "gray", label: "Run cancelled", detail: "" };
   return { tone: r.outcome === "published" ? "green" : r.outcome === "verify_failed" ? "red" : "gray", label: `Run ${(r.outcome ?? "completed").replace(/_/g, " ")}`, detail: r.outcome === "verify_failed" ? "The live page failed verification; nothing was submitted. Roll back below." : "" };
 }
