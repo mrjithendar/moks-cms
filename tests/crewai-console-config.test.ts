@@ -231,7 +231,7 @@ describe("Run with parameters", () => {
     expect(r.status).toBe(202);
     expect(await r.json()).toEqual({ runId: RUN_ID, status: "queued", existing: false });
     expect(agentCalls.at(-1)).toMatchObject({ path: "/flows/report_flow/kickoff", body: { inputs: { period: "monthly" }, triggered_by: "manual" } });
-    for (const name of ["publish_flow", "new_article_flow", "crew_test_flow"]) {
+    for (const name of ["publish_flow", "new_article_flow", "crew_test_flow", "skill_test_flow"]) {
       expect((await flowRoute.POST(req(`/api/admin/crewai/flows/${name}`, "POST", { inputs: {} }), p({ name }))).status, name).toBe(409);
     }
     for (const retired of ["news_dispatch_flow", "news_draft_flow", "news_image_flow", "news_style_review_flow", "news_playground_flow"]) {

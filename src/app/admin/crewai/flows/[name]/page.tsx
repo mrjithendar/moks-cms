@@ -17,7 +17,7 @@ import { builderOptions } from "@/lib/crewai/builder-options";
 import { getItem, listCategories, specVersions, syncFromAgent, type CatalogItem } from "@/lib/crewai/catalog";
 import { START_LABELS } from "@/lib/crewai/catalog-shared";
 import { agentCrews, agentFlows } from "@/lib/crewai/catalogue";
-import { flowInfo, rerunBlocked, SCHEDULABLE_FLOWS, TRIGGER_LABELS } from "@/lib/crewai/flows";
+import { flowInfo, rerunBlocked, SCHEDULABLE_FLOWS, TEST_FLOWS, TRIGGER_LABELS } from "@/lib/crewai/flows";
 import { formatDuration, formatUsd, runDurationMs } from "@/lib/crewai/format";
 import { listRuns } from "@/lib/crewai/runs";
 import { describeCron, hasSchedules, listSchedules } from "@/lib/crewai/schedules";
@@ -118,8 +118,8 @@ async function CodeFlowBody({ name, agent, item }: { name: string; agent: Map<st
     ? "Restore this flow to start it."
     : item && !item.enabled
       ? "Switch this flow on to start it."
-      : name === "crew_test_flow"
-        ? "Start a crew test run from Crews → Test run."
+      : TEST_FLOWS[name]
+        ? TEST_FLOWS[name]
         : item?.start === "manual"
           ? null // the agent's own rule (GET /flows), so a flow the console's list predates still starts
           : item?.start

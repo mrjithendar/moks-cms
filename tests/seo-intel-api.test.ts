@@ -17,12 +17,15 @@ vi.mock("@/lib/session", () => ({ getSessionUser: async () => currentUser, requi
 
 const as = (role: "admin" | "author" | "user"): SessionUser => ({ id: role, name: role, email: `${role}@example.com`, role, emailVerified: true, image: null, sessionCreatedAt: new Date() });
 
-const API_DIR = path.resolve(import.meta.dirname, "../src/app/api/admin/seo");
+const ADMIN_API = path.resolve(import.meta.dirname, "../src/app/api/admin");
+const API_DIR = path.join(ADMIN_API, "seo");
 function routeFiles(dir = API_DIR): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? routeFiles(path.join(dir, e.name)) : e.name === "route.ts" ? [path.join(dir, e.name)] : []));
 }
-const urlOf = (file: string) => `https://jithendar.com/api/admin/seo/${path.relative(API_DIR, path.dirname(file)).replace(/\[[^\]]+\]/g, "00000000-0000-4000-8000-000000000000")}`;
-const DUMMY_PARAMS = { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000000" }) };
+const urlOf = (file: string) => `https://jithendar.com/api/admin/${path.relative(ADMIN_API, path.dirname(file)).replace(/\[[^\]]+\]/g, "00000000-0000-4000-8000-000000000000")}`;
+// Every dynamic segment ({id}, {name}, {crew}, {calendarId}, ...) gets the same dummy value: auth is checked before it is read.
+const DUMMY_PARAMS = { params: Promise.resolve(new Proxy({}, { get: (_t, k) => (typeof k === "string" ? "00000000-0000-4000-8000-000000000000" : undefined) })) };
+const DEMO: SessionUser = { ...as("user"), id: "demo", email: "demo@example.com", role: "demo" as SessionUser["role"], demo: true };
 
 let db: Db;
 beforeEach(async () => {
@@ -35,11 +38,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("every /api/admin/seo route", () => {
-  const files = routeFiles();
-  it("exists", () => expect(files.length).toBeGreaterThanOrEqual(10));
+// The admin APIs of the SEO tools, the editorial calendar and the CrewAI console (workflows, agents, skills: D-183).
+describe.each(["seo", "editorial", "crewai"])("every /api/admin/%s route", (area) => {
+  const files = routeFiles(path.join(ADMIN_API, area));
+  it("exists", () => expect(files.length).toBeGreaterThanOrEqual(area === "seo" ? 10 : 5));
 
-  it.each(files.map((f) => [path.relative(API_DIR, f), f]))("%s rejects anonymous (401) and non-admin (403) requests", async (_name, file) => {
+  it.each(files.map((f) => [path.relative(ADMIN_API, f), f]))("%s rejects anonymous (401), non-admin and demo (403) requests", async (_name, file) => {
     const mod = (await import(file)) as Record<string, (req: Request, ctx: unknown) => Promise<Response>>;
     const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"].filter((m) => typeof mod[m] === "function");
     expect(methods.length).toBeGreaterThan(0);
@@ -51,6 +55,8 @@ describe("every /api/admin/seo route", () => {
         currentUser = as(role);
         expect((await mod[method]!(req(), DUMMY_PARAMS)).status, `${method} ${role}`).toBe(403);
       }
+      currentUser = DEMO;
+      expect((await mod[method]!(req(), DUMMY_PARAMS)).status, `${method} demo`).toBe(403);
     }
   });
 });

@@ -28,7 +28,7 @@ const TABLE = { crew: sql.raw('"crewai_crews"'), flow: sql.raw('"crewai_flows"')
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;
 const RESERVED = new Set(["new", "categories", "content", "custom", "validate", "test"]);
 /** Agent flows that run other rows (each spec and content flow is its own row) or are started from a crew's page. */
-export const RUNNER_FLOWS: readonly string[] = ["custom_flow", "news_job_flow", "crew_test_flow"];
+export const RUNNER_FLOWS: readonly string[] = ["custom_flow", "news_job_flow", "crew_test_flow", "skill_test_flow"];
 const TAG = /^[a-z0-9][a-z0-9 ._-]{0,39}$/;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 

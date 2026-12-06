@@ -10,6 +10,8 @@ web app migration). A run pod only reads and appends.
     crew_skill_audit       append-only: registered, version_changed, activated, deactivated, integrity_failed
     crew_skill_executions  one row per crew run × agent × skill: loaded (with version and sha256), skipped or failed,
                            why, and how the run ended
+    crew_skill_assignments (skill, agent) → assigned or not: an admin's change to skill_assignments.yaml for one
+                           agent (D-183). No row: the YAML decides. A row wins over the YAML (owner, 2026-12-06)
 """
 
 from __future__ import annotations
@@ -63,6 +65,15 @@ DDL = (
 )""",
     "create index if not exists crew_skill_executions_run on crew_skill_executions (run_id)",
     "create index if not exists crew_skill_executions_skill_at on crew_skill_executions (skill, at desc)",
+    """create table if not exists crew_skill_assignments (
+  skill text not null,
+  agent_ref text not null,
+  assigned boolean not null,
+  reason text,
+  updated_by text not null,
+  updated_at timestamptz not null default now(),
+  primary key (skill, agent_ref)
+)""",
 )
 MAX_ACTOR = 200
 MAX_REASON = 500
@@ -78,6 +89,22 @@ class SkillState:
 
     def as_dict(self) -> dict[str, Any]:
         return {"active": self.active, "reason": self.reason, "updated_by": self.updated_by, "updated_at": self.updated_at}
+
+
+@dataclass(frozen=True)
+class AssignmentOverride:
+    """An admin's assignment of one skill to one agent ("<crew>.<agent>"), over the YAML: `assigned` True adds the
+    skill to that agent, False takes it away."""
+
+    skill: str
+    agent_ref: str
+    assigned: bool
+    reason: str | None = None
+    updated_by: str | None = None
+    updated_at: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"skill": self.skill, "agent": self.agent_ref, "assigned": self.assigned, "reason": self.reason, "updated_by": self.updated_by, "updated_at": self.updated_at}
 
 
 @dataclass(frozen=True)
@@ -121,6 +148,9 @@ class SkillStore(Protocol):
     async def versions(self, skill: str | None) -> list[dict[str, Any]]: ...
     async def record(self, rows: list[ExecutionRow]) -> None: ...
     async def executions(self, run_id: str | None, skill: str | None, limit: int) -> list[dict[str, Any]]: ...
+    async def assignments(self) -> dict[tuple[str, str], AssignmentOverride]: ...
+    async def set_assignment(self, skill: str, agent_ref: str, assigned: bool, actor: str, reason: str | None, version: str | None) -> AssignmentOverride: ...
+    async def clear_assignment(self, skill: str, agent_ref: str, actor: str, reason: str | None, version: str | None, action: str = "assignment_reset") -> bool: ...
 
 
 @dataclass
@@ -131,6 +161,7 @@ class MemorySkillStore:
     version_rows: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     audit_rows: list[dict[str, Any]] = field(default_factory=list)
     execution_rows: list[dict[str, Any]] = field(default_factory=list)
+    assignment_rows: dict[tuple[str, str], AssignmentOverride] = field(default_factory=dict)
     fail: Exception | None = None
 
     def _check(self) -> None:
@@ -193,6 +224,25 @@ class MemorySkillStore:
         return [dict(r) for r in reversed(rows)][:limit]
 
 
+    async def assignments(self) -> dict[tuple[str, str], AssignmentOverride]:
+        self._check()
+        return dict(self.assignment_rows)
+
+    async def set_assignment(self, skill: str, agent_ref: str, assigned: bool, actor: str, reason: str | None, version: str | None) -> AssignmentOverride:
+        self._check()
+        row = AssignmentOverride(skill, agent_ref, assigned, reason, actor, self._now())
+        self.assignment_rows[(skill, agent_ref)] = row
+        await self.add_audit(actor, "assigned" if assigned else "unassigned", skill, version, {"agent": agent_ref, **({"reason": reason} if reason else {})})
+        return row
+
+    async def clear_assignment(self, skill: str, agent_ref: str, actor: str, reason: str | None, version: str | None, action: str = "assignment_reset") -> bool:
+        self._check()
+        had = self.assignment_rows.pop((skill, agent_ref), None) is not None
+        if had:
+            await self.add_audit(actor, action, skill, version, {"agent": agent_ref, "reset_to_git": True, **({"reason": reason} if reason else {})})
+        return had
+
+
 class PgSkillStore:
     """Postgres, through the agent's async pool (rows as dicts). States are cached for `ttl_s`: a crew run reads them
     once, and a deactivation reaches every pod within that time."""
@@ -201,6 +251,8 @@ class PgSkillStore:
         self.pool, self.ttl = pool, ttl_s
         self._states: dict[str, SkillState] | None = None
         self._at = 0.0
+        self._assignments: dict[tuple[str, str], AssignmentOverride] | None = None
+        self._assignments_at = 0.0
 
     async def ensure_schema(self) -> None:
         async with self.pool.connection() as c, c.transaction():
@@ -305,3 +357,47 @@ class PgSkillStore:
                 (run_id, run_id, skill, skill, limit),
             )
             return [{**r, "at": _iso(r["at"])} for r in await cur.fetchall()]
+
+    async def assignments(self) -> dict[tuple[str, str], AssignmentOverride]:
+        now = time.monotonic()
+        if self._assignments is not None and now - self._assignments_at < self.ttl:
+            return dict(self._assignments)
+        async with self.pool.connection() as c:
+            cur = await c.execute("select skill, agent_ref, assigned, reason, updated_by, updated_at from crew_skill_assignments")
+            self._assignments = {
+                (r["skill"], r["agent_ref"]): AssignmentOverride(r["skill"], r["agent_ref"], bool(r["assigned"]), r["reason"], r["updated_by"], _iso(r["updated_at"])) for r in await cur.fetchall()
+            }
+        self._assignments_at = now
+        return dict(self._assignments)
+
+    async def set_assignment(self, skill: str, agent_ref: str, assigned: bool, actor: str, reason: str | None, version: str | None) -> AssignmentOverride:
+        from psycopg.types.json import Jsonb
+
+        async with self.pool.connection() as c, c.transaction():
+            cur = await c.execute(
+                "insert into crew_skill_assignments (skill, agent_ref, assigned, reason, updated_by) values (%s, %s, %s, %s, %s) "
+                "on conflict (skill, agent_ref) do update set assigned = excluded.assigned, reason = excluded.reason, updated_by = excluded.updated_by, updated_at = now() "
+                "returning updated_at",
+                (skill, agent_ref, assigned, reason, actor),
+            )
+            row = await cur.fetchone()
+            await c.execute(
+                "insert into crew_skill_audit (actor, action, skill, version, detail) values (%s, %s, %s, %s, %s)",
+                (actor, "assigned" if assigned else "unassigned", skill, version, Jsonb({"agent": agent_ref, **({"reason": reason} if reason else {})})),
+            )
+        self._assignments = None  # this pod sees its own change at once
+        return AssignmentOverride(skill, agent_ref, assigned, reason, actor, _iso(row["updated_at"]) if row else None)
+
+    async def clear_assignment(self, skill: str, agent_ref: str, actor: str, reason: str | None, version: str | None, action: str = "assignment_reset") -> bool:
+        from psycopg.types.json import Jsonb
+
+        async with self.pool.connection() as c, c.transaction():
+            cur = await c.execute("delete from crew_skill_assignments where skill = %s and agent_ref = %s returning skill", (skill, agent_ref))
+            had = await cur.fetchone() is not None
+            if had:
+                await c.execute(
+                    "insert into crew_skill_audit (actor, action, skill, version, detail) values (%s, %s, %s, %s, %s)",
+                    (actor, action, skill, version, Jsonb({"agent": agent_ref, "reset_to_git": True, **({"reason": reason} if reason else {})})),
+                )
+        self._assignments = None
+        return had

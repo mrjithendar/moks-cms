@@ -25,6 +25,12 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
     PUT  /admin-settings/{group}        {values, actor} → one group, validated, all or nothing (app/admin_settings)
     GET  /skills/registry               the skill registry (D-177): skills, versions, activation, profiles, problems
     POST /skills/registry/{name}/activate | /deactivate   {actor, reason?} → the skill's state (audited)
+    POST /skills/registry/{name}/assign | /unassign   {actor, agent, reason?} → the agent's skills (audited, D-183;
+                                        the database wins over skill_assignments.yaml)
+    POST /skills/registry/{name}/assignments/{agent}/reset   {actor, reason?} → back to the YAML (audited)
+    POST /skills/registry/{name}/preview   {agent} → whether the agent gets the skill now, why, and its exact text
+    GET  /agents                        the three crews and seven agents (app/agents): role, tools, tier and alias,
+                                        limits, input/output schemas, skills (D-183)
     GET  /skills/registry/audit         ?skill=&limit=   the audit trail, newest first
     GET  /skills/registry/versions      ?skill=          every version seen, with its sha256
     GET  /skills/registry/executions    ?run_id=&skill=&limit=   which skill versions each crew run's agents got
@@ -57,6 +63,8 @@ from .admin_settings import save_group as save_settings_group
 from .admin_settings.store import REFRESH_SECONDS as SETTINGS_REFRESH_SECONDS
 from .admin_settings.store import apply_live as apply_live_settings
 from .admin_settings.store import effective as effective_settings
+from .agents import executions as agent_executions
+from .agents.describe import describe as describe_agents
 from .ask import AskService, MemoryAskLog, PgAskLog
 from .ask_runtime import PgAskRuntime, StaticAskRuntime
 from .config import Settings, load_secret_files, load_settings
@@ -296,6 +304,8 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     reasons: list[str] = [settings_note] if settings_note else []
     # The skill registry (D-177, app/skill_registry): its tables are the agent's own, made by the service; a run pod
     # only reads states and appends execution rows. The service also records the versions it ships (registration).
+    # Every agent execution's durable row (D-183, app/agents/executions.py; the web app's migration 0080).
+    agent_executions.install(agent_executions.PgExecutionStore(pool))
     skills = install_skill_registry(PgSkillStore(pool))
     if prepare_schema:
         try:
@@ -335,6 +345,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     retriever = retriever or MemoryRetriever()
     store = MemoryRunStore()
     install_skill_registry(MemorySkillStore())
+    agent_executions.install(agent_executions.MemoryExecutionStore())
     run_history = RunHistory(MemoryHistorySink(runs=store.rows), getattr(web, "run_history_settings", None)) if history else None
     if run_history is not None:
         llm = RecordingLlm(llm, run_history)
@@ -848,9 +859,33 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.post("/skills/registry/{name}/{action}", dependencies=[Depends(auth)])
     async def skills_registry_state(name: str, action: str, request: Request) -> Any:
-        """Activate or deactivate a skill for every agent: {actor, reason?}. Audited. The skill's text never changes here."""
-        if action not in ("activate", "deactivate"):
-            return JSONResponse({"error": "use activate or deactivate"}, status_code=404)
+        """One skill: activate or deactivate it for every agent {actor, reason?}; assign it to one agent or take it away
+        {actor, agent, reason?} (the database wins over the YAML, D-183); or preview it for one agent {agent}. Changes
+        are audited. The skill's text never changes here: it is package files in the image."""
+        if action not in ("activate", "deactivate", "assign", "unassign", "preview"):
+            return JSONResponse({"error": "use activate, deactivate, assign, unassign or preview"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "send a JSON object (actor, agent, reason as the action needs)"}, status_code=422)
+        reg = skill_registry()
+        try:
+            if action == "preview":
+                return await reg.preview(name, body.get("agent"))
+            if action in ("assign", "unassign"):
+                return await reg.set_assignment(name, body.get("agent"), action == "assign", body.get("actor"), body.get("reason"))
+            st = await reg.set_active(name, action == "activate", body.get("actor"), body.get("reason"))
+        except UnknownSkill:
+            return JSONResponse({"error": "no such skill"}, status_code=404)
+        except ValueError as e:  # AssignmentError included: a dependency, a per-agent limit, an unknown agent
+            return JSONResponse({"error": str(e)}, status_code=422)
+        return {"name": name, **st.as_dict()}
+
+    @app.post("/skills/registry/{name}/assignments/{agent}/reset", dependencies=[Depends(auth)])
+    async def skills_registry_reset(name: str, agent: str, request: Request) -> Any:
+        """Drop an admin's assignment change for one skill and agent: skill_assignments.yaml decides again. Audited."""
         try:
             body = await request.json()
         except ValueError:
@@ -858,12 +893,17 @@ def create_app(container: Container | None = None) -> FastAPI:
         if not isinstance(body, dict):
             return JSONResponse({"error": "send a JSON object with actor and, optionally, reason"}, status_code=422)
         try:
-            st = await skill_registry().set_active(name, action == "activate", body.get("actor"), body.get("reason"))
+            return await skill_registry().reset_assignment(name, agent, body.get("actor"), body.get("reason"))
         except UnknownSkill:
             return JSONResponse({"error": "no such skill"}, status_code=404)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=422)
-        return {"name": name, **st.as_dict()}
+
+    @app.get("/agents", dependencies=[Depends(auth)])
+    async def agents_catalogue(request: Request) -> dict[str, Any]:
+        """The three crews and seven agents as the code defines them, with this deployment's aliases and limits and each
+        agent's skills. Read-only: an agent's definition is code."""
+        return await describe_agents(ctr(request).settings, skill_registry())
 
     @app.get("/skills/registry/audit", dependencies=[Depends(auth)])
     async def skills_registry_audit(skill: str | None = None, limit: int = 100) -> dict[str, Any]:
