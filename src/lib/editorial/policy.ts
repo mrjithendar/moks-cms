@@ -51,6 +51,9 @@ export type EditorialSettings = z.infer<typeof editorialSettingsSchema>;
 /** D-184: paused with "also stop writing and images": no automatic draft or image job starts. */
 export const workHalted = (s: Pick<EditorialSettings, "paused" | "pauseStopsWork">): boolean => s.paused && s.pauseStopsWork;
 
+/** What a drafted item whose images wait for Resume says on the calendar (handoff, the tick's image step). */
+export const IMAGES_HELD_NOTE = "Images wait: automation is paused with \"also stop writing and images\". They start after Resume.";
+
 /** What an item whose writing waits for Resume says on the calendar (lib/seo-agent/orchestrate.ts deferWriting). */
 export const WRITING_DEFERRED_NOTE = "Writing waits: automation is paused with \"also stop writing and images\". It starts after Resume.";
 

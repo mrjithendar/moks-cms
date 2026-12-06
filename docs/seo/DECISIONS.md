@@ -3275,5 +3275,9 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   for an item, news topics, content ideas) and no image job starts. Held-back items carry `brief.writingDeferred` and a
   calendar note; after Resume the tick writes them at once, whatever the preparation lead. A news topic held back is
   answered without a run, which its flow already records as "scheduled". Buttons a person presses are never held back.
+- **Fix (after #339).** The handoff of a draft that was already being written still requested its automatic cover while
+  work was halted, and the tick skipped a drafted item entirely, so a cover a person added did not move it on. Now the
+  handoff holds the cover back (note "Images wait …"; the tick requests it after Resume), and while halted the tick's
+  image step runs without starting jobs: finished images are placed and an item with its cover moves on.
 - **Not in this decision.** Keys on the editorial callbacks Phases 5–8 are rewriting (they add `once` to their own
   side effects); per-item runs on the Pipeline page (Phase 10).
