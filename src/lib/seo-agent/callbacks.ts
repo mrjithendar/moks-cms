@@ -218,6 +218,8 @@ export async function saveDraft(draftId: string, body: unknown) {
       model: z.string().max(80).nullable().default(null),
       promptVersion: z.string().max(40).nullable().default(null),
       threadId: z.string().max(80),
+      // D-179: the research brief draft_topic_flow wrote from (seo_editorial_research).
+      researchId: z.string().regex(UUID).nullable().default(null),
     }),
     body,
   );
@@ -229,7 +231,8 @@ export async function saveDraft(draftId: string, body: unknown) {
   await db.execute(sql`
     update seo_drafts set status = 'ready_for_review', changes = ${JSON.stringify(changes)}::jsonb, flags = ${JSON.stringify(b.flags)}::jsonb, summary = ${b.summary},
       recommendation_ids = ${`{${b.recommendationIds.join(",")}}`}::uuid[], categories = ${`{${b.categories.join(",")}}`}::text[], document = ${b.document ? JSON.stringify(b.document) : null}::jsonb,
-      failure_reason = null, model = ${b.model}, prompt_version = ${b.promptVersion}, generated_at = now(), updated_at = now(), attempts = attempts + 1
+      failure_reason = null, model = ${b.model}, prompt_version = ${b.promptVersion}, generated_at = now(), updated_at = now(), attempts = attempts + 1,
+      research_id = coalesce(${b.researchId}::uuid, research_id)
     where id = ${draftId} and status in ('generating', 'ready_for_review', 'generation_failed')`);
   // Calendar articles go straight into their CMS draft post (no separate review step); see seo-intel/handoff.ts.
   if (b.kind === "new_article" && d.calendar_id) {
@@ -491,7 +494,10 @@ export async function calendarBrief(calendarId: string) {
     if (ml) Object.assign(brief, { intent: ml.intent, intentSource: ml.label });
   }
   // The research gate's minimums (D-152), never the stored brief's.
-  const researchRules = await (await import("../editorial/research")).getResearchSettings().catch(() => ({ minSources: null, minSourcesNews: null }));
+  const researchRules = await (await import("../editorial/research"))
+    .getResearchSettings()
+    .then(({ minSources, minSourcesNews }) => ({ minSources, minSourcesNews }))
+    .catch(() => ({ minSources: null, minSourcesNews: null }));
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
   return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }

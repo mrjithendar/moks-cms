@@ -20,6 +20,7 @@ from .. import metrics
 from ..runs import FlowSpec, RunError
 from ..state import (
     BackupInput,
+    DraftTopicInput,
     JobInput,
     LinkingInput,
     MediaInput,
@@ -33,13 +34,17 @@ from ..state import (
     RagReindexInput,
     ReindexInput,
     ReportInput,
+    ResearchDraftInput,
     SeoIntelSyncInput,
     WeeklyInput,
     XTopicSpikesInput,
 )
 from .backup import BackupFlow
+from .content_research import ContentResearchFlow
 from .crew_test import CrewTestFlow, CrewTestInput
 from .custom import CustomFlow, CustomFlowInput
+from .draft_images import DraftImagesFlow
+from .draft_topic import DraftTopicFlow
 from .editorial_feedback import EditorialFeedbackFlow, EditorialFeedbackInput
 from .find_content_topics import FindContentTopicsFlow, FindContentTopicsInput
 from .jobs import JOB_FLOW_CLASSES, Ga4SyncFlow, GscSyncFlow, TechAuditFlow
@@ -104,6 +109,10 @@ SPECS: dict[str, FlowSpec] = {
     "optimize_article_flow": FlowSpec("optimize_article_flow", OptimizeArticleFlow.create, OptimizeInput, _draft, _draft_of),
     "internal_linking_flow": FlowSpec("internal_linking_flow", InternalLinkingFlow.create, LinkingInput, _site),
     "new_article_flow": FlowSpec("new_article_flow", NewArticleFlow.create, NewArticleInput, _draft, _draft_of),
+    # Research-first drafting (D-179): research → draft → images for one calendar draft, one run of each per draft.
+    "content_research_agent_flow": FlowSpec("content_research_agent_flow", ContentResearchFlow.create, ResearchDraftInput, _draft, _draft_of),
+    "draft_topic_flow": FlowSpec("draft_topic_flow", DraftTopicFlow.create, DraftTopicInput, _draft, _draft_of),
+    "add_images_to_draft_flow": FlowSpec("add_images_to_draft_flow", DraftImagesFlow.create, ResearchDraftInput, _draft, _draft_of),
     "publish_flow": FlowSpec("publish_flow", PublishFlow.create, PublishInput, _draft, _draft_of),
     "reindex_flow": FlowSpec("reindex_flow", ReindexFlow.create, ReindexInput, _site),
     "ask_gaps_flow": FlowSpec("ask_gaps_flow", AskGapsFlow.create, NoInput, _site),
@@ -153,7 +162,9 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 metrics.FLOWS.update(SPECS)
 
 APPROVAL_ONLY = frozenset({"publish_flow"})
-DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")
+# Runs that write a draft: a review decision cancels them (app/services/review.py). D-179's research and drafting
+# flows write the same calendar draft new_article_flow would.
+DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow", "content_research_agent_flow", "draft_topic_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
 CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
@@ -221,6 +232,9 @@ def catalogue() -> list[dict[str, Any]]:
 
 FLOW_INFO: dict[str, dict[str, Any]] = {
     "new_article_flow": {"label": "New article", "categories": ["content"], "start": "review", "description": "The Editorial crew researches, writes, reviews and edits a new article from a calendar item; the draft waits for review."},
+    "content_research_agent_flow": {"label": "Content research", "categories": ["content", "research"], "start": "review", "description": "The Editorial Researcher researches a calendar topic before it is written: the site's own articles, the shared knowledge base (moks-rag), the search data the DataForSEO jobs already bought, the topic's sources and official documentation. It stores a research brief (verified findings, claims with their sources, conflicts, gaps, a suggested outline and internal links) and writes no article. Runs when Editorial calendar → Settings → Research checks → Research first is on; Draft topic follows a complete brief."},
+    "draft_topic_flow": {"label": "Draft topic", "categories": ["content"], "start": "review", "description": "The Content Writer writes a calendar article from its research brief only: H1, SEO title, meta description, slug, focus and secondary keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before the draft is saved into the item's post (a command that fails keeps the item from being scheduled). Never publishes or approves. Add images to draft follows it."},
+    "add_images_to_draft_flow": {"label": "Add images to draft", "categories": ["content", "ai"], "start": "review", "description": "Plans and makes a drafted article's images with the site's image generation (cover, technical diagrams the site draws from the article's text, section illustrations) and records each image's alt text, caption, credit, size and how it was made. Never publishes or schedules."},
     "optimize_article_flow": {"label": "Optimize article", "categories": ["content", "seo"], "start": "review", "description": "The Optimization crew turns recommendations into a change set for a published article; the draft waits for review."},
     "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it. Starts only from an approval."},
     "weekly_recommendations_flow": {"label": "Weekly recommendations", "categories": ["seo", "content"], "start": "manual", "description": "Picks this week's articles to improve and starts an Optimize article run for each."},

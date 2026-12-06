@@ -273,6 +273,11 @@ const readySelect = () => sql`
  * are placed and an item that has its cover (one a person added, say) moves on.
  */
 async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, opts: { start: boolean } = { start: true }): Promise<void> {
+  const [topic] = rowsOf<{ id: string; fresh: boolean }>(
+    await db.execute(sql`select id, updated_at > now() - make_interval(secs => ${IMAGES_FLOW_GRACE_MS / 1000}) as fresh from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' and research_id is not null
+      and id = (select id from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' order by created_at desc limit 1)`),
+  );
+  if (topic) return checkDraftImages(db, item, topic, { start: opts.start });
   const { requestPipelineImages, settlePipelineImages, imagesNote } = await import("./images");
   if (!Array.isArray(item.brief?.images) && opts.start) {
     const requested = await requestPipelineImages(db, item, await actor());
@@ -313,6 +318,47 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, 
   } catch (err) {
     await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
   }
+}
+
+/** How long a draft waits for add_images_to_draft_flow to start before the tick plans its images itself. */
+export const IMAGES_FLOW_GRACE_MS = 10 * 60_000;
+
+/**
+ * Images of a draft written by draft_topic_flow (D-179): add_images_to_draft_flow plans them (seo_draft_images) and
+ * the tick follows them here. When that flow ended without planning (failed, timed out, cancelled) or never started
+ * within IMAGES_FLOW_GRACE_MS, the tick plans them itself, so a draft never waits for ever. Done when nothing is still
+ * being made and the post has its cover; only the cover is required, as on the Editorial Crew's path.
+ * `start: false` (D-184 pause with "also stop writing and images"): nothing is planned or started; finished images are
+ * still placed, and the item moves on once nothing is being made and it has a cover (one a person added, say).
+ */
+async function checkDraftImages(db: Db, item: Pick<ReadyRow, "id" | "post_id">, draft: { id: string; fresh: boolean }, opts: { start?: boolean } = {}): Promise<void> {
+  const start = opts.start ?? true;
+  const { draftImagesNote, listDraftImages, planDraftImages, settleDraftImages } = await import("./draft-images");
+  if (!(await listDraftImages(item.id, draft.id, db)).length) {
+    const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
+    if (!start && !cover?.featured) return noteOn(db, item.id, IMAGES_HELD_NOTE);
+    if (start) {
+      const [run] = rowsOf<{ status: string; run_id: string }>(
+        await db.execute(sql`select status, run_id::text from seo_flow_runs where flow_name = 'add_images_to_draft_flow' and (draft_id = ${draft.id}::uuid or inputs->>'draft_id' = ${draft.id}) order by started_at desc limit 1`),
+      );
+      const waiting = run ? ["queued", "running", "retrying"].includes(run.status) : draft.fresh;
+      if (waiting) return noteOn(db, item.id, "Waiting for add_images_to_draft_flow.");
+      await planDraftImages(item.id, { draftId: draft.id, runId: run?.run_id ?? null, db });
+    }
+  }
+  const settled = await settleDraftImages(item.id, { draftId: draft.id, db, start });
+  if (settled.pending > 0) {
+    if (!start && settled.pending === settled.waiting) return noteOn(db, item.id, IMAGES_HELD_NOTE);
+    return noteOn(db, item.id, `Waiting for ${settled.pending} image${settled.pending === 1 ? "" : "s"}.`);
+  }
+  const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
+  const detail = { draftId: draft.id, images: settled.images.map((i) => ({ id: i.id, assetType: i.assetType, position: i.position, status: i.status, mediaId: i.mediaId })) };
+  if (cover?.featured) {
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: draftImagesNote(settled.images), detail });
+    return;
+  }
+  const featured = settled.images.find((i) => i.assetType === "featured_image");
+  await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be generated: ${featured?.note ?? "no cover was planned"}`.slice(0, 500), detail });
 }
 
 /** Content: the same checks as publishing, no fact-check errors and no outline left. */

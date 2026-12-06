@@ -50,6 +50,13 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.weekly_candidates(5)
     await web.plan_links(UUID, [])
     await web.calendar_brief(UUID)
+    # D-179 research briefs and draft images
+    await web.save_research({})
+    await web.research_search({})
+    await web.latest_research(UUID)
+    await web.latest_research(UUID, UUID)
+    await web.plan_draft_images(UUID, {})
+    await web.settle_draft_images(UUID, {})
     # v4
     await web.run_job("gsc_sync", "2026-11-10", "schedule")
     await web.queue_next("rag_sync")  # D-171

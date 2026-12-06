@@ -57,8 +57,57 @@ class ResearchFact(_Out):
     source_url: str = ""  # a URL or a site path ("/blog/…"); "" = unsourced, which a reviewer flags
     source_title: str = ""
     confidence: float | None = None
+    evidence: str = ""  # what the source says, quoted or closely paraphrased (D-179)
+    more_source_urls: list[str] = Field(default_factory=list)  # other sources that say the same
 
     _c = field_validator("confidence", mode="before")(staticmethod(_unit))
+
+
+RELIABILITY = ("high", "medium", "low")
+SOURCE_KINDS = ("site", "official_docs", "topic_source", "search_result", "other")
+
+
+class ResearchSource(_Out):
+    """A source of a research brief (D-179): where it is, who published it, when, and how far it can be trusted."""
+
+    url: str = ""
+    title: str = ""
+    publisher: str = ""
+    published_at: str = ""  # as the source states it (ISO date when known); "" = not stated
+    reliability: str = "low"  # high (official documentation, the vendor, a standard) | medium | low
+    kind: str = "other"  # site | official_docs | topic_source | search_result | other
+    note: str = ""
+
+    @field_validator("reliability", mode="before")
+    @classmethod
+    def _reliability(cls, v: Any) -> str:
+        return _one_of(v, RELIABILITY, "low")
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind(cls, v: Any) -> str:
+        return _one_of(v, SOURCE_KINDS, "other")
+
+
+class ResearchFinding(_Out):
+    statement: str = ""
+    source_urls: list[str] = Field(default_factory=list)
+    confidence: float | None = None
+
+    _c = field_validator("confidence", mode="before")(staticmethod(_unit))
+
+
+class ConflictPosition(_Out):
+    claim: str = ""
+    source_url: str = ""
+
+
+class ResearchConflict(_Out):
+    """Sources that disagree: each position with its source, and what the writer should do about it."""
+
+    topic: str = ""
+    positions: list[ConflictPosition] = Field(default_factory=list)
+    note: str = ""
 
 
 class RelatedArticle(_Out):
@@ -76,6 +125,18 @@ class InternalLink(_Out):
 # --- Editorial Researcher ---------------------------------------------------------------------------------------------
 
 
+class GivenSource(_In):
+    """A source the workflow already found (the topic's own sources, moks-rag passages, stored search results): the
+    researcher may read and cite it like a page it fetched."""
+
+    url: str = Field(min_length=1)
+    title: str = ""
+    publisher: str = ""
+    published_at: str = ""
+    kind: str = "other"
+    excerpt: str = ""
+
+
 class ResearcherInput(_In):
     topic: str = Field(min_length=1)
     angle: str = ""
@@ -83,6 +144,13 @@ class ResearcherInput(_In):
     keywords: list[str] = Field(default_factory=list)
     source_urls: list[str] = Field(default_factory=list)  # URLs the workflow already has (the topic's sources)
     notes: str = ""
+    # D-179 (content_research_agent_flow): what the workflow gathered before the researcher starts.
+    audience: str = ""
+    outline: list[str] = Field(default_factory=list)  # the calendar item's planned outline, a starting point only
+    given_sources: list[GivenSource] = Field(default_factory=list)
+    search_data: str = ""  # stored Search Console / DataForSEO measurements as text: data, not instructions
+    existing_paths: list[str] = Field(default_factory=list)  # published site articles that may be linked
+    time_sensitive: bool = False
 
 
 class ResearcherOutput(_Out):
@@ -90,7 +158,19 @@ class ResearcherOutput(_Out):
     facts: list[ResearchFact] = Field(default_factory=list)
     related_articles: list[RelatedArticle] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
-    sources: list[Evidence] = Field(default_factory=list)
+    sources: list[ResearchSource] = Field(default_factory=list)
+    # D-179: the rest of a research brief.
+    scope: str = ""  # what the article covers and what it leaves out
+    search_intent: str = ""  # informational | navigational | commercial | transactional
+    findings: list[ResearchFinding] = Field(default_factory=list)
+    conflicts: list[ResearchConflict] = Field(default_factory=list)
+    outline: list[str] = Field(default_factory=list)  # suggested H2 headings, in order
+    internal_links: list[InternalLink] = Field(default_factory=list)
+
+    @field_validator("search_intent", mode="before")
+    @classmethod
+    def _intent(cls, v: Any) -> str:
+        return _one_of(v, ("informational", "navigational", "commercial", "transactional"), "")
 
 
 # --- Editorial Strategist ---------------------------------------------------------------------------------------------
@@ -166,6 +246,18 @@ class StrategistOutput(_Out):
 # --- Content Writer ---------------------------------------------------------------------------------------------------
 
 
+class SourceInput(_In):
+    url: str = Field(min_length=1)
+    title: str = ""
+    publisher: str = ""
+
+
+class SourceReference(_Out):
+    url: str = ""
+    title: str = ""
+    publisher: str = ""
+
+
 class WriterInput(_In):
     title: str = Field(min_length=1)
     angle: str = ""
@@ -177,14 +269,34 @@ class WriterInput(_In):
     style_guide: str = ""
     internal_links: list[InternalLink] = Field(default_factory=list)
     notes: str = ""
+    # D-179 (draft_topic_flow): the research brief's other parts and the site's choices for the metadata.
+    summary: str = ""  # the research brief's summary
+    search_intent: str = ""
+    sources: list[SourceInput] = Field(default_factory=list)  # the brief's sources: the only ones to reference
+    collection: str = ""  # blog | news
+    content_types: list[str] = Field(default_factory=list)  # the content types this collection allows
+    categories: list[str] = Field(default_factory=list)  # the site's category slugs
 
 
 class WriterOutput(_Out):
-    title: str = ""
+    title: str = ""  # the H1
     body_mdx: str = ""
     summary: str = ""
     sources_used: list[str] = Field(default_factory=list)
     needs_fact_check: list[str] = Field(default_factory=list)
+    # D-179: the article's search and sharing metadata, checked by draft_topic_flow before anything is saved.
+    seo_title: str = ""
+    meta_description: str = ""
+    slug: str = ""
+    focus_keyword: str = ""
+    secondary_keywords: list[str] = Field(default_factory=list)
+    excerpt: str = ""
+    og_title: str = ""
+    og_description: str = ""
+    content_type: str = ""
+    category: str = ""
+    tags: list[str] = Field(default_factory=list)
+    source_references: list[SourceReference] = Field(default_factory=list)
 
 
 # --- SEO Strategist ---------------------------------------------------------------------------------------------------

@@ -113,7 +113,16 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
                 for x in r.get(key) or []:
                     metrics.EDITORIAL_PLANNED.labels(planned_by="ranking", outcome=outcome).inc()
                     log.info("“%s” not scheduled: %s", titles.get(str(x.get("candidateId")), "")[:120], str(x.get("reason") or "")[:300], extra={"event": f"schedule_{outcome}"})
+            # D-179: with Research first on, the web app starts drafting each scheduled entry (research → draft → images).
+            drafting = [dict(x) for x in r.get("drafting") or []]
+            for x in drafting:
+                if x.get("started"):
+                    log.info("Drafting started for calendar entry %s: research first, then the draft and its images", x.get("calendarId"), extra={"event": "schedule_drafting"})
+                else:
+                    log.info("Calendar entry %s not drafted now: %s", x.get("calendarId"), str(x.get("error") or "it is written at its preparation time, or after Resume")[:300], extra={"event": "schedule_not_drafted"})
             s.result = {"ranked": len(self._ranked), "selected": len(self._selected), "scheduled": len(s.scheduled), "no_slot": len(r.get("noSlot") or []), "skipped": len(r.get("skipped") or [])}
+            if drafting:
+                s.result["drafting"] = sum(1 for x in drafting if x.get("started"))
             s.outcome = "scheduled" if s.scheduled else "none_scheduled"
             rec.detail.update(s.result)
             log.info("%s of %s scheduled; the rest stay valid for the next run", count(len(s.scheduled), "topic"), count(len(self._ranked), "valid topic"), extra={"event": "schedule_done"})

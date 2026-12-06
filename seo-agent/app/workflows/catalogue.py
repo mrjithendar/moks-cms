@@ -20,8 +20,54 @@ from .definition import EventTrigger, RetryPolicy, WorkflowDefinition
 # model, no moks-rag. Their pods get neither credential (least privilege, docs/seo/EXECUTION.md "Credentials").
 _WEB_JOB_FLOWS = sorted({*JOB_FLOW_CLASSES, *QUEUE_FLOW_CLASSES, "backup_flow"})
 
-DECLARED: tuple[WorkflowDefinition, ...] = tuple(
-    WorkflowDefinition(name, description="Runs the web app's own job: no model, no moks-rag.", credentials=frozenset()) for name in _WEB_JOB_FLOWS
+
+def _draft_ids(run: Mapping[str, Any]) -> dict[str, Any]:
+    i = run.get("inputs") or {}
+    return {k: i[k] for k in ("calendar_id", "draft_id", "article_id") if i.get(k)}
+
+
+def _after_research(run: Mapping[str, Any]) -> dict[str, Any] | None:
+    """draft_topic_flow writes only from a complete brief (an insufficient one stopped the item already)."""
+    out = run.get("outputs") or {}
+    if out.get("outcome") != "research_complete":
+        return None
+    rid = (out.get("result") or {}).get("research_id")
+    return {**_draft_ids(run), **({"research_id": rid} if rid else {})}
+
+
+def _after_draft(run: Mapping[str, Any]) -> dict[str, Any] | None:
+    """add_images_to_draft_flow once the draft is saved into its post."""
+    return _draft_ids(run) if (run.get("outputs") or {}).get("outcome") == "draft_ready" else None
+
+
+# Research-first drafting (D-179). Each one starts the next; none is retried automatically: research and writing call
+# a model (a second attempt costs again), and the images flow starts image jobs. Generate draft starts the chain again.
+_RESEARCH_DRAFTING = (
+    WorkflowDefinition(
+        "content_research_agent_flow",
+        version="1",
+        description="Researches a calendar topic and stores a research brief; writes no article.",
+        credentials=frozenset({"llm", "rag"}),
+    ),
+    WorkflowDefinition(
+        "draft_topic_flow",
+        version="1",
+        description="Writes a calendar article from its research brief and saves it into the item's draft post.",
+        credentials=frozenset({"llm"}),  # the writer reads the brief and the site through the web app, not moks-rag
+        after=(EventTrigger("content_research_agent_flow", inputs=_after_research),),
+    ),
+    WorkflowDefinition(
+        "add_images_to_draft_flow",
+        version="1",
+        description="Plans and makes the images of a drafted article through the web app's image generation; no model call of its own.",
+        credentials=frozenset(),
+        after=(EventTrigger("draft_topic_flow", inputs=_after_draft),),
+    ),
+)
+
+DECLARED: tuple[WorkflowDefinition, ...] = (
+    *(WorkflowDefinition(name, description="Runs the web app's own job: no model, no moks-rag.", credentials=frozenset()) for name in _WEB_JOB_FLOWS),
+    *_RESEARCH_DRAFTING,
 )
 
 

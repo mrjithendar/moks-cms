@@ -227,7 +227,7 @@ def test_strategist_gets_exactly_one_decision_per_topic_with_known_evidence_only
 def test_other_postprocessors() -> None:
     seen = Seen(fetched=frozenset({"https://kubernetes.io/docs/a"}))
     r = AGENTS["researcher"].postprocess(  # type: ignore[misc]
-        s.ResearcherOutput(facts=[s.ResearchFact(claim="real", source_url="https://kubernetes.io/docs/a"), s.ResearchFact(claim="made up", source_url="https://nowhere.example.com", source_title="X")], sources=[s.Evidence(url="https://nowhere.example.com")]),
+        s.ResearcherOutput(facts=[s.ResearchFact(claim="real", source_url="https://kubernetes.io/docs/a"), s.ResearchFact(claim="made up", source_url="https://nowhere.example.com", source_title="X")], sources=[s.ResearchSource(url="https://nowhere.example.com")]),
         s.ResearcherInput(topic="t"),
         seen,
     )

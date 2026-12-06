@@ -412,6 +412,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     rows: [
       r("Independent sources for an article", "Distinct sites the research read before writing. Empty: no minimum; the reviewer still flags unsourced claims.", "empty (no minimum)"),
       r("Independent sources for time-sensitive news", "Also counts the outlets that reported the story. Empty: the article minimum, and at least one source: news is never written from nothing.", "empty"),
+      r("Research first, then write from the research", "D-179. On: a calendar draft runs Content research (a stored brief with sources, verified claims, conflicts and gaps), then Draft topic (the article and its search fields from that brief only), then Add images to draft (cover, diagrams, illustrations, each with its alt text, caption and credit). Off: the Editorial crew researches and writes in one run. Improve and regenerate always use the Editorial crew. Nothing is published either way.", "off"),
     ],
   },
   {

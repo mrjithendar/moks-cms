@@ -1,0 +1,497 @@
+/**
+ * D-179 research-first drafting, the web app's side: research briefs (persistence, source attribution), the draft
+ * written from one (handoff into the post), the drafting switch, and the images of such a draft (plan, metadata,
+ * placement, failures, the pipeline, retry, rollback).
+ *
+ * Mocked vs live:
+ * - REAL: PGlite Postgres with every migration (0076 included), the research, handoff, draft-images, pipeline and
+ *   orchestrate code, image job creation (media_generation_job rows) and the post updates.
+ * - MOCKED: the SEO agent (fetch stub: kickoffs are recorded, nothing runs), LiteLLM's model list (fetch stub), R2
+ *   (fakeR2) and the infographic renderer (stores a media row). Finished image jobs are simulated by writing the rows
+ *   image_generation_flow would write (media, image_generation, job completed).
+ * - NOT COVERED HERE: the agent's flows (seo-agent/tests/test_research_drafting.py), real image models, a real cluster.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb, schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { fakeR2 } from "./fake-r2";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+const r2 = fakeR2();
+vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
+vi.mock("@/lib/infographics/service", () => ({
+  saveInfographic: async (_actor: unknown, body: { spec: { title: string } }) => {
+    const db = await getDb();
+    const [m] = await db.insert(schema.media).values({ filename: "infographic.png", contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 900, width: 1200, height: 800, alt: `Infographic: ${body.spec.title}` }).returning();
+    return { mediaId: m!.id, src: `/media/${m!.id}/infographic.png`, width: 1200, height: 800, alt: `Infographic: ${body.spec.title}` };
+  },
+}));
+
+const briefs = await import("@/lib/editorial/research-briefs");
+const research = await import("@/lib/editorial/research");
+const draftImages = await import("@/lib/editorial/draft-images");
+const images = await import("@/lib/editorial/images");
+const pipeline = await import("@/lib/editorial/pipeline");
+const handoff = await import("@/lib/seo-intel/handoff");
+const callbacks = await import("@/lib/seo-agent/callbacks");
+const orchestrate = await import("@/lib/seo-agent/orchestrate");
+const cal = await import("@/lib/seo-intel/calendar");
+const editorialSettings = await import("@/lib/editorial/settings");
+const { IMAGES_HELD_NOTE } = await import("@/lib/editorial/policy");
+
+const ADMIN = { id: "admin", role: "admin" as const, label: "admin@example.com" };
+const DOC = "https://cert-manager.io/docs/usage/certificate/";
+const NOW = new Date("2027-06-15T04:30:00Z");
+let db: Db;
+let kickoffs: { path: string; body: Record<string, unknown> }[] = [];
+const env = { ...process.env };
+
+beforeEach(async () => {
+  db = await freshDb();
+  kickoffs = [];
+  process.env.SEO_ORCHESTRATOR = "crewai";
+  process.env.SEO_AGENT_URL = "http://agent.test";
+  process.env.SEO_AGENT_TOKEN = "test-token";
+  process.env.LITELLM_BASE_URL = "http://litellm.test:4000/v1";
+  process.env.LITELLM_API_KEY = "sk-test-virtual-key-0123456789";
+  delete process.env.SITE_URL;
+  await db.insert(schema.user).values({ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" });
+  await db.insert(schema.authorProfile).values({ userId: "admin", slug: "admin", displayName: "Admin" });
+  await db.insert(schema.post).values({ collection: "blog", slug: "cert-manager-lets-encrypt", title: "cert-manager and Let's Encrypt", description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "## Section\n\nSome text.", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "published", publishedAt: new Date("2026-10-29T00:00:00Z"), authorId: "admin" });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const u = new URL(String(url));
+    if (u.hostname === "litellm.test" && u.pathname.endsWith("/model/info")) {
+      return Response.json({ data: [{ model_name: "moks-cms-image", model_info: { mode: "image_generation", supported_endpoints: ["/v1/images/generations"], media_controls: { sizes: ["1024x1024", "1536x1024"], max_n: 1 } }, litellm_params: { model: "gemini/gemini-3.1-flash-image" } }] });
+    }
+    if (u.hostname === "litellm.test") return Response.json({ data: [] });
+    kickoffs.push({ path: u.pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
+    return new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } });
+  });
+});
+afterEach(() => {
+  setDbForTests(undefined);
+  process.env = { ...env };
+  vi.unstubAllGlobals();
+});
+
+/** A calendar item with its outline post and an agent-owned new_article draft (what runEditorialCrew reserves). */
+async function itemWithDraft(brief: Record<string, unknown> = {}) {
+  const id = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates", category: "kubernetes" }, { source: "discovery", brief }))!;
+  const { postId } = await cal.createDraftFromItem(id, ADMIN);
+  const [p] = rowsOf<{ body: string; version: number }>(await db.execute(sql`select body, version from post where id = ${postId}`));
+  const [d] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, base_snapshot)
+      values (${postId}, 'blog', 'new_article', 'calendar', 'generating', ${p!.version}, ${id}, ${JSON.stringify({ body: p!.body })}::jsonb) returning id`),
+  );
+  await db.execute(sql`update seo_drafts set thread_id = id where id = ${d!.id}`);
+  return { id, postId, draftId: d!.id };
+}
+
+const brief = (calendarId: string, over: Record<string, unknown> = {}) => ({
+  calendarId,
+  runId: "run-research-1",
+  status: "complete",
+  topic: "Rotating cert-manager certificates",
+  scope: "Renewal and verification; not issuer setup.",
+  searchIntent: "informational",
+  summary: "cert-manager renews certificates before they expire.",
+  findings: [{ statement: "Renewal is automatic", sourceIds: ["s1"], confidence: 0.9 }],
+  claims: [
+    { id: "c1", claim: "cert-manager renews at two thirds of the duration", evidence: "renewBefore defaults to a third", sourceIds: ["s1"], verified: true, confidence: 0.9 },
+    { id: "c2", claim: "Rests only on an unpublished page", sourceIds: ["s3"], verified: true },
+    { id: "c3", claim: "Setup is covered on the site", sourceIds: ["s5", "s2"], verified: true },
+  ],
+  sources: [
+    { id: "s1", url: DOC, title: "Certificate resource", publisher: "cert-manager", publishedAt: "2026-11-30", reliability: "high", kind: "official_docs" },
+    { id: "s2", url: "/blog/cert-manager-lets-encrypt/", title: "cert-manager and Let's Encrypt", kind: "site", reliability: "high" },
+    { id: "s3", url: "/blog/not-published", title: "Draft" },
+    { id: "s4", url: "javascript:alert(1)", title: "Bad" },
+    { id: "s5", url: `${DOC}#renewal`, title: "Certificate resource, renewal" },
+  ],
+  conflicts: [{ topic: "Default window", positions: [{ claim: "a third", sourceIds: ["s1"] }, { claim: "30 days", sourceIds: ["s4"] }], note: "Docs win" }],
+  gaps: ["How often clusters rotate"],
+  outline: ["Why rotate", "How cert-manager renews", "Verify"],
+  internalLinks: [{ path: "/blog/cert-manager-lets-encrypt", anchor: "cert-manager and Let's Encrypt" }, { path: "/blog/nope" }],
+  model: { agent: "editorial_intelligence.researcher", model_alias: "cms-primary" },
+  ...over,
+});
+
+// --- research briefs ---------------------------------------------------------------------------------------------------
+
+describe("research briefs: source attribution (pure)", () => {
+  it("keeps only real URLs and published site paths, merges one source listed twice and never verifies an unsourced claim", () => {
+    const parsed = briefs.saveResearchSchema.parse(brief("00000000-0000-4000-8000-000000000001"));
+    const { brief: b, sources, attribution } = briefs.attribute(parsed, new Set(["/blog/cert-manager-lets-encrypt"]), NOW);
+    expect(sources.map((s) => [s.id, s.url, s.kind])).toEqual([
+      ["s1", DOC, "official_docs"],
+      ["s2", "/blog/cert-manager-lets-encrypt", "site"],
+    ]);
+    expect(sources[0]).toMatchObject({ publishedAt: "2026-11-30T00:00:00.000Z", accessedAt: NOW.toISOString(), reliability: "high" });
+    expect(attribution.dropped.sources.map((d) => d.why)).toEqual(["no published article on this site has that path", "not an http(s) URL or a site path"]);
+    expect(b.claims.map((c) => [c.id, c.sourceIds, c.verified])).toEqual([
+      ["c1", ["s1"], true],
+      ["c2", [], false],
+      ["c3", ["s1", "s2"], true], // the #renewal copy of s1 is s1
+    ]);
+    expect(attribution.unverified).toEqual(["Rests only on an unpublished page"]);
+    expect(b.internalLinks.map((l) => l.path)).toEqual(["/blog/cert-manager-lets-encrypt"]);
+    expect(b.conflicts[0]!.positions.map((p) => p.sourceIds)).toEqual([["s1"], []]);
+    expect(briefs.independentSources(b.claims, sources)).toBe(2); // cert-manager.io and this site
+    expect(briefs.requiredSources({ minSources: null, minSourcesNews: null }, false)).toBe(0);
+    expect(briefs.requiredSources({ minSources: 2, minSourcesNews: null }, true)).toBe(2);
+    expect(briefs.requiredSources({ minSources: null, minSourcesNews: null }, true)).toBe(1);
+  });
+});
+
+describe("research briefs: persistence", () => {
+  it("stores one brief per run, downgrades it below the owner's minimum, and serves the latest", async () => {
+    const { id } = await itemWithDraft();
+    await research.saveResearchSettings({ minSources: 3, minSourcesNews: null }, "admin");
+    const first = await callbacks.calendarBrief(id).then(() => briefs.saveResearch(brief(id)));
+    expect(first).toMatchObject({ status: "insufficient", required: 3, independent: 2, sources: 2, claims: 3, verified: 2 });
+    expect(first.error).toMatch(/^Research insufficient: 2 independent source\(s\)/);
+    await research.saveResearchSettings({ minSources: 2, minSourcesNews: null }, "admin");
+    const again = await briefs.saveResearch(brief(id)); // the same run retried: the same row
+    expect(again).toMatchObject({ researchId: first.researchId, status: "complete" });
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_research`))[0]!.n).toBe(1);
+    const latest = (await briefs.getLatestResearch(id))!;
+    expect(latest).toMatchObject({ id: first.researchId, status: "complete", scope: "Renewal and verification; not issuer setup.", searchIntent: "informational", gaps: ["How often clusters rotate"] });
+    expect(latest.sources.map((s) => s.url)).toEqual([DOC, "/blog/cert-manager-lets-encrypt"]);
+    expect(latest.claims.find((c) => c.id === "c1")).toMatchObject({ evidence: "renewBefore defaults to a third", verified: true });
+    expect((latest.searchData.attribution as { dropped: { links: string[] } }).dropped.links).toEqual(["/blog/nope"]);
+    await expect(briefs.researchLatestCallback("00000000-0000-4000-8000-000000000009", new URLSearchParams())).rejects.toMatchObject({ status: 404 });
+    await expect(briefs.saveResearch({ ...brief(id), calendarId: "00000000-0000-4000-8000-000000000009" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("answers search questions from stored data only and says what is missing", async () => {
+    const { id } = await itemWithDraft();
+    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, main_intent, fetched_at) values ('cert-manager renew', 2840, 'en', 320, 41, 1.2, 'informational', now())`);
+    const r = await briefs.researchSearchCallback({ calendarId: id, keyword: "cert-manager renew" });
+    expect(r.keywordMetrics).toEqual([expect.objectContaining({ query: "cert-manager renew", searchVolume: 320, keywordDifficulty: 41, source: "DataForSEO (stored)" })]);
+    expect(r.serp).toBeNull();
+    expect(r.notes.join(" ")).toContain("No live DataForSEO request is made");
+    expect(kickoffs).toEqual([]); // nothing was bought
+  });
+});
+
+// --- drafting switch -----------------------------------------------------------------------------------------------------
+
+describe("the drafting switch (D-179)", () => {
+  it("is off by default, survives saving the source minimums, and starts research only for calendar drafts", async () => {
+    expect(await orchestrate.draftingFlow("calendar")).toBe("new_article_flow");
+    await research.saveResearchSettings({ researchFlows: true }, "admin");
+    await research.saveResearchSettings({ minSources: 2, minSourcesNews: null }, "admin"); // an older form without the switch
+    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researchFlows: true });
+    expect(await orchestrate.draftingFlow("calendar")).toBe("content_research_agent_flow");
+    expect(await orchestrate.draftingFlow("improve")).toBe("new_article_flow"); // the rollback path stays for Improve
+    const id = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates", category: "kubernetes" }, { source: "manual" }))!;
+    const r = await orchestrate.draftNewArticle(id, ADMIN);
+    expect(r).toMatchObject({ orchestrator: "crewai", flow: "content_research_agent_flow" });
+    const k = kickoffs.find((x) => x.path.endsWith("/content_research_agent_flow/kickoff"))!;
+    expect(k.body.inputs).toEqual({ calendar_id: id, draft_id: "draftId" in r ? r.draftId : undefined, article_id: r.postId });
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null }); // the switch is not the agent's business
+  });
+});
+
+// --- the draft written from research -------------------------------------------------------------------------------------
+
+const BODY = [
+  "cert-manager renews a certificate before it expires, and the moment is decided by the Certificate resource.",
+  "",
+  "## Why rotate",
+  "",
+  "Short-lived certificates limit the damage of a leaked key. Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure; 3 failed renewals in a row page the on-call engineer.",
+  "",
+  "## How cert-manager renews",
+  "",
+  ...Array(5).fill("The controller compares the certificate's notAfter with renewBefore and issues a new CertificateRequest through the same issuer, so the Secret is replaced in place and pods that watch it reload the key."),
+  "",
+  "## Verify",
+  "",
+  "Check the Certificate's Ready condition and the Secret's new notAfter date.",
+].join("\n");
+
+const topicDoc = (researchId: string, over: Record<string, unknown> = {}) => ({
+  flow: "draft_topic_flow",
+  research_id: researchId,
+  title: "How cert-manager renews certificates",
+  seo_title: "cert-manager renew: how certificate renewal works",
+  meta_description: "How cert-manager renew works: when certificates are renewed, what changed in 1.16, and how to verify a renewal in your cluster.",
+  slug: "cert-manager-renew-certificates",
+  focus_keyword: "cert-manager renew",
+  secondary_keywords: ["certificate rotation"],
+  excerpt: "When cert-manager renews a certificate, what decides the moment, and how to check that it worked.",
+  body_mdx: BODY,
+  og_title: "How cert-manager renews certificates",
+  og_description: "When cert-manager renews a certificate and how to check that it worked in your own cluster.",
+  canonical_url: "https://jithendar.com/blog/cert-manager-renew-certificates",
+  schema_type: "BlogPosting",
+  content_type: "analysis",
+  category: "kubernetes",
+  tags: ["cert-manager", "tls", "cert-manager"],
+  source_references: [{ title: "Certificate resource", url: DOC, publisher: "cert-manager" }],
+  sources: [{ title: "Certificate resource", url: DOC, publisher: "cert-manager" }],
+  topic: { original: { title: "Rotating cert-manager certificates" }, improved: { title: "How cert-manager renews certificates" } },
+  ...over,
+});
+
+async function drafted() {
+  const { id, postId, draftId } = await itemWithDraft();
+  await db.execute(sql`update post set tags = '{}' where id = ${postId}`); // a post without tags takes the draft's
+  const { researchId } = await briefs.saveResearch(brief(id));
+  await callbacks.saveDraft(draftId, { kind: "new_article", document: topicDoc(researchId), changes: [], threadId: draftId, researchId });
+  return { id, postId, draftId, researchId };
+}
+
+const postRow = async (postId: string) =>
+  rowsOf<Record<string, unknown>>(await db.execute(sql`select title, slug, description, seo_title, seo_description, focus_keyphrase, social_title, social_description, content_type, tags, sources, canonical_url, featured_image, body from post where id = ${postId}`))[0]!;
+
+describe("drafting after scheduling (the owner's note: when schedule_topic finishes, draft the scheduled topic)", () => {
+  async function validTopic(title: string) {
+    const discovery = await import("@/lib/editorial/discovery");
+    const flows = await import("@/lib/editorial/topic-flows");
+    const { createdIds } = await discovery.saveCandidates({ runId: `disc-${title.length}`, candidates: [{ title, summary: "Original summary", keywords: ["cert-manager"], sources: [{ kind: "news" as const, ref: title, url: "https://example.org/a" }], signals: { news_source_count: 2 } }] });
+    const id = createdIds[0]!;
+    await flows.validationClaimCallback({ runId: "v", limit: 10, candidateIds: [id] }, NOW);
+    await flows.validationResultCallback({ runId: "v", results: [{ candidateId: id, outcome: "valid", improvedTitle: `${title}: improved`, improvedDescription: "Improved description.", angle: "How renewal works", audience: "Platform engineers", keywords: ["cert-manager"], score: 0.8, scores: { audience_relevance: 0.9 }, explanation: "Worth an article.", evidence: [{ url: DOC, title: "Certificate resource", note: "" }], model: { execution_id: "e1", model_alias: "cms-primary" } }] }, NOW);
+    return { id, flows };
+  }
+  const commit = (flows: typeof import("@/lib/editorial/topic-flows"), id: string) => flows.scheduleCommitCallback({ runId: `s-${id}`, method: "weights-v1", ranked: [{ candidateId: id, score: 0.9, factors: {}, contributions: {}, penalties: [], explanation: "Rank 1" }], selected: [id] }, NOW);
+
+  it("starts research for each scheduled topic when Research first is on, and nothing when it is off", async () => {
+    const off = await validTopic("cert-manager renewal windows explained");
+    const r0 = await commit(off.flows, off.id);
+    expect(r0.scheduled).toHaveLength(1);
+    expect(r0.drafting).toEqual([]); // off: as D-178 left it
+    expect(kickoffs).toEqual([]);
+
+    await research.saveResearchSettings({ researchFlows: true }, "admin");
+    const on = await validTopic("cert-manager certificate rotation in practice");
+    const r1 = await commit(on.flows, on.id);
+    const calendarId = r1.scheduled[0]!.calendarId;
+    expect(r1.drafting).toEqual([{ calendarId, started: true }]);
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/content_research_agent_flow/kickoff"]);
+    expect(kickoffs[0]!.body).toMatchObject({ inputs: { calendar_id: calendarId } });
+    // The item is drafting, with its CMS draft post (never published).
+    const [item] = rowsOf<{ status: string; post_id: string | null }>(await db.execute(sql`select status, post_id from seo_editorial_calendar where id = ${calendarId}`));
+    expect(item!.status).toBe("drafting");
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${item!.post_id}`))[0]!.status).toBe("draft");
+  });
+});
+
+describe("a draft written from research goes into its post", () => {
+  it("fills the post's search fields, keeps the research link, starts no cover job and never writes the canonical", async () => {
+    const { id, postId, draftId, researchId } = await drafted();
+    const p = await postRow(postId);
+    expect(p).toMatchObject({
+      title: "How cert-manager renews certificates",
+      slug: "cert-manager-renew-certificates",
+      description: "When cert-manager renews a certificate, what decides the moment, and how to check that it worked.",
+      seo_title: "cert-manager renew: how certificate renewal works",
+      seo_description: topicDoc(researchId).meta_description,
+      focus_keyphrase: "cert-manager renew",
+      social_title: "How cert-manager renews certificates",
+      content_type: "analysis",
+      canonical_url: null,
+      featured_image: null,
+    });
+    expect(p.tags).toEqual(["cert-manager", "tls"]);
+    expect(p.sources).toEqual([{ title: "Certificate resource", url: DOC, publisher: "cert-manager" }]);
+    expect(String(p.body)).toContain("## How cert-manager renews");
+    expect(rowsOf<{ research_id: string; status: string }>(await db.execute(sql`select research_id, status from seo_drafts where id = ${draftId}`))[0]).toEqual({ research_id: researchId, status: "superseded" });
+    expect(kickoffs.filter((k) => k.path.endsWith("/image_generation_flow/kickoff"))).toEqual([]); // add_images_to_draft_flow makes them
+    const [ev] = rowsOf<{ note: string; actor: string; detail: { researchId: string } }>(await db.execute(sql`select note, actor, detail from seo_calendar_events where calendar_id = ${id} and state = 'article_drafted' order by id desc limit 1`));
+    expect(ev).toMatchObject({ note: "Images: add_images_to_draft_flow.", actor: "draft_topic_flow", detail: { researchId } });
+  });
+
+  it("never replaces what an editor set, and never switches to a type that needs sources it lacks (pure)", () => {
+    const doc = topicDoc("r", { content_type: "curated", source_references: [], focus_keyword: "x".repeat(101), og_description: "short" });
+    const kept = handoff.topicDraftPatch(doc, { collection: "blog", seoTitle: "Mine", focusKeyphrase: "mine", socialTitle: "Mine too", socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: [] });
+    expect(kept).toEqual({});
+    expect(handoff.topicDraftPatch(topicDoc("r", { content_type: "news" }), { collection: "blog", seoTitle: null, focusKeyphrase: null, socialTitle: null, socialDescription: null, contentType: "tutorial", tags: [], sources: [] }).contentType).toBeUndefined(); // news is not a blog type
+    expect(handoff.topicDraftSlug({ slug: "Bad Slug" }, "How cert-manager renews")).toBe("how-cert-manager-renews");
+    expect(handoff.topicDraftDescription({ excerpt: "too short" }, "the meta")).toBe("the meta");
+    expect(handoff.isTopicDraft({}, null)).toBe(false);
+    expect(handoff.isTopicDraft({ flow: "draft_topic_flow" })).toBe(true);
+  });
+});
+
+// --- the draft's images ---------------------------------------------------------------------------------------------------
+
+describe("a failed lab check keeps a research draft from being scheduled", () => {
+  it("stops at validation_failed on the draft's error flag (the owner's spec: facts failed, do not schedule)", async () => {
+    const { id, postId, draftId } = await drafted();
+    // draft_topic_flow's lab step turned a failing command into an error flag; the validate callback saved it on the draft.
+    await db.execute(sql`update seo_drafts set flags = ${JSON.stringify([{ code: "needs_fact_check", severity: "error", message: "openssl x509 --bad: Ephemeral lab (sandbox) failed with exit 1" }])}::jsonb where id = ${draftId}`);
+    const [m] = await db.insert(schema.media).values({ filename: "cover.png", contentType: "image/png", storageKey: "test/cover.png", storageBackend: "r2", sizeBytes: 1000, width: 1536, height: 1024, alt: "A certificate timeline" }).returning();
+    await db.execute(sql`update post set featured_image = ${JSON.stringify({ src: `/media/${m!.id}/cover.png`, alt: "A certificate timeline" })}::jsonb where id = ${postId}`);
+    await db.execute(sql`update seo_editorial_calendar set pipeline_state = 'images_generated' where id = ${id}`);
+    await pipeline.editorialTick(NOW);
+    const [st] = rowsOf<{ pipeline_state: string; pipeline_note: string }>(await db.execute(sql`select pipeline_state, pipeline_note from seo_editorial_calendar where id = ${id}`));
+    expect(st!.pipeline_state).toBe("validation_failed");
+    expect(st!.pipeline_note).toContain("The draft has 1 fact-check error(s).");
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${postId}`))[0]!.status).toBe("draft");
+  });
+});
+
+describe("alt text and the image plan (pure)", () => {
+  it("flags alt text that is empty, too long, starts with 'image of', or reads like a keyword list", () => {
+    expect(draftImages.altTextIssues("Diagram of a certificate being renewed before expiry", ["cert-manager renew"])).toEqual([]);
+    expect(draftImages.altTextIssues("", [])).toEqual([expect.stringMatching(/no alt text/i)]);
+    expect(draftImages.altTextIssues("Image of a lock", [])).toEqual([expect.stringMatching(/image of/i)]);
+    expect(draftImages.altTextIssues("x".repeat(160), []).join(" ")).toMatch(/150/);
+    expect(draftImages.altTextIssues("cert-manager renew, cert-manager renew tls, kubernetes certificate rotation", ["cert-manager renew", "kubernetes certificate rotation", "tls"]).length).toBeGreaterThan(0);
+  });
+
+  it("plans the cover first, then diagrams and illustrations in section order, and records images already in the body", () => {
+    const body = `${BODY}\n\n## Extra\n\n![Existing](/media/00000000-0000-4000-8000-000000000000/x.png)`;
+    const plan = draftImages.planImages(body, { articleImages: 1, infographics: 1 }, null);
+    expect(plan.map((p) => [p.position, p.assetType, p.section?.heading ?? null])).toEqual([
+      [0, "featured_image", null],
+      [1, "technical_diagram", "Why rotate"], // the data-richest section
+      [2, "supporting_illustration", "How cert-manager renews"], // the longest other one
+      [3, "inline_image", "Extra"],
+    ]);
+    expect(draftImages.planImages(body, { articleImages: null, infographics: null }, "/media/x/cover.png")[0]).toMatchObject({ assetType: "featured_image", src: "/media/x/cover.png" });
+  });
+});
+
+/** Finish an image job the way image_generation_flow does: a kept media row, its generation row, the job completed. */
+/** Images waiting to start were last asked for long enough ago that the next settle asks again (database clock). */
+const waited = (draftId: string) => db.execute(sql`update seo_draft_images set updated_at = now() - interval '1 hour' where draft_id = ${draftId} and job_id is null`);
+
+async function finish(jobId: string, alt: string, model = "gemini") {
+  const [m] = await db.insert(schema.media).values({ filename: `${crypto.randomUUID()}.png`, contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 812_000, width: 1536, height: 1024, alt, title: "Renewal", caption: "How renewal works", description: "A drawn renewal timeline", aiGenerated: true }).returning();
+  await db.execute(sql`insert into image_generation (user_id, model, aspect_ratio, image_size, prompt_sha256, prompt_chars, status, media_id, job_id, attempt, variant, prompt) values ('admin', ${model}, '3:2', '1K', 'x', 100, 'kept', ${m!.id}, ${jobId}, 1, 0, 'a renewal timeline')`);
+  await db.execute(sql`update media_generation_job set status = 'completed', completed_at = now() where id = ${jobId}`);
+  return m!;
+}
+
+describe("images of a draft written from research", () => {
+  it("plans once, makes each image, records its metadata, puts it in place and keeps the diagram's source", async () => {
+    await images.saveImagesSettings({ articleImages: 1, infographics: 1 }, "admin");
+    const { id, postId, draftId } = await drafted();
+    const planned = await draftImages.planDraftImages(id, { draftId, runId: "run-images-1" });
+    expect(planned.planned).toBe(true);
+    expect(planned.images.map((i) => [i.position, i.assetType, i.status, i.section?.heading ?? null, Boolean(i.jobId)])).toEqual([
+      [0, "featured_image", "requested", null, true],
+      [1, "technical_diagram", "requested", "Why rotate", true],
+      // The owner allows one generation at a time (the default): the illustration waits for the cover, not fails.
+      [2, "supporting_illustration", "requested", "How cert-manager renews", false],
+    ]);
+    expect(planned.images[2]!.note).toMatch(/^Waiting to start: A generation of yours is still running/);
+    expect((await draftImages.planDraftImages(id, { draftId })).planned).toBe(false); // idempotent
+    // A second plan creates no jobs: the cover (post_id) and the diagram (an infographic draft has no post).
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job where post_id = ${postId} or id in (select job_id from seo_draft_images where draft_id = ${draftId})`))[0]!.n).toBe(2);
+
+    const [cover, diagram] = planned.images;
+    await finish(cover!.jobId!, "A certificate timeline with the renewal point marked before expiry");
+    await db.execute(sql`update media_generation_job set status = 'completed', brief = ${JSON.stringify({ spec: { title: "Renewal timeline" } })}::jsonb where id = ${diagram!.jobId}`);
+    await waited(draftId);
+    let settled = await draftImages.settleDraftImages(id, { draftId });
+    expect(settled).toMatchObject({ pending: 1, inserted: 2 }); // the cover is done, so the illustration starts now
+    const illustration = settled.images.find((i) => i.assetType === "supporting_illustration")!;
+    expect(illustration).toMatchObject({ status: "requested", note: null });
+    await finish(illustration.jobId!, "Controller replacing a Secret's certificate while pods keep running");
+    settled = await draftImages.settleDraftImages(id, { draftId });
+    expect(settled).toMatchObject({ pending: 0, inserted: 3, failed: 0 });
+    const byType = Object.fromEntries(settled.images.map((i) => [i.assetType, i]));
+    expect(byType.featured_image).toMatchObject({ status: "inserted", mime: "image/png", width: 1536, height: 1024, bytes: 812_000, credit: "AI-generated (gemini)", altIssues: [] });
+    expect(byType.featured_image!.generation).toMatchObject({ jobId: cover!.jobId, model: "gemini", prompt: "a renewal timeline", purpose: "featured" });
+    expect(byType.supporting_illustration).toMatchObject({ status: "inserted", alt: "Controller replacing a Secret's certificate while pods keep running", caption: "How renewal works", description: "A drawn renewal timeline" });
+    expect(byType.technical_diagram).toMatchObject({ status: "inserted", alt: "Infographic: Renewal timeline", diagramSource: { format: "infographic-spec", spec: { title: "Renewal timeline" } } });
+    expect(byType.technical_diagram!.credit).toMatch(/^Drawn by the site/);
+    const p = await postRow(postId);
+    expect((p.featured_image as { src: string }).src).toBe(byType.featured_image!.src); // set by the settle when the job did not
+    expect(String(p.body)).toContain(`](${byType.supporting_illustration!.src})`);
+    expect(String(p.body)).toContain(`](${byType.technical_diagram!.src})`);
+
+    // The tick sees nothing pending and the cover in place: images_generated, with what was made.
+    await pipeline.editorialTick(NOW);
+    const [ev] = rowsOf<{ note: string; detail: { images: { assetType: string; status: string }[] } }>(await db.execute(sql`select note, detail from seo_calendar_events where calendar_id = ${id} and state = 'images_generated' order by id desc limit 1`));
+    expect(ev!.note).toBe("3 images in the draft (cover, diagram, illustration)");
+    expect(ev!.detail.images.map((i) => [i.assetType, i.status])).toEqual([["featured_image", "inserted"], ["technical_diagram", "inserted"], ["supporting_illustration", "inserted"]]);
+  });
+
+  it("recovers: a failed job is recorded with why, retry asks again, and the tick plans when the flow never did", async () => {
+    const { id, draftId } = await drafted();
+    // No add_images_to_draft_flow run yet, and the draft is fresh: the tick waits for the flow.
+    await pipeline.editorialTick(NOW);
+    expect(rowsOf<{ pipeline_note: string }>(await db.execute(sql`select pipeline_note from seo_editorial_calendar where id = ${id}`))[0]!.pipeline_note).toBe("Waiting for add_images_to_draft_flow.");
+    // The flow ran and failed without planning: the tick plans the images itself.
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, draft_id, status, inputs, triggered_by) values (gen_random_uuid(), 'add_images_to_draft_flow', ${draftId}, ${draftId}, 'failed', ${JSON.stringify({ draft_id: draftId })}::jsonb, 'event')`);
+    await pipeline.editorialTick(NOW);
+    const [cover] = await draftImages.listDraftImages(id, draftId);
+    expect(cover).toMatchObject({ assetType: "featured_image", status: "requested" });
+    await db.execute(sql`update media_generation_job set status = 'failed', error_message = 'No image model is configured.' where id = ${cover!.jobId}`);
+    await pipeline.editorialTick(NOW);
+    expect((await draftImages.listDraftImages(id, draftId))[0]).toMatchObject({ status: "failed", note: "No image model is configured." });
+    const [st] = rowsOf<{ pipeline_state: string; pipeline_note: string }>(await db.execute(sql`select pipeline_state, pipeline_note from seo_editorial_calendar where id = ${id}`));
+    expect(st).toEqual({ pipeline_state: "image_generation_failed", pipeline_note: "The cover image could not be generated: No image model is configured." });
+    const again = await draftImages.retryDraftImages(id, { draftId });
+    expect(again.requested).toBe(1);
+    const [retried] = await draftImages.listDraftImages(id, draftId);
+    expect(retried).toMatchObject({ status: "requested", note: null });
+    expect(retried!.jobId).not.toBe(cover!.jobId);
+  });
+
+  it("starts no image while paused with 'also stop writing and images', places what finishes, and makes the rest after Resume", async () => {
+    await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
+    const { id, draftId } = await drafted();
+    const pause = (paused: boolean) => editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, paused, pauseStopsWork: true }, { id: "admin", label: "admin@example.com" });
+    const note = async () => rowsOf<{ pipeline_note: string }>(await db.execute(sql`select pipeline_note from seo_editorial_calendar where id = ${id}`))[0]!.pipeline_note;
+    const jobs = async () => rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n;
+    await pause(true);
+    // add_images_to_draft_flow's plan call plans nothing; the tick holds the item even though the flow has ended.
+    expect(await draftImages.draftImagesPlanCallback(id, { draftId, runId: "run-images-held" })).toMatchObject({ planned: false, held: true, images: [] });
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, draft_id, status, inputs, triggered_by) values (gen_random_uuid(), 'add_images_to_draft_flow', ${draftId}, ${draftId}, 'succeeded', ${JSON.stringify({ draft_id: draftId })}::jsonb, 'event')`);
+    await pipeline.editorialTick(NOW);
+    expect(await note()).toBe(IMAGES_HELD_NOTE);
+    expect(await draftImages.listDraftImages(id, draftId)).toEqual([]);
+    expect(await jobs()).toBe(0);
+
+    // Resume: the tick plans; one generation at a time, so the illustration waits for the cover.
+    await pause(false);
+    await pipeline.editorialTick(NOW);
+    const [cover, illustration] = await draftImages.listDraftImages(id, draftId);
+    expect([cover!.status, Boolean(cover!.jobId), illustration!.status, Boolean(illustration!.jobId)]).toEqual(["requested", true, "requested", false]);
+
+    // Paused again before the cover finishes: the cover is placed, the illustration is not asked for.
+    await pause(true);
+    await finish(cover!.jobId!, "A certificate timeline with the renewal point marked before expiry");
+    await waited(draftId); // long enough to ask again: only the pause keeps it from starting
+    await pipeline.editorialTick(NOW);
+    expect(await note()).toBe(IMAGES_HELD_NOTE);
+    expect(await draftImages.draftImagesSettleCallback(id, { draftId })).toMatchObject({ pending: 1, waiting: 1, inserted: 1, held: true });
+    expect((await draftImages.listDraftImages(id, draftId))[1]).toMatchObject({ status: "requested", jobId: null });
+    expect(await jobs()).toBe(1);
+
+    await pause(false);
+    await waited(draftId);
+    await pipeline.editorialTick(NOW);
+    expect((await draftImages.listDraftImages(id, draftId))[1]!.jobId).toBeTruthy();
+    expect(await note()).toBe("Waiting for 1 image.");
+  });
+});
+
+// --- rollback ------------------------------------------------------------------------------------------------------------
+
+describe("0076 rollback", () => {
+  it("drops the research briefs, the draft images and seo_drafts.research_id; drafts and posts stay", async () => {
+    const { draftId, postId } = await drafted();
+    const down = readFileSync(path.resolve(import.meta.dirname, "../src/db/rollback/0076_editorial_research_drafting.down.sql"), "utf8").split("--> statement-breakpoint").map((x) => x.trim()).filter(Boolean);
+    for (const s of down) await db.execute(sql.raw(s));
+    const tables = rowsOf<{ t: string }>(await db.execute(sql`select table_name as t from information_schema.tables where table_name in ('seo_editorial_research', 'seo_draft_images')`));
+    expect(tables).toEqual([]);
+    expect(rowsOf<{ c: string }>(await db.execute(sql`select column_name as c from information_schema.columns where table_name = 'seo_drafts' and column_name = 'research_id'`))).toEqual([]);
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts where id = ${draftId}`))[0]!.n).toBe(1);
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from post where id = ${postId}`))[0]!.n).toBe(1);
+  });
+});

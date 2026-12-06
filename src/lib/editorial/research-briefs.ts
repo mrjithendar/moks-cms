@@ -1,0 +1,352 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { log } from "../log";
+import { CallbackError } from "../seo-agent/callbacks";
+import { isTimeSensitive } from "./pipeline";
+import { getResearchSettings, type ResearchSettings } from "./research";
+
+/**
+ * Research briefs (D-179): what content_research_agent_flow found for a calendar item, stored per run in
+ * seo_editorial_research. draft_topic_flow writes only from the latest brief of its item, and the brief stays with the
+ * draft (seo_drafts.research_id) so a person can see what each claim rests on.
+ *
+ * The agent proposes; this module decides what is kept (source attribution, never fabrication):
+ * - a source needs an http(s) URL or the path of a published article on this site; anything else is dropped;
+ * - a claim or finding may only point at sources of the same brief; a claim left with no source is not verified;
+ * - an internal link must be a published article;
+ * - "complete" needs the owner's source minimum (Research checks, D-152): distinct sites behind the verified claims.
+ *   Short of it, the brief is stored as "insufficient" and nothing is written from it.
+ */
+
+export const RESEARCH_STATUSES = ["complete", "insufficient", "failed"] as const;
+export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
+export const RELIABILITY = ["high", "medium", "low"] as const;
+export const SOURCE_KINDS = ["site", "official_docs", "topic_source", "search_result", "other"] as const;
+
+export type ResearchSource = { id: string; url: string; title: string; publisher: string; publishedAt: string | null; accessedAt: string; reliability: (typeof RELIABILITY)[number]; kind: (typeof SOURCE_KINDS)[number]; note: string };
+export type ResearchClaim = { id: string; claim: string; evidence: string; sourceIds: string[]; verified: boolean; confidence: number | null; note: string };
+export type ResearchFinding = { statement: string; sourceIds: string[]; confidence: number | null };
+export type ResearchConflict = { topic: string; positions: { claim: string; sourceIds: string[] }[]; note: string };
+export type ResearchLink = { path: string; title: string; anchor: string; reason: string };
+
+export type ResearchBrief = {
+  id: string;
+  calendarId: string;
+  topicId: string | null;
+  runId: string;
+  status: ResearchStatus;
+  topic: string;
+  scope: string;
+  searchIntent: string;
+  summary: string;
+  findings: ResearchFinding[];
+  claims: ResearchClaim[];
+  sources: ResearchSource[];
+  conflicts: ResearchConflict[];
+  gaps: string[];
+  outline: string[];
+  internalLinks: ResearchLink[];
+  searchData: Record<string, unknown>;
+  model: Record<string, unknown>;
+  error: string | null;
+  researchedAt: string;
+  createdAt: string;
+};
+
+const textArray = (xs: string[]) => `{${xs.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const text = (max: number) => z.string().max(max * 4).transform((s) => s.replace(/\s+/g, " ").trim().slice(0, max));
+const ids = z.array(z.string().max(40)).max(30).default([]);
+const unit = z.number().min(0).max(1).nullable().default(null);
+
+export const saveResearchSchema = z.object({
+  calendarId: z.string().regex(UUID),
+  topicId: z.string().regex(UUID).nullable().default(null),
+  runId: z.string().min(1).max(80),
+  status: z.enum(RESEARCH_STATUSES),
+  topic: text(300).default(""),
+  scope: text(1000).default(""),
+  searchIntent: text(40).default(""),
+  summary: text(3000).default(""),
+  findings: z.array(z.object({ statement: text(1000), sourceIds: ids, confidence: unit })).max(60).default([]),
+  claims: z.array(z.object({ id: z.string().min(1).max(40), claim: text(1000), evidence: text(1500).default(""), sourceIds: ids, verified: z.boolean().default(false), confidence: unit, note: text(500).default("") })).max(80).default([]),
+  sources: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        url: z.string().max(2000),
+        title: text(300).default(""),
+        publisher: text(200).default(""),
+        publishedAt: z.string().max(40).nullable().default(null),
+        accessedAt: z.string().max(40).nullable().default(null),
+        reliability: z.enum(RELIABILITY).default("low"),
+        kind: z.enum(SOURCE_KINDS).default("other"),
+        note: text(500).default(""),
+      }),
+    )
+    .max(60)
+    .default([]),
+  conflicts: z.array(z.object({ topic: text(300), positions: z.array(z.object({ claim: text(600), sourceIds: ids })).max(6).default([]), note: text(500).default("") })).max(20).default([]),
+  gaps: z.array(text(500)).max(30).default([]),
+  outline: z.array(text(200)).max(30).default([]),
+  internalLinks: z.array(z.object({ path: z.string().max(300), title: text(300).default(""), anchor: text(120).default(""), reason: text(300).default("") })).max(20).default([]),
+  searchData: z.record(z.string(), z.unknown()).default({}),
+  model: z.record(z.string(), z.unknown()).default({}),
+  error: z.string().max(1000).nullable().default(null),
+  researchedAt: z.string().max(40).nullable().default(null),
+});
+export type SaveResearchInput = z.input<typeof saveResearchSchema>;
+
+/** A source's URL as stored: an https/http URL without its fragment, or a site path without a trailing slash. */
+export function sourceUrl(raw: string): string | null {
+  const t = raw.trim();
+  if (t.startsWith("/") && !t.startsWith("//")) {
+    const p = t.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
+    return p && /^\/[A-Za-z0-9/_.-]+$/.test(p) ? p : null;
+  }
+  try {
+    const u = new URL(t);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+const isoOrNull = (v: string | null | undefined): string | null => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * How many independent sources a brief must rest on before anything is written from it: the owner's Research checks.
+ * Time-sensitive news is never written from nothing (at least one, the article minimum when the news one is empty).
+ */
+export function requiredSources(rules: Pick<ResearchSettings, "minSources" | "minSourcesNews">, timeSensitive: boolean): number {
+  if (timeSensitive) return Math.max(1, rules.minSourcesNews ?? rules.minSources ?? 1);
+  return rules.minSources ?? 0;
+}
+
+/** Distinct sites behind the verified claims (this site's own articles count as one). */
+export function independentSources(claims: ResearchClaim[], sources: ResearchSource[]): number {
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  const sites = new Set<string>();
+  for (const c of claims) {
+    if (!c.verified) continue;
+    for (const id of c.sourceIds) {
+      const s = byId.get(id);
+      if (!s) continue;
+      sites.add(s.url.startsWith("/") ? "(this site)" : (host(s.url) ?? s.url));
+    }
+  }
+  return sites.size;
+}
+
+export type Attribution = { dropped: { sources: { url: string; why: string }[]; links: string[]; sourceRefs: number }; unverified: string[] };
+
+/**
+ * The attribution rules on a brief (pure, so it is tested without a database): `published` is the set of this site's
+ * published article paths. Returns what is kept and what was dropped, and why.
+ */
+export function attribute(b: z.output<typeof saveResearchSchema>, published: ReadonlySet<string>, now: Date): { brief: z.output<typeof saveResearchSchema>; sources: ResearchSource[]; attribution: Attribution } {
+  const dropped: Attribution["dropped"] = { sources: [], links: [], sourceRefs: 0 };
+  const accessed = isoOrNull(b.researchedAt) ?? now.toISOString();
+  const seen = new Map<string, string>(); // url → kept source id (a source listed twice is one source)
+  const alias = new Map<string, string>(); // any listed id → the kept id
+  const sources: ResearchSource[] = [];
+  for (const s of b.sources) {
+    const url = sourceUrl(s.url);
+    if (!url) {
+      dropped.sources.push({ url: s.url.slice(0, 200), why: "not an http(s) URL or a site path" });
+      continue;
+    }
+    if (url.startsWith("/") && !published.has(url)) {
+      dropped.sources.push({ url, why: "no published article on this site has that path" });
+      continue;
+    }
+    const kept = seen.get(url);
+    if (kept) {
+      alias.set(s.id, kept);
+      continue;
+    }
+    seen.set(url, s.id);
+    alias.set(s.id, s.id);
+    const kind = url.startsWith("/") ? "site" : s.kind === "site" ? "other" : s.kind;
+    sources.push({ id: s.id, url, title: s.title || (url.startsWith("/") ? url : (host(url) ?? url)), publisher: s.publisher || (url.startsWith("/") ? "This site" : (host(url) ?? "")), publishedAt: isoOrNull(s.publishedAt), accessedAt: isoOrNull(s.accessedAt) ?? accessed, reliability: s.reliability, kind, note: s.note });
+  }
+  const refs = (list: string[]) => {
+    const out = [...new Set(list.map((id) => alias.get(id)).filter((id): id is string => Boolean(id)))];
+    dropped.sourceRefs += list.length - list.filter((id) => alias.has(id)).length;
+    return out;
+  };
+  const unverified: string[] = [];
+  const claims = b.claims.map((c) => {
+    const sourceIds = refs(c.sourceIds);
+    const verified = c.verified && sourceIds.length > 0;
+    if (c.verified && !verified) unverified.push(c.claim.slice(0, 160));
+    return { ...c, sourceIds, verified };
+  });
+  const findings = b.findings.map((f) => ({ ...f, sourceIds: refs(f.sourceIds) }));
+  const conflicts = b.conflicts.map((c) => ({ ...c, positions: c.positions.map((p) => ({ ...p, sourceIds: refs(p.sourceIds) })) }));
+  const internalLinks = b.internalLinks
+    .map((l) => ({ ...l, path: sourceUrl(l.path) ?? "" }))
+    .filter((l) => {
+      const ok = l.path.startsWith("/") && published.has(l.path);
+      if (!ok) dropped.links.push(l.path || "(empty)");
+      return ok;
+    });
+  return { brief: { ...b, claims, findings, conflicts, internalLinks }, sources, attribution: { dropped, unverified } };
+}
+
+async function publishedPaths(db: Db): Promise<Set<string>> {
+  const rows = rowsOf<{ path: string }>(await db.execute(sql`select '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null`));
+  return new Set(rows.map((r) => r.path));
+}
+
+/**
+ * Store one brief (a retried run writes its own row again, never a second one). The status the agent sent is kept,
+ * except that "complete" without the owner's source minimum becomes "insufficient".
+ */
+export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } = {}) {
+  const parsed = saveResearchSchema.safeParse(raw ?? {});
+  if (!parsed.success) throw new CallbackError(`Invalid request: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const [item] = rowsOf<{ id: string; brief: Record<string, unknown> | null }>(await db.execute(sql`select id, brief from seo_editorial_calendar where id = ${parsed.data.calendarId}`));
+  if (!item) throw new CallbackError("Calendar item not found.", 404, "not_found");
+  const { brief, sources, attribution } = attribute(parsed.data, await publishedPaths(db), now);
+  const rules = await getResearchSettings();
+  const required = requiredSources(rules, isTimeSensitive(item.brief));
+  const independent = independentSources(brief.claims, sources);
+  let status: ResearchStatus = brief.status;
+  let error = brief.error;
+  if (status === "complete" && independent < required) {
+    status = "insufficient";
+    error = `Research insufficient: ${independent} independent source(s) behind the verified claims; your minimum is ${required}.`;
+  }
+  const researchedAt = isoOrNull(brief.researchedAt) ?? now.toISOString();
+  const j = (v: unknown) => JSON.stringify(v);
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      insert into seo_editorial_research (calendar_id, topic_id, run_id, status, topic, scope, search_intent, summary, findings, claims, sources, conflicts, gaps, outline, internal_links, search_data, model, error, researched_at)
+      values (${brief.calendarId}, ${brief.topicId}, ${brief.runId}, ${status}, ${brief.topic}, ${brief.scope}, ${brief.searchIntent}, ${brief.summary}, ${j(brief.findings)}::jsonb, ${j(brief.claims)}::jsonb, ${j(sources)}::jsonb,
+        ${j(brief.conflicts)}::jsonb, ${j(brief.gaps)}::jsonb, ${j(brief.outline)}::jsonb, ${j(brief.internalLinks)}::jsonb, ${j({ ...brief.searchData, attribution })}::jsonb, ${j(brief.model)}::jsonb, ${error}, ${researchedAt})
+      on conflict (run_id) do update set calendar_id = excluded.calendar_id, topic_id = excluded.topic_id, status = excluded.status, topic = excluded.topic, scope = excluded.scope,
+        search_intent = excluded.search_intent, summary = excluded.summary, findings = excluded.findings, claims = excluded.claims, sources = excluded.sources, conflicts = excluded.conflicts,
+        gaps = excluded.gaps, outline = excluded.outline, internal_links = excluded.internal_links, search_data = excluded.search_data, model = excluded.model, error = excluded.error,
+        researched_at = excluded.researched_at
+      returning id`),
+  );
+  log.info("research brief stored", { operation: "editorial_research", outcome: status });
+  return { researchId: row!.id, status, error, required, independent, sources: sources.length, claims: brief.claims.length, verified: brief.claims.filter((c) => c.verified).length, attribution };
+}
+
+type Row = Record<string, unknown>;
+const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : typeof v === "string" ? (JSON.parse(v) as T[]) : []);
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : {});
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? ""));
+
+function toBrief(r: Row): ResearchBrief {
+  return {
+    id: String(r.id),
+    calendarId: String(r.calendar_id),
+    topicId: r.topic_id ? String(r.topic_id) : null,
+    runId: String(r.run_id),
+    status: r.status as ResearchStatus,
+    topic: String(r.topic ?? ""),
+    scope: String(r.scope ?? ""),
+    searchIntent: String(r.search_intent ?? ""),
+    summary: String(r.summary ?? ""),
+    findings: arr(r.findings),
+    claims: arr(r.claims),
+    sources: arr(r.sources),
+    conflicts: arr(r.conflicts),
+    gaps: arr(r.gaps),
+    outline: arr(r.outline),
+    internalLinks: arr(r.internal_links),
+    searchData: obj(r.search_data),
+    model: obj(r.model),
+    error: r.error ? String(r.error) : null,
+    researchedAt: iso(r.researched_at),
+    createdAt: iso(r.created_at),
+  };
+}
+
+/** The brief a draft is written from: the given one, else the item's latest. */
+export async function getLatestResearch(calendarId: string, id?: string | null, db?: Db): Promise<ResearchBrief | null> {
+  db ??= await getDb();
+  const rows = rowsOf<Row>(
+    id
+      ? await db.execute(sql`select * from seo_editorial_research where id = ${id} and calendar_id = ${calendarId}`)
+      : await db.execute(sql`select * from seo_editorial_research where calendar_id = ${calendarId} order by researched_at desc, created_at desc limit 1`),
+  );
+  return rows[0] ? toBrief(rows[0]) : null;
+}
+
+/** Every brief of an item, newest first (the admin's history). */
+export async function listResearch(calendarId: string, limit = 20, db?: Db): Promise<ResearchBrief[]> {
+  db ??= await getDb();
+  return rowsOf<Row>(await db.execute(sql`select * from seo_editorial_research where calendar_id = ${calendarId} order by researched_at desc, created_at desc limit ${limit}`)).map(toBrief);
+}
+
+// --- callbacks (internal-server.ts) ---------------------------------------------------------------------------------
+
+/** POST /editorial/research — content_research_agent_flow stores its brief. */
+export async function researchSaveCallback(body: unknown) {
+  return saveResearch(body);
+}
+
+/** GET /editorial/research/{calendarId}/latest?id= — the brief draft_topic_flow writes from. */
+export async function researchLatestCallback(calendarId: string, q: URLSearchParams) {
+  if (!UUID.test(calendarId)) throw new CallbackError("Invalid calendar id.", 400, "invalid");
+  const id = q.get("id");
+  if (id && !UUID.test(id)) throw new CallbackError("Invalid research id.", 400, "invalid");
+  const brief = await getLatestResearch(calendarId, id);
+  if (!brief) throw new CallbackError("No research brief for this calendar item yet.", 404, "not_found");
+  return brief;
+}
+
+const searchSchema = z.object({ calendarId: z.string().regex(UUID), keyword: z.string().trim().max(200).default(""), queries: z.array(z.string().trim().min(1).max(200)).max(20).default([]) });
+
+/**
+ * POST /editorial/research/search — what the site already knows about how people search for the topic: Search Console
+ * queries, and what the DataForSEO jobs already bought (keyword volume/difficulty/intent, the latest stored Google
+ * results). No live DataForSEO request is made here: those are paid and capped by the monthly budget the DataForSEO
+ * jobs keep, so a research run never spends outside it. Each missing piece says why.
+ */
+export async function researchSearchCallback(body: unknown) {
+  const p = searchSchema.safeParse(body ?? {});
+  if (!p.success) throw new CallbackError(`Invalid request: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  const db = await getDb();
+  const keyword = p.data.keyword.toLowerCase();
+  const wanted = [...new Set([keyword, ...p.data.queries.map((q) => q.toLowerCase())].filter(Boolean))];
+  const notes: string[] = [];
+  const { gscQueries } = await import("../seo-agent/callbacks");
+  const gsc = keyword ? (await gscQueries(new URLSearchParams({ topic: keyword, limit: "20" }))).queries : [];
+  if (!gsc.length) notes.push("Search Console has no queries with these words in the last 28 days.");
+  const metrics = wanted.length
+    ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; cpc: number | null; main_intent: string | null; fetched_at: string }>(
+        await db.execute(sql`select query, search_volume, keyword_difficulty, cpc, main_intent, fetched_at::text from seo_keyword_metrics where lower(query) = any(${textArray(wanted)}::text[])`),
+      ).map((r) => ({ query: r.query, searchVolume: r.search_volume, keywordDifficulty: r.keyword_difficulty, cpc: r.cpc === null ? null : Number(r.cpc), intent: r.main_intent, fetchedAt: r.fetched_at, source: "DataForSEO (stored)" }))
+    : [];
+  if (!metrics.length) notes.push("DataForSEO has no stored keyword metrics for these queries (the Keyword volume and difficulty job buys them for Search Console queries and tracked keywords).");
+  const [serpRow] = keyword
+    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results from seo_serp_ranks where lower(query) = ${keyword} order by checked_on desc limit 1`))
+    : [];
+  const serp = serpRow ? { keyword, checkedOn: serpRow.checked_on, aiOverview: Boolean(serpRow.ai_overview), top: arr<{ position: number; domain: string; url?: string; title?: string }>(serpRow.top_results).slice(0, 10), source: "DataForSEO SERP (stored)" } : null;
+  if (!serp && keyword) notes.push("No stored Google results for this keyword: track it under SEO → Tracked keywords for the Live Google ranks job to check it.");
+  notes.push("No live DataForSEO request is made during research: it uses what the DataForSEO jobs already bought within their monthly cap.");
+  return { keyword, gsc, keywordMetrics: metrics, serp, notes };
+}

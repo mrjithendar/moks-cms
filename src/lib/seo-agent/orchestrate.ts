@@ -91,8 +91,10 @@ export async function resumeScheduled(draftId: string, now = new Date(), deps: A
 
 /**
  * Editorial calendar, "Generate draft": the item's CMS draft post (an outline from the brief, or the outline post it
- * already has) → new_article_flow (the Editorial Crew), which writes the article into that post (handoff.ts). Legacy
- * mode (no SEO agent) stops at the outline post.
+ * already has) → new_article_flow (the Editorial Crew), which writes the article into that post (handoff.ts). With
+ * "Research first" on (Editorial calendar → Settings, D-179) the run is content_research_agent_flow instead, which
+ * stores a research brief and starts draft_topic_flow, which starts add_images_to_draft_flow (seo-agent workflow
+ * triggers). Legacy mode (no SEO agent) stops at the outline post.
  */
 export async function draftNewArticle(calendarId: string, actor: Actor, deps: AgentDeps = {}) {
   const created = await createDraftFromItem(calendarId, actor);
@@ -167,7 +169,9 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
 
 /**
  * Start the Editorial Crew on an item's post. `fresh`: an open draft row from an earlier run is closed first, so the
- * new one snapshots the post as it is now (the handoff only writes over exactly that text).
+ * new one snapshots the post as it is now (the handoff only writes over exactly that text). A calendar draft starts
+ * with content_research_agent_flow when the owner switched research-first drafting on (D-179); Improve always runs
+ * new_article_flow, which stays the rollback path.
  */
 async function runEditorialCrew(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; fresh?: boolean }, deps: AgentDeps) {
   const db = await getDb();
@@ -182,11 +186,12 @@ async function runEditorialCrew(calendarId: string, postId: string, actor: Actor
   await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${calendarId} and status not in ('published', 'dropped')`);
   const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: postId };
   if (opts.feedback) inputs.feedback = opts.feedback.slice(0, FEEDBACK_MAX);
+  const flow = await draftingFlow(opts.trigger);
   const { moveTo } = await import("../editorial/pipeline");
-  await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id } });
+  await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id, flow } });
   let r: Awaited<ReturnType<typeof kickoff>>;
   try {
-    r = await kickoff("new_article_flow", inputs, { actor: actor.label }, deps);
+    r = await kickoff(flow, flow === "new_article_flow" ? inputs : { calendar_id: calendarId, draft_id: d.id, article_id: postId }, { actor: actor.label }, deps);
   } catch (e) {
     // Nothing will write this draft: say so instead of showing "writing" for ever.
     const why = `The SEO agent did not start writing: ${e instanceof Error ? e.message : String(e)}`.slice(0, 1000);
@@ -194,7 +199,14 @@ async function runEditorialCrew(calendarId: string, postId: string, actor: Actor
     await moveTo(calendarId, "generation_failed", { actor: actor.label, db, note: why });
     throw e;
   }
-  return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id };
+  return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id, flow };
+}
+
+/** The flow a calendar run starts with: research first when the owner switched it on (D-179), else the Editorial Crew. */
+export async function draftingFlow(trigger: string): Promise<"new_article_flow" | "content_research_agent_flow"> {
+  if (trigger !== "calendar") return "new_article_flow";
+  const { getResearchSettings } = await import("../editorial/research");
+  return (await getResearchSettings()).researchFlows ? "content_research_agent_flow" : "new_article_flow";
 }
 
 /**

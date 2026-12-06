@@ -80,6 +80,20 @@ class NewArticleInput(_In):
     feedback: str | None = Field(default=None, max_length=2000)
 
 
+class ResearchDraftInput(_In):
+    """content_research_agent_flow and add_images_to_draft_flow (D-179): a calendar item, its reserved draft, its post."""
+
+    calendar_id: str = Field(pattern=UUID)
+    draft_id: str = Field(pattern=UUID)
+    article_id: str | None = Field(default=None, pattern=UUID)
+
+
+class DraftTopicInput(ResearchDraftInput):
+    """draft_topic_flow (D-179): the brief to write from (empty: the item's latest)."""
+
+    research_id: str | None = Field(default=None, pattern=UUID)
+
+
 class PublishInput(_In):
     draft_id: str = Field(pattern=UUID)
     approval_id: str = Field(min_length=1, max_length=80)
@@ -180,6 +194,48 @@ class LinkingState(RunState):
     article_ids: list[str] = Field(default_factory=list)
     candidates: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
     results: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ContentResearchState(RunState):
+    """content_research_agent_flow (D-179)."""
+
+    calendar_id: str = ""
+    draft_id: str = ""
+    article_id: str | None = None
+    brief: dict[str, Any] = Field(default_factory=dict)
+    gathered: dict[str, Any] = Field(default_factory=dict)  # moks-rag passages, stored search data, published paths
+    research: dict[str, Any] = Field(default_factory=dict)  # the researcher's output
+    agent: dict[str, Any] = Field(default_factory=dict)  # its execution metadata
+    result: dict[str, Any] = Field(default_factory=dict)  # what the web app stored: research_id, status, sources…
+
+
+class DraftTopicState(RunState):
+    """draft_topic_flow (D-179)."""
+
+    calendar_id: str = ""
+    draft_id: str = ""
+    article_id: str | None = None
+    research_id: str | None = None
+    brief: dict[str, Any] = Field(default_factory=dict)
+    research: dict[str, Any] = Field(default_factory=dict)
+    document: dict[str, Any] | None = None
+    problems: list[str] = Field(default_factory=list)  # the deterministic checks' and the web app's errors, last attempt
+    validation_report: dict[str, Any] = Field(default_factory=dict)
+    attempts: int = 0
+    agent: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+class DraftImagesState(RunState):
+    """add_images_to_draft_flow (D-179)."""
+
+    calendar_id: str = ""
+    draft_id: str = ""
+    article_id: str | None = None
+    polls: int = 0
+    held: bool = False  # paused with "also stop writing and images" (D-184): the editorial tick finishes after Resume
+    images: list[dict[str, Any]] = Field(default_factory=list)
+    result: dict[str, Any] = Field(default_factory=dict)
 
 
 class NewArticleState(RunState):

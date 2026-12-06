@@ -1,0 +1,475 @@
+"""D-179 research-first drafting: content_research_agent_flow → draft_topic_flow → add_images_to_draft_flow.
+
+Mocked vs live, so nobody mistakes a pass here for a live check:
+- MOCKED: the web app (FakeWebApp in tests/conftest.py: research briefs, drafts, image plan/settle, validation), moks-rag
+  (FakeRag below), LiteLLM (FakeLlm: deterministic model answers) and, in the flow tests, the agents themselves
+  (`run_agent` injected through deps.extra, returning fixed structured outputs).
+- REAL: the flows, the workflow engine's event triggers that chain them, the runner, the agents' schemas and their
+  post-processing, and CrewAI itself in the two structured-output tests (a real CrewAI agent and task with FakeLlm).
+- NOT COVERED HERE (live only): real model output quality, real moks-rag answers, real image generation, the web app's
+  database (its rules are tested in moks-cms: tests/editorial-research-briefs.test.ts, tests/draft-images.test.ts).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+from app.agents import AgentBudgetExceeded, AgentDeps, AgentError, AgentResult, ExecutionMetadata, run_agent
+from app.agents import schemas as a
+from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
+from app.flows.content_research import brief_body, researcher_input
+from app.flows.draft_images import outcome_of
+from app.flows.draft_topic import check_document, slugify, writer_input
+from app.index import MemoryRetriever
+from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
+from app.main import memory_container
+from app.moks_rag import RagChunk
+from app.runs import RunError
+from app.state import ContentResearchState
+from app.workflows.catalogue import DECLARED
+from tests.conftest import FakeWebApp, settings
+
+CAL = "33333333-3333-4333-8333-333333333333"
+DRAFT = "44444444-4444-4444-8444-444444444444"
+POST = "55555555-5555-4555-8555-555555555555"
+DOC = "https://cert-manager.io/docs/usage/certificate/"
+NEWS = "https://news.example.com/cert-manager-1-16"
+INVENTED = "https://invented.example.com/stats"
+SITE = "https://jithendar.com"
+BODY = "cert-manager renews a certificate before it expires.\n\n## Why rotate\n\nShort-lived certificates limit damage.\n\n## How cert-manager renews\n\nIt renews at two thirds of the lifetime by default.\n\n## Verify\n\nCheck the Certificate's status."
+INPUTS = {"calendar_id": CAL, "draft_id": DRAFT, "article_id": POST}
+
+
+class BriefWeb(FakeWebApp):
+    """The fake web app with a planned calendar brief (sources, keyword, collection) like the selection flow writes."""
+
+    async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
+        return {
+            "postId": POST,
+            "title": "Rotating cert-manager certificates",
+            "angle": "What renewal really does",
+            "outline": ["Why rotate", "How", "Verify"],
+            "targetKeyword": "cert-manager renew",
+            "secondaryKeywords": ["cert-manager renewal", "certificate rotation"],
+            "collection": "blog",
+            "category": "kubernetes",
+            "sources": [{"title": "cert-manager 1.16", "url": NEWS, "publisher": "News"}],
+            "styleGuide": "STYLE",
+            "examples": [{"title": "x"}],
+        }
+
+
+class FakeRag:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+
+    async def query_seo(self, query: str, *, top_k: int = 5) -> list[RagChunk]:
+        if self.fail:
+            raise RuntimeError("moks-rag down")
+        return [RagChunk("s1", "seo:1", 0.9, "Readers search for cert-manager renew errors.", {"type": "keyword_cluster", "target_keyword": "cert-manager renew"})]
+
+    async def query_cms(self, query: str, *, top_k: int = 5) -> list[RagChunk]:
+        return [RagChunk("c1", "post:1", 0.9, "Issuing certificates with cert-manager and Let's Encrypt.", {"path": "/blog/cert-manager-lets-encrypt", "title": "cert-manager and Let's Encrypt", "status": "published"})]
+
+
+def research_output(**over: Any) -> a.ResearcherOutput:
+    return a.ResearcherOutput(
+        **{
+            "summary": "cert-manager renews certificates before expiry.",
+            "scope": "Renewal and verification; not issuer setup.",
+            "search_intent": "informational",
+            "facts": [
+                a.ResearchFact(claim="cert-manager renews at two thirds of the duration by default", evidence="renewBefore defaults to 1/3 of the duration", source_url=DOC, source_title="Certificate", confidence=0.9),
+                a.ResearchFact(claim="Version 1.16 changed renewal logging", source_url=NEWS, more_source_urls=[DOC]),
+                a.ResearchFact(claim="Most clusters rotate weekly", source_url=""),
+            ],
+            "findings": [a.ResearchFinding(statement="Renewal is automatic", source_urls=[DOC])],
+            "conflicts": [a.ResearchConflict(topic="Default renewal window", positions=[a.ConflictPosition(claim="1/3 of duration", source_url=DOC), a.ConflictPosition(claim="30 days", source_url=NEWS)], note="Docs win for current versions")],
+            "outline": ["Why rotate", "How cert-manager renews", "Verify"],
+            "internal_links": [a.InternalLink(target_path="/blog/cert-manager-lets-encrypt", anchor="cert-manager and Let's Encrypt", reason="setup")],
+            "open_questions": ["How often clusters rotate in practice"],
+            "sources": [a.ResearchSource(url=DOC, title="Certificate resource", publisher="cert-manager", reliability="high", kind="official_docs"), a.ResearchSource(url=NEWS, title="cert-manager 1.16", publisher="News", published_at="2026-11-30", reliability="medium", kind="topic_source")],
+            **over,
+        }
+    )
+
+
+def writer_output(**over: Any) -> a.WriterOutput:
+    return a.WriterOutput(
+        **{
+            "title": "How cert-manager renews certificates",
+            "body_mdx": BODY,
+            "summary": "Renewal explained.",
+            "seo_title": "cert-manager renew: how certificate renewal works",
+            "meta_description": "How cert-manager renew works: when certificates are renewed, what changes in 1.16, and how to verify a renewal in your cluster.",
+            "slug": "cert-manager-renew-certificates",
+            "focus_keyword": "cert-manager renew",
+            "secondary_keywords": ["certificate rotation", "cert-manager renew"],
+            "excerpt": "When cert-manager renews a certificate, what decides the moment, and how to check it worked.",
+            "og_title": "How cert-manager renews certificates",
+            "og_description": "When cert-manager renews a certificate and how to check that it worked in your own cluster.",
+            "content_type": "tutorial",
+            "category": "kubernetes",
+            "tags": ["cert-manager", "tls"],
+            "source_references": [a.SourceReference(url=DOC, title="Certificate resource", publisher="cert-manager"), a.SourceReference(url=INVENTED, title="Stats")],
+            "needs_fact_check": ["How often clusters rotate"],
+            **over,
+        }
+    )
+
+
+def meta(agent: str) -> ExecutionMetadata:
+    return ExecutionMetadata(execution_id=f"exec-{agent}", crew="editorial_intelligence", agent=agent, agent_ref=f"editorial_intelligence.{agent}", model_alias="cms-primary", models=["claude-test"], prompt_version="agents-v2", total_tokens=1000, cost_usd=0.01)
+
+
+class Agents:
+    """`run_agent` stand-in: answers per agent from a queue (an output, an AgentError, or an exception), records inputs."""
+
+    def __init__(self, **answers: list[Any]):
+        self.answers = answers
+        self.calls: list[tuple[str, Any, tuple[str, ...]]] = []
+
+    async def __call__(self, agent: str, payload: Any, deps: AgentDeps, *, tags: Any = (), **_kw: Any) -> AgentResult[Any]:
+        self.calls.append((agent, payload, tuple(tags)))
+        nxt = self.answers[agent].pop(0)
+        if isinstance(nxt, BaseException):
+            raise nxt
+        if isinstance(nxt, AgentError):
+            return AgentResult(None, "failed", meta(agent), nxt)
+        return AgentResult(nxt, "completed", meta(agent))
+
+
+def container(web: FakeWebApp, agents: Agents, rag: Any = None, **settings_over: Any) -> Any:
+    c = memory_container(settings(**settings_over), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=web)
+    c.deps.extra["run_agent"] = agents
+    if rag is not None:
+        c.deps.extra["rag"] = rag
+    return c
+
+
+async def settle_all(c: Any, n: int) -> dict[str, dict[str, Any]]:
+    """Wait until `n` runs exist and none is still going (event-started runs included); runs by flow name."""
+    async with asyncio.timeout(10):
+        while len(c.store.rows) < n or any(r["status"] in ("queued", "running", "retrying") for r in c.store.rows.values()):  # noqa: ASYNC110 - polls rows other tasks write
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)  # an event fired by the last end
+    return {r["flow_name"]: r for r in c.store.rows.values()}
+
+
+# --- registration -----------------------------------------------------------------------------------------------------
+
+
+def test_registered_chained_and_never_scheduled_or_from_mcp() -> None:
+    names = ("content_research_agent_flow", "draft_topic_flow", "add_images_to_draft_flow")
+    for n in names:
+        assert n in SPECS and n in FLOW_INFO and n not in CRON_FLOWS and n not in MCP_KICKOFF_ALLOWLIST
+        check_kickoff(n, "manual")
+        check_kickoff(n, "event")
+        with pytest.raises(RunError):
+            check_kickoff(n, "cron")
+    assert {"content_research_agent_flow", "draft_topic_flow"} <= set(DRAFTING_FLOWS)  # a review decision cancels them
+    assert SPECS["draft_topic_flow"].input_model.model_validate({**INPUTS, "research_id": None}).research_id is None
+    with pytest.raises(ValueError):
+        SPECS["content_research_agent_flow"].input_model.model_validate({"calendar_id": "x", "draft_id": DRAFT})
+    wf = {d.name: d for d in DECLARED}
+    assert wf["content_research_agent_flow"].credentials == frozenset({"llm", "rag"})
+    assert wf["draft_topic_flow"].credentials == frozenset({"llm"}) and wf["add_images_to_draft_flow"].credentials == frozenset()
+    assert not any(wf[n].retry.retryable for n in names)  # model calls and image jobs: never repeated automatically
+    to_draft, to_images = wf["draft_topic_flow"].after[0], wf["add_images_to_draft_flow"].after[0]
+    assert (to_draft.on, to_images.on) == ("content_research_agent_flow", "draft_topic_flow")
+    rid = "66666666-6666-4666-8666-666666666666"
+    assert to_draft.inputs({"inputs": INPUTS, "outputs": {"outcome": "research_complete", "result": {"research_id": rid}}}) == {**INPUTS, "research_id": rid}
+    assert to_draft.inputs({"inputs": INPUTS, "outputs": {"outcome": "research_insufficient"}}) is None
+    assert to_images.inputs({"inputs": INPUTS, "outputs": {"outcome": "draft_ready"}}) == INPUTS
+    assert to_images.inputs({"inputs": INPUTS, "outputs": {"outcome": "generation_failed"}}) is None
+
+
+# --- research brief: inputs, attribution, persistence body (pure) ---------------------------------------------------
+
+
+def test_the_researcher_gets_the_topic_sources_the_knowledge_base_and_search_data_as_given_sources() -> None:
+    brief = {"title": "Rotating certs", "sources": [{"url": NEWS, "title": "News"}, {"url": "javascript:alert(1)"}], "targetKeyword": "cert-manager renew", "collection": "news"}
+    gathered = {
+        "site_articles": [{"path": "/blog/cert-manager-lets-encrypt", "title": "cert-manager and LE", "excerpt": "Issuing certificates"}],
+        "internal_links": [{"path": "/blog/cert-manager-lets-encrypt"}],
+        "search": {"keyword": "cert-manager renew", "gsc": [{"query": "cert-manager renew", "impressions": 120, "clicks": 3, "position": 8.2}], "serp": {"keyword": "cert-manager renew", "checkedOn": "2026-12-05", "top": [{"position": 1, "domain": "cert-manager.io", "url": DOC, "title": "Certificate"}]}},
+    }
+    inp = researcher_input(brief, gathered)
+    assert [(g.url, g.kind) for g in inp.given_sources] == [(NEWS, "topic_source"), ("/blog/cert-manager-lets-encrypt", "site"), (DOC, "search_result")]  # the javascript: URL never reaches the agent
+    assert inp.source_urls == [NEWS] and inp.existing_paths == ["/blog/cert-manager-lets-encrypt"] and inp.time_sensitive is True
+    assert "120 impressions" in inp.search_data and "1. cert-manager.io" in inp.search_data
+
+
+def test_the_brief_body_attributes_every_claim_and_never_verifies_one_without_a_source() -> None:
+    st = ContentResearchState(id="run-1", calendar_id=CAL, draft_id=DRAFT, brief={"title": "Rotating certs", "topic": {"candidateId": "77777777-7777-4777-8777-777777777777"}}, gathered={"search": {"keyword": "k", "gsc": [{}], "notes": ["n"]}, "rag_status": "ok"})
+    given = [a.GivenSource(url=NEWS, title="cert-manager 1.16", publisher="News", kind="topic_source")]
+    b = brief_body(st, research_output(), error=None, model={"agent": "editorial_intelligence.researcher"}, given=given)
+    by_url = {s["url"]: s for s in b["sources"]}
+    assert set(by_url) == {DOC, NEWS} and by_url[DOC]["reliability"] == "high" and by_url[NEWS]["publishedAt"] == "2026-11-30"
+    c1, c2, c3 = b["claims"]
+    assert c1["sourceIds"] == [by_url[DOC]["id"]] and c1["verified"] and c1["evidence"].startswith("renewBefore")
+    assert set(c2["sourceIds"]) == {by_url[NEWS]["id"], by_url[DOC]["id"]}
+    assert c3["verified"] is False and c3["sourceIds"] == [] and "not verified" in c3["note"]
+    assert b["status"] == "complete" and b["topicId"] == "77777777-7777-4777-8777-777777777777" and b["runId"] == "run-1"
+    assert b["conflicts"][0]["positions"][1]["sourceIds"] == [by_url[NEWS]["id"]] and b["gaps"] == ["How often clusters rotate in practice"]
+    assert b["internalLinks"][0]["path"] == "/blog/cert-manager-lets-encrypt" and b["searchIntent"] == "informational" and b["researchedAt"]
+    # Nothing sourced: insufficient, never complete. The researcher failing: failed, with why.
+    unsourced = brief_body(st, research_output(facts=[a.ResearchFact(claim="x")], sources=[]), error=None, model={}, given=[])
+    assert unsourced["status"] == "insufficient" and unsourced["error"].startswith("Research insufficient:")
+    assert brief_body(st, None, error="researcher timeout: no answer", model={}, given=[])["status"] == "failed"
+
+
+async def test_the_researcher_s_structured_output_on_real_crewai_drops_sources_it_never_had() -> None:
+    """Real CrewAI agent + task, FakeLlm answering (mocked model). The invented URL is dropped by post-processing."""
+    llm = FakeLlm(UsageLedger(MemorySpendStore()))
+    answer = {
+        "summary": "s",
+        "scope": "renewal only",
+        "search_intent": "Informational",
+        "facts": [{"claim": "renews at 2/3", "source_url": NEWS, "evidence": "says so"}, {"claim": "invented", "source_url": INVENTED, "more_source_urls": [INVENTED, NEWS]}],
+        "findings": [{"statement": "f", "source_urls": [INVENTED, NEWS]}],
+        "internal_links": [{"target_path": "/blog/not-given"}, {"target_path": "/blog/cert-manager-lets-encrypt"}],
+        "sources": [{"url": NEWS, "reliability": "HIGH", "kind": "news"}, {"url": INVENTED}],
+    }
+    llm.queue("crew", f"Thought: I now know the final answer\nFinal Answer: {json.dumps(answer)}")
+    inp = researcher_input({"title": "Rotating certs", "sources": [{"url": NEWS}]}, {"internal_links": [{"path": "/blog/cert-manager-lets-encrypt"}]})
+    r = await run_agent("researcher", inp, AgentDeps(settings(), llm, FakeWebApp(), MemoryRetriever()), tags=("task:research", "task:fact-check"))
+    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v2"
+    o = r.output
+    assert [s.url for s in o.sources] == [NEWS] and (o.sources[0].reliability, o.sources[0].kind) == ("high", "other")
+    assert (o.facts[1].source_url, o.facts[1].more_source_urls) == ("", [NEWS]) and o.findings[0].source_urls == [NEWS]
+    assert [x.target_path for x in o.internal_links] == ["/blog/cert-manager-lets-encrypt"] and o.search_intent == "informational"
+
+
+# --- the draft: writer input and structured output validation (pure) ------------------------------------------------
+
+
+def stored_brief(**over: Any) -> dict[str, Any]:
+    return {
+        "id": "66666666-6666-4666-8666-666666666666",
+        "status": "complete",
+        "summary": "cert-manager renews certificates before expiry.",
+        "scope": "Renewal and verification",
+        "searchIntent": "informational",
+        "claims": [{"id": "c1", "claim": "renews at 2/3", "evidence": "docs", "sourceIds": ["s1"], "verified": True}, {"id": "c2", "claim": "unsourced", "sourceIds": [], "verified": False}],
+        "sources": [{"id": "s1", "url": DOC, "title": "Certificate resource", "publisher": "cert-manager"}, {"id": "s2", "url": NEWS, "title": "cert-manager 1.16", "publisher": "News"}],
+        "conflicts": [{"topic": "Default window", "note": "docs win"}],
+        "gaps": ["rotation frequency"],
+        "outline": ["Why rotate", "How cert-manager renews", "Verify"],
+        "internalLinks": [{"path": "/blog/cert-manager-lets-encrypt", "anchor": "cert-manager and LE", "reason": "setup"}],
+        **over,
+    }
+
+
+def test_the_writer_gets_only_verified_claims_and_the_brief_s_sources() -> None:
+    brief = {"title": "Rotating certs", "targetKeyword": "cert-manager renew", "collection": "news", "category": "kubernetes"}
+    w = writer_input(brief, stored_brief(), ["meta_description: 20 characters; it must be 50-160"])
+    assert [f.claim for f in w.facts] == ["renews at 2/3"] and w.facts[0].source_url == DOC
+    assert [s.url for s in w.sources] == [DOC, NEWS] and w.content_types == ["news", "analysis"] and w.categories == ["kubernetes"]
+    assert "Where the sources disagree" in w.notes and "rotation frequency" in w.notes and "meta_description: 20 characters" in w.notes
+    assert w.outline == ["Why rotate", "How cert-manager renews", "Verify"] and w.internal_links[0].target_path == "/blog/cert-manager-lets-encrypt"
+
+
+def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> None:
+    brief = {"title": "Rotating cert-manager certificates", "angle": "What renewal does", "targetKeyword": "cert-manager renew", "collection": "blog", "outline": ["Why rotate", "How", "Verify"]}
+    doc, problems = check_document(writer_output(og_title="", og_description=""), brief, stored_brief(), site_url=SITE, research_id="66666666-6666-4666-8666-666666666666")
+    assert problems == []
+    assert doc["flow"] == "draft_topic_flow" and doc["canonical_url"] == f"{SITE}/blog/cert-manager-renew-certificates" and doc["schema_type"] == "BlogPosting"
+    assert [r["url"] for r in doc["source_references"]] == [DOC] and doc["sources"] == doc["source_references"]  # the invented one is gone
+    assert doc["og_title"] == doc["seo_title"] and doc["og_description"] == doc["meta_description"]  # derived, not invented
+    assert doc["secondary_keywords"] == ["certificate rotation"]  # the focus keyword is not repeated
+    assert doc["topic"]["original"]["title"] == "Rotating cert-manager certificates" and doc["topic"]["improved"]["title"] == "How cert-manager renews certificates"
+    assert doc["topic"]["improved"]["outline"] == ["Why rotate", "How cert-manager renews", "Verify"] and doc["fact_check_flags"][0]["severity"] == "warning"
+
+
+def test_a_bad_draft_lists_every_problem_and_derives_what_it_can() -> None:
+    out = writer_output(title="Short", meta_description="Too short.", slug="Not A Slug!", content_type="news", focus_keyword="vault rotation", excerpt="x", source_references=[])
+    doc, problems = check_document(out, {"collection": "blog"}, stored_brief(), site_url=SITE, research_id=None)
+    joined = " | ".join(problems)
+    assert "title: 5 characters" in joined and "meta_description: 10 characters" in joined and "content_type: “news” is not one of analysis, tutorial, opinion, curated" in joined
+    assert "focus_keyword: “vault rotation” appears in neither the title nor the article" in joined
+    assert doc["slug"] == "short" and doc["excerpt"] == "Too short."  # the malformed slug and short excerpt are derived, not errors
+    news, problems = check_document(writer_output(content_type="news", source_references=[a.SourceReference(url=INVENTED)]), {"collection": "news"}, stored_brief(), site_url=SITE, research_id=None)
+    assert news["schema_type"] == "NewsArticle" and any("needs at least one source" in p for p in problems)
+    assert slugify("Rotating cert-manager’s Certificates: a Guide") == "rotating-cert-manager-s-certificates-a-guide"
+
+
+async def test_the_writer_s_structured_output_on_real_crewai_keeps_only_given_sources_and_allowed_types() -> None:
+    llm = FakeLlm(UsageLedger(MemorySpendStore()))
+    answer = writer_output(content_type="Interview", category="Recipes", tags=["TLS", "tls", " cert-manager "]).model_dump()
+    llm.queue("crew", f"Thought: I now know the final answer\nFinal Answer: {json.dumps(answer)}")
+    inp = writer_input({"title": "Rotating certs", "collection": "blog", "category": "kubernetes"}, stored_brief(), [])
+    r = await run_agent("writer", inp, AgentDeps(settings(), llm, FakeWebApp(), MemoryRetriever()), tags=("task:writing", "task:seo", "task:internal-linking", "task:image"))
+    assert r.ok and isinstance(r.output, a.WriterOutput)
+    o = r.output
+    assert [x.url for x in o.source_references] == [DOC] and (o.content_type, o.category) == ("", "") and o.tags == ["tls", "cert-manager"]
+    assert o.seo_title.startswith("cert-manager renew") and o.slug == "cert-manager-renew-certificates"
+
+
+# --- the chain, end to end (mocked web app, moks-rag and agents; real flows and triggers) ---------------------------
+
+
+async def test_research_then_draft_then_images_each_started_by_the_one_before() -> None:
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}, {"id": "i1", "position": 1, "assetType": "technical_diagram", "placement": "inline", "status": "requested", "section": {"heading": "How cert-manager renews"}}])
+    web.image_settles = [{"images": [], "pending": 2, "inserted": 0, "failed": 0}]
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag())
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    runs = await settle_all(c, 3)
+
+    research, draft, images = runs["content_research_agent_flow"], runs["draft_topic_flow"], runs["add_images_to_draft_flow"]
+    assert [r["status"] for r in (research, draft, images)] == ["succeeded"] * 3
+    assert (research["outputs"]["outcome"], draft["outputs"]["outcome"], images["outputs"]["outcome"]) == ("research_complete", "draft_ready", "images_ready")
+    assert draft["triggered_by"] == "event" and draft["trigger_run_id"] == research["run_id"] and images["trigger_run_id"] == draft["run_id"]
+    # Research persisted with its sources; the draft written from exactly that brief.
+    stored = next(iter(web.research_rows.values()))
+    assert stored["status"] == "complete" and stored["calendarId"] == CAL and {s["url"] for s in stored["sources"]} == {DOC, NEWS}
+    assert draft["inputs"]["research_id"] == stored["id"] == web.drafts[DRAFT]["researchId"]
+    saved = web.drafts[DRAFT]["document"]
+    assert saved["research_id"] == stored["id"] and saved["slug"] == "cert-manager-renew-certificates" and [r["url"] for r in saved["source_references"]] == [DOC]
+    assert saved["topic"]["original"]["targetKeyword"] == "cert-manager renew" and saved["topic"]["improved"]["focus_keyword"] == "cert-manager renew"
+    # The agents got their skills' task tags and only what the research established.
+    (r_agent, r_inp, r_tags), (_w_agent, w_inp, w_tags) = agents.calls
+    assert (r_agent, r_tags) == ("researcher", ("task:research", "task:fact-check")) and w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image")
+    assert {g.url for g in r_inp.given_sources} >= {NEWS, "/blog/cert-manager-lets-encrypt"} and "Readers search" in r_inp.search_data
+    assert [f.claim for f in w_inp.facts] == ["cert-manager renews at two thirds of the duration by default", "Version 1.16 changed renewal logging"]
+    # Images: planned once, followed until nothing was pending; nothing published or scheduled anywhere in the chain.
+    names = [n for n, _ in web.calls]
+    assert names.count("plan_images") == 1 and names.count("settle_images") == 2 and "publish" not in names
+    assert images["outputs"]["result"]["inserted"] == 2
+
+
+async def test_insufficient_research_stops_the_item_and_nothing_is_written() -> None:
+    web = BriefWeb(research_min_sources=3)
+    agents = Agents(researcher=[research_output()], writer=[])
+    c = container(web, agents)
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    runs = await settle_all(c, 1)
+    assert set(runs) == {"content_research_agent_flow"} and runs["content_research_agent_flow"]["outputs"]["outcome"] == "research_insufficient"
+    status = [args for n, args in web.calls if n == "status"][-1]
+    assert status[1] == "generation_failed" and status[2].startswith("Research insufficient: 2 independent source(s)")
+    assert next(iter(web.research_rows.values()))["status"] == "insufficient"  # persisted, so the owner sees why
+
+
+async def test_a_researcher_failure_is_stored_and_the_run_fails_without_research_wording() -> None:
+    web = BriefWeb()
+    agents = Agents(researcher=[AgentError(code="timeout", message="no answer in 600 s", retryable=True)])
+    c = container(web, agents, FakeRag(fail=True))
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["content_research_agent_flow"]
+    assert run["status"] == "failed" and run["outputs"]["outcome"] == "generation_failed"
+    stored = next(iter(web.research_rows.values()))
+    assert stored["status"] == "failed" and "timeout" in stored["error"] and stored["searchData"]["rag"].startswith("failed: RuntimeError")
+    reason = [args for n, args in web.calls if n == "status"][-1][2]
+    assert reason.startswith("The research did not finish: researcher timeout")
+
+
+async def test_the_budget_pauses_research() -> None:
+    web = BriefWeb()
+    agents = Agents(researcher=[AgentBudgetExceeded(BudgetExceeded("litellm_team", "team budget used up"), meta("researcher"))])
+    c = container(web, agents)
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["content_research_agent_flow"]
+    assert run["status"] == "paused_budget" and not web.research_rows
+    assert [args for n, args in web.calls if n == "status"][-1][2].startswith("Paused:")
+
+
+async def test_a_draft_with_problems_is_written_again_with_them_then_saved() -> None:
+    web = BriefWeb()
+    await web.save_research({"runId": "r0", "calendarId": CAL, "status": "complete", **{k: v for k, v in stored_brief().items() if k not in ("id", "status")}})
+    agents = Agents(writer=[writer_output(meta_description="Too short."), writer_output()])
+    c = container(web, agents)
+    web.validate_errors = [["body: contains an H1 (the title is the H1)"]]  # the web app refuses the second one once…
+    agents.answers["writer"].append(writer_output())  # …and the third attempt never comes: two attempts only
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 1))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "generation_failed" and run["status"] == "failed"
+    first, second = (p for _, p, _ in agents.calls)
+    assert "Fix these problems" not in first.notes and "meta_description: 10 characters" in second.notes
+    assert [args for n, args in web.calls if n == "status"][-1][2].startswith("The draft did not pass its checks: body: contains an H1")
+    assert DRAFT not in web.drafts or "document" not in web.drafts[DRAFT]  # nothing saved
+
+
+async def test_one_retry_fixes_the_draft() -> None:
+    web = BriefWeb()
+    await web.save_research({"runId": "r0", "calendarId": CAL, "status": "complete", **{k: v for k, v in stored_brief().items() if k not in ("id", "status")}})
+    agents = Agents(writer=[writer_output(slug="", title="x"), writer_output()])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    runs = await settle_all(c, 2)  # the saved draft starts add_images_to_draft_flow
+    assert runs["draft_topic_flow"]["outputs"]["outcome"] == "draft_ready" and runs["draft_topic_flow"]["outputs"]["result"]["attempts"] == 2
+    assert web.drafts[DRAFT]["document"]["title"] == "How cert-manager renews certificates" and runs["add_images_to_draft_flow"]["status"] == "succeeded"
+
+
+async def test_no_complete_brief_means_no_draft() -> None:
+    web = BriefWeb()
+    agents = Agents(writer=[])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 1))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "research_failed" and not agents.calls
+    assert [args for n, args in web.calls if n == "status"][-1][2].startswith("Research insufficient: the latest research brief is missing")
+
+
+async def test_a_failed_cover_is_reported_and_the_run_still_ends() -> None:
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}])
+    web.image_settles = [{"images": [{"id": "i0", "position": 0, "assetType": "featured_image", "status": "failed", "note": "No image model is configured."}], "pending": 0, "inserted": 0, "failed": 1}]
+    c = container(web, Agents())
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_failed" and run["outputs"]["result"]["failed"] == 1
+    assert outcome_of([{"assetType": "featured_image", "status": "inserted"}, {"assetType": "supporting_illustration", "status": "failed"}]) == "images_partial"
+
+
+async def test_paused_with_images_stopped_plans_nothing_and_ends_held() -> None:
+    web = BriefWeb(images_held=True)
+    c = container(web, Agents())
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_held" and run["outputs"]["result"]["held"] is True
+    assert [n for n, _ in web.calls if n.endswith("_images")] == ["plan_images"]  # never follows: the tick plans after Resume
+
+
+async def test_a_pause_during_the_images_stops_following_once_nothing_is_being_made() -> None:
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested", "jobId": "j0"}, {"id": "i1", "position": 1, "assetType": "supporting_illustration", "placement": "section", "status": "requested"}])
+    web.image_settles = [
+        {"images": [{"id": "i0", "position": 0, "assetType": "featured_image", "status": "inserted", "jobId": "j0"}, {"id": "i1", "position": 1, "assetType": "supporting_illustration", "status": "requested", "jobId": None}], "pending": 1, "waiting": 1, "inserted": 1, "failed": 0, "held": True},
+    ]
+    c = container(web, Agents())
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["outputs"]["outcome"] == "images_held" and run["outputs"]["result"]["inserted"] == 1
+    assert [n for n, _ in web.calls if n == "settle_images"] == ["settle_images"]
+    assert outcome_of([{"assetType": "featured_image", "status": "inserted"}], held=True) == "images_ready"
+
+
+async def test_the_lab_checks_marked_commands_and_a_failed_one_is_an_error_flag_that_keeps_the_item_from_being_scheduled() -> None:
+    """The owner's spec (content.txt): draft_topic uses the lab to check facts; a failed check means no scheduling. The
+    lab is mocked (deps.extra["lab_run"]); the error flag is what the editorial pipeline's validation stops on."""
+    web = BriefWeb()
+    await web.save_research({"runId": "r0", "calendarId": CAL, "status": "complete", **{k: v for k, v in stored_brief().items() if k not in ("id", "status")}})
+    body = BODY + '\n\n## Check the certificate\n\n```bash verify="sandbox"\nopenssl version\n```\n\n```bash verify="sandbox"\nopenssl x509 --bad\n```\n'
+    agents = Agents(writer=[writer_output(body_mdx=body)])
+    ran: list[str] = []
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        ran.append(blk.command)
+        if "--bad" in blk.command:
+            return {"exit_code": 1, "stdout": "", "stderr": "unknown option --bad"}
+        return {"exit_code": 0, "stdout": "OpenSSL 3.4", "stderr": ""}
+
+    c = container(web, agents, lab_verification_enabled=True)
+    c.deps.extra["lab_run"] = lab
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 1))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "draft_ready" and ran == ["openssl version", "openssl x509 --bad"]
+    (_, inp, _), = agents.calls
+    assert 'verify="sandbox"' in inp.notes  # the writer was told how to mark commands for the lab
+    saved = web.drafts[DRAFT]["document"]
+    assert 'verify="sandbox"' not in saved["body_mdx"]  # the fence attributes are removed once the lab has run
+    errors = [f for f in saved["fact_check_flags"] if f["severity"] == "error"]
+    assert len(errors) == 1 and errors[0]["claim"] == "openssl x509 --bad" and "unknown option --bad" in errors[0]["reason"]

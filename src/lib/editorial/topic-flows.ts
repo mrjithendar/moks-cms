@@ -609,5 +609,34 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
     }
   }
   log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });
-  return { ranked: ranked.length, scheduled, skipped, noSlot };
+  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId));
+  return { ranked: ranked.length, scheduled, skipped, noSlot, drafting };
+}
+
+/**
+ * D-179 (the owner's note: when schedule_topic finishes, draft the scheduled topic): with Research first on
+ * (Editorial calendar → Settings → Research checks), each entry just scheduled is drafted at once, as picking a date
+ * does (draftIfScheduled: research → draft_topic_flow → add_images_to_draft_flow), or at its preparation time when a
+ * lead is set, and held back while paused with "also stop writing and images". Off: as D-178 left it (the preparation
+ * lead or a person), so switching it off is still the whole rollback. A draft that does not start never undoes the
+ * scheduling.
+ */
+async function draftScheduled(db: Db, calendarIds: string[]): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
+  if (!calendarIds.length) return [];
+  const { getResearchSettings } = await import("./research");
+  if (!(await getResearchSettings()).researchFlows) return [];
+  const [{ draftIfScheduled }, { automationActor }] = await Promise.all([import("../seo-agent/orchestrate"), import("./pipeline")]);
+  const out: { calendarId: string; started: boolean; error?: string }[] = [];
+  for (const calendarId of calendarIds) {
+    try {
+      const [item] = rowsOf<{ owner_id: string | null }>(await db.execute(sql`select owner_id from seo_editorial_calendar where id = ${calendarId}`));
+      const r = await draftIfScheduled(calendarId, await automationActor(db, [item?.owner_id]));
+      out.push({ calendarId, started: r !== null });
+    } catch (err) {
+      log.warn("scheduled topic not drafted", { operation: "editorial_schedule", calendarId, err });
+      out.push({ calendarId, started: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 300) });
+    }
+  }
+  log.info("scheduled topics drafted", { operation: "editorial_schedule", outcome: `${out.filter((x) => x.started).length} of ${out.length} started` });
+  return out;
 }

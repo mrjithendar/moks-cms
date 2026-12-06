@@ -4,7 +4,8 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { PostError, updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
-import { SEO_TITLE_MAX } from "../seo/field-limits";
+import { DESCRIPTION_LENGTH, FOCUS_KEYPHRASE_MAX, SEO_TITLE_MAX } from "../seo/field-limits";
+import { allowedTypes, typesRequiringSources, type Collection, type ContentType } from "@/config/taxonomy";
 
 /**
  * Editorial calendar → CMS, with no separate review step: when the Editorial Crew finishes a calendar article (blog or
@@ -63,23 +64,82 @@ export function slugFromTitle(title: string): string {
   return out;
 }
 
-type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_seo_title: string | null; p_slug: string; p_published_at: string | null; p_featured_image: unknown; author_id: string; author_role: string; author_email: string };
+type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; research_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_seo_title: string | null; p_slug: string; p_published_at: string | null; p_featured_image: unknown; p_focus_keyphrase: string | null; p_social_title: string | null; p_social_description: string | null; p_content_type: string; p_tags: string[] | null; p_sources: unknown; author_id: string; author_role: string; author_email: string };
+
+/** The post fields a draft_topic_flow draft may fill (D-179). Empty means "not set". */
+export type TopicPostFields = { collection: string; seoTitle: string | null; focusKeyphrase: string | null; socialTitle: string | null; socialDescription: string | null; contentType: string; tags: string[]; sources: unknown[] };
+
+const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Whether a draft was written by draft_topic_flow from a research brief (D-179), not by new_article_flow. */
+export const isTopicDraft = (doc: Record<string, unknown>, researchId?: string | null) => doc.flow === "draft_topic_flow" || Boolean(researchId);
+
+/**
+ * The fields a draft_topic_flow draft adds to the post on top of title, body and descriptions (D-179). Each one only
+ * fills a field the post does not have yet, so nothing an editor set is replaced: focus keyphrase, Open Graph title and
+ * description, tags and sources. The content type changes only to one the collection allows, and never to one that
+ * needs sources the post would not have. Never written: the canonical URL (the post is its own canonical; the draft
+ * records it for checking only), the category (a suggestion the editor sees in the draft) and the schema.org type
+ * (derived from the content type, lib/seo/jsonld.ts).
+ */
+export function topicDraftPatch(doc: Record<string, unknown>, post: TopicPostFields): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const focus = oneLine(doc.focus_keyword);
+  if (focus && focus.length <= FOCUS_KEYPHRASE_MAX && !post.focusKeyphrase?.trim()) patch.focusKeyphrase = focus;
+  const ogTitle = oneLine(doc.og_title);
+  if (ogTitle.length >= 10 && ogTitle.length <= SEO_TITLE_MAX && !post.socialTitle?.trim()) patch.socialTitle = ogTitle;
+  const ogDescription = oneLine(doc.og_description);
+  if (ogDescription.length >= DESCRIPTION_LENGTH.min && ogDescription.length <= DESCRIPTION_LENGTH.max && !post.socialDescription?.trim()) patch.socialDescription = ogDescription;
+  const sources = (Array.isArray(doc.source_references) ? doc.source_references : [])
+    .map((s) => (s && typeof s === "object" ? (s as Record<string, unknown>) : {}))
+    .map((s) => ({ title: oneLine(s.title), url: oneLine(s.url), publisher: oneLine(s.publisher) }))
+    .filter((s) => s.title && /^https?:\/\/[^\s]+$/i.test(s.url))
+    .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+    .map((s) => ({ ...s, publisher: s.publisher || new URL(s.url).hostname.replace(/^www\./, "") }));
+  if (sources.length && !post.sources.length) patch.sources = sources;
+  const tags = [...new Set((Array.isArray(doc.tags) ? doc.tags : []).map((t) => oneLine(t).toLowerCase()).filter((t) => t && t.length <= 40))].slice(0, 8);
+  if (tags.length && !post.tags.length) patch.tags = tags;
+  const type = oneLine(doc.content_type).toLowerCase() as ContentType;
+  const allowed = allowedTypes[post.collection as Collection] ?? [];
+  const hasSources = post.sources.length > 0 || sources.length > 0;
+  if (type && type !== post.contentType && allowed.includes(type) && (!typesRequiringSources.includes(type) || hasSources)) patch.contentType = type;
+  return patch;
+}
+
+/** The slug a draft_topic_flow draft proposes: its own when well formed, else one from its title. */
+export function topicDraftSlug(doc: Record<string, unknown>, title: string): string {
+  const own = oneLine(doc.slug).toLowerCase();
+  return own && own.length <= 80 && SLUG.test(own) ? own : slugFromTitle(title);
+}
+
+/** The summary under the title: the draft's excerpt when it fits the 50–160 characters, else its meta description. */
+export function topicDraftDescription(doc: Record<string, unknown>, meta: string): string {
+  const excerpt = oneLine(doc.excerpt);
+  return excerpt.length >= DESCRIPTION_LENGTH.min && excerpt.length <= DESCRIPTION_LENGTH.max ? excerpt : meta;
+}
 
 const asObj = (v: unknown): Record<string, unknown> | null => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : (v as Record<string, unknown> | null));
+const asArr = (v: unknown): unknown[] => {
+  const parsed = typeof v === "string" ? (JSON.parse(v) as unknown) : v;
+  return Array.isArray(parsed) ? parsed : [];
+};
 
 /**
  * Move a finished calendar draft (blog or news) into its CMS post and start `image_generation_flow` for its cover when
  * it has none. The item becomes "drafted"; the editorial pipeline (lib/editorial/pipeline.ts, D-148) then waits for the
  * images, checks the post as strictly as publishing and applies the admin's publishing policy. Nothing is scheduled
- * here.
+ * here. A draft written by draft_topic_flow (D-179) fills more fields (topicDraftPatch) and starts no cover job: its
+ * images come from add_images_to_draft_flow.
  */
 export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOff: boolean; reason?: string; version?: number; imageJobId?: string | null }> {
   db ??= await getDb();
   const [r] = rowsOf<HandoffRow>(
     await db.execute(sql`
-      select d.id, d.article_id, d.collection, d.kind, d.status, d.calendar_id, d.document, d.base_snapshot,
+      select d.id, d.article_id, d.collection, d.kind, d.status, d.calendar_id, d.research_id, d.document, d.base_snapshot,
         p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title, p.seo_title as p_seo_title, p.slug as p_slug, p.published_at as p_published_at,
-        p.featured_image as p_featured_image,
+        p.featured_image as p_featured_image, p.focus_keyphrase as p_focus_keyphrase, p.social_title as p_social_title, p.social_description as p_social_description,
+        p.content_type as p_content_type, p.tags as p_tags, p.sources as p_sources,
         p.author_id, u.role as author_role, u.email as author_email
       from seo_drafts d join post p on p.id = d.article_id join "user" u on u.id = p.author_id
       where d.id = ${draftId}`),
@@ -99,10 +159,18 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const meta = String(doc.meta_description ?? "").trim();
   // The crew's search title only fills an empty field: one an editor set on the post is never replaced.
   const seoTitle = crewSeoTitle(doc);
-  const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description: meta, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
+  // A draft written by draft_topic_flow from a research brief (D-179) also fills the post's other search fields, and
+  // add_images_to_draft_flow makes its images, so no cover job starts here.
+  const topic = isTopicDraft(doc, r.research_id);
+  const description = topic && meta ? topicDraftDescription(doc, meta) : meta;
+  const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
+  if (topic) {
+    const sources = asArr(r.p_sources);
+    Object.assign(patch, topicDraftPatch(doc, { collection: r.collection, seoTitle: r.p_seo_title, focusKeyphrase: r.p_focus_keyphrase, socialTitle: r.p_social_title, socialDescription: r.p_social_description, contentType: r.p_content_type, tags: r.p_tags ?? [], sources }));
+  }
   // The outline post's slug is the planned title plus a random suffix; a post never published takes the final title's
-  // (D-152). Taken by another post: the old slug stays.
-  const clean = title ? slugFromTitle(title) : "";
+  // (D-152), or the slug draft_topic_flow proposed. Taken by another post: the old slug stays.
+  const clean = title ? (topic ? topicDraftSlug(doc, title) : slugFromTitle(title)) : "";
   if (clean && clean !== r.p_slug && !r.p_published_at) patch.slug = clean;
   const write = (p: Record<string, unknown>) => updatePost(actor, r.article_id, p, { baseVersion: Number(r.p_version), reason: "ai-draft", incompleteDrafts: true, notifySearchEngines: false });
   const row = await write(patch).catch((e: unknown) => {
@@ -122,7 +190,8 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const [{ getEditorialSettings }, { workHalted, IMAGES_HELD_NOTE }] = await Promise.all([import("../editorial/settings"), import("../editorial/policy")]);
   const imagesHeld = !r.p_featured_image && workHalted(await getEditorialSettings());
   let imageJobId: string | null = null;
-  if (!r.p_featured_image && !imagesHeld) {
+  // D-179: a draft written from research gets its images from add_images_to_draft_flow (cover included), not this job.
+  if (!r.p_featured_image && !imagesHeld && !topic) {
     try {
       const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
       const created = await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(title || r.p_title, meta || r.p_description), null, { purpose: "featured", postId: r.article_id }));
@@ -133,7 +202,8 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   }
 
   const { moveTo } = await import("../editorial/pipeline");
-  await moveTo(r.calendar_id, "article_drafted", { actor: "new_article_flow", db, note: imageJobId ? "Cover image requested." : imagesHeld ? IMAGES_HELD_NOTE : null, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}) } });
+  const note = imagesHeld ? IMAGES_HELD_NOTE : topic ? "Images: add_images_to_draft_flow." : imageJobId ? "Cover image requested." : null;
+  await moveTo(r.calendar_id, "article_drafted", { actor: topic ? "draft_topic_flow" : "new_article_flow", db, note, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}), ...(topic ? { researchId: r.research_id, fields: Object.keys(patch) } : {}) } });
 
   log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
   return { handedOff: true, version: row.version, imageJobId };
