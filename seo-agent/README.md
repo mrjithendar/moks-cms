@@ -165,6 +165,10 @@ This service provides what that catalogue runs and shows:
   optional output schema (checked after each run). A test run (`dry_run`) may carry an unsaved `draft` flow and
   `crew_draft` crew; it never creates drafts or starts other flows.
 - **`POST /crews/{crew}/as-spec`** turns a code crew into a spec under a new key (the admin's Duplicate).
+- **Skill registry** (`app/skill_registry/`, D-177, `docs/seo/SKILLS.md`): versioned SKILL.md packages in
+  `app/data/skills/`, assigned to agents by `app/data/skill_assignments.yaml`, locked by `app/data/skills.lock.json`.
+  `uv run python -m app.skill_registry validate | list | lock`. Internal API: `GET /skills/registry`,
+  `POST /skills/registry/{name}/activate|deactivate`, `GET /skills/registry/{audit,versions,executions}`.
 - **`GET /config-catalogue`** (`app/config_catalogue.py`): everything code-defined that the web app's CrewAI
   configuration bundle describes (moks-cms docs/seo/CREWCONFIG.md, crewconfig/ in the site repository), read from the
   registries: every crew with its code defaults, every flow with its input schema, every tool (what it tells the model,

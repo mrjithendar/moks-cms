@@ -113,6 +113,10 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   characters per skill, and no `<skill>` tags inside a skill (refused on save, skipped on read).
 - **Observability:** `CrewOutcome.skills` (agent → `name@vN`), the crew span attribute `crew.skills`, and `skills` and
   `skill_tags` on the `crew_finished` log line.
+- **Skill registry (D-177, [SKILLS.md](SKILLS.md)):** versioned SKILL.md packages that ship with the agent
+  (`seo-agent/app/data/skills/`), assigned by `skill_assignments.yaml`. `run_crew` puts the registry's skills for the
+  run in front of these admin skills (refs `name@X.Y.Z`); the same limits apply to both, an admin skill with a registry
+  skill's name is left out, and every run's skill versions are recorded (`crew_skill_executions`).
 - **Tests:** `tests/test_skills.py` (agent: matching per agent and tag, rendered in the cached system block only, no
   loader tool, failure → no skills, news tags from the story, the web app's agent list and default tags in step with
   the crews), `tests/agent-skills.test.ts` (web app: defaults, edit/disable/reset/delete rules, validation, routes, the

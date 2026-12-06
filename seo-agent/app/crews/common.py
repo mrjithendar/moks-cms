@@ -21,6 +21,9 @@
 - Skills (D-96, crews/skills.py): `run_crew` reads the enabled agent skills from the web app and `build_agents` gives
   each agent the ones matching it and the run's tags, as activated CrewAI skills in its system prompt. The skills each
   agent got are on CrewOutcome.skills, the crew span (crew.skills) and the crew_finished log line.
+- Skill registry (D-177, app/skill_registry): before that, `run_crew` asks the registry which versioned skill packages
+  this run's agents get (assignments, activation, dependencies, the run's `task:<kind>` tags) and puts them in front of
+  the web app's; after the run it records every agent's skills with their exact versions (crew_skill_executions).
 - Prompt review (D-116, crews/prompt_review.py): when CREW_PROMPT_REVIEW_MODEL names an alias, `run_crew` first
   has it add notes to the tasks; the call counts toward the run's tokens and cost.
 """
@@ -46,6 +49,7 @@ from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm, TokenCapExceeded
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import CURRENT_RUN_ID
+from ..skill_registry import registry as skill_registry
 from ..tools import ToolContext, ToolSpec, build_tools, data_block
 from ..tracing import annotate as tracing_annotate
 from ..tracing import emit_span, span
@@ -115,6 +119,11 @@ class CrewRun:
     skills: list[agent_skills.AgentSkill] = field(default_factory=list)
     tags: frozenset[str] = frozenset()
     skills_used: dict[str, list[str]] = field(default_factory=dict)
+    # Skill registry (D-177): this run's plan, the admin skills a registry skill's name displaced, and every agent
+    # build_agents made as (the crew key skills name, agent key), for the execution record.
+    skill_plan: skill_registry.RunPlan | None = None
+    skills_shadowed: list[agent_skills.AgentSkill] = field(default_factory=list)
+    agents_built: list[tuple[str, str]] = field(default_factory=list)
 
     def check(self) -> None:
         if self.cancelled:
@@ -402,6 +411,7 @@ def build_agents(defs: list[AgentDef], settings: Settings, llm: Llm, loop: async
         max_tokens = d.max_tokens or (long_output_tokens(settings) if long_output else DEFAULT_MAX_TOKENS)
         agent_llm = LLMClass(model=model, max_tokens=max_tokens).bind(llm, loop, run, draft_id, purpose, prompt_version, agent=d.key, uses_tools=bool(specs))
         chosen = agent_skills.select(run.skills, skills_crew or crew, d.key, run.tags)
+        run.agents_built.append((skills_crew or crew, d.key))
         if chosen:
             run.skills_used[d.key] = [s.ref for s in chosen]
         out[d.key] = Agent(
@@ -547,16 +557,23 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
     Observability: span crew.<name> with the result, one span per task (_TaskWatch) and tool call, a crew_finished log
     line, and seo_crew_* metrics.
     Skills (D-96): the enabled skills are read from the web app first; `tags` (from the run's ML and Search Console
-    signals, crews/skills.py) decide which ones each agent gets in build_agents."""
+    signals, crews/skills.py) decide which ones each agent gets in build_agents.
+    Skill registry (D-177): its skills for this run come first (`task:<kind>` tags narrow them to the run's tasks); an
+    admin skill with a registry skill's name is left out. The execution record is written when the run ends."""
     loop = asyncio.get_running_loop()
     run = CrewRun(max_tokens=settings.crew_max_tokens_per_run, run_id=CURRENT_RUN_ID.get(), crew=name)
-    run.skills = await agent_skills.fetch(getattr(tools_ctx, "web", None))
     run.tags = frozenset(tags)
+    registry = skill_registry.runtime()
+    rs = await registry.skills_for_run(getattr(tools_ctx, "web", None), run.tags)
+    run.skills, run.skill_plan, run.skills_shadowed = rs.skills, rs.plan, rs.shadowed
     crew, tasks = build(loop, run)
     watch = _TaskWatch(name, run, list(tasks))
     status, reason, output = "completed", None, None
     started = time.monotonic()
     budget: BudgetExceeded | None = None
+
+    def skill_rows(final: str) -> list[Any]:
+        return registry.rows(run.skill_plan, run_id=run.run_id, crew=name, run_status=final, built=run.agents_built, used=run.skills_used, skills=run.skills, shadowed=run.skills_shadowed)
 
     def finish(final: str) -> None:
         seconds = time.monotonic() - started
@@ -611,10 +628,13 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
             run.cancel()
             reason = "cancelled"
             finish("cancelled")
+            registry.record_soon(skill_rows("cancelled"))
             raise
         if budget is None and run.failure is not None:  # a rejected (e.g. truncated) answer, whether or not CrewAI surfaced it
             status, reason = "incomplete", f"model answer rejected: {type(run.failure).__name__}: {str(run.failure)[:200]}"
-        finish("budget" if budget is not None else status)
+        final_status = "budget" if budget is not None else status
+        finish(final_status)
+    await registry.record(skill_rows(final_status))
     if budget is not None:
         raise CrewBudgetExceeded(budget, run.tokens, round(run.cost_usd, 6)) from budget
     return CrewOutcome(output, tasks, status, reason, run.tokens, round(run.cost_usd, 6), time.monotonic() - started, list(tools_ctx.calls), dict(run.skills_used))

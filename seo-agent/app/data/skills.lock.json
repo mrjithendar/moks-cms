@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "skills": {
+    "content-performance-analysis": {
+      "version": "1.0.0",
+      "sha256": "a956ad686ed2a7b9020a4de698d51931f2a6ed5baa204dbed934d8e55c894bed"
+    },
+    "content-quality-review": {
+      "version": "1.0.0",
+      "sha256": "b564265d5578e65990528b6c977b6476093a2fd86b8bd20a47e92248226d3535"
+    },
+    "content-research": {
+      "version": "1.0.0",
+      "sha256": "dd96a9cad986e20ca50dfe6352f30022a53108a5ca24fff440a0f5eaeb37a5b6"
+    },
+    "editorial-writing": {
+      "version": "1.0.0",
+      "sha256": "36fad556f4bd3495bb0d03ebfac4120854f3156c2b018bba3fc4aa492a201241"
+    },
+    "fact-checking": {
+      "version": "1.0.0",
+      "sha256": "ac96fe7d85c38982857fe69a395fcfe9567c1ffc4087367c5850a592144b7929"
+    },
+    "image-seo": {
+      "version": "1.0.0",
+      "sha256": "a09594a25d7639694b4c54ff1105f9afc6c70f7c13f0c855e371bee46089025f"
+    },
+    "internal-linking": {
+      "version": "1.0.0",
+      "sha256": "874c19aaab50dc61cd53544ea1918f51c16d6b1e62e158bf577fddac56957236"
+    },
+    "seo-content-optimization": {
+      "version": "1.0.0",
+      "sha256": "3331769900a16860f914032dee41787cec1040134758f3a11f4abda43667ce49"
+    },
+    "seo-performance-analysis": {
+      "version": "1.0.0",
+      "sha256": "163e0f9f0101e8df89194485dcb516c86cb9dad66213ec4a26eed82b0d4ad277"
+    },
+    "technical-diagram-review": {
+      "version": "1.0.0",
+      "sha256": "165ac826b4f48bd5e4204f7eb3aff41d73063c3032f5553e8aae53ee25395207"
+    }
+  }
+}
