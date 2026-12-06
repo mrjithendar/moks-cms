@@ -63,6 +63,8 @@ describe("migration 0047", () => {
   });
 
   it("can be rolled back: the job table goes, the media stays, the options return without a key", async () => {
+    // Newest first: 0076's seo_draft_images (D-179) references media_generation_job.
+    await run("../rollback/0076_editorial_research_drafting.down.sql");
     await run("0047_media_generation_jobs.down.sql".replace(/^/, "../rollback/"));
     expect(rowsOf(await db.execute(sql`select 1 from information_schema.tables where table_name = 'media_generation_job'`))).toEqual([]);
     expect(rowsOf(await db.execute(sql`select 1 from information_schema.columns where table_name = 'media' and column_name = 'tags'`))).toEqual([]);
