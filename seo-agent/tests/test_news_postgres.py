@@ -74,11 +74,15 @@ async def test_contract(store: PgNewsStore) -> None:
     assert (await store.get_job(job))["name"] == "Job" and (await store.writing_profile("news-default"))["version"] == 1
     a = await store.insert_item(item(src, 1))
     assert a and await store.insert_item(item(src, 1)) is None  # (source, url) unique
-    cid = str(uuid.uuid4())
     now = datetime.now(UTC)
+    assert await store.has_pending_dedupe(now - timedelta(hours=1), embedding_dim=2) is True  # unclustered item
+    cid = str(uuid.uuid4())
     row = {"id": cid, "title": "T", "centroid": [0.1, 0.2], "entities": {"set": ["product:kubernetes"]}, "cve_ids": [], "severity": None, "first_seen": now, "last_seen": now, "item_count": 1, "source_count": 1, "burst": 0.3, "status": "new", "topics": [{"slug": "kubernetes", "p": 0.8}], "site_match": None}
     await store.save_cluster(row)
     await store.update_item(a, cluster_id=cid)
+    assert await store.has_pending_dedupe(now - timedelta(hours=1), embedding_dim=2) is False
+    assert await store.has_pending_dedupe(now - timedelta(hours=1), embedding_dim=4) is True  # stale-dimension embedding
+    assert await store.recent_clusters(now - timedelta(minutes=1), include_updated=True)
     await store.save_cluster({**row, "status": "drafted"})
     await store.save_cluster({**row, "status": "new"})
     assert (await store.get_cluster(cid))["status"] == "drafted"  # drafted is sticky

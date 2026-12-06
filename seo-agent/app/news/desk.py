@@ -85,6 +85,22 @@ def as_job(row: dict[str, Any]) -> Job:
 # --- ingest ---------------------------------------------------------------------------------------------------------
 
 
+def due_sources(sources: list[dict[str, Any]], now: datetime, *, force: bool = False) -> list[dict[str, Any]]:
+    """Return the sources whose fetch interval has elapsed (or all of them when force=True)."""
+    if force:
+        return list(sources)
+    return [
+        s
+        for s in sources
+        if not s.get("last_fetch_at") or now - s["last_fetch_at"] >= timedelta(minutes=int(s.get("fetch_interval_minutes") or 60))
+    ]
+
+
+async def has_pending_ingest_work(d: DeskDeps, *, window_days: int = 14) -> bool:
+    """Whether any unclustered items or stale-dimension embeddings wait in the dedupe window."""
+    return await d.store.has_pending_dedupe(d.clock() - timedelta(days=window_days), embedding_dim=_embedding_dim(d))
+
+
 async def fetch_sources(d: DeskDeps, rec: RunRecorder, sources: list[dict[str, Any]], *, force: bool = False) -> list[str]:
     """Fetch every due source; insert new items. A failing source is logged and counted, never fails the run."""
     now = d.clock()
@@ -248,6 +264,9 @@ async def dedupe_and_cluster(d: DeskDeps, rec: RunRecorder, new_ids: list[str], 
     # After a model change the window's vectors must become comparable with the fresh ones (REEMBED_PER_RUN per run).
     # Those still waiting are compared by text only in this run: their old vectors are dropped here, not in the table.
     await _reembed(d, old)
+    if not fresh:
+        rec.count("clustered", 0)
+        return []
     dim = _embedding_dim(d)
     for i in old:
         if _stale(i.get("embedding"), dim):
@@ -335,6 +354,7 @@ def _cluster_row(c: ClusterState, now: datetime, existing: dict[str, Any] | None
         "status": (existing or {}).get("status") or "new",
         "topics": (existing or {}).get("topics") or [],
         "site_match": (existing or {}).get("site_match"),
+        "updated_at": now,
     }
 
 
@@ -450,12 +470,15 @@ async def ingest(d: DeskDeps, rec: RunRecorder, *, source_ids: list[str] | None 
         new_ids = await fetch_sources(d, rec, sources, force=force)
         o["output"] = len(new_ids)
         o["detail"] = {"sources": len(sources)}
+    if not new_ids and not await has_pending_ingest_work(d, window_days=14):
+        return {"new": 0, "clusters": []}
     async with rec.step("dedupe", len(new_ids)) as o:
         touched = await dedupe_and_cluster(d, rec, new_ids, window_days=14)
         o["output"] = len(touched)
-    async with rec.step("classify", len(touched)) as o:
-        await classify_and_novelty(d, rec, touched, llm_ok=llm_ok)
-        o["output"] = len(touched)
+    if touched:
+        async with rec.step("classify", len(touched)) as o:
+            await classify_and_novelty(d, rec, touched, llm_ok=llm_ok)
+            o["output"] = len(touched)
     return {"new": len(new_ids), "clusters": touched}
 
 

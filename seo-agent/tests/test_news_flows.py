@@ -196,6 +196,73 @@ async def test_news_ingest_flow_fetches_and_clusters_sources(llm: Any) -> None:
     assert len(store.items) == 2
 
 
+async def test_news_ingest_short_circuits_dedupe_and_classify_when_no_new_items_or_backlog(llm: Any, monkeypatch: Any) -> None:
+    from app.news import desk as nd
+    from app.news.config import NewsSettings
+    from app.news.runlog import RunRecorder
+
+    c, web, store = setup(llm)
+    # Mark all sources recently fetched so fetch_sources produces 0 new items.
+    for s in store.srcs.values():
+        s["last_fetch_at"] = NOW - timedelta(minutes=5)
+        s["fetch_interval_minutes"] = 60
+    # Seed an already-clustered item with matching embedding dimension (no backlog).
+    await store.save_cluster({"id": "c-done", "title": "Existing", "status": "new", "first_seen": NOW - timedelta(hours=1), "last_seen": NOW - timedelta(hours=1)})
+    store.items["i-done"] = {
+        "id": "i-done",
+        "source_id": next(iter(store.srcs)),
+        "url_hash": "u1",
+        "content_hash": "ch1",
+        "minhash": None,
+        "embedding": [1.0, 0.0, 0.0, 0.0],
+        "cluster_id": "c-done",
+        "duplicate_of": None,
+        "title": "Existing",
+        "excerpt": "Already clustered",
+        "entities": {},
+        "published_at": NOW - timedelta(hours=1),
+        "fetched_at": NOW - timedelta(hours=1),
+    }
+
+    embed_calls: list[list[str]] = []
+
+    async def fake_embed(texts: list[str]) -> list[list[float]]:
+        embed_calls.append(list(texts))
+        return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    async def fail_dedupe(*_a: Any, **_k: Any) -> list[str]:
+        raise AssertionError("dedupe_and_cluster should be skipped when there are 0 new items and no backlog")
+
+    async def fail_classify(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("classify_and_novelty should be skipped when there are 0 touched clusters")
+
+    monkeypatch.setattr(nd, "dedupe_and_cluster", fail_dedupe)
+    monkeypatch.setattr(nd, "classify_and_novelty", fail_classify)
+
+    d = nd.DeskDeps(store=store, web=web, llm=llm, embed=fake_embed, retriever=None, settings=c.deps.settings, news=NewsSettings(), clock=lambda: NOW, extra={"news_embedding_dim": 4})
+    res = await nd.ingest(d, RunRecorder(store, "run-empty"), force=False, llm_ok=False)
+    assert res == {"new": 0, "clusters": []}
+    assert [s["step"] for s in store.step_rows if s["run_id"] == "run-empty"] == ["fetch"]
+    assert embed_calls == []
+
+    # With a stale-dimension embedding (model change backlog), ingest runs dedupe to re-embed and still skips classify.
+    monkeypatch.undo()
+    monkeypatch.setattr(nd, "classify_and_novelty", fail_classify)
+    store.items["i-done"]["embedding"] = [0.6, 0.8]
+    res_stale = await nd.ingest(d, RunRecorder(store, "run-stale"), force=False, llm_ok=False)
+    assert res_stale == {"new": 0, "clusters": []}
+    assert [s["step"] for s in store.step_rows if s["run_id"] == "run-stale"] == ["fetch", "dedupe"]
+    assert len(store.items["i-done"]["embedding"]) == 4
+
+    # With an unclustered leftover item, ingest runs dedupe and classify.
+    monkeypatch.undo()
+    store.items["i-left"] = {**store.items["i-done"], "id": "i-left", "url_hash": "u2", "content_hash": "ch2", "cluster_id": None, "title": "Leftover item"}
+    res2 = await nd.ingest(d, RunRecorder(store, "run-leftover"), force=False, llm_ok=False)
+    assert res2["new"] == 0 and len(res2["clusters"]) == 1
+    assert [s["step"] for s in store.step_rows if s["run_id"] == "run-leftover"] == ["fetch", "dedupe", "classify"]
+    assert store.items["i-left"]["cluster_id"] is not None
+
+
 async def test_the_one_dispatcher_starts_due_jobs_once_per_slot(llm: Any) -> None:
     from app.news.dispatch import dispatch_jobs
 

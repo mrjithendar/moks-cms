@@ -117,17 +117,20 @@ schedule_topic_flow  (deterministic ranking, at most five)  →  seo_editorial_c
 ### find_content_topics_flow
 
 Runs every minute. Each source has its own rate limit and failure state (`seo_discovery_sources`): the plan says which
-sources are due (the owner's interval in Settings → Topic discovery → Rate limits; empty = every run, DataForSEO only
-with an interval) and only those are asked. A failing source is recorded `failed` and waits 1, 2, 4 … minutes (at most
-6 hours, or its interval when longer) while the others carry on. Run now (`force`) asks every source that is on.
+sources are due (Settings → Topic discovery → Rate limits; defaults: `news` 60, `ideas` 60, `x` 360, `gsc` 1440,
+`dataforseo` empty; empty skips the source on scheduled runs while Run now still asks enabled non-paid sources;
+DataForSEO always requires both seeds and an interval) and only those are asked. Existing rows with `last_attempt_at`
+set and `next_due_at IS NULL` respect the effective interval immediately. A failing source is recorded `failed` and
+waits 1, 2, 4 … minutes (at most 6 hours, or its interval when longer) while the others carry on. Run now (`force`)
+asks every source that is on.
 
 | Step | Source | Notes |
 |---|---|---|
 | plan | `GET /editorial/discovery/plan` | switch, `sources` (due, reason, failures), X token set (never the token), capabilities, budgets, open topics |
 | x | `POST /editorial/discovery/x` | trends per WOEID; per query post counts (velocity) + recent search (engagement); only usable endpoints; a refusal stops X for the run and backs it off |
 | dataforseo | `POST /editorial/discovery/dataforseo` | Labs keyword ideas (Live) for the seed keywords, within the monthly DataForSEO budget; ideas without search volume are dropped; metrics stored in `seo_keyword_metrics`; one `seo_sync_jobs` row `dataforseo_discovery` with the cost |
-| news | content sources (RSS and news) | same ingest as news_ingest_flow (each source keeps its own fetch interval), then clusters since the last successful read |
-| seo | `GET /editorial/discovery/seo-signals` | Search Console gaps (source `gsc`) and content ideas (source `ideas`), each asked when due |
+| news | content sources (RSS and news) | same ingest as news_ingest_flow (each source keeps its own fetch interval; empty checks with no due sources and no dedupe/re-embed backlog skip `news_runs`, `dedupe` and `classify`), then clusters seen or updated since the last successful read (empty runs do not advance `last_success_at`) |
+| seo | `GET /editorial/discovery/seo-signals` | Search Console gaps (source `gsc`) and content ideas (source `ideas`, excluding ideas already recorded in `seo_topic_source_items`), each asked when due |
 | merge | in the agent | normalize titles and keywords; same words; then cosine ≥ the model's `cluster_join_cosine`; against open topics (`mergeInto`); site match via retriever |
 | store | `POST /editorial/discovery/candidates`, `/finish` | idempotent (below); new topics `status new`, `validation_status new`; `/finish` records each source's outcome and returns `pendingValidation` |
 
@@ -142,16 +145,17 @@ X capability states: available, rate_limited, not_permitted, needs_user_context,
 (setting `x_api_capabilities`). Each X request is counted on `seo_sync_jobs` (`x_discovery`, `x_capabilities`) and
 checked against `seo.x.monthlyRequestCap` before it is sent. Trend snapshots: `seo_trend_snapshots` (no post text).
 
-Empty sources say why (D-174). A source that is on but finds nothing leaves a note in the run log and on the run's row
-(`seo_sync_jobs.detail.notes`, keys `x`, `news`, `gaps`, `ideas`), shown under each run on Topics and in Settings →
+Empty sources say why (D-174). A source that is on but finds nothing (or is skipped) leaves a note in the run log and on the run's row
+(`seo_sync_jobs.detail.notes`, keys `x`, `dataforseo`, `news`, `gaps`, `ideas`), shown under each run on Topics and in Settings →
 Topic discovery:
 
 | Source | Note when it finds nothing |
 |---|---|
 | X | no bearer token; no searches and no places (and "Also search the X topic spikes topics" off, with how many there are); the endpoints are closed to the account; requests answered but no topic |
-| News | no content source switched on; no new or updated story since the last run (with the items fetched) |
+| DataForSEO | off / no seeds / no interval / credentials missing / monthly budget used up; or no ideas with search volume |
+| News | no content source switched on; no new or updated story since the last run (with the items fetched, or noting no sources were due) |
 | Search Console gaps | no Search Console data; no query clusters; no cluster at the minimum demand below position 15, with the largest such cluster and how many reach it but rank in the top 15 (`keywords.ts contentGapsEmptyReason`) |
-| Content ideas | none waiting (new or saved) |
+| Content ideas | none waiting (new or saved), or all waiting ideas have already been imported into Topics |
 
 A Search Console gaps failure is reported (`errors`, the run ends `partial`) instead of counting as 0 gaps. The run's
 row records `trigger` `schedule` for a scheduled run and `manual` with the person for any other (from `seo_flow_runs`).

@@ -55,10 +55,11 @@ class NewsStore(Protocol):
     async def update_source(self, source_id: str, **fields: Any) -> None: ...
     async def topics(self) -> list[dict[str, Any]]: ...
     async def recent_items(self, since: datetime) -> list[dict[str, Any]]: ...
+    async def has_pending_dedupe(self, since: datetime, *, embedding_dim: int = 0) -> bool: ...
     async def insert_item(self, row: dict[str, Any]) -> str | None: ...
     async def update_item(self, item_id: str, **fields: Any) -> None: ...
     async def items_by_cluster(self, cluster_ids: list[str]) -> dict[str, list[dict[str, Any]]]: ...
-    async def recent_clusters(self, since: datetime) -> list[dict[str, Any]]: ...
+    async def recent_clusters(self, since: datetime, *, include_updated: bool = False) -> list[dict[str, Any]]: ...
     async def get_cluster(self, cluster_id: str) -> dict[str, Any] | None: ...
     async def save_cluster(self, row: dict[str, Any]) -> None: ...
     async def create_run(self, row: dict[str, Any]) -> tuple[dict[str, Any], bool]: ...
@@ -191,6 +192,22 @@ class PgNewsStore:
             (since,),
         )
 
+    async def has_pending_dedupe(self, since: datetime, *, embedding_dim: int = 0) -> bool:
+        if embedding_dim > 0:
+            r = await self._one(
+                """select 1 as one from news_items
+                   where fetched_at >= %s
+                     and (cluster_id is null or (embedding is not null and cardinality(embedding) > 0 and cardinality(embedding) <> %s and title <> ''))
+                   limit 1""",
+                (since, embedding_dim),
+            )
+        else:
+            r = await self._one(
+                "select 1 as one from news_items where fetched_at >= %s and cluster_id is null limit 1",
+                (since,),
+            )
+        return r is not None
+
     async def insert_item(self, row: dict[str, Any]) -> str | None:
         r = await self._one(
             """insert into news_items (source_id, url, url_hash, title, published_at, excerpt, clean_text, content_hash, simhash, minhash, embedding, entities, language, fetch_run_id)
@@ -219,7 +236,9 @@ class PgNewsStore:
             out.setdefault(r["cluster_id"], []).append(r)
         return out
 
-    async def recent_clusters(self, since: datetime) -> list[dict[str, Any]]:
+    async def recent_clusters(self, since: datetime, *, include_updated: bool = False) -> list[dict[str, Any]]:
+        if include_updated:
+            return await self._all("select * from news_clusters where last_seen >= %s or updated_at >= %s order by last_seen desc", (since, since))
         return await self._all("select * from news_clusters where last_seen >= %s order by last_seen desc", (since,))
 
     async def get_cluster(self, cluster_id: str) -> dict[str, Any] | None:
@@ -576,6 +595,17 @@ class MemoryNewsStore:
     async def recent_items(self, since: datetime) -> list[dict[str, Any]]:
         return [dict(i) for i in self.items.values() if i["fetched_at"] >= since]
 
+    async def has_pending_dedupe(self, since: datetime, *, embedding_dim: int = 0) -> bool:
+        for i in self.items.values():
+            if i["fetched_at"] < since:
+                continue
+            if not i.get("cluster_id"):
+                return True
+            emb = i.get("embedding")
+            if embedding_dim > 0 and i.get("title") and emb and len(emb) != embedding_dim:
+                return True
+        return False
+
     async def insert_item(self, row: dict[str, Any]) -> str | None:
         if any(i["source_id"] == row["source_id"] and i["url_hash"] == row["url_hash"] for i in self.items.values()):
             return None
@@ -598,8 +628,12 @@ class MemoryNewsStore:
                 out.setdefault(i["cluster_id"], []).append({**i, "source_name": s.get("name"), "credibility": s.get("credibility", 0.7), "source_url": s.get("url"), "source_type": s.get("type")})
         return out
 
-    async def recent_clusters(self, since: datetime) -> list[dict[str, Any]]:
-        return [dict(c) for c in self.clusters.values() if c["last_seen"] >= since]
+    async def recent_clusters(self, since: datetime, *, include_updated: bool = False) -> list[dict[str, Any]]:
+        return [
+            dict(c)
+            for c in self.clusters.values()
+            if c["last_seen"] >= since or (include_updated and c.get("updated_at") is not None and c["updated_at"] >= since)
+        ]
 
     async def get_cluster(self, cluster_id: str) -> dict[str, Any] | None:
         c = self.clusters.get(cluster_id)
@@ -611,7 +645,8 @@ class MemoryNewsStore:
             row = {**row, "status": old["status"]}
         if old and row.get("site_match") is None:
             row = {**row, "site_match": old.get("site_match")}
-        self.clusters[row["id"]] = {**(old or {}), **row}
+        updated = row.get("updated_at") or row.get("last_seen") or self.now()
+        self.clusters[row["id"]] = {**(old or {}), **row, "updated_at": updated}
 
     async def create_run(self, row: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         if row.get("slot"):

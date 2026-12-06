@@ -3290,6 +3290,18 @@ Completes D-110: images and video were the last calls moks-cms made to a provide
   intervals and source state; Topic ranking shows the fixed weights; Topic validation loses its research switch.
 - **The topic model (D-156)** now trains over the six factors against the fixed weights; it is reported, never used to
   rank (the brief asks for deterministic ranking).
+- **Fix (after #340/#342).** Live runs revealed that all-`null` default intervals left `next_due_at = NULL` and ran every
+  source every minute. `DEFAULT_DISCOVERY_SETTINGS.intervals` now defaults to `news: 60`, `ideas: 60`, `x: 360`,
+  `gsc: 1440`, `dataforseo: null`; `merge()` applies those defaults when legacy saved settings omit `intervals`; an
+  explicit `null` interval is now skipped on scheduled runs (still runnable via manual Run now for non-paid sources);
+  and existing `seo_discovery_sources` rows with `last_attempt_at` and `next_due_at IS NULL` respect the effective
+  interval immediately. `discoverySeoSignals` now excludes `seo_content_ideas` already recorded in
+  `seo_topic_source_items` (`source = 'content_idea'`) with an explicit note when all waiting ideas were already
+  imported. `desk.ingest()` and `find_content_topics.news()` short-circuit empty `dedupe`/`classify` (and empty
+  `news_runs`) when no content sources are due and no unclustered/stale-embedding backlog exists, and empty `news` runs
+  do not advance `last_success_at`. `find_content_topics.dataforseo()` now records its skip reason via `_note()` as well
+  as `_skip()`. Every-minute scheduled pod dispatch stays unchanged pending owner confirmation of the pod-churn vs.
+  `pendingValidation` recovery trade-off.
 
 ## D-184 Phase 2 follow-ups: step idempotency for agent callbacks, flow lists from SPECS, a pause that also stops writing and images (2026-12-06)
 

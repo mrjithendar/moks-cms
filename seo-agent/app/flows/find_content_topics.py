@@ -309,6 +309,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             if not d.get("enabled"):
                 why = str(d.get("why") or "DataForSEO keyword ideas are off.")
                 rec.detail["skipped"] = why
+                self._note("dataforseo", why)
                 self._skip("dataforseo", why)
                 return
             async with self._asking("dataforseo") as found:
@@ -344,20 +345,41 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 self._note("news", "No content source is switched on (Editorial calendar → Content sources).")
             async with self._asking("news") as found:
                 ingested: int | None = None
+                touched_ids: list[str] = []
                 d = await self.desk()
-                news_rec, _ = await self.open_run(d, kind="ingest", job=None, trigger="flow", actor=FLOW_NAME)
-                try:
-                    async with self._ingest_turn(d):
-                        ing_d = nd.with_news_llm(d, [news_rec.run_id], job=None, enabled=d.news.enabled)
-                        r = await nd.ingest(ing_d, news_rec, force=False, llm_ok=d.news.enabled)
-                    await self.close_run(d, news_rec, "succeeded")
-                    rec.detail["ingest"] = {"new": r.get("new"), "clusters": len(r.get("clusters") or [])}
-                    ingested = int(r.get("new") or 0)
-                except Exception as e:
-                    await self.close_run(d, news_rec, "failed", f"{type(e).__name__}: {str(e)[:300]}")
-                    raise
+                enabled_sources = await d.store.sources(enabled_only=True)
+                due_news = nd.due_sources(enabled_sources, d.clock(), force=False)
+                has_backlog = await nd.has_pending_ingest_work(d, window_days=14)
+                # When enabled sources exist (or the plan reports 0 enabled sources) and none are due with no dedupe
+                # backlog waiting, skip opening a news_runs row and running empty dedupe/classify work.
+                skip_ingest = (bool(enabled_sources) or n.get("sources") == 0) and not due_news and not has_backlog
+                if skip_ingest:
+                    rec.detail["ingest"] = {"skipped": "no sources due", "sources": len(enabled_sources)}
+                    ingested = 0
+                else:
+                    news_rec, _ = await self.open_run(d, kind="ingest", job=None, trigger="flow", actor=FLOW_NAME)
+                    try:
+                        async with self._ingest_turn(d):
+                            ing_d = nd.with_news_llm(d, [news_rec.run_id], job=None, enabled=d.news.enabled)
+                            r = await nd.ingest(ing_d, news_rec, force=False, llm_ok=d.news.enabled)
+                        await self.close_run(d, news_rec, "succeeded")
+                        touched_ids = [str(cid) for cid in (r.get("clusters") or [])]
+                        rec.detail["ingest"] = {"new": r.get("new"), "clusters": len(touched_ids)}
+                        ingested = int(r.get("new") or 0)
+                    except Exception as e:
+                        await self.close_run(d, news_rec, "failed", f"{type(e).__name__}: {str(e)[:300]}")
+                        raise
                 since = datetime.fromisoformat(n["since"]) if n.get("since") else d.clock() - timedelta(days=1)
-                clusters = [c for c in await d.store.recent_clusters(since) if c.get("status") in ("new", "update_candidate")]
+                by_id: dict[str, dict[str, Any]] = {}
+                for c in await d.store.recent_clusters(since, include_updated=True):
+                    if c.get("status") in ("new", "update_candidate"):
+                        by_id[str(c["id"])] = c
+                for cid in touched_ids:
+                    if cid not in by_id:
+                        tc = await d.store.get_cluster(cid)
+                        if tc and tc.get("status") in ("new", "update_candidate"):
+                            by_id[str(tc["id"])] = tc
+                clusters = list(by_id.values())
                 items = await d.store.items_by_cluster([str(c["id"]) for c in clusters]) if clusters else {}
                 for c in clusters:
                     cid = str(c["id"])
@@ -389,7 +411,10 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                         found["n"] += 1
                 rec.detail["topics"] = found["n"]
                 if not clusters and "news" not in self._notes:
-                    fetched = f" ({ingested} new {'item' if ingested == 1 else 'items'} fetched in this run)" if ingested is not None else ""
+                    if skip_ingest:
+                        fetched = " (no content sources were due for fetching)"
+                    else:
+                        fetched = f" ({ingested} new {'item' if ingested == 1 else 'items'} fetched in this run)" if ingested is not None else ""
                     self._note("news", f"No new or updated story in the content sources since {(since.astimezone(UTC) if since.tzinfo else since):%Y-%m-%d %H:%M} UTC{fetched}.")
 
     @listen(news)

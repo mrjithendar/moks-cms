@@ -329,3 +329,63 @@ async def test_x_says_which_endpoints_are_closed_to_the_account(llm: Any) -> Non
     await run(memory_container(settings(), llm=llm, web=web))
     assert web.x_calls == []
     assert web.finished[0]["notes"]["x"] == "X does not open trends or recent search and post counts to this account (last Check X access), so nothing was asked."
+
+
+async def test_dataforseo_skip_reason_is_logged_and_recorded_in_notes(llm: Any, caplog: Any) -> None:
+    import logging
+
+    why = "DataForSEO is asked only when its interval is set (Topic discovery → Rate limits)."
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, gaps=[], ideas=[], dfs_enabled=False, dfs_why=why)
+    with caplog.at_level(logging.INFO, logger="seo_agent.flows.find_content_topics"):
+        r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["result"]["notes"]["dataforseo"] == why
+    assert web.finished[0]["notes"]["dataforseo"] == why
+    assert web.finished[0]["sources"]["dataforseo"] == {"status": "skipped", "found": 0, "note": why}
+    assert any("DataForSEO" in rec.getMessage() and why in rec.getMessage() for rec in caplog.records)
+
+
+async def test_news_skips_empty_ingest_run_when_no_sources_are_due_and_reads_unconsumed_clusters(llm: Any, monkeypatch: Any) -> None:
+    from datetime import timedelta
+
+    from app.news import desk as nd
+
+    now = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+    web = DiscoveryWeb(x_configured=False, news_sources=1, gaps=[], ideas=[], due={"x": False, "dataforseo": False, "news": True, "gsc": False, "ideas": False})
+    c = memory_container(settings(), llm=llm, web=web)
+    store = c.deps.extra["news_store"]
+    c.deps.extra["clock"] = lambda: now
+    store.clock = lambda: now
+    store.srcs["s1"] = {"id": "s1", "name": "K8s blog", "type": "rss", "url": "https://kubernetes.io/feed.xml", "enabled": True, "fetch_interval_minutes": 60, "last_fetch_at": now - timedelta(minutes=15)}
+
+    async def should_not_run(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise AssertionError("nd.ingest must not run when no content sources are due and no backlog exists")
+
+    monkeypatch.setattr(nd, "ingest", should_not_run)
+    r = await run(c)
+    assert r["status"] == "succeeded"
+    assert store.runs == {}  # no pointless news_runs row created
+    assert web.finished[0]["sources"]["news"]["status"] == "empty"
+    assert "no content sources were due for fetching" in web.finished[0]["notes"]["news"]
+
+    # An unconsumed cluster created/updated after `since` (even with an older published_at / last_seen) is still picked up.
+    cid = "00000000-0000-4000-8000-000000000099"
+    await store.save_cluster(
+        {
+            "id": cid,
+            "title": "Cilium 1.18 adds native Gateway API conformance",
+            "status": "new",
+            "source_count": 2,
+            "item_count": 2,
+            "burst": 1.0,
+            "severity": None,
+            "topics": [{"slug": "kubernetes", "p": 0.9}],
+            "site_match": None,
+            "first_seen": datetime(2026, 11, 30, 23, 0, tzinfo=UTC),
+            "last_seen": datetime(2026, 11, 30, 23, 0, tzinfo=UTC),
+            "updated_at": now - timedelta(minutes=15),
+        }
+    )
+    r2 = await run(c)
+    assert r2["status"] == "succeeded" and r2["outputs"]["outcome"] == "topics_found"
+    assert store.runs == {}
+    assert any(t["title"] == "Cilium 1.18 adds native Gateway API conformance" for t in web.stored)

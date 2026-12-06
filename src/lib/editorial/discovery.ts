@@ -27,16 +27,21 @@ import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizeP
  */
 export const DISCOVERY_SETTINGS_KEY = "editorial_discovery";
 
-function merge(raw: unknown): DiscoverySettings {
-  const v = (raw && typeof raw === "object" ? raw : {}) as Partial<DiscoverySettings>;
+function definedProps(obj: unknown): Record<string, unknown> {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return {};
+  return Object.fromEntries(Object.entries(obj).filter(([, val]) => val !== undefined));
+}
+
+export function merge(raw: unknown): DiscoverySettings {
+  const v = definedProps(raw) as Partial<DiscoverySettings>;
   const merged = {
     ...DEFAULT_DISCOVERY_SETTINGS,
     ...v,
-    x: { ...DEFAULT_DISCOVERY_SETTINGS.x, ...(v.x ?? {}) },
-    news: { ...DEFAULT_DISCOVERY_SETTINGS.news, ...(v.news ?? {}) },
-    seo: { ...DEFAULT_DISCOVERY_SETTINGS.seo, ...(v.seo ?? {}) },
-    dataforseo: { ...DEFAULT_DISCOVERY_SETTINGS.dataforseo, ...(v.dataforseo ?? {}) },
-    intervals: { ...DEFAULT_DISCOVERY_SETTINGS.intervals, ...(v.intervals ?? {}) },
+    x: { ...DEFAULT_DISCOVERY_SETTINGS.x, ...definedProps(v.x) },
+    news: { ...DEFAULT_DISCOVERY_SETTINGS.news, ...definedProps(v.news) },
+    seo: { ...DEFAULT_DISCOVERY_SETTINGS.seo, ...definedProps(v.seo) },
+    dataforseo: { ...DEFAULT_DISCOVERY_SETTINGS.dataforseo, ...definedProps(v.dataforseo) },
+    intervals: { ...DEFAULT_DISCOVERY_SETTINGS.intervals, ...definedProps(v.intervals) },
   };
   const parsed = discoverySettingsSchema.safeParse(merged);
   return parsed.success ? parsed.data : { ...DEFAULT_DISCOVERY_SETTINGS };
@@ -93,11 +98,37 @@ export function backoffMinutes(failures: number): number {
 type SourceStateRow = { source: string; last_attempt_at: string | null; last_success_at: string | null; last_status: string | null; last_error: string | null; last_note: string | null; last_found: number | null; consecutive_failures: number; next_due_at: string | null };
 export type SourceDue = { due: boolean; reason: string | null; nextDueAt: string | null; failures: number; lastStatus: string | null; lastAttemptAt: string | null; lastError: string | null };
 
-/** Whether a source may be asked now (pure): its next due time (interval after the last ask, or back-off) has come. */
-export function sourceDue(state: Pick<SourceStateRow, "next_due_at" | "consecutive_failures" | "last_status" | "last_attempt_at" | "last_error"> | undefined, now: Date): SourceDue {
+/**
+ * Whether a source may be asked on a scheduled run (pure):
+ * - an explicit `null` interval is never due on scheduled runs (still runnable via manual Run now / `force: true`);
+ * - when an interval is set and `last_attempt_at` is recorded (including legacy rows where `next_due_at` is NULL),
+ *   the effective next due time respects `max(intervalMinutes, backoffMinutes(failures))` from `last_attempt_at`;
+ * - otherwise falls back to `next_due_at`, or `due: true` when the source has never been asked.
+ */
+export function sourceDue(
+  state: Pick<SourceStateRow, "next_due_at" | "consecutive_failures" | "last_status" | "last_attempt_at" | "last_error"> | undefined,
+  now: Date,
+  intervalMinutes: number | null,
+): SourceDue {
   const failures = Number(state?.consecutive_failures ?? 0);
-  const next = state?.next_due_at ? new Date(state.next_due_at) : null;
-  const base = { nextDueAt: next ? next.toISOString() : null, failures, lastStatus: state?.last_status ?? null, lastAttemptAt: state?.last_attempt_at ? new Date(state.last_attempt_at).toISOString() : null, lastError: state?.last_error ?? null };
+  const lastAttempt = state?.last_attempt_at ? new Date(state.last_attempt_at) : null;
+  const lastAttemptAt = lastAttempt ? lastAttempt.toISOString() : null;
+  if (intervalMinutes === null) {
+    return {
+      due: false,
+      reason: "No interval set (skipped on scheduled runs; set a rate limit in Topic discovery or use Run now).",
+      nextDueAt: null,
+      failures,
+      lastStatus: state?.last_status ?? null,
+      lastAttemptAt,
+      lastError: state?.last_error ?? null,
+    };
+  }
+  const wait = failures > 0 ? Math.max(intervalMinutes, backoffMinutes(failures)) : intervalMinutes;
+  const inferred = lastAttempt ? new Date(lastAttempt.getTime() + wait * 60_000) : null;
+  const stored = state?.next_due_at ? new Date(state.next_due_at) : null;
+  const next = inferred ?? stored;
+  const base = { nextDueAt: next ? next.toISOString() : null, failures, lastStatus: state?.last_status ?? null, lastAttemptAt, lastError: state?.last_error ?? null };
   if (!next || next.getTime() <= now.getTime()) return { ...base, due: true, reason: null };
   const at = `${next.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const reason = failures > 0 ? `Waiting until ${at} after ${failures} failure${failures === 1 ? "" : "s"} in a row${state?.last_error ? ` (last: ${state.last_error.slice(0, 200)})` : ""}.` : `Not due until ${at} (its interval in Topic discovery).`;
@@ -142,7 +173,7 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
           : dfsLeft <= 0
             ? `DataForSEO's monthly budget of $${seo.dataforseo.monthlyBudgetUsd} is used up.`
             : null;
-  const due = Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, sourceDue(states.get(k), now)])) as Record<DiscoverySource, SourceDue>;
+  const due = Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, sourceDue(states.get(k), now, settings.intervals[k])])) as Record<DiscoverySource, SourceDue>;
   return {
     enabled: settings.enabled,
     now: now.toISOString(),
@@ -266,9 +297,29 @@ export async function discoverySeoSignals() {
     }
   }
   const ideas = settings.seo.contentIdeas
-    ? rowsOf<{ id: string; title: string; angle: string; target_query: string | null; score: number; source: string }>(await db.execute(sql`select id, title, angle, target_query, score, source from seo_content_ideas where status in ('new', 'saved') order by score desc, created_at desc limit 50`))
+    ? rowsOf<{ id: string; title: string; angle: string; target_query: string | null; score: number; source: string }>(
+        await db.execute(sql`
+          select i.id, i.title, i.angle, i.target_query, i.score, i.source
+          from seo_content_ideas i
+          where i.status in ('new', 'saved')
+            and not exists (
+              select 1 from seo_topic_source_items s
+              where s.source = 'content_idea' and s.item_key = i.id::text
+            )
+          order by i.score desc, i.created_at desc
+          limit 50`),
+      )
     : [];
-  if (settings.seo.contentIdeas && !ideas.length) notes.ideas = "No content idea is waiting (new or saved): the Content ideas flow adds them on its schedule.";
+  if (settings.seo.contentIdeas && !ideas.length) {
+    const [waiting] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_content_ideas where status in ('new', 'saved')`));
+    const n = Number(waiting?.n ?? 0);
+    notes.ideas =
+      n > 0
+        ? n === 1
+          ? "1 waiting content idea has already been imported into Topics."
+          : `All ${n} waiting content ideas have already been imported into Topics.`
+        : "No content idea is waiting (new or saved): the Content ideas flow adds them on its schedule.";
+  }
   return {
     gaps: gaps.map((g) => ({ topic: g.parentTopic, queries: g.topQueries, impressions: g.impressions, clicks: g.clicks, bestPosition: g.bestPosition })),
     ideas: ideas.map((i) => ({ id: i.id, title: i.title, angle: i.angle, targetQuery: i.target_query, score: Number(i.score), source: i.source })),
@@ -493,7 +544,11 @@ async function runOrigin(db: Db, runId: string): Promise<{ trigger: "schedule" |
   return { trigger: "manual", actor: row?.actor?.trim() ? row.actor.trim().slice(0, 200) : "seo-agent" };
 }
 
-/** Each asked source's state after this run (pure): next due time, failures in a row. */
+/**
+ * Each asked source's state after this run (pure): next due time and failures in a row.
+ * When `intervalMinutes` is null (scheduled runs skip it), `nextDueAt` is null on non-failure outcomes (and `sourceDue`
+ * treats null intervals as not due on scheduled runs); failures still record back-off.
+ */
 export function nextSourceState(prev: { consecutive_failures: number } | undefined, o: z.output<typeof sourceOutcome>, intervalMinutes: number | null, now: Date) {
   const failures = o.status === "failed" ? Number(prev?.consecutive_failures ?? 0) + 1 : 0;
   const wait = o.status === "failed" ? Math.max(intervalMinutes ?? 0, backoffMinutes(failures)) : (intervalMinutes ?? 0);
@@ -514,9 +569,12 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
   const states = await sourceStates(db);
   for (const [k, o] of Object.entries(b.sources) as [DiscoverySource, z.output<typeof sourceOutcome>][]) {
     const next = nextSourceState(states.get(k), o, settings.intervals[k], now);
+    // Do not advance news.last_success_at on an empty run (e.g., no news_sources due): discoveryPlan uses it as `since`,
+    // so advancing it when nothing was consumed could skip clusters created concurrently or with older published_at.
+    const advanceSuccess = o.status === "succeeded" || (o.status === "empty" && k !== "news");
     await db.execute(sql`
       insert into seo_discovery_sources (source, last_attempt_at, last_success_at, last_status, last_error, last_note, last_found, last_run_id, consecutive_failures, next_due_at, updated_at)
-      values (${k}, ${now.toISOString()}::timestamptz, ${o.status === "succeeded" || o.status === "empty" ? now.toISOString() : null}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
+      values (${k}, ${now.toISOString()}::timestamptz, ${advanceSuccess ? now.toISOString() : null}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
       on conflict (source) do update set last_attempt_at = excluded.last_attempt_at, last_success_at = coalesce(excluded.last_success_at, seo_discovery_sources.last_success_at),
         last_status = excluded.last_status, last_error = excluded.last_error, last_note = excluded.last_note, last_found = excluded.last_found, last_run_id = excluded.last_run_id,
         consecutive_failures = excluded.consecutive_failures, next_due_at = excluded.next_due_at, updated_at = now()`);

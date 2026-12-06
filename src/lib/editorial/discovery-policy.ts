@@ -4,8 +4,10 @@ import { z } from "zod";
  * Topic discovery settings (D-150), with no server dependencies so the settings form can use them. Stored in the
  * `setting` table (key "editorial_discovery") by discovery.ts; Editorial calendar → Settings → Topic discovery.
  *
- * Discovery is off until an admin switches it on. Every number starts empty: empty means "not applied" for a filter
- * and "the API's minimum" for the sample size. X requests also count towards X topic spikes' monthly request cap.
+ * Discovery is off until an admin switches it on. Filter and sample-size numbers start empty (empty means "not applied"
+ * for a filter and "the API's minimum" for the sample size); rate-limit intervals start with sensible non-null defaults
+ * for non-paid sources while DataForSEO stays empty until explicitly enabled. X requests also count towards X topic
+ * spikes' monthly request cap.
  */
 const optionalInt = (min: number, max: number) => z.union([z.number().int().min(min).max(max), z.null()]);
 const line = z.string().trim().min(1).max(512);
@@ -49,10 +51,11 @@ export const discoverySettingsSchema = z.object({
     maxIdeas: optionalInt(1, 1000),
   }),
   /**
-   * Per-source rate limits (D-178): find_content_topics_flow runs every minute and asks a source only when at least
-   * this many minutes have passed since it was last asked. Empty: every run (X keeps its monthly request cap, and each
-   * content source its own fetch interval). DataForSEO is asked only when its interval is set. A source that fails is
-   * asked again after a back-off that doubles with each failure in a row (1 minute, then 2, 4 … up to 6 hours).
+   * Per-source rate limits (D-178): find_content_topics_flow runs on its schedule and asks a source only when at least
+   * this many minutes have passed since it was last asked. Empty (null): skipped on scheduled runs (still runnable via
+   * manual Run now for non-paid sources; DataForSEO requires both seeds and an interval). Defaults: news 60, ideas 60,
+   * x 360, gsc 1440, dataforseo null. A source that fails is asked again after a back-off that doubles with each
+   * failure in a row (1 minute, then 2, 4 … up to 6 hours), or its interval when longer.
    */
   intervals: z.object({ x: optionalInt(1, 10_080), dataforseo: optionalInt(1, 10_080), news: optionalInt(1, 10_080), gsc: optionalInt(1, 10_080), ideas: optionalInt(1, 10_080) }),
 });
@@ -64,7 +67,7 @@ export const DEFAULT_DISCOVERY_SETTINGS: DiscoverySettings = {
   news: { enabled: true, windowHours: null },
   seo: { contentGaps: true, contentIdeas: true },
   dataforseo: { seeds: [], maxIdeas: null },
-  intervals: { x: null, dataforseo: null, news: null, gsc: null, ideas: null },
+  intervals: { x: 360, dataforseo: null, news: 60, gsc: 1440, ideas: 60 },
 };
 
 /** The sources find_content_topics_flow asks, each with its own rate limit and failure state (seo_discovery_sources). */
