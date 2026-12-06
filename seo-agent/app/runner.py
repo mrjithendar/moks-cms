@@ -24,6 +24,7 @@ import sys
 from . import metrics
 from .config import load_secret_files, load_settings
 from .crews import config as crew_config
+from .langfuse import LangfuseConfig
 from .llm_gateway import list_aliases
 from .logs import configure_logging
 from .main import Container, _close_history, build_container
@@ -68,7 +69,7 @@ async def execute(c: Container, run_id: str) -> str | None:
 
 async def run(run_id: str) -> None:
     settings = load_settings()
-    setup_tracing(settings.otel_endpoint, settings.service_name, BUILD)
+    setup_tracing(settings.otel_endpoint, settings.service_name, BUILD, LangfuseConfig.from_settings(settings))
     pool_max = int(os.environ.get("SEO_AGENT_DB_POOL_MAX") or POOL_MAX)
     c = await build_container(settings, pool_max=max(2, pool_max), sync_pool_max=SYNC_POOL_MAX, prepare_schema=False)
     for reason in c.reasons:  # what this run will be without (e.g. the article index)

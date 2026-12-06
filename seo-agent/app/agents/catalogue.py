@@ -1,0 +1,436 @@
+"""The specialized agents and the three logical crews they belong to (Phase 3).
+
+A crew here is a grouping, not a service and not a fixed pipeline: Editorial Intelligence (five agents), Visual Quality
+(one) and Performance Intelligence (one). A workflow runs the one agent it needs with `run_agent` (app/agents/runner.py)
+and chains agents itself when it needs several, so no step pays for a whole crew. Ranking, scheduling, database writes
+and publishing stay in deterministic Python in the workflows; an agent only reads and judges.
+
+Each agent is defined once, as data: role, goal, a backstory for this publication, its responsibilities, its model tier
+(resolved to a LiteLLM alias, app/agents/aliases.py), its read-only tools (from the allowlist in app/tools), its input and output
+schemas (app/agents/schemas.py), the task it is given, and a deterministic post-processing step that keeps only what the
+agent could know (e.g. sources it was given or actually fetched).
+
+Skill keys: every agent is "<crew>.<agent>" (e.g. editorial_intelligence.strategist), the key agent skills and
+SEO_CREW_MODELS use. The crew keys are new on purpose: skills written for the older crews ("editorial.writer") never
+reach these agents.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal, get_args, get_origin
+
+from pydantic import BaseModel
+
+from ..tools import ALLOWED_TOOLS
+from . import schemas as s
+from .aliases import ModelAlias
+
+PROMPT_VERSION = "agents-v1"
+PUBLICATION = "a one-person engineering publication (DevOps, cloud, Kubernetes, platform and AI engineering)"
+
+# What a post-processor sees about the run: URLs and site paths the agent was given or read with a tool.
+Postprocess = Callable[[BaseModel, BaseModel, "Seen"], BaseModel]
+
+
+@dataclass(frozen=True)
+class Seen:
+    """Sources the agent really had in this execution: the input's URLs, documentation pages it fetched (without the
+    fragment) and site articles it read. Anything else it cites was not seen."""
+
+    given: frozenset[str] = frozenset()
+    fetched: frozenset[str] = frozenset()
+    read_paths: frozenset[str] = frozenset()
+
+    def knows(self, ref: str) -> bool:
+        key = norm(ref)
+        if not key:
+            return False
+        if key.startswith("/"):
+            return key in self.read_paths or key in self.given
+        return key in self.given or key in self.fetched
+
+
+def norm(ref: str) -> str:
+    """A URL or site path compared without its fragment, trailing slash or surrounding space."""
+    r = (ref or "").strip().split("#", 1)[0]
+    return r.rstrip("/") if len(r) > 1 else r
+
+
+@dataclass(frozen=True)
+class AgentSpec:
+    key: str
+    crew: str
+    name: str
+    role: str
+    goal: str
+    backstory: str
+    responsibilities: tuple[str, ...]
+    tier: ModelAlias
+    tools: tuple[str, ...]
+    input_model: type[BaseModel]
+    output_model: type[BaseModel]
+    instructions: str
+    expected_output: str
+    # "crew": one CrewAI agent with its tools on one task (ReAct). "vision": one structured call with the input's images,
+    # since a CrewAI agent cannot pass images to the model; no tool loop.
+    mode: Literal["crew", "vision"] = "crew"
+    max_tokens: int | None = None  # None: 4,096; "long" agents get CREW_LONG_OUTPUT_MAX_TOKENS
+    long_output: bool = False
+    postprocess: Postprocess | None = None
+    prompt_version: str = PROMPT_VERSION
+
+    @property
+    def ref(self) -> str:
+        """ "<crew>.<agent>": the key agent skills, SEO_CREW_MODELS and the per-agent timeouts and retries use."""
+        return f"{self.crew}.{self.key}"
+
+    def system_prompt(self) -> str:
+        """Role, goal, backstory and responsibilities as one stable system text (the vision call's cached prefix; a crew
+        agent gets the same text as its CrewAI backstory)."""
+        duties = "\n".join(f"- {r}" for r in self.responsibilities)
+        return f"You are the {self.role}.\nGoal: {self.goal}\n\n{self.backstory}\n\nYour responsibilities:\n{duties}"
+
+
+@dataclass(frozen=True)
+class CrewSpec:
+    key: str
+    name: str
+    description: str
+    agents: tuple[str, ...] = field(default_factory=tuple)
+
+
+# --- deterministic post-processing ----------------------------------------------------------------------------------
+
+
+def _strategist(out: BaseModel, inp: BaseModel, seen: Seen) -> BaseModel:
+    """One decision per input topic, in input order; evidence only from sources the agent had."""
+    assert isinstance(out, s.StrategistOutput) and isinstance(inp, s.StrategistInput)
+    by_id: dict[str, s.TopicDecision] = {}
+    for d in out.decisions:
+        if d.topic_id in by_id:
+            continue
+        d.evidence = [e for e in d.evidence if seen.knows(e.url)]
+        by_id[d.topic_id] = d
+    decisions = []
+    for t in inp.topics:
+        d = by_id.get(t.id) or s.TopicDecision(topic_id=t.id, verdict="held", reasons=["no decision from the strategist"])
+        decisions.append(d)
+    out.decisions = decisions
+    return out
+
+
+def _researcher(out: BaseModel, _inp: BaseModel, seen: Seen) -> BaseModel:
+    """A source the researcher never had is dropped; a fact resting on one becomes unsourced (a reviewer flags it)."""
+    assert isinstance(out, s.ResearcherOutput)
+    out.sources = [e for e in out.sources if seen.knows(e.url)]
+    for f in out.facts:
+        if f.source_url and not seen.knows(f.source_url):
+            f.source_url, f.source_title = "", ""
+    return out
+
+
+def _seo(out: BaseModel, inp: BaseModel, _seen: Seen) -> BaseModel:
+    """Internal links only to paths the site has (the input's existing_paths when given, else site paths)."""
+    assert isinstance(out, s.SeoStrategistOutput) and isinstance(inp, s.SeoStrategistInput)
+    allowed = {norm(p) for p in inp.existing_paths}
+    keep = []
+    for link in out.internal_links:
+        p = norm(link.target_path)
+        if p.startswith("/") and (not allowed or p in allowed):
+            keep.append(link)
+    out.internal_links = keep
+    return out
+
+
+def _reviewer(out: BaseModel, _inp: BaseModel, _seen: Seen) -> BaseModel:
+    """A review that lists a blocker cannot approve."""
+    assert isinstance(out, s.QualityReviewOutput)
+    if out.verdict == "approve" and any(i.severity == "blocker" for i in out.issues):
+        out.verdict = "revise"
+    return out
+
+
+def _visual(out: BaseModel, inp: BaseModel, _seen: Seen) -> BaseModel:
+    """One audit per input asset, in input order; an asset the auditor skipped needs a look ("fix")."""
+    assert isinstance(out, s.VisualAuditOutput) and isinstance(inp, s.VisualAuditInput)
+    by_name: dict[str, s.AssetAudit] = {}
+    for a in out.audits:
+        by_name.setdefault(a.name, a)
+    out.audits = [by_name.get(a.name) or s.AssetAudit(name=a.name, verdict="fix", issues=["no audit returned for this image"]) for a in inp.assets]
+    return out
+
+
+# --- the agents -------------------------------------------------------------------------------------------------------
+
+EDITORIAL = "editorial_intelligence"
+VISUAL = "visual_quality"
+PERFORMANCE = "performance_intelligence"
+
+_AGENTS: tuple[AgentSpec, ...] = (
+    AgentSpec(
+        key="researcher",
+        crew=EDITORIAL,
+        name="Editorial Researcher",
+        role="Editorial Researcher",
+        goal="Collect the verified facts, related site articles and official sources a topic needs, each with its source, so nobody downstream has to guess.",
+        backstory=f"You research for {PUBLICATION}. You report only what a source says, you copy commands, flags, versions and defaults exactly, and you say plainly when you could not confirm something. You never invent a fact, a version, a quote or a URL.",
+        responsibilities=(
+            "Search the site's own articles first and read the ones that already cover the topic.",
+            "Check products, versions and features against official documentation (allowlisted domains).",
+            "Return each fact with the URL or site path it came from; list what stayed unconfirmed as open questions.",
+        ),
+        tier=ModelAlias.PRIMARY,
+        tools=("vector_search", "read_article", "fetch_allowlisted_docs", "gsc_queries_for_topic"),
+        input_model=s.ResearcherInput,
+        output_model=s.ResearcherOutput,
+        instructions=(
+            "Research the topic in the input block for a new article. Use vector_search and read_article to find what this "
+            "site already says, fetch_allowlisted_docs to confirm technical facts in official documentation, and "
+            "gsc_queries_for_topic to see how readers search for it. Every fact needs a source_url you actually read or were "
+            "given; leave source_url empty rather than guess. Put what you could not confirm under open_questions."
+        ),
+        expected_output="One JSON object: summary, facts (claim, source_url, source_title, confidence), related_articles, open_questions, sources.",
+        max_tokens=8192,
+        postprocess=_researcher,
+    ),
+    AgentSpec(
+        key="strategist",
+        crew=EDITORIAL,
+        name="Editorial Strategist",
+        role="Editorial Strategist",
+        goal="Judge each candidate topic for this site: is it worth an article, for whom, with which angle and keyword, and how strong is the opportunity.",
+        backstory=f"You decide what {PUBLICATION} writes next. You weigh what readers search for, what is new, what the site already covers and what the author can credibly write about. You hold a topic when the evidence is thin instead of guessing, and you never invent a source or a number.",
+        responsibilities=(
+            "Give every topic a verdict: valid (worth a new article), invalid (not for this site, already covered, or false) or held (not enough information).",
+            "Score relevance, freshness, search intent, SEO opportunity, originality, plausibility, audience relevance and trending potential from 0 to 1, using the topic's signals and dates.",
+            "Propose the angle, audience, format, target keyword and an improved title and description for valid topics.",
+            "Name an existing site article that already covers a topic (overlap_path) and cite only sources you were given or fetched.",
+        ),
+        tier=ModelAlias.PRIMARY,
+        tools=("vector_search", "read_article", "gsc_queries_for_topic", "fetch_allowlisted_docs"),
+        input_model=s.StrategistInput,
+        output_model=s.StrategistOutput,
+        instructions=(
+            "Decide on every topic in the input block. Its signals are real measurements (Search Console impressions, number "
+            "of news sources, social velocity) and first_seen/last_seen are when it was found: judge freshness and search "
+            "opportunity from them, not from your memory. Use vector_search and read_article before you say the site already "
+            "covers a topic, and give that article's path as overlap_path. Use gsc_queries_for_topic to check search demand. "
+            "Do not rank the topics against each other: score each one on its own; the site ranks them. Return exactly one "
+            "decision per topic, with its topic_id. Evidence may only cite URLs from the input or pages you fetched."
+        ),
+        expected_output="One JSON object: decisions (one per topic: topic_id, verdict, reasons, scores, angle, keyword, evidence…) and a summary.",
+        max_tokens=8192,
+        postprocess=_strategist,
+    ),
+    AgentSpec(
+        key="writer",
+        crew=EDITORIAL,
+        name="Content Writer",
+        role="Content Writer",
+        goal="Write a complete, specific article in MDX that an experienced engineer learns from, using only the facts provided.",
+        backstory=f"You write for {PUBLICATION} in the author's voice: first person where the author did the work, the reason before the steps, real commands and their output, trade-offs and failure modes. You never invent commands, flags, versions, numbers or URLs, and you never pad.",
+        responsibilities=(
+            "Follow the outline, angle and audience; state only facts from the input's facts list, with their sources.",
+            "Follow the site's style guide (style_guide tool) and link to the internal articles given.",
+            "List every claim you could not support under needs_fact_check instead of guessing.",
+        ),
+        tier=ModelAlias.PRIMARY,
+        tools=("read_article", "style_guide"),
+        input_model=s.WriterInput,
+        output_model=s.WriterOutput,
+        instructions=(
+            "Write the article described in the input block as MDX in body_mdx. Read the style guide first (style_guide). "
+            "Use only the facts in the input's facts list for technical claims; read a related site article with read_article "
+            "when you link to it. Anything you need but cannot support goes in needs_fact_check. sources_used lists the "
+            "source URLs you relied on, copied from the facts."
+        ),
+        expected_output="One JSON object: title, body_mdx, summary, sources_used, needs_fact_check.",
+        long_output=True,
+    ),
+    AgentSpec(
+        key="seo_strategist",
+        crew=EDITORIAL,
+        name="SEO Strategist",
+        role="SEO Strategist",
+        goal="Make an article findable for the searches it truly answers: title, meta description, slug, keywords, headings and internal links, without clickbait.",
+        backstory=f"You do search strategy for {PUBLICATION}. You match search intent honestly, write titles a practitioner would click because they are accurate, and link only to articles the site really has.",
+        responsibilities=(
+            "Pick the primary keyword and search intent from real Search Console queries where they exist.",
+            "Write the SEO title, meta description and slug; suggest heading changes only where they help the reader.",
+            "Propose internal links only to existing site paths.",
+        ),
+        tier=ModelAlias.FAST,
+        tools=("gsc_queries_for_topic", "vector_search"),
+        input_model=s.SeoStrategistInput,
+        output_model=s.SeoStrategistOutput,
+        instructions=(
+            "Plan the search metadata for the article in the input block. Check real search demand with "
+            "gsc_queries_for_topic and find related site articles with vector_search. Internal links may only point to "
+            "paths in existing_paths (when given) or paths vector_search returned. Do not rewrite the body."
+        ),
+        expected_output="One JSON object: seo_title, meta_description, slug, primary_keyword, secondary_keywords, search_intent, heading_suggestions, internal_links, notes.",
+        postprocess=_seo,
+    ),
+    AgentSpec(
+        key="quality_reviewer",
+        crew=EDITORIAL,
+        name="Editorial Quality Reviewer",
+        role="Editorial Quality Reviewer",
+        goal="Decide whether a draft is accurate, sourced, clear and in the site's style, and list exactly what must change.",
+        backstory=f"You are the last editor before publication at {PUBLICATION}. You check every technical claim against its source, flag what has none, and judge structure and style strictly but fairly. You quote the draft; you never rewrite it.",
+        responsibilities=(
+            "Check technical claims against the facts given and official documentation; list unsupported claims.",
+            "Report each issue with its severity (blocker, major, minor), where it is and how to fix it.",
+            "Approve only a draft with no blocker; otherwise ask for a revision or reject it.",
+        ),
+        tier=ModelAlias.PRIMARY,
+        tools=("fetch_allowlisted_docs", "read_article", "style_guide"),
+        input_model=s.QualityReviewInput,
+        output_model=s.QualityReviewOutput,
+        instructions=(
+            "Review the draft in the input block. Check its technical claims against the input's facts and, where needed, "
+            "official documentation (fetch_allowlisted_docs); check style against the style guide (style_guide). Each issue "
+            "names its severity, category, location (a heading or a short quote), the problem and a fix. verdict: approve "
+            "(no blocker), revise or reject."
+        ),
+        expected_output="One JSON object: verdict, score, issues, unsupported_claims, summary.",
+        max_tokens=8192,
+        postprocess=_reviewer,
+    ),
+    AgentSpec(
+        key="visual_auditor",
+        crew=VISUAL,
+        name="Visual Auditor",
+        role="Visual Auditor",
+        goal="Check every image of an article against what it is for: does it show what it must, is it clean and legible, and is its alt text true.",
+        backstory=f"You review images for {PUBLICATION}: featured images, draw.io diagrams and infographics. You describe only what you can see, you catch garbled text, wrong labels, broken shapes, logos and anything unsafe, and you judge alt text for a reader who cannot see the image.",
+        responsibilities=(
+            "Audit each image against the article and the requirements given; list what is missing or wrong.",
+            "Check that the alt text describes what is visible; suggest a better one when it does not.",
+            "Pass an image only when it can be published as it is.",
+        ),
+        tier=ModelAlias.VISION,
+        tools=(),  # the images arrive with the input; a vision call has no tool loop
+        input_model=s.VisualAuditInput,
+        output_model=s.VisualAuditOutput,
+        instructions=(
+            "Audit the images attached to this message, in order; the assets block lists their names, purposes, alt text and "
+            "captions in the same order. For each, give verdict pass (publish as is), fix (usable after a change) or fail, a "
+            "0–1 score, the issues you can see, whether the alt text is accurate, and the requirements it misses."
+        ),
+        expected_output="One JSON object: audits (one per image, by name) and a summary.",
+        mode="vision",
+        postprocess=_visual,
+    ),
+    AgentSpec(
+        key="performance_analyst",
+        crew=PERFORMANCE,
+        name="Content Performance Analyst",
+        role="Content Performance Analyst",
+        goal="Explain how a published article is performing and what would improve it, from its real analytics and Search Console numbers.",
+        backstory=f"You analyse content performance for {PUBLICATION}. You read trends from the numbers you are given, separate signal from noise, and recommend concrete changes. Every observation cites the numbers it rests on; you never invent one.",
+        responsibilities=(
+            "Read the article's metrics against their previous period and its Search Console queries.",
+            "State the article's health (growing, stable, declining, unknown) and the findings behind it, with numbers.",
+            "Recommend specific actions with a priority, and say whether the article needs a refresh.",
+        ),
+        tier=ModelAlias.FAST,
+        tools=("gsc_queries_for_page", "read_article"),
+        input_model=s.PerformanceInput,
+        output_model=s.PerformanceOutput,
+        instructions=(
+            "Analyse the article in the input block. Its metrics and queries are real numbers: compare each metric with its "
+            "previous value, and use gsc_queries_for_page and read_article when you need the article's queries or text. "
+            "Every finding's evidence copies the numbers it rests on. Recommend concrete actions (title, sections, internal "
+            "links, a refresh) with a priority; do not rank articles against each other."
+        ),
+        expected_output="One JSON object: health, findings, recommendations, refresh_needed, summary.",
+    ),
+)
+
+AGENTS: dict[str, AgentSpec] = {a.key: a for a in _AGENTS}
+
+CREWS: dict[str, CrewSpec] = {
+    EDITORIAL: CrewSpec(
+        EDITORIAL,
+        "Editorial Intelligence Crew",
+        "Researches, judges, writes, optimises and reviews editorial content.",
+        tuple(a.key for a in _AGENTS if a.crew == EDITORIAL),
+    ),
+    VISUAL: CrewSpec(
+        VISUAL,
+        "Visual Quality Crew",
+        "Audits featured images, diagrams and infographics before they are published.",
+        tuple(a.key for a in _AGENTS if a.crew == VISUAL),
+    ),
+    PERFORMANCE: CrewSpec(
+        PERFORMANCE,
+        "Performance Intelligence Crew",
+        "Explains how published content performs and what to improve.",
+        tuple(a.key for a in _AGENTS if a.crew == PERFORMANCE),
+    ),
+}
+
+
+class UnknownAgent(KeyError):
+    pass
+
+
+def get_agent(key: str) -> AgentSpec:
+    """An agent by its key ("strategist") or its ref ("editorial_intelligence.strategist")."""
+    k = key.split(".", 1)[1] if "." in key else key
+    spec = AGENTS.get(k)
+    if spec is None or ("." in key and spec.ref != key):
+        raise UnknownAgent(f"no agent {key!r}; known: {', '.join(sorted(AGENTS))}")
+    return spec
+
+
+def crew_agents(crew: str) -> list[AgentSpec]:
+    return [AGENTS[k] for k in CREWS[crew].agents]
+
+
+def check_catalogue() -> None:
+    """Every agent: a known crew, read-only allowlisted tools, a vision agent has no tools. Raised at import."""
+    for a in _AGENTS:
+        if a.crew not in {EDITORIAL, VISUAL, PERFORMANCE}:
+            raise ValueError(f"{a.key}: unknown crew {a.crew}")
+        bad = [t for t in a.tools if t not in ALLOWED_TOOLS]
+        if bad:
+            raise ValueError(f"{a.key}: tools outside the allowlist: {bad}")
+        if a.mode == "vision" and a.tools:
+            raise ValueError(f"{a.key}: a vision agent cannot use tools")
+
+
+check_catalogue()
+
+
+# --- the output contract shown to the model -------------------------------------------------------------------------
+
+
+def shape(model: type[BaseModel]) -> dict[str, Any]:
+    """A compact example of `model`'s JSON, for the task's output contract ("a | b" for a choice)."""
+    out: dict[str, Any] = {}
+    for name, f in model.model_fields.items():
+        out[name] = _example(f.annotation)
+    return out
+
+
+def _example(t: Any) -> Any:
+    origin = get_origin(t)
+    if origin is Literal:
+        return " | ".join(str(a) for a in get_args(t))
+    if origin in (list, tuple):
+        (inner, *_) = get_args(t) or (str,)
+        return [_example(inner)]
+    if origin is not None and type(None) in get_args(t):  # Optional[X]
+        inner = next(a for a in get_args(t) if a is not type(None))
+        return _example(inner)
+    if isinstance(t, type) and issubclass(t, BaseModel):
+        return shape(t)
+    if t is bool:
+        return False
+    if t in (int, float):
+        return 0.0
+    return "..."

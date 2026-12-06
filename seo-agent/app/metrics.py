@@ -57,7 +57,7 @@ FLOWS = {
     "image_generation_flow",
     "video_generation_flow",
 }
-CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning", "topic_validation"}
+CREWS = {"optimization", "editorial", "report", "news", "promotion", "visual", "planning", "topic_validation", "editorial_intelligence", "visual_quality", "performance_intelligence"}
 PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", "classify", "ml_label", "news.crew", "news.classify", "news.vision", "news.style", "news.playground", "crew.prompt_review", "news.crew.prompt_review", "other"}
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
@@ -190,7 +190,7 @@ def llm_outcome_label(outcome: str) -> str:
 
 # --- CrewAI internals (docs/seo/OPERATIONS.md "Observability"): one sample per crew run, task and tool call.
 # `crew` is crew_label(); `agent` is an agent key of that crew (a fixed set, AGENT_KEYS); `tool` is an allowlisted tool.
-AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "planner", "fact_checker", "art_director", "agent"}
+AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "planner", "fact_checker", "art_director", "seo_strategist", "quality_reviewer", "visual_auditor", "performance_analyst", "agent"}
 TOOL_STATUSES = {"ok", "error", "timeout", "cancelled"}
 CREW_DURATION = Histogram("seo_crew_duration_seconds", "Crew run wall-clock duration, by result.", ["crew", "status"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_TOKENS = Counter("seo_crew_tokens_total", "Tokens spent by crew runs.", ["crew"], registry=REGISTRY)
@@ -198,6 +198,9 @@ CREW_COST = Counter("seo_crew_cost_usd_total", "Estimated cost of crew runs in U
 TASK_DURATION = Histogram("seo_crew_task_duration_seconds", "Crew task duration (sequential crews: from the previous task's end).", ["crew", "agent"], buckets=_BUCKETS, registry=REGISTRY)
 TOOL_CALLS = Counter("seo_crew_tool_calls_total", "Tool calls made by crew agents, by result.", ["crew", "tool", "status"], registry=REGISTRY)
 TOOL_DURATION = Histogram("seo_crew_tool_duration_seconds", "Tool call duration.", ["crew", "tool"], buckets=_BUCKETS, registry=REGISTRY)
+# Specialized agents (app/agents, Phase 3): one execution of one agent, retries included.
+AGENT_RUNS = Counter("seo_agent_runs_total", "Specialized agent executions by result (completed, failed, budget).", ["crew", "agent", "status"], registry=REGISTRY)
+AGENT_DURATION = Histogram("seo_agent_duration_seconds", "Specialized agent execution duration, retries included.", ["crew", "agent"], buckets=_BUCKETS, registry=REGISTRY)
 
 
 def agent_label(agent: str | None) -> str:
