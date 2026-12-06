@@ -1,5 +1,24 @@
 # Progress log — jithendar.com
 
+## Fix live `find_content_topics_flow` churn, rate limits, ideas re-import, empty news ingest, and DataForSEO skip notes (D-178 fix, 2026-12-06)
+
+- **Why.** Live production runs of `find_content_topics_flow` (after D-178 / #340 & #342) asked all 5 sources every minute because `DEFAULT_DISCOVERY_SETTINGS.intervals` defaulted to `null` (leaving `next_due_at = NULL`), re-imported already-ingested `seo_content_ideas` rows every run (`updated: 1`), spent ~3s in empty `news` `dedupe` + created empty `news_runs` rows when 0 `news_sources` were due, and omitted `dataforseo`'s skip reason from flow run logs and `outputs.result.notes`.
+- **What changed.**
+  - `src/lib/editorial/discovery-policy.ts`: changed `DEFAULT_DISCOVERY_SETTINGS.intervals` to `{ x: 360, dataforseo: null, news: 60, gsc: 1440, ideas: 60 }`.
+  - `src/lib/editorial/discovery.ts`: exported `merge()` with undefined-stripping so legacy saved `editorial_discovery` rows omitting `intervals` inherit the non-null defaults; updated `sourceDue(state, now, intervalMinutes)` to treat explicit `null` intervals as not due on scheduled runs (still runnable via manual Run now / `force: true`) and to enforce `max(intervalMinutes, backoffMinutes(failures))` from `last_attempt_at` on existing `next_due_at IS NULL` rows; filtered already-imported ideas (`NOT EXISTS` in `seo_topic_source_items` where `source = 'content_idea'`) in `discoverySeoSignals()` with a clear `notes.ideas` message when all waiting ideas are already imported; stopped empty `news` runs in `discoveryFinish()` from advancing `seo_discovery_sources.last_success_at`.
+  - `src/app/admin/settings/sections/topic-discovery.tsx` & `src/components/editorial/TopicDiscoveryCard.tsx`: passed `settings.intervals[k]` into `sourceDue()` and updated Rate limits copy/hints.
+  - `seo-agent/app/news/store.py`, `seo-agent/app/news/desk.py`, `seo-agent/app/flows/find_content_topics.py`: added `has_pending_dedupe()` and `recent_clusters(..., include_updated=True)` on `NewsStore`/`PgNewsStore`/`MemoryNewsStore`, `due_sources()` and `has_pending_ingest_work()` in `desk.py`, short-circuited `dedupe` & `classify` on 0 new items with no unclustered/stale-embedding backlog (and skipped building `Deduper`/cluster state inside `dedupe_and_cluster` when `fresh` is empty), skipped opening `news_runs` in `find_content_topics.news()` when no enabled `news_sources` are due and no backlog waits while still reading unconsumed/touched clusters, and called `self._note("dataforseo", why)` alongside `self._skip("dataforseo", why)` in `find_content_topics.dataforseo()`.
+  - User guide & docs: `src/lib/user-guide.ts`, `src/lib/user-guide-settings.ts`, `docs/seo/EDITORIAL_AUTOMATION.md`, `docs/seo/DECISIONS.md` (D-178 fix note).
+  - Tests: `tests/editorial-discovery.test.ts`, `seo-agent/tests/test_find_content_topics.py`, `seo-agent/tests/test_news_flows.py`, `seo-agent/tests/test_news_postgres.py`.
+- **Commands run.**
+  - `npm run lint` (`eslint .` on clean tree excluding untracked `services/`): pass (0 errors, 6 pre-existing warnings in `src/lib/reports/`).
+  - `npm run typecheck`: pass (`next typegen && tsc --noEmit`, 0 errors).
+  - `npm test`: 194 passed + 4 loopback-server files (`backup-s3`, `observability`, `seo-agent-endpoint`, `seo-v4-agent`, 52 tests) passed outside sandbox = 198/198 tracked test files passed (2,308 passed, 1 skipped); 1 pre-existing untracked file (`tests/session-hint.test.ts`) failed.
+  - `npm run build` (on clean tree excluding untracked `services/`): pass (compiled in 20.5s, TypeScript 20.0s).
+  - `seo-agent`: `ruff check app tests` pass, `mypy app` pass (151 files), `pytest -q -rs` pass (1,130 passed, 23 skipped for Postgres/Docker/model-dir).
+- **Open issues.** Every-minute `find-content-topics` cron (`* * * * *`) still launches a K8s pod every minute even when `nothing_due` (per D-178); pre-flight skipping in `/schedules/dispatch` would also need to account for `pendingValidation > 0` recovery for `validate_calendar_topic_flow` (flagged for owner decision).
+- **Manual steps.** None required for legacy settings or `next_due_at IS NULL` rows; if `editorial_discovery` was already saved with explicit all-`null` intervals after #340, set desired intervals in Editorial calendar → Settings → Topic discovery → Rate limits (or delete the `intervals` key to use defaults).
+
 ## Topic discovery, validation and scheduling: three flows (D-178, 2026-12-06)
 
 - **Why.** Owner brief "Phase 5" and the owner's note (find → validate → schedule, delete unused flows). Owner answers:

@@ -356,7 +356,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     id: "topic-discovery",
     area: areaOf("topic-discovery"),
     title: "Editorial calendar: topic discovery",
-    description: "What the flow Find content topics reads (D-150, D-178). It runs every minute and asks each source only when it is due; it stores only new topics with their sources, times and measurements, and never validates, ranks, schedules or writes. Every number starts empty.",
+    description: "What the flow Find content topics reads (D-150, D-178). It runs on its schedule and asks each source only when it is due; it stores only new topics with their sources, times and measurements, and never validates, ranks, schedules or writes. Filter and sample-size numbers start empty; rate limits start with sensible defaults while DataForSEO stays empty.",
     href: settingsHref("topic-discovery"),
     rows: [
       r("Discover topics", "The switch: the flow does nothing while it is off. Its built-in schedule (AI & automation → Schedules, find-content-topics) runs it every minute; Run now asks every source that is on, whatever its interval.", "off"),
@@ -370,7 +370,7 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Search Console gaps, Content ideas", "Also use queries with demand no article answers, and Promotion's content ideas.", "on"),
       r("Seed keywords", "DataForSEO keyword ideas: one seed per line. DataForSEO Labs (Live) suggests related keywords with their search volume and difficulty; ideas with search volume become topics and their metrics are kept. Within the monthly DataForSEO budget (Settings → Data sources). Empty: DataForSEO is not asked.", "none"),
       r("Ideas per request", "How many keyword ideas DataForSEO returns per request. Empty: DataForSEO's own default (up to 700).", "empty"),
-      r("Rate limits (minutes)", "Per source (X, DataForSEO, Content sources, Search Console gaps, Content ideas): the minimum minutes between two requests to it. Empty: every run, except DataForSEO, which is asked only when its interval is set. A source that fails is asked again after 1 minute, then 2, 4 … up to 6 hours; the other sources carry on. Each source's last request, outcome and next due time show below the fields.", "empty (every run; DataForSEO not asked)"),
+      r("Rate limits (minutes)", "Per source (X, DataForSEO, Content sources, Search Console gaps, Content ideas): the minimum minutes between two scheduled requests to it. Empty: skipped on scheduled runs (still runnable via Run now, except DataForSEO, which requires both seed keywords and an interval). A source that fails is asked again after 1 minute, then 2, 4 … up to 6 hours; the other sources carry on. Each source's last request, outcome and next due time show below the fields.", "news 60, ideas 60, X 360, GSC 1440, DataForSEO empty"),
       r("Check X access", "Asks X which discovery endpoints this account may call (four requests, counted against the monthly cap) and shows each answer: open, rate-limited, not in this access, needs a user sign-in, no credits, token refused."),
     ],
   },

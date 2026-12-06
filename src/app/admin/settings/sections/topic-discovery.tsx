@@ -21,7 +21,7 @@ export default async function TopicDiscoverySection() {
       .then((db) => sourceStates(db))
       .catch(() => new Map()),
   ]);
-  const sources = DISCOVERY_SOURCES.map((k) => ({ source: k, ...sourceDue(states.get(k), now), lastNote: states.get(k)?.last_note ?? null, lastFound: states.get(k)?.last_found ?? null }));
+  const sources = DISCOVERY_SOURCES.map((k) => ({ source: k, ...sourceDue(states.get(k), now, settings.intervals[k]), lastNote: states.get(k)?.last_note ?? null, lastFound: states.get(k)?.last_found ?? null }));
   return (
     <TopicDiscoveryCard
       initial={settings}

@@ -7,6 +7,7 @@ import { freshDb } from "./db-helpers";
 vi.mock("server-only", () => ({}));
 
 const xapi = await import("@/lib/editorial/x-api");
+const discoveryPolicy = await import("@/lib/editorial/discovery-policy");
 const discovery = await import("@/lib/editorial/discovery");
 const { monthRequests } = await import("@/lib/seo-intel/x-topics");
 const { saveSeoSettings, getSeoSettings } = await import("@/lib/seo-intel/settings");
@@ -243,6 +244,41 @@ describe("discovery callbacks", () => {
     spy.mockRestore();
   });
 
+  it("excludes already-imported seo_content_ideas and explains clearly when all waiting ideas were imported", async () => {
+    await discovery.saveDiscoverySettings({ ...(await discovery.getDiscoverySettings()), enabled: true }, null);
+    const [ideaA] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_content_ideas (fingerprint, title, angle, target_query, score, source, status) values ('fp-a', 'Idea A', 'Angle A', 'query a', 90, 'gsc', 'new') returning id`));
+    const [ideaB] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_content_ideas (fingerprint, title, angle, target_query, score, source, status) values ('fp-b', 'Idea B', 'Angle B', 'query b', 80, 'reddit', 'saved') returning id`));
+
+    // A source item of another kind with the same item_key must not hide Idea A.
+    await db.execute(sql`insert into seo_topic_source_items (source, item_key, title) values ('news', ${ideaA!.id}, 'Other source')`);
+    const both = await discovery.discoverySeoSignals();
+    expect(both.ideas.map((i) => i.id)).toEqual([ideaA!.id, ideaB!.id]);
+
+    // Importing Idea A hides it on the next call while leaving Idea B.
+    await discovery.saveCandidates({
+      runId: "r-idea-1",
+      candidates: [{ title: "Idea A", sources: [{ kind: "content_idea", ref: ideaA!.id, title: "Idea A" }], signals: {} }],
+    });
+    const oneLeft = await discovery.discoverySeoSignals();
+    expect(oneLeft.ideas.map((i) => i.id)).toEqual([ideaB!.id]);
+    expect(oneLeft.notes.ideas).toBeUndefined();
+
+    // Importing Idea B too: nothing returned, and notes.ideas says all waiting ideas are already imported.
+    await discovery.saveCandidates({
+      runId: "r-idea-2",
+      candidates: [{ title: "Idea B", sources: [{ kind: "content_idea", ref: ideaB!.id, title: "Idea B" }], signals: {} }],
+    });
+    const allImported = await discovery.discoverySeoSignals();
+    expect(allImported.ideas).toEqual([]);
+    expect(allImported.notes.ideas).toBe("All 2 waiting content ideas have already been imported into Topics.");
+
+    // Single waiting idea already imported uses singular phrasing.
+    await db.execute(sql`update seo_content_ideas set status = 'dismissed' where id = ${ideaB!.id}`);
+    const singleImported = await discovery.discoverySeoSignals();
+    expect(singleImported.ideas).toEqual([]);
+    expect(singleImported.notes.ideas).toBe("1 waiting content idea has already been imported into Topics.");
+  });
+
   it("plans with the spike-topic switch and the number of content sources switched on (D-174)", async () => {
     const seo = await getSeoSettings();
     await saveSeoSettings({ ...seo, x: { ...seo.x, topics: ["Terraform | terraform"] } } as never, "admin");
@@ -258,16 +294,39 @@ describe("discovery callbacks", () => {
 // --- D-178: per-source rate limits, failure isolation, idempotent ingestion, DataForSEO ------------------------------
 
 describe("per-source rate limits and back-off (pure)", () => {
+  it("defaults non-paid sources to sensible non-null intervals and leaves DataForSEO null", () => {
+    expect(discoveryPolicy.DEFAULT_DISCOVERY_SETTINGS.intervals).toEqual({ x: 360, dataforseo: null, news: 60, gsc: 1440, ideas: 60 });
+  });
+
+  it("merge() fills default intervals for legacy saved settings lacking intervals while preserving explicit nulls", () => {
+    const legacy = discovery.merge({ enabled: true, news: { enabled: true, windowHours: 12 }, seo: { contentGaps: true, contentIdeas: true } });
+    expect(legacy.enabled).toBe(true);
+    expect(legacy.news.windowHours).toBe(12);
+    expect(legacy.intervals).toEqual({ x: 360, dataforseo: null, news: 60, gsc: 1440, ideas: 60 });
+
+    const partial = discovery.merge({ enabled: true, intervals: { news: 30, x: null } });
+    expect(partial.intervals).toEqual({ x: null, dataforseo: null, news: 30, gsc: 1440, ideas: 60 });
+  });
+
   it("backs off 1, 2, 4 … minutes after failures in a row, at most six hours", () => {
     expect([0, 1, 2, 3, 4, 9, 10, 30].map(discovery.backoffMinutes)).toEqual([0, 1, 2, 4, 8, 256, 360, 360]);
   });
 
-  it("is due once its next time has come, and says why it waits", () => {
-    expect(discovery.sourceDue(undefined, NOW)).toMatchObject({ due: true, failures: 0 });
+  it("is due once its next time has come, treats null intervals as not due on scheduled runs, and enforces intervals on legacy next_due_at=NULL rows", () => {
+    expect(discovery.sourceDue(undefined, NOW, 60)).toMatchObject({ due: true, failures: 0 });
+    expect(discovery.sourceDue(undefined, NOW, null)).toMatchObject({ due: false, nextDueAt: null, reason: expect.stringContaining("No interval set") });
     const later = new Date(NOW.getTime() + 30 * 60_000).toISOString();
-    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 0, last_status: "succeeded", last_attempt_at: NOW.toISOString(), last_error: null }, NOW)).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
-    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 3, last_status: "failed", last_attempt_at: NOW.toISOString(), last_error: "x_quota: no credits" }, NOW)).toMatchObject({ due: false, failures: 3, reason: expect.stringContaining("after 3 failures in a row (last: x_quota: no credits)") });
-    expect(discovery.sourceDue({ next_due_at: NOW.toISOString(), consecutive_failures: 1, last_status: "failed", last_attempt_at: null, last_error: "x" }, NOW).due).toBe(true);
+    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 0, last_status: "succeeded", last_attempt_at: NOW.toISOString(), last_error: null }, NOW, 30)).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
+    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 3, last_status: "failed", last_attempt_at: NOW.toISOString(), last_error: "x_quota: no credits" }, NOW, 30)).toMatchObject({ due: false, failures: 3, reason: expect.stringContaining("after 3 failures in a row (last: x_quota: no credits)") });
+    expect(discovery.sourceDue({ next_due_at: NOW.toISOString(), consecutive_failures: 1, last_status: "failed", last_attempt_at: null, last_error: "x" }, NOW, 60).due).toBe(true);
+    // Explicit null interval is never due on scheduled runs even with a past next_due_at.
+    expect(discovery.sourceDue({ next_due_at: new Date(NOW.getTime() - 60_000).toISOString(), consecutive_failures: 0, last_status: "succeeded", last_attempt_at: new Date(NOW.getTime() - 120_000).toISOString(), last_error: null }, NOW, null)).toMatchObject({ due: false, nextDueAt: null });
+    // Legacy row with last_attempt_at set and next_due_at IS NULL respects the effective interval immediately.
+    const tenMinAgo = new Date(NOW.getTime() - 10 * 60_000).toISOString();
+    const legacyWait = discovery.sourceDue({ next_due_at: null, consecutive_failures: 0, last_status: "empty", last_attempt_at: tenMinAgo, last_error: null }, NOW, 60);
+    expect(legacyWait).toMatchObject({ due: false, nextDueAt: new Date(NOW.getTime() + 50 * 60_000).toISOString(), reason: expect.stringContaining("its interval") });
+    const seventyMinAgo = new Date(NOW.getTime() - 70 * 60_000).toISOString();
+    expect(discovery.sourceDue({ next_due_at: null, consecutive_failures: 0, last_status: "empty", last_attempt_at: seventyMinAgo, last_error: null }, NOW, 60).due).toBe(true);
   });
 
   it("waits its interval after a success and the longer of interval and back-off after a failure", () => {
@@ -277,6 +336,7 @@ describe("per-source rate limits and back-off (pure)", () => {
     expect(discovery.nextSourceState({ consecutive_failures: 2 }, { status: "failed", found: 0 }, null, NOW)).toEqual({ failures: 3, nextDueAt: at(4) });
     expect(discovery.nextSourceState({ consecutive_failures: 2 }, { status: "failed", found: 0 }, 60, NOW)).toEqual({ failures: 3, nextDueAt: at(60) });
     expect(discovery.nextSourceState({ consecutive_failures: 5 }, { status: "skipped", found: 0 }, null, NOW)).toEqual({ failures: 0, nextDueAt: null });
+    expect(discovery.nextSourceState({ consecutive_failures: 5 }, { status: "skipped", found: 0 }, 360, NOW)).toEqual({ failures: 0, nextDueAt: at(360) });
   });
 
   it("normalizes item keys: tracking parameters, www and trailing slashes do not make a second item", () => {
@@ -289,18 +349,34 @@ describe("per-source rate limits and back-off (pure)", () => {
 });
 
 describe("source state through the plan and finish", () => {
-  it("skips a source until its interval has passed, backs off a failing one, and the others stay due", async () => {
-    const s = await discovery.getDiscoverySettings();
-    await discovery.saveDiscoverySettings({ ...s, enabled: true, intervals: { ...s.intervals, news: 30 } }, null);
+  it("skips a source until its interval has passed, backs off a failing one, respects legacy next_due_at=NULL rows, and keeps news watermark on empty runs", async () => {
+    // Legacy saved editorial_discovery row without intervals inherits sensible defaults.
+    await db.execute(sql`insert into setting (key, value) values ('editorial_discovery', '{"enabled": true, "news": {"enabled": true, "windowHours": null}, "seo": {"contentGaps": true, "contentIdeas": true}}'::jsonb)`);
+    const loaded = await discovery.getDiscoverySettings();
+    expect(loaded.intervals).toEqual({ x: 360, dataforseo: null, news: 60, gsc: 1440, ideas: 60 });
+
+    // Existing row with last_attempt_at set and next_due_at IS NULL does not fire immediately.
+    await db.execute(sql`insert into seo_discovery_sources (source, last_attempt_at, last_status, next_due_at) values ('ideas', ${new Date(NOW.getTime() - 5 * 60_000).toISOString()}::timestamptz, 'empty', null)`);
+    const pLegacy = await discovery.discoveryPlan({ env: xEnv, now: NOW });
+    expect(pLegacy.sources.ideas).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
+    expect(pLegacy.sources.dataforseo).toMatchObject({ due: false, reason: expect.stringContaining("No interval set") });
+
+    await discovery.saveDiscoverySettings({ ...loaded, enabled: true, intervals: { ...loaded.intervals, news: 30, x: 1 } }, null);
     await discovery.discoveryFinish({ runId: "r1", status: "partial", sources: { news: { status: "succeeded", found: 4 }, x: { status: "failed", found: 0, error: "X answered 503" }, gsc: { status: "succeeded", found: 1 } } }, NOW);
     const p = await discovery.discoveryPlan({ env: xEnv, now: new Date(NOW.getTime() + 30_000) }); // inside X's 1-minute back-off
     expect(p.sources.news).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
     expect(p.sources.x).toMatchObject({ due: false, failures: 1, lastError: "X answered 503" });
-    expect(p.sources.gsc.due).toBe(true); // no interval: every run
-    expect(p.sources.ideas.due).toBe(true); // never asked
+    expect(p.sources.gsc).toMatchObject({ due: false, reason: expect.stringContaining("its interval") }); // default 1440m
     const p2 = await discovery.discoveryPlan({ env: xEnv, now: new Date(NOW.getTime() + 31 * 60_000) });
     expect(p2.sources.news.due).toBe(true);
     expect(p2.news.since).toBe(NOW.toISOString()); // stories since the content sources were last read successfully
+
+    // An empty news run does not advance last_success_at past unconsumed clusters.
+    const laterRun = new Date(NOW.getTime() + 31 * 60_000);
+    await discovery.discoveryFinish({ runId: "r-empty", status: "succeeded", sources: { news: { status: "empty", found: 0 } } }, laterRun);
+    const p3 = await discovery.discoveryPlan({ env: xEnv, now: new Date(laterRun.getTime() + 31 * 60_000) });
+    expect(p3.news.since).toBe(NOW.toISOString());
+
     await discovery.discoveryFinish({ runId: "r2", status: "failed", sources: { x: { status: "failed", found: 0, error: "again" } } }, NOW);
     const [x] = rowsOf<{ consecutive_failures: number }>(await db.execute(sql`select consecutive_failures from seo_discovery_sources where source = 'x'`));
     expect(x!.consecutive_failures).toBe(2);

@@ -155,10 +155,10 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         <Card>
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-fg">Rate limits</legend>
-            <p className="text-sm text-fg-muted">The minimum minutes between two requests to each source. Empty: every run (every minute), except DataForSEO, which is asked only when its interval is set. X keeps its monthly request cap and each content source its own fetch interval. A source that fails is asked again after 1 minute, then 2, 4 … up to 6 hours; the others carry on.</p>
+            <p className="text-sm text-fg-muted">The minimum minutes between two scheduled requests to each source. Empty: skipped on scheduled runs (still runnable via Run now, except DataForSEO, which requires both seed keywords and an interval). Defaults: Content sources 60, Content ideas 60, X 360, Search Console gaps 1440, DataForSEO empty. X keeps its monthly request cap and each content source its own fetch interval. A source that fails is asked again after 1 minute, then 2, 4 … up to 6 hours; the others carry on.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               {DISCOVERY_SOURCES.map((k) => (
-                <Field key={k} label={`${DISCOVERY_SOURCE_LABELS[k]} (minutes)`} htmlFor={`td-int-${k}`} optional hint={k === "dataforseo" ? "Empty: DataForSEO is not asked." : "Empty: every run."}>
+                <Field key={k} label={`${DISCOVERY_SOURCE_LABELS[k]} (minutes)`} htmlFor={`td-int-${k}`} optional hint={k === "dataforseo" ? "Empty: DataForSEO is not asked." : "Empty: skipped on scheduled runs (Run now only)."}>
                   <Input id={`td-int-${k}`} type="number" inputMode="numeric" min={1} max={10080} value={intervals[k]} onChange={(e) => setIntervals((p) => ({ ...p, [k]: e.target.value }))} />
                 </Field>
               ))}
