@@ -22,6 +22,12 @@ export const editorialSettingsSchema = z.object({
   pauseReason: z.string().trim().max(300),
   pausedAt: z.union([z.string().max(40), z.null()]),
   pausedBy: z.union([z.string().max(200), z.null()]),
+  /**
+   * D-184: while paused, also stop the work that spends (off by default). No draft starts on its own (preparation time,
+   * news topics, content ideas, a date picked for an item) and no image job starts; items wait and are written after
+   * Resume. "Generate draft" and the other buttons a person presses still work.
+   */
+  pauseStopsWork: z.boolean().default(false),
   limits: z.object({
     /** Publications on one local day (scheduled + published, people's included). */
     perDay: optionalInt(1, 200),
@@ -42,12 +48,19 @@ export const editorialSettingsSchema = z.object({
 });
 export type EditorialSettings = z.infer<typeof editorialSettingsSchema>;
 
+/** D-184: paused with "also stop writing and images": no automatic draft or image job starts. */
+export const workHalted = (s: Pick<EditorialSettings, "paused" | "pauseStopsWork">): boolean => s.paused && s.pauseStopsWork;
+
+/** What an item whose writing waits for Resume says on the calendar (lib/seo-agent/orchestrate.ts deferWriting). */
+export const WRITING_DEFERRED_NOTE = "Writing waits: automation is paused with \"also stop writing and images\". It starts after Resume.";
+
 export const DEFAULT_EDITORIAL_SETTINGS: EditorialSettings = {
   policy: null,
   paused: false,
   pauseReason: "",
   pausedAt: null,
   pausedBy: null,
+  pauseStopsWork: false,
   limits: { perDay: null, perWeek: null, minGapMinutes: null },
   times: [],
   preparation: { leadHours: null },

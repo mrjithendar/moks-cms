@@ -110,7 +110,12 @@ async def test_maintain_forever_sweeps_and_stops_runs(llm, web) -> None:
     r = await a.runner.kickoff("optimize_article_flow", OPT)
     loop = asyncio.create_task(a.runner.maintain_forever(watch_every_s=0.01, sweep_every_s=0.01))
     try:
-        await asyncio.sleep(0.05)
+        # Polled, not a fixed pause: each sweep also starts due retries and fires missed events (D-176), which a busy
+        # CI machine can make slower than 50 ms.
+        for _ in range(200):
+            if a.store.rows["old"]["status"] == "failed":
+                break
+            await asyncio.sleep(0.01)
         assert a.store.rows["old"]["status"] == "failed"
         await b.cancel(r["run_id"])
         for _ in range(100):

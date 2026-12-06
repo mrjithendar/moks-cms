@@ -11,6 +11,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 REGISTRY = CollectorRegistry(auto_describe=True)
 
+# The flows with a metric label of their own; app/flows/__init__.py adds every flow in SPECS (D-184), so one added
+# there never counts as "other". The names here only keep a label for a flow a release removes.
 FLOWS = {
     "editorial_discovery_flow",
     "editorial_selection_flow",

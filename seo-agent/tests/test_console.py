@@ -149,6 +149,28 @@ def test_the_console_knows_every_flow_and_what_a_schedule_may_start() -> None:
     assert schedulable == set(CRON_FLOWS)
 
 
+def test_every_flow_list_follows_specs() -> None:
+    """D-184: one registration source. Each list that names flows or crews is checked against SPECS and the crew
+    registry, so a flow or crew a release adds or removes cannot leave a stale or missing name behind."""
+    import re
+
+    from app import metrics
+    from app.crews.config import registry
+    from app.flows import CREW_CATEGORIES
+    from tests.moks_cms import www
+
+    assert all(metrics.flow_label(name) == name for name in SPECS), "every flow has its own metric label"
+    crews = set(registry())
+    assert set(CREW_CATEGORIES) <= crews, f"CREW_CATEGORIES names crews that do not exist: {sorted(set(CREW_CATEGORIES) - crews)}"
+    # BACKGROUND_FLOWS is not checked: it names a removed flow on purpose (its old runs stay out of the totals).
+    ts = www("src/lib/crewai/flows.ts").read_text()
+    crew_of = re.search(r"CREW_OF_FLOW: Record<string, string> = \{(.*?)\};", ts, re.S)
+    assert crew_of, "CREW_OF_FLOW not found in src/lib/crewai/flows.ts"
+    pairs = dict(re.findall(r"(\w+): \"(\w+)\"", crew_of.group(1)))
+    assert set(pairs) <= set(SPECS), f"CREW_OF_FLOW names unknown flows: {sorted(set(pairs) - set(SPECS))}"
+    assert set(pairs.values()) <= crews, f"CREW_OF_FLOW names unknown crews: {sorted(set(pairs.values()) - crews)}"
+
+
 def test_the_dispatch_endpoint_and_the_trigger(web: FakeWebApp, llm: FakeLlm, monkeypatch) -> None:
     c = memory_container(settings(), llm=llm, web=web)
     c.schedules.add(id="a", name="ask-gaps", flow_name="ask_gaps_flow", cron="10 6 * * *")

@@ -246,8 +246,10 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
     return { calendarId: existing?.id ?? null, existing: true, targetDate, targetTime };
   }
   const actor = await deskActor(db, b.author ?? null);
-  const { draftNewArticle } = await import("../seo-agent/orchestrate");
-  const drafted = await draftNewArticle(calendarId, actor);
+  // D-184: held back (no draft, no run) while paused with "also stop writing and images"; the agent then records the
+  // topic as scheduled, and the editorial tick writes it after Resume.
+  const { draftOrDefer } = await import("../seo-agent/orchestrate");
+  const drafted = await draftOrDefer(calendarId, actor);
   log.info("news topic scheduled on editorial calendar", { operation: "news_schedule_calendar", calendarId, postId: drafted.postId, targetDate, targetTime });
   return {
     calendarId,
@@ -304,7 +306,7 @@ export async function jobsDraftIdeas(body: unknown, deps: IdeaDeps = {}) {
   const draft =
     deps.draft ??
     (async (calendarId: string, a: Actor): Promise<IdeaDraft> => {
-      const r = await (await import("../seo-agent/orchestrate")).draftNewArticle(calendarId, a);
+      const r = await (await import("../seo-agent/orchestrate")).draftOrDefer(calendarId, a);
       return "draftId" in r ? { draftId: r.draftId, runId: r.runId } : {};
     });
   const out: { ideaId: string; title: string; calendarId?: string; draftId?: string | null; runId?: string | null; error?: string }[] = [];

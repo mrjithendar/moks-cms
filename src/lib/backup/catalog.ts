@@ -43,6 +43,7 @@ export const POLICIES: Record<string, Policy> = {
   // State of the running deployment, rebuilt on its own.
   schema_migrations: { mode: "exclude", reason: "the migration ledger: the manifest records the schema version instead" },
   job: { mode: "exclude", reason: "the background job queue (would re-run old jobs)" },
+  seo_callback_requests: { mode: "exclude", reason: "the agent callbacks' idempotency keys (D-184): they belong to this deployment's runs; restored, they could hold back a side effect" },
   backup_run: { mode: "exclude", reason: "this deployment's own backup and restore history" },
   content_export: { mode: "exclude", reason: "this deployment's content exports (their archives expire after a day)" },
   rate_limit: { mode: "exclude", reason: "rate-limit counters" },

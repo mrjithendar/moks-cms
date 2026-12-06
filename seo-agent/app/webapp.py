@@ -12,12 +12,17 @@ from __future__ import annotations
 
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
 
 from . import narrate, tracing
 from .runs import CURRENT_RUN_ID
+
+# D-184: the Idempotency-Key for the one call being made now (SeoFlow.once). The web app does a callback with a key once
+# per route and key and answers a repeat from the first time (src/lib/seo-agent/idempotency.ts). GET calls never carry it.
+IDEMPOTENCY_KEY: ContextVar[str | None] = ContextVar("seo_callback_idempotency_key", default=None)
 
 log = logging.getLogger("seo_agent.webapp")
 # Housekeeping reads (cached settings), and rag_reindex_flow's per-post sync (the flow writes its own line for each
@@ -165,6 +170,8 @@ class HttpWebApp:
             headers = tracing.inject(dict(kw.pop("headers", None) or {}))
             if (run_id := CURRENT_RUN_ID.get()) is not None:
                 headers.setdefault("X-Flow-Run-Id", str(run_id))
+            if method != "GET" and (key := IDEMPOTENCY_KEY.get()):
+                headers.setdefault("Idempotency-Key", key)
             r = await self.client.request(method, path, headers=headers, **kw)
         except httpx.HTTPError as e:
             _said(method, path, 0, started, error=f"unreachable ({type(e).__name__})")

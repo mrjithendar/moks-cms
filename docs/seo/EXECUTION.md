@@ -165,6 +165,24 @@ The agent asks once whether `seo_flow_runs` has the new columns (again every 30 
 has applied 0074, runs are recorded as before: no retries, no events, a time limit is `failed`.
 Rollback of the columns: `src/db/rollback/0074_workflow_engine.down.sql`.
 
+## Step idempotency (D-184)
+
+A retried attempt (D-176) runs the flow from its first step, so a step that already notified someone or submitted a page
+would do it again. A side effect that one run must do once goes through `SeoFlow.once(name, call)`:
+
+- the call carries `Idempotency-Key: <run id>:<flow>:<name>`. The run id stays the same over a run's attempts and
+  changes with a new run, so a retry does the side effect once and a rerun does it again;
+- the web app (`src/lib/seo-agent/idempotency.ts`, table `seo_callback_requests`, migration 0081) does a callback with a
+  key once per route and key. A repeat gets the first answer back; one that arrives while the first is still running
+  gets 425 (the agent retries it); a first request whose process died is taken over after 15 minutes; an answer other
+  than 2xx is not kept, so the next request does the work again; the same key with a different body is answered from
+  the first request and logged;
+- used for: report and site-report notifications, the backup report e-mail, the news desk's notifications, and the
+  search-engine submission after a publish. The publish callback keeps its own key (the approval id);
+- not used for calls whose body changes from one attempt to the next by design (a draft a crew writes again): those
+  are upserts already;
+- keys are removed with the run history's log lines (Run history → log retention), by the retention job.
+
 ## Configuration (the execution manager)
 
 | Variable | Meaning |

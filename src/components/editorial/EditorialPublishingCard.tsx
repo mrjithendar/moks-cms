@@ -24,6 +24,7 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
   const [policy, setPolicy] = useState<PublishingPolicy | null>(initial.policy);
   const [paused, setPaused] = useState(initial.paused);
   const [pauseReason, setPauseReason] = useState(initial.pauseReason);
+  const [pauseStopsWork, setPauseStopsWork] = useState(initial.pauseStopsWork);
   const [perDay, setPerDay] = useState(initial.limits.perDay?.toString() ?? "");
   const [perWeek, setPerWeek] = useState(initial.limits.perWeek?.toString() ?? "");
   const [minGap, setMinGap] = useState(initial.limits.minGapMinutes?.toString() ?? "");
@@ -41,6 +42,7 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
         policy,
         paused,
         pauseReason,
+        pauseStopsWork,
         limits: { perDay: numberOrNull(perDay), perWeek: numberOrNull(perWeek), minGapMinutes: numberOrNull(minGap) },
         times: times
           .split(/[\s,]+/)
@@ -96,6 +98,13 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
             <span>
               <span className="block font-medium text-fg">Pause all automatic publishing</span>
               <span className="block text-fg-muted">Nothing is scheduled automatically, and posts the automation scheduled are not published when their time comes. They go out after you resume, once checked again. Posts a person scheduled are not affected.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" checked={pauseStopsWork} onChange={(e) => setPauseStopsWork(e.target.checked)} className="mt-1" />
+            <span>
+              <span className="block font-medium text-fg">While paused, also stop writing and images</span>
+              <span className="block text-fg-muted">No draft starts on its own (preparation time, news topics, content ideas) and no image is generated, so nothing spends model budget. Those items wait and are written after you resume. Generate draft and the other buttons still work.</span>
             </span>
           </label>
           {paused && (

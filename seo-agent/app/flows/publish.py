@@ -157,7 +157,7 @@ class PublishFlow(SeoFlow[PublishState]):
         async with self.step("submit_search"):
             s = self.state
             log.info("Submitting the changed page to search engines", extra={"event": "submit_started"})
-            s.submission_results = await self.retry(lambda: self.deps.web.submit(s.draft_id))
+            s.submission_results = await self.once(f"submit:{s.draft_id}", lambda: self.deps.web.submit(s.draft_id))
             log.info(f"Submitted: {shape(s.submission_results) or 'done'}", extra={"event": "submit_done"})
 
     @listen(submit_search)
