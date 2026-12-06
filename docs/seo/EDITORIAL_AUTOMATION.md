@@ -52,16 +52,88 @@ people's included; a person's own Schedule is never refused. Slots are searched 
 
 ## Publishing
 
-`publishDuePosts` (every 30 s) handles each due post on its own. For an automation-scheduled post:
-
-1. paused → skipped (note on the item); it goes out after Resume;
-2. waiting for its backoff after a failed attempt → skipped;
-3. `publishIssues` + cover check → if anything fails, the post goes back to draft, `validation_failed`, audit
-   `seo.calendar.publish_held`;
-4. published → the item becomes `published` at once (`calendarPublished`).
+`publishDuePosts` (every 30 s) handles each due post on its own. A calendar post goes through `publishDue`
+(`lib/editorial/publication.ts`, D-181, "Publication and lifecycle" below): eligibility is checked; a post that only
+waits (not approved, approval out of date, paused, backoff) stays scheduled with the reason as its note; one that fails
+a check goes back to draft, `validation_failed`, audit `seo.calendar.publish_held`; one that must not go out (already
+published, cancelled) goes back to draft, audit `seo.calendar.publish_refused`. An eligible post gets a publication
+attempt and publish_flow publishes it; the item becomes `published` at once (`calendarPublished`). Other posts are
+published by the scheduler as before.
 
 A publishing error is retried after 1, 2, 4 and 8 minutes; the fifth failure puts the post back to draft
-(`publish_failed`, audit `seo.calendar.publish_failed`). Person-scheduled posts are retried every tick as before.
+(`publish_failed`, audit `seo.calendar.publish_failed`); Retry publishing (a person) schedules it again.
+
+## Publication and lifecycle (D-181)
+
+**Eligibility** (`lib/editorial/eligibility.ts publicationEligibility`). A calendar post is published only when all
+seven hold; each failure is a reason in words with its requirement and kind (wait, hold, refuse):
+
+| # | Requirement | Not met |
+|---|---|---|
+| 1 | The topic is validated: its candidate's `validation_status` is valid (D-178), or a person marked it validated with a reason. Every item, news and person-added included | wait |
+| 2 | The article exists and is complete (not being written, not the generated outline, no image job running) | wait / hold |
+| 3 | The quality checks pass (`publishIssues`, cover, no fact-check error; with Quality review on, `qualityGate` passed on this version, image checks excepted) | hold / wait |
+| 4 | The required visual audits pass (`visualAuditGate`: the image checks passed on this version) | hold / wait |
+| 5 | A person's approval of the post exactly as it is (setting **Require a person's approval to publish**, `requireApproval`, on by default) | wait |
+| 6 | The schedule is confirmed (the post is scheduled), its time has come, automatic publishing is not paused for an automation-scheduled post, no backoff | refuse / wait |
+| 7 | No publication exists or is in progress, the item and its publication are not cancelled | refuse / wait |
+
+The same check runs when a person schedules or publishes a calendar post (`posts.ts updatePost` → `calendarPublishGate`,
+schedule and publish-now modes: the person's own save is the approval), when the automation would schedule
+(`actOnPolicy`, "Ready, not scheduled yet: …"), at the publish tick, at the claim and at the publish.
+
+**Approval.** `seo_editorial_calendar.approved_by/_label/_at/approval_source/approval_note/approved_content_hash`.
+Sources: `approve` (Approve for publication), `schedule` (a person's Schedule or Retry), `review` (Approve & publish in
+the review queue), `editor` (Publish in the editor), `quality` (an admin's Approve in the quality review, D-180). One
+approval for both reviews: Approve for publication on an item waiting in the quality review (`ready_for_review`) runs
+`approveQuality` first and is refused with the failures unless every mandatory check passed on this version. The approval is bound to `editorial_content_hash(post)` (what
+readers and search engines see: title, slug, description, body, category, tags, images, sources, SEO and social fields,
+canonical URL, noindex, members-only, JSON-LD, sponsorship); any change makes it stale. It counts only while the
+approver is still an admin. Only an admin signed in as themselves can approve (`canApprove`: role admin, an email
+label, not the automation); the automation, flows, the SEO agent and API keys cannot. A save by someone else (an API
+key) may schedule an approved post but not change it in the same save (checked inside the transaction).
+
+**Publication attempts** (`seo_publications`). One row per attempt: trigger (schedule, retry, review, editor), who
+asked, executor (`flow` = publish_flow, `web` = the web app), status pending → claimed → published, or failed /
+cancelled with `error_type` (publish, lost, ineligible, duplicate, cancelled), its eligibility at the time, the public
+URL and post version, the live check. Unique indexes allow one attempt in progress per item and one published row per
+post, so two replicas, a retried request or a second flow can never publish twice.
+
+- **Dispatch.** The tick records a pending attempt (10-minute lease) and starts publish_flow
+  (`POST /editorial/publications/{id}/start`, trigger `publication`). Calendar mode: claim (eligibility again, pending →
+  claimed, 5-minute lease), publish (eligibility again; the post, its revision, its audit entry and the attempt in one
+  transaction; a repeat replays the result), verify. docs/seo/FLOWS.md "publish_flow".
+- **Without the agent** (legacy, the start fails, or the previous attempt was lost) the web app claims and publishes
+  the attempt itself; its live check runs in the editorial tick's sweep (40 s, 30 s, 60 s).
+- **Recovery** (`publicationSweep`, editorial tick): pending past its lease → failed/lost (the next one runs in the web
+  app); claimed past its lease → failed (backoff) or, if the post went live another way, cancelled/duplicate.
+- **Live check**: HTTP 200, the canonical URL (the post's own override when set), indexable in production, the title,
+  the meta description (the post's SEO description when set) and og:title, valid JSON-LD and its structured data. A
+  final failure audits `seo.calendar.publication_verification_failed` and alerts the admins; the post stays published.
+
+**Lifecycle.** Five independent fields on `seo_editorial_calendar`, derived from what happened (`lifecycle.ts
+deriveLifecycle`) and synced after each step and in the editorial tick; every change goes to `seo_lifecycle_events`
+with who or what made it and why (`detail.outOfOrder` and the metric `moks_editorial_lifecycle_out_of_order_total` when
+a change skipped the allowed transitions, e.g. after a manual database fix):
+
+- topic: new, validated, scheduled (has a calendar date), in_progress, completed, cancelled;
+- validation: new, processing, valid, invalid, held, failed;
+- draft: not_started, researching, drafting, generating_assets, validating, needs_attention, ready_for_review, approved,
+  rejected, cancelled;
+- asset: pending, generating, generated, auditing, verified, needs_attention, failed;
+- publication: not_scheduled, planned, awaiting_approval, approved, scheduled, publishing, published, failed, cancelled.
+
+The topic's calendar date (`target_date`) and the post's publication time are separate: topic `scheduled` is the
+calendar's plan; publication `scheduled` is a confirmed publication. `pipeline_state` stays the automation's step.
+
+**People's actions** (Pipeline → Publication, `POST /api/admin/editorial/items/{id}/publication`, admins as
+themselves; a transition the table does not allow is 409 in words): approve; reject (reason required: unschedules,
+withdraws the approval, `validation_failed`; an edit reopens the draft); mark topic validated (reason required);
+retry (a failed publication, or skip the wait after a failed attempt); cancel (before publishing starts: pending
+attempts cancelled, the post back to draft, the calendar date kept; refused while claimed); check live page.
+
+**Metrics** `moks_editorial_publications_total{outcome}`: published, waiting, held, ineligible, duplicate,
+failed, lost, cancelled, retrying, verified, verification_failed.
 
 ## Preparation lead
 
@@ -92,10 +164,15 @@ waited. Generate draft and the other buttons a person presses are never held bac
 
 - Is the tick running? `log` lines `operation=editorial_tick` and `operation=editorial_state`; items stuck in
   `article_drafted` with "Waiting for N image jobs" point at the image jobs (Media → Generate, AI & SEO → Runs).
-- Why was a post not published? The item's note and `seo_calendar_events`; audit actions `seo.calendar.publish_held`,
-  `seo.calendar.publish_failed`.
+- Why was a post not published? Pipeline → Publication (the requirements not met, the attempts, the lifecycle history),
+  the item's note and `seo_calendar_events`; audit actions `seo.calendar.publish_held`, `seo.calendar.publish_refused`,
+  `seo.calendar.publish_failed`, `seo.calendar.publication_verification_failed`.
+- An attempt stuck in publishing: it is recovered within 10 minutes (pending) or 5 (claimed) by the editorial tick;
+  `select status, error_type, error, lease_until from seo_publications where calendar_id = …`.
 - Roll back: pause first (the pre-D-148 code schedules every dated item by itself), then the app, then
   `src/db/rollback/0068_editorial_automation.down.sql`.
+- Roll back D-181: stop the SEO agent, then the app, then `src/db/rollback/0078_publication_lifecycle.down.sql` (the
+  approvals, attempts and lifecycle history go; `seo_calendar_events` stays).
 
 ## Topic flows (D-178)
 

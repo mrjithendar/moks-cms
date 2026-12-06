@@ -1,0 +1,635 @@
+import fs from "node:fs";
+import path from "node:path";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { fakeR2 } from "./fake-r2";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+const r2 = fakeR2();
+vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
+
+const lc = await import("@/lib/editorial/lifecycle");
+const eligibility = await import("@/lib/editorial/eligibility");
+const publication = await import("@/lib/editorial/publication");
+const pipeline = await import("@/lib/editorial/pipeline");
+const settingsLib = await import("@/lib/editorial/settings");
+const cal = await import("@/lib/seo-intel/calendar");
+const posts = await import("@/lib/posts");
+const { handleCallback } = await import("@/lib/seo-agent/internal-server");
+const { migrationsDir } = await import("@/db/migrate");
+
+/**
+ * D-181: publication eligibility, the publication attempts (publish_flow's calendar mode and the web app's own), the
+ * five lifecycle fields and their history. EDITORIAL_AUTOMATION.md "Publication and lifecycle".
+ */
+
+const ADMIN = { id: "admin", role: "admin" as const, label: "admin@example.com" };
+const AUTHOR = { id: "author", role: "author" as const, label: "author@example.com" };
+const API_KEY = { id: "admin", role: "admin" as const, label: "api:k3y9" };
+const AUTOMATION = { id: "admin", role: "admin" as const, label: eligibility.AUTOMATION_LABEL };
+const TOKEN = "t".repeat(40);
+const ENV = { SEO_AGENT_CALLBACK_TOKEN: TOKEN };
+const LIVE = "http://localhost:3999";
+
+let db: Db;
+const env = { ...process.env };
+let agentCalls: { path: string; body: Record<string, unknown> }[] = [];
+/** Whether the agent takes calendar publication attempts (publish_flow); otherwise the web app publishes them. */
+let agentTakes = false;
+/** What the "live site" serves for a post path (SEO_VERIFY_FETCH_ORIGIN). */
+let livePage: (path: string) => { status: number; body: string } = () => ({ status: 404, body: "" });
+
+beforeEach(async () => {
+  db = await freshDb();
+  agentCalls = [];
+  agentTakes = false;
+  livePage = () => ({ status: 404, body: "" });
+  Object.assign(process.env, { SEO_ORCHESTRATOR: "crewai", SEO_AGENT_URL: "http://agent.test", SEO_AGENT_TOKEN: "test-token", SITE_URL: "https://jithendar.com", SEO_VERIFY_FETCH_ORIGIN: LIVE });
+  await db.insert(schema.user).values([
+    { id: "admin", name: "Admin", email: "admin@example.com", role: "admin" },
+    { id: "author", name: "Author", email: "author@example.com", role: "author" },
+  ]);
+  await db.insert(schema.authorProfile).values({ userId: "admin", slug: "admin", displayName: "Admin" });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const u = new URL(String(url));
+    if (u.origin === LIVE) {
+      const p = livePage(u.pathname);
+      return new Response(p.body, { status: p.status, headers: { "Content-Type": "text/html" } });
+    }
+    agentCalls.push({ path: u.pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
+    if (u.pathname.startsWith("/editorial/publications/") && !agentTakes) return new Response(JSON.stringify({ error: "agent down" }), { status: 503, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } });
+  });
+});
+
+afterEach(() => {
+  setDbForTests(undefined);
+  process.env = { ...env };
+  vi.unstubAllGlobals();
+  eligibility.gates.quality = async () => null;
+  eligibility.gates.visual = async () => null;
+});
+
+async function cover() {
+  const [m] = await db
+    .insert(schema.media)
+    .values({ filename: "cover.png", contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 1000, width: 1376, height: 768, alt: "Abstract cover" })
+    .returning();
+  return { src: `/media/${m!.id}/cover.png`, alt: "Abstract isometric illustration of a Kubernetes cluster", width: 1376, height: 768 };
+}
+
+/** A calendar item whose draft is written, has its cover and passed validation (content_validated). */
+async function readyItem(opts: { title?: string; validated?: boolean } = {}) {
+  const title = opts.title ?? "Debugging Kubernetes DNS timeouts in EKS clusters";
+  const id = (await cal.createItemWithMeta({ title, category: "kubernetes", targetDate: "2027-07-01", targetTime: "11:00" }, { source: "manual", brief: {} }))!;
+  const { postId } = await cal.createDraftFromItem(id, ADMIN);
+  await db.execute(sql`
+    update post set
+      body = ${"## Why DNS times out\n\nCoreDNS answers slowly when ndots is high and search domains multiply every lookup.\n\n## Fix it\n\nLower ndots in the pod spec and verify with `kubectl exec`."},
+      description = ${`${title}: what goes wrong, how to fix it and how to check that the fix holds.`},
+      featured_image = ${JSON.stringify(await cover())}::jsonb
+    where id = ${postId}`);
+  await pipeline.moveTo(id, "article_drafted", { actor: "test" });
+  if (opts.validated !== false) await publication.markTopicValidated(id, ADMIN, "Checked by the editor in the test.");
+  await pipeline.editorialTick(NOW);
+  return { id, postId };
+}
+
+const NOW = new Date("2027-06-15T04:30:00Z");
+const DUE = new Date("2027-07-01T05:31:00Z");
+const plus = (d: Date, ms: number) => new Date(d.getTime() + ms);
+const item = async (id: string) =>
+  rowsOf<{ pipeline_state: string; pipeline_note: string | null; status: string; publish_attempts: number; next_publish_at: string | null; publication_url: string | null; schedule_origin: string | null }>(
+    await db.execute(sql`select pipeline_state, pipeline_note, status, publish_attempts, next_publish_at, publication_url, schedule_origin from seo_editorial_calendar where id = ${id}`),
+  )[0]!;
+const post = async (id: string) => rowsOf<{ status: string; published_at: string | null; version: number }>(await db.execute(sql`select status, published_at, version from post where id = ${id}`))[0]!;
+const attempts = async (calendarId: string) =>
+  rowsOf<{ id: string; status: string; executor: string; error_type: string | null; run_id: string | null; verification: { state: string; attempts: number } | null; public_url: string | null }>(
+    await db.execute(sql`select id, status, executor, error_type, run_id, verification, public_url from seo_publications where calendar_id = ${calendarId} order by attempt`),
+  );
+const audits = async (action: string) => rowsOf<{ actor: string; target: string }>(await db.execute(sql`select actor, target from audit_log where action = ${action}`));
+const stored = async (id: string) => (await lc.lifecycleSnapshot(id))!.stored;
+const setSettings = (over: Record<string, unknown>) => settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, ...over }, { id: "admin", label: "admin@example.com" });
+/** A person schedules the post for its planned time (2027-07-01 11:00 IST). */
+const schedule = (postId: string, actor = ADMIN) => posts.publishPost(actor, postId, { publishedAt: "2027-07-01T05:30:00.000Z" }, { approvalSource: "schedule" }, NOW);
+/**
+ * The callbacks run on the clock (as publish_flow's do): the scheduled post's time is moved to a minute ago, as if its
+ * time had come. Its approval is untouched (the publication time is not part of what a person approves).
+ */
+async function dueNow(postId: string): Promise<Date> {
+  await db.execute(sql`update post set published_at = now() - interval '1 minute' where id = ${postId}`);
+  return new Date();
+}
+const callback = (id: string, step: "claim" | "publish" | "verify", body: unknown = {}, headers: Record<string, string> = {}) =>
+  handleCallback("POST", `/internal/seo-agent/editorial/publications/${id}/${step}`, `Bearer ${TOKEN}`, body, ENV, headers);
+const goodPage = (title: string, url: string, description: string) =>
+  `<html><head><title>${title} | Jithendar</title><link rel="canonical" href="${url}"><meta name="description" content="${description}"><meta property="og:title" content="${title}"><script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","headline":"x"}]</script></head><body></body></html>`;
+
+// --- Pure ------------------------------------------------------------------------------------------------------------
+
+describe("lifecycle transitions and derivation (pure)", () => {
+  it("allow the documented moves, keep the ends final and explain a refused move in words", () => {
+    expect(lc.canTransition("publication", "scheduled", "publishing")).toBe(true);
+    expect(lc.canTransition("publication", "publishing", "published")).toBe(true);
+    for (const to of lc.PUBLICATION_STATES.filter((s) => s !== "published")) expect(lc.canTransition("publication", "published", to)).toBe(false);
+    for (const to of lc.TOPIC_STATES.filter((s) => s !== "completed")) expect(lc.canTransition("topic", "completed", to)).toBe(false);
+    expect(lc.canTransition("publication", "not_scheduled", "published")).toBe(false); // never live without publishing
+    expect(lc.canTransition("draft", "not_started", "approved")).toBe(false);
+    expect(() => lc.assertTransition("publication", "published", "scheduled", "Schedule")).toThrow(lc.LifecycleError);
+    expect(() => lc.assertTransition("publication", "published", "scheduled", "Schedule")).toThrow(/publication is Published, and it cannot become Scheduled/i);
+    // Every state of every field is named, and every transition target is a state of that field.
+    for (const f of lc.LIFECYCLE_FIELDS) {
+      const states = lc.STATES[f] as readonly string[];
+      expect(Object.keys(lc.LIFECYCLE_LABELS[f]).sort()).toEqual([...states].sort());
+      for (const [from, tos] of Object.entries(lc.TRANSITIONS[f])) {
+        expect(states).toContain(from);
+        for (const to of tos as readonly string[]) expect(states).toContain(to);
+      }
+    }
+  });
+
+  it("derive the five fields independently, the publication from the post and not the calendar date", () => {
+    const base: import("@/lib/editorial/lifecycle").LifecycleSnapshot = { calendarStatus: "planned", pipelineState: "content_validated", targetDate: "2027-07-01", postStatus: "draft", cover: true, candidateValidation: null, validationOverride: false, approvalCurrent: false, requireApproval: true, rejected: false, publicationCancelled: false, latestPublication: null };
+    expect(lc.deriveLifecycle(base)).toEqual({ topic: "in_progress", validation: "new", draft: "ready_for_review", asset: "generated", publication: "awaiting_approval" });
+    expect(lc.deriveLifecycle({ ...base, approvalCurrent: true, validationOverride: true })).toMatchObject({ validation: "valid", draft: "approved", publication: "approved" });
+    expect(lc.deriveLifecycle({ ...base, approvalCurrent: true, postStatus: "scheduled", pipelineState: "scheduled" })).toMatchObject({ publication: "scheduled" });
+    expect(lc.deriveLifecycle({ ...base, approvalCurrent: true, postStatus: "scheduled", latestPublication: "claimed" })).toMatchObject({ publication: "publishing" });
+    expect(lc.deriveLifecycle({ ...base, requireApproval: false })).toMatchObject({ publication: "planned" });
+    expect(lc.deriveLifecycle({ ...base, rejected: true })).toMatchObject({ draft: "rejected" });
+    expect(lc.deriveLifecycle({ ...base, publicationCancelled: true })).toMatchObject({ publication: "cancelled", topic: "in_progress" });
+    expect(lc.deriveLifecycle({ ...base, pipelineState: "calendar_created", postStatus: null, candidateValidation: "held" })).toMatchObject({ topic: "scheduled", validation: "held", draft: "not_started", publication: "planned" });
+    expect(lc.deriveLifecycle({ ...base, pipelineState: "published", postStatus: "published" })).toEqual({ topic: "completed", validation: "new", draft: "approved", asset: "generated", publication: "published" });
+    expect(lc.deriveLifecycle({ ...base, visualGate: { required: true, passed: false, status: "blocked" } })).toMatchObject({ asset: "needs_attention" });
+  });
+
+  it("only an admin signed in as themselves can approve", () => {
+    expect(eligibility.canApprove(ADMIN)).toBe(true);
+    expect(eligibility.canApprove(AUTHOR)).toBe(false);
+    expect(eligibility.canApprove(API_KEY)).toBe(false);
+    expect(eligibility.canApprove(AUTOMATION)).toBe(false);
+    expect(eligibility.canApprove({ id: "admin", role: "admin", label: "seo-agent (new_article_flow)" })).toBe(false);
+    expect(eligibility.canApprove(null)).toBe(false);
+  });
+});
+
+// --- Migration -------------------------------------------------------------------------------------------------------
+
+describe("migration 0078 backfill", () => {
+  it("gives existing items the states the code derives, and keeps an admin's Schedule as their approval", async () => {
+    const text = fs.readFileSync(path.resolve(migrationsDir(), "0078_publication_lifecycle.sql"), "utf8");
+    const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+    expect(squash(text)).toContain(squash(lc.CANDIDATE_VALIDATION_SQL));
+    const backfill = text.split("--> statement-breakpoint").filter((s) => /^\s*(--[^\n]*\n\s*)*UPDATE "seo_editorial_calendar"/.test(s));
+    expect(backfill).toHaveLength(3);
+
+    const made: string[] = [];
+    const add = async (title: string, set: { pipeline?: string; status?: string; post?: "draft" | "scheduled" | "published" | null; date?: boolean; origin?: string; by?: string; validation?: string; claimed?: boolean }) => {
+      const id = (await cal.createItemWithMeta({ title, ...(set.date === false ? {} : { targetDate: "2027-07-01", targetTime: "11:00" }) }, { source: "manual" }))!;
+      if (set.post !== null && set.post !== undefined) {
+        const { postId } = await cal.createDraftFromItem(id, ADMIN);
+        await db.execute(sql`update post set status = ${set.post}, published_at = ${set.post === "draft" ? null : "2027-07-01T05:30:00Z"}, featured_image = ${JSON.stringify(await cover())}::jsonb where id = ${postId}`);
+      }
+      await db.execute(sql`update seo_editorial_calendar set pipeline_state = ${set.pipeline ?? "calendar_created"}, status = ${set.status ?? "planned"}, schedule_origin = ${set.origin ?? null}, scheduled_by = ${set.by ?? null} where id = ${id}`);
+      if (set.validation) await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, calendar_id, validation_status, validation_claimed_by, validation_claimed_at) values (${crypto.randomUUID()}, ${title}, ${id}, ${set.validation}, ${set.claimed ? "run-1" : null}, ${set.claimed ? new Date().toISOString() : null})`);
+      made.push(id);
+    };
+    await add("Undated idea", { pipeline: "topic_selected", date: false });
+    await add("Undated validated idea", { pipeline: "topic_selected", date: false, validation: "valid" });
+    await add("Being validated", { pipeline: "topic_selected", date: false, validation: "new", claimed: true });
+    await add("Dated, held for a person", { validation: "held" });
+    await add("Found invalid", { validation: "invalid" });
+    await add("Validation failed", { validation: "failed" });
+    await add("Being researched", { pipeline: "article_research", status: "drafting" });
+    await add("Drafted", { pipeline: "article_drafted", post: "draft" });
+    await add("Images done", { pipeline: "images_generated", post: "draft" });
+    await add("Validated content", { pipeline: "content_validated", post: "draft" });
+    await add("Scheduled by an admin", { pipeline: "scheduled", post: "scheduled", origin: "person", by: "admin" });
+    await add("Scheduled by an author", { pipeline: "scheduled", post: "scheduled", origin: "person", by: "author" });
+    await add("Scheduled by the automation", { pipeline: "scheduled", post: "scheduled", origin: "automation" });
+    await add("Scheduled state, post a draft", { pipeline: "scheduled", post: "draft" });
+    await add("Failed to publish", { pipeline: "publish_failed", post: "draft" });
+    await add("Failed validation", { pipeline: "validation_failed", post: "draft" });
+    await add("Image failure", { pipeline: "image_generation_failed", post: "draft" });
+    await add("Published", { pipeline: "published", status: "published", post: "published", origin: "person", by: "admin" });
+    await add("Dropped", { pipeline: "cancelled", status: "dropped", post: "draft" });
+
+    // As before 0078: no states, no approvals. Then the migration's own statements.
+    await db.execute(sql`delete from seo_lifecycle_events`);
+    await db.execute(sql`update seo_editorial_calendar set topic_state = 'new', validation_state = 'new', draft_state = 'not_started', asset_state = 'pending', publication_state = 'not_scheduled',
+      approved_by = null, approved_by_label = null, approved_at = null, approval_source = null, approved_content_hash = null, validation_override_at = null, validation_override_by = null, validation_override_reason = null`);
+    for (const stmt of backfill) await db.execute(sql.raw(stmt));
+
+    for (const id of made) {
+      const snap = (await lc.lifecycleSnapshot(id, { requireApproval: true }))!;
+      expect({ id, ...snap.stored }).toEqual({ id, ...snap.derived });
+    }
+    expect(new Set(rowsOf<{ v: string }>(await db.execute(sql`select validation_state as v from seo_editorial_calendar`)).map((r) => r.v))).toEqual(new Set(["new", "valid", "processing", "held", "invalid", "failed"]));
+    const approvals = rowsOf<{ title: string; approval_source: string }>(await db.execute(sql`select title, approval_source from seo_editorial_calendar where approved_by is not null order by title`));
+    expect(approvals).toEqual([
+      { title: "Published", approval_source: "schedule" },
+      { title: "Scheduled by an admin", approval_source: "schedule" },
+    ]);
+  });
+});
+
+// --- People's actions ------------------------------------------------------------------------------------------------
+
+describe("who may approve, reject, validate and publish", () => {
+  it("refuses approval from an author, the automation and an API key (403), and accepts an admin's", async () => {
+    const { id } = await readyItem();
+    for (const actor of [AUTHOR, AUTOMATION, API_KEY]) await expect(publication.approvePublication(id, actor)).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    for (const actor of [AUTHOR, API_KEY]) {
+      await expect(publication.rejectDraft(id, actor, "no")).rejects.toMatchObject({ status: 403 });
+      await expect(publication.markTopicValidated(id, actor, "trust me")).rejects.toMatchObject({ status: 403 });
+      await expect(publication.cancelPublication(id, actor, null)).rejects.toMatchObject({ status: 403 });
+      await expect(publication.retryPublication(id, actor)).rejects.toMatchObject({ status: 403 });
+    }
+    expect((await stored(id)).draft).toBe("ready_for_review");
+    const view = await publication.approvePublication(id, ADMIN, { note: "Reads well." });
+    expect(view).toMatchObject({ draft: "approved", publication: "approved", approval: { by: "admin@example.com", source: "approve", current: true } });
+    expect(await audits("seo.calendar.approve")).toEqual([{ actor: "admin@example.com", target: id }]);
+    const events = await lc.listLifecycleEvents(id);
+    expect(events.find((e) => e.field === "draft" && e.to === "approved")).toMatchObject({ from: "ready_for_review", actor: "admin@example.com", reason: "Approved: Reads well." });
+  });
+
+  it("an API key cannot schedule without a person's approval, nor change the post in the save that schedules it", async () => {
+    const { id, postId } = await readyItem();
+    await expect(schedule(postId, API_KEY)).rejects.toMatchObject({ status: 409, issues: expect.arrayContaining(["Waiting for a person's approval."]) });
+    expect((await post(postId)).status).toBe("draft");
+    await publication.approvePublication(id, ADMIN);
+    await expect(posts.publishPost(API_KEY, postId, { publishedAt: "2027-07-01T05:30:00.000Z", title: "A different title after approval" }, {}, NOW)).rejects.toMatchObject({ status: 409, issues: ["approval_stale"] });
+    expect((await post(postId)).status).toBe("draft");
+    await schedule(postId, API_KEY); // what was approved, unchanged
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await lc.lifecycleOf(id))!.approval).toMatchObject({ by: "admin@example.com", source: "approve" }); // the key did not become the approver
+  });
+
+  it("requires a validated topic (or a person's override with a reason) to schedule or publish", async () => {
+    const { id, postId } = await readyItem({ validated: false });
+    await expect(posts.publishPost(ADMIN, postId, {}, {}, NOW)).rejects.toMatchObject({ status: 409, issues: [expect.stringMatching(/topic is not validated/)] });
+    await expect(schedule(postId)).rejects.toMatchObject({ status: 409 });
+    await expect(publication.markTopicValidated(id, ADMIN, "  ")).rejects.toMatchObject({ status: 400, code: "reason_required" });
+    const v = await publication.markTopicValidated(id, ADMIN, "Covered by the Q3 plan.");
+    expect(v).toMatchObject({ validation: "valid", validationOverride: { by: "admin@example.com", reason: "Covered by the Q3 plan." } });
+    await expect(publication.markTopicValidated(id, ADMIN, "again")).rejects.toBeInstanceOf(lc.LifecycleError);
+    await schedule(postId);
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await lc.lifecycleOf(id))!.approval).toMatchObject({ source: "schedule", current: true }); // the admin's Schedule is their approval
+  });
+
+  it("a topic validate_calendar_topic_flow found valid needs no override; one it holds or is still checking does", async () => {
+    const { id, postId } = await readyItem({ validated: false });
+    await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, calendar_id, validation_status, validation_claimed_by, validation_claimed_at) values ('fp-1', 'DNS timeouts', ${id}, 'new', 'run-7', now())`);
+    expect((await eligibility.publicationEligibility(id, { mode: "schedule" })).reasons[0]).toMatchObject({ requirement: 1, message: "The topic is being validated." });
+    await db.execute(sql`update seo_topic_candidates set validation_status = 'held', validation_claimed_by = null where calendar_id = ${id}`);
+    await expect(schedule(postId)).rejects.toMatchObject({ issues: [expect.stringMatching(/validation is held for a person/)] });
+    await db.execute(sql`update seo_topic_candidates set validation_status = 'valid' where calendar_id = ${id}`);
+    await schedule(postId);
+    expect(await stored(id)).toMatchObject({ validation: "valid", publication: "scheduled" });
+  });
+
+  it("an edit after the approval makes it stale: the publish tick waits and says why, and a new approval lets it go", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql`update post set body = body || ${"\n\nOne more paragraph added after the approval."}, saved_at = now() where id = ${postId}`);
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await post(postId)).status).toBe("scheduled"); // waits; not put back to draft
+    expect((await item(id)).pipeline_note).toMatch(/changed after admin@example.com approved it/);
+    expect((await stored(id)).publication).toBe("awaiting_approval");
+    expect(await attempts(id)).toEqual([]);
+    await publication.approvePublication(id, ADMIN);
+    expect(await posts.publishDuePosts(plus(DUE, 60_000))).toEqual([postId]);
+    expect((await post(postId)).status).toBe("published");
+  });
+
+  it("an approver who is no longer an admin no longer counts", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql`update "user" set role = 'author' where id = 'admin'`);
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await stored(id)).publication).toBe("awaiting_approval");
+  });
+
+  it("with the setting off, no approval is asked for; a settings save without the field keeps it", async () => {
+    await setSettings({ requireApproval: false });
+    const { postId, id } = await readyItem();
+    await posts.publishPost(API_KEY, postId, { publishedAt: "2027-07-01T05:30:00.000Z" }, {}, NOW);
+    expect((await stored(id)).publication).toBe("scheduled");
+    const rest: Partial<typeof settingsLib.DEFAULT_EDITORIAL_SETTINGS> = { ...settingsLib.DEFAULT_EDITORIAL_SETTINGS };
+    delete rest.requireApproval;
+    await settingsLib.saveEditorialSettings({ ...rest, policy: "approval" }, { id: "admin", label: "admin@example.com" });
+    expect(await settingsLib.getEditorialSettings()).toMatchObject({ policy: "approval", requireApproval: false });
+    expect(await posts.publishDuePosts(DUE)).toEqual([postId]);
+  });
+
+  it("reject needs a reason, withdraws the approval and unschedules; an edit reopens the draft", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await expect(publication.rejectDraft(id, ADMIN, " ")).rejects.toMatchObject({ status: 400, code: "reason_required" });
+    const v = await publication.rejectDraft(id, ADMIN, "The fix section needs a worked example.");
+    expect(v).toMatchObject({ draft: "rejected", approval: null, rejection: { by: "admin@example.com", reason: "The fix section needs a worked example." } });
+    expect((await post(postId)).status).toBe("draft");
+    expect(await item(id)).toMatchObject({ pipeline_state: "validation_failed", schedule_origin: "person" });
+    await new Promise((r) => setTimeout(r, 5));
+    await posts.updatePost(ADMIN, postId, { body: "## Worked example\n\nRun `kubectl exec` into the pod and time a lookup before and after lowering ndots." }, { incompleteDrafts: true });
+    expect((await lc.lifecycleSnapshot(id))!.derived.draft).not.toBe("rejected");
+  });
+});
+
+// --- Quality checks --------------------------------------------------------------------------------------------------
+
+describe("quality checks and visual audits at publication time", () => {
+  it("a failed quality gate holds the post back with the reason; a running one makes it wait", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    eligibility.gates.quality = async () => ({ required: true, passed: false, status: "running" });
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await item(id)).pipeline_note).toMatch(/quality checks have not passed/);
+    eligibility.gates.quality = async () => ({ required: true, passed: false, status: "blocked" });
+    expect(await posts.publishDuePosts(plus(DUE, 60_000))).toEqual([]);
+    expect((await post(postId)).status).toBe("draft");
+    expect(await item(id)).toMatchObject({ pipeline_state: "validation_failed", pipeline_note: expect.stringMatching(/Not published at its time: The quality checks failed/) });
+    expect(await audits("seo.calendar.publish_held")).toHaveLength(1);
+    expect(await attempts(id)).toEqual([]);
+  });
+
+  it("a failed visual audit refuses a person's Publish now too", async () => {
+    const { postId } = await readyItem();
+    eligibility.gates.visual = async () => ({ required: true, passed: false, status: "blocked" });
+    await expect(posts.publishPost(ADMIN, postId, {}, {}, NOW)).rejects.toMatchObject({ status: 409, issues: ["The visual audit failed."] });
+    expect((await post(postId)).status).toBe("draft");
+  });
+
+  it("reports image-check failures as the visual audit and the others as the quality checks, once each (D-180)", async () => {
+    const { id } = await readyItem();
+    const failures = [
+      { checkId: "image_alt_text", label: "Alt text", status: "failed", explanation: "Missing." },
+      { checkId: "meta_description", label: "Meta description", status: "unverified", explanation: "Not checked." },
+    ];
+    eligibility.gates.quality = async () => ({ required: true, passed: false, status: "blocked", failures });
+    eligibility.gates.visual = async () => ({ required: true, passed: false, status: "blocked", failures: [failures[0]!] });
+    const e = await eligibility.publicationEligibility(id, { mode: "schedule" });
+    expect(e.reasons.filter((r) => r.requirement === 3 || r.requirement === 4).map((r) => [r.requirement, r.message])).toEqual([
+      [3, "The quality checks failed: Meta description (unverified)."],
+      [4, "The visual audit failed: Alt text (failed)."],
+    ]);
+    eligibility.gates.quality = async () => ({ required: true, passed: false, status: "stale", failures: [] });
+    eligibility.gates.visual = async () => ({ required: true, passed: false, status: "stale", failures: [] });
+    const stale = await eligibility.publicationEligibility(id, { mode: "schedule" });
+    expect(stale.reasons.filter((r) => r.requirement === 3 || r.requirement === 4)).toEqual([expect.objectContaining({ code: "quality_pending", kind: "wait" })]);
+    // Switched off: nothing is asked of the checks beyond the pipeline's own.
+    eligibility.gates.quality = async () => ({ required: false, passed: false, status: "blocked", failures });
+    eligibility.gates.visual = async () => ({ required: false, passed: false, status: "blocked", failures });
+    expect((await eligibility.publicationEligibility(id, { mode: "schedule" })).reasons.map((r) => r.requirement)).toEqual([5]);
+  });
+
+  it("an admin's approval in the quality review is also the publication approval; an API key's is not", async () => {
+    const { id } = await readyItem();
+    expect(await publication.approvalFromQualityReview(id, API_KEY)).toBe(false);
+    expect((await lc.lifecycleOf(id))!.approval).toBeNull();
+    expect(await publication.approvalFromQualityReview(id, ADMIN, "Checks read.")).toBe(true);
+    expect((await lc.lifecycleOf(id))!).toMatchObject({ draft: "approved", approval: { by: "admin@example.com", source: "quality", current: true } });
+  });
+
+  it("a fact-check error on the draft holds it", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql`
+      insert into seo_drafts (article_id, collection, status, base_version, base_snapshot, trigger, kind, calendar_id, flags)
+      values (${postId}, 'blog', 'ready_for_review', 1, '{}'::jsonb, 'calendar', 'new_article', ${id}, ${JSON.stringify([{ severity: "error", message: "Claims CoreDNS 2.0 exists." }])}::jsonb)`);
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await item(id)).pipeline_note).toMatch(/1 fact-check error/);
+    expect((await post(postId)).status).toBe("draft");
+  });
+});
+
+// --- Publishing ------------------------------------------------------------------------------------------------------
+
+describe("publish_flow (calendar mode) through the callbacks", () => {
+  it("dispatches the due attempt, claims once, publishes once, replays a lost response and checks the live page", async () => {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    const t = await dueNow(postId);
+    expect(await posts.publishDuePosts(t)).toEqual([]); // handed over, not published here
+    const [a] = await attempts(id);
+    expect(a).toMatchObject({ status: "pending", executor: "flow" });
+    expect(agentCalls.map((c) => c.path)).toContain(`/editorial/publications/${a!.id}/start`);
+    expect((await stored(id)).publication).toBe("publishing");
+    // A second tick while the attempt is pending does not start another.
+    expect(await posts.publishDuePosts(plus(t, 30_000))).toEqual([]);
+    expect(await attempts(id)).toHaveLength(1);
+
+    const claim = await callback(a!.id, "claim", { runId: "run-1" });
+    expect(claim).toMatchObject({ status: 200, body: { claimed: true, status: "claimed" } });
+    expect(await callback(a!.id, "claim", { runId: "run-2" })).toMatchObject({ status: 200, body: { claimed: false, status: "claimed" } });
+    expect(await callback(a!.id, "publish", {}, { "idempotency-key": `publication:${a!.id}` })).toMatchObject({ status: 200, body: { status: "published", publicUrl: expect.stringMatching(/^https:\/\/jithendar\.com\/\w+\//) } });
+    const replay = await callback(a!.id, "publish");
+    expect(replay).toMatchObject({ status: 200, body: { status: "published", replayed: true } });
+    expect((await post(postId)).status).toBe("published");
+    expect(await item(id)).toMatchObject({ status: "published", pipeline_state: "published", publication_url: expect.stringContaining("jithendar.com") });
+    expect(await stored(id)).toMatchObject({ topic: "completed", draft: "approved", publication: "published" });
+    const pub = (await attempts(id))[0]!;
+    expect(pub).toMatchObject({ status: "published", run_id: "run-1" });
+
+    const p = rowsOf<{ title: string; collection: string; slug: string; description: string }>(await db.execute(sql`select title, collection, slug, description from post where id = ${postId}`))[0]!;
+    const url = `https://jithendar.com/${p.collection}/${p.slug}`;
+    livePage = (path) => (path === `/${p.collection}/${p.slug}` ? { status: 200, body: goodPage(p.title, url, p.description) } : { status: 404, body: "" });
+    expect(await callback(a!.id, "verify", { attempt: 1, final: false })).toMatchObject({ status: 200, body: { state: "passed", attempts: 1 } });
+    expect(await audits("seo.calendar.publication_verified")).toEqual([{ actor: "publish_flow", target: id }]);
+    // The history: every field's change, who made it.
+    const events = await lc.listLifecycleEvents(id);
+    expect(events.filter((e) => e.field === "publication").map((e) => `${e.from}->${e.to}`)).toEqual(expect.arrayContaining(["scheduled->publishing", "publishing->published"]));
+    expect(events.some((e) => e.detail?.outOfOrder)).toBe(false);
+  });
+
+  it("refuses a claim or a publish once the post is no longer eligible, and a bad token or id", async () => {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(await dueNow(postId));
+    const [a] = await attempts(id);
+    await db.execute(sql`update post set title = 'Changed while waiting for the agent', saved_at = now() where id = ${postId}`);
+    const claim = await callback(a!.id, "claim", { runId: "run-1" });
+    expect(claim).toMatchObject({ status: 200, body: { claimed: false, status: "cancelled", reasons: [expect.stringMatching(/approve it again/)] } });
+    expect(await callback(a!.id, "publish")).toMatchObject({ status: 409, body: { code: "not_claimed" } });
+    expect((await post(postId)).status).toBe("scheduled");
+    expect(await handleCallback("POST", `/internal/seo-agent/editorial/publications/${a!.id}/claim`, "Bearer wrong", {}, ENV)).toMatchObject({ status: 401 });
+    expect(await callback("not-a-uuid", "claim")).toMatchObject({ status: 400 });
+  });
+
+  it("the web app publishes when publish_flow cannot be started, and checks the live page in its sweep", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    expect(await posts.publishDuePosts(DUE)).toEqual([postId]);
+    const [a] = await attempts(id);
+    expect(a).toMatchObject({ status: "published", executor: "web", verification: { state: "pending" } });
+    const p = rowsOf<{ title: string; collection: string; slug: string; description: string }>(await db.execute(sql`select title, collection, slug, description from post where id = ${postId}`))[0]!;
+    const url = `https://jithendar.com/${p.collection}/${p.slug}`;
+    // Not due yet; then the page is still the old one twice; then the last try fails: audited, the admins alerted, still published.
+    expect((await publication.publicationSweep(plus(DUE, 10_000))).verified).toBe(0);
+    livePage = () => ({ status: 200, body: goodPage("Old title", url, p.description) });
+    const t1 = plus(DUE, publication.VERIFY_DELAYS_MS[0] + 1_000);
+    expect((await publication.publicationSweep(t1)).verified).toBe(1);
+    expect((await attempts(id))[0]!.verification).toMatchObject({ state: "retrying", attempts: 1 });
+    const t2 = plus(t1, publication.VERIFY_DELAYS_MS[1] + 1_000);
+    expect((await publication.publicationSweep(t2)).verified).toBe(1);
+    const t3 = plus(t2, publication.VERIFY_DELAYS_MS[2] + 1_000);
+    expect((await publication.publicationSweep(t3)).verified).toBe(1);
+    expect((await attempts(id))[0]!.verification).toMatchObject({ state: "failed", attempts: 3 });
+    expect(await audits("seo.calendar.publication_verification_failed")).toHaveLength(1);
+    expect((await post(postId)).status).toBe("published");
+    expect((await publication.publicationSweep(plus(t3, 600_000))).verified).toBe(0); // done
+    // A person checks again once the page is right.
+    livePage = () => ({ status: 200, body: goodPage(p.title, url, p.description) });
+    expect(await publication.verifyAgain(id, ADMIN)).toMatchObject({ state: "passed" });
+    await expect(publication.verifyAgain(id, API_KEY)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("the live check fails on a wrong canonical or a missing meta description", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const p = rowsOf<{ title: string; collection: string; slug: string }>(await db.execute(sql`select title, collection, slug from post where id = ${postId}`))[0]!;
+    livePage = () => ({ status: 200, body: goodPage(p.title, "https://jithendar.com/blog/somewhere-else", "").replace(/<meta name="description"[^>]*>/, "") });
+    const v = await publication.verifyAgain(id, ADMIN);
+    expect(v.state).toBe("failed");
+    expect(v.checks!.filter((c) => !c.ok).map((c) => c.key).sort()).toEqual(["canonical", "metadata"]);
+  });
+});
+
+describe("duplicate prevention", () => {
+  it("allows one attempt in progress per item and one published attempt per post", async () => {
+    const { id, postId } = await readyItem();
+    const insert = (status: string) => db.execute(sql`insert into seo_publications (calendar_id, post_id, attempt, trigger, requested_by, executor, status) values (${id}, ${postId}, ${Math.floor(Math.random() * 1e6)}, 'schedule', 'scheduler', 'web', ${status})`);
+    await insert("pending");
+    await expect(insert("claimed")).rejects.toThrow();
+    await db.execute(sql`update seo_publications set status = 'published' where calendar_id = ${id}`);
+    await expect(insert("published")).rejects.toThrow();
+  });
+
+  it("two publish ticks at once publish the post once", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    const [a, b] = await Promise.all([posts.publishDuePosts(DUE), posts.publishDuePosts(DUE)]);
+    expect([...a, ...b]).toEqual([postId]);
+    expect((await attempts(id)).filter((x) => x.status === "published")).toHaveLength(1);
+    expect(rowsOf(await db.execute(sql`select 1 from audit_log where action = 'post.publish' and target = ${postId}`)).length).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses an item whose post already has a published attempt, and puts the post back to draft", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql`insert into seo_publications (calendar_id, post_id, attempt, trigger, requested_by, executor, status, published_at) values (${id}, ${postId}, 1, 'editor', 'admin@example.com', 'web', 'published', now())`);
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await post(postId)).status).toBe("draft");
+    expect((await item(id)).pipeline_note).toMatch(/already published/);
+    expect(await audits("seo.calendar.publish_refused")).toHaveLength(1);
+  });
+
+  it("a person's Publish now records the published attempt; scheduling it again is refused", async () => {
+    const { id, postId } = await readyItem();
+    await posts.publishPost(ADMIN, postId, {}, {}, NOW);
+    expect(await attempts(id)).toMatchObject([{ status: "published", executor: "web" }]);
+    expect(await stored(id)).toMatchObject({ publication: "published", topic: "completed" });
+    await expect(publication.approvePublication(id, ADMIN)).rejects.toBeInstanceOf(lc.LifecycleError);
+    await expect(publication.cancelPublication(id, ADMIN, null)).rejects.toBeInstanceOf(lc.LifecycleError);
+  });
+});
+
+describe("retries, recovery and cancellation", () => {
+  it("retries a failing publish with backoff, gives up after the limit, and a person's retry publishes it", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql.raw(`create or replace function fail_publish() returns trigger language plpgsql as $$ begin if new.status = 'published' then raise exception 'storage unavailable'; end if; return new; end $$`));
+    await db.execute(sql.raw(`create trigger fail_publish before update on post for each row execute function fail_publish()`));
+    let t = DUE;
+    for (let n = 1; n <= pipeline.MAX_PUBLISH_ATTEMPTS; n++) {
+      expect(await posts.publishDuePosts(t)).toEqual([]);
+      const it = await item(id);
+      expect(it.publish_attempts).toBe(n);
+      if (n < pipeline.MAX_PUBLISH_ATTEMPTS) {
+        expect(Date.parse(it.next_publish_at!)).toBe(t.getTime() + pipeline.publishBackoffMs(n));
+        // Before the wait is over: nothing is tried.
+        expect(await posts.publishDuePosts(plus(t, 1_000))).toEqual([]);
+        expect((await item(id)).publish_attempts).toBe(n);
+        t = new Date(Date.parse(it.next_publish_at!) + 1_000);
+      }
+    }
+    expect(await item(id)).toMatchObject({ pipeline_state: "publish_failed" });
+    expect((await post(postId)).status).toBe("draft");
+    expect((await attempts(id)).map((a) => a.status)).toEqual(Array(pipeline.MAX_PUBLISH_ATTEMPTS).fill("failed"));
+    expect(await stored(id)).toMatchObject({ publication: "failed" });
+
+    await db.execute(sql.raw(`drop trigger fail_publish on post`));
+    const now = plus(t, 60_000);
+    await publication.retryPublication(id, ADMIN, { now });
+    expect(await item(id)).toMatchObject({ pipeline_state: "scheduled", publish_attempts: 0 });
+    expect(await posts.publishDuePosts(plus(now, pipeline.MIN_LEAD_MS + 10_000))).toEqual([postId]);
+    expect((await attempts(id)).at(-1)).toMatchObject({ status: "published" });
+    expect(await audits("seo.calendar.publication_retry")).toHaveLength(1);
+  });
+
+  it("an attempt publish_flow never claims is recovered, and the next one runs in the web app", async () => {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const sweep = await publication.publicationSweep(plus(DUE, publication.PENDING_LEASE_MS + 60_000));
+    expect(sweep.recovered).toBe(1);
+    expect((await attempts(id))[0]).toMatchObject({ status: "failed", error_type: "lost" });
+    expect(await posts.publishDuePosts(plus(DUE, publication.PENDING_LEASE_MS + 120_000))).toEqual([postId]);
+    expect((await attempts(id))[1]).toMatchObject({ status: "published", executor: "web" });
+  });
+
+  it("a claimed attempt whose run stopped is failed after its lease and retried with backoff", async () => {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const [a] = await attempts(id);
+    await publication.claimPublication(a!.id, { runId: "run-1", now: DUE });
+    await expect(publication.cancelPublication(id, ADMIN, "Wrong day")).rejects.toThrow(/cannot be cancelled safely/);
+    const sweep = await publication.publicationSweep(plus(DUE, publication.CLAIM_LEASE_MS + 60_000));
+    expect(sweep.recovered).toBe(1);
+    expect((await attempts(id))[0]).toMatchObject({ status: "failed", error_type: "publish" });
+    expect((await item(id)).publish_attempts).toBe(1);
+    expect((await post(postId)).status).toBe("scheduled");
+  });
+
+  it("cancels an attempt that has not started: the post goes back to draft and the agent's claim fails", async () => {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const [a] = await attempts(id);
+    const v = await publication.cancelPublication(id, ADMIN, "Waiting for the vendor's announcement.");
+    expect(v).toMatchObject({ publication: "cancelled", cancellation: { by: "admin@example.com", reason: "Waiting for the vendor's announcement." } });
+    expect((await post(postId)).status).toBe("draft");
+    expect(await item(id)).toMatchObject({ pipeline_state: "content_validated", schedule_origin: "person" });
+    expect(await callback(a!.id, "claim", { runId: "run-1" })).toMatchObject({ status: 200, body: { claimed: false, status: "cancelled" } });
+    // Scheduling it again is a person's new decision: it clears the cancellation.
+    await schedule(postId);
+    expect((await stored(id)).publication).toBe("scheduled");
+  });
+});
+
+describe("the publication panel", () => {
+  it("lists what blocks publication by requirement and offers only the allowed actions", async () => {
+    const { id } = await readyItem({ validated: false });
+    const view = (await publication.publicationView(id))!;
+    expect(view.eligibility.eligible).toBe(false);
+    expect(view.eligibility.reasons.map((r) => [r.requirement, r.code])).toEqual([
+      [1, "topic_not_validated"],
+      [5, "approval_missing"],
+    ]);
+    expect(view.actions).toMatchObject({ approve: true, validate: true, reject: true, retry: false, cancel: true, verify: false });
+    expect(view.labels.states.publication.awaiting_approval).toBeTruthy();
+  });
+});

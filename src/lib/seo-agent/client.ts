@@ -190,6 +190,13 @@ export const cancelRun = (runId: string, deps?: AgentDeps) => call<{ status: str
 export const retryRun = (runId: string, actor: string | null, deps?: AgentDeps) =>
   call<{ run_id: string; status: string; existing?: boolean; retry?: string }>("POST", `/flows/runs/${encodeURIComponent(runId)}/retry`, { actor }, deps);
 export const decide = (draftId: string, d: Decision, deps?: AgentDeps) => call<{ run_id?: string; status: string; existing?: boolean }>("POST", `/review/${encodeURIComponent(draftId)}/decision`, d, deps);
+/**
+ * D-181: start publish_flow for a calendar post's publication attempt (lib/editorial/publication.ts). The agent starts
+ * it with trigger "publication" and the attempt's id as idempotency key; the flow claims the attempt, which the web app
+ * grants only when the post is still eligible. Not reachable through /flows/{name}/kickoff.
+ */
+export const startPublication = (publicationId: string, deps?: AgentDeps) =>
+  call<{ run_id?: string; status: string; existing?: boolean }>("POST", `/editorial/publications/${encodeURIComponent(publicationId)}/start`, {}, deps);
 
 /** One workflow as the agent's engine defines it (GET /workflows, D-176, seo-agent/app/workflows/registry.py). */
 export type AgentWorkflow = {

@@ -5,8 +5,10 @@ import { site } from "@/config/site";
 import { audit } from "../audit";
 import { log } from "../log";
 import { recordEditorialTransition } from "../metrics";
-import { publishIssues, publishPost, updatePost, PostError, type Actor } from "../posts";
+import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
+import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
+import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
 import { IMAGES_HELD_NOTE, workHalted } from "./policy";
 import { getEditorialSettings, type EditorialSettings } from "./settings";
 import { conflictAt, findSlot, type SlotRules } from "./slots";
@@ -130,6 +132,8 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
     values (${id}, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb)`);
   log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
   recordEditorialTransition(state);
+  // The five lifecycle fields follow (D-181, lifecycle.ts); never fails the move.
+  await syncLifecycle([id], { actor: opts.actor, reason: note, detail: { pipeline: state, ...(opts.detail ?? {}) }, db }).catch((err) => log.warn("editorial lifecycle not updated", { operation: "editorial_lifecycle", err }));
   return true;
 }
 
@@ -361,13 +365,9 @@ async function checkDraftImages(db: Db, item: Pick<ReadyRow, "id" | "post_id">, 
   await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be generated: ${featured?.note ?? "no cover was planned"}`.slice(0, 500), detail });
 }
 
-/** Content: the same checks as publishing, no fact-check errors and no outline left. */
+/** Content: the same checks as publishing, no fact-check errors and no outline left (eligibility.ts contentIssues, also run before publishing). */
 async function validate(db: Db, item: ReadyRow): Promise<void> {
-  const issues: string[] = [];
-  if (item.outline) issues.push("The draft is still the generated outline.");
-  if (item.agent_errors > 0) issues.push(`The draft has ${item.agent_errors} fact-check error(s).`);
-  if (!item.featured) issues.push("The post has no cover image.");
-  issues.push(...(await publishIssues(item.post_id)));
+  const issues = await contentIssues(db, item.post_id, item.id);
   if (issues.length) await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: issues.join(" · ").slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
   else await moveTo(item.id, "content_validated", { actor: AUTOMATION, db, note: null });
 }
@@ -539,6 +539,13 @@ async function actOnPolicy(db: Db, item: ReadyRow, settings: EditorialSettings, 
     await noteOn(db, item.id, wait);
     return "waiting";
   }
+  // Fully automated still schedules only what could be published (D-181): a validated topic and, while the setting
+  // is on, a person's approval of the post as it is. Until then it waits here, with what it waits for.
+  const elig = await publicationEligibility(item.id, { mode: "schedule", db, settings, now });
+  if (!elig.eligible) {
+    await noteOn(db, item.id, `Ready, not scheduled yet: ${reasonsLine(elig.reasons, 900)}`);
+    return "waiting";
+  }
   await scheduleAutomatically(db, item, settings, now, await actor());
   return "scheduled";
 }
@@ -651,5 +658,10 @@ export async function editorialTick(now = new Date()): Promise<{ drafted: number
     scheduled += r.scheduled;
     if (!r.advanced) break;
   }
+  // D-181: lifecycle changes no pipeline move records (an edit that makes an approval stale, a topic validated later),
+  // then the publication attempts: recovering lost ones and the web app's live checks.
+  await syncOpenLifecycles({ db, requireApproval: settings.requireApproval }).catch((err) => log.warn("editorial lifecycle sweep failed", { operation: "editorial_lifecycle", err }));
+  const { publicationSweep } = await import("./publication");
+  await publicationSweep(now).catch((err) => log.warn("publication sweep failed", { operation: "editorial_publish", err }));
   return { drafted, advanced, scheduled };
 }

@@ -22,6 +22,7 @@ const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 export function EditorialPublishingCard({ initial, timeZone }: { initial: EditorialSettings; timeZone: string }) {
   const router = useRouter();
   const [policy, setPolicy] = useState<PublishingPolicy | null>(initial.policy);
+  const [requireApproval, setRequireApproval] = useState(initial.requireApproval);
   const [paused, setPaused] = useState(initial.paused);
   const [pauseReason, setPauseReason] = useState(initial.pauseReason);
   const [pauseStopsWork, setPauseStopsWork] = useState(initial.pauseStopsWork);
@@ -40,6 +41,7 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
     try {
       const body = {
         policy,
+        requireApproval,
         paused,
         pauseReason,
         pauseStopsWork,
@@ -87,6 +89,15 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
               Clear the choice (nothing is scheduled automatically)
             </button>
           )}
+          <label className="flex items-start gap-3 border-t border-line pt-3 text-sm">
+            <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} className="mt-1" />
+            <span>
+              <span className="block font-medium text-fg">Require a person&apos;s approval to publish</span>
+              <span className="block text-fg-muted">
+                On: a calendar post is scheduled and published only once an admin approved it as it is (Approve on the Pipeline, Schedule, or Publish in the editor); an edit after the approval asks for a new one. Off: Fully automated publishing schedules validated drafts without an approval. The topic validation and every check still apply either way.
+              </span>
+            </span>
+          </label>
         </fieldset>
       </Card>
 

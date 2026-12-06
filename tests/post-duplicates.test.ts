@@ -240,11 +240,15 @@ describe("automated publishing holds a duplicate for review", () => {
     process.env.SEO_ORCHESTRATOR = "crewai";
     process.env.SEO_AGENT_URL = "http://agent.test";
     process.env.SEO_AGENT_TOKEN = "test-token";
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).includes("/editorial/publications/")
+        ? new Response(JSON.stringify({ error: "agent down" }), { status: 503, headers: { "Content-Type": "application/json" } })
+        : new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } }),
+    );
     const pipeline = await import("@/lib/editorial/pipeline");
     const settingsLib = await import("@/lib/editorial/settings");
     const cal = await import("@/lib/seo-intel/calendar");
-    await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "auto" }, { id: "admin", label: "admin@example.com" });
+    await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "auto", requireApproval: false }, { id: "admin", label: "admin@example.com" });
 
     const title = "Debugging Kubernetes DNS timeouts in EKS clusters";
     const id = (await cal.createItemWithMeta({ title, category: "kubernetes", targetDate: "2027-07-01", targetTime: "11:00" }, { source: "manual", brief: {} }))!;
@@ -257,6 +261,8 @@ describe("automated publishing holds a duplicate for review", () => {
         featured_image = ${JSON.stringify(cover)}::jsonb
       where id = ${postId}`);
     await pipeline.moveTo(id, "article_drafted", { actor: "test" });
+    // D-181: the topic is validated (a person's override); the web app publishes (the agent does not take the attempt).
+    await (await import("@/lib/editorial/publication")).markTopicValidated(id, ADMIN, "Checked by the editor in the test.");
     await pipeline.editorialTick(new Date("2027-06-15T04:30:00Z"));
     const state = async () => rowsOf<{ pipeline_state: string; pipeline_note: string | null }>(await db.execute(sql`select pipeline_state, pipeline_note from seo_editorial_calendar where id = ${id}`))[0]!;
     expect((await state()).pipeline_state).toBe("scheduled");

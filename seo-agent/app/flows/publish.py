@@ -1,8 +1,21 @@
-"""publish_flow: started **only** by a human approval (POST /review/{draft_id}/decision, approve).
+"""publish_flow: started **only** by a human approval (POST /review/{draft_id}/decision, approve), or (D-181) by the web
+app's publication tick for a calendar post it found eligible (POST /editorial/publications/{id}/start).
+
+Review mode (an approval):
 
     apply_changes → cms_publish ─┬─ refused ───────────────────────────────→ publish_failed
                                  └─ verify_live ─┬─ passed → submit_search → reindex → schedule_measure (published)
                                                  └─ failed (3 attempts) → alert + one-click rollback offer (verify_failed)
+
+Calendar mode (a publication attempt, trigger "publication"):
+
+    apply_changes (claim: the web app checks eligibility again) ─┬─ not claimed ──────────→ publish_refused
+                                                                 └─ cms_publish (the web app checks once more,
+                                                                    publishes, replays a retried request)
+                                                                      └─ verify_live → published | verify_failed
+
+    The web app's publish already queues the search-engine pings and the article index sync, so nothing is submitted
+    here; a failed live check alerts the admins and the post stays published (a person decides).
 
 Two independent gates (D-58):
 1. The run manager accepts `publish_flow` only from the review decision endpoint (`triggered_by="approval"`); the
@@ -40,6 +53,9 @@ class PublishFlow(SeoFlow[PublishState]):
     async def apply_changes(self) -> None:
         async with self.step("apply_changes"):
             s = self.state
+            if s.publication_id or s.triggered_by == "publication":
+                await self._claim()
+                return
             if s.triggered_by != "approval":
                 # Defence in depth: the runner already refuses this; a flow must never publish on any other trigger.
                 raise PermissionError("publish_flow runs only from a human approval")
@@ -61,14 +77,34 @@ class PublishFlow(SeoFlow[PublishState]):
                 extra={"event": "publish_approved", "changes": len(s.accepted_change_ids), "edits": len(s.edits)},
             )
 
+    async def _claim(self) -> None:
+        """Calendar mode: claim the attempt. The web app grants it only while the post is still eligible."""
+        s = self.state
+        if s.triggered_by != "publication" or not s.publication_id:
+            # Defence in depth: the runner already refuses this; a calendar attempt is never published on another trigger.
+            raise PermissionError("a calendar publication runs only from the publication tick, with its attempt")
+        r = await self.retry(lambda: self.deps.web.claim_publication(s.publication_id, s.id))
+        pub = dict(r.get("publication") or {})
+        s.calendar_id = pub.get("calendarId")
+        if not r.get("claimed"):
+            s.outcome = "publish_refused"
+            reasons = [str(x) for x in (r.get("reasons") or [])][:5]
+            s.errors.append(f"not claimed: the attempt is {r.get('status')}" + (f" ({'; '.join(reasons)})" if reasons else ""))
+            log.warning(f"Not publishing: {s.errors[-1]}", extra={"event": "publish_refused"})
+            return
+        log.info(f"Claimed publication attempt {pub.get('attempt')} for calendar item {s.calendar_id}: the web app found the post eligible", extra={"event": "publish_claimed", "attempt": pub.get("attempt")})
+
     @router(apply_changes)
     def after_apply(self) -> str:
-        return "to_stop" if self.state.outcome == "publish_failed" else "to_publish"
+        return "to_stop" if self.state.outcome in ("publish_failed", "publish_refused") else "to_publish"
 
     @listen("to_publish")
     async def cms_publish(self) -> None:
         async with self.step("cms_publish"):
             s = self.state
+            if s.publication_id:
+                await self._publish_calendar()
+                return
             saw_transient = False
 
             async def attempt() -> dict[str, Any]:
@@ -100,6 +136,25 @@ class PublishFlow(SeoFlow[PublishState]):
             s.publish_result = {"ok": True, **r}
             log.info("Published" + (f": {facts(r)}" if facts(r) else ""), extra={"event": "publish_done"})
 
+    async def _publish_calendar(self) -> None:
+        """Calendar mode: the web app checks eligibility once more and publishes; a retry after a lost response gets the
+        same result back (the attempt is published once, by a unique index)."""
+        s = self.state
+        log.info("Publishing the calendar post through the web app (it checks the post once more)", extra={"event": "publish_started"})
+        try:
+            r = dict(await self.retry(lambda: self.deps.web.publish_publication(s.publication_id)))
+        except WebAppError as e:
+            if e.transient:
+                raise
+            s.publish_result = {"ok": False, "status": e.status, "error": e.message}
+            s.errors.append(f"publish: {e.message}")
+            s.outcome = "publish_failed"
+            log.warning(f"The web app did not publish ({e.status} {e.code}): {e.message}", extra={"event": "publish_failed"})
+            return
+        s.publish_result = {"ok": True, **r}
+        s.public_url = r.get("publicUrl")
+        log.info(f"Published at {s.public_url}" + (" (an earlier request had gone through)" if r.get("replayed") else ""), extra={"event": "publish_done", "replayed": bool(r.get("replayed"))})
+
     async def _published_by_this_approval(self) -> bool:
         s = self.state
         for i in range(3):
@@ -128,7 +183,10 @@ class PublishFlow(SeoFlow[PublishState]):
             last: dict[str, object] = {}
             for attempt, delay in enumerate(self.deps.verify_delays, start=1):
                 await self.deps.sleep(delay)  # the other replica's content cache lives 30 s
-                last = await self.retry(partial(self.deps.web.verify, s.draft_id, attempt, final=attempt == n))
+                if s.publication_id:
+                    last = await self.retry(partial(self.deps.web.verify_publication, s.publication_id, attempt, final=attempt == n))
+                else:
+                    last = await self.retry(partial(self.deps.web.verify, s.draft_id, attempt, final=attempt == n))
                 state = str(last.get("state") or "unknown")
                 log.log(
                     logging.INFO if state == "passed" or attempt < n else logging.WARNING,
@@ -138,9 +196,17 @@ class PublishFlow(SeoFlow[PublishState]):
                 if last.get("state") == "passed":
                     break
             s.verification = dict(last)
+            if s.publication_id:
+                # Calendar mode ends here: the web app's publish queued the search-engine pings and the index sync; a
+                # failed final check has alerted the admins (the post stays published, a person decides).
+                s.outcome = "published" if last.get("state") == "passed" else "verify_failed"
+                if s.outcome == "verify_failed":
+                    s.errors.append("live verification failed; the admins were alerted")
 
     @router(verify_live)
     def after_verify(self) -> str:
+        if self.state.publication_id:
+            return "to_stop"
         return "to_submit" if self.state.verification.get("state") == "passed" else "to_verify_failed"
 
     @listen("to_verify_failed")

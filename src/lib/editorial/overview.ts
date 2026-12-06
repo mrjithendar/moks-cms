@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { APPROVAL_CURRENT_SQL, type Lifecycle } from "./lifecycle";
 import { FAILED_STATES, PIPELINE_STATES, type PipelineState } from "./pipeline";
 
 /**
@@ -107,6 +108,9 @@ export type PipelineRow = {
   source: string | null;
   score: number | null;
   events: { state: string; at: string; note: string | null; actor: string }[];
+  /** The five lifecycle fields as stored (D-181), and whether a person's approval covers the post as it is now. */
+  lifecycle: Lifecycle;
+  approvalCurrent: boolean;
 };
 
 /** Every open item (and the last published ones) with its state, images, latest run and recent history. */
@@ -116,7 +120,8 @@ export async function pipelineRows(db?: Db): Promise<PipelineRow[]> {
     await db.execute(sql`
       select c.id, c.title, c.pipeline_state, c.pipeline_note, c.pipeline_at, c.post_id, c.schedule_origin, c.brief, c.priority_score,
         p.status as post_status, p.published_at as post_published_at, (p.featured_image is not null) as cover,
-        d.status as draft_status, fr.run_id, fr.status as run_status
+        d.status as draft_status, fr.run_id, fr.status as run_status,
+        c.topic_state, c.validation_state, c.draft_state, c.asset_state, c.publication_state, (${sql.raw(APPROVAL_CURRENT_SQL)}) as approval_current
       from seo_editorial_calendar c
       left join post p on p.id = c.post_id and p.deleted_at is null
       left join lateral (select id, status from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1) d on true
@@ -157,6 +162,8 @@ export async function pipelineRows(db?: Db): Promise<PipelineRow[]> {
       source: brief.source ?? null,
       score: typeof brief.topic?.score === "number" ? brief.topic.score : null,
       events: byItem.get(String(r.id)) ?? [],
+      lifecycle: { topic: r.topic_state, validation: r.validation_state, draft: r.draft_state, asset: r.asset_state, publication: r.publication_state } as Lifecycle,
+      approvalCurrent: Boolean(r.approval_current),
     };
   });
 }

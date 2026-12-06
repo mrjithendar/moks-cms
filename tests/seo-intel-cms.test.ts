@@ -125,6 +125,12 @@ describe("editorial calendar", () => {
   const post = async (id: string) => (await db.select().from(schema.post).where(eq(schema.post.id, id)))[0]!;
   /** The crew's handoff: the outline post receives the written article and a real description. */
   const writeDraft = (id: string) => db.update(schema.post).set({ body: written, description: "Moving a Kubernetes cluster from Ingress to Gateway API, with the routes, TLS and the mistakes on the way." }).where(eq(schema.post.id, id));
+  /** D-181: what a calendar post needs before it can be scheduled: a validated topic (a person's override) and a cover. */
+  const readyToSchedule = async (itemId: string, draftId: string) => {
+    const [m] = await db.insert(schema.media).values({ filename: "cover.png", contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 1000, width: 1376, height: 768, alt: "Abstract cover" }).returning();
+    await db.update(schema.post).set({ featuredImage: { src: `/media/${m!.id}/cover.png`, alt: "Abstract cover of a cluster", width: 1376, height: 768 } }).where(eq(schema.post.id, draftId));
+    await (await import("@/lib/editorial/publication")).markTopicValidated(itemId, admin, "Checked by the editor in the test.");
+  };
 
   it("has three phases and follows the draft from none to outline, ready and published", async () => {
     const id = await cal.createItem({ title: "Kubernetes Gateway API in practice" });
@@ -215,6 +221,11 @@ describe("editorial calendar", () => {
     r = await sched.scheduleItem(id, admin, "2026-11-25", "10:30", now);
     expect(r.note).toMatch(/1 fact-check error/);
     await db.execute(sql`update seo_drafts set flags = '[]'::jsonb where calendar_id = ${id}`);
+    // D-181: a topic nobody validated, and a post without its cover, are not scheduled either.
+    r = await sched.scheduleItem(id, admin, "2026-11-25", null, now);
+    expect(r).toMatchObject({ scheduled: false, note: expect.stringMatching(/topic is not validated[\s\S]*no cover image/) });
+    expect((await post(draftId)).status).toBe("draft");
+    await readyToSchedule(id, draftId);
     // Ready: the post is scheduled for that time (IST), and the CMS scheduler publishes it then.
     await expect(sched.scheduleItem(id, admin, "2026-11-18", "13:31", now)).rejects.toMatchObject({ status: 400 }); // 08:01 UTC: not the future
     r = await sched.scheduleItem(id, admin, "2026-11-25", null, now);
@@ -237,6 +248,7 @@ describe("editorial calendar", () => {
     const [s] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_editorial_calendar (fingerprint, title, status, kind, brief) values ('fp-1', 'A suggested idea to delete', 'suggested', 'measured', '{}'::jsonb) returning id`));
     const { postId: draftId } = await cal.createDraftFromItem(s!.id, admin);
     await writeDraft(draftId);
+    await readyToSchedule(s!.id, draftId);
     await sched.scheduleItem(s!.id, admin, "2027-01-05", "09:00", new Date("2026-11-18T08:00:00Z"));
     expect((await post(draftId)).status).toBe("scheduled");
     expect(await sched.holdScheduledPost(s!.id, admin, "Item deleted from the calendar.")).toBe(true);
@@ -287,6 +299,7 @@ describe("editorial calendar", () => {
     // The crew finished and handed the article off; the person scheduled it.
     await db.execute(sql`update seo_drafts set status = 'superseded' where calendar_id = ${id}`);
     await writeDraft(g.postId);
+    await readyToSchedule(id, g.postId);
     await sched.scheduleItem(id, admin, "2027-01-05", "09:00", new Date("2026-11-18T08:00:00Z"));
     expect((await post(g.postId)).status).toBe("scheduled");
 

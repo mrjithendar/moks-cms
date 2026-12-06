@@ -19,6 +19,7 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
     GET  /workflows                     every workflow: version, input/output schema, triggers, dependencies, retry policy,
                                         time limit, runs at once, resources, credentials (app/workflows/, D-176)
     POST /review/{draft_id}/decision    {approve|reject|regenerate, approval_id, accepted_change_ids, edits, feedback}
+    POST /editorial/publications/{id}/start  D-181: publish_flow for one calendar post's publication attempt (the web app's tick)
     POST /ask                           public RAG, proxied by the web app (rate-limited there)
     GET  /llm-status                    LiteLLM (the only model gateway, D-110): configured, reachable, aliases, keys' and team's spend and budgets
     GET  /admin-settings                settings an admin may change: schema, effective values, source, restart pending
@@ -36,7 +37,8 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
     GET  /skills/registry/executions    ?run_id=&skill=&limit=   which skill versions each crew run's agents got
     GET  /healthz /readyz /metrics
 
-publish_flow cannot be started through /flows/{name}/kickoff (403): only /review/{id}/decision with an approval.
+publish_flow cannot be started through /flows/{name}/kickoff (403): only /review/{id}/decision with an approval, or
+/editorial/publications/{id}/start for a calendar post's publication attempt (D-181; the web app checks every step).
 """
 
 from __future__ import annotations
@@ -99,7 +101,7 @@ from .schedules import dispatch as dispatch_schedules
 from .schemas import AskRequest
 from .seo_intel import MemoryRagDocStore, PgRagDocStore
 from .seo_ml.store import MemoryMlStore, PgMlStore
-from .services import review
+from .services import publication, review
 from .services.ask_pipeline import AskPipeline
 from .services.content import ContentError
 from .skill_registry import MemorySkillStore, PgSkillStore, UnknownSkill
@@ -757,6 +759,12 @@ def create_app(container: Container | None = None) -> FastAPI:
         c = ctr(request)
         r = await review.decide(c.runner, c.deps.web, draft_id, body.decision, approval_id=body.approval_id, accepted_change_ids=body.accepted_change_ids, edits=body.edits, feedback=body.feedback, actor=body.actor)
         return JSONResponse(r, status_code=202 if body.decision != "reject" else 200)
+
+    @app.post("/editorial/publications/{publication_id}/start", dependencies=[Depends(auth)])
+    async def start_publication(publication_id: str, request: Request) -> JSONResponse:
+        # D-181: the web app's publication tick hands one eligible calendar post's attempt to publish_flow.
+        r = await publication.start(ctr(request).runner, publication_id, correlation_id=request.headers.get("x-correlation-id"), trace_parent=request.headers.get("traceparent"))
+        return JSONResponse(r, status_code=200 if r.get("existing") else 202)
 
     @app.post("/ask", dependencies=[Depends(auth)])
     async def ask(body: AskRequest, request: Request) -> Any:

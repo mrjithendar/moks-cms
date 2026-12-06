@@ -18,6 +18,13 @@ const optionalInt = (min: number, max: number) => z.union([z.number().int().min(
 
 export const editorialSettingsSchema = z.object({
   policy: z.union([z.enum(PUBLISHING_POLICIES), z.null()]),
+  /**
+   * Require a person's approval to publish (D-181): a calendar post is scheduled and published only once an admin
+   * approved it as it is now (Approve, Schedule, or Approve & publish in the review queue); an edit after the approval
+   * asks for a new one. On by default. Off: "Fully automated publishing" schedules and publishes validated posts with
+   * no approval, as before D-181 (topic validation and the content checks still apply).
+   */
+  requireApproval: z.boolean(),
   paused: z.boolean(),
   pauseReason: z.string().trim().max(300),
   pausedAt: z.union([z.string().max(40), z.null()]),
@@ -59,6 +66,7 @@ export const WRITING_DEFERRED_NOTE = "Writing waits: automation is paused with \
 
 export const DEFAULT_EDITORIAL_SETTINGS: EditorialSettings = {
   policy: null,
+  requireApproval: true,
   paused: false,
   pauseReason: "",
   pausedAt: null,

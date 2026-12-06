@@ -92,6 +92,51 @@ class FakeWebApp:
     planned_images: list[dict[str, Any]] = field(default_factory=list)
     image_settles: list[dict[str, Any]] = field(default_factory=list)
     images_held: bool = False  # the editorial calendar paused with "also stop writing and images" (D-184)
+    # D-181 calendar publications: attempt id -> {"status", "eligible", "attempt", "calendarId", "run"}. The web app checks
+    # eligibility at the claim and grants it only while the post is eligible; a published attempt replays its result.
+    publications: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def add_publication(self, publication_id: str, *, eligible: bool = True, status: str = "pending") -> None:
+        self.publications[publication_id] = {"status": status, "eligible": eligible, "attempt": 1, "calendarId": "33333333-3333-4333-8333-333333333333", "run": None}
+
+    def _pub_summary(self, publication_id: str) -> dict[str, Any]:
+        p = self.publications[publication_id]
+        return {"id": publication_id, "calendarId": p["calendarId"], "attempt": p["attempt"], "status": p["status"]}
+
+    async def claim_publication(self, publication_id: str, run_id: str) -> dict[str, Any]:
+        self.calls.append(("claim_publication", (publication_id, run_id)))
+        p = self.publications.get(publication_id)
+        if p is None:
+            raise WebAppError(404, "Publication attempt not found.", "not_found")
+        if p["status"] != "pending":
+            return {"claimed": False, "status": p["status"], "reasons": [], "publication": self._pub_summary(publication_id)}
+        if not p["eligible"]:
+            p["status"] = "cancelled"
+            return {"claimed": False, "status": "cancelled", "reasons": ["Waiting for a person's approval."], "publication": self._pub_summary(publication_id)}
+        p["status"], p["run"] = "claimed", run_id
+        return {"claimed": True, "status": "claimed", "reasons": [], "publication": self._pub_summary(publication_id)}
+
+    async def publish_publication(self, publication_id: str) -> dict[str, Any]:
+        self.calls.append(("publish_publication", publication_id))
+        if self.fail_publish_transient > 0:
+            self.fail_publish_transient -= 1
+            raise WebAppError(503, "temporarily unavailable")
+        p = self.publications[publication_id]
+        url = "https://jithendar.com/blog/debugging-dns-timeouts"
+        if p["status"] == "published":
+            return {"status": "published", "publicationId": publication_id, "publicUrl": url, "publishedAt": "2027-07-01T05:30:00Z", "version": 3, "replayed": True}
+        if p["status"] != "claimed":
+            raise WebAppError(409, f"This publication attempt is {p['status']}.", "not_claimed")
+        p["status"] = "published"
+        self.published.append(f"publication:{publication_id}")
+        return {"status": "published", "publicationId": publication_id, "publicUrl": url, "publishedAt": "2027-07-01T05:30:00Z", "version": 3}
+
+    async def verify_publication(self, publication_id: str, attempt: int, final: bool) -> dict[str, Any]:
+        self.calls.append(("verify_publication", (attempt, final)))
+        state = self.verify_states[min(attempt - 1, len(self.verify_states) - 1)]
+        if state != "passed" and final:
+            self.alerts.append(f"publication:{publication_id}")
+        return {"state": state if state == "passed" else ("failed" if final else "retrying"), "attempts": attempt, "checks": []}
 
     def approve(self, draft_id: str, approval_id: str = "appr-1") -> dict[str, Any]:
         """What the admin approve route does before resuming: record an approval for the accepted changes."""

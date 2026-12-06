@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-Trigger = Literal["cron", "manual", "approval", "flow", "mcp"]
+Trigger = Literal["cron", "manual", "approval", "flow", "mcp", "publication"]
 
 
 class RunState(BaseModel):
@@ -95,11 +95,26 @@ class DraftTopicInput(ResearchDraftInput):
 
 
 class PublishInput(_In):
-    draft_id: str = Field(pattern=UUID)
-    approval_id: str = Field(min_length=1, max_length=80)
-    accepted_change_ids: list[str] = Field(max_length=200)
+    """publish_flow, one of two modes:
+    - a review approval: draft_id, approval_id, accepted_change_ids (and the reviewer's edits); trigger "approval";
+    - a calendar post's publication attempt (D-181): publication_id only; trigger "publication", started by the web
+      app's publication tick through POST /editorial/publications/{id}/start."""
+
+    draft_id: str | None = Field(default=None, pattern=UUID)
+    approval_id: str | None = Field(default=None, min_length=1, max_length=80)
+    accepted_change_ids: list[str] | None = Field(default=None, max_length=200)
     edits: dict[str, str] = Field(default_factory=dict)
     actor: str | None = Field(default=None, max_length=200)
+    publication_id: str | None = Field(default=None, pattern=UUID)
+
+    @model_validator(mode="after")
+    def _one_mode(self) -> PublishInput:
+        if self.publication_id:
+            if self.draft_id or self.approval_id or self.accepted_change_ids is not None or self.edits:
+                raise ValueError("a publication attempt takes publication_id only")
+        elif not (self.draft_id and self.approval_id and self.accepted_change_ids is not None):
+            raise ValueError("draft_id, approval_id and accepted_change_ids are required")
+        return self
 
 
 class ReindexInput(_In):
@@ -255,6 +270,10 @@ class NewArticleState(RunState):
 
 
 class PublishState(RunState):
+    # Calendar mode (D-181): the publication attempt, its calendar item and the address it went live at.
+    publication_id: str = ""
+    calendar_id: str | None = None
+    public_url: str | None = None
     draft_id: str = ""
     article_id: str | None = None
     approval_id: str = ""

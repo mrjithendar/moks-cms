@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
@@ -40,8 +41,11 @@ export async function getEditorialSettings(): Promise<EditorialSettings> {
   return merge(row?.value);
 }
 
-/** What an admin may save (pause bookkeeping is set by the server). */
-export const editorialSettingsInput = editorialSettingsSchema.omit({ pausedAt: true, pausedBy: true });
+/**
+ * What an admin may save (pause bookkeeping is set by the server). `requireApproval` may be left out: the stored value
+ * is kept, so a client that does not know the setting (D-181) never switches it off.
+ */
+export const editorialSettingsInput = editorialSettingsSchema.omit({ pausedAt: true, pausedBy: true }).extend({ requireApproval: z.boolean().optional() });
 
 /** A document that does not validate: 400 with readable issues (seoRoute passes `status` and `issues` on). */
 export class EditorialSettingsError extends Error {
@@ -71,6 +75,7 @@ export async function saveEditorialSettings(raw: unknown, actor: { id: string | 
   const pauseChanged = input.paused !== before.paused;
   const after: EditorialSettings = {
     ...input,
+    requireApproval: input.requireApproval ?? before.requireApproval,
     times: [...new Set(input.times)].sort(),
     pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
     pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,

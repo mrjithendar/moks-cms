@@ -25,6 +25,8 @@ export const POST = seoRoute<{ id: string }>("editorial-quality-post", { mutatin
   const actor = { id: ctx.actor.id, label: ctx.actor.label };
   if (b.action === "approve") {
     const r = await approveQuality(id, actor, { note: b.note ?? null });
+    // D-181: an admin's approval here is also their approval for publication (one approval for both reviews).
+    await (await import("@/lib/editorial/publication")).approvalFromQualityReview(id, ctx.actor, b.note ?? null);
     revalidatePath("/admin/calendar");
     return json({ ok: true, runId: r.runId });
   }

@@ -20,6 +20,7 @@ const sched = await import("@/lib/seo-intel/calendar-schedule");
 const orch = await import("@/lib/seo-agent/orchestrate");
 const posts = await import("@/lib/posts");
 const newsCb = await import("@/lib/news/callbacks");
+const publication = await import("@/lib/editorial/publication");
 
 const IST = "Asia/Kolkata";
 const at = (iso: string) => new Date(iso);
@@ -81,11 +82,14 @@ let db: Db;
 const env = { ...process.env };
 let agentCalls: { path: string; body: Record<string, unknown> }[] = [];
 let kickoffStatus = 202;
+/** D-181: whether the agent takes calendar publication attempts (publish_flow); otherwise the web app publishes them. */
+let agentTakesPublications = false;
 
 beforeEach(async () => {
   db = await freshDb();
   agentCalls = [];
   kickoffStatus = 202;
+  agentTakesPublications = false;
   process.env.SEO_ORCHESTRATOR = "crewai";
   process.env.SEO_AGENT_URL = "http://agent.test";
   process.env.SEO_AGENT_TOKEN = "test-token";
@@ -94,7 +98,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const u = new URL(String(url));
     agentCalls.push({ path: u.pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
-    if (kickoffStatus !== 202) return new Response(JSON.stringify({ error: "agent down" }), { status: kickoffStatus, headers: { "Content-Type": "application/json" } });
+    if (kickoffStatus !== 202 || (u.pathname.startsWith("/editorial/publications/") && !agentTakesPublications)) return new Response(JSON.stringify({ error: "agent down" }), { status: kickoffStatus !== 202 ? kickoffStatus : 503, headers: { "Content-Type": "application/json" } });
     return new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } });
   });
 });
@@ -113,8 +117,11 @@ async function cover(): Promise<{ src: string; alt: string; width: number; heigh
   return { src: `/media/${m!.id}/cover.png`, alt: "Abstract isometric illustration of a Kubernetes cluster", width: 1376, height: 768 };
 }
 
-/** A calendar item whose draft the crew has written into its post (with a cover unless `withCover` is false). */
-async function draftedItem(opts: { title?: string; date?: string; time?: string; brief?: Record<string, unknown>; withCover?: boolean } = {}) {
+/**
+ * A calendar item whose draft the crew has written into its post (with a cover unless `withCover` is false). Its topic
+ * counts as validated (a person's override with a reason, D-181) unless `validated` is false.
+ */
+async function draftedItem(opts: { title?: string; date?: string; time?: string; brief?: Record<string, unknown>; withCover?: boolean; validated?: boolean } = {}) {
   const title = opts.title ?? "Debugging Kubernetes DNS timeouts in EKS clusters";
   const id = (await cal.createItemWithMeta({ title, category: "kubernetes", ...(opts.date ? { targetDate: opts.date } : {}), ...(opts.time ? { targetTime: opts.time } : {}) }, { source: "manual", brief: opts.brief ?? {} }))!;
   const { postId } = await cal.createDraftFromItem(id, ADMIN);
@@ -127,6 +134,7 @@ async function draftedItem(opts: { title?: string; date?: string; time?: string;
     where id = ${postId}`);
   // Each item's description is its own (from its title): two live posts may not share one (lib/post-duplicates.ts).
   await pipeline.moveTo(id, "article_drafted", { actor: "test" });
+  if (opts.validated !== false) await publication.markTopicValidated(id, ADMIN, "Checked by the editor in the test.");
   return { id, postId };
 }
 
@@ -188,9 +196,14 @@ describe("editorial pipeline", () => {
     expect(s.pipeline_note).toMatch(/description/i);
   });
 
-  it("under 'Fully automated', schedules at the planned time, publishes then, and the calendar follows at once", async () => {
+  it("under 'Fully automated', waits for a person's approval, schedules at the planned time, publishes then, and the calendar follows at once", async () => {
     await setPolicy({ policy: "auto" });
     const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00" });
+    await pipeline.editorialTick(NOW);
+    // D-181: "Require a person's approval to publish" is on by default.
+    expect(await state(id)).toMatchObject({ pipeline_state: "content_validated", pipeline_note: expect.stringContaining("Waiting for a person's approval") });
+    expect((await post(postId)).status).toBe("draft");
+    await publication.approvePublication(id, ADMIN);
     await pipeline.editorialTick(NOW);
     expect(await state(id)).toMatchObject({ pipeline_state: "scheduled", schedule_origin: "automation" });
     expect(new Date((await post(postId)).published_at!).toISOString()).toBe("2027-07-01T05:30:00.000Z");
@@ -203,7 +216,7 @@ describe("editorial pipeline", () => {
   });
 
   it("does not schedule an undated evergreen item, but does schedule time-sensitive news at once", async () => {
-    await setPolicy({ policy: "auto" });
+    await setPolicy({ policy: "auto", requireApproval: false });
     const evergreen = await draftedItem({ title: "A practical guide to Kubernetes network policies" });
     const news = await draftedItem({ title: "Kubernetes 1.36 deprecates the legacy in-tree volume plugins", brief: { intent: "news", collection: "news", sources: [{ title: "Kubernetes Blog", url: "https://kubernetes.io/blog/1-36", publisher: "kubernetes.io" }] } });
     await pipeline.editorialTick(NOW);
@@ -213,7 +226,7 @@ describe("editorial pipeline", () => {
   });
 
   it("keeps the per-day limit, and lets time-sensitive news take the slot of an evergreen item the automation scheduled", async () => {
-    await setPolicy({ policy: "auto", limits: { perDay: 1, perWeek: null, minGapMinutes: null } });
+    await setPolicy({ policy: "auto", requireApproval: false, limits: { perDay: 1, perWeek: null, minGapMinutes: null } });
     const first = await draftedItem({ title: "A practical guide to Kubernetes network policies", date: "2027-06-15", time: "15:00" });
     await pipeline.editorialTick(NOW);
     expect(new Date((await post(first.postId)).published_at!).toISOString()).toBe("2027-06-15T09:30:00.000Z");
@@ -244,7 +257,7 @@ describe("editorial pipeline", () => {
   });
 
   it("never schedules again an item a person unscheduled", async () => {
-    await setPolicy({ policy: "auto" });
+    await setPolicy({ policy: "auto", requireApproval: false });
     const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00" });
     await pipeline.editorialTick(NOW);
     expect((await post(postId)).status).toBe("scheduled");
@@ -256,7 +269,7 @@ describe("editorial pipeline", () => {
   });
 
   it("the emergency pause holds automation-scheduled posts (not people's) and resume publishes them after a fresh check", async () => {
-    await setPolicy({ policy: "auto" });
+    await setPolicy({ policy: "auto", requireApproval: false });
     const auto = await draftedItem({ date: "2027-07-01", time: "11:00" });
     await pipeline.editorialTick(NOW);
     const manual = await draftedItem({ title: "Hardening EKS node groups with Bottlerocket", date: "2027-07-01", time: "11:30" });
@@ -273,7 +286,7 @@ describe("editorial pipeline", () => {
   });
 
   it("checks an automation-scheduled post again at its time and holds it back if it no longer passes", async () => {
-    await setPolicy({ policy: "auto" });
+    await setPolicy({ policy: "auto", requireApproval: false });
     const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00" });
     await pipeline.editorialTick(NOW);
     await db.execute(sql`update post set featured_image = null where id = ${postId}`);
