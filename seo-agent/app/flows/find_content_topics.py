@@ -1,6 +1,6 @@
 """find_content_topics_flow (D-178, was editorial_discovery_flow D-150): find new topics for the editorial calendar.
 
-Runs every minute (schedule `find-content-topics`). Each source has its own rate limit and failure state, kept by the
+Runs every hour (schedule `find-content-topics`). Each source has its own rate limit and failure state, kept by the
 web app (seo_discovery_sources): the plan says which sources are due, and only those are asked. A source that fails is
 recorded failed and backs off; the others carry on (source failure isolation).
 

@@ -457,7 +457,7 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         # settings ("No new schedule rows"); only gsc_sync_flow, ga4_sync_flow and tech_audit_flow keep their built-in rows.
         # The queue flows (D-171) neither: the web worker starts one when a queued job of its kind is due.
         job_flows = (set(JOB_FLOW_CLASSES) - {"gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow"}) | set(QUEUE_FLOW_CLASSES)
-        # The D-178 topic flows: find_content_topics_flow's every-minute row comes from migration 0075 (not applied here;
+        # The D-178 topic flows: find_content_topics_flow's hourly row comes from migrations 0075 and 0082 (not applied here;
         # test_tools_api checks it); validation and scheduling start from the flows before them, with no row.
         assert len(rows) == 12 and {r["flow_name"] for r in rows} == CRON_FLOWS - job_flows - {"custom_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "image_generation_flow", "video_generation_flow", "seo_strategist_flow", "content_performance_audit_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow"}
         runner = Runner()

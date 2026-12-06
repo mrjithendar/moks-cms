@@ -329,6 +329,25 @@ describe("per-source rate limits and back-off (pure)", () => {
     expect(discovery.sourceDue({ next_due_at: null, consecutive_failures: 0, last_status: "empty", last_attempt_at: seventyMinAgo, last_error: null }, NOW, 60).due).toBe(true);
   });
 
+  it("does not slip an hour: an hourly run is a few seconds late or early, so a source asked 59m57s ago is due (D-185)", () => {
+    const state = (secondsAgo: number, failures = 0) => ({ next_due_at: null, consecutive_failures: failures, last_status: failures ? "failed" : "succeeded", last_attempt_at: new Date(NOW.getTime() - secondsAgo * 1000).toISOString(), last_error: null });
+    // Asked at 13:00:03, the next run is 14:00:00: 59m57s old against a 60-minute interval.
+    expect(discovery.sourceDue(state(59 * 60 + 57), NOW, 60).due).toBe(true);
+    // Exactly the grace (5 minutes early) is due; one second short of it waits for the next run.
+    expect(discovery.sourceDue(state(55 * 60), NOW, 60).due).toBe(true);
+    expect(discovery.sourceDue(state(55 * 60 - 1), NOW, 60).due).toBe(false);
+    // The grace never exceeds a tenth of the wait: a 10-minute interval is early by one minute at most, a 1-minute one by six seconds.
+    expect(discovery.sourceDue(state(9 * 60), NOW, 10).due).toBe(true);
+    expect(discovery.sourceDue(state(9 * 60 - 1), NOW, 10).due).toBe(false);
+    expect(discovery.sourceDue(state(54), NOW, 1).due).toBe(true);
+    expect(discovery.sourceDue(state(53), NOW, 1).due).toBe(false);
+    // The daily Search Console source and the six-hourly X source get the same five minutes.
+    expect(discovery.sourceDue(state(1440 * 60 - 5 * 60), NOW, 1440).due).toBe(true);
+    expect(discovery.sourceDue(state(360 * 60 - 5 * 60 - 1), NOW, 360).due).toBe(false);
+    // A back-off counts too: after 3 failures in a row the wait is the longer of the interval and 4 minutes.
+    expect(discovery.sourceDue(state(59 * 60 + 57, 3), NOW, 60).due).toBe(true);
+  });
+
   it("waits its interval after a success and the longer of interval and back-off after a failure", () => {
     const at = (m: number) => new Date(NOW.getTime() + m * 60_000).toISOString();
     expect(discovery.nextSourceState(undefined, { status: "succeeded", found: 2 }, 15, NOW)).toEqual({ failures: 0, nextDueAt: at(15) });

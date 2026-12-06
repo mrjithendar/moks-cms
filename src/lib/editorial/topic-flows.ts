@@ -155,7 +155,7 @@ async function failExhausted(db: Db, now: Date): Promise<number> {
 /**
  * How many topics validate_calendar_topic_flow could take now; its event trigger after find_content_topics_flow starts
  * it when > 0. 0 while a validation run holds live claims: that run (or the discovery run after it ends) takes the
- * rest, so validation runs never pile up behind each other on an every-minute discovery.
+ * rest, so validation runs never pile up behind each other on a frequent discovery.
  */
 export async function pendingValidation(db?: Db, now = new Date()): Promise<number> {
   db ??= await getDb();

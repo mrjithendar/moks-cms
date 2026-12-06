@@ -332,3 +332,29 @@ describe("migration 0075", () => {
     expect(rowsOf(await db.execute(sql`select 1 from seo_flow_schedules where name = 'find-content-topics'`))).toEqual([]);
   });
 });
+
+describe("migration 0082 (D-185: find-content-topics hourly)", () => {
+  const up = async () => { for (const f of statements("../src/db/migrations/0082_find_topics_hourly.sql")) await db.execute(sql.raw(f)); };
+  const down = async () => { for (const f of statements("../src/db/rollback/0082_find_topics_hourly.down.sql")) await db.execute(sql.raw(f)); };
+  const row = async () => rowsOf<{ cron: string; default_cron: string; description: string; enabled: boolean; builtin: boolean }>(await db.execute(sql`select cron, default_cron, description, enabled, builtin from seo_flow_schedules where name = 'find-content-topics'`))[0]!;
+
+  it("moves the seeded every-minute schedule to every hour, rolls back, and applies again", async () => {
+    expect(await row()).toMatchObject({ cron: "0 * * * *", default_cron: "0 * * * *", enabled: true, builtin: true, description: expect.stringContaining("every hour") });
+    await down();
+    expect(await row()).toMatchObject({ cron: "* * * * *", default_cron: "* * * * *", description: expect.stringContaining("every minute") });
+    expect(rowsOf(await db.execute(sql`select 1 from schema_migrations where name = '0082_find_topics_hourly.sql'`))).toEqual([]);
+    await up();
+    expect(await row()).toMatchObject({ cron: "0 * * * *", default_cron: "0 * * * *", enabled: true, builtin: true });
+    await up(); // idempotent
+    expect((await row()).cron).toBe("0 * * * *");
+  });
+
+  it("leaves a schedule the owner edited alone, in both directions", async () => {
+    await down();
+    await db.execute(sql`update seo_flow_schedules set cron = '*/15 * * * *', enabled = false, description = 'Mine' where name = 'find-content-topics'`);
+    await up();
+    expect(await row()).toMatchObject({ cron: "*/15 * * * *", enabled: false, description: "Mine", default_cron: "0 * * * *" });
+    await down();
+    expect(await row()).toMatchObject({ cron: "*/15 * * * *", description: "Mine" });
+  });
+});
