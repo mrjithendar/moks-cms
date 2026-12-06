@@ -51,6 +51,7 @@ from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm, Refused, TokenCa
 from ..llm_gateway import GatewayError
 from ..narrate import count
 from ..runs import CURRENT_RUN_ID
+from ..skill_registry import runtime as skill_registry
 from ..tools import ToolContext, ToolError, data_block
 from ..tracing import current_ids, span
 from .aliases import resolve_alias
@@ -353,7 +354,12 @@ def _skills_block(chosen: list[agent_skills.AgentSkill]) -> str:
 
 
 async def _vision_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, metered: MeteredLlm, alias: str, limit_s: int, tags: Iterable[str]) -> _Attempt:
-    chosen = agent_skills.select(await agent_skills.fetch(deps.web), spec.crew, spec.key, frozenset(tags))
+    # The skill registry's skills and the admin's (D-177, D-96), as run_crew gets them; recorded however the call ends.
+    registry = skill_registry()
+    rs = await registry.skills_for_run(deps.web, tags)
+    chosen = agent_skills.select(rs.skills, spec.crew, spec.key, frozenset(tags))
+    run_id = CURRENT_RUN_ID.get()
+    built, used = [(spec.crew, spec.key)], {spec.key: [s.ref for s in chosen]}
     images = [(a.media_type, a.data) for a in getattr(inp, "assets", [])]
     call = CallSpec(
         model=alias,
@@ -366,8 +372,16 @@ async def _vision_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, mete
         agent=spec.key,
         images=images,
     )
-    with span(f"crew.{spec.crew}.{spec.key}", {"crew": spec.crew, "agent": spec.key, "model": alias, "images": len(images)}):
-        value, _usage = await asyncio.wait_for(metered.structured(call, spec.output_model), timeout=limit_s)
+    try:
+        with span(f"crew.{spec.crew}.{spec.key}", {"crew": spec.crew, "agent": spec.key, "model": alias, "images": len(images)}):
+            value, _usage = await asyncio.wait_for(metered.structured(call, spec.output_model), timeout=limit_s)
+    except asyncio.CancelledError:
+        registry.record_soon(registry.rows(rs.plan, run_id=run_id, crew=spec.crew, run_status="cancelled", built=built, used=used, skills=rs.skills, shadowed=rs.shadowed))
+        raise
+    except Exception as e:
+        await registry.record_run(rs, run_id=run_id, crew=spec.crew, run_status="budget" if isinstance(e, BudgetExceeded) else "incomplete", built=built, used=used)
+        raise
+    await registry.record_run(rs, run_id=run_id, crew=spec.crew, run_status="completed", built=built, used=used)
     return _Attempt(value, [], [s.ref for s in chosen])
 
 

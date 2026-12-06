@@ -23,6 +23,11 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
     GET  /llm-status                    LiteLLM (the only model gateway, D-110): configured, reachable, aliases, keys' and team's spend and budgets
     GET  /admin-settings                settings an admin may change: schema, effective values, source, restart pending
     PUT  /admin-settings/{group}        {values, actor} → one group, validated, all or nothing (app/admin_settings)
+    GET  /skills/registry               the skill registry (D-177): skills, versions, activation, profiles, problems
+    POST /skills/registry/{name}/activate | /deactivate   {actor, reason?} → the skill's state (audited)
+    GET  /skills/registry/audit         ?skill=&limit=   the audit trail, newest first
+    GET  /skills/registry/versions      ?skill=          every version seen, with its sha256
+    GET  /skills/registry/executions    ?run_id=&skill=&limit=   which skill versions each crew run's agents got
     GET  /healthz /readyz /metrics
 
 publish_flow cannot be started through /flows/{name}/kickoff (403): only /review/{id}/decision with an approval.
@@ -91,6 +96,9 @@ from .seo_ml.store import MemoryMlStore, PgMlStore
 from .services import review
 from .services.ask_pipeline import AskPipeline
 from .services.content import ContentError
+from .skill_registry import MemorySkillStore, PgSkillStore, UnknownSkill
+from .skill_registry import install as install_skill_registry
+from .skill_registry import runtime as skill_registry
 from .tracing import setup_tracing
 from .webapp import HttpWebApp
 from .workflows.registry import default_registry
@@ -290,6 +298,18 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     rag = RagClient.from_settings(settings)
     index = MoksRagIndex(rag, web, reranker=reranker)
     reasons: list[str] = [settings_note] if settings_note else []
+    # The skill registry (D-177, app/skill_registry): its tables are the agent's own, made by the service; a run pod
+    # only reads states and appends execution rows. The service also records the versions it ships (registration).
+    skills = install_skill_registry(PgSkillStore(pool))
+    if prepare_schema:
+        try:
+            await skills.store.ensure_schema()
+            await skills.register()
+        except Exception as e:  # registry skills then wait for their activation states: runs go on without them
+            reasons.append(f"skill registry tables not available: {type(e).__name__}")
+            log.warning("skill registry schema or registration failed", extra={"event": "skill_registry_schema_failed", "error": type(e).__name__})
+    if not skills.valid:
+        reasons.append(f"skill registry: {sum(1 for i in skills.issues if i.severity == 'error')} problem(s), see GET /skills/registry")
     if reranker.enabled:  # load it now rather than on the first question; a failed load leaves search as it is
         await reranker.load()
         if reranker.load_error:
@@ -318,6 +338,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     the run history in a MemoryHistorySink (container.history.sink) and wraps the model with RecordingLlm."""
     retriever = retriever or MemoryRetriever()
     store = MemoryRunStore()
+    install_skill_registry(MemorySkillStore())
     run_history = RunHistory(MemoryHistorySink(runs=store.rows), getattr(web, "run_history_settings", None)) if history else None
     if run_history is not None:
         llm = RecordingLlm(llm, run_history)
@@ -822,6 +843,43 @@ def create_app(container: Container | None = None) -> FastAPI:
             return JSONResponse({"error": "no such settings group"}, status_code=404)
         except SettingsInvalid as e:
             return JSONResponse({"error": "the settings are not valid", "issues": e.issues}, status_code=422)
+
+    @app.get("/skills/registry", dependencies=[Depends(auth)])
+    async def skills_registry() -> dict[str, Any]:
+        """The skill registry (D-177, app/skill_registry): every installed skill (version, sha256, task kinds,
+        dependencies, valid, active and who changed that), the profiles, and every problem found."""
+        return await skill_registry().overview()
+
+    @app.post("/skills/registry/{name}/{action}", dependencies=[Depends(auth)])
+    async def skills_registry_state(name: str, action: str, request: Request) -> Any:
+        """Activate or deactivate a skill for every agent: {actor, reason?}. Audited. The skill's text never changes here."""
+        if action not in ("activate", "deactivate"):
+            return JSONResponse({"error": "use activate or deactivate"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "send a JSON object with actor and, optionally, reason"}, status_code=422)
+        try:
+            st = await skill_registry().set_active(name, action == "activate", body.get("actor"), body.get("reason"))
+        except UnknownSkill:
+            return JSONResponse({"error": "no such skill"}, status_code=404)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=422)
+        return {"name": name, **st.as_dict()}
+
+    @app.get("/skills/registry/audit", dependencies=[Depends(auth)])
+    async def skills_registry_audit(skill: str | None = None, limit: int = 100) -> dict[str, Any]:
+        return {"items": await skill_registry().audit(skill, limit)}
+
+    @app.get("/skills/registry/versions", dependencies=[Depends(auth)])
+    async def skills_registry_versions(skill: str | None = None) -> dict[str, Any]:
+        return {"items": await skill_registry().versions(skill)}
+
+    @app.get("/skills/registry/executions", dependencies=[Depends(auth)])
+    async def skills_registry_executions(run_id: str | None = None, skill: str | None = None, limit: int = 100) -> dict[str, Any]:
+        return {"items": await skill_registry().executions(run_id, skill, limit)}
 
     @app.post("/internal/lab/run", dependencies=[Depends(lab_auth)])
     async def internal_lab_run(body: LabRunBody, request: Request) -> dict[str, Any]:

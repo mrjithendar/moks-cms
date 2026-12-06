@@ -69,6 +69,8 @@ FLOW_RETRIES = Counter("seo_flow_retries_total", "Flow run attempts that will be
 WORKFLOW_EVENTS = Counter("seo_workflow_events_total", "Event triggers fired when a run ended, by outcome.", ["workflow", "outcome"], registry=REGISTRY)
 STEP_DURATION = Histogram("seo_flow_step_duration_seconds", "Flow step duration.", ["flow", "step"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_RUNS = Counter("seo_crew_runs_total", "Crew runs by result.", ["crew", "status"], registry=REGISTRY)
+# Skill registry (D-177, app/skill_registry): one per crew run × agent × skill considered; skill = a registry skill's name or "admin".
+SKILL_EXECUTIONS = Counter("seo_crew_skill_executions_total", "Skills considered for crew agents, by result (loaded, skipped, failed).", ["skill", "status"], registry=REGISTRY)
 LLM_TOKENS = Counter("seo_llm_tokens_total", "LLM tokens (input + output + cache).", ["model", "purpose"], registry=REGISTRY)
 LLM_COST = Counter("seo_llm_cost_usd_total", "Estimated LLM cost in USD.", ["purpose"], registry=REGISTRY)
 DRAFTS_AWAITING = Gauge("seo_drafts_awaiting_review", "Drafts in ready_for_review (from the web app).", registry=REGISTRY)

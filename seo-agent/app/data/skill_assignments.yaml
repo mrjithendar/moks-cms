@@ -1,0 +1,49 @@
+# Skill assignments (D-177, docs/seo/SKILLS.md): which crew agents get which skills of app/data/skills/.
+#
+# A profile is one kind of agent, by its job. `bind` lists the crew agents that are that profile, as "<crew>.<agent>"
+# (or "<crew>.*" for every agent of a crew), matched exactly as app/crews/skills.py matches skills; `skills` lists its
+# skills in prompt order. "name@1" or "name@1.2" pins a major or minor version: an installed version outside the pin
+# is not loaded (version_mismatch). Every skill a listed skill requires must be listed in the same profile.
+#
+# Changing what an agent knows is a change to this file, reviewed like code; no agent code changes. A skill can also be
+# switched off for every agent at run time (POST /skills/registry/{name}/deactivate) without touching this file.
+#
+# The agents below are the Phase 3 crews (app/agents/: editorial_intelligence, visual_quality, performance_intelligence).
+# The older crews (editorial, optimization, news, report, promotion) keep only the web app's admin skills (D-96) until
+# they are bound here.
+
+profiles:
+  editorial_researcher:
+    title: Editorial Researcher
+    bind: [editorial_intelligence.researcher]
+    skills: [content-research, fact-checking]
+
+  editorial_strategist:
+    title: Editorial Strategist
+    bind: [editorial_intelligence.strategist]
+    skills: [content-research, seo-content-optimization]
+
+  content_writer:
+    title: Content Writer
+    bind: [editorial_intelligence.writer]
+    skills: [editorial-writing, seo-content-optimization, internal-linking, image-seo]
+
+  seo_strategist:
+    title: SEO Strategist
+    bind: [editorial_intelligence.seo_strategist]
+    skills: [seo-content-optimization, seo-performance-analysis, internal-linking]
+
+  visual_auditor:
+    title: Visual Auditor
+    bind: [visual_quality.visual_auditor]
+    skills: [image-seo, technical-diagram-review]
+
+  content_performance_analyst:
+    title: Content Performance Analyst
+    bind: [performance_intelligence.performance_analyst]
+    skills: [content-performance-analysis, seo-performance-analysis]
+
+  editorial_quality_reviewer:
+    title: Editorial Quality Reviewer
+    bind: [editorial_intelligence.quality_reviewer]
+    skills: [fact-checking, content-quality-review, seo-content-optimization]

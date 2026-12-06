@@ -17,6 +17,10 @@ outside the tool allowlist (build_tools) and the model could skip a skill. Regis
 they download skills from CrewAI's platform at run time.
 
 Failure: the web app unreachable or slow (FETCH_TIMEOUT_S) → the run goes on without skills (crew_skills_unavailable).
+
+The skill registry (D-177, app/skill_registry, docs/seo/SKILLS.md) adds versioned SKILL.md packages that ship with the
+code: `run_crew` puts its skills for the run in front of these (source "registry", agents = the crew agents its
+assignments bind), so `select` below gives every agent both kinds, under the same per-agent limits.
 """
 
 from __future__ import annotations
@@ -46,16 +50,21 @@ SKILLS_RULE = (
 
 @dataclass(frozen=True)
 class AgentSkill:
+    """One skill as a run sees it. `source` "admin": the web app's (D-96, version an integer, ref name@vN); "registry":
+    a versioned package of app/skill_registry (D-177, semantic version, ref name@X.Y.Z, `sha256` of its files)."""
+
     name: str
     description: str
     instructions: str
     agents: tuple[str, ...]
     tags: tuple[str, ...] = ()
-    version: int = 1
+    version: int | str = 1
+    source: str = "admin"
+    sha256: str = ""
 
     @property
     def ref(self) -> str:
-        return f"{self.name}@v{self.version}"
+        return f"{self.name}@{self.version}" if self.source == "registry" else f"{self.name}@v{self.version}"
 
     def applies(self, crew: str, agent: str, tags: frozenset[str]) -> bool:
         if f"{crew}.{agent}" not in self.agents and f"{crew}.*" not in self.agents:

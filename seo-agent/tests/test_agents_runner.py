@@ -111,16 +111,18 @@ async def test_strategist_runs_as_one_crewai_agent_with_a_real_tool_call() -> No
 async def test_skills_reach_the_agent_by_its_crew_key_only() -> None:
     web = FakeWebApp()
     web.skills = [
-        {"name": "content-research", "description": "Research", "instructions": "Judge freshness from first_seen.", "agents": ["editorial_intelligence.strategist"]},
-        {"name": "seo-content-optimization", "description": "SEO", "instructions": "Prefer queries with impressions.", "agents": ["editorial_intelligence.*"]},
+        {"name": "freshness-rule", "description": "Research", "instructions": "Judge freshness from first_seen.", "agents": ["editorial_intelligence.strategist"]},
+        {"name": "query-rule", "description": "SEO", "instructions": "Prefer queries with impressions.", "agents": ["editorial_intelligence.*"]},
         {"name": "old-writer", "description": "Old", "instructions": "OLD CREW ONLY.", "agents": ["editorial.writer", "editorial.strategist"]},
     ]
     llm = fake()
     llm.queue("crew", final(decision_json([NEWS])))
     r = await run_agent("strategist", strategist_input(), deps(llm, web)[0])
-    assert r.metadata.skills == ["content-research@v1", "seo-content-optimization@v1"]
+    # The skill registry's skills for the Editorial Strategist (D-177) first, then the admin's (D-96).
+    assert r.metadata.skills == sorted(["content-research@1.0.0", "seo-content-optimization@1.0.0", "freshness-rule@v1", "query-rule@v1"])
     system = "\n".join(llm.calls[0].cached_system)
     assert "Judge freshness from first_seen." in system and "OLD CREW ONLY." not in system
+    assert '<skill name="content-research">' in system and '<skill name="seo-content-optimization">' in system
 
 
 async def test_a_dict_payload_is_validated_and_a_bad_one_fails_before_any_model_call() -> None:
