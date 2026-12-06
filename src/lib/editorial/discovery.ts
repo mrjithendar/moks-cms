@@ -579,6 +579,8 @@ export type TopicCandidate = {
   validation: {
     outcome?: string;
     reason?: string;
+    /** D-178: where a routed topic's suggestion is. */
+    routedTo?: "technical" | "content_audit";
     target?: { path?: string; articleId?: string | null } | null;
     override?: { by: string; at: string; reason: string };
     /** D-162: what the Topic validation crew found. */

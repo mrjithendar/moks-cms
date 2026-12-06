@@ -143,6 +143,7 @@ describe("validation results", () => {
     expect(ideaRow!.status).toBe("dismissed");
     const routed = await topic(r2.createdIds[0]!);
     expect(routed).toMatchObject({ status: "routed", validation_status: "invalid" });
+    expect((await discovery.listCandidates({ status: "routed" }))[0]!.validation).toMatchObject({ routedTo: "content_audit", overlapPath: "/projects/nextjs-site-on-kubernetes" });
     const [rec] = rowsOf<{ category: string; rule_key: string }>(await db.execute(sql`select category, rule_key from seo_recommendations where id = ${routed.recommendation_id}`));
     expect(rec).toMatchObject({ category: "content_update", rule_key: "content_update.topic_research" });
   });

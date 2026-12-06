@@ -355,6 +355,8 @@ export async function validationResultCallback(raw: unknown, now = new Date()) {
       format: b.format || null,
       targetKeyword: b.targetKeyword || null,
       overlapPath: target?.path ?? (b.overlapPath || null),
+      // Where a routed topic's suggestion is: Technical SEO when the site's articles compete, else Content audit.
+      ...(status === "routed" ? { routedTo: verdict?.outcome === "technical" ? "technical" : "content_audit" } : {}),
       checks,
       ...(verdict ? { searchConsole: storedVerdict(verdict) } : {}),
       ...(target ? { target: { path: target.path, articleId: target.id, title: target.title } } : verdict?.target ? { target: { path: verdict.target.path, articleId: verdict.target.articleId } } : {}),

@@ -29,8 +29,8 @@ const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search
 
 const when = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
 
-/** Where a routed topic's suggestion is (D-161): Content audit for an article to update, Technical SEO when articles compete. */
-const routedTo = (outcome: string | undefined) => (outcome === "technical" ? { href: "/admin/technical#topic-validation-h", label: "Technical SEO" } : { href: "/admin/content-audit", label: "Content audit" });
+/** Where a routed topic's suggestion is (D-161, D-178): Content audit for an article to update, Technical SEO when articles compete. */
+const routedTo = (v: { outcome?: string; routedTo?: string } | null | undefined) => (v?.routedTo === "technical" || v?.outcome === "technical" ? { href: "/admin/technical#topic-validation-h", label: "Technical SEO" } : { href: "/admin/content-audit", label: "Content audit" });
 
 /** Editorial calendar → Topics (D-155, D-178): discovery history, and every topic by its validation status, scored and explained. */
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -176,8 +176,8 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                   {t.status === "routed" && (
                     <p className="text-sm">
                       Suggested in{" "}
-                      <Link className="underline" href={routedTo(t.validation?.outcome).href}>
-                        {routedTo(t.validation?.outcome).label}
+                      <Link className="underline" href={routedTo(t.validation).href}>
+                        {routedTo(t.validation).label}
                       </Link>
                       {t.validation?.target?.path && (
                         <>
