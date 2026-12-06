@@ -144,6 +144,9 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
 const PREFIX = "/internal/seo-agent";
 
 /** A route pattern as a low-cardinality span name: /drafts/([^/]+)/save → /drafts/:id/save. */
+/** Routes that read Idempotency-Key themselves (publish: the key must be the approval id, publish.ts). */
+const OWN_IDEMPOTENCY = new Set(["/drafts/:id/publish"]);
+
 export function routeName(re: RegExp): string {
   return re.source.replace(/^\^|\$$/g, "").replace(/\\\//g, "/").replace(/\(\[\^\/\]\+\)/g, ":id");
 }
@@ -169,15 +172,26 @@ export async function handleCallback(method: string, rawUrl: string, authorizati
     // The agent sends traceparent (seo-agent app/webapp.py): this callback becomes a span of the flow run's trace.
     const parent = propagation.extract(context.active(), headers);
     const route = routeName(re);
-    try {
-      const out = await context.with(parent, () => withSpan(`seo-agent.callback ${method} ${route}`, { "http.request.method": method, "http.route": `${PREFIX}${route}` }, () => fn(match, body, url.searchParams, headers)));
-      return { status: 200, body: out };
-    } catch (e) {
-      if (e instanceof cb.CallbackError) return { status: e.status, body: { error: e.message, code: e.code } };
-      if (e instanceof DraftError) return { status: e.status, body: { error: e.message, code: e.status === 403 ? "approval_required" : "draft" } };
-      log.error("seo agent callback failed", { err: e, operation: "seo_agent_callback", route: re.source.slice(0, 60) });
-      return { status: 500, body: { error: "internal error", code: "internal" } };
-    }
+    const run = async (): Promise<CallbackResponse> => {
+      try {
+        const out = await context.with(parent, () => withSpan(`seo-agent.callback ${method} ${route}`, { "http.request.method": method, "http.route": `${PREFIX}${route}` }, () => fn(match, body, url.searchParams, headers)));
+        return { status: 200, body: out };
+      } catch (e) {
+        if (e instanceof cb.CallbackError) return { status: e.status, body: { error: e.message, code: e.code } };
+        if (e instanceof DraftError) return { status: e.status, body: { error: e.message, code: e.status === 403 ? "approval_required" : "draft" } };
+        log.error("seo agent callback failed", { err: e, operation: "seo_agent_callback", route: re.source.slice(0, 60) });
+        return { status: 500, body: { error: "internal error", code: "internal" } };
+      }
+    };
+    // D-184: a request with an Idempotency-Key is done once per route and key (lib/seo-agent/idempotency.ts). The
+    // publish callback reads its own key (the approval id) and is left to it.
+    const key = header(headers, "idempotency-key");
+    if (key === undefined || OWN_IDEMPOTENCY.has(route)) return run();
+    const once = await import("./idempotency");
+    if (!once.validKey(key)) return { status: 400, body: { error: "Idempotency-Key must be 1 to 200 visible ASCII characters.", code: "invalid" } };
+    const { getDb } = await import("@/db");
+    const answer = await once.onceFor(await getDb(), { route: `${method} ${route}`, key, hash: once.requestHash(method, path, body), runId: header(headers, "x-flow-run-id") ?? null }, run);
+    return { status: answer.status, body: answer.body };
   }
   return { status: 404, body: { error: "not found", code: "not_found" } };
 }

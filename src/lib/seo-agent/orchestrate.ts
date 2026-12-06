@@ -210,8 +210,36 @@ export async function draftIfScheduled(calendarId: string, actor: Actor, deps: A
   // With a preparation lead (Editorial calendar → Settings), writing starts that many hours before publication: the
   // editorial tick starts it then (lib/editorial/pipeline.ts).
   const [{ getEditorialSettings }, { shouldDraftNow }] = await Promise.all([import("../editorial/settings"), import("../editorial/pipeline")]);
-  if (!shouldDraftNow(item, await getEditorialSettings())) return null;
+  const settings = await getEditorialSettings();
+  if (!shouldDraftNow(item, settings)) return null;
+  if ((await import("../editorial/policy")).workHalted(settings)) {
+    await deferWriting(calendarId);
+    return null;
+  }
   return draftNewArticle(calendarId, actor, deps);
+}
+
+/**
+ * D-184: an automatic draft (a news topic, a content idea): written now, or, while the editorial calendar is paused with
+ * "also stop writing and images", held back until Resume (the editorial tick writes it then). "Generate draft" and the
+ * other buttons a person presses call draftNewArticle directly and are never held back.
+ */
+export async function draftOrDefer(calendarId: string, actor: Actor, deps: AgentDeps = {}) {
+  const [{ getEditorialSettings }, { workHalted }] = await Promise.all([import("../editorial/settings"), import("../editorial/policy")]);
+  if (workHalted(await getEditorialSettings())) {
+    await deferWriting(calendarId);
+    return { deferred: true as const, postId: null };
+  }
+  return draftNewArticle(calendarId, actor, deps);
+}
+
+/** Marks an item's writing as held back: the calendar says why, and the editorial tick writes it after Resume. */
+async function deferWriting(calendarId: string): Promise<void> {
+  const { WRITING_DEFERRED_NOTE } = await import("../editorial/policy");
+  const db = await getDb();
+  await db.execute(sql`
+    update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || '{"writingDeferred": true}'::jsonb, pipeline_note = ${WRITING_DEFERRED_NOTE}
+    where id = ${calendarId}`);
 }
 
 /** "Run now" for the weekly drafts (crewai mode; the CronJob runs it on schedule). legacy → null (v2 batch). */

@@ -318,7 +318,10 @@ async function runRetention(ctx: RunContext): Promise<RunOutcome> {
   // SEO agent run history (CrewAI console): log lines and model-call transcripts, per Run history settings.
   const { purgeRunHistory } = await import("../crewai/runs");
   const runHistory = await purgeRunHistory(ctx.db, ctx.settings.runHistory, ctx.now);
-  return { status: "succeeded", rows, detail: { cutoff, runHistory } };
+  // The agent callbacks' idempotency keys (D-184): kept as long as the run history's log lines.
+  const { purgeCallbackKeys } = await import("../seo-agent/idempotency");
+  const callbackKeys = await purgeCallbackKeys(ctx.db, new Date(ctx.now.getTime() - ctx.settings.runHistory.logRetentionDays * 86_400_000)).catch(() => 0);
+  return { status: "succeeded", rows, detail: { cutoff, runHistory, callbackKeys } };
 }
 
 // --- Queue + schedules -----------------------------------------------------------------------------------------

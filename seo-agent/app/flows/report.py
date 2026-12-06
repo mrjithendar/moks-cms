@@ -195,13 +195,13 @@ class ReportFlow(SeoFlow[ReportState]):
         async with self.step("notify"):
             s = self.state
             if s.site:
-                s.notified = await self.retry(lambda: self.deps.web.site_report_notify(str(s.report_id)))
+                s.notified = await self.once(f"notify:{s.report_id}", lambda: self.deps.web.site_report_notify(str(s.report_id)))
                 s.outcome = "done"
                 log.info(f"Notification: {fmt_facts(s.notified) or 'done'}", extra={"event": "report_notified"})
                 return
             if s.outcome == "report_mismatch":
                 log.info("Not sent: the narrative failed the number check (the PDF has the figures only)", extra={"event": "report_not_sent"})
                 return
-            s.notified = await self.retry(lambda: self.deps.web.report_notify(str(s.report_id)))
+            s.notified = await self.once(f"notify:{s.report_id}", lambda: self.deps.web.report_notify(str(s.report_id)))
             s.outcome = s.outcome or "done"
             log.info(f"Notification: {fmt_facts(s.notified) or 'done'}", extra={"event": "report_notified"})

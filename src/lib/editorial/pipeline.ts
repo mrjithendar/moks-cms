@@ -7,6 +7,7 @@ import { log } from "../log";
 import { recordEditorialTransition } from "../metrics";
 import { publishIssues, publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
+import { workHalted } from "./policy";
 import { getEditorialSettings, type EditorialSettings } from "./settings";
 import { conflictAt, findSlot, type SlotRules } from "./slots";
 import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
@@ -413,25 +414,30 @@ async function actOnPolicy(db: Db, item: ReadyRow, settings: EditorialSettings, 
 
 /** Draft-writing for items whose preparation time has come (only when a preparation lead is set). */
 async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): Promise<number> {
+  // D-184: paused with "also stop writing and images": nothing starts; deferred items wait for Resume.
+  if (workHalted(settings)) return 0;
   const lead = settings.preparation.leadHours;
-  if (lead === null) return 0;
   // Without the SEO agent nothing writes the draft: the outline post would be made again on every tick.
   const { orchestrator } = await import("../seo-agent/endpoint");
   if ((await orchestrator()) === "legacy") return 0;
-  const rows = rowsOf<{ id: string; target_date: string; target_time: string | null; owner_id: string | null }>(
+  const rows = rowsOf<{ id: string; target_date: string; target_time: string | null; owner_id: string | null; deferred: boolean }>(
     await db.execute(sql`
-      select c.id, c.target_date::text as target_date, c.target_time::text as target_time, c.owner_id from seo_editorial_calendar c
+      select c.id, c.target_date::text as target_date, c.target_time::text as target_time, c.owner_id, coalesce((c.brief ->> 'writingDeferred')::boolean, false) as deferred
+      from seo_editorial_calendar c
       left join post p on p.id = c.post_id and p.deleted_at is null
       where c.status not in ('dropped', 'published') and c.target_date is not null and c.pipeline_state in ('calendar_created', 'topic_selected')
+        -- D-184: an item whose writing was held back while work was halted is written now, whatever the lead.
+        and (${lead !== null} or c.brief ->> 'writingDeferred' = 'true')
         and (p.id is null or ltrim(p.body) like ${`${OUTLINE_MARKER}%`})
         and not exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating')
       order by c.target_date, c.target_time nulls last limit ${TICK_BATCH}`),
   );
   let started = 0;
   for (const r of rows) {
-    const due = publishAtOf(r.target_date.slice(0, 10), r.target_time ? r.target_time.slice(0, 5) : null).getTime() - lead * 3_600_000 <= now.getTime();
+    const due = r.deferred || (lead !== null && publishAtOf(r.target_date.slice(0, 10), r.target_time ? r.target_time.slice(0, 5) : null).getTime() - lead * 3_600_000 <= now.getTime());
     if (!due) continue;
     try {
+      if (r.deferred) await db.execute(sql`update seo_editorial_calendar set brief = brief - 'writingDeferred', pipeline_note = null where id = ${r.id}`);
       const { draftNewArticle } = await import("../seo-agent/orchestrate");
       await draftNewArticle(r.id, await automationActor(db, [r.owner_id]));
       started++;
@@ -462,8 +468,11 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
   );
   let advanced = 0;
   let scheduled = 0;
+  const halted = workHalted(settings);
   for (const item of rows) {
     if (item.generating || item.outline) continue;
+    // D-184: paused with "also stop writing and images": no image job starts; the item waits as drafted.
+    if (halted && (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed")) continue;
     const key = `${item.id}:${item.pipeline_state}`;
     if (seen.has(key)) continue;
     seen.add(key);

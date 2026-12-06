@@ -73,6 +73,16 @@ once. Without the SEO agent (legacy mode) nothing is started.
 Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, admins, audit `editorial.pause` /
 `editorial.resume`). Records who and when.
 
+**While paused, also stop writing and images** (`pauseStopsWork`, off by default, D-184). Pause alone stops automatic
+scheduling and publishing; with this on, the work that spends model budget stops too:
+- no draft starts on its own: preparation time (the tick), a date picked for an item, news topics, content ideas. The
+  item is put on the calendar with the note "Writing waits …" and `brief.writingDeferred`; a news topic is recorded by
+  its flow as scheduled (no run);
+- no image job starts: a drafted item stays `article_drafted`.
+
+After Resume the tick writes every held-back item at once (whatever the preparation lead) and drafted items move on to
+their images. Generate draft and the other buttons a person presses are never held back.
+
 ## Operations
 
 - Is the tick running? `log` lines `operation=editorial_tick` and `operation=editorial_state`; items stuck in

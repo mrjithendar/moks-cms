@@ -207,7 +207,7 @@ class BackupFlow(SeoFlow[BackupState]):
         if s.notify == "never" or (s.notify == "failures" and ok) or not s.backup_id:
             return
         try:
-            r = await self.deps.web.backup_notify(str(s.backup_id), s.id or None)
+            r = await self.once(f"notify:{s.backup_id}", lambda: self.deps.web.backup_notify(str(s.backup_id), s.id or None), retry=False)
             if r.get("sent"):
                 log.info(f"Report emailed: {r.get('subject')}", extra={"event": "backup_notified"})
             else:
