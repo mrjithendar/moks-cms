@@ -14,7 +14,9 @@ Every flow is a CrewAI `Flow[State]` with `@start` / `@listen` / `@router` metho
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -31,11 +33,12 @@ from ..logs import RUN_ONLY
 from ..run_history import CURRENT_STEP
 from ..runs import CURRENT_RUN_ID
 from ..tracing import span
-from ..webapp import WebApp, WebAppError
+from ..webapp import IDEMPOTENCY_KEY, WebApp, WebAppError
 
 log = logging.getLogger("seo_agent.flows")
 
 S = TypeVar("S", bound=BaseModel)
+_KEY = re.compile(r"[\x21-\x7e]+")  # what the web app accepts as an Idempotency-Key (visible ASCII)
 
 
 @dataclass
@@ -156,6 +159,29 @@ class SeoFlow(Flow[S]):
 
     async def retry(self, fn: Callable[[], Awaitable[Any]]) -> Any:
         return await with_retry(fn, self.deps.sleep)
+
+    def once_key(self, name: str) -> str | None:
+        """The idempotency key of side effect `name` in this run: `<run id>:<flow>:<name>`. The run id stays the same over
+        a run's retried attempts (D-176) and changes with a new run, so a retry does the side effect once and a rerun
+        does it again. A flow outside a recorded run has CrewAI's own random state id, so its keys match no other flow's.
+        None only without any state id: then the call carries no key."""
+        run_id = str(getattr(self.state, "id", "") or "")
+        if not run_id:
+            return None
+        key = f"{run_id}:{self.FLOW}:{name}"
+        return key if len(key) <= 200 and _KEY.fullmatch(key) else f"{run_id}:{hashlib.sha256(key.encode()).hexdigest()[:40]}"
+
+    async def once(self, name: str, fn: Callable[[], Awaitable[Any]], *, retry: bool = True) -> Any:
+        """Step idempotency (D-184): `fn` makes one state-changing call to the web app that this run must make once (a
+        notification, a search-engine submission). It carries the key `once_key(name)`, so the web app does it once and
+        answers a repeat (a retried attempt, a retried HTTP call) from the first time. Give each side effect in a flow its
+        own name, with the id it concerns if the flow does it for several. Not for calls whose body changes from one
+        attempt to the next by design (a draft a crew writes again): those are upserts and need no key."""
+        token = IDEMPOTENCY_KEY.set(self.once_key(name))
+        try:
+            return await (self.retry(fn) if retry else fn())
+        finally:
+            IDEMPOTENCY_KEY.reset(token)
 
 
 def log_validation(logger: logging.Logger, report: dict[str, Any], *, retry: bool) -> None:

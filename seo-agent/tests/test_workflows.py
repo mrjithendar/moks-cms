@@ -704,3 +704,59 @@ async def test_the_engine_columns_on_postgres(pool) -> None:  # noqa: F811
     nxt = str(uuid.uuid4())
     await store.create({**row, "run_id": nxt, "idempotency_key": None})
     assert (await store.get(nxt))["run_number"] == 2
+
+
+# --- step idempotency (D-184) ---------------------------------------------------------------------------------------------
+
+
+async def test_only_the_call_inside_once_carries_the_idempotency_key() -> None:
+    import httpx
+
+    from app.webapp import IDEMPOTENCY_KEY, HttpWebApp
+
+    seen: list[tuple[str, str | None]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((f"{req.method} {req.url.path}", req.headers.get("idempotency-key")))
+        return httpx.Response(200, json={"ok": True})
+
+    web = HttpWebApp("http://web", "c" * 40, transport=httpx.MockTransport(handler))
+    token = IDEMPOTENCY_KEY.set("run-1:report_flow:notify:r1")
+    try:
+        await web.report_notify("r1")
+        await web.draft_summary("d1")  # a GET never carries it
+    finally:
+        IDEMPOTENCY_KEY.reset(token)
+    await web.report_notify("r1")
+    assert seen == [
+        ("POST /internal/seo-agent/reports/r1/notify", "run-1:report_flow:notify:r1"),
+        ("GET /internal/seo-agent/drafts/d1", None),
+        ("POST /internal/seo-agent/reports/r1/notify", None),
+    ]
+
+
+async def test_a_side_effect_has_one_key_per_run_over_its_attempts(llm, web) -> None:
+    from app.flows.report import ReportFlow
+    from app.webapp import IDEMPOTENCY_KEY
+
+    c = memory_container(settings(), llm=llm, web=web)
+    flow = ReportFlow.create(c.deps, MemoryFlowPersistence().bind(c.store))
+    other = ReportFlow.create(c.deps, MemoryFlowPersistence().bind(c.store))
+    assert flow.once_key("notify") != other.once_key("notify")  # outside a run each flow has its own id: no collision
+    flow.state.id = "3f0c0b8e-1111-4222-8333-444455556666"  # what the run manager passes: the run's id
+    assert flow.once_key("notify:r1") == "3f0c0b8e-1111-4222-8333-444455556666:report_flow:notify:r1"
+    long = flow.once_key("x" * 300)
+    assert long is not None and len(long) <= 200 and long.startswith("3f0c0b8e")
+    assert flow.once_key("two words") != flow.once_key("two_words")  # not visible ASCII: hashed, still distinct
+    got: list[str | None] = []
+
+    async def notify() -> dict[str, Any]:
+        got.append(IDEMPOTENCY_KEY.get())
+        if len(got) == 1:
+            raise RuntimeError("APIConnectionError")  # not transient by name: once() with retry still raises it
+        return {"sent": True}
+
+    with pytest.raises(RuntimeError):
+        await flow.once("notify:r1", notify)
+    assert await flow.once("notify:r1", notify, retry=False) == {"sent": True}
+    assert got == [flow.once_key("notify:r1")] * 2 and IDEMPOTENCY_KEY.get() is None

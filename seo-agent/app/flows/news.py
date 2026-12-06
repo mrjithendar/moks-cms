@@ -278,7 +278,7 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
                 await self.close_run(d, rec, "failed", s.errors[-1], job, started)
                 s.outcome = "failed"
                 try:
-                    await d.web.news_notify({"kind": "job_failed", "jobId": job.id, "jobName": job.name, "runId": rec.run_id, "error": s.errors[-1]})
+                    await self.once(f"notify:job_failed:{job.id}", lambda: d.web.news_notify({"kind": "job_failed", "jobId": job.id, "jobName": job.name, "runId": rec.run_id, "error": s.errors[-1]}), retry=False)
                 except Exception:  # noqa: S110 - notification is best effort
                     pass
 
@@ -418,7 +418,11 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         async with rec.step("notify") as o:
             ready = sum(1 for c in s.children if c.get("outcome") in ("scheduled", "drafting"))
             try:
-                r = await d.web.news_notify({"kind": "run_summary", "jobId": job.id, "jobName": job.name, "runId": rec.run_id, "ready": ready, "failedQuality": 0, "other": len(s.children) - ready})
+                r = await self.once(
+                    f"notify:run_summary:{job.id}",
+                    lambda: d.web.news_notify({"kind": "run_summary", "jobId": job.id, "jobName": job.name, "runId": rec.run_id, "ready": ready, "failedQuality": 0, "other": len(s.children) - ready}),
+                    retry=False,
+                )
                 o["detail"] = {"sent": bool(r.get("sent"))}
             except Exception as e:
                 o["detail"] = {"error": type(e).__name__}

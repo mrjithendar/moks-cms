@@ -15,6 +15,7 @@ import hashlib
 import json
 from typing import Any
 
+from .. import metrics
 from ..runs import FlowSpec, RunError
 from ..state import (
     BackupInput,
@@ -137,6 +138,8 @@ SPECS: dict[str, FlowSpec] = {
     "custom_flow": FlowSpec("custom_flow", CustomFlow.create, CustomFlowInput, lambda i: f"custom:{i['flow']}"),
 }
 NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
+# Every flow has its own metric label (metrics.flow_label), whatever app/metrics.py lists by hand (D-184).
+metrics.FLOWS.update(SPECS)
 
 APPROVAL_ONLY = frozenset({"publish_flow"})
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow")

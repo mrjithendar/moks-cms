@@ -303,6 +303,40 @@ describe("editorial pipeline", () => {
     expect((await state(id)).pipeline_state).toBe("article_research");
   });
 
+  it("paused with \"also stop writing and images\", holds back automatic drafts and images until Resume (D-184)", async () => {
+    await setPolicy({ paused: true, pauseStopsWork: true });
+    const kickoffs = () => agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff")).length;
+    // A date picked for an item and a news topic: put on the calendar, not written.
+    const picked = (await cal.createItemWithMeta({ title: "Rotating Kubernetes service account tokens", targetDate: "2027-06-20", targetTime: "10:00" }, { source: "manual" }))!;
+    expect(await orch.draftIfScheduled(picked, ADMIN)).toBeNull();
+    const news = await newsCb.newsScheduleToCalendar(
+      { jobId: "44444444-4444-4444-8444-444444444444", jobName: "Cloud native daily", clusterIds: ["c2"], title: "Kubernetes 1.37 ships sidecar resource sharing", sources: [{ title: "Kubernetes Blog", url: "https://kubernetes.io/blog/" }], score: 0.8 },
+      NOW,
+    );
+    expect(news).toMatchObject({ existing: false, draftId: null, runId: null }); // the agent records it as scheduled
+    // A drafted item does not go on to its images.
+    const { id: drafted } = await draftedItem({ date: "2027-07-01", time: "11:00" });
+    await pipeline.editorialTick(NOW);
+    expect(kickoffs()).toBe(0);
+    expect((await state(drafted)).pipeline_state).toBe("article_drafted");
+    expect((await state(picked)).pipeline_note).toContain("Writing waits");
+    // Resume: both held-back items are written (no preparation lead is set), the drafted one moves on.
+    await settingsLib.setPaused(false, "", { id: "admin", label: "admin@example.com" });
+    await pipeline.editorialTick(NOW);
+    expect(kickoffs()).toBe(2);
+    expect((await state(picked)).pipeline_note).toBeNull();
+    expect((await state(drafted)).pipeline_state).not.toBe("article_drafted");
+    const [flags] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where brief ? 'writingDeferred'`));
+    expect(flags!.n).toBe(0);
+  });
+
+  it("paused without that option still writes and generates as before", async () => {
+    await setPolicy({ paused: true });
+    const id = (await cal.createItemWithMeta({ title: "Tuning the Linux OOM killer for Kubernetes nodes", targetDate: "2027-06-20", targetTime: "10:00" }, { source: "manual" }))!;
+    expect(await orch.draftIfScheduled(id, ADMIN)).not.toBeNull();
+    expect(agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff"))).toHaveLength(1);
+  });
+
   it("news topics get a proposed slot under the limits instead of a fixed delay", async () => {
     await setPolicy({ times: ["18:00"] });
     const res = await newsCb.newsScheduleToCalendar(

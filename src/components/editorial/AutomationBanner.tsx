@@ -32,6 +32,7 @@ export function AutomationBanner({ settings, failed, settingsHref }: { settings:
           <p>
             <span className="font-semibold">Automatic publishing is paused</span>
             {settings.pauseReason ? `: ${settings.pauseReason}` : "."} Posts the automation scheduled wait; posts a person scheduled still go out.
+            {settings.pauseStopsWork ? " Automatic writing and images wait too." : ""}
           </p>
         )}
         {failed > 0 && (

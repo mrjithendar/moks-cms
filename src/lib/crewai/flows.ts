@@ -81,7 +81,8 @@ export const FLOWS: FlowInfo[] = [
  * a fraction of a second) does not drown the real runs. They are still listed under Flows, in Flow runs and in
  * Recent failures.
  */
-/** Historical housekeeping flow runs excluded from 7-day KPI totals and reports. */
+/** Historical housekeeping flow runs excluded from 7-day KPI totals and reports. news_dispatch_flow no longer exists
+ * (migration 0054), but its runs are still in seo_flow_runs: the name stays so they keep out of the totals. */
 export const BACKGROUND_FLOWS: readonly string[] = ["news_dispatch_flow"];
 
 /** The crew a flow runs, for "Replay with edited prompts" (moks-seo-agent crews' CrewDef.replay). */

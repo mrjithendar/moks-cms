@@ -44,4 +44,5 @@ ALTER TABLE "seo_flow_runs"
   DROP COLUMN IF EXISTS "next_attempt_at",
   DROP COLUMN IF EXISTS "max_attempts",
   DROP COLUMN IF EXISTS "attempt",
-  DROP COLUMN IF EXISTS "workflow_version";
+  DROP COLUMN IF EXISTS "workflow_version";--> statement-breakpoint
+DELETE FROM "schema_migrations" WHERE "name" = '0074_workflow_engine.sql';
