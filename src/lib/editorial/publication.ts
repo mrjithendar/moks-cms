@@ -1,0 +1,814 @@
+import { eq, sql } from "drizzle-orm";
+import { getDb, schema, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { audit } from "../audit";
+import { log } from "../log";
+import { recordEditorialPublication } from "../metrics";
+import { afterPostChange, PostError, publishPost, publishScheduledPost, updatePost, type Actor, type PostRow } from "../posts";
+import { canApprove, publicationEligibility, reasonsLine, type Eligibility, type EligibilityMode, type PendingContent } from "./eligibility";
+import { FIELD_LABELS, LIFECYCLE_LABELS, lifecycleNote, lifecycleOf, lifecycleSnapshot, listLifecycleEvents, LifecycleError, syncLifecycle, type LifecycleEvent, type LifecycleView } from "./lifecycle";
+import { AUTOMATION, automationActor, MIN_LEAD_MS, moveTo } from "./pipeline";
+import { calendarPublished, calendarPublishFailed, dueCalendarItems, type DueCalendarItem } from "./publishing";
+import { getEditorialSettings } from "./settings";
+
+/**
+ * Publication of calendar posts (D-181): publish_flow and the editorial lifecycle's person actions.
+ *
+ * A calendar post goes live only through one of these, and each checks publicationEligibility() (eligibility.ts):
+ *
+ * - the publish tick (posts.ts publishDuePosts → publishDue below): for a scheduled post whose time has come, it
+ *   checks eligibility, records an attempt (seo_publications, "pending") and starts publish_flow for it in the SEO
+ *   agent; without the agent (or when the agent did not pick the attempt up in time) the web app runs the same steps
+ *   itself. publish_flow (seo-agent app/flows/publish.py, calendar mode) calls back: claim (eligibility again, then
+ *   pending → claimed with a lease), publish (eligibility again, then the post, its revision, its audit entry and the
+ *   attempt in one transaction), verify (the live page: HTTP status, canonical URL, title and meta description,
+ *   structured data). At most one attempt per item is in progress and at most one published attempt per post
+ *   (unique indexes), so two replicas, a retried request or a second run can never publish a post twice; a retried
+ *   publish replays its result;
+ * - a person's save that publishes or schedules the post (the editor, the calendar's Schedule, the review queue's
+ *   Approve & publish, the API): posts.ts updatePost calls calendarPublishGate() below, which refuses the save when
+ *   the post is not eligible and records the person's approval of what they saved.
+ *
+ * AI has no way around it: the automation, flows and API keys are never approvers (eligibility.ts canApprove), and the
+ * approval is bound to the post's content (an edit after it asks for a new one).
+ *
+ * Person actions: approve, reject (a reason), mark the topic validated (a reason), retry a failed publication, cancel
+ * a publication that has not started, verify the live page again.
+ */
+export class PublicationError extends Error {
+  constructor(
+    message: string,
+    readonly status = 409,
+    readonly code = "publication",
+    readonly issues: string[] = [],
+  ) {
+    super(message);
+  }
+}
+
+/** An attempt the agent did not claim within this long is lost; the next one runs in the web app. */
+export const PENDING_LEASE_MS = 10 * 60_000;
+/** A claimed attempt must publish within this long, or the tick recovers it. */
+export const CLAIM_LEASE_MS = 5 * 60_000;
+/** The web app's own live checks after it published (the agent's publish_flow uses its verify_delays). */
+export const VERIFY_DELAYS_MS = [40_000, 30_000, 60_000] as const;
+/** A publish_flow run that published but never reported its live check: the web app checks after this long. */
+const FLOW_VERIFY_GRACE_MS = 10 * 60_000;
+const VERIFY_ACTOR = "publication-verify";
+
+export type PublicationStatus = "pending" | "claimed" | "published" | "failed" | "cancelled";
+export type PublicationTrigger = "schedule" | "retry" | "review" | "editor";
+export type Verification = { state: "pending" | "passed" | "retrying" | "failed"; attempts: number; checks?: { key: string; ok: boolean; detail: string }[]; checkedAt?: string; nextAt?: string | null; url?: string };
+
+export type Publication = {
+  id: string;
+  calendarId: string;
+  postId: string;
+  attempt: number;
+  trigger: PublicationTrigger;
+  requestedBy: string | null;
+  executor: "flow" | "web";
+  status: PublicationStatus;
+  runId: string | null;
+  claimedAt: string | null;
+  leaseUntil: string | null;
+  publishedAt: string | null;
+  publicUrl: string | null;
+  postVersion: number | null;
+  eligibility: Record<string, unknown> | null;
+  verification: Verification | null;
+  error: string | null;
+  errorType: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+type Row = Record<string, unknown>;
+const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
+const json = <T>(v: unknown): T | null => (v === null || v === undefined ? null : ((typeof v === "string" ? JSON.parse(v) : v) as T));
+
+function toPublication(r: Row): Publication {
+  return {
+    id: String(r.id),
+    calendarId: String(r.calendar_id),
+    postId: String(r.post_id),
+    attempt: Number(r.attempt),
+    trigger: r.trigger as PublicationTrigger,
+    requestedBy: (r.requested_by as string | null) ?? null,
+    executor: r.executor as "flow" | "web",
+    status: r.status as PublicationStatus,
+    runId: (r.run_id as string | null) ?? null,
+    claimedAt: iso(r.claimed_at),
+    leaseUntil: iso(r.lease_until),
+    publishedAt: iso(r.published_at),
+    publicUrl: (r.public_url as string | null) ?? null,
+    postVersion: r.post_version === null || r.post_version === undefined ? null : Number(r.post_version),
+    eligibility: json<Record<string, unknown>>(r.eligibility),
+    verification: json<Verification>(r.verification),
+    error: (r.error as string | null) ?? null,
+    errorType: (r.error_type as string | null) ?? null,
+    createdAt: iso(r.created_at)!,
+    finishedAt: iso(r.finished_at),
+  };
+}
+
+export async function getPublication(id: string, db?: Db): Promise<Publication | null> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  db ??= await getDb();
+  const [r] = rowsOf<Row>(await db.execute(sql`select * from seo_publications where id = ${id}`));
+  return r ? toPublication(r) : null;
+}
+
+/** An item's publication attempts, newest first. */
+export async function publicationsFor(calendarId: string, limit = 20, db?: Db): Promise<Publication[]> {
+  db ??= await getDb();
+  return rowsOf<Row>(await db.execute(sql`select * from seo_publications where calendar_id = ${calendarId} order by created_at desc limit ${limit}`)).map(toPublication);
+}
+
+const eligibilityDetail = (e: Eligibility) => ({ eligible: e.eligible, verdict: e.verdict, reasons: e.reasons, checkedAt: e.checkedAt });
+
+async function publicUrlOf(row: { collection: string; slug: string }): Promise<string> {
+  const { siteOrigin } = await import("../seo-intel/urls");
+  return `${siteOrigin().origin}/${row.collection}/${row.slug}`;
+}
+
+async function sync(calendarId: string, actor: string, reason: string | null, detail: Record<string, unknown> = {}, db?: Db): Promise<void> {
+  await syncLifecycle([calendarId], { actor, reason, detail, db }).catch((err) => log.warn("editorial lifecycle not updated", { operation: "editorial_lifecycle", err }));
+}
+
+const uniqueViolation = (e: unknown) => {
+  const x = e as { code?: string; cause?: { code?: string } };
+  return x?.code === "23505" || x?.cause?.code === "23505";
+};
+
+// --- Approvals ------------------------------------------------------------------------------------------------------
+
+export type ApprovalSource = "approve" | "schedule" | "review" | "editor" | "quality";
+
+/** Record a person's approval of the post as it is stored now (its content hash). Clears a rejection and a cancellation. */
+async function recordApproval(db: Db, calendarId: string, actor: Actor, source: ApprovalSource, note: string | null): Promise<void> {
+  await db.execute(sql`
+    update seo_editorial_calendar set approved_by = ${actor.id}, approved_by_label = ${actor.label.slice(0, 200)}, approved_at = now(), approval_source = ${source},
+      approval_note = ${note ? note.slice(0, 1000) : null}, approved_content_hash = editorial_content_hash(post_id),
+      rejected_by = null, rejected_at = null, rejected_reason = null,
+      publication_cancelled_by = null, publication_cancelled_at = null, publication_cancelled_reason = null, updated_at = now()
+    where id = ${calendarId} and post_id is not null`);
+}
+
+function requireApprover(actor: Actor | null | undefined, what: string): asserts actor is Actor {
+  if (!canApprove(actor)) throw new PublicationError(`Only an admin signed in as themselves can ${what}. The automation, flows and API keys cannot.`, 403, "forbidden");
+}
+
+async function itemOrThrow(calendarId: string, db: Db) {
+  const snap = await lifecycleSnapshot(calendarId, { db });
+  if (!snap) throw new PublicationError("Calendar item not found.", 404, "not_found");
+  const [row] = rowsOf<{ post_id: string | null; post_status: string | null; pipeline_state: string; schedule_origin: string | null; next_publish_at: string | null }>(
+    await db.execute(sql`select c.post_id, p.status as post_status, c.pipeline_state, c.schedule_origin, c.next_publish_at from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
+  );
+  return { ...snap, row: row! };
+}
+
+/**
+ * A person approves the post as it is now for publication. The draft must be ready for review (written, images,
+ * checks passed); a published or publishing item cannot be approved. Under the policy "Fully automated" the next tick
+ * schedules it; under the others, Schedule publishes it. One approval for both reviews: an item waiting in the quality
+ * review (D-180, pipeline state ready_for_review) is approved there too (approveQuality: every mandatory check passed
+ * on this version, else refused with the failures), and an admin's Approve in the quality review is this approval
+ * (approvalFromQualityReview).
+ */
+export async function approvePublication(calendarId: string, actor: Actor, opts: { note?: string | null; db?: Db } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "approve a publication");
+  const db = opts.db ?? (await getDb());
+  const { derived, row } = await itemOrThrow(calendarId, db);
+  if (!row.post_id) throw new PublicationError("There is no draft post to approve yet.", 409);
+  if (derived.publication === "published") throw new LifecycleError("This article is already published.");
+  if (derived.publication === "publishing") throw new LifecycleError("Publishing has started: there is nothing left to approve.");
+  if (derived.draft !== "ready_for_review" && derived.draft !== "approved") {
+    throw new LifecycleError(`The draft is ${derived.draft.replace(/_/g, " ")}: it can be approved once it is written, has its images and passed the checks.`);
+  }
+  if (row.pipeline_state === "ready_for_review") {
+    const { approveQuality } = await import("./quality/approve");
+    const { QualityError } = await import("./quality/service");
+    try {
+      await approveQuality(calendarId, actor, { note: opts.note ?? null });
+    } catch (e) {
+      if (e instanceof QualityError) throw new PublicationError(`Not approved: ${e.message}`, e.status, "quality", e.issues);
+      throw e;
+    }
+  }
+  await recordApproval(db, calendarId, actor, "approve", opts.note ?? null);
+  await audit(actor, "seo.calendar.approve", calendarId, { postId: row.post_id, note: opts.note ?? null });
+  const changes = await syncLifecycle([calendarId], { actor: actor.label, reason: opts.note ? `Approved: ${opts.note}` : "Approved for publication.", db });
+  if (!changes.some((c) => c.field === "draft")) await lifecycleNote(calendarId, "draft", { actor: actor.label, reason: opts.note ? `Approved again: ${opts.note}` : "Approved again.", db });
+  return (await lifecycleOf(calendarId, db))!;
+}
+
+/**
+ * The quality review's Approve (D-180, POST /api/admin/editorial/quality/{id}) by an admin signed in as themselves is
+ * also their approval for publication of the post as it is now, so nobody approves twice. Anyone else's (an API key)
+ * approves the checks only. Returns whether it counted.
+ */
+export async function approvalFromQualityReview(calendarId: string, actor: Actor, note: string | null = null): Promise<boolean> {
+  if (!canApprove(actor)) return false;
+  const db = await getDb();
+  await recordApproval(db, calendarId, actor, "quality", note);
+  await sync(calendarId, actor.label, note ? `Approved in the quality review: ${note}` : "Approved in the quality review.", { source: "quality" }, db);
+  return true;
+}
+
+/**
+ * A person sends the draft back with a reason: a scheduled post goes back to draft, the approval is withdrawn, the
+ * pipeline shows validation failed with the reason, and a person controls the item's schedule from now on. Editing
+ * the post reopens it (the pipeline checks it again).
+ */
+export async function rejectDraft(calendarId: string, actor: Actor, reason: string, opts: { db?: Db } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "reject a draft");
+  const why = reason.trim();
+  if (!why) throw new PublicationError("Say why the draft is rejected.", 400, "reason_required");
+  const db = opts.db ?? (await getDb());
+  const { derived, row } = await itemOrThrow(calendarId, db);
+  if (!row.post_id) throw new PublicationError("There is no draft to reject yet.", 409);
+  if (derived.publication === "published" || derived.publication === "publishing") throw new LifecycleError(`The publication is ${derived.publication}: it cannot be rejected now.`);
+  if (derived.draft === "cancelled") throw new LifecycleError("This item is cancelled.");
+  if (row.post_status === "scheduled") await updatePost(actor, row.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+  await db.execute(sql`
+    update seo_editorial_calendar set rejected_by = ${actor.label.slice(0, 200)}, rejected_at = now(), rejected_reason = ${why.slice(0, 1000)},
+      approved_by = null, approved_by_label = null, approved_at = null, approval_source = null, approval_note = null, approved_content_hash = null,
+      schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, updated_at = now()
+    where id = ${calendarId}`);
+  await moveTo(calendarId, "validation_failed", { actor: actor.label, db, note: `Rejected by ${actor.label}: ${why}`.slice(0, 1000), detail: { rejected: true } });
+  await audit(actor, "seo.calendar.reject", calendarId, { postId: row.post_id, reason: why.slice(0, 1000) });
+  await sync(calendarId, actor.label, `Rejected: ${why}`, {}, db);
+  return (await lifecycleOf(calendarId, db))!;
+}
+
+/** A person marks the topic validated with a reason (validation not run, held, or found invalid). */
+export async function markTopicValidated(calendarId: string, actor: Actor, reason: string, opts: { db?: Db } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "mark a topic validated");
+  const why = reason.trim();
+  if (!why) throw new PublicationError("Say why the topic counts as validated.", 400, "reason_required");
+  const db = opts.db ?? (await getDb());
+  const { derived } = await itemOrThrow(calendarId, db);
+  if (derived.validation === "valid") throw new LifecycleError("The topic is already validated.");
+  if (derived.topic === "completed" || derived.topic === "cancelled") throw new LifecycleError(`The topic is ${derived.topic}.`);
+  await db.execute(sql`
+    update seo_editorial_calendar set validation_override_by = ${actor.label.slice(0, 200)}, validation_override_at = now(), validation_override_reason = ${why.slice(0, 1000)}, updated_at = now()
+    where id = ${calendarId}`);
+  await audit(actor, "seo.calendar.validation_override", calendarId, { from: derived.validation, reason: why.slice(0, 1000) });
+  await sync(calendarId, actor.label, `Marked validated: ${why}`, { override: true }, db);
+  return (await lifecycleOf(calendarId, db))!;
+}
+
+/**
+ * A person cancels a publication that has not started: a scheduled post goes back to draft, an attempt the agent has
+ * not claimed yet is cancelled (its claim then fails). Refused once publishing has started (it finishes or fails
+ * within minutes) and once published (unpublish in the editor). The calendar date stays: that is the topic's.
+ */
+export async function cancelPublication(calendarId: string, actor: Actor, reason: string | null, opts: { db?: Db } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "cancel a publication");
+  const db = opts.db ?? (await getDb());
+  const { derived, row } = await itemOrThrow(calendarId, db);
+  if (derived.publication === "published") throw new LifecycleError("This article is already published: unpublish it in the post editor instead.");
+  if (derived.publication === "cancelled") throw new LifecycleError("This publication is already cancelled.");
+  const claimed = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_publications where calendar_id = ${calendarId} and status = 'claimed'`));
+  if (claimed.length) throw new LifecycleError("Publishing has started and cannot be cancelled safely; it finishes or fails within minutes.");
+  const why = reason?.trim() || null;
+  const pending = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_publications set status = 'cancelled', error_type = 'cancelled', error = ${`Cancelled by ${actor.label}${why ? `: ${why}` : ""}`.slice(0, 1000)}, finished_at = now(), lease_until = null, updated_at = now()
+      where calendar_id = ${calendarId} and status = 'pending' returning id`),
+  );
+  if (row.post_id && row.post_status === "scheduled") await updatePost(actor, row.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+  await db.execute(sql`
+    update seo_editorial_calendar set publication_cancelled_by = ${actor.label.slice(0, 200)}, publication_cancelled_at = now(), publication_cancelled_reason = ${why ? why.slice(0, 1000) : null},
+      schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, updated_at = now()
+    where id = ${calendarId}`);
+  await moveTo(calendarId, "content_validated", { actor: actor.label, db, note: `Publication cancelled by ${actor.label}${why ? `: ${why}` : ""}. Approve or schedule it again to publish it.`.slice(0, 1000), from: ["scheduled", "publish_failed"] });
+  await audit(actor, "seo.calendar.publication_cancel", calendarId, { postId: row.post_id, reason: why, cancelledAttempts: pending.map((p) => p.id) });
+  recordEditorialPublication("cancelled");
+  await sync(calendarId, actor.label, `Publication cancelled${why ? `: ${why}` : ""}`, {}, db);
+  return (await lifecycleOf(calendarId, db))!;
+}
+
+/**
+ * A person retries a failed publication: the post is scheduled again two minutes from now (their retry is their
+ * approval of the post as it is, as Schedule is) and the attempts start over. While a failed attempt waits for its
+ * next try, retry runs it at the next tick instead.
+ */
+export async function retryPublication(calendarId: string, actor: Actor, opts: { db?: Db; now?: Date } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "retry a publication");
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const { derived, row } = await itemOrThrow(calendarId, db);
+  if (!row.post_id) throw new PublicationError("There is no post to publish.", 409);
+  if (row.post_status === "scheduled" && row.next_publish_at) {
+    await db.execute(sql`update seo_editorial_calendar set next_publish_at = null, updated_at = now() where id = ${calendarId}`);
+    await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, now: true });
+    await lifecycleNote(calendarId, "publication", { actor: actor.label, reason: "Retry now: the waiting time after the failed attempt is skipped.", db });
+    return (await lifecycleOf(calendarId, db))!;
+  }
+  if (derived.publication !== "failed") throw new LifecycleError(`The publication is ${derived.publication.replace(/_/g, " ")}: only a failed publication can be retried.`);
+  const at = new Date(now.getTime() + MIN_LEAD_MS + 5_000).toISOString();
+  try {
+    await publishPost(actor, row.post_id, { publishedAt: at }, { approvalSource: "schedule" }, now);
+  } catch (e) {
+    if (e instanceof PostError) throw new PublicationError(`Not scheduled: ${e.message}`, e.status === 409 ? 409 : 400, "ineligible", e.issues);
+    throw e;
+  }
+  await db.execute(sql`
+    update seo_editorial_calendar set schedule_origin = 'person', scheduled_by = ${actor.id}, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now()
+    where id = ${calendarId}`);
+  await moveTo(calendarId, "scheduled", { actor: actor.label, db, note: null, detail: { publishAt: at, retry: true } });
+  await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, publishAt: at });
+  recordEditorialPublication("retrying");
+  await sync(calendarId, actor.label, "Publication retried.", { publishAt: at }, db);
+  return (await lifecycleOf(calendarId, db))!;
+}
+
+/** A person checks the live page of the item's published attempt again (one check, its result stored). */
+export async function verifyAgain(calendarId: string, actor: Actor, deps: VerifyDeps = {}): Promise<Verification> {
+  requireApprover(actor, "check a publication again");
+  const db = await getDb();
+  const [r] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_publications where calendar_id = ${calendarId} and status = 'published' order by created_at desc limit 1`));
+  if (!r) throw new PublicationError("This item has no published attempt to check.", 409);
+  return verifyPublication(r.id, { ...deps, attempt: 1, final: true, by: actor.label });
+}
+
+// --- A person's save that publishes or schedules a calendar post (posts.ts updatePost) ---------------------------
+
+export type CalendarGate = {
+  calendarId: string;
+  /** Inside the save's transaction: a save by someone who is not an approver must not change what was approved. */
+  check(tx: Db, row: PostRow): Promise<void>;
+  /** After the save: the person's approval, the published attempt, the calendar item and the lifecycle. */
+  after(row: PostRow): Promise<void>;
+};
+
+/**
+ * Called by posts.ts updatePost when a save takes a post live (scheduled or published). Null when the post is not a
+ * calendar post. Throws a PostError (409, the reasons as issues) when the post is not eligible; an admin signed in as
+ * themselves counts as the approval (their save is it), anyone else needs a current approval and must not change
+ * what was approved in the same save.
+ */
+export async function calendarPublishGate(actor: Actor, postId: string, next: { status: string } & PendingContent, opts: { approvalSource?: ApprovalSource } = {}): Promise<CalendarGate | null> {
+  const db = await getDb();
+  const [item] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped' order by created_at desc limit 1`));
+  if (!item) return null;
+  const settings = await getEditorialSettings();
+  const approver = canApprove(actor) ? actor : null;
+  const mode: EligibilityMode = next.status === "published" ? "publish_now" : "schedule";
+  const elig = await publicationEligibility(item.id, { mode, db, settings, approver, pending: { body: next.body, hasCover: next.hasCover } });
+  if (!elig.eligible) {
+    recordEditorialPublication(elig.verdict === "refuse" ? (elig.reasons.some((r) => r.code === "already_published") ? "duplicate" : "ineligible") : "held");
+    await lifecycleNote(item.id, "publication", { actor: actor.label, reason: `Not ${mode === "publish_now" ? "published" : "scheduled"}: ${reasonsLine(elig.reasons, 900)}`, detail: { mode, reasons: elig.reasons.map((r) => r.code) }, db }).catch(() => undefined);
+    throw new PostError(mode === "publish_now" ? "This calendar post cannot be published yet." : "This calendar post cannot be scheduled yet.", 409, elig.reasons.map((r) => r.message));
+  }
+  const source = opts.approvalSource ?? "editor";
+  return {
+    calendarId: item.id,
+    async check(tx, row) {
+      if (approver || !settings.requireApproval) return;
+      const [ok] = rowsOf<{ current: boolean }>(await tx.execute(sql`select (approved_content_hash = editorial_content_hash(${row.id})) as current from seo_editorial_calendar where id = ${item.id}`));
+      if (!ok?.current) throw new PostError("This save changes the post after it was approved: save it as a draft and ask an admin to approve it again.", 409, ["approval_stale"]);
+    },
+    async after(row) {
+      if (approver) await recordApproval(db, item.id, approver, source, null);
+      if (row.status === "published") {
+        const url = await publicUrlOf(row);
+        const trigger: PublicationTrigger = source === "review" ? "review" : "editor";
+        try {
+          await db.execute(sql`
+            insert into seo_publications (calendar_id, post_id, attempt, trigger, requested_by, executor, status, published_at, public_url, post_version, eligibility, verification, finished_at)
+            select ${item.id}, ${row.id}, coalesce(max(attempt), 0) + 1, ${trigger}, ${actor.label.slice(0, 200)}, 'web', 'published', now(), ${url}, ${row.version},
+              ${JSON.stringify(eligibilityDetail(elig))}::jsonb, ${JSON.stringify({ state: "pending", attempts: 0, nextAt: new Date(Date.now() + VERIFY_DELAYS_MS[0]).toISOString() })}::jsonb, now()
+            from seo_publications where calendar_id = ${item.id}`);
+        } catch (err) {
+          if (!uniqueViolation(err)) throw err;
+          recordEditorialPublication("duplicate"); // the post's published attempt exists already
+        }
+        await calendarPublished(row.id);
+        await db.execute(sql`update seo_editorial_calendar set publication_url = ${url} where id = ${item.id}`);
+        recordEditorialPublication("published");
+      }
+      await sync(item.id, actor.label, row.status === "published" ? `Published by ${actor.label}.` : `Scheduled by ${actor.label}.`, { source }, db);
+    },
+  };
+}
+
+// --- The publish tick (posts.ts publishDuePosts) ---------------------------------------------------------------------
+
+export type DueResult = { published: boolean; outcome: "published" | "dispatched" | "waiting" | "held" | "refused" | "failed" | "skipped"; publicationId?: string };
+type DispatchDeps = { start?: (publicationId: string) => Promise<{ run_id?: string; existing?: boolean }>; inline?: boolean };
+
+/**
+ * One due calendar post: not eligible → it waits (stays scheduled, the calendar says why), is held (back to draft
+ * with the reasons, as D-148 did) or is refused (back to draft: already published elsewhere, cancelled). Eligible → an
+ * attempt is recorded and publish_flow publishes it; the web app does when the agent is off, cannot be reached, or
+ * did not pick the previous attempt up.
+ */
+export async function publishDue(item: DueCalendarItem, before: PostRow, now = new Date(), deps: DispatchDeps = {}): Promise<DueResult> {
+  const db = await getDb();
+  const settings = await getEditorialSettings();
+  const elig = await publicationEligibility(item.id, { mode: "publish", now, db, settings });
+  if (!elig.eligible) return notEligible(db, item, elig);
+  const trigger: PublicationTrigger = item.attempts > 0 ? "retry" : "schedule";
+  let pub: Publication | null = null;
+  try {
+    const [r] = rowsOf<Row>(
+      await db.execute(sql`
+        insert into seo_publications (calendar_id, post_id, attempt, trigger, requested_by, executor, status, lease_until, eligibility)
+        select ${item.id}, ${before.id}, coalesce(max(attempt), 0) + 1, ${trigger}, ${item.origin === "automation" ? AUTOMATION : "scheduler"}, 'web', 'pending',
+          ${new Date(now.getTime() + PENDING_LEASE_MS).toISOString()}, ${JSON.stringify(eligibilityDetail(elig))}::jsonb
+        from seo_publications where calendar_id = ${item.id}
+        returning *`),
+    );
+    pub = r ? toPublication(r) : null;
+  } catch (err) {
+    if (uniqueViolation(err)) return { published: false, outcome: "skipped" }; // another replica recorded it first
+    throw err;
+  }
+  if (!pub) return { published: false, outcome: "skipped" };
+  await db.execute(sql`update seo_editorial_calendar set pipeline_note = null where id = ${item.id} and pipeline_note is not null`);
+  if (!(await runInline(db, item.id, deps))) {
+    try {
+      const start = deps.start ?? (async (id: string) => (await import("../seo-agent/client")).startPublication(id));
+      const r = await start(pub.id);
+      await db.execute(sql`update seo_publications set executor = 'flow', run_id = ${r.run_id ?? null}, updated_at = now() where id = ${pub.id} and status = 'pending'`);
+      log.info("calendar publication handed to publish_flow", { operation: "editorial_publish", outcome: "dispatched" });
+      await sync(item.id, AUTOMATION, "Publishing: handed to publish_flow.", { publicationId: pub.id, runId: r.run_id ?? null }, db);
+      return { published: false, outcome: "dispatched", publicationId: pub.id };
+    } catch (err) {
+      log.warn("publish_flow not started; the web app publishes", { operation: "editorial_publish", outcome: "inline", err });
+    }
+  }
+  const claim = await claimPublication(pub.id, { now, db });
+  if (!claim.claimed) return { published: false, outcome: "skipped", publicationId: pub.id };
+  try {
+    await publishClaimed(pub.id, { now, db, before });
+    return { published: true, outcome: "published", publicationId: pub.id };
+  } catch (err) {
+    if (err instanceof PublicationError) return { published: false, outcome: err.code === "duplicate" ? "refused" : "skipped", publicationId: pub.id };
+    return { published: false, outcome: "failed", publicationId: pub.id };
+  }
+}
+
+/** Whether this attempt runs in the web app: the agent is off, or it did not pick the previous attempt up. */
+async function runInline(db: Db, calendarId: string, deps: DispatchDeps): Promise<boolean> {
+  if (deps.inline) return true;
+  if (deps.start) return false;
+  const { orchestrator } = await import("../seo-agent/endpoint");
+  if ((await orchestrator()) === "legacy") return true;
+  const [last] = rowsOf<{ error_type: string | null }>(
+    await db.execute(sql`select error_type from seo_publications where calendar_id = ${calendarId} and status in ('failed', 'cancelled') order by created_at desc limit 1`),
+  );
+  return last?.error_type === "lost";
+}
+
+async function notEligible(db: Db, item: DueCalendarItem, elig: Eligibility): Promise<DueResult> {
+  const line = reasonsLine(elig.reasons);
+  if (elig.verdict === "wait") {
+    const changed = rowsOf<{ id: string }>(await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${line} where id = ${item.id} and pipeline_note is distinct from ${line} returning id`));
+    if (changed.length) {
+      recordEditorialPublication("waiting");
+      // A wait can be a change no pipeline state shows (an edit made the approval stale): the fields follow now.
+      const moved = await syncLifecycle([item.id], { actor: AUTOMATION, reason: `Due, waiting: ${line}`, detail: { reasons: elig.reasons.map((r) => r.code) }, db }).catch(() => []);
+      if (!moved.some((c) => c.field === "publication")) await lifecycleNote(item.id, "publication", { actor: AUTOMATION, reason: `Due, waiting: ${line}`, detail: { reasons: elig.reasons.map((r) => r.code) }, db });
+    }
+    return { published: false, outcome: "waiting" };
+  }
+  // hold or refuse: the post goes back to draft, never out half-ready or twice.
+  const [post] = rowsOf<{ author_id: string }>(await db.execute(sql`select author_id from post where id = ${item.postId}`));
+  const actor = await automationActor(db, [item.ownerId, post?.author_id]);
+  await updatePost(actor, item.postId, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+  await db.execute(sql`update seo_editorial_calendar set schedule_origin = case when schedule_origin = 'automation' then null else schedule_origin end, updated_at = now() where id = ${item.id}`);
+  const duplicate = elig.reasons.some((r) => r.code === "already_published");
+  if (elig.verdict === "hold") {
+    await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: `Not published at its time: ${line}`.slice(0, 1000), detail: { issues: elig.reasons.map((r) => r.message).slice(0, 20) } });
+    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_held", item.id, { postId: item.postId, issues: elig.reasons.map((r) => r.message).slice(0, 20) });
+    const { recordEditorialPublishHeld } = await import("../metrics");
+    recordEditorialPublishHeld();
+    recordEditorialPublication("held");
+  } else {
+    await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${`Not published: ${line}`.slice(0, 1000)} where id = ${item.id}`);
+    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_refused", item.id, { postId: item.postId, reasons: elig.reasons.map((r) => r.code) });
+    recordEditorialPublication(duplicate ? "duplicate" : "ineligible");
+  }
+  await sync(item.id, AUTOMATION, `Not published at its time: ${line}`, { reasons: elig.reasons.map((r) => r.code) }, db);
+  return { published: false, outcome: elig.verdict === "hold" ? "held" : "refused" };
+}
+
+// --- Claim, publish, verify (the web app's own steps and publish_flow's callbacks) -------------------------------
+
+export type ClaimResult = { claimed: boolean; status: PublicationStatus; publication: Publication; reasons?: string[] };
+
+async function cancelIneligible(db: Db, id: string, calendarId: string, elig: Eligibility, actor: string): Promise<void> {
+  await db.execute(sql`
+    update seo_publications set status = 'cancelled', error_type = 'ineligible', error = ${reasonsLine(elig.reasons)}, eligibility = ${JSON.stringify(eligibilityDetail(elig))}::jsonb,
+      lease_until = null, finished_at = now(), updated_at = now()
+    where id = ${id} and status in ('pending', 'claimed')`);
+  recordEditorialPublication("ineligible");
+  await sync(calendarId, actor, `Not published: ${reasonsLine(elig.reasons, 900)}`, { publicationId: id }, db);
+}
+
+/**
+ * Claim a pending attempt (publish_flow's first step, or the web app's own): eligibility again, then pending →
+ * claimed with a lease. A cancelled, expired or already claimed attempt is not claimed.
+ */
+export async function claimPublication(id: string, opts: { runId?: string | null; now?: Date; db?: Db } = {}): Promise<ClaimResult> {
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const pub = await getPublication(id, db);
+  if (!pub) throw new PublicationError("Publication attempt not found.", 404, "not_found");
+  if (pub.status !== "pending") return { claimed: false, status: pub.status, publication: pub };
+  if (pub.leaseUntil && Date.parse(pub.leaseUntil) < now.getTime()) {
+    await db.execute(sql`update seo_publications set status = 'failed', error_type = 'lost', error = 'Not claimed in time.', lease_until = null, finished_at = now(), updated_at = now() where id = ${id} and status = 'pending'`);
+    recordEditorialPublication("lost");
+    return { claimed: false, status: "failed", publication: (await getPublication(id, db))! };
+  }
+  const actor = opts.runId ? "publish_flow" : "scheduler";
+  const elig = await publicationEligibility(pub.calendarId, { mode: "publish", now, db, publicationId: id });
+  if (!elig.eligible || elig.postId !== pub.postId) {
+    await cancelIneligible(db, id, pub.calendarId, elig, actor);
+    return { claimed: false, status: "cancelled", publication: (await getPublication(id, db))!, reasons: elig.reasons.map((r) => r.message) };
+  }
+  const [r] = rowsOf<Row>(
+    await db.execute(sql`
+      update seo_publications set status = 'claimed', claimed_at = now(), lease_until = ${new Date(now.getTime() + CLAIM_LEASE_MS).toISOString()},
+        run_id = coalesce(${opts.runId ?? null}, run_id), executor = ${opts.runId ? "flow" : pub.executor}, eligibility = ${JSON.stringify(eligibilityDetail(elig))}::jsonb, updated_at = now()
+      where id = ${id} and status = 'pending' returning *`),
+  );
+  if (!r) {
+    const cur = (await getPublication(id, db))!;
+    return { claimed: false, status: cur.status, publication: cur };
+  }
+  await sync(pub.calendarId, actor, "Publishing.", { publicationId: id, attempt: pub.attempt }, db);
+  return { claimed: true, status: "claimed", publication: toPublication(r) };
+}
+
+export type PublishResult = { status: "published"; publicationId: string; publicUrl: string; publishedAt: string; version: number; replayed?: boolean };
+
+/**
+ * Publish a claimed attempt: eligibility once more, then the post (scheduled → published at the version read), its
+ * revision, its audit entry and the attempt (claimed → published, with the public URL) in one transaction. Asked
+ * again for an attempt that published, it returns that result (a retried request after a lost response).
+ */
+export async function publishClaimed(id: string, opts: { now?: Date; db?: Db; before?: PostRow } = {}): Promise<PublishResult> {
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const pub = await getPublication(id, db);
+  if (!pub) throw new PublicationError("Publication attempt not found.", 404, "not_found");
+  if (pub.status === "published") return { status: "published", publicationId: id, publicUrl: pub.publicUrl ?? "", publishedAt: pub.publishedAt ?? "", version: pub.postVersion ?? 0, replayed: true };
+  if (pub.status !== "claimed") throw new PublicationError(`This publication attempt is ${pub.status}.`, 409, "not_claimed");
+  const actor = pub.executor === "flow" ? "publish_flow" : "scheduler";
+  const elig = await publicationEligibility(pub.calendarId, { mode: "publish", now, db, publicationId: id });
+  if (!elig.eligible || elig.postId !== pub.postId) {
+    await cancelIneligible(db, id, pub.calendarId, elig, actor);
+    throw new PublicationError(`Not published: ${reasonsLine(elig.reasons)}`, 409, "ineligible", elig.reasons.map((r) => r.message));
+  }
+  const [before] = opts.before && opts.before.id === pub.postId ? [opts.before] : await db.select().from(schema.post).where(eq(schema.post.id, pub.postId));
+  if (!before) throw new PublicationError("The post does not exist.", 404, "not_found");
+  const [item] = rowsOf<{ schedule_origin: string | null }>(await db.execute(sql`select schedule_origin from seo_editorial_calendar where id = ${pub.calendarId}`));
+  let url = "";
+  let row: PostRow | undefined;
+  try {
+    row = await publishScheduledPost(before, {
+      auditActor: { id: null, label: actor },
+      auditDetail: { calendarItem: pub.calendarId, origin: item?.schedule_origin ?? "person", publicationId: id, attempt: pub.attempt },
+      inTransaction: async (tx, updated) => {
+        url = await publicUrlOf(updated);
+        const verification: Verification = { state: "pending", attempts: 0, nextAt: pub.executor === "web" ? new Date(now.getTime() + VERIFY_DELAYS_MS[0]).toISOString() : null };
+        const done = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            update seo_publications set status = 'published', published_at = now(), public_url = ${url}, post_version = ${updated.version}, lease_until = null,
+              verification = ${JSON.stringify(verification)}::jsonb, finished_at = now(), updated_at = now()
+            where id = ${id} and status = 'claimed' returning id`),
+        );
+        if (!done.length) throw new PublicationError("This publication attempt is no longer claimed.", 409, "not_claimed");
+      },
+    });
+  } catch (err) {
+    if (err instanceof PublicationError) throw err;
+    if (uniqueViolation(err)) {
+      await db.execute(sql`update seo_publications set status = 'cancelled', error_type = 'duplicate', error = 'This post is already published.', lease_until = null, finished_at = now(), updated_at = now() where id = ${id} and status = 'claimed'`);
+      recordEditorialPublication("duplicate");
+      throw new PublicationError("This post is already published.", 409, "duplicate");
+    }
+    await failPublication(id, err, now, db);
+    throw err;
+  }
+  if (!row) {
+    // Not scheduled any more, or edited since it was read: nothing was published; the next tick looks again.
+    await db.execute(sql`update seo_publications set status = 'cancelled', error_type = 'ineligible', error = 'The post changed while it was being published.', lease_until = null, finished_at = now(), updated_at = now() where id = ${id} and status = 'claimed'`);
+    recordEditorialPublication("ineligible");
+    await sync(pub.calendarId, actor, "Not published: the post changed while it was being published.", { publicationId: id }, db);
+    throw new PublicationError("The post changed while it was being published.", 409, "changed");
+  }
+  // Live from here on: what follows never counts as a failed publish.
+  await calendarPublished(row.id).catch((err) => log.warn("calendar not updated after publishing", { operation: "editorial_publish", err }));
+  await db.execute(sql`update seo_editorial_calendar set publication_url = ${url} where id = ${pub.calendarId}`);
+  await afterPostChange(before, row).catch((err) => log.warn("after-publish work failed", { operation: "editorial_publish", err }));
+  recordEditorialPublication("published");
+  log.info("calendar post published", { operation: "editorial_publish", outcome: "published", executor: pub.executor });
+  await sync(pub.calendarId, actor, `Published at ${url}.`, { publicationId: id, attempt: pub.attempt, url }, db);
+  return { status: "published", publicationId: id, publicUrl: url, publishedAt: now.toISOString(), version: row.version };
+}
+
+/**
+ * An attempt failed with an error (not a check): it is marked failed and the item waits longer before each next
+ * attempt; after MAX_PUBLISH_ATTEMPTS the post goes back to draft and the item to publish_failed (publishing.ts).
+ */
+export async function failPublication(id: string, error: unknown, now = new Date(), db?: Db): Promise<boolean> {
+  db ??= await getDb();
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+  const [r] = rowsOf<{ calendar_id: string; post_id: string }>(
+    await db.execute(sql`
+      update seo_publications set status = 'failed', error_type = 'publish', error = ${message}, lease_until = null, finished_at = now(), updated_at = now()
+      where id = ${id} and status in ('pending', 'claimed') returning calendar_id, post_id`),
+  );
+  if (!r) return false;
+  const item = (await dueCalendarItems([r.post_id])).get(r.post_id);
+  if (item) await calendarPublishFailed(item, error, now).catch((err) => log.warn("publish failure not recorded", { operation: "editorial_publish", err }));
+  recordEditorialPublication("failed");
+  await sync(r.calendar_id, AUTOMATION, `Publishing failed: ${message}`, { publicationId: id }, db);
+  return true;
+}
+
+export type VerifyDeps = { fetcher?: import("../seo-intel/crawler").PageFetcher; now?: Date };
+
+/** The page's meta description and Open Graph title: present, and the post's own SEO description when it has one. */
+function metadataCheck(html: string, seoDescription: string | null): { key: string; ok: boolean; detail: string } {
+  const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+  const meta = /<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i.exec(html);
+  const description = decode(meta?.[1] ?? meta?.[2] ?? "");
+  const og = /<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:title["']/i.test(html);
+  const problems: string[] = [];
+  if (!description) problems.push("no meta description");
+  else if (seoDescription?.trim() && description !== seoDescription.trim()) problems.push(`meta description "${description.slice(0, 80)}" is not the post's SEO description`);
+  if (!og) problems.push("no og:title");
+  return { key: "metadata", ok: problems.length === 0, detail: problems.length ? problems.join("; ") : `meta description "${description.slice(0, 80)}", og:title present` };
+}
+
+/**
+ * Check the live page of a published attempt: HTTP 200, the canonical URL (the post's own canonical override when it
+ * has one), indexable, the title, the meta description and og:title, valid JSON-LD and its structured data. The result
+ * is stored on the attempt. The final failed check audits it and alerts the admins; the post stays published (a person
+ * decides). `final`: no further attempt follows.
+ */
+export async function verifyPublication(id: string, opts: VerifyDeps & { attempt: number; final: boolean; by?: string }): Promise<Verification> {
+  const db = await getDb();
+  const now = opts.now ?? new Date();
+  const [r] = rowsOf<Row>(
+    await db.execute(sql`
+      select sp.id, sp.calendar_id, sp.status, sp.executor, p.collection, p.slug, p.title, p.seo_title, p.seo_description, p.body, p.custom_json_ld, p.members_only, p.preview_percent, p.canonical_url
+      from seo_publications sp join post p on p.id = sp.post_id where sp.id = ${id}`),
+  );
+  if (!r) throw new PublicationError("Publication attempt not found.", 404, "not_found");
+  if (r.status !== "published") throw new PublicationError("Only a published attempt can be checked.", 409, "not_published");
+  const [{ verifyHtml, expectedStructured, loopbackFetcher }, { effectiveTitle }, { safeFetcher }, { getSeoSettings }, { siteOrigin }] = await Promise.all([
+    import("../seo-intel/publish"),
+    import("../seo-intel/changeset"),
+    import("../seo-intel/crawler"),
+    import("../seo-intel/settings"),
+    import("../seo-intel/urls"),
+  ]);
+  const origin = siteOrigin();
+  const url = `${origin.origin}/${String(r.collection)}/${String(r.slug)}`;
+  const canonical = (r.canonical_url as string | null)?.trim() || url;
+  const s = await getSeoSettings();
+  const fetcher = opts.fetcher ?? loopbackFetcher() ?? safeFetcher(origin, { timeoutMs: s.crawler.timeoutMs, maxBytes: s.crawler.maxBytes, maxRedirects: 0 });
+  let checks: { key: string; ok: boolean; detail: string }[];
+  try {
+    const res = await fetcher(url);
+    const structured = await expectedStructured({ body: String(r.body ?? ""), custom_json_ld: (r.custom_json_ld as string | null) ?? null, members_only: r.members_only === true, preview_percent: (r.preview_percent as number | null) ?? null }, url);
+    checks = verifyHtml(res.body, res.status, res.headers, { url, title: effectiveTitle({ title: String(r.title), description: "", seoTitle: (r.seo_title as string | null) ?? null, seoDescription: null }), structured });
+    if (canonical !== url) {
+      const found = /<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+)["'][^>]*rel=["']canonical["']/i.exec(res.body);
+      const canon = found?.[1] ?? found?.[2] ?? null;
+      checks = checks.map((c) => (c.key === "canonical" ? { key: "canonical", ok: canon === canonical, detail: canon ? `canonical ${canon} (the post's canonical URL is ${canonical})` : "no canonical link" } : c));
+    }
+    checks.push(metadataCheck(res.body, (r.seo_description as string | null) ?? null));
+  } catch (e) {
+    checks = [{ key: "fetch", ok: false, detail: (e as Error).message.slice(0, 200) }];
+  }
+  const ok = checks.every((c) => c.ok);
+  const state: Verification["state"] = ok ? "passed" : opts.final ? "failed" : "retrying";
+  const delay = VERIFY_DELAYS_MS[Math.min(opts.attempt, VERIFY_DELAYS_MS.length - 1)]!;
+  const verification: Verification = { state, attempts: opts.attempt, checks, checkedAt: now.toISOString(), url, nextAt: state === "retrying" && r.executor === "web" ? new Date(now.getTime() + delay).toISOString() : null };
+  await db.execute(sql`update seo_publications set verification = ${JSON.stringify(verification)}::jsonb, updated_at = now() where id = ${id}`);
+  const failing = checks.filter((c) => !c.ok).map((c) => `${c.key}: ${c.detail}`);
+  const calendarId = String(r.calendar_id);
+  const by = opts.by ?? VERIFY_ACTOR;
+  if (state !== "retrying" || opts.by) {
+    await lifecycleNote(calendarId, "publication", { actor: by, reason: state === "passed" ? `Live check passed (${url}).` : `Live check ${state}: ${failing.join(" · ")}`.slice(0, 1000), detail: { publicationId: id, attempt: opts.attempt, checks: checks.map((c) => ({ key: c.key, ok: c.ok })) }, db });
+  }
+  if (state === "passed") {
+    recordEditorialPublication("verified");
+    await audit({ id: null, label: by }, "seo.calendar.publication_verified", calendarId, { publicationId: id, url, checks: checks.map((c) => c.key) });
+  } else if (state === "failed") {
+    recordEditorialPublication("verification_failed");
+    await audit({ id: null, label: by }, "seo.calendar.publication_verification_failed", calendarId, { publicationId: id, url, checks });
+    log.warn("calendar publication failed its live check", { operation: "editorial_publish", outcome: "verification_failed" });
+    const { sendSeoAlert } = await import("../seo-intel/notify");
+    await sendSeoAlert(
+      `Editorial: the live check failed for ${url}`,
+      `The calendar post was published, but its live page did not pass the check. It stays published; decide in the editor.\n\n${checks.map((c) => `${c.ok ? "✓" : "✗"} ${c.key}: ${c.detail}`).join("\n")}\n\nCheck it again or open it: ${origin.origin}/admin/calendar/pipeline`,
+    ).catch(() => false);
+  }
+  return verification;
+}
+
+/**
+ * The editorial tick's part (jobs loop, so a slow page never holds a publication back): attempts whose lease ran out
+ * are recovered, and the web app's live checks that are due run.
+ */
+export async function publicationSweep(now = new Date(), deps: VerifyDeps = {}): Promise<{ recovered: number; verified: number }> {
+  const db = await getDb();
+  let recovered = 0;
+  // Pending past its lease: publish_flow never claimed it. The next attempt runs in the web app (runInline).
+  const lost = rowsOf<{ id: string; calendar_id: string }>(
+    await db.execute(sql`
+      update seo_publications set status = 'failed', error_type = 'lost', error = 'publish_flow did not claim it in time; the next attempt runs in the web app.', lease_until = null, finished_at = now(), updated_at = now()
+      where status = 'pending' and lease_until < ${now.toISOString()} returning id, calendar_id`),
+  );
+  for (const l of lost) {
+    recordEditorialPublication("lost");
+    await sync(l.calendar_id, AUTOMATION, "Publishing: the attempt was not picked up in time; the next one runs in the web app.", { publicationId: l.id }, db);
+  }
+  recovered += lost.length;
+  // Claimed past its lease: the run stopped half-way. Nothing was published (the post and the attempt commit together).
+  const stale = rowsOf<{ id: string; calendar_id: string; post_status: string | null }>(
+    await db.execute(sql`select sp.id, sp.calendar_id, p.status as post_status from seo_publications sp left join post p on p.id = sp.post_id where sp.status = 'claimed' and sp.lease_until < ${now.toISOString()} limit 20`),
+  );
+  for (const st of stale) {
+    if (st.post_status === "published") {
+      await db.execute(sql`update seo_publications set status = 'cancelled', error_type = 'duplicate', error = 'The post was published another way meanwhile.', lease_until = null, finished_at = now(), updated_at = now() where id = ${st.id} and status = 'claimed'`);
+      recordEditorialPublication("duplicate");
+      await sync(st.calendar_id, AUTOMATION, "The post was published another way while an attempt held it.", { publicationId: st.id }, db);
+    } else {
+      await failPublication(st.id, new Error("The publishing run stopped before it finished (its lease ran out)."), now, db);
+      recordEditorialPublication("lost");
+    }
+    recovered++;
+  }
+  let verified = 0;
+  const due = rowsOf<{ id: string; attempts: number }>(
+    await db.execute(sql`
+      select id, coalesce((verification->>'attempts')::int, 0) as attempts from seo_publications
+      where status = 'published' and verification->>'state' in ('pending', 'retrying')
+        and ((executor = 'web' and (verification->>'nextAt')::timestamptz <= ${now.toISOString()})
+          or (executor = 'flow' and published_at < ${new Date(now.getTime() - FLOW_VERIFY_GRACE_MS).toISOString()}))
+      order by published_at limit 5`),
+  );
+  for (const d of due) {
+    const attempt = Number(d.attempts) + 1;
+    try {
+      await verifyPublication(d.id, { ...deps, now, attempt, final: attempt >= VERIFY_DELAYS_MS.length });
+      verified++;
+    } catch (err) {
+      log.warn("publication live check failed to run", { operation: "editorial_publish", err });
+    }
+  }
+  return { recovered, verified };
+}
+
+// --- Reading (the Pipeline view's panel, the API) -----------------------------------------------------------------
+
+export type PublicationView = {
+  lifecycle: LifecycleView;
+  eligibility: Eligibility;
+  publications: Publication[];
+  events: LifecycleEvent[];
+  requireApproval: boolean;
+  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean };
+  /** The fields' and states' names in words (the panel is a client component). */
+  labels: { fields: typeof FIELD_LABELS; states: typeof LIFECYCLE_LABELS };
+};
+
+/** Everything the panel shows for one item: the five fields, what blocks publication, the attempts and the history. */
+export async function publicationView(calendarId: string): Promise<PublicationView | null> {
+  const db = await getDb();
+  const settings = await getEditorialSettings();
+  const snap = await lifecycleSnapshot(calendarId, { db, requireApproval: settings.requireApproval });
+  if (!snap) return null;
+  const [lifecycle, publications, events] = await Promise.all([lifecycleOf(calendarId, db), publicationsFor(calendarId, 20, db), listLifecycleEvents(calendarId, 50, db)]);
+  const mode: EligibilityMode = snap.snapshot.postStatus === "scheduled" ? "publish" : "schedule";
+  const eligibility = await publicationEligibility(calendarId, { mode, db, settings });
+  const d = snap.derived;
+  const open = d.publication !== "published" && d.publication !== "publishing" && d.publication !== "cancelled";
+  return {
+    lifecycle: lifecycle!,
+    eligibility,
+    publications,
+    events,
+    requireApproval: settings.requireApproval,
+    actions: {
+      approve: open && (d.draft === "ready_for_review" || (d.draft === "approved" && !snap.snapshot.approvalCurrent)),
+      reject: open && snap.snapshot.postStatus !== null && d.draft !== "rejected" && d.draft !== "cancelled",
+      validate: d.validation !== "valid" && d.topic !== "completed" && d.topic !== "cancelled",
+      retry: d.publication === "failed" || publications[0]?.status === "failed",
+      cancel: open && d.publication !== "not_scheduled",
+      verify: publications.some((p) => p.status === "published"),
+    },
+    labels: { fields: FIELD_LABELS, states: LIFECYCLE_LABELS },
+  };
+}

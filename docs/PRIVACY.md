@@ -89,7 +89,7 @@ her address may remain only in invoices and payments).
 | `media_alt_run` | account | — | anonymised | Bulk AI alt-text runs stay; who started them is cleared |
 | `media_alt_suggestion` | account | — | anonymised | AI alt-text suggestions stay; who requested or reviewed them is cleared |
 | `content_export` | account | — | anonymised | Content exports with media files stay in the history; who made them is cleared |
-| `seo_editorial_calendar` | account | — | anonymised | Calendar entries stay; owner and scheduler are cleared |
+| `seo_editorial_calendar` | account | — | anonymised | Calendar entries stay; owner, scheduler and publication approver (and its label) are cleared |
 | `seo_drafts` | account | — | anonymised | Agent drafts stay; who decided becomes "erased user" |
 | `seo_draft_approvals` | account | — | anonymised | Approvals stay; who approved becomes "erased user" |
 | `seo_reports` | account | — | anonymised | Reports stay; who created them becomes "erased user" |

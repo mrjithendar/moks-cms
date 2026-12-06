@@ -342,7 +342,10 @@ const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_cont
 const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery"]);
 const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
 
-type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter };
+type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter };
+/** D-181: what one publication attempt of a calendar post ended as (lib/editorial/publication.ts). */
+export const PUBLICATION_OUTCOMES = ["published", "verified", "verification_failed", "waiting", "held", "ineligible", "duplicate", "failed", "retrying", "lost", "cancelled"] as const;
+const LIFECYCLE_FIELDS = ["topic", "validation", "draft", "asset", "publication"];
 const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };
 function editorialRegistry(): EditorialRegistry {
   ged.__editorialMetrics ??= {
@@ -354,6 +357,8 @@ function editorialRegistry(): EditorialRegistry {
     xRequests: new Counter("moks_editorial_x_requests_total", "Requests to the X API for topic discovery and the capability check, by endpoint and outcome."),
     outcomes: new Counter("moks_editorial_outcome_windows_total", "Outcome windows of calendar articles measured, by window (d7, d28, d56)."),
     validation: new Counter("moks_editorial_topic_validation_total", "Topics the validation gate decided before planning, by outcome (valid, update_existing, technical, rejected)."),
+    publications: new Counter("moks_editorial_publications_total", "Publication attempts of calendar posts and their checks, by outcome (published, verified, verification_failed, waiting, held, ineligible, duplicate, failed, retrying, lost, cancelled)."),
+    outOfOrder: new Counter("moks_editorial_lifecycle_out_of_order_total", "Lifecycle changes of calendar items that did not follow the allowed transitions, by field (a publication outside publish_flow shows here)."),
   };
   return ged.__editorialMetrics;
 }
@@ -377,6 +382,14 @@ export function recordEditorialPublishHeld() {
   editorialRegistry().held.inc();
 }
 
+export function recordEditorialPublication(outcome: (typeof PUBLICATION_OUTCOMES)[number]) {
+  editorialRegistry().publications.inc({ outcome: oneOf(outcome, PUBLICATION_OUTCOMES) });
+}
+
+export function recordLifecycleOutOfOrder(field: string) {
+  editorialRegistry().outOfOrder.inc({ field: oneOf(field, LIFECYCLE_FIELDS) });
+}
+
 export function recordEditorialImage(kind: string, status: "requested" | "inserted" | "failed", n = 1) {
   if (n > 0) editorialRegistry().images.inc({ kind: oneOf(kind, ["article", "infographic"]), status }, n);
 }
@@ -392,7 +405,7 @@ export function recordEditorialOutcomeWindow(window: string, n = 1) {
 
 function renderEditorial(): string[] {
   const r = editorialRegistry();
-  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes].map((m) => m.render());
+  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.publications, r.outOfOrder].map((m) => m.render());
 }
 
 /**

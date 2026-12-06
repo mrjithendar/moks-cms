@@ -16,7 +16,7 @@ from app.flows.jobs import JOB_FLOW_CLASSES
 from app.llm import BudgetExceeded
 from app.main import memory_container
 from app.runs import RunError
-from app.services import review
+from app.services import publication, review
 from tests.conftest import ARTICLE, CALENDAR, DRAFT, FakeOptimizationCrew, FakeWebApp, fact_flag, good_changeset, settings
 
 OPT = {"article_id": ARTICLE, "draft_id": DRAFT, "recommendation_ids": ["r1"]}
@@ -188,12 +188,89 @@ async def test_publish_flow_cannot_be_started_without_an_approval(llm, web, trig
     assert e.value.status == 403 and web.published == []
 
 
+# --- calendar publication (D-181) ------------------------------------------------------------------------------------
+
+PUB = "44444444-4444-4444-8444-444444444444"
+
+
+async def test_publication_tick_starts_publish_flow_which_claims_publishes_and_verifies(llm, web) -> None:
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB)
+    r = await publication.start(c.runner, PUB)
+    done = await c.runner.wait(r["run_id"], 30)
+    assert done["flow_name"] == "publish_flow" and done["triggered_by"] == "publication"
+    assert done["status"] == "succeeded" and done["outputs"]["outcome"] == "published"
+    assert web.publications[PUB] == {**web.publications[PUB], "status": "published", "run": r["run_id"]}
+    assert web.published == [f"publication:{PUB}"] and web.submitted == []  # the web app's publish queued the pings
+    steps = [x[0] for x in web.calls if x[0].endswith("_publication")]
+    assert steps == ["claim_publication", "publish_publication", "verify_publication"]
+    # The same start again (a retried request) returns the run it made.
+    again = await publication.start(c.runner, PUB)
+    assert again["run_id"] == r["run_id"] and again.get("existing") in (True, None)
+
+
+async def test_publish_flow_publishes_nothing_when_the_web_app_refuses_the_claim(llm, web) -> None:
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB, eligible=False)
+    done = await c.runner.wait((await publication.start(c.runner, PUB))["run_id"], 30)
+    assert done["outputs"]["outcome"] == "publish_refused" and web.published == []
+    assert "approval" in " ".join(done["state_json"]["errors"])
+    assert not any(x[0] == "publish_publication" for x in web.calls)
+
+
+async def test_publish_flow_retries_a_lost_publish_and_gets_the_same_result(llm, web) -> None:
+    web.fail_publish_transient = 1
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB)
+    done = await c.runner.wait((await publication.start(c.runner, PUB))["run_id"], 30)
+    assert done["outputs"]["outcome"] == "published" and web.published == [f"publication:{PUB}"]
+
+
+async def test_a_failed_live_check_ends_the_calendar_run_failed_and_alerts(llm, web) -> None:
+    web.verify_states = ["failed", "failed", "failed"]
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB)
+    done = await c.runner.wait((await publication.start(c.runner, PUB))["run_id"], 30)
+    assert done["outputs"]["outcome"] == "verify_failed" and web.alerts == [f"publication:{PUB}"]
+    assert web.published == [f"publication:{PUB}"]  # it stays published: a person decides
+
+
+@pytest.mark.parametrize("trigger", ["manual", "cron", "flow", "mcp", "approval"])
+async def test_a_calendar_publication_starts_only_from_the_publication_tick(llm, web, trigger: str) -> None:
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB)
+    with pytest.raises(RunError) as e:
+        await c.runner.kickoff("publish_flow", {"publication_id": PUB}, triggered_by=trigger)
+    assert e.value.status in (403, 422)
+    await asyncio.sleep(0)
+    assert web.publications[PUB]["status"] == "pending" and web.published == []
+
+
+async def test_the_publication_trigger_starts_no_other_flow_and_takes_one_mode(llm, web) -> None:
+    c = container(llm, web, FakeOptimizationCrew())
+    with pytest.raises(RunError) as e:
+        await c.runner.kickoff("optimize_article_flow", OPT, triggered_by="publication")
+    assert e.value.status in (400, 403)
+    d = {"approval_id": "appr-1", "accepted_change_ids": ["c1"]}
+    for bad in ({"publication_id": PUB, "draft_id": DRAFT}, {"draft_id": DRAFT, "approval_id": d["approval_id"]}, {}):
+        with pytest.raises(RunError) as e:
+            await c.runner.kickoff("publish_flow", bad, triggered_by="publication")
+        assert e.value.status == 422, bad
+    # A reviewed draft's approval is never published by the tick.
+    with pytest.raises(RunError) as e:
+        await c.runner.kickoff("publish_flow", {"draft_id": DRAFT, "approval_id": d["approval_id"], "accepted_change_ids": d["accepted_change_ids"]}, triggered_by="publication")
+    assert e.value.status == 403 and web.published == []
+    with pytest.raises(review.ContentError):
+        await publication.start(c.runner, "../../etc")
+
+
 def test_no_drafting_code_path_reaches_publish() -> None:
     """Static: only flows/publish.py calls the web app's publish/verify/submit callbacks, and the string
     "publish_flow" (the only way to start it) appears only in its own definition, the registry and the review
     decision service. Crews, tools, other flows and the MCP servers contain neither."""
     root = pathlib.Path(__file__).parent.parent / "app"
-    allowed_name = {root / "flows" / "publish.py", root / "flows" / "__init__.py", root / "services" / "review.py", root / "metrics.py"}  # metrics: a fixed label set
+    # services/publication.py: the publication tick's start (D-181), the only other way in; its every step is a web callback.
+    allowed_name = {root / "flows" / "publish.py", root / "flows" / "__init__.py", root / "services" / "review.py", root / "services" / "publication.py", root / "metrics.py"}  # metrics: a fixed label set
     for f in root.rglob("*.py"):
         tree = ast.parse(f.read_text())
         calls = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}

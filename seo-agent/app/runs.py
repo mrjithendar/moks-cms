@@ -65,9 +65,10 @@ from .workflows.retry import backoff_s, max_attempts, should_retry
 
 log = logging.getLogger("seo_agent.runs")
 # How a run was started, in its first log line.
-TRIGGER_WORDS = {"manual": "started by hand", "cron": "on its schedule", "schedule": "on its schedule", "flow": "by another flow", "api": "through the API", "mcp": "through MCP", "review": "from the review queue", "approval": "by an approval", "event": "after the run it waits for ended"}
-# The three kinds of trigger (D-176): a person (or MCP, an approval), a schedule, an event (another run).
-TRIGGER_TYPES = {"cron": "scheduled", "schedule": "scheduled", "event": "event", "flow": "event"}
+TRIGGER_WORDS = {"manual": "started by hand", "cron": "on its schedule", "schedule": "on its schedule", "flow": "by another flow", "api": "through the API", "mcp": "through MCP", "review": "from the review queue", "approval": "by an approval", "event": "after the run it waits for ended", "publication": "by the web app's publication tick"}
+# The three kinds of trigger (D-176): a person (or MCP, an approval), a schedule (the publication tick, D-181, publishes a
+# post at its scheduled time), an event (another run).
+TRIGGER_TYPES = {"cron": "scheduled", "schedule": "scheduled", "event": "event", "flow": "event", "publication": "scheduled"}
 
 # One run per flow + target among these (the unique index), and cancel stops them.
 ACTIVE = ("queued", "running", "retrying")
@@ -670,6 +671,9 @@ class FlowSpec:
     input_model: type[BaseModel]
     target: Callable[[dict[str, Any]], str]
     draft_of: Callable[[dict[str, Any]], str | None] = lambda _i: None
+    # Checks the validated inputs against how the run is started; raises RunError to refuse (publish_flow, D-181: a
+    # calendar publication attempt only from the publication tick, and that tick starts nothing else).
+    admits: Callable[[dict[str, Any], str], None] | None = None
 
 
 class FlowRunner:
@@ -742,6 +746,8 @@ class FlowRunner:
             clean = spec.input_model.model_validate(inputs or {}).model_dump(exclude_none=True)
         except ValueError as e:
             raise RunError(422, f"invalid inputs for {name}: {str(e)[:300]}") from e
+        if spec.admits is not None:
+            spec.admits(clean, triggered_by)
         key = (idempotency_key or "").strip()[:200] or None
         if key:
             same = await self.store.by_idempotency_key(name, key)

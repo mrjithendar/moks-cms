@@ -21,6 +21,11 @@ import { isDay } from "./sqlutil";
  *
  * Scheduling or unscheduling by hand hands the item's schedule to people (schedule_origin "person"): the automation
  * never schedules it again by itself.
+ *
+ * D-181: the save that schedules the post passes the publication requirements (lib/editorial/eligibility.ts: a
+ * validated topic, checks, visual audit, no other publication). An admin's Schedule records their approval of the
+ * post as it is; anyone else's needs an admin's current approval. When a requirement fails the date is kept and the
+ * note lists what is missing.
  */
 
 /** A scheduled time must be at least this far ahead, so it can never mean "publish now". */
@@ -84,7 +89,8 @@ export async function scheduleItem(id: string, actor: Actor, date: string, time:
   if (!["draft", "review", "scheduled"].includes(item.post_status)) return wait(`The post is ${item.post_status}; it was not scheduled.`);
   if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor, then press Schedule again.`);
   try {
-    await publishPost(actor, item.post_id, { publishedAt: publishAt }, {}, now);
+    // The publication requirements (D-181) apply: posts.ts updatePost checks them; an admin's Schedule is their approval.
+    await publishPost(actor, item.post_id, { publishedAt: publishAt }, { approvalSource: "schedule" }, now);
   } catch (e) {
     if (e instanceof PostError) return wait(`The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000));
     throw e;

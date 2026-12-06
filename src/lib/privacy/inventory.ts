@@ -43,7 +43,7 @@ export function isPersonColumn(name: string, referencesUser = false): boolean {
  * the site's and stay; where such a column holds the erased person's email address or account id, the erasure
  * replaces it with ERASED_LABEL. Columns with a foreign key to the user table are left to it (and listed below).
  */
-export const ATTRIBUTION_COLUMN = /(_by|_by_id)$|^(actor|author)$/;
+export const ATTRIBUTION_COLUMN = /(_by|_by_id|_by_label)$|^(actor|author)$/;
 
 const practice = (table: string, key: string, what: string): InventoryEntry => ({
   table,
@@ -78,7 +78,7 @@ export const INVENTORY: InventoryEntry[] = [
   { table: "media_alt_run", columns: ["started_by"], by: "account", exported: null, erasure: "anonymised", note: "Bulk AI alt-text runs for the media library (site work): kept, without who started them." },
   { table: "media_alt_suggestion", columns: ["created_by", "decided_by"], by: "account", exported: null, erasure: "anonymised", note: "AI alt-text suggestions for media library images (site work): kept, without who requested or reviewed them." },
   { table: "content_export", columns: ["requested_by_id"], by: "account", exported: null, erasure: "anonymised", note: "Content exports with media files an admin made (Tools → Export & import; site work, never a person's data): kept, without who made them." },
-  { table: "seo_editorial_calendar", columns: ["owner_id", "scheduled_by"], by: "account", exported: null, erasure: "anonymised", note: "Editorial calendar entries: kept, without their owner and who scheduled them." },
+  { table: "seo_editorial_calendar", columns: ["owner_id", "scheduled_by", "approved_by"], by: "account", exported: null, erasure: "anonymised", note: "Editorial calendar entries: kept, without their owner, who scheduled them and who approved them for publication (D-181; the approver's label too)." },
   { table: "seo_drafts", columns: ["decided_by_id"], by: "account", exported: null, erasure: "anonymised", note: "SEO agent drafts: kept, with who decided on them replaced by \"erased user\"." },
   { table: "seo_draft_approvals", columns: ["approved_by_id"], by: "account", exported: null, erasure: "anonymised", note: "Approvals of SEO agent drafts: kept, with who approved them replaced by \"erased user\"." },
   { table: "seo_reports", columns: ["created_by_id"], by: "account", exported: null, erasure: "anonymised", note: "SEO and CrewAI reports: kept, with who created them replaced by \"erased user\"." },

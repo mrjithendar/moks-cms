@@ -86,6 +86,18 @@ def _draft(i: dict[str, Any]) -> str:
     return str(i["draft_id"])
 
 
+def _publish_target(i: dict[str, Any]) -> str:
+    """publish_flow's target: the draft, or the calendar publication attempt (one active run per attempt)."""
+    return f"publication:{i['publication_id']}" if i.get("publication_id") else str(i["draft_id"])
+
+
+def _publish_admits(inputs: dict[str, Any], triggered_by: str) -> None:
+    """A calendar publication attempt (publication_id) runs only from the publication tick, and the tick starts only
+    that: an approval never publishes a calendar attempt, and the tick never publishes a reviewed draft."""
+    if bool(inputs.get("publication_id")) != (triggered_by == "publication"):
+        raise RunError(403, "a calendar publication attempt starts only from the editorial publication tick, and the tick starts nothing else")
+
+
 def _draft_of(i: dict[str, Any]) -> str | None:
     return str(i["draft_id"]) if i.get("draft_id") else None
 
@@ -115,7 +127,7 @@ SPECS: dict[str, FlowSpec] = {
     "content_research_agent_flow": FlowSpec("content_research_agent_flow", ContentResearchFlow.create, ResearchDraftInput, _draft, _draft_of),
     "draft_topic_flow": FlowSpec("draft_topic_flow", DraftTopicFlow.create, DraftTopicInput, _draft, _draft_of),
     "add_images_to_draft_flow": FlowSpec("add_images_to_draft_flow", DraftImagesFlow.create, ResearchDraftInput, _draft, _draft_of),
-    "publish_flow": FlowSpec("publish_flow", PublishFlow.create, PublishInput, _draft, _draft_of),
+    "publish_flow": FlowSpec("publish_flow", PublishFlow.create, PublishInput, _publish_target, _draft_of, _publish_admits),
     "reindex_flow": FlowSpec("reindex_flow", ReindexFlow.create, ReindexInput, _site),
     "ask_gaps_flow": FlowSpec("ask_gaps_flow", AskGapsFlow.create, NoInput, _site),
     # One run per console report (its id) or per briefing period, at a time.
@@ -180,10 +192,14 @@ MANUAL_ONLY = frozenset({"crew_test_flow", "skill_test_flow"})  # started by a p
 def check_kickoff(name: str, triggered_by: str) -> None:
     if name not in SPECS:
         raise RunError(404, f"unknown flow {name}")
-    if name in APPROVAL_ONLY and triggered_by != "approval":
-        raise RunError(403, f"{name} starts only from a human approval in the review UI")
+    # publish_flow: a human approval in the review UI, or (D-181) the web app's publication tick for a calendar post
+    # (POST /editorial/publications/{id}/start, app/services/publication.py), whose every step the web app checks again.
+    if name in APPROVAL_ONLY and triggered_by not in ("approval", "publication"):
+        raise RunError(403, f"{name} starts only from a human approval in the review UI or the editorial publication tick")
     if triggered_by == "approval" and name not in APPROVAL_ONLY:
         raise RunError(400, "only publish_flow is started by an approval")
+    if triggered_by == "publication" and name != "publish_flow":
+        raise RunError(400, "only publish_flow is started by the publication tick")
     if triggered_by == "mcp" and name not in MCP_KICKOFF_ALLOWLIST:
         raise RunError(403, f"{name} cannot be started from MCP")
     if name in MANUAL_ONLY and triggered_by != "manual":
@@ -241,7 +257,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "draft_topic_flow": {"label": "Draft topic", "categories": ["content"], "start": "review", "description": "The Content Writer writes a calendar article from its research brief only: H1, SEO title, meta description, slug, focus and secondary keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before the draft is saved into the item's post (a command that fails keeps the item from being scheduled). Never publishes or approves. Add images to draft follows it."},
     "add_images_to_draft_flow": {"label": "Add images to draft", "categories": ["content", "ai"], "start": "review", "description": "Plans and makes a drafted article's images with the site's image generation (cover, technical diagrams the site draws from the article's text, section illustrations) and records each image's alt text, caption, credit, size and how it was made. Never publishes or schedules."},
     "optimize_article_flow": {"label": "Optimize article", "categories": ["content", "seo"], "start": "review", "description": "The Optimization crew turns recommendations into a change set for a published article; the draft waits for review."},
-    "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it. Starts only from an approval."},
+    "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it; and publishes a due calendar post the web app found eligible (validated, checked, approved by a person), then checks it live. Starts only from an approval or the publication tick."},
     "weekly_recommendations_flow": {"label": "Weekly recommendations", "categories": ["seo", "content"], "start": "manual", "description": "Picks this week's articles to improve and starts an Optimize article run for each."},
     "internal_linking_flow": {"label": "Internal linking", "categories": ["seo"], "start": "manual", "description": "Plans internal links between related articles."},
     "report_flow": {"label": "Report", "categories": ["seo"], "start": "manual", "description": "The Report crew writes the weekly or monthly briefing, or analyses a report from the CrewAI console (any dates and categories), checks every number and piece of evidence, renders the PDF and emails it."},

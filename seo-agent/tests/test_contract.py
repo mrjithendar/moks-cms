@@ -61,6 +61,10 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.run_job("gsc_sync", "2026-11-10", "schedule")
     await web.queue_next("rag_sync")  # D-171
     await web.draft_summary(UUID)
+    # Calendar publication (D-181): publish_flow's calendar mode
+    await web.claim_publication(UUID, UUID)
+    await web.publish_publication(UUID)
+    await web.verify_publication(UUID, 1, False)
     await web.reconcile_drafts(2100)  # the sweep's drafts left generating without a run
     await web.reject_draft(UUID, "r", "admin")
     await web.add_review_note(UUID, "n", "admin")

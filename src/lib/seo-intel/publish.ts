@@ -280,7 +280,7 @@ export async function verifyDraft(draftId: string, attempt: number, reason: "pub
  * SEO_VERIFY_FETCH_ORIGIN=http://localhost:3100 the check fetches the same path from that origin instead. Ignored in
  * production (APP_ENV=production).
  */
-function loopbackFetcher(): PageFetcher | null {
+export function loopbackFetcher(): PageFetcher | null {
   const o = process.env.SEO_VERIFY_FETCH_ORIGIN?.trim();
   if (!o || isProductionEnv() || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)) return null;
   return async (url: string) => {
@@ -463,7 +463,8 @@ async function publishNewArticle(db: Db, draftId: string, actor: Actor, now: Dat
   if (seoTitle && !rowsOf<{ seo_title: string | null }>(await db.execute(sql`select seo_title from post where id = ${d.article_id}`))[0]?.seo_title?.trim()) patch.seoTitle = seoTitle;
   let row;
   try {
-    row = await updatePost(actor, d.article_id, patch, { baseVersion: d.base_version, reason: "publish", notifySearchEngines: false });
+    // A calendar article passes the publication requirements (D-181) in updatePost; the approving admin's approval counts.
+    row = await updatePost(actor, d.article_id, patch, { baseVersion: d.base_version, reason: "publish", notifySearchEngines: false, approvalSource: "review" });
   } catch (e) {
     await db.execute(sql`update seo_drafts set status = 'ready_for_review', updated_at = now() where id = ${draftId}`);
     const err = e as { status?: number; message: string; issues?: string[] };

@@ -2,9 +2,11 @@ import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { AutomationOverview } from "@/components/editorial/AutomationOverview";
 import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { PublicationPanel } from "@/components/editorial/PublicationPanel";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { automationOverview, pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
+import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 
 export const metadata = { title: "Editorial pipeline" };
@@ -51,6 +53,15 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
               </>
             )}
           </p>
+          <p className="text-xs text-fg-subtle">
+            {LIFECYCLE_FIELDS.map((f, i) => (
+              <span key={f}>
+                {i > 0 && " · "}
+                {FIELD_LABELS[f]}: {(LIFECYCLE_LABELS[f] as Record<string, string>)[r.lifecycle[f]] ?? r.lifecycle[f]}
+              </span>
+            ))}
+            {r.lifecycle.publication !== "published" && r.lifecycle.draft === "approved" && !r.approvalCurrent && " · approval out of date"}
+          </p>
           {r.note && <p className={`text-sm ${failed ? "text-red-800 dark:text-red-200" : "text-fg-muted"}`}>{r.note}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -69,6 +80,7 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
           )}
         </div>
       </div>
+      <PublicationPanel id={r.id} timeZone={tz} />
       {r.events.length > 0 && (
         <details className="text-xs text-fg-muted">
           <summary className="cursor-pointer">History</summary>

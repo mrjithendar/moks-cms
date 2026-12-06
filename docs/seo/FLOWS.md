@@ -98,7 +98,7 @@ flowchart LR
 | `content_research_agent_flow` (D-179) | a calendar draft when Editorial calendar → Settings → Research checks → Research first is on (in place of `new_article_flow`), including each entry `schedule_topic_flow` just scheduled; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
 | `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
 | `add_images_to_draft_flow` (D-179) | event trigger after `draft_topic_flow` with `draft_ready`; Run | plan (web: rows + image jobs) → follow (settle every 15 s) → finish | `images_ready` / `images_partial` / `images_failed` / `images_held`; never publishes or schedules |
-| `publish_flow` | **only a human approval** (`POST /review/{id}/decision`) | apply_changes → cms_publish → verify_live → router: passed → submit_search → reindex → schedule_measure · failed → offer_rollback | done |
+| `publish_flow` | **only a human approval** (`POST /review/{id}/decision`), or (calendar mode, D-181) the web app's publication tick (`POST /editorial/publications/{id}/start`, trigger `publication`) | review: apply_changes → cms_publish → verify_live → router: passed → submit_search → reindex → schedule_measure · failed → offer_rollback. Calendar: claim → publish → verify_live (each a web callback that checks eligibility again) | done |
 | `reindex_flow` | CronJob Sun 03:17; after each publish (inside publish_flow) | chunk_and_embed (incremental by content hash) | done |
 | `rag_reindex_flow` (D-107) | Settings → Editorial calendar → Hybrid RAG → "Reindex all posts"; Run; an admin's schedule (no built-in one) | plan (web: every post, what happens to it and why) → index (web syncs each published post, one at a time) → remove (every other post) → finish (totals; fails if a post was refused) | moks-rag `cms_content` holds what readers see ([RAG.md](../RAG.md#backfill)) |
 | `x_topic_spikes_flow` (D-140) | Settings → Editorial calendar → Search Console & GA4 → X topic spikes → "Run now"; daily `hourUtc` tick; Run; an admin's schedule (no built-in one) | plan (web: `GET /x-topics/plan`, settings, token source, budget) → check (web: `POST /x-topics/check` per topic, logging counts, baseline, ratio and daily breakdown) → finish (web: `POST /x-topics/finish`, calendar ideas + `seo_sync_jobs` row) | daily counts stored and spiking topics added as unscheduled calendar ideas ([X_TOPICS.md](X_TOPICS.md)); no model is called |
@@ -193,6 +193,30 @@ flowchart TD
   VL -->|failed| RB(["offer_rollback: alert + one-click rollback\n(verify_failed, nothing submitted)"])
   VL -->|passed| SU["submit_search\n(IndexNow, sitemap, URL Inspection later)"] --> RI[reindex] --> SM[schedule_measure] --> P([published])
 ```
+
+**Calendar mode (D-181).** A calendar post due for publication is not a reviewed draft: the web app's publish tick
+(`lib/editorial/publication.ts publishDue`) checks its eligibility (validated topic, complete article, checks, visual
+audit, a person's approval, a confirmed and due schedule, no other publication), records an attempt in
+`seo_publications` and starts publish_flow with that attempt only (`publication_id`, trigger `publication`). Only the
+tick can: the generic kickoff accepts `cron` and `manual`, MCP cannot start publish_flow, `check_kickoff` refuses the
+trigger for any other flow, and `_publish_admits` refuses a calendar attempt on another trigger and a reviewed draft on
+this one. The flow publishes nothing itself:
+
+```mermaid
+flowchart TD
+  T(["web publish tick: eligible → attempt pending\nPOST /editorial/publications/{id}/start"]) --> C["apply_changes: claim\n(POST …/claim: eligibility again, pending → claimed, 5 min lease)"]
+  C -->|not eligible, cancelled, already claimed| R([publish_refused])
+  C --> P["cms_publish: publish\n(POST …/publish, Idempotency-Key publication:id:\neligibility again; post + attempt in one transaction)"]
+  P -->|refused| F([publish_failed: the web app retries with backoff])
+  P --> V["verify_live (40 s, 30 s, 60 s)\nPOST …/verify: status, canonical, title, meta, JSON-LD"]
+  V -->|passed| OK([published])
+  V -->|failed| VF(["verify_failed: audit + admin alert;\nthe post stays published"])
+```
+
+The search-engine pings and the index sync are the web app's publish (`afterPostChange`). An attempt the flow never
+claims within 10 minutes, or claims and abandons for 5, is recovered by the editorial tick (`publicationSweep`); the
+next one runs in the web app. Without the agent (legacy, or the start fails) the web app claims and publishes itself
+and runs the live check in the same sweep.
 
 ### weekly_recommendations_flow, internal_linking_flow, report_flow
 
