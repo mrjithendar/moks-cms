@@ -67,6 +67,8 @@ GRANT SELECT, UPDATE ON news_jobs, news_sources TO seo_agent;
 -- One row per model call, with the tokens and the cost LiteLLM reported (D-110). Written, never read: budgets and
 -- spend views are LiteLLM's.
 GRANT INSERT ON seo_llm_usage TO seo_agent;
+-- One row per Phase 3 agent execution (app/agents/executions.py; moks-cms migration 0080, D-183): written, never read.
+GRANT INSERT ON seo_agent_executions TO seo_agent;
 
 -- The agent's working tables.
 GRANT SELECT, INSERT ON

@@ -45,8 +45,9 @@ export type RunView = {
 export type Decision = { decision: "approve" | "reject" | "regenerate"; approval_id?: string | null; accepted_change_ids?: string[]; edits?: Record<string, string>; feedback?: string | null; actor?: string | null };
 
 /** Flows a person or a schedule may start with POST /flows/{name}/kickoff. publish_flow is not one of them.
- * crew_test_flow is the CrewAI console's crew Test run (seo-agent/app/flows/crew_test.py), started by an admin only. */
-export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech_audit_flow" | SeoJobFlowName | QueueFlowName | "weekly_recommendations_flow" | "optimize_article_flow" | "internal_linking_flow" | "new_article_flow" | "reindex_flow" | "ask_gaps_flow" | "report_flow" | "seo_ml_flow" | "seo_intel_sync_flow" | "rag_reindex_flow" | "x_topic_spikes_flow" | "find_content_topics_flow" | "validate_calendar_topic_flow" | "schedule_topic_flow" | "editorial_feedback_flow" | "visual_auditor_flow" | "editorial_quality_flow" | "promotion_flow" | "content_ideas_flow" | "crew_test_flow" | "custom_flow" | "image_generation_flow" | "video_generation_flow" | NewsFlowName;
+ * crew_test_flow is the CrewAI console's crew Test run (seo-agent/app/flows/crew_test.py), and skill_test_flow the Skills
+ * page's Test (seo-agent/app/flows/skill_test.py, D-183): both started by an admin only. */
+export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech_audit_flow" | SeoJobFlowName | QueueFlowName | "weekly_recommendations_flow" | "optimize_article_flow" | "internal_linking_flow" | "new_article_flow" | "reindex_flow" | "ask_gaps_flow" | "report_flow" | "seo_ml_flow" | "seo_intel_sync_flow" | "rag_reindex_flow" | "x_topic_spikes_flow" | "find_content_topics_flow" | "validate_calendar_topic_flow" | "schedule_topic_flow" | "editorial_feedback_flow" | "visual_auditor_flow" | "editorial_quality_flow" | "promotion_flow" | "content_ideas_flow" | "crew_test_flow" | "skill_test_flow" | "custom_flow" | "image_generation_flow" | "video_generation_flow" | NewsFlowName;
 /** The SEO jobs' own flows (D-170, seo-agent/app/flows/jobs.py): each runs one web app job, no model call. */
 export type SeoJobFlowName = "recommendations_flow" | "keywords_refresh_flow" | "outcomes_flow" | "retention_flow" | "drafts_digest_flow" | "auto_links_flow" | "link_check_flow" | "dataforseo_keywords_flow" | "serp_ranks_flow" | "backlinks_flow" | "ai_visibility_flow";
 /** The queue flows (D-171, seo-agent/app/flows/queue.py): each runs the queued jobs of one kind, no model call itself. */
@@ -186,6 +187,122 @@ export const cancelRun = (runId: string, deps?: AgentDeps) => call<{ status: str
 export const retryRun = (runId: string, actor: string | null, deps?: AgentDeps) =>
   call<{ run_id: string; status: string; existing?: boolean; retry?: string }>("POST", `/flows/runs/${encodeURIComponent(runId)}/retry`, { actor }, deps);
 export const decide = (draftId: string, d: Decision, deps?: AgentDeps) => call<{ run_id?: string; status: string; existing?: boolean }>("POST", `/review/${encodeURIComponent(draftId)}/decision`, d, deps);
+
+/** One workflow as the agent's engine defines it (GET /workflows, D-176, seo-agent/app/workflows/registry.py). */
+export type AgentWorkflow = {
+  name: string;
+  version: string;
+  declared: boolean;
+  description: string;
+  inputs_schema: JsonSchema;
+  triggers: { manual: boolean; approval: boolean; schedule: boolean; mcp: boolean; events: { on: string; status?: string[] | string; [k: string]: unknown }[] };
+  upstream: string[];
+  downstream: string[];
+  retry: { retryable: boolean; on: string[]; max_attempts: number | null; attempts_now: number };
+  timeout_s: number | null;
+  max_concurrent: number | null;
+  credentials: string[] | null;
+};
+export const workflowDefinitions = (deps?: AgentDeps) => call<{ items: AgentWorkflow[] }>("GET", "/workflows", undefined, deps, 8_000);
+
+/** One agent's skills: from skill_assignments.yaml ("git") and an admin's changes ("override", D-183). */
+export type AgentSkillSet = {
+  agent: string;
+  git: string[];
+  skills: { name: string; source: "git" | "override"; version: string | null; chars: number; override?: SkillAssignmentOverride }[];
+  removed: { name: string; override: SkillAssignmentOverride }[];
+  chars: number;
+  limits: { skills: number; chars: number };
+  error?: string;
+};
+export type SkillAssignmentOverride = { skill: string; agent: string; assigned: boolean; reason: string | null; updated_by: string | null; updated_at: string | null };
+/** One of the seven Phase 3 agents as the code defines it (GET /agents, D-183, seo-agent/app/agents/describe.py). */
+export type AgentDefinition = {
+  ref: string;
+  key: string;
+  crew: string;
+  name: string;
+  role: string;
+  goal: string;
+  responsibilities: string[];
+  tools: string[];
+  mode: "crew" | "vision";
+  tier: string;
+  tier_alias: string;
+  model_alias: string;
+  alias_source: string;
+  timeout_s: number;
+  retries: number;
+  max_tokens: number;
+  prompt_version: string;
+  input_model: string;
+  output_model: string;
+  input_schema: JsonSchema;
+  output_schema: JsonSchema;
+  skills?: AgentSkillSet;
+};
+export type AgentCatalogue = { crews: { key: string; name: string; description: string; agents: string[] }[]; agents: AgentDefinition[]; skills_available: boolean };
+export const agentCatalogue = (deps?: AgentDeps) => call<AgentCatalogue>("GET", "/agents", undefined, deps, 8_000);
+
+/** The skill registry (D-177): versioned SKILL.md packages in the agent's image. Text is never edited from the admin. */
+export type RegistrySkill = {
+  name: string;
+  description: string;
+  version: string | null;
+  sha256: string | null;
+  task_kinds: string[];
+  requires: string[];
+  owner: string | null;
+  references: string[];
+  chars: number;
+  valid: boolean;
+  active: boolean;
+  state: { active: boolean; reason: string | null; updated_by: string | null; updated_at: string | null } | null;
+  profiles: string[];
+  issues: { severity: string; code: string; message: string; skill?: string | null }[];
+  agents?: { ref: string; source: "git" | "override"; assigned: boolean }[];
+};
+export type SkillRegistryView = {
+  valid: boolean;
+  states_available: boolean;
+  assignments_available?: boolean;
+  skills: RegistrySkill[];
+  profiles: { key: string; title: string; bind: string[]; skills: string[] }[];
+  agents?: AgentSkillSet[];
+  issues: { severity: string; code: string; message: string; skill?: string | null }[];
+};
+export type SkillAuditRow = { id?: number; actor: string; action: string; skill: string; version: string | null; detail: Record<string, unknown>; at: string };
+export type SkillVersionRow = { name: string; version: string; sha256: string; registered_at: string };
+export type SkillExecutionRow = { run_id: string; crew: string; agent: string; skill: string; source: string; version: string | null; sha256: string | null; status: string; reason: string | null; run_status: string | null; at: string };
+export type SkillPreview = {
+  skill: string;
+  agent: string;
+  valid: boolean;
+  version: string | null;
+  assigned: boolean;
+  decision: { status: string; reason: string | null };
+  rule: string;
+  block: string | null;
+  chars: number;
+  agent_skills: AgentSkillSet;
+  issues: { severity: string; code: string; message: string }[];
+};
+const skillPath = (name: string) => `/skills/registry/${encodeURIComponent(name)}`;
+const qs = (o: Record<string, string | number | null | undefined>) => {
+  const p = new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] != null && e[1] !== "").map(([k, v]) => [k, String(v)]));
+  return p.size ? `?${p}` : "";
+};
+export const skillRegistry = (deps?: AgentDeps) => call<SkillRegistryView>("GET", "/skills/registry", undefined, deps, 8_000);
+export const setSkillActive = (name: string, active: boolean, actor: string, reason: string | null, deps?: AgentDeps) =>
+  call<RegistrySkill["state"] & { name: string }>("POST", `${skillPath(name)}/${active ? "activate" : "deactivate"}`, { actor, reason }, deps);
+export const setSkillAssignment = (name: string, agent: string, assigned: boolean, actor: string, reason: string | null, deps?: AgentDeps) =>
+  call<AgentSkillSet>("POST", `${skillPath(name)}/${assigned ? "assign" : "unassign"}`, { actor, agent, reason }, deps);
+export const resetSkillAssignment = (name: string, agent: string, actor: string, reason: string | null, deps?: AgentDeps) =>
+  call<AgentSkillSet>("POST", `${skillPath(name)}/assignments/${encodeURIComponent(agent)}/reset`, { actor, reason }, deps);
+export const previewSkill = (name: string, agent: string, deps?: AgentDeps) => call<SkillPreview>("POST", `${skillPath(name)}/preview`, { agent }, deps, 8_000);
+export const skillAudit = (q: { skill?: string; limit?: number }, deps?: AgentDeps) => call<{ items: SkillAuditRow[] }>("GET", `/skills/registry/audit${qs(q)}`, undefined, deps, 8_000);
+export const skillVersions = (q: { skill?: string }, deps?: AgentDeps) => call<{ items: SkillVersionRow[] }>("GET", `/skills/registry/versions${qs(q)}`, undefined, deps, 8_000);
+export const skillExecutions = (q: { skill?: string; run_id?: string; limit?: number }, deps?: AgentDeps) => call<{ items: SkillExecutionRow[] }>("GET", `/skills/registry/executions${qs(q)}`, undefined, deps, 8_000);
 
 export type AskTurn = { q: string; a: string };
 /** Optional parts of a sitewide-chat question: earlier turns (follow-ups) and the article the reader has open. */

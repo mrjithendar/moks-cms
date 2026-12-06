@@ -1643,6 +1643,61 @@
    "description": "Runs one crew with edited prompts on the inputs of an earlier run (Crews \u2192 Test run). Saves nothing."
   },
   {
+   "name": "skill_test_flow",
+   "inputs_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "skill": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Skill",
+      "type": "string"
+     },
+     "agent": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Agent",
+      "type": "string"
+     },
+     "input": {
+      "additionalProperties": true,
+      "title": "Input",
+      "type": "object"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     }
+    },
+    "required": [
+     "skill",
+     "agent"
+    ],
+    "title": "SkillTestInput",
+    "type": "object"
+   },
+   "approval_only": false,
+   "schedulable": false,
+   "mcp": false,
+   "crews": [],
+   "flow_step": false,
+   "label": "Skill test run",
+   "categories": [
+    "automation"
+   ],
+   "start": "internal",
+   "description": "Runs one agent once with one registry skill added for that run only, on an input typed on the Skills page (Skills \u2192 Test). Saves nothing."
+  },
+  {
    "name": "custom_flow",
    "inputs_schema": {
     "additionalProperties": false,

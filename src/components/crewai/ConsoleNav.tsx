@@ -6,12 +6,15 @@ import { usePathname } from "next/navigation";
 /**
  * The console is about crews and flows: their configuration, runs and logs. Skills, content sources and the AI & SEO
  * settings have their own places in the AI & SEO menu (the "Skills ↗ / Content ↗ / Settings ↗" links were removed here,
- * 2026-11-24, D-100); run-history settings are under Settings → AI & SEO → Run history.
+ * 2026-11-24, D-100); run-history settings are under Settings → AI & SEO → Run history. Workflows (the editorial
+ * workflows' board) and Agents (the three crews' seven agents) since D-183.
  */
 const TABS = [
   { href: "/admin/crewai", label: "Overview" },
+  { href: "/admin/crewai/workflows", label: "Workflows" },
   { href: "/admin/crewai/flows", label: "Flows" },
   { href: "/admin/crewai/runs", label: "Runs" },
+  { href: "/admin/crewai/agents", label: "Agents" },
   { href: "/admin/crewai/crews", label: "Crews" },
   { href: "/admin/crewai/reports", label: "Reports" },
   { href: "/admin/crewai/categories", label: "Categories" },

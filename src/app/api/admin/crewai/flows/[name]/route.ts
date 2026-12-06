@@ -2,7 +2,7 @@ import { z } from "zod";
 import { agentApiError } from "@/lib/crewai/agent-http";
 import { getItem } from "@/lib/crewai/catalog";
 import { START_LABELS } from "@/lib/crewai/catalog-shared";
-import { flowInfo, rerunBlocked } from "@/lib/crewai/flows";
+import { flowInfo, rerunBlocked, TEST_FLOWS } from "@/lib/crewai/flows";
 import { kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute } from "@/lib/seo-intel/http";
 
@@ -27,8 +27,8 @@ export const POST = seoRoute<{ name: string }>("crewai-flow-run", { mutating: tr
   if (row && !row.enabled) throw new SeoApiError(`${row.label} is switched off${row.disabledReason ? `: ${row.disabledReason}` : ""}.`, 409, "not_startable");
   if (!row && flowInfo(p.name).group === "Other") throw new SeoApiError("Unknown flow.", 404, "not_found");
   const blocked =
-    p.name === "crew_test_flow"
-      ? "Start a crew test run from Crews → Test run."
+    TEST_FLOWS[p.name]
+      ? TEST_FLOWS[p.name]
       : row?.start === "manual"
         ? null
         : row?.start

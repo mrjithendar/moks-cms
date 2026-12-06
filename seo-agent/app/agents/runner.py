@@ -56,6 +56,7 @@ from ..tools import ToolContext, ToolError, data_block
 from ..tracing import current_ids, span
 from .aliases import resolve_alias
 from .catalogue import AgentSpec, Seen, get_agent, norm, shape
+from .executions import record_execution
 
 log = logging.getLogger("seo_agent.agents")
 
@@ -489,6 +490,12 @@ async def run_agent(
             sp.set_status(trace.Status(trace.StatusCode.ERROR, budget.scope if budget is not None else (failure.error.code if failure else status)))
             sp.set_attribute("agent.error", (str(budget) if budget is not None else (failure.error.message if failure else status))[:300])
         _record(spec, meta, failure, budget)
+        # The durable row behind the admin's Agents page (D-183, app/agents/executions.py); never fails the execution.
+        await record_execution(
+            meta,
+            "budget" if budget is not None else (failure.error.code if failure is not None else None),
+            budget.detail if budget is not None else (failure.error.message if failure is not None else None),
+        )
 
     if budget is not None:
         raise AgentBudgetExceeded(budget, meta) from budget

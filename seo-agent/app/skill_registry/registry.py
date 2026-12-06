@@ -17,6 +17,13 @@ system prompt. An admin skill with a registry skill's name is left out (CrewAI k
 After the run, `rows` + `record` write one crew_skill_executions row per agent and skill: loaded (exact version and
 sha256), skipped or failed, with the reason and the run's status.
 
+Assignments an admin changes (D-183, owner 2026-12-06: the database wins over the YAML) are read per run like the
+activation states, with the same fail-closed rule: never read → registry skills are left out; else the last known.
+An agent with an override gets its own profile (`override:<crew>.<agent>`): its YAML skills, plus the ones assigned to
+it, minus the ones taken away; a `<crew>.*` bind that covers it is spelled out agent by agent, so the others keep
+theirs. A skill test run (skill_test_flow) adds the skill under test to one agent for that run only (`FORCED`), even
+while the skill is deactivated; its files are checked like any other.
+
 Agents cannot change their skills: the text comes only from package files in the image (read-only root file system),
 is held in frozen objects, is re-hashed against the loaded hash before every run, and must match the hash the lock
 file and the version history recorded for its version. Nothing here writes a skill's text, and no crew tool reaches
@@ -28,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import hashlib
 import logging
 from collections.abc import Iterable
@@ -38,15 +46,33 @@ from typing import Any
 from ..crews.skills import MAX_CHARS_PER_AGENT, MAX_PER_AGENT, AgentSkill
 from . import assignments as assignments_mod
 from . import lock as lock_mod
-from .assignments import Profile
+from .assignments import Profile, SkillPin
 from .package import SKILLS_DIR, TASK_KINDS, Issue, SkillPackage, dependency_order, digest, discover
-from .store import MAX_ACTOR, MAX_LIST, MAX_REASON, ExecutionRow, MemorySkillStore, Registration, SkillState, SkillStore
+from .store import MAX_ACTOR, MAX_LIST, MAX_REASON, AssignmentOverride, ExecutionRow, MemorySkillStore, Registration, SkillState, SkillStore
 
 log = logging.getLogger("seo_agent.skills")
 
 STATE_TIMEOUT_S = 5.0
 RECORD_TIMEOUT_S = 10.0
 SYSTEM_ACTOR = "seo-agent"
+
+# (agent ref, skill name) pairs a skill test run adds for that run only (app/flows/skill_test.py), activation aside.
+FORCED: contextvars.ContextVar[tuple[tuple[str, str], ...]] = contextvars.ContextVar("skill_registry_forced", default=())
+
+
+class AssignmentError(ValueError):
+    """An assignment change the registry refuses (unknown agent, a missing dependency, over a per-agent limit)."""
+
+
+def catalogue_refs() -> list[str]:
+    """Every Phase 3 agent's "<crew>.<agent>" (app/agents/catalogue.py), the agents skills are assigned to."""
+    from ..agents import AGENTS
+
+    return sorted(a.ref for a in AGENTS.values())
+
+
+def crew_refs(crew: str) -> list[str]:
+    return [r for r in catalogue_refs() if r.startswith(f"{crew}.")]
 
 
 class UnknownSkill(KeyError):
@@ -106,6 +132,7 @@ class SkillRegistry:
         self.root, self.assignments_path, self.lock_path = root, assignments_path, lock_path
         self.store: SkillStore = store if store is not None else MemorySkillStore()
         self._last_states: dict[str, SkillState] | None = None
+        self._last_overrides: dict[tuple[str, str], AssignmentOverride] | None = None
         self._integrity_reported: set[tuple[str, str]] = set()
         self._pending: set[asyncio.Task[None]] = set()
         self.reload()
@@ -200,6 +227,191 @@ class SkillRegistry:
         self._last_states = states
         return states
 
+    async def _overrides(self) -> dict[tuple[str, str], AssignmentOverride] | None:
+        try:
+            rows = await asyncio.wait_for(self.store.assignments(), timeout=STATE_TIMEOUT_S)
+        except Exception as e:
+            log.warning(
+                "skill assignment overrides unavailable" + ("; using the last known ones" if self._last_overrides is not None else "; registry skills are left out of this run"),
+                extra={"event": "skill_assignments_unavailable", "error": type(e).__name__},
+            )
+            return self._last_overrides
+        self._last_overrides = rows
+        return rows
+
+    # --- assignments: the YAML, then an admin's overrides (D-183) ------------------------------------------------------
+
+    def assignable_agents(self) -> list[str]:
+        """The agents an admin may assign skills to: every Phase 3 agent, and any agent the YAML names by its key."""
+        explicit = {b for p in self.profiles for b in p.bind if not b.endswith(".*")}
+        return sorted(set(catalogue_refs()) | explicit)
+
+    def git_pins(self, ref: str) -> list[SkillPin]:
+        """The YAML's skills for one agent, in prompt order (every profile that binds it; first listing wins)."""
+        crew, _, agent = ref.partition(".")
+        out: list[SkillPin] = []
+        for p in self.profiles:
+            if p.binds(crew, agent):
+                out += [pin for pin in p.skills if all(x.name != pin.name for x in out)]
+        return out
+
+    def effective_pins(self, ref: str, overrides: dict[tuple[str, str], AssignmentOverride]) -> list[SkillPin]:
+        """One agent's skills after the overrides: the YAML's, minus those taken away, plus those assigned."""
+        pins = [pin for pin in self.git_pins(ref) if not ((o := overrides.get((pin.name, ref))) is not None and not o.assigned)]
+        for (skill, r), o in sorted(overrides.items()):
+            if r == ref and o.assigned and all(p.name != skill for p in pins):
+                pins.append(SkillPin(skill))
+        return pins
+
+    def effective_profiles(self, overrides: dict[tuple[str, str], AssignmentOverride]) -> list[Profile]:
+        touched = sorted({r for (_s, r) in overrides})
+        if not touched:
+            return list(self.profiles)
+        out: list[Profile] = []
+        for p in self.profiles:
+            bind: list[str] = []
+            for b in p.bind:
+                crew, _, agent = b.partition(".")
+                if agent == "*" and any(r.startswith(f"{crew}.") for r in touched) and crew_refs(crew):
+                    bind += [r for r in crew_refs(crew) if r not in touched]  # spelled out, so the overridden agent drops out
+                elif b not in touched:
+                    bind.append(b)
+            if bind:
+                out.append(Profile(p.key, p.title, tuple(dict.fromkeys(bind)), p.skills))
+        for ref in touched:
+            pins = self.effective_pins(ref, overrides)
+            if pins:
+                out.append(Profile(f"override:{ref}", f"{ref} (changed in the admin)", (ref,), tuple(pins)))
+        return out
+
+    def _check_agent(self, agent: Any) -> str:
+        ref = str(agent or "").strip()
+        if ref not in self.assignable_agents():
+            raise AssignmentError(f"unknown agent {ref!r}; known: {', '.join(self.assignable_agents())}")
+        crew, _, _a = ref.partition(".")
+        if any(f"{crew}.*" in p.bind for p in self.profiles) and not crew_refs(crew):
+            raise AssignmentError(f"{ref}: its crew is assigned as a whole in skill_assignments.yaml ({crew}.*); change that file instead")
+        return ref
+
+    def _check_set(self, ref: str, pins: list[SkillPin]) -> None:
+        """A changed skill set for one agent: every dependency present, within the per-agent limits."""
+        names = {p.name for p in pins}
+        usable = [self.packages[p.name] for p in pins if p.name in self.packages]
+        for pkg in usable:
+            missing = [d for d in pkg.requires if d not in names]
+            if missing:
+                raise AssignmentError(f"{pkg.name} requires {', '.join(missing)}, which {ref} would not have: assign it first, or take {pkg.name} away too")
+        if len(usable) > MAX_PER_AGENT:
+            raise AssignmentError(f"{ref} would have {len(usable)} skills; an agent gets at most {MAX_PER_AGENT}")
+        chars = sum(len(u.instructions) for u in usable)
+        if chars > MAX_CHARS_PER_AGENT:
+            raise AssignmentError(f"{ref} would have {chars:,} characters of skills; an agent gets at most {MAX_CHARS_PER_AGENT:,}")
+
+    async def _current_overrides(self) -> dict[tuple[str, str], AssignmentOverride]:
+        rows = await asyncio.wait_for(self.store.assignments(), timeout=STATE_TIMEOUT_S)  # a write needs the real state
+        self._last_overrides = rows
+        return dict(rows)
+
+    async def set_assignment(self, name: str, agent: Any, assigned: bool, actor: Any, reason: Any = None) -> dict[str, Any]:
+        """Assign a skill to one agent, or take it away, over the YAML; audited. Matching the YAML again removes the
+        override. Refused (AssignmentError) when it would break a dependency or a per-agent limit."""
+        if name not in self.found:
+            raise UnknownSkill(name)
+        if assigned and name not in self.packages:
+            raise AssignmentError(f"{name} is not valid ({self._why_unavailable(name)}), so it cannot be assigned")
+        ref = self._check_agent(agent)
+        who = " ".join(str(actor or "").split())[:MAX_ACTOR]
+        if not who:
+            raise ValueError("actor is required")
+        why = " ".join(str(reason or "").split())[:MAX_REASON] or None
+        overrides = await self._current_overrides()
+        in_git = any(p.name == name for p in self.git_pins(ref))
+        after = dict(overrides)
+        if assigned == in_git:
+            after.pop((name, ref), None)
+        else:
+            after[(name, ref)] = AssignmentOverride(name, ref, assigned)
+        self._check_set(ref, self.effective_pins(ref, after))
+        pkg = self.packages.get(name)
+        version = pkg.version if pkg else None
+        if assigned == in_git:  # back to what the YAML says: no override row
+            await self.store.clear_assignment(name, ref, who, why, version, action="assigned" if assigned else "unassigned")
+        else:
+            await self.store.set_assignment(name, ref, assigned, who, why, version)
+        self._last_overrides = None
+        log.info(
+            f"skill {name} {'assigned to' if assigned else 'taken from'} {ref} by {who}" + (f": {why}" if why else ""),
+            extra={"event": "skill_assigned" if assigned else "skill_unassigned", "skill": name, "agent": ref, "actor": who},
+        )
+        return await self.agent_view(ref)
+
+    async def reset_assignment(self, name: str, agent: Any, actor: Any, reason: Any = None) -> dict[str, Any]:
+        """Drop an admin's override of one skill for one agent: the YAML decides again. Audited (assignment_reset)."""
+        if name not in self.found:
+            raise UnknownSkill(name)
+        ref = self._check_agent(agent)
+        who = " ".join(str(actor or "").split())[:MAX_ACTOR]
+        if not who:
+            raise ValueError("actor is required")
+        why = " ".join(str(reason or "").split())[:MAX_REASON] or None
+        overrides = await self._current_overrides()
+        if (name, ref) in overrides:
+            after = {k: v for k, v in overrides.items() if k != (name, ref)}
+            self._check_set(ref, self.effective_pins(ref, after))
+            pkg = self.packages.get(name)
+            await self.store.clear_assignment(name, ref, who, why, pkg.version if pkg else None)
+            self._last_overrides = None
+            log.info(f"skill {name} for {ref} reset to skill_assignments.yaml by {who}", extra={"event": "skill_assignment_reset", "skill": name, "agent": ref, "actor": who})
+        return await self.agent_view(ref)
+
+    async def agent_view(self, ref: str, overrides: dict[tuple[str, str], AssignmentOverride] | None = None) -> dict[str, Any]:
+        """One agent's skills: from the YAML, changed in the admin, and what it gets (before activation and relevance)."""
+        if overrides is None:
+            overrides = await self._overrides() or {}
+        git = [p.name for p in self.git_pins(ref)]
+        effective = self.effective_pins(ref, overrides)
+        rows = []
+        for pin in effective:
+            o = overrides.get((pin.name, ref))
+            pkg = self.packages.get(pin.name)
+            rows.append({"name": pin.name, "source": "override" if o is not None else "git", "version": pkg.version if pkg else None, "chars": len(pkg.instructions) if pkg else 0, **({"override": o.as_dict()} if o else {})})
+        removed = [{"name": skill, "override": o.as_dict()} for (skill, r), o in sorted(overrides.items()) if r == ref and not o.assigned]
+        return {
+            "agent": ref,
+            "git": git,
+            "skills": rows,
+            "removed": removed,
+            "chars": sum(r["chars"] for r in rows),
+            "limits": {"skills": MAX_PER_AGENT, "chars": MAX_CHARS_PER_AGENT},
+        }
+
+    async def preview(self, name: str, agent: Any) -> dict[str, Any]:
+        """What one agent would be given of one skill, without a model call: whether it gets it now and why, and the
+        exact text that goes into its instructions."""
+        if name not in self.found:
+            raise UnknownSkill(name)
+        ref = self._check_agent(agent)
+        pkg = self.packages.get(name)
+        plan = await self._plan(frozenset())
+        crew, _, key = ref.partition(".")
+        decision = next((d for d in plan.decisions if d.skill == name and _binds(d.bind, crew, key)), None)
+        view = await self.agent_view(ref)
+        from ..crews.skills import SKILLS_RULE
+
+        return {
+            "skill": name,
+            "agent": ref,
+            "valid": pkg is not None,
+            "version": pkg.version if pkg else None,
+            "assigned": any(s["name"] == name for s in view["skills"]),
+            "decision": {"status": decision.status, "reason": decision.reason} if decision else {"status": "not_assigned", "reason": f"{name} is not assigned to {ref}"},
+            "rule": SKILLS_RULE,
+            "block": f'<skill name="{pkg.name}">\n{pkg.instructions}\n</skill>' if pkg else None,
+            "chars": len(pkg.instructions) if pkg else 0,
+            "agent_skills": view,
+            "issues": [i.as_dict() for i in self.issues if i.skill == name],
+        }
+
     # --- one crew run -------------------------------------------------------------------------------------------------
 
     async def _verified(self, pkg: SkillPackage) -> bool:
@@ -224,7 +436,17 @@ class SkillRegistry:
             return RunPlan(tags=tagset)
 
     async def _plan(self, tags: frozenset[str]) -> RunPlan:
-        if not self.profiles:
+        forced = FORCED.get()
+        overrides = await self._overrides() if (self.profiles or forced) else {}
+        if overrides is not None and forced:
+            overrides = dict(overrides)
+            for ref, skill in forced:  # a test run's skill (and what it requires), for this run only
+                pkg = self.packages.get(skill)
+                for n in [skill, *(pkg.requires if pkg else ())]:
+                    overrides[(n, ref)] = AssignmentOverride(n, ref, True, "skill test run", SYSTEM_ACTOR)
+        profiles = self.effective_profiles(overrides) if overrides is not None else list(self.profiles)
+        forced_in = {f"override:{ref}": {n for r, s in forced if r == ref for n in [s, *(self.packages[s].requires if s in self.packages else ())]} for ref, _s in forced}
+        if not profiles:
             return RunPlan(tags=tags)
         asked = {t.split(":", 1)[1] for t in tags if t.startswith("task:")}
         kinds = asked & TASK_KINDS
@@ -238,7 +460,7 @@ class SkillRegistry:
         decisions: list[Decision] = []
         bound: dict[str, set[str]] = {}
         order: list[str] = []
-        for p in self.profiles:
+        for p in profiles:
             status: dict[str, tuple[str, str]] = {}
             usable: dict[str, SkillPackage] = {}
             for pin in p.skills:
@@ -249,11 +471,11 @@ class SkillRegistry:
                 if not pin.satisfied_by(pkg.version):
                     status[pin.name] = ("failed", f"pinned to {pin.pin}, installed {pkg.version}")
                     continue
-                if states is None:
-                    status[pin.name] = ("skipped", "activation state unavailable")
+                if states is None or overrides is None:
+                    status[pin.name] = ("skipped", "activation state unavailable" if states is None else "assignment overrides unavailable")
                     continue
                 st = states.get(pin.name)
-                if st is not None and not st.active:
+                if st is not None and not st.active and pin.name not in forced_in.get(p.key, ()):
                     status[pin.name] = ("skipped", "deactivated" + (f" by {st.updated_by}" if st.updated_by else "") + (f": {st.reason}" if st.reason else ""))
                     continue
                 if pin.name not in verified:
@@ -407,11 +629,22 @@ class SkillRegistry:
             entry["profiles"] = [p.key for p in self.profiles if any(s.name == name for s in p.skills)]
             entry["issues"] = [i.as_dict() for i in self.issues if i.skill == name]
             skills.append(entry)
+        overrides = await self._overrides()
+        agents = [await self.agent_view(ref, overrides or {}) for ref in self.assignable_agents()]
+        for entry in skills:  # per skill, the agents it reaches and where that comes from (D-183)
+            entry["agents"] = [
+                {"ref": a["agent"], "source": row["source"], "assigned": True}
+                for a in agents
+                for row in a["skills"]
+                if row["name"] == entry["name"]
+            ] + [{"ref": a["agent"], "source": "override", "assigned": False} for a in agents for r in a["removed"] if r["name"] == entry["name"]]
         return {
             "valid": self.valid,
             "states_available": states is not None,
+            "assignments_available": overrides is not None,
             "skills": skills,
             "profiles": [p.summary() for p in self.profiles],
+            "agents": agents,
             "issues": [i.as_dict() for i in self.issues],
         }
 

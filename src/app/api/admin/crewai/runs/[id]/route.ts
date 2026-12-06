@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rerunBlocked } from "@/lib/crewai/flows";
+import { flowInfo, rerunBlocked } from "@/lib/crewai/flows";
 import { runDetail } from "@/lib/crewai/runs";
 import { ACTIVE_STATUSES } from "@/lib/crewai/flows";
 import { AgentError, cancelRun, kickoff, retryRun, type FlowName } from "@/lib/seo-agent/client";
@@ -7,11 +7,14 @@ import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
+const RETRYABLE = ["retrying", "failed", "timed_out", "cancelled"];
+
 const action = z.discriminatedUnion("action", [
   // Inputs are checked by the agent against the flow's own input model (422 with the reason when they do not fit).
   z.object({ action: z.literal("rerun"), inputs: z.record(z.string(), z.unknown()).optional() }),
   z.object({ action: z.literal("cancel") }),
-  // D-176: a run waiting to retry starts its next attempt now.
+  // D-176: a run waiting to retry starts its next attempt now; D-183: a failed, timed-out or cancelled run starts once more
+  // as a new run with the same inputs, linked to it (the agent's POST /flows/runs/{id}/retry).
   z.object({ action: z.literal("retry") }),
 ]);
 
@@ -30,7 +33,8 @@ export const GET = seoRoute<{ id: string }>("crewai-run", {}, async (_req, _ctx,
 /**
  * POST /api/admin/crewai/runs/{id} — {action: "rerun", inputs?} starts the run's flow again as a manual run (same inputs
  * unless edited); {action: "cancel"} stops a queued, running or retrying run; {action: "retry"} starts a retrying run's next
- * attempt now (D-176). All go through the SEO agent and are audit-logged.
+ * attempt now (D-176), or a failed, timed-out or cancelled run once more as a new linked run (D-183, Workflows). All go
+ * through the SEO agent and are audit-logged.
  * Drafting, publish and per-story news runs are not started from here (lib/crewai/flows.ts rerunBlocked).
  */
 export const POST = seoRoute<{ id: string }>("crewai-run-action", { mutating: true, rate: { max: 20, windowSeconds: 600 } }, async (_req, ctx, p) => {
@@ -48,11 +52,16 @@ export const POST = seoRoute<{ id: string }>("crewai-run-action", { mutating: tr
     }
   }
   if (b.action === "retry") {
-    if (run.status !== "retrying") throw new SeoApiError("Only a run waiting to retry can be retried now; re-run a finished run instead.", 409, "not_retrying");
+    if (!RETRYABLE.includes(run.status)) throw new SeoApiError("Only a run waiting to retry, or one that failed, timed out or was cancelled, can be retried; re-run a succeeded run instead.", 409, "not_retrying");
+    // A new run follows the flow's start rules, like a re-run (drafting and publish runs start from their own pages). A
+    // flow this console's list does not know yet (a workflow newer than it) is left to the agent, which refuses an
+    // approval-only, console-only or unknown flow itself (seo-agent app/flows check_kickoff).
+    const blocked = run.status === "retrying" || flowInfo(run.flow).group === "Other" ? null : rerunBlocked(run.flow);
+    if (blocked) throw new SeoApiError(blocked, 409, "not_rerunnable");
     try {
       const r = await retryRun(run.runId, ctx.actor.label);
-      await ctx.audit("crewai.retry", run.runId, { flow: run.flow, number: run.number, attempt: run.execution.attempt + 1 });
-      return json({ runId: r.run_id, status: r.status });
+      await ctx.audit("crewai.retry", run.runId, { flow: run.flow, number: run.number, status: run.status, attempt: run.execution.attempt + 1, newRunId: r.run_id === run.runId ? null : r.run_id, existing: r.existing ?? false });
+      return json({ runId: r.run_id, status: r.status, existing: r.existing ?? false }, r.run_id !== run.runId && !r.existing ? 202 : 200);
     } catch (e) {
       agentError(e);
     }

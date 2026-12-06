@@ -75,6 +75,7 @@ export const FLOWS: FlowInfo[] = [
   F("backup_flow", "Website backup", "Maintenance", "yes", "Has the web app make a complete backup of the site (every database table, every file in the bucket, configuration, a signed manifest and checksums), follows it until it is verified, and reports the archive, its size and where it is stored (Admin → Backups). The web app builds and checks the archive; no model is called."),
   F("seo_ml_flow", "ML models", "Maintenance", "yes", "Retrains the SEO models (decay, query clusters, intent, priority, related articles)."),
   F("crew_test_flow", "Crew test run", "Maintenance", "yes", "Runs one crew with edited prompts on the inputs of an earlier run (Crews → Test run, like Jenkins Replay). Saves nothing."),
+  F("skill_test_flow", "Skill test run", "Maintenance", "yes", "Runs one agent once with one registry skill added for that run only, on an input typed on the Skills page (Skills → Test). Saves nothing."),
 ];
 
 /**
@@ -148,6 +149,12 @@ export function flowInfo(name: string): FlowInfo {
 }
 
 export const flowLabel = (name: string) => flowInfo(name).label;
+
+/** Test runs start from their own page, with their own inputs, never from a flow's Run with parameters. */
+export const TEST_FLOWS: Readonly<Record<string, string>> = {
+  crew_test_flow: "Start a crew test run from Crews → Test run.",
+  skill_test_flow: "Start a skill test run from Skills → Test.",
+};
 
 /** Why a run of this flow cannot be started from the console (null: it can). */
 export function rerunBlocked(name: string): string | null {

@@ -7,6 +7,7 @@
 - `MCP_KICKOFF_ALLOWLIST`: what the admin MCP `kickoff_flow` tool may start. Never publish_flow.
 - `CRON_FLOWS`: what a schedule may start (app/schedules.py, the CrewAI console's Schedules).
 - `crew_test_flow`: the console's Test run of a crew configuration (app/flows/crew_test.py); started by an admin only.
+- `skill_test_flow`: the Skills page's Test of one registry skill on one agent (app/flows/skill_test.py); an admin only.
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .schedule_topic import ScheduleTopicFlow, ScheduleTopicInput
 from .seo_intel import SeoIntelSyncFlow
+from .skill_test import SkillTestFlow, SkillTestInput
 from .validate_calendar_topic import ValidateCalendarTopicFlow, ValidateCalendarTopicInput
 from .validate_calendar_topic import lock_target as _topics
 from .weekly import WeeklyRecommendationsFlow
@@ -141,6 +143,8 @@ SPECS: dict[str, FlowSpec] = {
     "news_train_flow": FlowSpec("news_train_flow", NewsTrainFlow.create, NEWS_INPUTS["news_train_flow"], _site),
     # CrewAI console (D-98): a crew configuration's test run on an earlier run's inputs. One at a time per crew.
     "crew_test_flow": FlowSpec("crew_test_flow", CrewTestFlow.create, CrewTestInput, lambda i: f"crew:{i['crew']}"),
+    # Skills page (D-183): one registry skill tested on one agent, for that run only. One at a time per skill.
+    "skill_test_flow": FlowSpec("skill_test_flow", SkillTestFlow.create, SkillTestInput, lambda i: f"skill:{i['skill']}"),
     # Custom flows made in the admin (crew-jobs plan PR 6): one interpreter, one active run per custom flow.
     "custom_flow": FlowSpec("custom_flow", CustomFlow.create, CustomFlowInput, lambda i: f"custom:{i['flow']}"),
 }
@@ -154,7 +158,7 @@ MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "ne
 CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
-MANUAL_ONLY = frozenset({"crew_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
+MANUAL_ONLY = frozenset({"crew_test_flow", "skill_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
 
 
 def check_kickoff(name: str, triggered_by: str) -> None:
@@ -269,6 +273,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "video_generation_flow": {"label": "Video generation", "categories": ["content", "ai"], "start": "manual", "description": "The Visual crew writes the prompt for a short clip; LiteLLM's video model makes it and the web app saves it to the media library. Media → Generate and the editor start it."},
     "seo_ml_flow": {"label": "ML models", "categories": ["ai", "seo"], "start": "manual", "description": "Retrains the SEO models (decay, query clusters, intent, priority, related articles)."},
     "crew_test_flow": {"label": "Crew test run", "categories": ["automation"], "start": "internal", "description": "Runs one crew with edited prompts on the inputs of an earlier run (Crews → Test run). Saves nothing."},
+    "skill_test_flow": {"label": "Skill test run", "categories": ["automation"], "start": "internal", "description": "Runs one agent once with one registry skill added for that run only, on an input typed on the Skills page (Skills → Test). Saves nothing."},
 }
 
 CREW_CATEGORIES: dict[str, list[str]] = {

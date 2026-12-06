@@ -184,8 +184,10 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   // The flows (content flows, custom and built-in) and the crews they run, their runs, the models and data. No jobs
   // since 2026-11-23: a crew job is a content flow, under Flows. Its settings are in Settings since 2026-11-26.
   ["/admin/crewai", { group: "ai", title: "CrewAI console", heading: "Flows & crews" }],
+  ["/admin/crewai/workflows", { group: "ai", title: "Workflows" }],
   ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
   ["/admin/crewai/runs", { group: "ai", title: "Runs" }],
+  ["/admin/crewai/agents", { group: "ai", title: "Agents" }],
   ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
   ["/admin/crewai/reports", { group: "ai", title: "CrewAI reports" }],
   ["/admin/crewai/categories", { group: "ai", title: "Categories" }],

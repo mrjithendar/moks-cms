@@ -69,6 +69,38 @@ function artifacts(run: RunDetail): { label: string; href: string }[] {
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** A skill test run's output (skill_test_flow, D-183): whether the skill reached the agent, and what the agent answered. */
+function SkillTestResult({ run }: { run: RunDetail }) {
+  const skill = text(run.inputs.skill);
+  const agent = text(run.inputs.agent);
+  const r = (run.outputs.result && typeof run.outputs.result === "object" ? run.outputs.result : {}) as Record<string, unknown>;
+  const meta = (r.metadata && typeof r.metadata === "object" ? r.metadata : {}) as Record<string, unknown>;
+  const error = (r.error && typeof r.error === "object" ? r.error : null) as { code?: string; message?: string } | null;
+  const skills = Array.isArray(meta.skills) ? meta.skills.map(String) : [];
+  const loaded = skills.some((x) => x.startsWith(`${skill}@`));
+  const live = run.status === "queued" || run.status === "running";
+  return (
+    <section aria-labelledby="skill-test-h" className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="skill-test-h" className="text-base font-semibold text-fg">Test of {skill} on {agent}</h2>
+        <p className="text-sm text-fg-muted">
+          <Link className="hover:underline" href={`/admin/automation/skills/registry/${skill}`}>the skill</Link> · <Link className="hover:underline" href={`/admin/crewai/agents/${agent}`}>the agent</Link>
+        </p>
+      </div>
+      <p className="text-xs text-fg-subtle">The skill was added for this run only. Nothing from a test run is saved: no assignment, topic, draft or article.</p>
+      {live ? <p className="text-sm text-fg-muted">Running… the agent&apos;s answer appears here when it finishes.</p> : null}
+      {!live && typeof r.status === "string" && (
+        <p className="text-sm text-fg">
+          Agent {r.status === "completed" ? "completed" : <strong className="text-danger">{String(r.status)}</strong>} · the skill {loaded ? "was in its instructions" : <strong className="text-danger">was not in its instructions</strong>}
+          {skills.length ? <span className="text-fg-muted"> ({skills.join(", ")})</span> : null}
+          {error ? <span className="block text-danger">{error.code}: {error.message}</span> : null}
+        </p>
+      )}
+      {r.output != null && <pre className="max-h-[32rem] overflow-auto rounded-lg border border-line bg-surface-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">{JSON.stringify(r.output, null, 2)}</pre>}
+    </section>
+  );
+}
+
 /** A crew test run's output (crew_test_flow, outputs.result): the text or JSON the crew produced, never saved anywhere. */
 function CrewTestResult({ run }: { run: RunDetail }) {
   const crew = text(run.inputs.crew);
@@ -298,6 +330,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
           </section>
 
           {run.flow === "crew_test_flow" && <CrewTestResult run={run} />}
+          {run.flow === "skill_test_flow" && <SkillTestResult run={run} />}
 
           {content && <ContentRunPanel id={run.runId} detail={content} />}
 

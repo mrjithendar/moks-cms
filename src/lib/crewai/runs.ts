@@ -48,11 +48,11 @@ export type RunRow = {
 };
 
 // A job flow's result always carries the job's correlation id; other flows' `result` (a crew test's output) never counts.
-const RUN_COLS = sql`r.run_id, r.flow_name, r.run_number, r.target_id, r.draft_id, r.status, r.current_step, r.outputs->>'outcome' as outcome, r.error, r.tokens, r.cost_usd, r.triggered_by, r.actor, r.correlation_id, r.started_at, r.finished_at,
+export const RUN_COLS = sql`r.run_id, r.flow_name, r.run_number, r.target_id, r.draft_id, r.status, r.current_step, r.outputs->>'outcome' as outcome, r.error, r.tokens, r.cost_usd, r.triggered_by, r.actor, r.correlation_id, r.started_at, r.finished_at,
   case when r.outputs->'result'->>'correlationId' is not null then r.outputs->'result'->>'error' end as job_note,
   case when r.outputs->'result'->>'correlationId' is not null and jsonb_typeof(r.outputs->'result'->'costUsd') = 'number' then (r.outputs->'result'->>'costUsd')::float8 end as job_cost_usd`;
 
-function toRun(r: Record<string, unknown>): RunRow {
+export function toRun(r: Record<string, unknown>): RunRow {
   return {
     runId: String(r.run_id),
     flow: String(r.flow_name),

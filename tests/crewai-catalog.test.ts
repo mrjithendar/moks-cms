@@ -73,7 +73,7 @@ describe("migration 0041", () => {
     expect(flows.find((f) => f.key === "gsc_sync_flow")).toMatchObject({ label: "Search Console sync", definition: "code", flowName: "gsc_sync_flow", categories: ["seo", "automation"], start: "manual" });
     expect(flows.find((f) => f.key === "publish_flow")?.start).toBe("approval");
     expect(flows.map((f) => f.key)).not.toEqual(expect.arrayContaining(["custom_flow"]));
-    expect(flows.some((f) => ["custom_flow", "news_job_flow", "crew_test_flow"].includes(f.key))).toBe(false);
+    expect(flows.some((f) => ["custom_flow", "news_job_flow", "crew_test_flow", "skill_test_flow"].includes(f.key))).toBe(false);
     expect((await catalog.listCategories(db)).map((c) => c.slug)).toEqual(["seo", "content", "ai", "automation", "research", "monitoring", "custom"]);
   });
 
