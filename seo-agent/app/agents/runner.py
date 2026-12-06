@@ -390,7 +390,7 @@ async def _vision_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, mete
 
 
 async def run_agent(
-    agent: str,
+    agent: str | AgentSpec,
     payload: BaseModel | dict[str, Any],
     deps: AgentDeps,
     *,
@@ -401,9 +401,15 @@ async def run_agent(
     retries: int | None = None,
 ) -> AgentResult[Any]:
     """Run one agent once (plus retries of a transient failure). `agent`: its key ("strategist") or ref
-    ("editorial_intelligence.strategist"). `payload`: its input model, or a dict validated against it. `model`: a LiteLLM
-    alias for this execution only. `tags`: the run's skill tags (app/crews/skills.py)."""
-    spec = get_agent(agent)
+    ("editorial_intelligence.strategist"), or a task variant of a catalogue agent (an AgentSpec with the same crew and key,
+    e.g. app/agents/performance.py: the agent's identity, skills, model setting and limits, with another task, input and
+    output). `payload`: its input model, or a dict validated against it. `model`: a LiteLLM alias for this execution
+    only. `tags`: the run's skill tags (app/crews/skills.py)."""
+    if isinstance(agent, AgentSpec):
+        get_agent(agent.ref)  # a variant must be of a catalogue agent (UnknownAgent otherwise)
+        spec = agent
+    else:
+        spec = get_agent(agent)
     settings = deps.settings
     alias = resolve_alias(spec.ref, spec.tier, settings, model)
     timeout = int(timeout_s) if timeout_s else agent_timeout(spec, settings)

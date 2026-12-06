@@ -59,6 +59,7 @@ from .news import (
     NewsTrainFlow,
 )
 from .optimize_article import OptimizeArticleFlow
+from .performance_audit import ContentPerformanceAuditFlow, PerformanceAuditInput
 from .promotion import ContentIdeasFlow, PromotionFlow
 from .publish import PublishFlow
 from .quality import EditorialQualityFlow, QualityInput, VisualAuditorFlow
@@ -69,6 +70,7 @@ from .rag_reindex import RagReindexFlow
 from .report import ReportFlow
 from .schedule_topic import ScheduleTopicFlow, ScheduleTopicInput
 from .seo_intel import SeoIntelSyncFlow
+from .seo_strategy import SeoStrategistFlow, SeoStrategyInput
 from .skill_test import SkillTestFlow, SkillTestInput
 from .validate_calendar_topic import ValidateCalendarTopicFlow, ValidateCalendarTopicInput
 from .validate_calendar_topic import lock_target as _topics
@@ -146,6 +148,9 @@ SPECS: dict[str, FlowSpec] = {
     "editorial_quality_flow": FlowSpec("editorial_quality_flow", EditorialQualityFlow.create, QualityInput, _quality_editorial),
     # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
     "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
+    # Performance intelligence (D-182): recommendation-only. One strategy run at a time; one audit run per window.
+    "seo_strategist_flow": FlowSpec("seo_strategist_flow", SeoStrategistFlow.create, SeoStrategyInput, _site),
+    "content_performance_audit_flow": FlowSpec("content_performance_audit_flow", ContentPerformanceAuditFlow.create, PerformanceAuditInput, lambda i: f"window:{i['window_days']}"),
     # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
@@ -166,7 +171,7 @@ APPROVAL_ONLY = frozenset({"publish_flow"})
 # flows write the same calendar draft new_article_flow would.
 DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow", "content_research_agent_flow", "draft_topic_flow")
 MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
-CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
+CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "seo_strategist_flow", "content_performance_audit_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
 MANUAL_ONLY = frozenset({"crew_test_flow", "skill_test_flow"})  # started by a person in the console: never by a schedule, a flow or MCP
@@ -273,6 +278,8 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at scheduling against what the articles achieved. A model is activated only when it ranks held-out articles better than the fixed ranking weights; it is reported, scheduling always uses the weights. No model call; nothing is changed or published."},
     "visual_auditor_flow": {"label": "Visual audit", "categories": ["content", "ai"], "start": "internal", "description": "The Visual Auditor (cms-vision, with the image-seo and technical-diagram-review skills) looks at every image file of a draft: relevance to the article and its section, accuracy, alt text, caption, sharpness, crop, shape, legibility and, for diagrams, whether they say what the article says. It reports per image; an image it could not judge is unverified, never passed. It never changes an image or a post. Started by the web app's quality check run."},
     "editorial_quality_flow": {"label": "Editorial quality review", "categories": ["content", "ai"], "start": "internal", "description": "The Editorial Quality Reviewer reads a draft against its research facts, sources and the style guide: unsupported claims, technical accuracy, search intent, relevance, completeness and originality, with a verdict. It reports; it never edits. Started by the web app's quality check run."},
+    "seo_strategist_flow": {"label": "SEO strategy", "categories": ["seo", "research"], "start": "manual", "description": "The SEO Strategist reads Search Console, GA4, DataForSEO and the published articles (with how fresh each source is) and recommends new topics and changes to existing articles: metadata, refreshes, expansions, internal links, cannibalization and search intent. Each recommendation cites its evidence, marked actual, estimate or missing, and waits for a person in Recommendations. Nothing on the site is changed."},
+    "content_performance_audit_flow": {"label": "Content performance audit", "categories": ["seo", "content"], "start": "manual", "description": "Measures every published article over 7, 30, 60 or 90 days against the period before: traffic, impressions, clicks, CTR, rankings and engagement. The Content Performance Analyst labels each article on the fast model and analyses the ones that need a closer look on the primary model (decay, low CTR, outdated references, intent mismatch). Its recommendations wait for a person in Recommendations. Nothing on the site is changed."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},

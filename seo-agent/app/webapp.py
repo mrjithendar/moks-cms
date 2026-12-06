@@ -147,6 +147,11 @@ class WebApp(Protocol):
     # SEO feedback loop (moks-cms src/lib/editorial/feedback.ts, D-156)
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_feedback_model(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # SEO strategy and content performance intelligence (moks-cms src/lib/seo-intel/performance/callbacks.ts, D-182)
+    async def performance_audit_data(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def performance_audit_store(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def performance_strategy_data(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def performance_strategy_store(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # Site backups (moks-cms/src/lib/backup/callbacks.ts, D-108)
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]: ...
     async def backup_run(self, backup_id: str) -> dict[str, Any]: ...
@@ -509,6 +514,26 @@ class HttpWebApp:
     async def editorial_feedback_model(self, body: dict[str, Any]) -> dict[str, Any]:
         """Store a trained topic model (active only when it passed): {version, active, previous}."""
         return dict(await self._req("POST", "/editorial/feedback/model", json=body, timeout=60.0))
+
+    async def performance_audit_data(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Per-article metrics for one window and the one before (each marked actual, estimate or missing), signals, site
+        totals, distribution and freshness: {windowDays, asOf, periods, coverage, site, distribution, articles,
+        thresholds, freshness, status}."""
+        return dict(await self._req("POST", "/performance/audit/data", json=body, timeout=180.0))
+
+    async def performance_audit_store(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Store a content performance report, its articles and its recommendations (pending): {reportId, articles,
+        recommendations: {created, refreshed, reviewed, dropped}}."""
+        return dict(await self._req("POST", "/performance/audit", json=body, timeout=120.0))
+
+    async def performance_strategy_data(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The SEO Strategist's numbered facts, the published articles and freshness: {asOf, periods, facts, articles,
+        counts, freshness, status}."""
+        return dict(await self._req("POST", "/performance/strategy/data", json=body, timeout=180.0))
+
+    async def performance_strategy_store(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Store an SEO strategy report and its recommendations (pending): {reportId, recommendations: {...}}."""
+        return dict(await self._req("POST", "/performance/strategy", json=body, timeout=120.0))
 
     async def backup_start(self, backup_type: str, flow_run_id: str | None) -> dict[str, Any]:
         """Queue a site backup in the web app (backup_flow, D-108): {started: true, backup} or {started: false, reason:

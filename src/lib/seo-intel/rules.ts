@@ -11,7 +11,8 @@ import type { SeoSettings } from "./settings";
  * produce candidates with evidence rows (metric, period, value, source). Expected impact is qualitative only:
  * never a traffic forecast or a ranking promise.
  */
-export type Evidence = { metric: string; period: string; value: number | null; valueText?: string; source: "gsc" | "ga4" | "cms" | "crawl" | "rule" | "model"; detail?: Record<string, unknown> };
+/** `basis` (D-182): actual (measured), estimate (a yardstick, DataForSEO volume, an intent label) or missing (no data for the period). */
+export type Evidence = { metric: string; period: string; value: number | null; valueText?: string; source: "gsc" | "ga4" | "cms" | "crawl" | "rule" | "model" | "dataforseo"; basis?: "actual" | "estimate" | "missing"; detail?: Record<string, unknown> };
 /** content_update and cannibalization come from topic validation (lib/editorial/validation.ts, D-161), not from these rules. */
 export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale" | "content_update" | "cannibalization";
 
@@ -28,6 +29,15 @@ export type Candidate = {
   inputs: ScoreInputs;
   confidence: "high" | "medium" | "low";
   expectedImpact: string;
+  /**
+   * D-182: "crew" for a recommendation from seo_strategist_flow or content_performance_audit_flow (default "rules").
+   * A crew recommendation feeds automatic drafting only after a person approves it (drafts.ts eligibleRecommendations).
+   */
+  origin?: "rules" | "crew";
+  reportId?: string | null;
+  /** The crew's reasoning, shown as the recommendation's AI explanation. */
+  explanation?: string | null;
+  promptVersion?: string | null;
 };
 
 export type LinkSuggestion = { sourceId: string; targetId: string; anchor: string; reason: string; score: number; evidence: Record<string, unknown> };

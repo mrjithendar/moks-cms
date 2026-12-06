@@ -291,7 +291,8 @@ not a service and not a pipeline: a workflow runs only the agent it needs and ch
 scheduling, database writes and publishing stay in the workflows' deterministic code. These agents only read and judge.
 The workflow phases call them: the Visual Auditor and the Editorial Quality Reviewer run in `visual_auditor_flow` and
 `editorial_quality_flow` (D-180, `app/flows/quality.py`, one quality check run each; they catch a budget refusal and
-report it as unverified instead of pausing).
+report it as unverified instead of pausing). `seo_strategist_flow` and `content_performance_audit_flow` (D-182,
+[PERFORMANCE_INTELLIGENCE.md](PERFORMANCE_INTELLIGENCE.md)) run the SEO Strategist and the Content Performance Analyst.
 
 | Crew | Agent (key) | Tier | Tools |
 |---|---|---|---|
@@ -310,6 +311,11 @@ report it as unverified instead of pausing).
   the allowlist, input and output schemas (`schemas.py`), its task and a deterministic post-processing step. Its key
   for skills, `SEO_CREW_MODELS` and the per-agent settings is `<crew>.<agent>`, e.g. `editorial_intelligence.strategist`.
   The crew keys are new, so skills written for the older crews (`editorial.writer`) never reach these agents.
+- **Task variants** (D-182, `agents/performance.py`): a flow may give an agent a different job with
+  `dataclasses.replace` of its catalogue spec (task, schemas, tools, tier) and pass the spec to `run_agent`. The
+  agent's key stays the same, so its skills, `SEO_CREW_MODELS` entry, per-agent settings and metrics are the agent's.
+  The SEO Strategist runs site-wide strategy on `cms-primary`. The Content Performance Analyst classifies on `cms-fast`
+  without tools and analyses one article in depth on `cms-primary`.
 - **Running** (`runner.py`): `await run_agent("strategist", StrategistInput(...), AgentDeps(settings, llm, web,
   retriever))`. A crew agent is one CrewAI agent on one task through `crews/common.py` (LiteLLM adapter, tool
   allowlist, skills, token cap, wall clock, cancellation, spans, metrics). The Visual Auditor is one structured LiteLLM

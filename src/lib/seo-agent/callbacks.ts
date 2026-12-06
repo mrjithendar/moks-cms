@@ -422,6 +422,7 @@ export async function weeklyCandidates(body: unknown, now = new Date()) {
     await db.execute(sql`
       select r.article_id from seo_recommendations r join post p on p.id = r.article_id
       where r.review_status in ('pending', 'approved') and r.implementation_status <> 'done' and p.status = 'published' and p.deleted_at is null
+        and (r.origin <> 'crew' or r.review_status = 'approved')
         and not exists (select 1 from seo_drafts d where d.article_id = r.article_id and d.status in ('generating', 'ready_for_review', 'generation_failed', 'scheduled', 'publishing'))
       group by r.article_id order by max(r.priority_score) desc limit ${b.limit * 3}`),
   );

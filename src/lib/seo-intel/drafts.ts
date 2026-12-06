@@ -98,6 +98,8 @@ export async function eligibleRecommendations(db: Db, s: SeoSettings, articleId:
         coalesce(json_agg(json_build_object('id', e.id, 'metric', e.metric, 'period', e.period, 'value', e.value, 'valueText', e.value_text, 'source', e.source)) filter (where e.id is not null), '[]') as evidence
       from seo_recommendations r left join seo_recommendation_evidence e on e.recommendation_id = r.id
       where r.article_id = ${articleId} and r.review_status in ('pending', 'approved') and r.implementation_status <> 'done'
+        -- D-182: a crew recommendation (seo_strategist_flow, content_performance_audit_flow) is a proposal until a person approves it.
+        and (r.origin <> 'crew' or r.review_status = 'approved')
       group by r.id order by r.priority_score desc limit 20`),
   );
   const allowed = allowedCategories(s, collection);
@@ -336,6 +338,7 @@ export async function weeklyDrafts(): Promise<{ queued: number; skipped: string 
     await db.execute(sql`
       select r.article_id from seo_recommendations r join post p on p.id = r.article_id
       where r.review_status in ('pending', 'approved') and r.implementation_status <> 'done' and p.status = 'published' and p.deleted_at is null
+        and (r.origin <> 'crew' or r.review_status = 'approved')
         and not exists (select 1 from seo_drafts d where d.article_id = r.article_id and d.status in ('generating', 'scheduled', 'publishing'))
       group by r.article_id order by max(r.priority_score) desc limit ${s.drafts.weekly.maxArticles}`),
   );

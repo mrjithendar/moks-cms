@@ -95,6 +95,11 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
   ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],
   ["POST", /^\/editorial\/feedback\/model$/, async (_m, b) => (await import("../editorial/feedback")).feedbackModelCallback(b)],
+  // SEO strategy and content performance intelligence (D-182, lib/seo-intel/performance): data in, recommendations out.
+  ["POST", /^\/performance\/audit\/data$/, async (_m, b) => (await import("../seo-intel/performance/callbacks")).auditDataCallback(b)],
+  ["POST", /^\/performance\/audit$/, async (_m, b) => (await import("../seo-intel/performance/callbacks")).auditStoreCallback(b)],
+  ["POST", /^\/performance\/strategy\/data$/, async (_m, b) => (await import("../seo-intel/performance/callbacks")).strategyDataCallback(b)],
+  ["POST", /^\/performance\/strategy$/, async (_m, b) => (await import("../seo-intel/performance/callbacks")).strategyStoreCallback(b)],
   // Site backups (D-108, lib/backup/callbacks.ts): the backup flow queues a backup, follows it and reports it. This
   // server makes, verifies and stores the archive; the agent never sees what it holds.
   ["POST", /^\/backups\/start$/, async (_m, b) => (await import("../backup/callbacks")).backupStartCallback(b)],
