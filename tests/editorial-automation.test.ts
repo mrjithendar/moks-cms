@@ -314,18 +314,24 @@ describe("editorial pipeline", () => {
       NOW,
     );
     expect(news).toMatchObject({ existing: false, draftId: null, runId: null }); // the agent records it as scheduled
-    // A drafted item does not go on to its images.
-    const { id: drafted } = await draftedItem({ date: "2027-07-01", time: "11:00" });
+    // A drafted item without a cover starts no image job; one whose cover a person added moves on.
+    const { id: drafted } = await draftedItem({ title: "Debugging Kubernetes DNS timeouts in EKS clusters", date: "2027-07-01", time: "11:00", withCover: false });
+    const { id: covered } = await draftedItem({ title: "Pinning container images by digest in Helm charts", date: "2027-07-02", time: "11:00" });
     await pipeline.editorialTick(NOW);
     expect(kickoffs()).toBe(0);
     expect((await state(drafted)).pipeline_state).toBe("article_drafted");
+    expect((await state(drafted)).pipeline_note).toContain("Images wait");
+    expect((await state(covered)).pipeline_state).not.toBe("article_drafted");
+    const jobs = async () => rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n;
+    expect(await jobs()).toBe(0);
     expect((await state(picked)).pipeline_note).toContain("Writing waits");
-    // Resume: both held-back items are written (no preparation lead is set), the drafted one moves on.
+    // Resume: both held-back items are written (no preparation lead is set) and the missing cover is requested.
     await settingsLib.setPaused(false, "", { id: "admin", label: "admin@example.com" });
     await pipeline.editorialTick(NOW);
     expect(kickoffs()).toBe(2);
     expect((await state(picked)).pipeline_note).toBeNull();
-    expect((await state(drafted)).pipeline_state).not.toBe("article_drafted");
+    // The cover is requested now (these tests have no image model, so the request itself is refused and says so).
+    expect((await state(drafted)).pipeline_note).toMatch(/^The cover image could not be requested|^Cover image requested/);
     const [flags] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where brief ? 'writingDeferred'`));
     expect(flags!.n).toBe(0);
   });

@@ -7,7 +7,7 @@ import { log } from "../log";
 import { recordEditorialTransition } from "../metrics";
 import { publishIssues, publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
-import { workHalted } from "./policy";
+import { IMAGES_HELD_NOTE, workHalted } from "./policy";
 import { getEditorialSettings, type EditorialSettings } from "./settings";
 import { conflictAt, findSlot, type SlotRules } from "./slots";
 import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
@@ -244,9 +244,13 @@ const readySelect = () => sql`
  * Images: the owner's article images and infographics are requested once (images.ts) and inserted as they finish;
  * done when the post has its cover and no image job for it is still running. Only the cover is required.
  */
-async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>): Promise<void> {
+/**
+ * `start: false` (paused with "also stop writing and images", D-184): no image job is started, but images that are done
+ * are placed and an item that has its cover (one a person added, say) moves on.
+ */
+async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, opts: { start: boolean } = { start: true }): Promise<void> {
   const { requestPipelineImages, settlePipelineImages, imagesNote } = await import("./images");
-  if (!Array.isArray(item.brief?.images)) {
+  if (!Array.isArray(item.brief?.images) && opts.start) {
     const requested = await requestPipelineImages(db, item, await actor());
     if (requested.length) item = { ...item, brief: { ...(item.brief ?? {}), images: requested } };
   }
@@ -275,7 +279,8 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>):
     await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: "The cover image job finished without a kept image." });
     return;
   }
-  // No cover job yet (a draft from before D-148, or one written into a post by hand): start one.
+  // No cover job yet (a draft from before D-148, one written into a post by hand, or one handed off while images were held).
+  if (!opts.start) return noteOn(db, item.id, IMAGES_HELD_NOTE);
   try {
     const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
     const [post] = rowsOf<{ title: string; description: string }>(await db.execute(sql`select title, description from post where id = ${item.post_id}`));
@@ -468,11 +473,10 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
   );
   let advanced = 0;
   let scheduled = 0;
+  // D-184: paused with "also stop writing and images": the image step starts no job (checkImages start: false).
   const halted = workHalted(settings);
   for (const item of rows) {
     if (item.generating || item.outline) continue;
-    // D-184: paused with "also stop writing and images": no image job starts; the item waits as drafted.
-    if (halted && (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed")) continue;
     const key = `${item.id}:${item.pipeline_state}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -480,7 +484,7 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
     const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.post_author]));
     try {
       if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
-        await checkImages(db, item, actor);
+        await checkImages(db, item, actor, { start: !halted });
       } else if (item.pipeline_state === "images_generated" || item.pipeline_state === "validation_failed") {
         await validate(db, item);
       } else if (item.pipeline_state === "content_validated") {
