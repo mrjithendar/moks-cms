@@ -45,7 +45,7 @@ async function itemWithDraft(brief: Record<string, unknown> = {}) {
 
 describe("research checks (D-152)", () => {
   it("start empty, refuse invalid minimums, and travel to the agent in the calendar brief", async () => {
-    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null });
+    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null, researchFlows: false });
     await expect(research.saveResearchSettings({ minSources: 0, minSourcesNews: null }, "admin")).rejects.toMatchObject({ status: 400 });
     await research.saveResearchSettings({ minSources: 2, minSourcesNews: 3 }, "admin");
     const { id } = await itemWithDraft();

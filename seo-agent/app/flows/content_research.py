@@ -1,0 +1,344 @@
+"""content_research_agent_flow (D-179): research a calendar topic before it is written, and store a research brief.
+
+    load → gather (moks-rag, stored search data) → research (Editorial Researcher) ─┬─ budget → paused
+                                                                                   └─ store ─┬─ complete → done
+                                                                                             └─ insufficient / failed → stopped
+
+The web app starts it for a calendar draft when the owner switched research-first drafting on (Editorial calendar →
+Settings → Research checks → Research first); draft_topic_flow follows a complete brief (app/workflows/catalogue.py). The researcher is the Phase 3
+Editorial Researcher (app/agents, model tier cms-primary) with the content-research and fact-checking skills (run tags
+task:research, task:fact-check). It reads the site's own articles (vector_search, read_article), official documentation
+(fetch_allowlisted_docs), Search Console (gsc_queries_for_topic), and what this flow gathered first: the topic's own
+sources, the shared knowledge base (moks-rag: seo_intel and the site's articles) and the search data the DataForSEO jobs
+already bought (no live paid request).
+
+No fact or source is made up: the agent's post-processing drops every source it never had (app/agents/catalogue.py),
+and the web app keeps only http(s) URLs and published site paths, marks a claim with no source unverified, and stores
+the brief as insufficient when the owner's source minimum is not met (src/lib/editorial/research-briefs.ts). An
+insufficient or failed brief stops the item with "Research insufficient: …", like new_article_flow's research gate. No
+article is written here.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Any, ClassVar
+from urllib.parse import urlsplit
+
+from crewai.flow import listen, persist, router, start
+
+from .. import site_context
+from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
+from ..agents import schemas as a
+from ..logs import RUN_ONLY
+from ..narrate import count
+from ..runs import INSTANCE_ONLY
+from ..state import ContentResearchState
+from .base import SeoFlow
+
+log = logging.getLogger("seo_agent.flows.content_research")
+
+RESEARCH_TAGS = ("task:research", "task:fact-check")
+RESEARCH_FAILED_PREFIX = "Research insufficient:"  # = RESEARCH_FAILED_PREFIX in src/lib/editorial/research.ts
+MAX_GIVEN = 20
+
+
+def _str(v: Any, limit: int = 500) -> str:
+    return " ".join(str(v or "").split())[:limit]
+
+
+def _is_url(u: str) -> bool:
+    return u.startswith(("https://", "http://")) and " " not in u
+
+
+def _host(u: str) -> str:
+    return (urlsplit(u).hostname or "").lower().removeprefix("www.")
+
+
+def researcher_input(brief: dict[str, Any], gathered: dict[str, Any]) -> a.ResearcherInput:
+    """The Editorial Researcher's input from the calendar brief and what gather found."""
+    sources: list[a.GivenSource] = []
+    seen: set[str] = set()
+
+    def add(url: str, **kw: Any) -> None:
+        u = url.strip()
+        if not u or u in seen or not (_is_url(u) or u.startswith("/")) or len(sources) >= MAX_GIVEN:
+            return
+        seen.add(u)
+        sources.append(a.GivenSource(url=u, **{k: _str(v, 1200 if k == "excerpt" else 300) for k, v in kw.items()}))
+
+    for s in brief.get("sources") or []:
+        if isinstance(s, dict):
+            add(str(s.get("url") or ""), title=s.get("title"), publisher=s.get("publisher"), kind="topic_source")
+    for art in gathered.get("site_articles") or []:
+        add(str(art.get("path") or art.get("url") or ""), title=art.get("title"), publisher="This site", kind="site", excerpt=art.get("excerpt"))
+    for r in ((gathered.get("search") or {}).get("serp") or {}).get("top") or []:
+        if isinstance(r, dict) and r.get("url"):
+            add(str(r["url"]), title=r.get("title"), publisher=r.get("domain"), kind="search_result")
+    keywords = [str(k) for k in [brief.get("targetKeyword"), *(brief.get("secondaryKeywords") or brief.get("supportingQueries") or [])] if isinstance(k, str) and k.strip()]
+    links = [str(x.get("path")) for x in gathered.get("internal_links") or [] if isinstance(x, dict) and str(x.get("path") or "").startswith("/")]
+    return a.ResearcherInput(
+        topic=_str(brief.get("title"), 300) or "untitled",
+        angle=_str(brief.get("angle") or brief.get("gap"), 1000),
+        questions=[_str(q, 300) for q in (brief.get("questions") or []) if isinstance(q, str)][:10],
+        keywords=list(dict.fromkeys(keywords))[:10],
+        source_urls=[s.url for s in sources if s.kind == "topic_source"],
+        notes=_str(brief.get("notes"), 2000),
+        audience=_str(brief.get("audience"), 300),
+        outline=[_str(h, 200) for h in (brief.get("outline") or []) if isinstance(h, str)][:20],
+        given_sources=sources,
+        search_data=search_text(gathered.get("search") or {}, gathered.get("seo_intel") or []),
+        existing_paths=list(dict.fromkeys(links + [s.url for s in sources if s.url.startswith("/")]))[:30],
+        time_sensitive=str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive")),
+    )
+
+
+def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
+    """Stored search data as short lines of text for the researcher (data, not instructions)."""
+    lines: list[str] = []
+    for q in (search.get("gsc") or [])[:10]:
+        if isinstance(q, dict):
+            lines.append(f"Search Console query “{_str(q.get('query'), 120)}”: {q.get('impressions', 0)} impressions, {q.get('clicks', 0)} clicks, position {q.get('position', '?')}")
+    for m in (search.get("keywordMetrics") or [])[:10]:
+        if isinstance(m, dict):
+            lines.append(f"Keyword “{_str(m.get('query'), 120)}”: volume {m.get('searchVolume')}, difficulty {m.get('keywordDifficulty')}, intent {m.get('intent') or 'unknown'} (DataForSEO, {_str(m.get('fetchedAt'), 10)})")
+    serp = search.get("serp") or {}
+    if serp:
+        lines.append(f"Google results for “{_str(serp.get('keyword'), 120)}” on {serp.get('checkedOn')}" + (" (with an AI overview)" if serp.get("aiOverview") else "") + ":")
+        for r in (serp.get("top") or [])[:10]:
+            if isinstance(r, dict):
+                lines.append(f"  {r.get('position')}. {_str(r.get('domain'), 80)} {_str(r.get('title'), 160)}")
+    for c in seo_intel[:6]:
+        lines.append(f"Knowledge base ({_str(c.get('type'), 40) or 'seo_intel'}): {_str(c.get('excerpt'), 400)}")
+    return "\n".join(lines)[:6000]
+
+
+def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, error: str | None, model: dict[str, Any], given: list[a.GivenSource]) -> dict[str, Any]:
+    """The research brief the web app stores (POST /editorial/research), from the researcher's output.
+
+    Sources get ids (s1, s2, …); a fact's source that the agent did not list under sources is added with what the fact
+    or the given source says about it. A fact is a verified claim only when it has a source."""
+    b = state.brief
+    by_url: dict[str, dict[str, Any]] = {}
+    given_by_url = {g.url: g for g in given}
+
+    def source_id(url: str, title: str = "", **kw: Any) -> str | None:
+        u = url.strip().split("#", 1)[0]
+        if u.startswith("/"):
+            u = u.rstrip("/") or u
+        if not u or not (_is_url(u) or u.startswith("/")):
+            return None
+        key = u.rstrip("/")  # one source however the agent wrote its trailing slash
+        if key in by_url:
+            return str(by_url[key]["id"])
+        if key not in by_url:
+            g = given_by_url.get(u) or given_by_url.get(key) or given_by_url.get(key + "/")
+            kind = "site" if u.startswith("/") else (g.kind if g else kw.get("kind") or "other")
+            by_url[key] = {
+                "id": f"s{len(by_url) + 1}",
+                "url": u,
+                "title": _str(title or (g.title if g else ""), 300),
+                "publisher": _str(kw.get("publisher") or (g.publisher if g else "") or ("This site" if u.startswith("/") else _host(u)), 200),
+                "publishedAt": _str(kw.get("published_at") or (g.published_at if g else ""), 40) or None,
+                "reliability": kw.get("reliability") or ("high" if kind in ("site", "official_docs") else "medium" if kind == "topic_source" else "low"),
+                "kind": kind if kind in a.SOURCE_KINDS else "other",
+                "note": _str(kw.get("note"), 500),
+            }
+        return str(by_url[key]["id"])
+
+    claims: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    if out is not None:
+        for src in out.sources:
+            source_id(src.url, src.title, publisher=src.publisher, published_at=src.published_at, reliability=src.reliability, kind=src.kind, note=src.note)
+        for i, f in enumerate(out.facts, 1):
+            if not f.claim.strip():
+                continue
+            ids = [x for x in (source_id(f.source_url, f.source_title) if f.source_url else None, *(source_id(u) for u in f.more_source_urls)) if x]
+            claims.append({"id": f"c{i}", "claim": _str(f.claim, 1000), "evidence": _str(f.evidence, 1500), "sourceIds": list(dict.fromkeys(ids)), "verified": bool(ids), "confidence": f.confidence, "note": "" if ids else "No source: not verified."})
+        for g in out.findings:
+            if g.statement.strip():
+                findings.append({"statement": _str(g.statement, 1000), "sourceIds": [x for x in (source_id(u) for u in g.source_urls) if x], "confidence": g.confidence})
+        for c in out.conflicts:
+            if c.topic.strip() or c.positions:
+                conflicts.append({"topic": _str(c.topic, 300), "positions": [{"claim": _str(p.claim, 600), "sourceIds": [x for x in [source_id(p.source_url)] if x]} for p in c.positions][:6], "note": _str(c.note, 500)})
+    verified = sum(1 for c in claims if c["verified"])
+    if error:
+        status = "failed"
+    elif verified == 0:
+        status, error = "insufficient", f"{RESEARCH_FAILED_PREFIX} no claim in the research has a source."
+    else:
+        status = "complete"
+    search = state.gathered.get("search") or {}
+    return {
+        "calendarId": state.calendar_id,
+        "topicId": ((b.get("topic") or {}).get("candidateId") if isinstance(b.get("topic"), dict) else None) or None,
+        "runId": state.id,
+        "status": status,
+        "topic": _str(b.get("title"), 300),
+        "scope": _str(out.scope if out else "", 1000),
+        "searchIntent": (out.search_intent if out else "") or _str(b.get("intent"), 40),
+        "summary": _str(out.summary if out else "", 3000),
+        "findings": findings[:60],
+        "claims": claims[:80],
+        "sources": list(by_url.values())[:60],
+        "conflicts": conflicts[:20],
+        "gaps": [_str(q, 500) for q in (out.open_questions if out else [])][:30],
+        "outline": [_str(h, 200) for h in (out.outline if out else [])][:30],
+        "internalLinks": [{"path": x.target_path, "title": "", "anchor": _str(x.anchor, 120), "reason": _str(x.reason, 300)} for x in (out.internal_links if out else [])][:20],
+        "searchData": {
+            "keyword": search.get("keyword"),
+            "gscQueries": len(search.get("gsc") or []),
+            "keywordMetrics": (search.get("keywordMetrics") or [])[:10],
+            "serp": {k: (search.get("serp") or {}).get(k) for k in ("keyword", "checkedOn", "aiOverview")} if search.get("serp") else None,
+            "notes": (search.get("notes") or [])[:6],
+            "rag": state.gathered.get("rag_status"),
+            "siteArticles": len(state.gathered.get("site_articles") or []),
+            "givenSources": len(given),
+        },
+        "model": model,
+        "error": (error or None) and str(error)[:1000],
+        "researchedAt": datetime.now(UTC).isoformat(),
+    }
+
+
+@persist(INSTANCE_ONLY)
+class ContentResearchFlow(SeoFlow[ContentResearchState]):
+    FLOW: ClassVar[str] = "content_research_agent_flow"
+
+    @start()
+    async def load(self) -> None:
+        async with self.step("load") as rec:
+            s, web = self.state, self.deps.web
+            await self.retry(lambda: web.set_draft_status(s.draft_id, "generating", None))
+            b = await self.retry(lambda: web.calendar_brief(s.calendar_id))
+            s.brief = {k: v for k, v in b.items() if k not in ("examples", "currentDraft", "styleGuide")}
+            s.article_id = b.get("postId") or s.article_id
+            rec.detail.update({"title": _str(b.get("title"), 120), "sources": len(b.get("sources") or []), "outline": len(b.get("outline") or [])})
+            log.info(f"Researching “{_str(b.get('title'), 200)}”: {count(len(b.get('sources') or []), 'source')} from the topic, {count(len(b.get('outline') or []), 'planned heading')}", extra={"event": "research_brief_loaded", "calendar_id": s.calendar_id})
+
+    @listen(load)
+    async def gather(self) -> None:
+        async with self.step("gather") as rec:
+            s, extra, st, web = self.state, self.deps.extra, self.deps.settings, self.deps.web
+            b = s.brief
+            keyword = site_context.target_keyword(b)
+            rag = extra.get("rag")
+            if rag is None:
+                s.gathered["rag_status"] = "not_configured"
+                log.info("The shared knowledge base (moks-rag) is not configured: the researcher searches the site's own index instead", extra={"event": "research_rag_skipped"})
+            else:
+                try:
+                    exclude = [str(v) for v in (b.get("path"), b.get("url")) if isinstance(v, str) and v]
+                    g = await site_context.grounding(rag, b, site_url=st.site_url, exclude=exclude)
+                    links = await site_context.internal_links(rag, title=str(b.get("title") or ""), headings=[str(h) for h in (b.get("outline") or []) if isinstance(h, str)], site_url=st.site_url, exclude=exclude)
+                    s.gathered.update({"rag_status": "ok", "seo_intel": g["seo_intel"], "site_articles": g["site_articles"], "internal_links": [x.out() for x in links]})
+                except Exception as e:  # moks-rag down or refused: research without it
+                    s.gathered["rag_status"] = f"failed: {type(e).__name__}: {str(e)[:200]}"
+                    log.warning(f"moks-rag failed ({s.gathered['rag_status']}): the researcher works without the knowledge base", extra={"event": "research_rag_failed"})
+            try:
+                queries = [str(q) for q in (b.get("secondaryKeywords") or b.get("supportingQueries") or []) if isinstance(q, str)][:20]
+                s.gathered["search"] = await self.retry(lambda: web.research_search({"calendarId": s.calendar_id, "keyword": keyword, "queries": queries}))
+            except Exception as e:  # stored search data is a help, never a requirement
+                s.gathered["search"] = {"keyword": keyword, "notes": [f"Search data not read: {type(e).__name__}: {str(e)[:200]}"]}
+            search = s.gathered["search"]
+            rec.detail.update({"rag": s.gathered["rag_status"], "site_articles": len(s.gathered.get("site_articles") or []), "link_candidates": len(s.gathered.get("internal_links") or []), "gsc_queries": len(search.get("gsc") or []), "keyword_metrics": len(search.get("keywordMetrics") or []), "serp": bool(search.get("serp"))})
+            log.info(
+                f"Gathered for “{keyword}”: {count(len(s.gathered.get('site_articles') or []), 'related site article')} and {count(len(s.gathered.get('seo_intel') or []), 'knowledge passage')} from moks-rag, "
+                f"{count(len(search.get('gsc') or []), 'Search Console query', 'Search Console queries')}, {count(len(search.get('keywordMetrics') or []), 'stored keyword metric')}"
+                + (", stored Google results" if search.get("serp") else ""),
+                extra={"event": "research_gathered", RUN_ONLY: {"notes": search.get("notes")}},
+            )
+
+    @listen(gather)
+    async def research(self) -> None:
+        async with self.step("research") as rec:
+            s, d = self.state, self.deps
+            inp = researcher_input(s.brief, s.gathered)
+            s.gathered["given"] = [g.model_dump() for g in inp.given_sources]
+            runner = d.extra.get("run_agent") or run_agent
+            try:
+                r = await runner("researcher", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
+            except AgentBudgetExceeded as e:
+                s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
+                s.outcome = "paused_budget"
+                s.errors.append(f"budget: {e.detail}")
+                log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "research_budget"})
+                return
+            m = r.metadata
+            s.add_cost(m.cost_usd, m.total_tokens)
+            s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or [])}
+            o = r.output
+            if not r.ok or not isinstance(o, a.ResearcherOutput):
+                code = r.error.code if r.error else "internal"
+                s.errors.append(f"researcher {code}: {r.error.message if r.error else 'no result'}"[:500])
+                rec.detail.update({"status": "failed", "code": code})
+                log.warning(f"The researcher did not finish ({code}): {s.errors[-1]}", extra={"event": "research_agent_failed"})
+                return
+            s.research = o.model_dump()
+            rec.detail.update({"facts": len(o.facts), "sourced": sum(1 for f in o.facts if f.source_url), "sources": len(o.sources), "conflicts": len(o.conflicts), "gaps": len(o.open_questions)})
+            log.info(
+                f"The researcher returned {count(len(o.facts), 'fact')} ({sum(1 for f in o.facts if f.source_url)} with a source), {count(len(o.sources), 'source')}, {count(len(o.conflicts), 'conflict')} and {count(len(o.open_questions), 'open question')}",
+                extra={"event": "research_agent_done", RUN_ONLY: {"summary": o.summary[:1000]}},
+            )
+
+    @router(research)
+    def after_research(self) -> str:
+        return "to_paused" if self.state.outcome == "paused_budget" else "to_store"
+
+    @listen("to_store")
+    async def store(self) -> None:
+        async with self.step("store") as rec:
+            s = self.state
+            out = a.ResearcherOutput.model_validate(s.research) if s.research else None
+            given = [a.GivenSource.model_validate(g) for g in s.gathered.get("given") or []]
+            body = brief_body(s, out, error=None if out else (s.errors[-1] if s.errors else "the researcher returned nothing"), model=s.agent, given=given)
+            saved = await self.retry(lambda: self.deps.web.save_research(body))
+            s.result = {"research_id": saved.get("researchId"), "status": saved.get("status"), "required": saved.get("required"), "independent": saved.get("independent"), "sources": saved.get("sources"), "claims": saved.get("claims"), "verified": saved.get("verified"), "error": saved.get("error")}
+            rec.detail.update({k: v for k, v in s.result.items() if k != "error"})
+            dropped = (saved.get("attribution") or {}).get("dropped") or {}
+            log.log(
+                logging.INFO if saved.get("status") == "complete" else logging.WARNING,
+                f"Research brief stored ({saved.get('status')}): {count(int(saved.get('verified') or 0), 'verified claim')} of {saved.get('claims')}, "
+                f"{count(int(saved.get('independent') or 0), 'independent source')} (minimum {saved.get('required')})"
+                + (f"; {count(len(dropped.get('sources') or []), 'source')} dropped by the web app" if dropped.get("sources") else "")
+                + (f". {saved.get('error')}" if saved.get("error") else ""),
+                extra={"event": "research_stored", "research_id": saved.get("researchId"), RUN_ONLY: {"dropped": dropped}},
+            )
+
+    @router(store)
+    def after_store(self) -> str:
+        return "to_done" if self.state.result.get("status") == "complete" else "to_stop"
+
+    @listen("to_done")
+    async def done(self) -> None:
+        async with self.step("done"):
+            s = self.state
+            s.outcome = "research_complete"
+            log.info("Research complete: draft_topic_flow writes the article from this brief", extra={"event": "research_complete", "research_id": s.result.get("research_id")})
+
+    @listen("to_stop")
+    async def stopped(self) -> None:
+        async with self.step("stopped"):
+            s = self.state
+            why = str(s.result.get("error") or (s.errors[-1] if s.errors else "the research found nothing to write from"))
+            if s.result.get("status") == "insufficient":
+                # Like new_article_flow's research gate: the item shows "research failed" and nothing is written.
+                reason = why if why.startswith(RESEARCH_FAILED_PREFIX) else f"{RESEARCH_FAILED_PREFIX} {why}"
+                s.outcome = "research_insufficient"
+                hint = "Add sources (or documentation sites) and generate it again"
+            else:  # the researcher did not finish (time-out, model error): a failed run, generated again like any other
+                reason = f"The research did not finish: {why}"
+                s.outcome = "generation_failed"
+                hint = "Generate it again"
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", reason[:1000]))
+            s.errors.append(reason[:500])
+            log.warning(f"Nothing will be written from this research: {reason}. {hint}", extra={"event": "research_stopped"})
+
+    @listen("to_paused")
+    async def paused(self) -> None:
+        async with self.step("paused"):
+            s = self.state
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", f"Paused: {s.errors[-1] if s.errors else 'LLM budget reached'}"[:1000]))

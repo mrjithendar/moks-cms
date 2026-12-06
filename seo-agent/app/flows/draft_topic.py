@@ -1,0 +1,347 @@
+"""draft_topic_flow (D-179): write a calendar article from its research brief.
+
+    load (brief + research) → write (Content Writer) ─┬─ budget → paused
+                  ▲                                  └─ check (structured output + web app) ─┬─ ok → save (draft_ready)
+                  └── problems, first attempt ───────────────────────────────────────────────┤
+                                                                                             └─ problems again → failed
+
+Follows a complete content_research_agent_flow brief (app/workflows/catalogue.py); add_images_to_draft_flow follows a
+saved draft. The writer is the Phase 3 Content Writer (app/agents, model tier cms-primary) with the editorial-writing,
+seo-content-optimization, internal-linking and image-seo skills (run tags task:writing, task:seo, task:internal-linking,
+task:image). It is given only the brief's verified claims and its sources: the agent's post-processing drops any
+reference to a source it was not given, and `check` drops any the brief does not have.
+
+`check` validates the structured output deterministically (lengths the CMS takes, the slug's form, the focus keyword, a
+content type the collection allows, sources for news), fills what can be derived (canonical URL from the site address
+and slug, schema.org type from the content type, Open Graph text from the SEO title and description), then asks the web
+app to validate the article as it validates every new article (MDX, no H1, internal links to published articles, no
+duplicate title). Errors get one more attempt with the errors in the writer's notes; then the draft fails.
+
+The topic as planned (`topic.original`) and as written (`topic.improved`) are both kept in the draft's document. The
+draft goes into the item's CMS draft post (src/lib/seo-intel/handoff.ts); nothing is approved, scheduled or published
+here: the owner's publishing policy decides that later.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import unicodedata
+from typing import Any, ClassVar
+
+from crewai.flow import listen, or_, persist, router, start
+
+from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
+from ..agents import schemas as a
+from ..crews.editorial import lab_tag_note
+from ..logs import RUN_ONLY
+from ..narrate import count
+from ..runs import INSTANCE_ONLY
+from ..state import DraftTopicState
+from ..webapp import WebAppError
+from .base import SeoFlow, log_validation
+from .lab_verify import LabVerification
+
+log = logging.getLogger("seo_agent.flows.draft_topic")
+
+WRITER_TAGS = ("task:writing", "task:seo", "task:internal-linking", "task:image")
+MAX_ATTEMPTS = 2
+# = src/config/taxonomy.ts allowedTypes and typesRequiringSources; schema.org types as src/lib/seo/jsonld.ts derives them.
+ALLOWED_TYPES = {"blog": ("analysis", "tutorial", "opinion", "curated"), "news": ("news", "analysis")}
+NEEDS_SOURCES = ("news", "curated")
+SCHEMA_TYPE = {"news": "NewsArticle", "analysis": "NewsArticle"}
+# = src/lib/seo/field-limits.ts and the content schema.
+TITLE = (10, 110)
+DESCRIPTION = (50, 160)
+SEO_TITLE_MAX = 110
+FOCUS_MAX = 100
+SLUG_MAX = 80
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+H2_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+
+
+def one_line(v: Any, limit: int | None = None) -> str:
+    t = " ".join(str(v or "").split())
+    return t[:limit] if limit else t
+
+
+def slugify(title: str) -> str:
+    """Lower-case words joined by hyphens, at most SLUG_MAX characters, cut at a word (= slugFromTitle in handoff.ts)."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", title.lower()) if not unicodedata.combining(ch))
+    out = ""
+    for w in re.sub(r"[^a-z0-9]+", " ", plain).split():
+        if len(out) + (1 if out else 0) + len(w) > SLUG_MAX:
+            break
+        out = f"{out}-{w}" if out else w
+    return out
+
+
+def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list[str], *, lab: bool = False) -> a.WriterInput:
+    """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources."""
+    sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
+    by_id = {str(x.get("id")): x for x in sources}
+    facts: list[a.ResearchFact] = []
+    for c in research.get("claims") or []:
+        if not isinstance(c, dict) or not c.get("verified"):
+            continue
+        refs = [by_id[i] for i in c.get("sourceIds") or [] if i in by_id]
+        if not refs:
+            continue
+        facts.append(a.ResearchFact(claim=one_line(c.get("claim"), 1000), evidence=one_line(c.get("evidence"), 1500), source_url=str(refs[0]["url"]), source_title=one_line(refs[0].get("title"), 300), more_source_urls=[str(r["url"]) for r in refs[1:]], confidence=c.get("confidence")))
+    notes: list[str] = []
+    if brief.get("notes"):
+        notes.append(one_line(brief["notes"], 1500))
+    conflicts = [c for c in research.get("conflicts") or [] if isinstance(c, dict)]
+    if conflicts:
+        notes.append("Where the sources disagree (say so in the article, do not pick a side without a source): " + "; ".join(f"{one_line(c.get('topic'), 200)} ({one_line(c.get('note'), 200)})" for c in conflicts[:8]))
+    gaps = [one_line(g, 300) for g in research.get("gaps") or [] if g]
+    if gaps:
+        notes.append("Not confirmed by the research (do not state as fact): " + "; ".join(gaps[:10]))
+    if problems:
+        notes.append("Fix these problems from your last attempt:\n- " + "\n- ".join(problems[:20]))
+    if lab:
+        # The same lab instructions as the Editorial crew's writer: marked commands run in the lab before the draft is saved.
+        notes.append(lab_tag_note().strip())
+    collection = str(brief.get("collection") or ("news" if brief.get("kind") == "news" else "blog"))
+    links = [a.InternalLink(target_path=str(x.get("path")), anchor=one_line(x.get("anchor"), 120), reason=one_line(x.get("reason"), 300)) for x in research.get("internalLinks") or [] if isinstance(x, dict) and str(x.get("path") or "").startswith("/")]
+    outline = [one_line(h, 200) for h in (research.get("outline") or brief.get("outline") or []) if isinstance(h, str) and h.strip()]
+    keywords = [one_line(k, 100) for k in (brief.get("secondaryKeywords") or brief.get("supportingQueries") or []) if isinstance(k, str) and k.strip()]
+    return a.WriterInput(
+        title=one_line(brief.get("title"), 300) or "untitled",
+        angle=one_line(research.get("scope") or brief.get("angle") or brief.get("gap"), 1000),
+        audience=one_line(brief.get("audience"), 300),
+        outline=outline[:20],
+        target_keyword=one_line(brief.get("targetKeyword") or brief.get("primaryKeyword"), 100),
+        keywords=keywords[:10],
+        facts=facts[:80],
+        internal_links=links[:20],
+        notes="\n\n".join(notes)[:6000],
+        summary=one_line(research.get("summary"), 3000),
+        search_intent=one_line(research.get("searchIntent") or brief.get("intent"), 40),
+        sources=[a.SourceInput(url=str(x["url"]), title=one_line(x.get("title"), 300), publisher=one_line(x.get("publisher"), 200)) for x in sources[:60]],
+        collection=collection,
+        content_types=list(ALLOWED_TYPES.get(collection, ALLOWED_TYPES["blog"])),
+        categories=[str(brief["category"])] if brief.get("category") else [],
+    )
+
+
+def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[str, Any], *, site_url: str, research_id: str | None) -> tuple[dict[str, Any], list[str]]:
+    """The draft's document from the writer's structured output, and the problems that block it (deterministic).
+
+    Fills only what is derived, never invented: the slug from the title when the writer's is malformed, Open Graph
+    text from the SEO title and meta description, the excerpt from the meta description, the canonical URL from the site
+    address, and the schema.org type from the content type."""
+    problems: list[str] = []
+    collection = str(brief.get("collection") or ("news" if brief.get("kind") == "news" else "blog"))
+    title = one_line(out.title)
+    if not TITLE[0] <= len(title) <= TITLE[1]:
+        problems.append(f"title: {len(title)} characters; it must be {TITLE[0]}-{TITLE[1]}")
+    meta = one_line(out.meta_description)
+    if not DESCRIPTION[0] <= len(meta) <= DESCRIPTION[1]:
+        problems.append(f"meta_description: {len(meta)} characters; it must be {DESCRIPTION[0]}-{DESCRIPTION[1]}")
+    seo_title = one_line(out.seo_title) or title
+    if len(seo_title) > SEO_TITLE_MAX:
+        problems.append(f"seo_title: {len(seo_title)} characters; at most {SEO_TITLE_MAX}")
+    slug = one_line(out.slug).lower()
+    if not (slug and len(slug) <= SLUG_MAX and SLUG_RE.match(slug)):
+        slug = slugify(title)
+    if not slug:
+        problems.append("slug: none could be made from the title")
+    focus = one_line(out.focus_keyword) or one_line(brief.get("targetKeyword") or brief.get("primaryKeyword"))
+    if not focus:
+        problems.append("focus_keyword: missing")
+    elif len(focus) > FOCUS_MAX:
+        problems.append(f"focus_keyword: {len(focus)} characters; at most {FOCUS_MAX}")
+    body = str(out.body_mdx or "").strip()
+    if not body:
+        problems.append("body_mdx: empty")
+    elif focus and focus.lower() not in body.lower() and focus.lower() not in title.lower():
+        problems.append(f"focus_keyword: “{focus}” appears in neither the title nor the article")
+    excerpt = one_line(out.excerpt)
+    if not DESCRIPTION[0] <= len(excerpt) <= DESCRIPTION[1]:
+        excerpt = meta
+    allowed = ALLOWED_TYPES.get(collection, ALLOWED_TYPES["blog"])
+    content_type = out.content_type if out.content_type in allowed else ""
+    if not content_type:
+        problems.append(f"content_type: “{out.content_type}” is not one of {', '.join(allowed)}")
+    # References only to the brief's own sources (the agent was given only those; this also catches an edited brief).
+    known = {str(x.get("url")).rstrip("/") for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
+    refs = [{"title": one_line(r.title, 300) or r.url, "url": r.url, "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+    if content_type in NEEDS_SOURCES and not refs:
+        problems.append(f"source_references: a {content_type} article needs at least one source from the research")
+    og_title = one_line(out.og_title) or seo_title
+    og_description = one_line(out.og_description) or meta
+    secondary = list(dict.fromkeys(one_line(k, 100) for k in out.secondary_keywords if k and one_line(k).lower() != focus.lower()))[:10]
+    original = {k: brief.get(k) for k in ("title", "angle", "audience", "intent", "outline", "targetKeyword", "secondaryKeywords", "category", "collection", "tags", "notes") if brief.get(k) not in (None, "", [])}
+    doc: dict[str, Any] = {
+        "flow": "draft_topic_flow",
+        "research_id": research_id,
+        "title": title,
+        "seo_title": seo_title if seo_title != title else "",
+        "meta_description": meta,
+        "slug": slug,
+        "focus_keyword": focus,
+        "secondary_keywords": secondary,
+        "excerpt": excerpt,
+        "body_mdx": body,
+        "summary": one_line(out.summary, 2000),
+        "og_title": og_title,
+        "og_description": og_description,
+        "canonical_url": f"{site_url.rstrip('/')}/{collection}/{slug}" if slug else "",
+        "schema_type": SCHEMA_TYPE.get(content_type, "BlogPosting"),
+        "content_type": content_type,
+        "category": out.category,
+        "tags": out.tags,
+        "source_references": refs,
+        "sources": refs,  # the web app's validator: an external link not among these is flagged
+        "fact_check_flags": [{"claim": one_line(c, 300), "reason": "The writer could not support this from the research brief.", "severity": "warning"} for c in out.needs_fact_check if one_line(c)][:20],
+        "topic": {
+            "original": original,
+            "improved": {
+                "title": title,
+                "seo_title": seo_title,
+                "focus_keyword": focus,
+                "secondary_keywords": secondary,
+                "outline": [one_line(h, 200) for h in H2_RE.findall(body)][:30],
+                "scope": one_line(research.get("scope"), 1000),
+                "search_intent": one_line(research.get("searchIntent"), 40),
+                "content_type": content_type,
+                "category": out.category,
+            },
+        },
+    }
+    return doc, problems
+
+
+@persist(INSTANCE_ONLY)
+class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
+    FLOW: ClassVar[str] = "draft_topic_flow"
+
+    @start()
+    async def load(self) -> None:
+        async with self.step("load") as rec:
+            s, web = self.state, self.deps.web
+            await self.retry(lambda: web.set_draft_status(s.draft_id, "generating", None))
+            b = await self.retry(lambda: web.calendar_brief(s.calendar_id))
+            s.brief = {k: v for k, v in b.items() if k not in ("examples", "currentDraft", "styleGuide")}
+            s.article_id = b.get("postId") or s.article_id
+            try:
+                r = await self.retry(lambda: web.latest_research(s.calendar_id, s.research_id))
+            except WebAppError as e:
+                if e.status != 404:
+                    raise
+                r = {}  # no brief for this item (or not the one asked for): nothing is written
+            s.research, s.research_id = r, str(r.get("id") or "") or None
+            verified = sum(1 for c in r.get("claims") or [] if isinstance(c, dict) and c.get("verified"))
+            rec.detail.update({"research_id": s.research_id, "research_status": r.get("status"), "verified_claims": verified, "sources": len(r.get("sources") or [])})
+            log.info(f"Writing “{one_line(b.get('title'), 200)}” from research brief {s.research_id} ({r.get('status')}): {count(verified, 'verified claim')}, {count(len(r.get('sources') or []), 'source')}", extra={"event": "draft_topic_loaded", "research_id": s.research_id})
+
+    @router(load)
+    def after_load(self) -> str:
+        return "to_write" if self.state.research.get("status") == "complete" else "to_no_research"
+
+    @listen(or_("to_write", "to_retry"))
+    async def write(self) -> None:
+        async with self.step("write") as rec:
+            s, d = self.state, self.deps
+            s.attempts += 1
+            inp = writer_input(s.brief, s.research, s.problems, lab=d.settings.lab_verification_enabled)
+            runner = d.extra.get("run_agent") or run_agent
+            log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer writes the article and its metadata" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})
+            try:
+                r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=WRITER_TAGS)
+            except AgentBudgetExceeded as e:
+                s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
+                s.outcome = "paused_budget"
+                s.errors.append(f"budget: {e.detail}")
+                log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "draft_topic_budget"})
+                return
+            m = r.metadata
+            s.add_cost(m.cost_usd, m.total_tokens)
+            s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "skills": list(getattr(m, "skills", []) or [])}
+            out = r.output
+            if not r.ok or not isinstance(out, a.WriterOutput):
+                code = r.error.code if r.error else "internal"
+                s.document = None
+                s.problems = [f"the writer did not finish ({code}): {r.error.message if r.error else 'no result'}"[:500]]
+                rec.detail.update({"status": "failed", "code": code})
+                log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
+                return
+            s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
+
+    @router(write)
+    def after_write(self) -> str:
+        s = self.state
+        if s.outcome == "paused_budget":
+            return "to_paused"
+        return "to_verify" if s.document is not None and not s.problems else self._again()
+
+    def _again(self) -> str:
+        return "to_retry" if self.state.attempts < MAX_ATTEMPTS else "to_fail"
+
+    @listen("to_verify")
+    async def verify(self) -> None:
+        """The owner's fact check in the lab (content.txt, D-179): a marked command that fails is an error flag on the
+        draft, so the editorial pipeline stops the item at validation and it is not scheduled."""
+        async with self.step("verify") as rec:
+            if self.state.document is not None:
+                await self._verify_in_lab(self.state.document, rec, log)
+
+    @listen(verify)
+    async def validate_draft(self) -> None:
+        async with self.step("validate"):
+            s = self.state
+            doc = s.document or {}
+            report = await self.retry(lambda: self.deps.web.validate(str(s.article_id), {"draftId": s.draft_id, "kind": "new_article", "document": doc}))
+            s.validation_report = report
+            s.problems = [str(e) for e in report.get("errors") or []]
+            log_validation(log, report, retry=bool(s.problems) and s.attempts < MAX_ATTEMPTS)
+
+    @router(validate_draft)
+    def after_validate(self) -> str:
+        return "to_save" if not self.state.problems else self._again()
+
+    @listen("to_save")
+    async def save(self) -> None:
+        async with self.step("save"):
+            s = self.state
+            doc = s.document or {}
+            r = s.validation_report
+            model = str((s.agent.get("models") or [None])[0] or s.agent.get("model_alias") or self.deps.settings.llm_model)[:80]
+            await self.retry(
+                lambda: self.deps.web.save_draft(
+                    s.draft_id,
+                    {"kind": "new_article", "document": doc, "changes": [], "flags": r.get("flags") or [], "summary": f"New article: {doc.get('title', '')}", "model": model, "promptVersion": str(s.agent.get("prompt_version") or "")[:40] or None, "threadId": s.draft_id, "runId": s.id, "researchId": s.research_id},
+                )
+            )
+            s.problems = []
+            s.outcome = "draft_ready"
+            s.result = {"research_id": s.research_id, "title": doc.get("title"), "slug": doc.get("slug"), "content_type": doc.get("content_type"), "schema_type": doc.get("schema_type"), "sources": len(doc.get("source_references") or []), "attempts": s.attempts}
+            log.info(f"Saved: draft {s.draft_id} “{doc.get('title', '')}” goes into its post; add_images_to_draft_flow makes its images", extra={"event": "draft_topic_saved", "draft_id": s.draft_id, RUN_ONLY: {"seo_title": doc.get("seo_title"), "meta_description": doc.get("meta_description"), "slug": doc.get("slug")}})
+
+    @listen("to_fail")
+    async def failed(self) -> None:
+        async with self.step("failed"):
+            s = self.state
+            reason = f"The draft did not pass its checks: {'; '.join(s.problems[:5])}"[:1000]
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", reason))
+            s.errors.append(reason)
+            s.outcome = "generation_failed"
+            log.warning(f"Gave up after {count(s.attempts, 'attempt')}: {reason}", extra={"event": "draft_topic_failed", RUN_ONLY: {"problems": s.problems[:20]}})
+
+    @listen("to_no_research")
+    async def no_research(self) -> None:
+        async with self.step("no_research"):
+            s = self.state
+            reason = f"Research insufficient: the latest research brief is {s.research.get('status') or 'missing'}; nothing was written."
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", reason))
+            s.errors.append(reason)
+            s.outcome = "research_failed"
+            log.warning(reason, extra={"event": "draft_topic_no_research"})
+
+    @listen("to_paused")
+    async def paused(self) -> None:
+        async with self.step("paused"):
+            s = self.state
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", f"Paused: {s.errors[-1] if s.errors else 'LLM budget reached'}"[:1000]))

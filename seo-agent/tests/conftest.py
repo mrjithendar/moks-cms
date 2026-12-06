@@ -85,6 +85,13 @@ class FakeWebApp:
     reconciles: list[float] = field(default_factory=list)
     stuck_drafts: list[str] = field(default_factory=list)
     reconcile_error: Exception | None = None
+    # D-179: research briefs (by run id) as POST /editorial/research stores them, with the owner's source minimum;
+    # draft images: what POST …/images/plan returns, and queued POST …/images/settle answers (then everything placed).
+    research_rows: dict[str, dict[str, Any]] = field(default_factory=dict)
+    research_min_sources: int = 1
+    planned_images: list[dict[str, Any]] = field(default_factory=list)
+    image_settles: list[dict[str, Any]] = field(default_factory=list)
+    images_held: bool = False  # the editorial calendar paused with "also stop writing and images" (D-184)
 
     def approve(self, draft_id: str, approval_id: str = "appr-1") -> dict[str, Any]:
         """What the admin approve route does before resuming: record an approval for the accepted changes."""
@@ -190,6 +197,49 @@ class FakeWebApp:
 
     async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
         return {"postId": ARTICLE, "title": "Rotating cert-manager certificates", "gap": "Asked on site 12 times", "outline": ["Why rotate", "How", "Verify"], "styleGuide": "STYLE", "supportingQueries": ["cert-manager renew"]}
+
+    # --- D-179 research briefs and draft images (src/lib/editorial/research-briefs.ts, draft-images.ts) -------------
+
+    async def save_research(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Like the web app: complete needs `research_min_sources` distinct sites behind the verified claims."""
+        from urllib.parse import urlsplit
+
+        self.calls.append(("save_research", body))
+        by_id = {x["id"]: x for x in body.get("sources") or []}
+        verified = [c for c in body.get("claims") or [] if c.get("verified") and c.get("sourceIds")]
+        sites = {("(this site)" if by_id[i]["url"].startswith("/") else urlsplit(by_id[i]["url"]).hostname) for c in verified for i in c["sourceIds"] if i in by_id}
+        status, error = body["status"], body.get("error")
+        if status == "complete" and len(sites) < self.research_min_sources:
+            status, error = "insufficient", f"Research insufficient: {len(sites)} independent source(s) behind the verified claims; your minimum is {self.research_min_sources}."
+        rid = (self.research_rows.get(body["runId"]) or {}).get("id") or f"00000000-0000-4000-8000-{len(self.research_rows) + 1:012d}"
+        self.research_rows[body["runId"]] = {**body, "id": rid, "status": status, "error": error}
+        return {"researchId": rid, "status": status, "error": error, "required": self.research_min_sources, "independent": len(sites), "sources": len(by_id), "claims": len(body.get("claims") or []), "verified": len(verified), "attribution": {"dropped": {"sources": [], "links": [], "sourceRefs": 0}, "unverified": []}}
+
+    async def research_search(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("research_search", body))
+        return {"keyword": body.get("keyword", ""), "gsc": [{"query": "cert-manager renew", "clicks": 3, "impressions": 120, "position": 8.2}], "keywordMetrics": [], "serp": None, "notes": ["No live DataForSEO request is made during research."]}
+
+    async def latest_research(self, calendar_id: str, research_id: str | None = None) -> dict[str, Any]:
+        self.calls.append(("latest_research", (calendar_id, research_id)))
+        rows = [r for r in self.research_rows.values() if r.get("calendarId") == calendar_id and (research_id is None or r["id"] == research_id)]
+        if not rows:
+            raise WebAppError(404, "No research brief for this calendar item yet.", "not_found")
+        return rows[-1]
+
+    async def plan_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("plan_images", (calendar_id, body)))
+        if self.images_held:
+            return {"draftId": body.get("draftId"), "planned": False, "held": True, "images": []}
+        if not self.planned_images:
+            self.planned_images = [{"id": "img-0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested", "section": None, "altIssues": []}]
+        return {"draftId": body.get("draftId"), "planned": True, "images": [dict(i) for i in self.planned_images]}
+
+    async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("settle_images", (calendar_id, body)))
+        if self.image_settles:
+            return self.image_settles.pop(0)
+        images = [{**i, "status": "failed" if i.get("status") == "failed" else "inserted"} for i in self.planned_images]
+        return {"draftId": body.get("draftId"), "images": images, "pending": 0, "inserted": sum(1 for i in images if i["status"] == "inserted"), "failed": sum(1 for i in images if i["status"] == "failed")}
 
 
     # --- v4 callbacks ---------------------------------------------------------------------------------------------

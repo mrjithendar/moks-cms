@@ -81,7 +81,9 @@ scheduling and publishing; with this on, the work that spends model budget stops
   its flow as scheduled (no run);
 - no image job starts: not the automatic cover when a draft that was already being written is handed off, and not the
   tick's image step. A drafted item without its cover stays `article_drafted` with the note "Images wait …"; one whose
-  cover is there (a person added it) still moves on, and finished images are still placed.
+  cover is there (a person added it) still moves on, and finished images are still placed. A draft written from
+  research (D-179) gets no images planned or started either: the images flow ends `images_held` and the tick plans
+  them after Resume.
 
 After Resume the tick writes every held-back item at once (whatever the preparation lead) and requests the covers that
 waited. Generate draft and the other buttons a person presses are never held back.
@@ -224,6 +226,52 @@ feedback loop (D-156) trains over these six factors against the fixed weights an
 article images and infographics (setting `editorial_images`; `brief.images` records each job). Every tick
 `settlePipelineImages` inserts finished ones at their section's end (draft or review posts only) and marks failures.
 The item moves to `images_generated` when nothing is pending and the cover exists; the note says what was added.
+
+## Research, drafting and images (D-179)
+
+Editorial calendar → Settings → Research checks → **Research first** (`editorial_research.researchFlows`, off by
+default). On, a calendar draft runs three flows instead of `new_article_flow` (which still serves Improve, regenerate
+and a person's Generate draft, and is the rollback: switch it off and the next draft goes the old way).
+
+```
+schedule_topic_flow  →  draftIfScheduled (now, or at the preparation lead; held while paused)
+   ▼
+content_research_agent_flow  (Editorial Researcher, cms-primary)  →  seo_editorial_research
+   │  research_complete
+   ▼
+draft_topic_flow  (Content Writer, cms-primary)  →  seo_drafts (research_id)  →  the item's draft post
+   │  draft_ready
+   ▼
+add_images_to_draft_flow  →  seo_draft_images  →  images_generated (tick)
+```
+
+**Research brief.** Topic and scope, search intent, summary, verified findings, claims with evidence and their
+sources, sources (URL, title, publisher, date, reliability, kind), conflicts, gaps, a suggested outline, internal links
+to published articles, the model and when. The researcher reads the site's articles, moks-rag, official documentation,
+Search Console and the search data the DataForSEO jobs already bought (no live paid request). A source the agent never
+had is dropped; a claim without a source is never verified; fewer independent sources than Research checks' minimum
+makes the brief `insufficient`, and the item stops with "Research insufficient: …". Every brief is kept;
+`GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history.
+
+**When.** With Research first on, every entry schedule_topic_flow schedules is drafted right away (status
+`drafting`), or at its preparation time when a lead is set; off, scheduled entries wait for the lead or a person, as
+before.
+
+**Draft.** Written from the verified claims and the brief's sources only, checked (lengths, slug, focus keyword,
+content type, sources), its marked commands run in the lab, and validated like every new article; one more attempt
+with the problems, then failed. A command that fails in the lab is an error flag: the item stops at
+`validation_failed` and is not scheduled until a person fixes the draft. The
+hand-off fills the post's empty search fields (focus keyphrase, social title and description, sources, tags; the
+excerpt as description when it fits), never the canonical URL or the category, and requests no cover: the images
+flow makes it. The topic as planned and as written are both kept in the draft.
+
+**Images.** The cover, then technical diagrams and section illustrations from the Images in drafts settings, in
+section order, through the site's image generation (diagrams are infographics the site draws; their spec stays
+editable). Each image is recorded with filename, alt text, title, caption, description, credit, size, file size and how
+it was made; alt text that reads like keywords or is missing is flagged, and an illustration without alt text is not
+inserted. Images wait their turn under Media's limit on generations at once. The tick follows them: it waits for the
+flow while it runs (or 10 minutes after the draft if none started), then plans them itself; only the cover is needed
+to move on; Retry images asks again for failed ones. `GET /api/admin/editorial/calendar/{id}/images` lists them.
 
 ## Calendar views (D-155)
 

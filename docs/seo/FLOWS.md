@@ -95,6 +95,9 @@ flowchart LR
 | `optimize_article_flow` | weekly flow; "Draft/Fix with Claude"; keyword actions; regenerate; MCP | fetch_context → analyze → draft (**Optimization Crew**) → validate_draft → router: ok → save_draft · retry once → draft · fail → failed | **draft awaiting review** |
 | `internal_linking_flow` | CronJob Mon 09:00; MCP | candidates (pgvector + shared queries) → plan_and_merge (v2 planner, every limit in code) | drafts updated |
 | `new_article_flow` | approved calendar idea; regenerate; MCP | load_brief → draft (**Editorial Crew**) → validate_draft → router: ok → save_draft · retry once · fail | **draft awaiting review** |
+| `content_research_agent_flow` (D-179) | a calendar draft when Editorial calendar → Settings → Research checks → Research first is on (in place of `new_article_flow`), including each entry `schedule_topic_flow` just scheduled; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
+| `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
+| `add_images_to_draft_flow` (D-179) | event trigger after `draft_topic_flow` with `draft_ready`; Run | plan (web: rows + image jobs) → follow (settle every 15 s) → finish | `images_ready` / `images_partial` / `images_failed` / `images_held`; never publishes or schedules |
 | `publish_flow` | **only a human approval** (`POST /review/{id}/decision`) | apply_changes → cms_publish → verify_live → router: passed → submit_search → reindex → schedule_measure · failed → offer_rollback | done |
 | `reindex_flow` | CronJob Sun 03:17; after each publish (inside publish_flow) | chunk_and_embed (incremental by content hash) | done |
 | `rag_reindex_flow` (D-107) | Settings → Editorial calendar → Hybrid RAG → "Reindex all posts"; Run; an admin's schedule (no built-in one) | plan (web: every post, what happens to it and why) → index (web syncs each published post, one at a time) → remove (every other post) → finish (totals; fails if a post was refused) | moks-rag `cms_content` holds what readers see ([RAG.md](../RAG.md#backfill)) |
@@ -154,6 +157,26 @@ flowchart TD
 
 An incomplete crew result is still saved (marked incomplete, approval blocked by its error flags): a partial draft is
 more useful to the reviewer than nothing.
+
+### Research-first drafting (D-179)
+
+When the owner switches Research first on, a calendar draft runs three flows, each started by the one before
+(workflow event triggers); Improve, regenerate and a person's Generate draft still run `new_article_flow`, which stays
+the rollback path. Details: [EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179).
+
+```mermaid
+flowchart TD
+  R([content_research_agent_flow]) --> G[gather: moks-rag, stored search data] --> RS["research (Editorial Researcher)"]
+  RS -->|budget| P1([paused_budget])
+  RS --> ST[store brief]
+  ST -->|insufficient / failed| X([item stopped: Research insufficient])
+  ST -->|complete| D([draft_topic_flow])
+  D --> W["write (Content Writer)"] --> C[check, lab, web validation]
+  C -->|problems, first try| W
+  C -->|problems again| F([generation_failed])
+  C -->|ok| SV[save draft] --> I([add_images_to_draft_flow])
+  I --> PL[plan] --> FO[follow] --> FI([images_ready / partial / failed / held])
+```
 
 ### publish_flow
 

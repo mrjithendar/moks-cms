@@ -85,6 +85,13 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/editorial\/quality\/runs\/([^/]+)\/visual$/, async (m, b) => (await import("../editorial/quality/callbacks")).qualityVisualResult(m[1]!, b)],
   ["GET", /^\/editorial\/quality\/runs\/([^/]+)\/article$/, async (m) => (await import("../editorial/quality/callbacks")).qualityArticle(m[1]!)],
   ["POST", /^\/editorial\/quality\/runs\/([^/]+)\/editorial$/, async (m, b) => (await import("../editorial/quality/callbacks")).qualityEditorialResult(m[1]!, b)],
+  // Research, drafting and images (D-179): content_research_agent_flow stores its brief, draft_topic_flow reads it,
+  // add_images_to_draft_flow plans and follows the draft's images. Never publishes or schedules.
+  ["POST", /^\/editorial\/research$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSaveCallback(b)],
+  ["POST", /^\/editorial\/research\/search$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSearchCallback(b)],
+  ["GET", /^\/editorial\/research\/([^/]+)\/latest$/, async (m, _b, q) => (await import("../editorial/research-briefs")).researchLatestCallback(m[1]!, q)],
+  ["POST", /^\/editorial\/calendar\/([^/]+)\/images\/plan$/, async (m, b) => (await import("../editorial/draft-images")).draftImagesPlanCallback(m[1]!, b)],
+  ["POST", /^\/editorial\/calendar\/([^/]+)\/images\/settle$/, async (m, b) => (await import("../editorial/draft-images")).draftImagesSettleCallback(m[1]!, b)],
   // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
   ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],
   ["POST", /^\/editorial\/feedback\/model$/, async (_m, b) => (await import("../editorial/feedback")).feedbackModelCallback(b)],

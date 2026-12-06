@@ -1048,7 +1048,7 @@ class FlowRunner:
         """A drafting run that ended without saying so: its draft shows "regenerate" in the review queue. Only a draft
         still "generating" is changed: one the run saved before it failed stays as it is. Best effort: if the web app
         does not answer, `reconcile_drafts` releases the draft later."""
-        if flow in ("optimize_article_flow", "new_article_flow") and draft_id:
+        if flow in ("optimize_article_flow", "new_article_flow", "content_research_agent_flow", "draft_topic_flow") and draft_id:
             try:
                 if (await self.deps.web.draft_summary(str(draft_id))).get("status") == "generating":
                     await self.deps.web.set_draft_status(str(draft_id), "generation_failed", why)

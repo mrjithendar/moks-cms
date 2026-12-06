@@ -1,0 +1,180 @@
+"""Lab verification of a draft's marked commands (D-158), shared by new_article_flow and draft_topic_flow (D-179).
+
+The writer marks up to `lab_max_commands` safe, self-contained commands with `verify="sandbox"` or `verify="k3s-ro"`;
+each runs in the ephemeral lab. A command that fails is a fact-check flag of severity error on the draft, so the
+editorial pipeline stops the item at validation (it is not scheduled) until a person fixes it; a command the lab
+refuses, lacks the tool for, or does not answer in time is a warning. Verified commands may add a terminal capture.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, missing_commands, strip_verify_fence_attrs
+from ..execution.lab_tools import catalogue as lab_tools
+from ..narrate import count
+
+SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
+LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
+
+
+def lab_can_run() -> str:
+    """What the lab can run, from its tool list (D-158), for the run log."""
+    return f"self-contained commands using {lab_tools().describe()}, or read-only kubectl, without internet access"
+
+
+def shell_blocks(body: str) -> int:
+    """How many fenced shell blocks a draft has: what the writer could have marked for the lab."""
+    return len(SHELL_FENCE_RE.findall(body))
+
+
+class LabVerification:
+    """Mixin for a flow whose state has `draft_id` and `id`: run the draft's marked commands in the lab."""
+
+    state: Any
+    deps: Any
+
+    async def _verify_in_lab(self, doc: dict[str, Any], rec: Any, logger: logging.Logger) -> None:
+        """Run `doc["body_mdx"]`'s marked commands; updates the body (captures, fence attributes removed) and
+        `doc["fact_check_flags"]` in place, and the step record's detail."""
+        s, st = self.state, self.deps.settings
+        body = str(doc.get("body_mdx") or "")
+        blocks = extract_verifiable_blocks(body, max_commands=st.lab_max_commands, max_gifs=st.lab_max_gifs)
+        clean_body = strip_verify_fence_attrs(body)
+        if clean_body != body:
+            doc["body_mdx"] = clean_body
+        # Say in words why nothing ran: run #20 (Terraform) showed only "blocks 0", and the owner had to ask.
+        if not st.lab_verification_enabled:
+            rec.detail.update({"enabled": False, "blocks": len(blocks), "verified": 0})
+            logger.info("Lab verification is off (SEO_LAB_VERIFICATION_ENABLED), so no command in this draft was run", extra={"event": "lab_off"})
+            return
+        if not blocks:
+            shell = shell_blocks(body)
+            rec.detail.update({"enabled": True, "blocks": 0, "verified": 0, "shell_blocks": shell})
+            logger.info(
+                "Lab verification ran nothing: the writer marked no command for the lab"
+                + (f" ({count(shell, 'shell block')} in the draft, none marked)" if shell else " (the draft has no shell block)")
+                + f". It marks only safe commands the lab can run: {lab_can_run()}",
+                extra={"event": "lab_nothing_marked", "shell_blocks": shell},
+            )
+            return
+        lab_fn = self.deps.extra.get("lab_run")
+        if lab_fn is None and not st.lab_manager_url:
+            rec.detail.update({"enabled": True, "blocks": len(blocks), "skipped": "no_lab_manager_url"})
+            logger.warning(
+                f"Lab verification is on, but SEO_LAB_MANAGER_URL is not set: {count(len(blocks), 'marked command')} not checked",
+                extra={"event": "lab_unavailable", "verified": 0, "failed": 0, "refused": 0},
+            )
+            return
+        verified, failed, captures, refused, unverified = 0, 0, 0, 0, 0
+        missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
+        unavailable = ""
+        flags = list(doc.get("fact_check_flags") or [])
+        updated_body = str(doc.get("body_mdx") or "")
+        for blk in blocks:
+            try:
+                res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
+            except LabCommandRefused as e:
+                refused += 1
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab will not run this command ({str(e)[:200]})", "severity": "warning"})
+                continue
+            except Exception as e:  # the lab ran nothing (token refused, down, no answer): the other commands would fail the same way
+                unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
+                break
+            rc = int(res.get("exit_code", 1))
+            if rc == 0:
+                verified += 1
+                media_b64 = res.get("media_b64")
+                media_mime = res.get("media_mime")
+                if media_b64 and media_mime in ("image/png", "image/gif"):
+                    ext = "gif" if media_mime == "image/gif" else "png"
+                    alt = f"Verified terminal output for {blk.command.splitlines()[0][:120]}"
+                    try:
+                        up = await self.deps.web.store_draft_media(
+                            s.draft_id,
+                            {"filename": f"lab-{blk.index}.{ext}", "alt": alt, "mimeType": media_mime, "data": media_b64, "command": blk.command[:500]},
+                        )
+                        src = str(up.get("src") or "")
+                        if src:
+                            captures += 1
+                            clean_block = strip_verify_fence_attrs(blk.full_match)
+                            img_md = f"\n\n![{alt}]({src})"
+                            if clean_block in updated_body:
+                                updated_body = updated_body.replace(clean_block, clean_block + img_md, 1)
+                    except Exception as e:
+                        logger.warning(f"Lab media upload failed for block {blk.index}: {e}", extra={"event": "lab_media_failed"})
+            elif tools := missing_commands(rc, str(res.get("stderr") or "")):
+                # A Terraform calendar draft (2026-12-04) failed validation on "terraform: command not found": the
+                # lab image had no terraform, which says nothing about the article (D-158).
+                unverified += 1
+                missing.update(dict.fromkeys(tools))
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+            elif res.get("timed_out"):
+                unverified += 1
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
+            else:
+                failed += 1
+                err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
+                flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
+        if unavailable:
+            # One note for the reviewer, not one per command: the lab's error says nothing about the article.
+            unchecked = len(blocks) - verified - failed - refused - unverified
+            flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
+        doc["body_mdx"] = updated_body
+        doc["fact_check_flags"] = flags
+        rec.detail.update(
+            {
+                "enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures,
+                **({"missing_tools": list(missing)} if missing else {}), **({"unavailable": unavailable} if unavailable else {}),
+            }
+        )
+        if unavailable:
+            logger.warning(
+                f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused - unverified, 'command')} not checked",
+                extra={"event": "lab_unavailable", "verified": verified, "failed": failed, "refused": refused},
+            )
+            return
+        logger.info(
+            f"Lab verification: {verified} verified, {failed} failed"
+            + (f", {refused} refused by the lab" if refused else "")
+            + (f", {unverified} not verified" if unverified else "")
+            + f", {captures} terminal capture(s) uploaded"
+            + (f". The lab has no {', '.join(missing)}: add {'it' if len(missing) == 1 else 'them'} to {LAB_TOOLS_FILE} to check such commands" if missing else ""),
+            extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures, "missing_tools": list(missing)},
+        )
+
+    async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
+        """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run
+        token derived from the callback token (execution/lab.py lab_run_token). Raises LabCommandRefused (422) or
+        LabUnavailable (any other error, or no answer)."""
+        import httpx
+
+        st = self.deps.settings
+        token = lab_run_token(st.callback_token) or st.agent_token
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            async with httpx.AsyncClient(timeout=st.lab_job_timeout_s + 20) as client:
+                r = await client.post(
+                    f"{st.lab_manager_url}/internal/lab/run",
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},
+                    headers=headers,
+                )
+        except httpx.HTTPError as e:
+            raise LabUnavailable(f"no answer from the seo-agent: {type(e).__name__}") from e
+        detail = ""
+        if r.is_error:
+            try:
+                got = r.json()
+            except ValueError:
+                got = None
+            d = got.get("detail") if isinstance(got, dict) else None
+            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over 2,000 characters)
+                d = d[0].get("msg")
+            detail = str(d or "")[:200]
+        if r.status_code == 422:
+            raise LabCommandRefused(detail or "it fails the lab's safety rules")
+        if r.is_error:
+            raise LabUnavailable(f"HTTP {r.status_code}" + (f": {detail}" if detail else ""))
+        return dict(r.json())

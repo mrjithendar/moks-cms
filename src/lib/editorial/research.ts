@@ -7,13 +7,18 @@ import { getDb, schema } from "@/db";
  * Editorial crew's research must have read before it writes. Sent to the agent in the calendar brief
  * (`researchRules`); the gate is seo-agent app/crews/research_gate.py. Both start empty: no minimum for evergreen
  * articles (as before), and at least one source for time-sensitive news, which is never written from nothing.
+ *
+ * `researchFlows` (D-179) picks how calendar articles are drafted. Off (the default): new_article_flow and the
+ * Editorial crew, as before. On: content_research_agent_flow stores a research brief, draft_topic_flow has the Content
+ * Writer write from it, and add_images_to_draft_flow makes and records the images. The same minimums apply to the
+ * brief. Switching it off again is the rollback: the next draft goes the old way.
  */
 export const RESEARCH_SETTINGS_KEY = "editorial_research";
 
 const optionalInt = z.union([z.number().int().min(1).max(20), z.null()]);
-export const researchSettingsSchema = z.object({ minSources: optionalInt, minSourcesNews: optionalInt });
+export const researchSettingsSchema = z.object({ minSources: optionalInt, minSourcesNews: optionalInt, researchFlows: z.boolean() });
 export type ResearchSettings = z.infer<typeof researchSettingsSchema>;
-export const DEFAULT_RESEARCH_SETTINGS: ResearchSettings = { minSources: null, minSourcesNews: null };
+export const DEFAULT_RESEARCH_SETTINGS: ResearchSettings = { minSources: null, minSourcesNews: null, researchFlows: false };
 
 export async function getResearchSettings(): Promise<ResearchSettings> {
   const db = await getDb();
@@ -33,9 +38,11 @@ export class ResearchSettingsError extends Error {
 }
 
 export async function saveResearchSettings(raw: unknown, actorId: string | null) {
-  const parsed = researchSettingsSchema.safeParse(raw ?? {});
-  if (!parsed.success) throw new ResearchSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
+  // A save that leaves a field out (an older admin page without the switch, or one card saving only its own field)
+  // keeps that field as it was.
   const before = await getResearchSettings();
+  const parsed = researchSettingsSchema.safeParse({ ...before, ...((raw as object | null) ?? {}) });
+  if (!parsed.success) throw new ResearchSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const db = await getDb();
   await db
     .insert(schema.setting)

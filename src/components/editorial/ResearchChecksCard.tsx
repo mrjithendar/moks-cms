@@ -12,8 +12,9 @@ const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
  * must have read before it writes. When research falls short the crew stops before writing and the calendar item
  * shows "Research failed" with what was missing.
  */
-export function ResearchChecksCard({ initial }: { initial: { minSources: number | null; minSourcesNews: number | null } }) {
+export function ResearchChecksCard({ initial }: { initial: { minSources: number | null; minSourcesNews: number | null; researchFlows: boolean } }) {
   const router = useRouter();
+  const [researchFlows, setResearchFlows] = useState(initial.researchFlows);
   const [minSources, setMinSources] = useState(initial.minSources?.toString() ?? "");
   const [minNews, setMinNews] = useState(initial.minSourcesNews?.toString() ?? "");
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,7 @@ export function ResearchChecksCard({ initial }: { initial: { minSources: number 
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews) }) });
+      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews), researchFlows }) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
@@ -54,6 +55,20 @@ export function ResearchChecksCard({ initial }: { initial: { minSources: number 
               <Input id="min-news" type="number" inputMode="numeric" min={1} max={20} value={minNews} onChange={(e) => setMinNews(e.target.value)} />
             </Field>
           </div>
+        </fieldset>
+      </Card>
+      <Card>
+        <fieldset className="space-y-3">
+          <legend className="text-base font-semibold text-fg">How calendar articles are drafted</legend>
+          <label className="flex items-start gap-2 text-sm text-fg">
+            <input type="checkbox" checked={researchFlows} onChange={(e) => setResearchFlows(e.target.checked)} className="mt-1" />
+            <span>
+              Research first, then write from the research
+              <span className="block text-fg-muted">
+                On: the Editorial Researcher stores a research brief (sources with titles, dates and reliability, verified claims, conflicts and gaps), the Content Writer writes the article and its search fields from that brief only, and the images are made and recorded with their alt text, caption and credit. Off: the Editorial crew researches and writes in one run, as before. Switching it off again takes effect from the next draft. Nothing is published either way: your publishing policy still decides.
+              </span>
+            </span>
+          </label>
         </fieldset>
       </Card>
       {msg && (
