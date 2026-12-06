@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Card, StatusPill } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
-import { X_ENDPOINTS, X_ENDPOINT_LABELS, type DiscoverySettings, type XCapabilities, type XCapabilityState } from "@/lib/editorial/discovery-policy";
+import { DISCOVERY_SOURCE_LABELS, DISCOVERY_SOURCES, X_ENDPOINTS, X_ENDPOINT_LABELS, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XCapabilityState } from "@/lib/editorial/discovery-policy";
 
 const STATE_LABEL: Record<XCapabilityState, string> = {
   available: "open",
@@ -24,20 +24,25 @@ const fmt = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleStr
 
 type Run = { status: string; at: string; error: string | null; topics: number | null; created: number | null; updated: number | null; notes?: Record<string, string> };
 /** Why a source gave nothing in a run (D-174), by source. */
-const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas" };
+const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas", dataforseo: "DataForSEO" };
+/** Each source's state (seo_discovery_sources): when it was last asked, its outcome, when it is due again. */
+export type SourceState = { source: DiscoverySource; due: boolean; reason: string | null; nextDueAt: string | null; failures: number; lastStatus: string | null; lastAttemptAt: string | null; lastError: string | null; lastNote: string | null; lastFound: number | null };
+const SOURCE_PILL: Record<string, string> = { succeeded: "ok", empty: "ok", failed: "down", skipped: "not configured" };
 
 /**
- * Editorial calendar → Settings → Topic discovery (D-150): the switch, the sources (X trends and searches, the content
- * sources, Search Console gaps and content ideas), the spam filters that need a number (each applies only when set),
- * which X endpoints this account may call (Check X access), Run now and the last runs. Nothing is ranked or put on the
- * calendar from here.
+ * Editorial calendar → Settings → Topic discovery (D-150, D-178): the switch, the sources (X trends and searches,
+ * DataForSEO keyword ideas, the content sources, Search Console gaps and content ideas), each source's rate limit and
+ * state, the spam filters that need a number (each applies only when set), which X endpoints this account may call
+ * (Check X access), Run now and the last runs. Nothing is validated, ranked or put on the calendar from here.
  */
-export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone, runs }: { initial: DiscoverySettings; capabilities: XCapabilities | null; xTokenSet: boolean; timeZone: string; runs: Run[] }) {
+export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone, runs, sources = [] }: { initial: DiscoverySettings; capabilities: XCapabilities | null; xTokenSet: boolean; timeZone: string; runs: Run[]; sources?: SourceState[] }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [woeids, setWoeids] = useState(initial.x.woeids.join(", "));
   const [queries, setQueries] = useState(initial.x.queries.join("\n"));
-  const [nums, setNums] = useState({ postsPerQuery: initial.x.postsPerQuery?.toString() ?? "", minFollowers: initial.x.minFollowers?.toString() ?? "", minAccountAgeDays: initial.x.minAccountAgeDays?.toString() ?? "", minEngagement: initial.x.minEngagement?.toString() ?? "", windowHours: initial.news.windowHours?.toString() ?? "" });
+  const [seeds, setSeeds] = useState(initial.dataforseo.seeds.join("\n"));
+  const [intervals, setIntervals] = useState<Record<DiscoverySource, string>>(Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, initial.intervals[k]?.toString() ?? ""])) as Record<DiscoverySource, string>);
+  const [nums, setNums] = useState({ maxIdeas: initial.dataforseo.maxIdeas?.toString() ?? "",  postsPerQuery: initial.x.postsPerQuery?.toString() ?? "", minFollowers: initial.x.minFollowers?.toString() ?? "", minAccountAgeDays: initial.x.minAccountAgeDays?.toString() ?? "", minEngagement: initial.x.minEngagement?.toString() ?? "", windowHours: initial.news.windowHours?.toString() ?? "" });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -57,6 +62,8 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         minEngagement: numOrNull(nums.minEngagement),
       },
       news: { ...s.news, windowHours: numOrNull(nums.windowHours) },
+      dataforseo: { seeds: seeds.split("\n").map((q) => q.trim()).filter(Boolean), maxIdeas: numOrNull(nums.maxIdeas) },
+      intervals: Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, numOrNull(intervals[k])])) as DiscoverySettings["intervals"],
     };
     try {
       const res = await fetch("/api/admin/editorial/discovery/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -87,7 +94,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
             <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} className="mt-1" />
             <span>
               <span className="block font-medium text-fg">Discover topics</span>
-              <span className="block text-fg-muted">The Topic discovery flow gathers topics from the sources below and keeps them with their measurements. It runs when you press Run now, or on a schedule you add in AI &amp; automation → Schedules (flow Topic discovery). Nothing is written, scheduled or published by discovery itself.</span>
+              <span className="block text-fg-muted">The flow Find content topics runs every minute (its schedule in AI &amp; automation → Schedules) and asks each source below only when it is due (Rate limits). It keeps only new topics, with their sources, times and measurements, and the flow Validate calendar topics then validates them. Nothing is written, scheduled or published by discovery itself. While this is off the runs do nothing.</span>
             </span>
           </label>
         </Card>
@@ -123,7 +130,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
               <input type="checkbox" checked={s.news.enabled} onChange={(e) => setS({ ...s, news: { ...s.news, enabled: e.target.checked } })} />
               Content sources (fetched in the same run; their stories are merged into topics)
             </label>
-            {n("windowHours", "Stories from the last hours", "Empty: since the previous discovery run.", 1, 720)}
+            {n("windowHours", "Stories from the last hours", "Empty: since the content sources were last read.", 1, 720)}
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={s.seo.contentGaps} onChange={(e) => setS({ ...s, seo: { ...s.seo, contentGaps: e.target.checked } })} />
               Search Console gaps (queries with demand that no article answers)
@@ -132,6 +139,48 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
               <input type="checkbox" checked={s.seo.contentIdeas} onChange={(e) => setS({ ...s, seo: { ...s.seo, contentIdeas: e.target.checked } })} />
               Content ideas (Promotion: page-two queries, Reddit threads)
             </label>
+          </fieldset>
+        </Card>
+
+        <Card>
+          <fieldset className="space-y-4">
+            <legend className="text-base font-semibold text-fg">DataForSEO keyword ideas</legend>
+            <Field label="Seed keywords" htmlFor="td-seeds" optional hint="One per line. DataForSEO Labs suggests related keywords with their search volume and difficulty (Live, about $0.01 a request plus $0.0001 per idea, within the monthly DataForSEO budget in Settings → Data sources). Empty: DataForSEO is not asked. It is also asked only when its interval below is set.">
+              <Textarea id="td-seeds" rows={3} value={seeds} onChange={(e) => setSeeds(e.target.value)} placeholder={"kubernetes operator\nterraform modules"} />
+            </Field>
+            {n("maxIdeas", "Ideas per request", "Empty: DataForSEO's own default (up to 700).", 1, 1000)}
+          </fieldset>
+        </Card>
+
+        <Card>
+          <fieldset className="space-y-4">
+            <legend className="text-base font-semibold text-fg">Rate limits</legend>
+            <p className="text-sm text-fg-muted">The minimum minutes between two requests to each source. Empty: every run (every minute), except DataForSEO, which is asked only when its interval is set. X keeps its monthly request cap and each content source its own fetch interval. A source that fails is asked again after 1 minute, then 2, 4 … up to 6 hours; the others carry on.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {DISCOVERY_SOURCES.map((k) => (
+                <Field key={k} label={`${DISCOVERY_SOURCE_LABELS[k]} (minutes)`} htmlFor={`td-int-${k}`} optional hint={k === "dataforseo" ? "Empty: DataForSEO is not asked." : "Empty: every run."}>
+                  <Input id={`td-int-${k}`} type="number" inputMode="numeric" min={1} max={10080} value={intervals[k]} onChange={(e) => setIntervals((p) => ({ ...p, [k]: e.target.value }))} />
+                </Field>
+              ))}
+            </div>
+            {sources.length > 0 && (
+              <ul className="divide-y divide-line text-sm">
+                {sources.map((x) => (
+                  <li key={x.source} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                    <span className="min-w-0">
+                      <span className="block font-medium text-fg">{DISCOVERY_SOURCE_LABELS[x.source]}</span>
+                      <span className="block text-fg-muted [overflow-wrap:anywhere]">
+                        Last asked {fmt(x.lastAttemptAt, timeZone)}
+                        {x.lastFound !== null && x.lastStatus !== "failed" && `, ${x.lastFound} found`}
+                        {x.due ? " · due now" : x.reason ? ` · ${x.reason}` : ""}
+                      </span>
+                      {(x.lastError || x.lastNote) && <span className="block text-xs text-fg-subtle [overflow-wrap:anywhere]">{x.lastError ?? x.lastNote}</span>}
+                    </span>
+                    {x.lastStatus ? <StatusPill status={SOURCE_PILL[x.lastStatus] ?? "unknown"} /> : <span className="text-fg-subtle">not asked yet</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </fieldset>
         </Card>
 
@@ -203,7 +252,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {initial.enabled && <ApiButton url="/api/admin/editorial/discovery/run" label="Run now" followHref />}
-          <Link className="text-sm underline" href="/admin/crewai/runs?flow=editorial_discovery_flow">
+          <Link className="text-sm underline" href="/admin/crewai/runs?flow=find_content_topics_flow">
             All discovery runs
           </Link>
         </div>

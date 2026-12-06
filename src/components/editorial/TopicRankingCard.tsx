@@ -6,24 +6,23 @@ import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Alert, Button, Field, Input } from "@/components/ui/form";
-import { FACTOR_INFO, FACTORS, INTENT_OPTIONS, type Factor, type RankingSettings } from "@/lib/editorial/ranking-policy";
+import { TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "@/lib/editorial/ranking-policy";
 
-export type RankedRow = { id: string; title: string; status: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
+export type RankedRow = { id: string; title: string; status: string; validationStatus: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
 
-const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea" };
+const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial calendar → Settings → Topic ranking (D-151). Every weight starts empty (that factor is not used); with no
- * minimum score nothing is selected automatically and a person selects topics from the list. Select sends the topic
- * to the Editorial planning crew and onto the calendar; Reject keeps it out (with a reason).
+ * Editorial calendar → Settings → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
+ * weights (shown, not editable); the owner sets which categories may be scheduled and their priority (the editorial
+ * priority factor), a lower cap than five per run, spreading categories, and keyword lookups. Schedule gives one valid
+ * topic a calendar date now; Reject keeps it out.
  */
 export function TopicRankingCard({ initial, categories, model, ranked }: { initial: RankingSettings; categories: { slug: string; label: string }[]; model: { version: number; metrics: Record<string, number>; nSamples: number } | null; ranked: RankedRow[] }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
-  const [weights, setWeights] = useState<Record<Factor, string>>(Object.fromEntries(FACTORS.map((f) => [f, initial.weights[f]?.toString() ?? ""])) as Record<Factor, string>);
   const [priorities, setPriorities] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial.categories.priorities).map(([k, v]) => [k, String(v)])));
-  const [minScore, setMinScore] = useState(initial.selection.minScore === null ? "" : String(Math.round(initial.selection.minScore * 100)));
   const [maxPerRun, setMaxPerRun] = useState(initial.selection.maxPerRun?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
@@ -34,16 +33,15 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
     setMsg(null);
     const body: RankingSettings = {
       ...s,
-      weights: Object.fromEntries(FACTORS.map((f) => [f, numOrNull(weights[f])])) as RankingSettings["weights"],
       categories: { ...s.categories, priorities: Object.fromEntries(Object.entries(priorities).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)])) },
-      selection: { ...s.selection, minScore: minScore.trim() === "" ? null : Number(minScore) / 100, maxPerRun: numOrNull(maxPerRun) },
+      selection: { maxPerRun: numOrNull(maxPerRun) },
     };
     try {
       const res = await fetch("/api/admin/editorial/ranking/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
-        setMsg({ ok: true, text: "Saved. Press Score now to see the ranking with these weights." });
+        setMsg({ ok: true, text: "Saved. The next scheduling run uses it." });
         router.refresh();
       }
     } catch {
@@ -59,32 +57,32 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
     <div className="space-y-6">
       <form onSubmit={save} className="space-y-6">
         <Card>
-          <fieldset className="space-y-3">
-            <legend className="text-base font-semibold text-fg">Weights</legend>
-            <p className="text-sm text-fg-muted">How much each factor counts (0–100). Empty: the factor is not used. A topic without data for a factor is scored on the others, never as a zero.</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {FACTORS.map((f) => (
-                <Field key={f} label={FACTOR_INFO[f].label} htmlFor={`w-${f}`} optional hint={FACTOR_INFO[f].help}>
-                  <Input id={`w-${f}`} type="number" inputMode="numeric" min={0} max={100} value={weights[f]} onChange={(e) => setWeights((p) => ({ ...p, [f]: e.target.value }))} />
-                </Field>
-              ))}
-            </div>
-          </fieldset>
+          <h3 className="text-base font-semibold text-fg">How topics are ranked</h3>
+          <p className="mt-1 text-sm text-fg-muted">
+            The flow Schedule topics ranks every valid topic with these fixed weights, then lowers the score of a topic that repeats a calendar entry, a recent article or a better-ranked topic. The best ones (at most five a run) get calendar dates under your publishing settings; the rest stay valid for the next run. Each topic&apos;s factors and the reason for its rank show on Editorial calendar → Topics.
+          </p>
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            {TOPIC_FACTORS.map((f) => (
+              <div key={f}>
+                <dt className="font-medium text-fg">
+                  {TOPIC_FACTOR_INFO[f].label}: {Math.round(TOPIC_WEIGHTS[f] * 100)}&nbsp;%
+                </dt>
+                <dd className="text-fg-muted">{TOPIC_FACTOR_INFO[f].help}</dd>
+              </div>
+            ))}
+          </dl>
+          {model && (
+            <p className="mt-3 text-xs text-fg-subtle">
+              Topic model v{model.version}, trained on {model.nSamples} published calendar articles
+              {typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}: reported on Editorial calendar → Results, not used to rank.
+            </p>
+          )}
         </Card>
 
         <Card>
           <fieldset className="space-y-3">
-            <legend className="text-base font-semibold text-fg">Intents and categories</legend>
-            <p className="text-sm text-fg-muted">Intents that count for &ldquo;Search intent fits&rdquo; (none: the factor is not used).</p>
-            <div className="flex flex-wrap gap-3">
-              {INTENT_OPTIONS.map((i) => (
-                <label key={i} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={s.intents.includes(i)} onChange={() => setS({ ...s, intents: toggle(s.intents, i) })} />
-                  {i}
-                </label>
-              ))}
-            </div>
-            <p className="pt-2 text-sm text-fg-muted">Per category: allow it (none ticked: any category) and its priority (0–100, for &ldquo;Category priority&rdquo;; empty: none).</p>
+            <legend className="text-base font-semibold text-fg">Categories</legend>
+            <p className="text-sm text-fg-muted">Per category: allow it (none ticked: any category) and its priority (0–100, the editorial priority factor; empty: none).</p>
             <ul className="divide-y divide-line">
               {categories.map((c) => (
                 <li key={c.slug} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
@@ -101,33 +99,24 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
 
         <Card>
           <fieldset className="space-y-4">
-            <legend className="text-base font-semibold text-fg">Selection</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Minimum score (%)" htmlFor="min-score" optional hint="Topics at or above it are selected, planned and put on the calendar. Empty: nothing is selected automatically.">
-                <Input id="min-score" type="number" min={0} max={100} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
-              </Field>
-              <Field label="At most per run" htmlFor="max-run" optional hint="Empty: no cap.">
-                <Input id="max-run" type="number" min={1} max={100} value={maxPerRun} onChange={(e) => setMaxPerRun(e.target.value)} />
-              </Field>
-            </div>
-            {[
-              ["afterDiscovery", "Run selection after every discovery run", "Score, select, plan and add to the calendar as soon as discovery has stored its topics."],
-              ["useModel", "Score with the trained topic model", model ? `Model v${model.version}, trained on ${model.nSamples} published calendar articles${typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}. Editorial calendar → Results shows how it was evaluated.` : "No model has passed its evaluation yet: the weights score topics."],
-              ["lookupKeywords", "Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job (its monthly budget and per-run limit apply)."],
-              ["spreadCategories", "Spread categories", "A proposed publication time avoids a day that already has a topic of the same category, when another day fits."],
-            ].map(([key, label, help]) => {
-              const k = key as "afterDiscovery" | "useModel" | "lookupKeywords" | "spreadCategories";
-              const checked = k === "afterDiscovery" ? s.selection.afterDiscovery : s[k];
-              return (
-                <label key={k} className="flex items-start gap-3 text-sm">
-                  <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => setS(k === "afterDiscovery" ? { ...s, selection: { ...s.selection, afterDiscovery: e.target.checked } } : { ...s, [k]: e.target.checked })} />
-                  <span>
-                    <span className="block font-medium text-fg">{label}</span>
-                    <span className="block text-fg-muted">{help}</span>
-                  </span>
-                </label>
-              );
-            })}
+            <legend className="text-base font-semibold text-fg">Scheduling</legend>
+            <Field label="At most per run" htmlFor="max-run" optional hint="Never more than five. Empty: five.">
+              <Input id="max-run" type="number" min={1} max={5} value={maxPerRun} onChange={(e) => setMaxPerRun(e.target.value)} />
+            </Field>
+            {(
+              [
+                ["lookupKeywords", "Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job (its monthly budget and per-run limit apply), so SEO opportunity has data."],
+                ["spreadCategories", "Spread categories", "A publication slot avoids a day that already has a topic of the same category, when another day fits."],
+              ] as const
+            ).map(([k, label, help]) => (
+              <label key={k} className="flex items-start gap-3 text-sm">
+                <input type="checkbox" className="mt-1" checked={s[k]} onChange={(e) => setS({ ...s, [k]: e.target.checked })} />
+                <span>
+                  <span className="block font-medium text-fg">{label}</span>
+                  <span className="block text-fg-muted">{help}</span>
+                </span>
+              </label>
+            ))}
           </fieldset>
         </Card>
 
@@ -152,12 +141,11 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-semibold text-fg">Topics</h3>
           <div className="flex flex-wrap gap-2">
-            <ApiButton url="/api/admin/editorial/ranking/score" label="Score now" />
-            <ApiButton url="/api/admin/editorial/selection/run" label="Run selection" confirm="Select by your rules, have the planning crew plan each topic and add them to the calendar?" followHref />
+            <ApiButton url="/api/admin/editorial/selection/run" label="Run scheduling" confirm="Rank the valid topics and give the best (at most five) calendar dates now?" followHref />
           </div>
         </div>
         {ranked.length === 0 ? (
-          <p className="mt-2 text-sm text-fg-muted">No topics yet: run Topic discovery first.</p>
+          <p className="mt-2 text-sm text-fg-muted">No valid topic yet: discovery finds topics, validation decides which are valid.</p>
         ) : (
           <ul className="mt-3 divide-y divide-line">
             {ranked.map((t) => (
@@ -168,7 +156,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
                     {t.timeSensitive && <span className="ml-2 rounded-full bg-info-soft px-2 py-0.5 text-xs font-medium text-info-strong">news</span>}
                   </p>
                   <p className="text-xs text-fg-subtle">
-                    {t.score === null ? "not scored" : `${Math.round(t.score * 100)}%`} · {t.status} · {t.sourceKinds.map((k) => SOURCE_LABEL[k] ?? k).join(", ")}
+                    {t.score === null ? "not ranked yet" : `${Math.round(t.score * 100)}%`} · {t.status === "new" ? t.validationStatus : t.status} · {t.sourceKinds.map((k) => SOURCE_LABEL[k] ?? k).join(", ")}
                     {t.calendarId && (
                       <>
                         {" · "}
@@ -181,9 +169,9 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
                   {t.explanation && <p className="text-sm text-fg-muted">{t.explanation}</p>}
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  {["discovered", "selected"].includes(t.status) && (
+                  {t.status === "new" && t.validationStatus === "valid" && (
                     <>
-                      <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "select" }} label="Select" confirm="Plan this topic and add it to the editorial calendar?" />
+                      <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "schedule" }} label="Schedule" confirm="Rank this topic and give it a calendar date now?" followHref />
                       <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />
                     </>
                   )}

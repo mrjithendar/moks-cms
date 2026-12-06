@@ -7,7 +7,7 @@ import { log } from "../log";
 import { recordEditorialOutcomeWindow } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { addDays } from "../seo-intel/sqlutil";
-import { FACTORS, type Factor } from "./ranking-policy";
+import { TOPIC_FACTORS, TOPIC_WEIGHTS, type TopicFactor } from "./ranking-policy";
 
 /**
  * The SEO feedback loop (D-156). Every published editorial calendar article gets a `seo_topic_outcomes` row: what was
@@ -243,15 +243,13 @@ const runBody = z.object({ runId: z.string().min(1).max(200) });
 
 /**
  * POST /editorial/feedback/training: capture outcomes now, then return the training rows (articles with frozen factors
- * and a 28-day window), oldest first, with the owner's current weights for the baseline the model must beat.
+ * and a 28-day window), oldest first, with schedule_topic_flow's fixed weights (D-178) for the baseline the model must beat.
  */
 export async function feedbackTrainingCallback(raw: unknown) {
   const r = runBody.safeParse(raw ?? {});
   if (!r.success) throw new CallbackError("Invalid request: runId is required.", 400, "invalid");
   const db = await getDb();
   const capture = await captureTopicOutcomes(new Date(), db);
-  const { getRankingSettings } = await import("./ranking");
-  const settings = await getRankingSettings();
   const rows = rowsOf<{ calendar_id: string; published_at: string; factors: { values?: Record<string, unknown> } | Record<string, unknown> | null; predicted: number | null; d28: OutcomeWindow }>(
     await db.execute(sql`select calendar_id, published_at, factors, predicted, d28 from seo_topic_outcomes where d28 is not null and factors is not null order by published_at, calendar_id`),
   ).map((o) => {
@@ -259,16 +257,16 @@ export async function feedbackTrainingCallback(raw: unknown) {
     return {
       calendarId: o.calendar_id,
       publishedAt: new Date(String(o.published_at)).toISOString(),
-      factors: Object.fromEntries(FACTORS.map((k) => [k, typeof f?.[k] === "number" && Number.isFinite(f[k]) ? (f[k] as number) : null])) as Record<Factor, number | null>,
+      factors: Object.fromEntries(TOPIC_FACTORS.map((k) => [k, typeof f?.[k] === "number" && Number.isFinite(f[k]) ? (f[k] as number) : null])) as Record<TopicFactor, number | null>,
       predicted: num(o.predicted),
       clicks28: Number(o.d28.clicks ?? 0),
       impressions28: Number(o.d28.impressions ?? 0),
     };
   });
-  return { ...capture, factors: FACTORS, weights: settings.weights, rows };
+  return { ...capture, factors: TOPIC_FACTORS, weights: TOPIC_WEIGHTS, rows };
 }
 
-const factorRecord = z.partialRecord(z.enum(FACTORS), z.number().finite());
+const factorRecord = z.partialRecord(z.enum(TOPIC_FACTORS), z.number().finite());
 const modelBody = z.object({
   runId: z.string().min(1).max(200),
   passed: z.boolean(),

@@ -72,12 +72,12 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/editorial\/discovery\/seo-signals$/, async () => (await import("../editorial/discovery")).discoverySeoSignals()],
   ["POST", /^\/editorial\/discovery\/candidates$/, async (_m, b) => (await import("../editorial/discovery")).saveCandidates(b)],
   ["POST", /^\/editorial\/discovery\/finish$/, async (_m, b) => (await import("../editorial/discovery")).discoveryFinish(b)],
-  // Topic ranking (D-151, lib/editorial/ranking.ts): score and select topics; a planned topic becomes a calendar entry.
-  ["POST", /^\/editorial\/ranking\/score$/, async (_m, b) => (await import("../editorial/ranking")).rankingScoreCallback(b)],
-  ["POST", /^\/editorial\/ranking\/plan$/, async (_m, b) => (await import("../editorial/ranking")).rankingPlanCallback(b)],
-  // Topic validation (D-162): topic_validation_flow reads the topics it researches and reports each outcome.
-  ["POST", /^\/editorial\/validation\/topics$/, async (_m, b) => (await import("../editorial/validation")).validationTopicsCallback(b)],
-  ["POST", /^\/editorial\/validation\/result$/, async (_m, b) => (await import("../editorial/validation")).validationResultCallback(b)],
+  ["POST", /^\/editorial\/discovery\/dataforseo$/, async (_m, b) => (await import("../editorial/discovery")).discoveryDataForSeo(b)],
+  // Topic validation and scheduling (D-178, lib/editorial/topic-flows.ts): atomic claims, verdicts, ranking, calendar dates.
+  ["POST", /^\/editorial\/topics\/validation\/claim$/, async (_m, b) => (await import("../editorial/topic-flows")).validationClaimCallback(b)],
+  ["POST", /^\/editorial\/topics\/validation\/result$/, async (_m, b) => (await import("../editorial/topic-flows")).validationResultCallback(b)],
+  ["POST", /^\/editorial\/topics\/schedule\/candidates$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCandidatesCallback(b)],
+  ["POST", /^\/editorial\/topics\/schedule\/commit$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCommitCallback(b)],
   // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
   ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],
   ["POST", /^\/editorial\/feedback\/model$/, async (_m, b) => (await import("../editorial/feedback")).feedbackModelCallback(b)],

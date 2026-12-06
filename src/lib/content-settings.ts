@@ -36,7 +36,7 @@ export const CONTENT_SETTINGS_PARTS: readonly { id: ContentSettingsPart; label: 
 /** What each editorial group is about (its sections are the registry's), and its icon. */
 const GROUP_META: Record<EditorialSubgroup, { description: string; icon: MenuIconName }> = {
   discovery: { icon: "search", description: "Where topics come from: what the Topic discovery flow reads, X topic spikes, and how content sources are fetched." },
-  planning: { icon: "editorial", description: "How discovered topics become calendar entries: keyword opportunities, how topics are ranked and selected, and the validation gate before planning." },
+  planning: { icon: "editorial", description: "How discovered topics become calendar entries: keyword opportunities, the rules on top of validation, and how valid topics are ranked and scheduled." },
   generation: { icon: "ai", description: "How each article and its images are written: research checks, models and quality gates, image and video generation, limits, labels and alt text." },
   publishing: { icon: "send", description: "What the automation may publish, and when: the publishing policy, the emergency pause, limits, publishing times and the preparation lead." },
   promotion: { icon: "megaphone", description: "Where published articles are promoted: channels, subreddits, link tags and limits." },

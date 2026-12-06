@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { getCategories } from "@/lib/categories";
 import { activeTopicModel, getRankingSettings } from "@/lib/editorial/ranking";
 
-/** Editorial calendar → Settings → Topic ranking (D-151): weights, rules, the topic model, and the ranked topics. */
+/** Editorial calendar → Settings → Topic ranking (D-151, D-178): the fixed weights, the owner's rules, and the valid topics as ranked. */
 export default async function TopicRankingSection() {
   const db = await getDb();
   const [settings, categories, model, rows] = await Promise.all([
@@ -14,16 +14,17 @@ export default async function TopicRankingSection() {
     activeTopicModel(db).catch(() => null),
     db
       .execute(sql`
-        select id, title, status, score, model_version, explanation, time_sensitive, sources, calendar_id, last_seen_at
-        from seo_topic_candidates where status in ('discovered', 'selected', 'rejected', 'scheduled')
-        order by (status in ('discovered', 'selected')) desc, score desc nulls last, last_seen_at desc limit 40`)
-      .then((r) => rowsOf<{ id: string; title: string; status: string; score: number | null; model_version: string | null; explanation: string | null; time_sensitive: boolean; sources: unknown; calendar_id: string | null; last_seen_at: string }>(r))
+        select id, coalesce(improved_title, title) as title, status, validation_status, score, model_version, explanation, time_sensitive, sources, calendar_id, last_seen_at
+        from seo_topic_candidates where (status = 'new' and validation_status = 'valid') or status = 'scheduled'
+        order by (status = 'new') desc, score desc nulls last, last_seen_at desc limit 40`)
+      .then((r) => rowsOf<{ id: string; title: string; status: string; validation_status: string; score: number | null; model_version: string | null; explanation: string | null; time_sensitive: boolean; sources: unknown; calendar_id: string | null; last_seen_at: string }>(r))
       .catch(() => []),
   ]);
   const ranked: RankedRow[] = rows.map((r) => ({
     id: r.id,
     title: r.title,
     status: r.status,
+    validationStatus: r.validation_status,
     score: r.score === null ? null : Number(r.score),
     method: r.model_version,
     explanation: r.explanation,

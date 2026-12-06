@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb } from "@/db";
+import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { site } from "@/config/site";
 import { validTimeZone, zonedParts } from "../editorial/zoned";
@@ -371,8 +371,8 @@ export type CreateItemMeta = {
 };
 
 /** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
-export async function createItemWithMeta(input: z.output<typeof createSchema>, meta: CreateItemMeta = {}): Promise<string | null> {
-  const db = await getDb();
+export async function createItemWithMeta(input: z.output<typeof createSchema>, meta: CreateItemMeta = {}, tx?: Db): Promise<string | null> {
+  const db = tx ?? (await getDb());
   const brief = { notes: input.notes ?? "", ...(input.primaryKeyword ? { primaryKeyword: input.primaryKeyword } : {}), ...(meta.brief ?? {}), source: meta.source ?? "manual" };
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`

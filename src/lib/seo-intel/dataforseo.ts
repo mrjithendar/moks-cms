@@ -24,10 +24,12 @@ import { siteOrigin } from "./urls";
  * `dataforseo.monthlyBudgetUsd`: a run stops before a request that would cross the cap.
  */
 export const DFS_JOB_TYPES = ["dataforseo_keywords", "serp_ranks", "backlinks"] as const;
+/** Every job row whose detail.costUsd counts towards the monthly budget: the jobs above and topic discovery's keyword ideas (D-178). */
+export const DFS_SPEND_JOB_TYPES = [...DFS_JOB_TYPES, "dataforseo_discovery"] as const;
 const BASE = "https://api.dataforseo.com/v3";
 const KEYWORDS_PER_REQUEST = 700;
 /** Upper bounds used to refuse a request before it is sent (the real cost comes back in the response). */
-const EST = { keywordTask: 0.0101, perKeyword: 0.0001, serpPage: 0.002, backlinksSummary: 0.02, referringDomains: 0.05 };
+export const EST = { keywordTask: 0.0101, perKeyword: 0.0001, serpPage: 0.002, backlinksSummary: 0.02, referringDomains: 0.05 };
 
 export type DfsDeps = { fetchImpl?: typeof fetch; env?: Record<string, string | undefined> };
 
@@ -121,7 +123,7 @@ export function dfsRefusal(httpStatus: number, body: unknown): DataForSeoError {
 export async function monthSpend(db: Db, now = new Date()): Promise<number> {
   const month = `${now.toISOString().slice(0, 7)}-01`;
   const [r] = rowsOf<{ usd: number | null }>(
-    await db.execute(sql`select sum((detail->>'costUsd')::float8) as usd from seo_sync_jobs where job_type in ('dataforseo_keywords', 'serp_ranks', 'backlinks') and started_at >= ${month}::date`),
+    await db.execute(sql`select sum((detail->>'costUsd')::float8) as usd from seo_sync_jobs where job_type = any(${`{${DFS_SPEND_JOB_TYPES.join(",")}}`}::text[]) and started_at >= ${month}::date`),
   );
   return Number(r?.usd ?? 0);
 }
@@ -172,7 +174,7 @@ export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: D
   const cutoff = new Date(now.getTime() - s.keywordMetrics.refreshDays * 86_400_000).toISOString();
   // Topic ranking's "look up keywords" (D-151): open topics' titles and keywords come right after tracked keywords.
   const topics = opts.topics
-    ? sql`union all select lower(q), 1e11::float8 from seo_topic_candidates c, unnest(array[regexp_replace(c.title, '#', '', 'g')] || c.keywords) q where c.status in ('discovered', 'selected')`
+    ? sql`union all select lower(q), 1e11::float8 from seo_topic_candidates c, unnest(array[regexp_replace(c.title, '#', '', 'g')] || c.keywords) q where c.status = 'new' and c.validation_status in ('new', 'valid', 'held')`
     : sql``;
   const rows = rowsOf<{ query: string }>(
     await db.execute(sql`
@@ -238,6 +240,73 @@ export async function runKeywordMetrics(ctx: RunContext, deps: DfsDeps = {}): Pr
     }
     return { rows, detail: { keywords: rows } };
   });
+}
+
+// --- Topic discovery: keyword ideas (D-178) ------------------------------------------------------------------------
+
+export type KeywordIdea = { keyword: string; searchVolume: number | null; keywordDifficulty: number | null; cpc: number | null; competition: number | null; mainIntent: string | null; monthly: { month: string; volume: number | null }[] };
+
+/** One keyword idea from a Labs item (pure). */
+export function ideaOf(it: KeywordOverviewItem): KeywordIdea {
+  const ki = it.keyword_info ?? {};
+  return {
+    keyword: it.keyword.toLowerCase(),
+    searchVolume: int(ki.search_volume),
+    keywordDifficulty: int(it.keyword_properties?.keyword_difficulty),
+    cpc: float(ki.cpc),
+    competition: float(ki.competition),
+    mainIntent: it.search_intent_info?.main_intent ?? null,
+    monthly: (ki.monthly_searches ?? []).slice(0, 12).map((m) => ({ month: `${m.year}-${String(m.month).padStart(2, "0")}`, volume: m.search_volume })),
+  };
+}
+
+/**
+ * Labs keyword ideas (Live) for topic discovery's seed keywords, within the monthly budget. The ideas' metrics are
+ * stored in seo_keyword_metrics (they were paid for; ranking reads them), and one seo_sync_jobs row
+ * (`dataforseo_discovery`, detail.costUsd) records the request, so monthSpend counts it. Throws DataForSeoError.
+ */
+export async function discoveryKeywordIdeas(
+  db: Db,
+  s: SeoSettings["dataforseo"],
+  seeds: string[],
+  opts: { maxIdeas: number | null; runId: string; creds: { login: string; password: string }; now?: Date; fetchImpl?: typeof fetch },
+): Promise<{ ideas: KeywordIdea[]; costUsd: number }> {
+  const now = opts.now ?? new Date();
+  const c = new DfsClient(opts.creds, s.monthlyBudgetUsd - (await monthSpend(db, now)), opts.fetchImpl);
+  const limit = opts.maxIdeas;
+  let status: "succeeded" | "failed" | "skipped" = "succeeded";
+  let error: string | null = null;
+  let ideas: KeywordIdea[] = [];
+  try {
+    const result = await c.post<{ items?: KeywordOverviewItem[] | null }>(
+      "dataforseo_labs/google/keyword_ideas/live",
+      { keywords: seeds.slice(0, 200), location_code: s.locationCode, language_code: s.languageCode, include_serp_info: false, order_by: ["keyword_info.search_volume,desc"], ...(limit !== null ? { limit } : {}) },
+      EST.keywordTask + EST.perKeyword * (limit ?? 1000),
+    );
+    ideas = (result?.items ?? []).filter((it) => it?.keyword).map(ideaOf);
+    if (ideas.length) {
+      const values = ideas.map((i) => sql`(${i.keyword}, ${s.locationCode}, ${s.languageCode}, ${i.searchVolume}, ${i.keywordDifficulty}, ${i.cpc}, ${i.competition}, ${i.mainIntent}, ${JSON.stringify(i.monthly)}::jsonb, now())`);
+      await db.execute(sql`
+        insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, competition, main_intent, monthly_searches, fetched_at)
+        values ${sql.join(values, sql`, `)}
+        on conflict (query) do update set location_code = excluded.location_code, language_code = excluded.language_code, search_volume = excluded.search_volume,
+          keyword_difficulty = excluded.keyword_difficulty, cpc = excluded.cpc, competition = excluded.competition, main_intent = excluded.main_intent,
+          monthly_searches = excluded.monthly_searches, fetched_at = excluded.fetched_at`);
+    }
+    return { ideas, costUsd: round(c.spent) };
+  } catch (e) {
+    status = e instanceof DataForSeoError && e.code === "budget" ? "skipped" : "failed";
+    error = (e as Error).message.slice(0, 300);
+    throw e;
+  } finally {
+    await db
+      .execute(
+        sql`insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
+          values ('dataforseo_discovery', 'schedule', ${status}, ${now.toISOString()}::timestamptz, now(), ${ideas.length}, ${c.requests}, ${error}, ${opts.runId}, 'find_content_topics_flow',
+            ${JSON.stringify({ via: "find_content_topics_flow", seeds: seeds.length, ideas: ideas.length, costUsd: round(c.spent), requests: c.requests })}::jsonb)`,
+      )
+      .catch((err) => log.warn("dataforseo discovery job row not written", { operation: "dataforseo_discovery", err }));
+  }
 }
 
 // --- SERP rank tracking ------------------------------------------------------------------------------------------

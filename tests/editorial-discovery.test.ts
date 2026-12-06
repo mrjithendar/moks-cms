@@ -175,11 +175,12 @@ describe("discovery callbacks", () => {
         { title: "Terraform state locking", sources: [{ kind: "gsc_gap", ref: "terraform state locking" }], signals: { gsc_impressions: 4200 } },
       ],
     });
-    expect(first).toEqual({ created: 2, updated: 0 });
+    expect(first).toMatchObject({ created: 2, updated: 0, repeated: 0, dropped: { published: 0, covered: 0, known: 0 } });
+    expect(first.createdIds).toHaveLength(2);
     const again = await discovery.saveCandidates({ runId: "r2", candidates: [{ title: "Released: Kubernetes 1.36", keywords: ["k8s"], sources: [{ kind: "news", ref: "c1", url: "https://kubernetes.io/blog/x" }], signals: { news_source_count: 3 } }] });
-    expect(again).toEqual({ created: 0, updated: 1 });
+    expect(again).toMatchObject({ created: 0, updated: 1 });
     const [k8s] = await discovery.listCandidates({}).then((l) => l.filter((c) => c.title.startsWith("#Kubernetes")));
-    expect(k8s).toMatchObject({ seenCount: 2, timeSensitive: true });
+    expect(k8s).toMatchObject({ seenCount: 2, timeSensitive: true, status: "new", validationStatus: "new" });
     expect(k8s!.sources.map((s) => s.kind)).toEqual(["x_trend", "news"]);
     expect(k8s!.signals).toMatchObject({ news_source_count: 3, runId: "r2", history: [{ runId: "r1", x_trend_posts: 52000 }] });
     const tf = (await discovery.listCandidates({})).find((c) => c.title === "Terraform state locking")!;
@@ -191,19 +192,22 @@ describe("discovery callbacks", () => {
     expect(String(kw!.keywords)).toMatch(/kubernetes.*k8s|k8s.*kubernetes/);
   });
 
-  it("records the run on finish", async () => {
-    await discovery.discoveryFinish({ runId: "r1", status: "partial", topics: 3, created: 2, updated: 1, error: "X: no credits", counts: { x_requests: 2 } }, NOW);
-    const [row] = rowsOf<{ status: string; error: string; detail: { topics: number } }>(await db.execute(sql`select status, error, detail from seo_sync_jobs where job_type = 'editorial_discovery'`));
-    expect(row).toMatchObject({ status: "partial", error: "X: no credits", detail: { topics: 3 } });
+  it("records a run that asked a source on finish, and none for a run with nothing due", async () => {
+    await discovery.discoveryFinish({ runId: "r0", status: "skipped", topics: 0, sources: {} }, NOW);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_sync_jobs where job_type = 'editorial_discovery'`))).toHaveLength(0);
+    const r = await discovery.discoveryFinish({ runId: "r1", status: "partial", topics: 3, created: 2, updated: 1, error: "X: no credits", counts: { x_requests: 2 }, sources: { x: { status: "failed", found: 0, error: "x_quota: no credits" }, news: { status: "succeeded", found: 3 } } }, NOW);
+    expect(r).toMatchObject({ ok: true, pendingValidation: 0 });
+    const [row] = rowsOf<{ status: string; error: string; detail: { topics: number; sources: Record<string, { status: string }> } }>(await db.execute(sql`select status, error, detail from seo_sync_jobs where job_type = 'editorial_discovery'`));
+    expect(row).toMatchObject({ status: "partial", error: "X: no credits", detail: { topics: 3, sources: { x: { status: "failed" }, news: { status: "succeeded" } } } });
   });
 
   it("keeps the run's notes and names a scheduled run as scheduled, a manual one by its person (D-174)", async () => {
     const cron = "00000000-0000-4000-8000-0000000000c1";
     const manual = "00000000-0000-4000-8000-0000000000a1";
-    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${cron}::uuid, 'editorial_discovery_flow', 'site', 'succeeded', 'cron', 'schedule:editorial-discovery')`);
-    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${manual}::uuid, 'editorial_discovery_flow', 'site', 'running', 'manual', 'owner@example.com')`);
-    await discovery.discoveryFinish({ runId: cron, status: "succeeded", topics: 0, notes: { x: "No searches and no places are set in Topic discovery: there was nothing to ask X." } }, NOW);
-    await discovery.discoveryFinish({ runId: manual, status: "succeeded", topics: 1 }, NOW);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${cron}::uuid, 'find_content_topics_flow', 'site', 'succeeded', 'cron', 'schedule:find-content-topics')`);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, actor) values (${manual}::uuid, 'find_content_topics_flow', 'site', 'running', 'manual', 'owner@example.com')`);
+    await discovery.discoveryFinish({ runId: cron, status: "succeeded", topics: 0, notes: { x: "No searches and no places are set in Topic discovery: there was nothing to ask X." }, sources: { gsc: { status: "empty", found: 0 } } }, NOW);
+    await discovery.discoveryFinish({ runId: manual, status: "succeeded", topics: 1, sources: { ideas: { status: "succeeded", found: 1 } } }, NOW);
     const rows = rowsOf<{ correlation_id: string; trigger: string; actor: string; detail: { notes?: Record<string, string> } }>(await db.execute(sql`select correlation_id, trigger, actor, detail from seo_sync_jobs where job_type = 'editorial_discovery'`));
     expect(rows.find((r) => r.correlation_id === cron)).toMatchObject({ trigger: "schedule", actor: "seo-agent", detail: { notes: { x: expect.stringContaining("nothing to ask X") } } });
     expect(rows.find((r) => r.correlation_id === manual)).toMatchObject({ trigger: "manual", actor: "owner@example.com" });
@@ -251,3 +255,130 @@ describe("discovery callbacks", () => {
   });
 });
 
+// --- D-178: per-source rate limits, failure isolation, idempotent ingestion, DataForSEO ------------------------------
+
+describe("per-source rate limits and back-off (pure)", () => {
+  it("backs off 1, 2, 4 … minutes after failures in a row, at most six hours", () => {
+    expect([0, 1, 2, 3, 4, 9, 10, 30].map(discovery.backoffMinutes)).toEqual([0, 1, 2, 4, 8, 256, 360, 360]);
+  });
+
+  it("is due once its next time has come, and says why it waits", () => {
+    expect(discovery.sourceDue(undefined, NOW)).toMatchObject({ due: true, failures: 0 });
+    const later = new Date(NOW.getTime() + 30 * 60_000).toISOString();
+    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 0, last_status: "succeeded", last_attempt_at: NOW.toISOString(), last_error: null }, NOW)).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
+    expect(discovery.sourceDue({ next_due_at: later, consecutive_failures: 3, last_status: "failed", last_attempt_at: NOW.toISOString(), last_error: "x_quota: no credits" }, NOW)).toMatchObject({ due: false, failures: 3, reason: expect.stringContaining("after 3 failures in a row (last: x_quota: no credits)") });
+    expect(discovery.sourceDue({ next_due_at: NOW.toISOString(), consecutive_failures: 1, last_status: "failed", last_attempt_at: null, last_error: "x" }, NOW).due).toBe(true);
+  });
+
+  it("waits its interval after a success and the longer of interval and back-off after a failure", () => {
+    const at = (m: number) => new Date(NOW.getTime() + m * 60_000).toISOString();
+    expect(discovery.nextSourceState(undefined, { status: "succeeded", found: 2 }, 15, NOW)).toEqual({ failures: 0, nextDueAt: at(15) });
+    expect(discovery.nextSourceState(undefined, { status: "empty", found: 0 }, null, NOW)).toEqual({ failures: 0, nextDueAt: null });
+    expect(discovery.nextSourceState({ consecutive_failures: 2 }, { status: "failed", found: 0 }, null, NOW)).toEqual({ failures: 3, nextDueAt: at(4) });
+    expect(discovery.nextSourceState({ consecutive_failures: 2 }, { status: "failed", found: 0 }, 60, NOW)).toEqual({ failures: 3, nextDueAt: at(60) });
+    expect(discovery.nextSourceState({ consecutive_failures: 5 }, { status: "skipped", found: 0 }, null, NOW)).toEqual({ failures: 0, nextDueAt: null });
+  });
+
+  it("normalizes item keys: tracking parameters, www and trailing slashes do not make a second item", () => {
+    expect(discovery.normalizeUrl("https://www.Kubernetes.io/blog/x/?utm_source=rss&id=3#top")).toBe("https://kubernetes.io/blog/x?id=3");
+    expect(discovery.itemKey({ kind: "news", ref: "c1", url: "https://a.example/x" })).toBe("c1");
+    expect(discovery.itemKey({ kind: "x_trend", ref: "woeid:1", title: "#Kubernetes" })).toBe("woeid:1|kubernetes");
+    expect(discovery.itemKey({ kind: "gsc_gap", ref: "Terraform  State" })).toBe("terraform state");
+    expect(discovery.itemKey({ kind: "news", url: "https://www.a.example/x/?utm_medium=x" })).toBe("https://a.example/x");
+  });
+});
+
+describe("source state through the plan and finish", () => {
+  it("skips a source until its interval has passed, backs off a failing one, and the others stay due", async () => {
+    const s = await discovery.getDiscoverySettings();
+    await discovery.saveDiscoverySettings({ ...s, enabled: true, intervals: { ...s.intervals, news: 30 } }, null);
+    await discovery.discoveryFinish({ runId: "r1", status: "partial", sources: { news: { status: "succeeded", found: 4 }, x: { status: "failed", found: 0, error: "X answered 503" }, gsc: { status: "succeeded", found: 1 } } }, NOW);
+    const p = await discovery.discoveryPlan({ env: xEnv, now: new Date(NOW.getTime() + 30_000) }); // inside X's 1-minute back-off
+    expect(p.sources.news).toMatchObject({ due: false, reason: expect.stringContaining("its interval") });
+    expect(p.sources.x).toMatchObject({ due: false, failures: 1, lastError: "X answered 503" });
+    expect(p.sources.gsc.due).toBe(true); // no interval: every run
+    expect(p.sources.ideas.due).toBe(true); // never asked
+    const p2 = await discovery.discoveryPlan({ env: xEnv, now: new Date(NOW.getTime() + 31 * 60_000) });
+    expect(p2.sources.news.due).toBe(true);
+    expect(p2.news.since).toBe(NOW.toISOString()); // stories since the content sources were last read successfully
+    await discovery.discoveryFinish({ runId: "r2", status: "failed", sources: { x: { status: "failed", found: 0, error: "again" } } }, NOW);
+    const [x] = rowsOf<{ consecutive_failures: number }>(await db.execute(sql`select consecutive_failures from seo_discovery_sources where source = 'x'`));
+    expect(x!.consecutive_failures).toBe(2);
+  });
+
+  it("asks DataForSEO only with seed keywords and an interval, and says why not", async () => {
+    const s = await discovery.getDiscoverySettings();
+    await discovery.saveDiscoverySettings({ ...s, enabled: true }, null);
+    expect((await discovery.discoveryPlan({ env: xEnv, now: NOW })).dataforseo).toMatchObject({ enabled: false, why: expect.stringContaining("No seed keywords") });
+    await discovery.saveDiscoverySettings({ ...s, enabled: true, dataforseo: { seeds: ["Kubernetes  Operator", "kubernetes operator"], maxIdeas: 50 } }, null);
+    expect((await discovery.getDiscoverySettings()).dataforseo.seeds).toEqual(["kubernetes operator"]);
+    expect((await discovery.discoveryPlan({ env: xEnv, now: NOW })).dataforseo.why).toContain("only when its interval is set");
+    await discovery.saveDiscoverySettings({ ...(await discovery.getDiscoverySettings()), intervals: { ...s.intervals, dataforseo: 1440 } }, null);
+    expect((await discovery.discoveryPlan({ env: xEnv, now: NOW })).dataforseo.why).toMatch(/switched off|credentials/);
+  });
+
+  it("buys keyword ideas within the budget, stores their metrics and counts the spend", async () => {
+    const s = await discovery.getDiscoverySettings();
+    await discovery.saveDiscoverySettings({ ...s, enabled: true, dataforseo: { seeds: ["kubernetes operator"], maxIdeas: 2 }, intervals: { ...s.intervals, dataforseo: 60 } }, null);
+    const seo = await getSeoSettings();
+    await saveSeoSettings({ ...seo, dataforseo: { ...seo.dataforseo, enabled: true } } as never, "admin");
+    const env = { DATAFORSEO_LOGIN: "l", DATAFORSEO_PASSWORD: "p" };
+    const bodies: unknown[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      expect(String(url)).toContain("dataforseo_labs/google/keyword_ideas/live");
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ status_code: 20000, cost: 0.0102, tasks: [{ status_code: 20000, status_message: "Ok.", result: [{ items: [{ keyword: "Kubernetes Operator Tutorial", keyword_info: { search_volume: 1900, cpc: 2.1 }, keyword_properties: { keyword_difficulty: 31 }, search_intent_info: { main_intent: "informational" } }] }] }] });
+    }) as unknown as typeof fetch;
+    const r = await discovery.discoveryDataForSeo({ runId: "run-d" }, { fetchImpl, env, now: NOW });
+    expect(r.ideas).toEqual([{ keyword: "kubernetes operator tutorial", searchVolume: 1900, keywordDifficulty: 31, cpc: 2.1, competition: null, mainIntent: "informational" }]);
+    expect(bodies[0]).toMatchObject([{ keywords: ["kubernetes operator"], limit: 2 }]);
+    const [m] = rowsOf<{ search_volume: number }>(await db.execute(sql`select search_volume from seo_keyword_metrics where query = 'kubernetes operator tutorial'`));
+    expect(m!.search_volume).toBe(1900);
+    const { monthSpend } = await import("@/lib/seo-intel/dataforseo");
+    expect(await monthSpend(db, NOW)).toBeCloseTo(0.0102, 6);
+    await discovery.saveDiscoverySettings({ ...(await discovery.getDiscoverySettings()), dataforseo: { seeds: [], maxIdeas: null } }, null);
+    await expect(discovery.discoveryDataForSeo({ runId: "run-e" }, { fetchImpl, env, now: NOW })).rejects.toMatchObject({ code: "dataforseo_off" });
+  });
+});
+
+describe("idempotent ingestion and duplicate prevention", () => {
+  const trend = { title: "Kubernetes 1.36 released today", timeSensitive: true, sources: [{ kind: "x_trend" as const, ref: "woeid:1", title: "Kubernetes 1.36 released today" }], signals: { x_trend_posts: 5 } };
+
+  it("stores a new topic as new / new, and a retried request changes nothing more", async () => {
+    const a = await discovery.saveCandidates({ runId: "run-1", candidates: [trend] });
+    const b = await discovery.saveCandidates({ runId: "run-1", candidates: [trend] });
+    expect(a).toMatchObject({ created: 1 });
+    expect(b).toMatchObject({ created: 0, updated: 0, repeated: 1 });
+    const [t] = rowsOf<{ status: string; validation_status: string; seen_count: number }>(await db.execute(sql`select status, validation_status, seen_count from seo_topic_candidates`));
+    expect(t).toEqual({ status: "new", validation_status: "new", seen_count: 1 });
+    const [item] = rowsOf<{ seen_count: number; candidate_id: string }>(await db.execute(sql`select seen_count, candidate_id from seo_topic_source_items`));
+    expect(item!.seen_count).toBe(1);
+  });
+
+  it("leads a source item seen again, under a new title, to the topic it became", async () => {
+    await discovery.saveCandidates({ runId: "run-1", candidates: [{ title: "Kubernetes 1.36 deprecates in-tree storage", sources: [{ kind: "news", ref: "cluster-7", url: "https://kubernetes.io/blog/a" }], signals: { news_source_count: 2 } }] });
+    const r = await discovery.saveCandidates({ runId: "run-2", candidates: [{ title: "In-tree volume plugins removed in K8s 1.36: what to do", sources: [{ kind: "news", ref: "cluster-7", url: "https://kubernetes.io/blog/a?utm_source=x" }], signals: { news_source_count: 5 } }] });
+    expect(r).toMatchObject({ created: 0, updated: 1 });
+    const rows = rowsOf<{ title: string; seen_count: number; signals: { news_source_count: number } }>(await db.execute(sql`select title, seen_count, signals from seo_topic_candidates`));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ title: "Kubernetes 1.36 deprecates in-tree storage", seen_count: 2, signals: { news_source_count: 5 } });
+  });
+
+  it("drops a topic that repeats a published article or a calendar entry, or that the site already covers", async () => {
+    await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('Terraform state locking with DynamoDB explained', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
+    const r = await discovery.saveCandidates({
+      runId: "run-1",
+      candidates: [
+        { title: "Terraform state locking with DynamoDB", sources: [{ kind: "gsc_gap", ref: "terraform state locking" }], signals: {} },
+        { title: "Istio ambient mode basics", sources: [{ kind: "content_idea", ref: "00000000-0000-4000-8000-0000000000a9" }], signals: { site_covered: true }, siteMatch: { path: "/blog/istio-ambient", score: 0.91 } },
+        { title: "Istio 1.30 security release", timeSensitive: true, sources: [{ kind: "news", ref: "c9" }], signals: { site_covered: true } },
+      ],
+    });
+    expect(r).toMatchObject({ created: 1, dropped: { published: 1, covered: 1, known: 0 } });
+    expect(r.drops.map((d: { reason: string }) => d.reason)).toEqual([expect.stringContaining("repeats “Terraform state locking with DynamoDB explained”"), expect.stringContaining("/blog/istio-ambient")]);
+    // The same dropped items again: nothing new, nothing looked at twice.
+    const again = await discovery.saveCandidates({ runId: "run-2", candidates: [{ title: "Terraform state locking with DynamoDB", sources: [{ kind: "gsc_gap", ref: "terraform state locking" }], signals: {} }] });
+    expect(again).toMatchObject({ created: 0, dropped: { known: 1 } });
+    expect(rowsOf(await db.execute(sql`select 1 from seo_topic_candidates`))).toHaveLength(1);
+  });
+});

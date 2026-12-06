@@ -1,0 +1,331 @@
+"""find_content_topics_flow (D-178, was editorial_discovery_flow D-150): every source into new topics, each source on its
+own rate limit, one failing source never stopping the others.
+
+The web app (moks-cms src/lib/editorial/discovery.ts) holds the X token, keeps each source's state and stores the topics
+idempotently; this flow plans, gathers, merges and stores. These tests drive it against an in-memory web app.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
+from app.flows.find_content_topics import clean_keywords, clean_title
+from app.main import memory_container
+from app.webapp import WebAppError
+from tests.conftest import FakeWebApp, settings
+
+SOURCES = ("x", "dataforseo", "news", "gsc", "ideas")
+
+
+@dataclass
+class DiscoveryWeb(FakeWebApp):
+    enabled: bool = True
+    x_configured: bool = True
+    caps: dict[str, bool] = field(default_factory=lambda: {"trends": True, "search": True, "counts": True})
+    woeids: list[int] = field(default_factory=lambda: [1])
+    queries: list[dict[str, str]] = field(default_factory=lambda: [{"label": "Kubernetes", "query": "kubernetes -is:retweet"}, {"label": "Terraform", "query": "terraform"}])
+    news_enabled: bool = True
+    news_sources: int | None = None
+    use_spike_topics: bool | None = None
+    spike_topics: int = 0
+    gaps: list[dict[str, Any]] | None = None
+    ideas: list[dict[str, Any]] | None = None
+    seo_notes: dict[str, str] = field(default_factory=dict)
+    seo_errors: list[str] = field(default_factory=list)
+    seo_raises: Exception | None = None
+    dfs_enabled: bool = False
+    dfs_why: str = "No seed keywords are set (Topic discovery → DataForSEO)."
+    dfs_answer: Any = None  # dict, or an Exception to raise
+    due: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(SOURCES, True))
+    open_topics: list[dict[str, str]] = field(default_factory=list)
+    x_answers: dict[str, Any] = field(default_factory=dict)  # "<kind>:<label or woeid>" -> Exception or dict
+    pending: int = 0
+    x_calls: list[dict[str, Any]] = field(default_factory=list)
+    dfs_calls: int = 0
+    seo_calls: int = 0
+    stored: list[dict[str, Any]] = field(default_factory=list)
+    finished: list[dict[str, Any]] = field(default_factory=list)
+
+    async def editorial_discovery_plan(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "sources": {k: {"due": v, "reason": None if v else "Not due until 2026-12-06 10:00 UTC (its interval in Topic discovery)."} for k, v in self.due.items()},
+            "x": {"configured": self.x_configured, **self.caps, "woeids": self.woeids, "queries": self.queries, "remainingThisMonth": 100, **({"useSpikeTopics": self.use_spike_topics, "spikeTopics": self.spike_topics} if self.use_spike_topics is not None else {})},
+            "dataforseo": {"enabled": self.dfs_enabled, "why": None if self.dfs_enabled else self.dfs_why, "seeds": ["kubernetes operator"], "maxIdeas": None},
+            "news": {"enabled": self.news_enabled, "since": "2026-12-01T00:00:00+00:00", **({"sources": self.news_sources} if self.news_sources is not None else {})},
+            "seo": {"contentGaps": True, "contentIdeas": True},
+            "open": self.open_topics,
+        }
+
+    async def editorial_discovery_x(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.x_calls.append(body)
+        key = f"{body['kind']}:{body.get('label') or body.get('woeid')}"
+        ans = self.x_answers.get(key)
+        if isinstance(ans, Exception):
+            raise ans
+        if body["kind"] == "trends":
+            return ans or {"kind": "trends", "trends": [{"name": "#Kubernetes", "postCount": 52000, "rank": 1}, {"name": "Champions League", "postCount": 900000, "rank": 2}]}
+        if body["kind"] == "counts":
+            return ans or {"kind": "counts", "posts": 400, "baseline": 100.0, "velocity": 4.0}
+        return ans or {"kind": "search", "sampled": 10, "posts": 8, "likes": 120, "reposts": 30, "replies": 12, "quotes": 3, "impressions": 9000, "dropped": {"promotional": 2}, "hashtags": [{"tag": "k8s", "posts": 4}], "top": [{"id": "1", "url": "https://x.com/i/web/status/1", "engagement": 80}]}
+
+    async def editorial_discovery_dataforseo(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.dfs_calls += 1
+        if isinstance(self.dfs_answer, Exception):
+            raise self.dfs_answer
+        return self.dfs_answer or {"ideas": [{"keyword": "kubernetes operator tutorial", "searchVolume": 1900, "keywordDifficulty": 31, "mainIntent": "informational"}, {"keyword": "kubernetes operator nobody searches", "searchVolume": 0}], "costUsd": 0.0102, "seeds": 1}
+
+    async def editorial_discovery_seo_signals(self) -> dict[str, Any]:
+        self.seo_calls += 1
+        if self.seo_raises:
+            raise self.seo_raises
+        return {
+            "gaps": self.gaps if self.gaps is not None else [{"topic": "terraform state locking", "queries": ["terraform state lock", "dynamodb lock terraform"], "impressions": 4200, "clicks": 12, "bestPosition": 24.0}],
+            "ideas": self.ideas if self.ideas is not None else [{"id": "i1", "title": "Debugging CoreDNS timeouts", "angle": "ndots and search domains", "targetQuery": "coredns timeout", "score": 82, "source": "crew"}],
+            "notes": self.seo_notes,
+            "errors": self.seo_errors,
+        }
+
+    async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.stored.extend(body["candidates"])
+        return {"created": len(body["candidates"]), "updated": 0, "repeated": 0, "dropped": {"published": 0, "covered": 0, "known": 0}}
+
+    async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.finished.append(body)
+        return {"ok": True, "pendingValidation": self.pending}
+
+
+async def run(c: Any, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+    r = await c.runner.kickoff("find_content_topics_flow", inputs or {}, triggered_by="manual")
+    return await c.runner.wait(r["run_id"], 30)
+
+
+async def seed_cluster(c: Any, title: str = "Kubernetes 1.36 deprecates in-tree volume plugins") -> None:
+    store = c.deps.extra["news_store"]
+    now = datetime.now(UTC)
+    await store.save_cluster({"id": "00000000-0000-4000-8000-000000000001", "title": title, "status": "new", "source_count": 3, "item_count": 5, "burst": 1.5, "severity": None, "topics": [{"slug": "kubernetes", "p": 0.9}], "site_match": None, "first_seen": now, "last_seen": now})
+
+
+def test_registered_schedulable_not_from_mcp_and_the_old_names_are_gone() -> None:
+    assert "find_content_topics_flow" in SPECS and "find_content_topics_flow" in CRON_FLOWS and "find_content_topics_flow" not in MCP_KICKOFF_ALLOWLIST
+    check_kickoff("find_content_topics_flow", "cron")
+    assert FLOW_INFO["find_content_topics_flow"]["label"] == "Find content topics"
+    SPECS["find_content_topics_flow"].input_model.model_validate({"slot": "2026-12-04T06:00", "force": True})
+    for old in ("editorial_discovery_flow", "editorial_selection_flow", "topic_validation_flow"):
+        assert old not in SPECS and old not in CRON_FLOWS and old not in FLOW_INFO
+
+
+def test_normalizes_titles_and_keywords() -> None:
+    assert clean_title('  "Kubernetes  1.36   released."  ') == "Kubernetes 1.36 released"
+    assert clean_title("Terraform state — ") == "Terraform state"
+    assert clean_keywords(["#K8s", "k8s", " Kubernetes  Operator ", ""]) == ["k8s", "kubernetes operator"]
+
+
+async def test_does_nothing_while_switched_off(llm: Any) -> None:
+    web = DiscoveryWeb(enabled=False, pending=3)
+    c = memory_container(settings(), llm=llm, web=web)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "disabled"
+    assert web.x_calls == [] and web.stored == [] and web.seo_calls == 0
+    assert web.finished[0]["status"] == "skipped" and web.finished[0]["sources"] == {}
+    assert "pending_validation" not in r["outputs"]["result"]
+
+
+async def test_gathers_every_due_source_merges_the_same_story_and_stores_topics(llm: Any) -> None:
+    web = DiscoveryWeb()
+    c = memory_container(settings(), llm=llm, web=web)
+    await seed_cluster(c)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "topics_found"
+    assert [x["kind"] for x in web.x_calls] == ["trends", "counts", "search", "counts", "search"]
+    by_title = {t["title"]: t for t in web.stored}
+    k8s = next(t for t in web.stored if t["title"] in ("#Kubernetes", "Kubernetes"))
+    assert {s["kind"] for s in k8s["sources"]} == {"x_trend", "x_search"}
+    assert k8s["signals"]["x_trend_posts"] == 52000 and k8s["signals"]["x_velocity"] == 4.0 and k8s["signals"]["x_likes"] == 120
+    assert k8s["timeSensitive"] is True
+    assert all(s.get("at") for s in k8s["sources"] if s["kind"] == "x_trend")  # timestamps preserved
+    news = by_title["Kubernetes 1.36 deprecates in-tree volume plugins"]
+    assert news["signals"]["news_source_count"] == 3 and news["sources"][0]["kind"] == "news"
+    assert by_title["terraform state locking"]["signals"]["gsc_impressions"] == 4200
+    assert by_title["Debugging CoreDNS timeouts"]["signals"]["idea_score"] == 82
+    fin = web.finished[0]
+    assert fin["status"] == "succeeded" and fin["topics"] == len(web.stored)
+    assert fin["sources"]["x"]["status"] == "succeeded" and fin["sources"]["news"]["status"] == "succeeded" and fin["sources"]["gsc"]["status"] == "succeeded" and fin["sources"]["ideas"]["status"] == "succeeded"
+    assert fin["sources"]["dataforseo"]["status"] == "skipped" and "seed keywords" in fin["sources"]["dataforseo"]["note"]
+
+
+# --- Source failure isolation ------------------------------------------------------------------------------------
+
+
+async def test_one_failing_source_never_stops_the_others(llm: Any) -> None:
+    web = DiscoveryWeb(dfs_enabled=True, dfs_answer=WebAppError(502, "DataForSEO 50000: internal error", "dataforseo_api"), seo_raises=WebAppError(503, "web app restarting", "unavailable"))
+    c = memory_container(settings(), llm=llm, web=web)
+    await seed_cluster(c)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "topics_found"
+    src = web.finished[0]["sources"]
+    assert src["dataforseo"]["status"] == "failed" and "internal error" in src["dataforseo"]["error"]
+    assert src["gsc"]["status"] == "failed" and src["ideas"]["status"] == "failed"
+    assert src["x"]["status"] == "succeeded" and src["news"]["status"] == "succeeded"
+    kinds = {s["kind"] for t in web.stored for s in t["sources"]}
+    assert kinds == {"x_trend", "x_search", "news"}
+    assert web.finished[0]["status"] == "partial"
+
+
+async def test_a_news_desk_crash_fails_news_only(llm: Any, monkeypatch: Any) -> None:
+    from app.news import desk as nd
+
+    async def boom(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise RuntimeError("feed parser exploded")
+
+    monkeypatch.setattr(nd, "ingest", boom)
+    web = DiscoveryWeb(woeids=[])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    src = web.finished[0]["sources"]
+    assert src["news"]["status"] == "failed" and "feed parser exploded" in src["news"]["error"]
+    assert src["x"]["status"] == "succeeded" and src["gsc"]["status"] == "succeeded"
+    assert web.stored and web.finished[0]["status"] == "partial"
+
+
+async def test_an_x_refusal_stops_x_backs_it_off_and_keeps_what_it_answered(llm: Any) -> None:
+    web = DiscoveryWeb(x_answers={"counts:Kubernetes": WebAppError(422, "No credits left on the developer account", "x_quota")})
+    c = memory_container(settings(), llm=llm, web=web)
+    await seed_cluster(c)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "topics_found"
+    assert [x["kind"] for x in web.x_calls] == ["trends", "counts"]  # nothing after the refusal
+    assert web.finished[0]["sources"]["x"]["status"] == "failed" and web.finished[0]["sources"]["x"]["found"] == 2
+    assert any(s["kind"] == "x_trend" for t in web.stored for s in t["sources"])  # the trends it answered are kept
+    assert web.finished[0]["status"] == "partial" and "credits" in (web.finished[0]["error"] or "")
+
+
+async def test_every_asked_source_failing_fails_the_run(llm: Any) -> None:
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, seo_raises=WebAppError(503, "down", "unavailable"))
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    assert web.finished[0]["status"] == "failed"
+    assert web.finished[0]["sources"]["x"]["status"] == "skipped"
+
+
+# --- Rate limits -------------------------------------------------------------------------------------------------
+
+
+async def test_asks_only_the_sources_that_are_due(llm: Any) -> None:
+    web = DiscoveryWeb(due={"x": False, "dataforseo": False, "news": False, "gsc": True, "ideas": False})
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    assert web.x_calls == [] and web.dfs_calls == 0
+    assert set(web.finished[0]["sources"]) == {"gsc"}
+    assert {s["kind"] for t in web.stored for s in t["sources"]} == {"gsc_gap"}
+
+
+async def test_nothing_due_asks_nothing_and_leaves_no_history_row(llm: Any) -> None:
+    web = DiscoveryWeb(due=dict.fromkeys(SOURCES, False))
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "nothing_due"
+    assert web.x_calls == [] and web.seo_calls == 0 and web.stored == []
+    assert web.finished[0]["status"] == "skipped" and web.finished[0]["sources"] == {}
+
+
+async def test_run_now_asks_every_source_whatever_its_interval(llm: Any) -> None:
+    web = DiscoveryWeb(due=dict.fromkeys(SOURCES, False), dfs_enabled=True)
+    r = await run(memory_container(settings(), llm=llm, web=web), {"force": True})
+    assert r["status"] == "succeeded"
+    assert web.x_calls and web.dfs_calls == 1 and web.seo_calls == 1
+
+
+# --- DataForSEO ----------------------------------------------------------------------------------------------------
+
+
+async def test_dataforseo_ideas_with_search_volume_become_topics(llm: Any) -> None:
+    web = DiscoveryWeb(dfs_enabled=True, x_configured=False, news_enabled=False, gaps=[], ideas=[])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    dfs = [t for t in web.stored if t["sources"][0]["kind"] == "dataforseo"]
+    assert [t["title"] for t in dfs] == ["kubernetes operator tutorial"]  # the zero-volume idea is dropped, never estimated
+    assert dfs[0]["signals"]["dfs_search_volume"] == 1900 and dfs[0]["signals"]["dfs_keyword_difficulty"] == 31
+    assert web.finished[0]["sources"]["dataforseo"] == {"status": "succeeded", "found": 1}
+
+
+# --- Merging, hand-over ------------------------------------------------------------------------------------------
+
+
+async def test_merges_into_an_open_topic_found_before(llm: Any) -> None:
+    web = DiscoveryWeb(news_enabled=False, woeids=[], queries=[{"label": "Debugging CoreDNS timeouts", "query": "coredns"}], open_topics=[{"id": "11111111-1111-4111-8111-111111111111", "title": "Debugging CoreDNS timeouts", "fingerprint": "x"}])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    t = next(t for t in web.stored if t["title"] == "Debugging CoreDNS timeouts")
+    assert t["mergeInto"] == "11111111-1111-4111-8111-111111111111"
+    assert {s["kind"] for s in t["sources"]} == {"x_search", "content_idea"}
+
+
+async def test_the_engine_starts_validation_when_topics_are_waiting_and_discovery_never_ranks_or_schedules(llm: Any) -> None:
+    import asyncio
+
+    from app.workflows.catalogue import validate_after_discovery
+
+    web = DiscoveryWeb(news_enabled=False, pending=4)
+    c = memory_container(settings(), llm=llm, web=web)
+    r = await run(c)
+    assert r["outputs"]["result"]["pending_validation"] == 4
+    assert validate_after_discovery({"outputs": r["outputs"]}) == {}
+    async with asyncio.timeout(5):
+        while not (v := [x for x in c.store.rows.values() if x["flow_name"] == "validate_calendar_topic_flow"]):  # noqa: ASYNC110 - the event fires in a task
+            await asyncio.sleep(0.01)
+    assert v[0]["triggered_by"] == "event" and v[0]["trigger_run_id"] == r["run_id"]
+    assert not [x for x in c.store.rows.values() if x["flow_name"] == "schedule_topic_flow"]
+    web2 = DiscoveryWeb(news_enabled=False, pending=0)
+    r2 = await run(memory_container(settings(), llm=llm, web=web2))
+    assert "pending_validation" not in r2["outputs"]["result"]
+    assert validate_after_discovery({"outputs": r2["outputs"]}) is None
+
+
+# --- D-174: a source that is on but finds nothing says why ---------------------------------------------------------
+
+
+async def test_says_why_x_and_the_search_console_sources_found_nothing(llm: Any) -> None:
+    web = DiscoveryWeb(
+        woeids=[], queries=[], use_spike_topics=False, spike_topics=14, news_enabled=False, gaps=[], ideas=[],
+        seo_notes={"gaps": "No query cluster has 50 impressions or more in the 28 days to 2026-12-03 while its best position is below 15.", "ideas": "No content idea is waiting (new or saved)."},
+    )
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "nothing_found"
+    assert web.x_calls == []
+    notes = web.finished[0]["notes"]
+    assert "No searches and no places are set" in notes["x"] and '"Also search the X topic spikes topics" is off (14 topics there)' in notes["x"]
+    assert notes["gaps"].startswith("No query cluster has 50 impressions") and notes["ideas"].startswith("No content idea")
+    assert "news" not in notes
+    assert web.finished[0]["sources"]["gsc"]["status"] == "empty" and web.finished[0]["sources"]["gsc"]["note"].startswith("No query cluster")
+    assert web.finished[0]["status"] == "succeeded"
+
+
+async def test_a_search_console_failure_fails_that_source_instead_of_a_silent_zero(llm: Any) -> None:
+    web = DiscoveryWeb(news_enabled=False, gaps=[], seo_errors=["Search Console gaps failed: relation missing"])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    assert web.finished[0]["status"] == "partial"
+    assert web.finished[0]["sources"]["gsc"]["status"] == "failed" and web.finished[0]["sources"]["ideas"]["status"] == "succeeded"
+    assert "Search Console gaps failed: relation missing" in (web.finished[0]["error"] or "")
+
+
+async def test_news_says_when_no_source_is_on_or_no_story_is_new(llm: Any) -> None:
+    web = DiscoveryWeb(x_configured=False, news_sources=0, gaps=[], ideas=[])
+    await run(memory_container(settings(), llm=llm, web=web))
+    notes = web.finished[0]["notes"]
+    assert notes["news"].startswith("No content source is switched on")
+    assert notes["x"].startswith("No X bearer token")
+
+    web = DiscoveryWeb(x_configured=False, news_sources=5, gaps=[], ideas=[])
+    await run(memory_container(settings(), llm=llm, web=web))
+    assert web.finished[0]["notes"]["news"].startswith("No new or updated story in the content sources since 2026-12-01 00:00 UTC")
+
+
+async def test_x_says_which_endpoints_are_closed_to_the_account(llm: Any) -> None:
+    web = DiscoveryWeb(caps={"trends": False, "search": False, "counts": False}, news_enabled=False)
+    await run(memory_container(settings(), llm=llm, web=web))
+    assert web.x_calls == []
+    assert web.finished[0]["notes"]["x"] == "X does not open trends or recent search and post counts to this account (last Check X access), so nothing was asked."

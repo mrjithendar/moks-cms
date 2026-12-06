@@ -1,0 +1,611 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { audit } from "../audit";
+import { log } from "../log";
+import { recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
+import { CallbackError } from "../seo-agent/callbacks";
+import { themeOf } from "../seo-intel/editorial";
+import { siteOrigin } from "../seo-intel/urls";
+import { TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
+import { judge, loadArticleUrls, loadSearchConsole, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type Verdict } from "./validation";
+
+/**
+ * The web side of the editorial topic flows (D-178). Topics live in seo_topic_candidates; the flows in the SEO agent
+ * decide, this module stores, and every hand-over between runs is an atomic claim so two runs never take one topic.
+ *
+ *   POST /editorial/topics/validation/claim     validate_calendar_topic_flow takes up to `limit` topics: new ones, and
+ *                                               the recoverable ones (failed or held, retried with a back-off; a claim
+ *                                               whose run died is taken over after its lease)
+ *   POST /editorial/topics/validation/result    each topic's verdict (valid, invalid, held, failed), improved title,
+ *                                               description, angle, audience, keywords, score, explanation, evidence
+ *                                               and model metadata; the original title and summary are never changed
+ *   POST /editorial/topics/schedule/candidates  schedule_topic_flow reads the valid unscheduled topics, with what its
+ *                                               deterministic ranking needs
+ *   POST /editorial/topics/schedule/commit      stores every topic's ranking, claims at most five, gives each a
+ *                                               publication slot under the publishing settings and a calendar entry
+ *
+ * Nothing here writes an article or publishes: a calendar entry is where the editorial pipeline takes over (D-148).
+ */
+
+/** A validation claim older than this belongs to a run that died: the next run takes the topic over. */
+export const VALIDATION_LEASE_MINUTES = 30;
+/** A schedule claim older than this is released the same way. */
+export const SCHEDULE_LEASE_MINUTES = 15;
+/** A topic is validated at most this many times (claims count, so one that crashes every run stops being retried). */
+export const MAX_VALIDATION_ATTEMPTS = 3;
+/** A failed validation is retried after 15 minutes, then 30, 60 … (doubling with each attempt). */
+export const FAILED_RETRY_MINUTES = 15;
+/** A held topic (not enough to decide) is looked at again after a day. */
+export const HELD_RETRY_HOURS = 24;
+/** The spec's cap: at most five topics are scheduled per run. The owner's "at most per run" can only lower it. */
+export const MAX_SCHEDULED_PER_RUN = 5;
+const SCHEDULE_LOCK = 7_250_175; // advisory lock: one slot assignment at a time, whoever schedules
+
+export const VALIDATION_STATUSES = ["new", "valid", "invalid", "held", "failed"] as const;
+export type ValidationStatus = (typeof VALIDATION_STATUSES)[number];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const textArray = (xs: string[]) => `{${xs.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
+const uuidArray = (xs: string[]) => `{${xs.join(",")}}`;
+const asList = (v: string[] | string | null | undefined): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.replace(/^\{|\}$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).filter(Boolean) : []);
+const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
+const invalid = (e: z.ZodError) => new CallbackError(`Invalid request: ${e.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+
+/** Titles a new calendar entry must not repeat: open calendar entries and articles published or scheduled in the last year. */
+export async function takenTitles(db: Db): Promise<string[]> {
+  const rows = rowsOf<{ title: string }>(
+    await db.execute(sql`
+      select title from seo_editorial_calendar where status not in ('dropped')
+      union all select title from post where deleted_at is null and status in ('published', 'scheduled') and coalesce(published_at, saved_at) > now() - interval '365 days'`),
+  );
+  return rows.map((r) => r.title);
+}
+
+/** The category a topic belongs to: its own, a news topic's category, else the editorial theme's. */
+export function categoryOf(c: { category: string | null; title: string; keywords: string[]; signals: Record<string, unknown> }, topicCategories: Map<string, string>): string | null {
+  if (c.category) return c.category;
+  for (const slug of Array.isArray(c.signals.news_topic_slugs) ? (c.signals.news_topic_slugs as string[]) : []) {
+    const cat = topicCategories.get(slug);
+    if (cat) return cat;
+  }
+  return themeOf(`${c.title} ${c.keywords.join(" ")}`)?.category ?? null;
+}
+
+async function newsTopicCategories(db: Db): Promise<Map<string, string>> {
+  return new Map(rowsOf<{ slug: string; category_slug: string | null }>(await db.execute(sql`select slug, category_slug from news_topics where category_slug is not null`)).map((r) => [r.slug, r.category_slug!]));
+}
+
+type KeywordMetricRow = { query: string; searchVolume: number | null; keywordDifficulty: number | null; mainIntent: string | null };
+
+async function keywordMetrics(db: Db, queries: string[]): Promise<Map<string, KeywordMetricRow>> {
+  const qs = [...new Set(queries.map((q) => q.toLowerCase()).filter((q) => q.length > 1 && q.length <= 80))];
+  if (!qs.length) return new Map();
+  const rows = rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; main_intent: string | null }>(
+    await db.execute(sql`select query, search_volume, keyword_difficulty, main_intent from seo_keyword_metrics where query = any(${textArray(qs)}::text[])`),
+  );
+  return new Map(rows.map((m) => [m.query.toLowerCase(), { query: m.query, searchVolume: m.search_volume, keywordDifficulty: m.keyword_difficulty, mainIntent: m.main_intent }]));
+}
+
+const queriesOf = (title: string, keywords: string[]) => [title.replace(/#/g, " ").replace(/\s+/g, " ").trim().toLowerCase(), ...keywords.map((k) => k.toLowerCase())];
+
+type TopicRow = {
+  id: string;
+  title: string;
+  summary: string;
+  keywords: string[] | string | null;
+  improved_keywords: string[] | string | null;
+  category: string | null;
+  time_sensitive: boolean;
+  sources: unknown;
+  signals: Record<string, unknown> | null;
+  site_match: { path?: string; title?: string; score?: number } | null;
+  status: string;
+  validation_status: ValidationStatus;
+  validation_attempts: number;
+  validation: Record<string, unknown> | null;
+  validation_score: number | null;
+  improved_title: string | null;
+  improved_description: string | null;
+  angle: string | null;
+  audience: string | null;
+  validation_explanation: string | null;
+  validation_evidence: { url: string; title?: string; note?: string }[] | null;
+  first_seen_at: string;
+  last_seen_at: string;
+};
+
+const withoutHistory = (s: Record<string, unknown> | null) => Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => k !== "history" && k !== "runId"));
+const sourcesOf = (v: unknown) => (Array.isArray(v) ? (v as { kind?: string; url?: string; title?: string; publisher?: string; at?: string; ref?: string }[]) : []);
+
+// --- Validation -----------------------------------------------------------------------------------------------------
+
+/**
+ * SQL: topics validate_calendar_topic_flow may take now. Unprocessed topics are recovered here: a new one (also one
+ * whose earlier claim's run died: the claim is older than the lease), a failed one after its back-off, a held one
+ * after a day, each at most MAX_VALIDATION_ATTEMPTS times.
+ */
+function claimable(now: Date) {
+  const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
+  const held = new Date(now.getTime() - HELD_RETRY_HOURS * 3_600_000).toISOString();
+  return sql`t.status = 'new' and (t.validation_claimed_by is null or t.validation_claimed_at < ${lease}::timestamptz) and t.validation_attempts < ${MAX_VALIDATION_ATTEMPTS} and (
+    t.validation_status = 'new'
+    or (t.validation_status = 'failed' and coalesce(t.validated_at, t.updated_at) < ${now.toISOString()}::timestamptz - make_interval(mins => (${FAILED_RETRY_MINUTES} * power(2, greatest(t.validation_attempts - 1, 0)))::int))
+    or (t.validation_status = 'held' and coalesce(t.validated_at, t.updated_at) < ${held}::timestamptz))`;
+}
+
+/**
+ * New topics that ran out of attempts without a verdict (every claim's run died) are failed, with why, so they show in
+ * the Failed list instead of waiting for ever.
+ */
+async function failExhausted(db: Db, now: Date): Promise<number> {
+  const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_topic_candidates set validation_status = 'failed', validation_claimed_by = null, validation_claimed_at = null, validated_at = ${now.toISOString()}::timestamptz,
+        validation_error = ${`Validation did not finish in ${MAX_VALIDATION_ATTEMPTS} attempts (each run stopped before it stored a verdict).`}, updated_at = now()
+      where status = 'new' and validation_status = 'new' and validation_attempts >= ${MAX_VALIDATION_ATTEMPTS}
+        and (validation_claimed_by is null or validation_claimed_at < ${lease}::timestamptz)
+      returning id`),
+  );
+  return rows.length;
+}
+
+/**
+ * How many topics validate_calendar_topic_flow could take now; its event trigger after find_content_topics_flow starts
+ * it when > 0. 0 while a validation run holds live claims: that run (or the discovery run after it ends) takes the
+ * rest, so validation runs never pile up behind each other on an every-minute discovery.
+ */
+export async function pendingValidation(db?: Db, now = new Date()): Promise<number> {
+  db ??= await getDb();
+  const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
+  const [r] = rowsOf<{ n: number; busy: boolean }>(
+    await db.execute(sql`
+      select (select count(*)::int from seo_topic_candidates t where ${claimable(now)}) as n,
+        exists (select 1 from seo_topic_candidates where status = 'new' and validation_claimed_by is not null and validation_claimed_at >= ${lease}::timestamptz) as busy`),
+  );
+  return r?.busy ? 0 : Number(r?.n ?? 0);
+}
+
+const claimBody = z.object({
+  runId: z.string().min(1).max(100),
+  /** Topics a person asked to validate (Topics → Validate); empty: the queue. */
+  candidateIds: z.array(z.string().uuid()).max(20).default([]),
+  limit: z.number().int().min(1).max(20),
+});
+
+/**
+ * POST /editorial/topics/validation/claim — atomically take topics for one validation run (FOR UPDATE SKIP LOCKED: a
+ * concurrent run gets other topics, never the same ones). Each claimed topic comes with its evidence: sources, signals,
+ * keyword metrics, and what Search Console shows about the site's own pages for its queries (the existing-content
+ * check). `existingTitles`: calendar entries and recent articles, for the overlap check.
+ */
+export async function validationClaimCallback(raw: unknown, now = new Date()) {
+  const r = claimBody.safeParse(raw ?? {});
+  if (!r.success) throw invalid(r.error);
+  const { runId, candidateIds, limit } = r.data;
+  const db = await getDb();
+  const exhausted = candidateIds.length ? 0 : await failExhausted(db, now);
+  const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
+  // A person's Validate takes the topic whatever its verdict (a new check), as long as no live run holds it.
+  const pick = candidateIds.length
+    ? sql`t.id = any(${uuidArray(candidateIds)}::uuid[]) and t.status = 'new' and (t.validation_claimed_by is null or t.validation_claimed_at < ${lease}::timestamptz)`
+    : claimable(now);
+  const rows = rowsOf<TopicRow>(
+    await db.execute(sql`
+      update seo_topic_candidates t set validation_claimed_by = ${runId}, validation_claimed_at = ${now.toISOString()}::timestamptz, validation_attempts = t.validation_attempts + 1, updated_at = now()
+      from (select t.id from seo_topic_candidates t where ${pick} order by (t.validation_status = 'new') desc, t.last_seen_at desc limit ${limit} for update skip locked) p
+      where t.id = p.id
+      returning t.*`),
+  );
+  if (!rows.length) return { topics: [], exhausted, existingTitles: [], categories: [], searchConsole: { enabled: false, window: null } };
+  const [{ getValidationSettings }, sc, articles, titles, cats] = await Promise.all([import("./validation"), loadSearchConsole(db), loadArticleUrls(db), takenTitles(db), newsTopicCategories(db)]);
+  const settings = await getValidationSettings(db);
+  const metrics = await keywordMetrics(db, rows.flatMap((t) => queriesOf(t.title, asList(t.keywords))));
+  const topics = rows.map((t) => {
+    const keywords = asList(t.keywords);
+    const signals = withoutHistory(t.signals);
+    const km = queriesOf(t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m));
+    const volumes = km.map((m) => m.searchVolume).filter((v): v is number => typeof v === "number");
+    const queries = topicQueries({ title: t.title, keywords, signals });
+    const keys = [...new Set(queries.map(queryKey).filter(Boolean))];
+    const verdict = judge({ timeSensitive: t.time_sensitive, queries, rows: t.time_sensitive ? [] : keys.flatMap((k) => sc.byKey.get(k) ?? []), articles, searchVolume: volumes.length ? Math.max(...volumes) : null, window: sc.window }, { ...settings, enabled: true });
+    const sources = sourcesOf(t.sources).slice(0, 12);
+    return {
+      id: t.id,
+      title: t.title,
+      summary: t.summary,
+      keywords,
+      category: categoryOf({ category: t.category, title: t.title, keywords, signals }, cats),
+      timeSensitive: t.time_sensitive,
+      sources,
+      sourceUrl: sources.find((s) => s.url && /^https?:\/\//.test(s.url))?.url ?? null,
+      signals,
+      siteMatch: t.site_match,
+      firstSeenAt: iso(t.first_seen_at),
+      lastSeenAt: iso(t.last_seen_at),
+      validationStatus: t.validation_status,
+      attempts: Number(t.validation_attempts),
+      keywordMetrics: km.slice(0, 8),
+      // The existing-content check (D-161's rules): the site's own pages for the topic's queries.
+      searchConsole: { outcome: verdict.outcome, reason: verdict.reason, target: verdict.target ? { path: verdict.target.path, query: verdict.target.query, position: verdict.target.position, impressions: verdict.target.impressions } : null, competing: verdict.competing.slice(0, 4).map((c) => ({ path: c.path, position: c.position, impressions: c.impressions })) },
+    };
+  });
+  log.info("topics claimed for validation", { operation: "editorial_validation", outcome: `${topics.length} claimed`, runId });
+  return {
+    topics,
+    exhausted,
+    existingTitles: titles.slice(0, 300),
+    categories: rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort`)).map((c) => c.slug),
+    // The owner's switch: with it on, a valid verdict the Search Console check disagrees with is routed instead.
+    searchConsole: { enabled: settings.enabled, window: sc.window },
+  };
+}
+
+const score01 = z.number().min(0).max(1).nullable();
+const resultItem = z.object({
+  candidateId: z.string().uuid(),
+  outcome: z.enum(["valid", "invalid", "held", "failed"]),
+  improvedTitle: z.string().trim().max(200).default(""),
+  improvedDescription: z.string().trim().max(2000).default(""),
+  angle: z.string().trim().max(1000).default(""),
+  audience: z.string().trim().max(500).default(""),
+  format: z.string().trim().max(60).default(""),
+  targetKeyword: z.string().trim().max(120).default(""),
+  keywords: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
+  score: score01.default(null),
+  confidence: score01.default(null),
+  scores: z.partialRecord(z.enum(["relevance", "freshness", "search_intent", "seo_opportunity", "originality", "plausibility", "audience_relevance", "trending_potential"]), score01).default({}),
+  explanation: z.string().trim().max(2000).default(""),
+  reasons: z.array(z.string().trim().min(1).max(600)).max(10).default([]),
+  evidence: z.array(z.object({ url: z.string().url().max(2000), title: z.string().max(300).default(""), note: z.string().max(600).default("") })).max(20).default([]),
+  /** An existing article that already covers the topic ("/blog/slug"). */
+  overlapPath: z.string().trim().max(300).default(""),
+  checks: z.array(z.object({ key: z.string().trim().min(1).max(40), result: z.enum(["pass", "fail", "warning", "skipped"]), detail: z.string().trim().max(600) })).max(12).default([]),
+  /** Who decided: crew, agent, model alias and model, execution id, duration, tokens, cost, skill versions. */
+  model: z.record(z.string().max(60), z.unknown()).default({}),
+  error: z.string().trim().max(600).nullable().default(null),
+});
+const resultBody = z.object({ runId: z.string().min(1).max(100), results: z.array(resultItem).min(1).max(20) });
+export type ValidationResult = z.output<typeof resultItem>;
+
+/** A published article by its site path ("/blog/slug"), or null. */
+async function articleAt(db: Db, path: string | undefined): Promise<(ArticleRef & { url: string }) | null> {
+  const m = /^\/([a-z0-9][a-z0-9-]{0,60})\/([a-z0-9][a-z0-9-]{0,200})$/.exec((path ?? "").trim().replace(/\/+$/, ""));
+  if (!m) return null;
+  const [row] = rowsOf<{ id: string; title: string }>(await db.execute(sql`select id, title from post where collection = ${m[1]} and slug = ${m[2]} and status = 'published' and deleted_at is null limit 1`));
+  if (!row) return null;
+  const origin = siteOrigin();
+  return { id: String(row.id), title: String(row.title), path: `/${m[1]}/${m[2]}`, url: `${origin.protocol}//${origin.host}/${m[1]}/${m[2]}` };
+}
+
+/**
+ * POST /editorial/topics/validation/result — store the verdicts of one validation run. Only topics this run still holds
+ * are written (a claim taken over after its lease is not overwritten by the late run). For each topic:
+ * - valid: validation_status valid; the topic stays new for schedule_topic_flow. With the Search Console check on, a
+ *   topic one of the site's articles already ranks for becomes a Content audit (or Technical SEO) recommendation instead;
+ * - invalid: rejected, or routed when it names a published article that should answer it (Content audit);
+ * - held / failed: stays new; recovered by a later run (claimable()).
+ * The original title and summary are never changed. Returns each topic's stored outcome.
+ */
+export async function validationResultCallback(raw: unknown, now = new Date()) {
+  const p = resultBody.safeParse(raw ?? {});
+  if (!p.success) throw invalid(p.error);
+  const { runId, results } = p.data;
+  const db = await getDb();
+  const { getValidationSettings } = await import("./validation");
+  const settings = await getValidationSettings(db);
+  let sc: Awaited<ReturnType<typeof loadSearchConsole>> | null = null;
+  let articles: Map<string, ArticleRef> | null = null;
+  const out: { candidateId: string; stored: boolean; outcome: string; status: string | null; recommendationId: string | null; reason: string }[] = [];
+  for (const b of results) {
+    const [t] = rowsOf<TopicRow & { validation_claimed_by: string | null }>(await db.execute(sql`select * from seo_topic_candidates where id = ${b.candidateId}`));
+    if (!t || t.validation_claimed_by !== runId || t.status !== "new") {
+      out.push({ candidateId: b.candidateId, stored: false, outcome: b.outcome, status: t?.status ?? null, recommendationId: null, reason: !t ? "Topic not found." : t.status !== "new" ? `The topic is ${t.status} now: decided elsewhere.` : "Another run holds this topic now (this run's claim expired)." });
+      continue;
+    }
+    const keywords = asList(t.keywords);
+    let outcome: ValidationStatus = b.outcome;
+    let reason = b.explanation || b.reasons[0] || (b.error ? `Validation failed: ${b.error}` : "");
+    let status: "new" | "rejected" | "routed" = "new";
+    let recommendationId: string | null = null;
+    let verdict: Verdict | null = null;
+    let target: (ArticleRef & { url: string }) | null = null;
+    const checks = [...b.checks];
+    // The owner's Search Console check (D-161 rules) can turn a valid verdict into a recommendation on an existing article.
+    if (outcome === "valid" && settings.enabled && !t.time_sensitive) {
+      sc ??= await loadSearchConsole(db);
+      articles ??= await loadArticleUrls(db);
+      const queries = topicQueries({ title: t.title, keywords, signals: withoutHistory(t.signals) });
+      const keys = [...new Set(queries.map(queryKey).filter(Boolean))];
+      const metrics = await keywordMetrics(db, queriesOf(t.title, keywords));
+      const volumes = [...metrics.values()].map((m) => m.searchVolume).filter((v): v is number => typeof v === "number");
+      verdict = judge({ timeSensitive: false, queries, rows: keys.flatMap((k) => sc!.byKey.get(k) ?? []), articles, searchVolume: volumes.length ? Math.max(...volumes) : null, window: sc.window }, settings);
+      checks.push(...verdict.checks.map((c) => ({ key: c.key, result: c.result, detail: c.detail })));
+      recordEditorialTopicValidation(verdict.outcome);
+      if (verdict.outcome !== "valid") {
+        outcome = "invalid";
+        reason = verdict.reason;
+      }
+    }
+    if (outcome === "invalid") {
+      if (verdict && verdict.outcome !== "valid" && verdict.target && (verdict.outcome === "update_existing" || verdict.outcome === "technical")) {
+        const [{ getSeoSettings }, { storeCandidate }] = await Promise.all([import("../seo-intel/settings"), import("../seo-intel/recommendations")]);
+        const c = recommendationFor({ id: t.id, title: t.title, summary: t.summary }, verdict, sc?.maxImpressions ?? 0);
+        const rec = await storeCandidate(db, c, await getSeoSettings(), verdict.window?.[1] ?? now.toISOString().slice(0, 10));
+        recommendationId = rec.id;
+        if (rec.status === "created") recordSeoRecommendations(c.category, 1);
+      } else if ((target = await articleAt(db, b.overlapPath))) {
+        const [{ getSeoSettings }, { storeCandidate }] = await Promise.all([import("../seo-intel/settings"), import("../seo-intel/recommendations")]);
+        const c = researchRecommendation({ id: t.id, title: t.title, keywords }, target, { runId, reason: reason || "An existing article already covers it.", sectionHeading: "", facts: [], caveats: [], premise: undefined, substance: undefined, sources: b.evidence.map((e) => e.url) });
+        const rec = await storeCandidate(db, c, await getSeoSettings(), now.toISOString().slice(0, 10));
+        recommendationId = rec.id;
+        if (rec.status === "created") recordSeoRecommendations(c.category, 1);
+      }
+      status = recommendationId ? "routed" : "rejected";
+    }
+    const old = (t.validation ?? {}) as { override?: unknown };
+    const detail = {
+      outcome,
+      reason,
+      reasons: b.reasons,
+      scores: b.scores,
+      confidence: b.confidence,
+      format: b.format || null,
+      targetKeyword: b.targetKeyword || null,
+      overlapPath: target?.path ?? (b.overlapPath || null),
+      checks,
+      ...(verdict ? { searchConsole: storedVerdict(verdict) } : {}),
+      ...(target ? { target: { path: target.path, articleId: target.id, title: target.title } } : verdict?.target ? { target: { path: verdict.target.path, articleId: verdict.target.articleId } } : {}),
+      ...(old.override ? { override: old.override } : {}),
+      runId,
+      at: now.toISOString(),
+    };
+    const done = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        update seo_topic_candidates set validation_status = ${outcome}, status = ${status},
+          improved_title = ${b.improvedTitle || null}, improved_description = ${b.improvedDescription || null}, angle = ${b.angle || null}, audience = ${b.audience || null},
+          improved_keywords = ${textArray(b.keywords)}::text[], validation_score = ${b.score}, validation_explanation = ${reason || null},
+          validation_evidence = ${JSON.stringify(b.evidence)}::jsonb, validation_model = ${JSON.stringify(b.model)}::jsonb, validation_error = ${outcome === "failed" ? b.error || reason || "failed" : null},
+          validation = ${JSON.stringify(detail)}::jsonb, validated_at = ${now.toISOString()}::timestamptz, recommendation_id = coalesce(${recommendationId}::uuid, recommendation_id),
+          decided_at = case when ${status} <> 'new' then ${now.toISOString()}::timestamptz else decided_at end,
+          validation_claimed_by = null, validation_claimed_at = null, updated_at = now()
+        where id = ${t.id} and validation_claimed_by = ${runId} and status = 'new'
+        returning id`),
+    );
+    if (done.length && status !== "new") {
+      // The content idea it came from is not suggested again.
+      const ideas = sourcesOf(t.sources).filter((s) => s.kind === "content_idea" && typeof s.ref === "string" && UUID_RE.test(s.ref)).map((s) => s.ref!);
+      if (ideas.length) await db.execute(sql`update seo_content_ideas set status = 'dismissed', updated_at = now() where id = any(${uuidArray(ideas)}::uuid[]) and status in ('new', 'saved')`);
+      if (status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { recommendationId, article: target?.path ?? verdict?.target?.path ?? null, runId });
+    }
+    if (done.length) recordEditorialTopicValidation(outcome);
+    out.push({ candidateId: t.id, stored: done.length > 0, outcome, status: done.length ? status : t.status, recommendationId, reason });
+  }
+  const [v] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_topic_candidates where status = 'new' and validation_status = 'valid' and calendar_id is null`));
+  return { results: out, validUnscheduled: Number(v?.n ?? 0) };
+}
+
+/**
+ * A person vouches for a topic (Topics → Add anyway, with a reason): it counts as valid, so schedule_topic_flow may take
+ * it; the override is kept on its validation. A rejected or routed topic comes back as new.
+ */
+export async function vouchForTopic(id: string, reason: string, actor: { id: string | null; label: string }, db?: Db, now = new Date()): Promise<void> {
+  db ??= await getDb();
+  const override = { by: actor.label, at: now.toISOString(), reason };
+  const done = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_topic_candidates set status = 'new', validation_status = 'valid', decided_at = null, validation_claimed_by = null, validation_claimed_at = null,
+        validation_explanation = ${`Added anyway by ${actor.label}${reason ? `: ${reason}` : "."}`},
+        validation = jsonb_set(coalesce(validation, '{}'::jsonb), '{override}', ${JSON.stringify(override)}::jsonb), validated_at = ${now.toISOString()}::timestamptz, updated_at = now()
+      where id = ${id} and status in ('new', 'rejected', 'routed') returning id`),
+  );
+  if (!done.length) throw new CallbackError("That topic cannot be added now.", 409, "conflict");
+  await audit({ id: actor.id, label: actor.label }, "editorial.topic.override", id, { reason: reason || null });
+}
+
+// --- Scheduling -----------------------------------------------------------------------------------------------------
+
+function schedulable(now: Date) {
+  const lease = new Date(now.getTime() - SCHEDULE_LEASE_MINUTES * 60_000).toISOString();
+  return sql`t.status = 'new' and t.validation_status = 'valid' and t.calendar_id is null and (t.schedule_claimed_by is null or t.schedule_claimed_at < ${lease}::timestamptz)`;
+}
+
+const candidatesBody = z.object({ runId: z.string().min(1).max(100), candidateIds: z.array(z.string().uuid()).max(20).default([]) });
+
+/**
+ * POST /editorial/topics/schedule/candidates — every valid topic not on the calendar yet (newest 500), with what the
+ * ranking needs: the validator's scores, the sources' signals, keyword metrics, the category and the owner's priority
+ * for it. `existingTitles` for the duplicate penalty; `maxPerRun` is at most five.
+ */
+export async function scheduleCandidatesCallback(raw: unknown, now = new Date()) {
+  const r = candidatesBody.safeParse(raw ?? {});
+  if (!r.success) throw invalid(r.error);
+  const db = await getDb();
+  const rows = rowsOf<TopicRow>(
+    await db.execute(sql`
+      select t.* from seo_topic_candidates t where ${schedulable(now)} ${r.data.candidateIds.length ? sql`and t.id = any(${uuidArray(r.data.candidateIds)}::uuid[])` : sql``}
+      order by t.validation_score desc nulls last, t.last_seen_at desc limit 500`),
+  );
+  const { getRankingSettings } = await import("./ranking");
+  const [settings, titles, cats] = await Promise.all([getRankingSettings(), takenTitles(db), newsTopicCategories(db)]);
+  const metrics = await keywordMetrics(db, rows.flatMap((t) => queriesOf(t.improved_title ?? t.title, [...asList(t.keywords), ...asList(t.improved_keywords)])));
+  return {
+    now: now.toISOString(),
+    topics: rows.map((t) => {
+      const keywords = [...new Set([...asList(t.improved_keywords), ...asList(t.keywords)])];
+      const signals = withoutHistory(t.signals);
+      const category = categoryOf({ category: t.category, title: t.title, keywords, signals }, cats);
+      const v = (t.validation ?? {}) as { scores?: Record<string, number | null>; overlapPath?: string | null; override?: unknown };
+      return {
+        id: t.id,
+        title: t.improved_title || t.title,
+        originalTitle: t.title,
+        keywords,
+        category,
+        allowed: !settings.categories.allowed.length || (category !== null && settings.categories.allowed.includes(category)),
+        timeSensitive: t.time_sensitive,
+        signals,
+        sourceKinds: [...new Set(sourcesOf(t.sources).map((s) => String(s.kind ?? "")))].filter(Boolean),
+        firstSeenAt: iso(t.first_seen_at),
+        lastSeenAt: iso(t.last_seen_at),
+        validationScore: t.validation_score === null ? null : Number(t.validation_score),
+        scores: v.scores ?? {},
+        overlapPath: v.overlapPath ?? null,
+        vouched: Boolean(v.override),
+        keywordMetrics: queriesOf(t.improved_title ?? t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m)).slice(0, 8),
+      };
+    }),
+    existingTitles: titles.slice(0, 500),
+    priorities: settings.categories.priorities,
+    maxPerRun: Math.min(MAX_SCHEDULED_PER_RUN, settings.selection.maxPerRun ?? MAX_SCHEDULED_PER_RUN),
+    weights: TOPIC_WEIGHTS,
+  };
+}
+
+const factorRecord = z.partialRecord(z.enum(TOPIC_FACTORS), z.number().min(0).max(1).nullable());
+const commitBody = z.object({
+  runId: z.string().min(1).max(100),
+  method: z.string().trim().min(1).max(60),
+  ranked: z
+    .array(
+      z.object({
+        candidateId: z.string().uuid(),
+        score: z.number().min(0).max(1),
+        factors: factorRecord,
+        contributions: factorRecord,
+        penalties: z.array(z.object({ kind: z.string().max(40), multiplier: z.number().min(0).max(1), detail: z.string().max(400) })).max(10).default([]),
+        explanation: z.string().trim().min(1).max(2000),
+      }),
+    )
+    .max(500),
+  /** The topics to schedule, best first (the ranking's top, at most five). */
+  selected: z.array(z.string().uuid()).max(MAX_SCHEDULED_PER_RUN),
+});
+
+/** The brief a scheduled topic's calendar entry starts with: the validator's improved words, the original kept. */
+function briefOf(t: TopicRow, explanation: string, score: number, method: string, runId: string) {
+  const keywords = asList(t.improved_keywords);
+  const v = (t.validation ?? {}) as { targetKeyword?: string | null; format?: string | null; scores?: unknown; reason?: string };
+  const primary = v.targetKeyword || keywords[0] || "";
+  const evidence = (Array.isArray(t.validation_evidence) ? t.validation_evidence : []).filter((e) => /^https:\/\//.test(e.url));
+  const sources = [...sourcesOf(t.sources).filter((s) => s.url && /^https:\/\//.test(s.url)).map((s) => ({ title: s.title || s.url!, url: s.url!, publisher: s.publisher || "" })), ...evidence.map((e) => ({ title: e.title || e.url, url: e.url, publisher: "" }))]
+    .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+    .slice(0, 10);
+  return {
+    intent: "",
+    audience: t.audience ?? "",
+    gap: t.angle ?? "",
+    angle: t.angle ?? "",
+    outline: [],
+    targetKeyword: primary,
+    primaryKeyword: primary,
+    secondaryKeywords: keywords.filter((k) => k !== primary).slice(0, 10),
+    supportingQueries: keywords.filter((k) => k !== primary).slice(0, 10),
+    seoOpportunity: t.validation_explanation ?? "",
+    collection: t.time_sensitive ? "news" : "blog",
+    tags: keywords.slice(0, 6),
+    sources,
+    format: v.format ?? null,
+    topic: { candidateId: t.id, originalTitle: t.title, originalSummary: t.summary, description: t.improved_description ?? "", score, method, explanation, runId, validation: { outcome: t.validation_status, reason: t.validation_explanation ?? "", score: t.validation_score, scores: v.scores ?? null } },
+    assignedFlow: "new_article_flow",
+  };
+}
+
+/**
+ * POST /editorial/topics/schedule/commit — one schedule_topic_flow run's decision:
+ * 1. every ranked topic's score, factors and explanation are stored (an unselected one stays valid and eligible);
+ * 2. the selected topics (at most five) are claimed atomically (FOR UPDATE SKIP LOCKED): a topic another run or a person
+ *    is scheduling right now is skipped, never scheduled twice;
+ * 3. each claimed topic, best first, gets the earliest publication slot the publishing settings allow (times of day,
+ *    per day, per week, minimum gap; evergreen topics after the preparation lead) under one advisory lock, a calendar
+ *    entry (fingerprint topic:<id>, so a retry finds it) and status scheduled. A topic with no slot in the next 90 days
+ *    is released and stays eligible. Nothing is drafted here.
+ */
+export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
+  const r = commitBody.safeParse(raw ?? {});
+  if (!r.success) throw invalid(r.error);
+  const { runId, method, ranked, selected } = r.data;
+  const db = await getDb();
+  for (const x of ranked) {
+    await db.execute(sql`
+      update seo_topic_candidates set score = ${x.score}, factors = ${JSON.stringify({ values: x.factors, contributions: x.contributions, penalties: x.penalties, weights: TOPIC_WEIGHTS })}::jsonb,
+        explanation = ${x.explanation}, model_version = ${method}, updated_at = now()
+      where id = ${x.candidateId} and status = 'new' and validation_status = 'valid'`);
+  }
+  const want = selected.slice(0, MAX_SCHEDULED_PER_RUN);
+  const claimed = want.length
+    ? new Set(
+        rowsOf<{ id: string }>(
+          await db.execute(sql`
+            update seo_topic_candidates t set schedule_claimed_by = ${runId}, schedule_claimed_at = ${now.toISOString()}::timestamptz, updated_at = now()
+            from (select t.id from seo_topic_candidates t where ${schedulable(now)} and t.id = any(${uuidArray(want)}::uuid[]) for update skip locked) p
+            where t.id = p.id returning t.id`),
+        ).map((x) => x.id),
+      )
+    : new Set<string>();
+  const skipped = want.filter((id) => !claimed.has(id)).map((id) => ({ candidateId: id, reason: "Another run or a person is scheduling it, or it is no longer valid and unscheduled." }));
+  const [{ getEditorialSettings }, pipeline, cal, { getRankingSettings }] = await Promise.all([import("./settings"), import("./pipeline"), import("../seo-intel/calendar"), import("./ranking")]);
+  const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
+  const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
+  const noSlot: { candidateId: string; reason: string }[] = [];
+  const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
+  for (const id of want.filter((x) => claimed.has(x))) {
+    const x = ranked.find((y) => y.candidateId === id);
+    try {
+      const done = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(${SCHEDULE_LOCK})`);
+        const [t] = rowsOf<TopicRow & { schedule_claimed_by: string | null }>(await tx.execute(sql`select * from seo_topic_candidates where id = ${id}`));
+        if (!t || t.schedule_claimed_by !== runId) return null;
+        const keywords = asList(t.keywords);
+        const category = categoryOf({ category: t.category, title: t.title, keywords, signals: withoutHistory(t.signals) }, await newsTopicCategories(tx as unknown as Db));
+        // Evergreen topics leave time to prepare when a preparation lead is set; news takes the earliest slot.
+        const lead = !t.time_sensitive && editorial.preparation.leadHours !== null ? editorial.preparation.leadHours * 3_600_000 : pipeline.MIN_LEAD_MS;
+        // Dated calendar entries count as taken too, so the topics of one run (and earlier runs) never share a slot.
+        const slot = await pipeline.proposeSlot(editorial, new Date(now.getTime() + lead), null, tx as unknown as Db, { calendarTaken: true, ...(ranking.spreadCategories && category ? { category } : {}) });
+        if (!slot) return { slot: null } as const;
+        const targetDate = cal.istDateOf(slot.toISOString());
+        const targetTime = cal.istTimeOf(slot.toISOString());
+        const explanation = x?.explanation ?? "Scheduled by schedule_topic_flow.";
+        const score = x?.score ?? 0;
+        const brief = briefOf(t, explanation, score, method, runId);
+        const title = (t.improved_title || t.title).slice(0, 200);
+        const created = await cal.createItemWithMeta(
+          { title: title.length >= 5 ? title : t.title.slice(0, 200), ...(category ? { category } : {}), targetDate, targetTime, notes: [t.validation_explanation ?? "", t.improved_description ?? ""].filter(Boolean).join("\n\n").slice(0, 2000) },
+          {
+            fingerprint: `topic:${id}`,
+            source: "discovery",
+            actor: "schedule_topic_flow",
+            kind: "editorial_idea",
+            cluster: brief.primaryKeyword || null,
+            priorityScore: score,
+            priorityBand: score >= 0.7 ? "high" : score >= 0.4 ? "medium" : "low",
+            selected: { candidateId: id, score, method, explanation },
+            brief,
+            evidence: [{ metric: "topic_score", period: "current", value: Math.round(score * 100), source: "ranking" }],
+          },
+          tx as unknown as Db,
+        );
+        const calendarId = created ?? rowsOf<{ id: string }>(await tx.execute(sql`select id from seo_editorial_calendar where fingerprint = ${`topic:${id}`}`))[0]?.id ?? null;
+        if (!calendarId) throw new Error("the calendar entry could not be created");
+        await tx.execute(sql`
+          update seo_topic_candidates set status = 'scheduled', calendar_id = ${calendarId}, scheduled_for = ${slot.toISOString()}::timestamptz, planned_at = now(), decided_at = now(),
+            selected_by = 'schedule_topic_flow', schedule_claimed_by = null, schedule_claimed_at = null, updated_at = now()
+          where id = ${id}`);
+        return { slot, calendarId, targetDate, targetTime } as const;
+      });
+      if (!done) skipped.push({ candidateId: id, reason: "This run's claim was taken over." });
+      else if (!done.slot) {
+        await release(id);
+        noSlot.push({ candidateId: id, reason: "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run." });
+      } else scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
+    } catch (err) {
+      await release(id).catch(() => {});
+      log.warn("topic not scheduled", { operation: "editorial_schedule", err });
+      noSlot.push({ candidateId: id, reason: `Not scheduled: ${(err as Error).message}`.slice(0, 300) });
+    }
+  }
+  log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });
+  return { ranked: ranked.length, scheduled, skipped, noSlot };
+}

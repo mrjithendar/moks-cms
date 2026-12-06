@@ -1,42 +1,44 @@
+import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { getDb } from "@/db";
+import { rowsOf } from "@/db/rows";
 import { decideTopic } from "@/lib/editorial/ranking";
-import { overrideTopic } from "@/lib/editorial/validation";
-import { AgentError, kickoff } from "@/lib/seo-agent/client";
+import { vouchForTopic } from "@/lib/editorial/topic-flows";
+import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/admin/editorial/topics/{id} — a person's decision on a discovered topic (D-151):
- * - `select`: the Editorial planning crew plans it and it becomes a calendar entry (editorial_selection_flow);
- * - `reject` (with an optional reason) / `restore` (back to discovered);
- * - `override` (Add anyway, D-161; with an optional reason): skips topic validation for it, then as `select`;
- * - `check` (D-162): the Topic validation crew researches it and stores the verdict; nothing is planned.
+ * POST /api/admin/editorial/topics/{id} — a person's decision on a topic (D-178):
+ * - `validate`: validate_calendar_topic_flow validates it now (whatever its verdict so far); nothing is scheduled;
+ * - `schedule`: schedule_topic_flow ranks it and gives it a calendar date (a valid topic only);
+ * - `override` (Add anyway, with an optional reason): it counts as valid, then as `schedule`;
+ * - `reject` (with an optional reason) / `restore` (back to new, validated again).
+ * `check` and `select` are the old names of `validate` and `schedule`.
  */
 export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, rate: { max: 60, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Topic not found.", 404, "not_found");
-  const b = parse(z.object({ action: z.enum(["select", "reject", "restore", "override", "check"]), reason: z.string().trim().max(300).default("") }), ctx.body ?? {});
-  if (b.action === "check") {
+  const b = parse(z.object({ action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select"]), reason: z.string().trim().max(300).default("") }), ctx.body ?? {});
+  const action = b.action === "check" ? "validate" : b.action === "select" ? "schedule" : b.action;
+  const start = async (flow: FlowName, inputs: Record<string, unknown>, what: string) => {
     try {
-      const r = await kickoff("topic_validation_flow", { candidate_ids: [id], plan: false, actor: ctx.actor.label }, { actor: ctx.actor.label });
-      await ctx.audit("topic.check", id, { runId: r.run_id });
+      const r = await kickoff(flow, inputs, { actor: ctx.actor.label });
+      await ctx.audit(what, id, { runId: r.run_id });
       return json({ runId: r.run_id, href: `/admin/crewai/runs/${r.run_id}` });
     } catch (e) {
-      if (e instanceof AgentError) throw new SeoApiError(`The SEO agent did not start the check: ${e.message}`, e.status >= 500 ? 503 : e.status, "agent");
+      if (e instanceof AgentError) throw new SeoApiError(`The SEO agent did not start it: ${e.message}`, e.status >= 500 ? 503 : e.status, "agent");
       throw e;
     }
+  };
+  if (action === "validate") return start("validate_calendar_topic_flow", { candidate_ids: [id], actor: ctx.actor.label }, "topic.validate");
+  if (action === "override") await vouchForTopic(id, b.reason, { id: ctx.actor.id, label: ctx.actor.label });
+  if (action === "schedule" || action === "override") {
+    const [t] = rowsOf<{ status: string; validation_status: string }>(await (await getDb()).execute(sql`select status, validation_status from seo_topic_candidates where id = ${id}`));
+    if (!t) throw new SeoApiError("Topic not found.", 404, "not_found");
+    if (t.status !== "new" || t.validation_status !== "valid") throw new SeoApiError(`Only a valid topic that is not scheduled can be scheduled (this one is ${t.status}, ${t.validation_status}). Validate it, or Add anyway.`, 409, "not_valid");
+    return start("schedule_topic_flow", { candidate_ids: [id], actor: ctx.actor.label }, action === "override" ? "topic.override.schedule" : "topic.schedule");
   }
-  if (b.action === "override") await overrideTopic(id, b.reason, { id: ctx.actor.id, label: ctx.actor.label });
-  if (b.action === "select" || b.action === "override") {
-    try {
-      const r = await kickoff("editorial_selection_flow", { candidate_ids: [id], actor: ctx.actor.label }, { actor: ctx.actor.label });
-      await ctx.audit(b.action === "override" ? "topic.override.select" : "topic.select", id, { runId: r.run_id });
-      return json({ runId: r.run_id, href: `/admin/crewai/runs/${r.run_id}` });
-    } catch (e) {
-      if (e instanceof AgentError) throw new SeoApiError(`The SEO agent did not start planning: ${e.message}`, e.status >= 500 ? 503 : e.status, "agent");
-      throw e;
-    }
-  }
-  await decideTopic(id, b.action, b.reason, { id: ctx.actor.id, label: ctx.actor.label });
+  await decideTopic(id, action, b.reason, { id: ctx.actor.id, label: ctx.actor.label });
   return json({ ok: true });
 });

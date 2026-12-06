@@ -40,7 +40,7 @@ afterEach(() => {
 async function seed() {
   await discovery.saveCandidates({ runId: "r1", candidates: [{ title: "Kubernetes 1.36 released", sources: [{ kind: "x_trend", ref: "woeid:1" }], signals: {} }, { title: "Terraform state locking", sources: [{ kind: "gsc_gap", ref: "tf" }], signals: {} }] });
   await db.execute(sql`update seo_topic_candidates set status = 'rejected', decided_at = now() where title = 'Terraform state locking'`);
-  await discovery.discoveryFinish({ runId: "r1", status: "succeeded", topics: 2, created: 2, updated: 0, counts: { x_requests: 3 } });
+  await discovery.discoveryFinish({ runId: "r1", status: "succeeded", topics: 2, created: 2, updated: 0, counts: { x_requests: 3 }, sources: { x: { status: "succeeded", found: 1 }, gsc: { status: "succeeded", found: 1 } } });
   const drafted = (await cal.createItemWithMeta({ title: "A drafted article about CSI migration" }, { source: "discovery", brief: { topic: { score: 0.8 } } }))!;
   const { postId } = await cal.createDraftFromItem(drafted, ADMIN);
   await pipeline.moveTo(drafted, "article_drafted", { actor: "new_article_flow", note: "Cover image requested." });
@@ -57,7 +57,8 @@ describe("automation overview and pipeline board (D-155)", () => {
     await seed();
     const o = await overview.automationOverview(7);
     expect(o).toMatchObject({ windowDays: 7, topicsDiscovered: 2, topicsRejected: 1, articlesGenerated: 2, imagesGenerated: 0, itemsNeedingAttention: 1, lastDiscovery: { status: "succeeded", topics: 2, created: 2 } });
-    expect(o.nextDiscovery).toBeNull();
+    // The built-in find-content-topics schedule (D-178) fires every minute.
+    expect(new Date(o.nextDiscovery!).getTime() - Date.now()).toBeLessThanOrEqual(60_000);
   });
 
   it("lists every item with its state, images, score and recent history", async () => {

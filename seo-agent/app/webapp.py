@@ -120,12 +120,12 @@ class WebApp(Protocol):
     async def editorial_discovery_seo_signals(self) -> dict[str, Any]: ...
     async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    # Topic ranking (moks-cms src/lib/editorial/ranking.ts, D-151)
-    async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    # Topic validation (moks-cms src/lib/editorial/validation.ts, D-162)
-    async def editorial_validation_topics(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    async def editorial_validation_result(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_discovery_dataforseo(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    # Topic validation and scheduling (moks-cms src/lib/editorial/topic-flows.ts, D-178)
+    async def editorial_validation_claim(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_validation_store(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # SEO feedback loop (moks-cms src/lib/editorial/feedback.ts, D-156)
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def editorial_feedback_model(self, body: dict[str, Any]) -> dict[str, Any]: ...
@@ -420,28 +420,32 @@ class HttpWebApp:
         return dict(await self._req("GET", "/editorial/discovery/seo-signals"))
 
     async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Store the run's merged topics: {created, updated}."""
+        """Store the run's merged topics, idempotently: {created, updated, repeated, dropped, createdIds}."""
         return dict(await self._req("POST", "/editorial/discovery/candidates", json=body, timeout=60.0))
 
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Close the discovery run on the web side (sync row, X request row)."""
+        """Close the discovery run on the web side (each source's state, sync row, X request row): {pendingValidation}."""
         return dict(await self._req("POST", "/editorial/discovery/finish", json=body))
 
-    async def editorial_ranking_score(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Score every open topic and select by the owner's rules (or the picked ids): {ranked, selected, categories}."""
-        return dict(await self._req("POST", "/editorial/ranking/score", json=body, timeout=60.0))
+    async def editorial_discovery_dataforseo(self, body: dict[str, Any]) -> dict[str, Any]:
+        """DataForSEO keyword ideas for topic discovery's seed keywords (D-178), within the monthly DataForSEO budget."""
+        return dict(await self._req("POST", "/editorial/discovery/dataforseo", json=body, timeout=90.0))
 
-    async def editorial_ranking_plan(self, body: dict[str, Any]) -> dict[str, Any]:
-        """A planned topic becomes a calendar entry: {calendarId, existing, targetDate, targetTime, drafting}."""
-        return dict(await self._req("POST", "/editorial/ranking/plan", json=body, timeout=60.0))
+    async def editorial_validation_claim(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Atomically claim topics to validate (new ones, then recoverable ones), with their evidence (D-178)."""
+        return dict(await self._req("POST", "/editorial/topics/validation/claim", json=body, timeout=60.0))
 
-    async def editorial_validation_topics(self, body: dict[str, Any]) -> dict[str, Any]:
-        """The topics to check, scored, with what the planner needs: {topics, categories, researchRules, skipped}."""
-        return dict(await self._req("POST", "/editorial/validation/topics", json=body, timeout=60.0))
+    async def editorial_validation_store(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Store each claimed topic's verdict and release its claim (D-178)."""
+        return dict(await self._req("POST", "/editorial/topics/validation/result", json=body, timeout=60.0))
 
-    async def editorial_validation_result(self, body: dict[str, Any]) -> dict[str, Any]:
-        """One topic's research outcome, stored and routed: {status, recommendationId}."""
-        return dict(await self._req("POST", "/editorial/validation/result", json=body, timeout=60.0))
+    async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The valid unscheduled topics, with what the ranking needs (D-178)."""
+        return dict(await self._req("POST", "/editorial/topics/schedule/candidates", json=body, timeout=60.0))
+
+    async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Store the ranking; claim at most five and give them calendar dates (D-178)."""
+        return dict(await self._req("POST", "/editorial/topics/schedule/commit", json=body, timeout=90.0))
 
     async def editorial_feedback_training(self, body: dict[str, Any]) -> dict[str, Any]:
         """Record due outcomes, then the training rows: {tracked, added, measured, factors, weights, rows}."""

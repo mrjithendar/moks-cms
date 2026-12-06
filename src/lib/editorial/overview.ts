@@ -14,9 +14,12 @@ export type Overview = {
   nextDiscovery: string | null;
   lastSelection: { at: string; status: string; runId: string } | null;
   topicsDiscovered: number;
+  /** D-178: topics validate_calendar_topic_flow found valid in the window. */
+  topicsValidated: number;
+  /** Topics schedule_topic_flow scheduled (gave a calendar date) in the window. */
   topicsSelected: number;
   topicsRejected: number;
-  /** Routed by topic validation (D-161): an existing article should be updated instead. */
+  /** Routed by validation (D-161, D-178): an existing article should be updated instead. */
   topicsRouted: number;
   articlesGenerated: number;
   imagesGenerated: number;
@@ -36,20 +39,21 @@ export async function automationOverview(windowDays: number, now = new Date(), d
     await db.execute(sql`select started_at, status, detail from seo_sync_jobs where job_type = 'editorial_discovery' order by started_at desc limit 1`),
   );
   const [lastSelection] = rowsOf<{ started_at: string; status: string; run_id: string }>(
-    await db.execute(sql`select started_at, status, run_id from seo_flow_runs where flow_name = 'editorial_selection_flow' order by started_at desc nulls last limit 1`),
+    await db.execute(sql`select started_at, status, run_id from seo_flow_runs where flow_name = 'schedule_topic_flow' order by started_at desc nulls last limit 1`),
   ).map((r) => r);
   let nextDiscovery: string | null = null;
   try {
     const { listSchedules } = await import("../crewai/schedules");
-    const mine = (await listSchedules()).filter((s) => (s.flow === "editorial_discovery_flow" || (s.flow === "custom_flow" && JSON.stringify(s.inputs ?? {}).includes("discovery"))) && s.enabled && s.nextAt);
+    const mine = (await listSchedules()).filter((s) => (s.flow === "find_content_topics_flow" || (s.flow === "custom_flow" && JSON.stringify(s.inputs ?? {}).includes("discovery"))) && s.enabled && s.nextAt);
     nextDiscovery = mine.map((s) => s.nextAt!).sort()[0] ?? null;
   } catch {
     nextDiscovery = null; // schedules live in the agent's tables: absent without the SEO agent
   }
-  const [t] = rowsOf<{ discovered: number; selected: number; rejected: number; routed: number }>(
+  const [t] = rowsOf<{ discovered: number; validated: number; selected: number; rejected: number; routed: number }>(
     await db.execute(sql`
       select count(*) filter (where first_seen_at >= ${since})::int as discovered,
-        count(*) filter (where status in ('selected', 'scheduled') and decided_at >= ${since})::int as selected,
+        count(*) filter (where validation_status = 'valid' and validated_at >= ${since})::int as validated,
+        count(*) filter (where status = 'scheduled' and decided_at >= ${since})::int as selected,
         count(*) filter (where status = 'rejected' and decided_at >= ${since})::int as rejected,
         count(*) filter (where status = 'routed' and decided_at >= ${since})::int as routed
       from seo_topic_candidates`),
@@ -62,7 +66,7 @@ export async function automationOverview(windowDays: number, now = new Date(), d
   );
   const [f] = rowsOf<{ runs: number; media: number }>(
     await db.execute(sql`
-      select (select count(*)::int from seo_flow_runs where status in ('failed', 'timed_out') and started_at >= ${since} and flow_name in ('editorial_discovery_flow', 'editorial_selection_flow', 'new_article_flow', 'image_generation_flow')) as runs,
+      select (select count(*)::int from seo_flow_runs where status in ('failed', 'timed_out') and started_at >= ${since} and flow_name in ('find_content_topics_flow', 'validate_calendar_topic_flow', 'schedule_topic_flow', 'new_article_flow', 'image_generation_flow')) as runs,
         (select count(*)::int from media_generation_job where status = 'failed' and created_at >= ${since} and (post_id in (select post_id from seo_editorial_calendar where post_id is not null) or kind = 'infographic')) as media`),
   ).map((r) => r);
   const [a] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where status <> 'dropped' and pipeline_state = any(${`{${[...FAILED_STATES].join(",")}}`}::text[])`));
@@ -72,6 +76,7 @@ export async function automationOverview(windowDays: number, now = new Date(), d
     nextDiscovery,
     lastSelection: lastSelection?.started_at ? { at: iso(lastSelection.started_at)!, status: lastSelection.status, runId: lastSelection.run_id } : null,
     topicsDiscovered: n(t?.discovered),
+    topicsValidated: n(t?.validated),
     topicsSelected: n(t?.selected),
     topicsRejected: n(t?.rejected),
     topicsRouted: n(t?.routed),

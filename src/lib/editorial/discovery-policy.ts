@@ -38,6 +38,23 @@ export const discoverySettingsSchema = z.object({
     /** Content ideas from Promotion (Search Console page-two queries, Reddit threads). */
     contentIdeas: z.boolean(),
   }),
+  /**
+   * DataForSEO keyword ideas (D-178): Labs keyword ideas (Live) for these seed keywords, within DataForSEO's monthly
+   * budget (Settings → Data sources). Off while the seed list is empty, and while its interval below is empty (a
+   * paid source is never asked on every run of an every-minute flow by default).
+   */
+  dataforseo: z.object({
+    seeds: z.array(z.string().trim().min(2).max(80)).max(50),
+    /** Ideas asked per run. Empty: DataForSEO's own default. */
+    maxIdeas: optionalInt(1, 1000),
+  }),
+  /**
+   * Per-source rate limits (D-178): find_content_topics_flow runs every minute and asks a source only when at least
+   * this many minutes have passed since it was last asked. Empty: every run (X keeps its monthly request cap, and each
+   * content source its own fetch interval). DataForSEO is asked only when its interval is set. A source that fails is
+   * asked again after a back-off that doubles with each failure in a row (1 minute, then 2, 4 … up to 6 hours).
+   */
+  intervals: z.object({ x: optionalInt(1, 10_080), dataforseo: optionalInt(1, 10_080), news: optionalInt(1, 10_080), gsc: optionalInt(1, 10_080), ideas: optionalInt(1, 10_080) }),
 });
 export type DiscoverySettings = z.infer<typeof discoverySettingsSchema>;
 
@@ -46,7 +63,14 @@ export const DEFAULT_DISCOVERY_SETTINGS: DiscoverySettings = {
   x: { woeids: [], queries: [], useSpikeTopics: true, postsPerQuery: null, minFollowers: null, minAccountAgeDays: null, minEngagement: null },
   news: { enabled: true, windowHours: null },
   seo: { contentGaps: true, contentIdeas: true },
+  dataforseo: { seeds: [], maxIdeas: null },
+  intervals: { x: null, dataforseo: null, news: null, gsc: null, ideas: null },
 };
+
+/** The sources find_content_topics_flow asks, each with its own rate limit and failure state (seo_discovery_sources). */
+export const DISCOVERY_SOURCES = ["x", "dataforseo", "news", "gsc", "ideas"] as const;
+export type DiscoverySource = (typeof DISCOVERY_SOURCES)[number];
+export const DISCOVERY_SOURCE_LABELS: Record<DiscoverySource, string> = { x: "X", dataforseo: "DataForSEO", news: "Content sources (RSS and news)", gsc: "Search Console gaps", ideas: "Content ideas" };
 
 /** X API v2 endpoints discovery may use; which ones this account may call is the capability probe's answer. */
 export const X_ENDPOINTS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"] as const;
