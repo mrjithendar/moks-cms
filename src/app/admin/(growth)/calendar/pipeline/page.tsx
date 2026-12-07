@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { AutomationOverview } from "@/components/editorial/AutomationOverview";
-import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { PublicationPanel } from "@/components/editorial/PublicationPanel";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
@@ -107,7 +107,6 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   return (
     <>
       <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
-      <CalendarViews current="pipeline" />
       <AutomationOverview o={overview} timeZone={tz} windows={WINDOWS.map((d) => ({ days: d, href: `/admin/calendar/pipeline?days=${d}` }))} />
       <div className="space-y-6">
         {GROUPS.map((g) => {
