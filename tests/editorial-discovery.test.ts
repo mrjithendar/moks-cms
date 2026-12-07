@@ -122,6 +122,42 @@ describe("X capabilities and requests", () => {
   });
 });
 
+it("refreshes changed DataForSEO seeds once and keeps a newer edit pending", async () => {
+  const settings = await discovery.getDiscoverySettings();
+  const saveSeeds = (seeds: string[]) => discovery.saveDiscoverySettings({
+    ...settings, enabled: true, dataforseo: { ...settings.dataforseo, seeds }, intervals: { ...settings.intervals, dataforseo: 1440 },
+  }, null);
+  const finish = (seedRefreshId: string | null, status: "empty" | "skipped") => discovery.discoveryFinish({
+    runId: "seed-refresh-test", seedRefreshId: seedRefreshId ?? undefined, status: "succeeded", sources: { dataforseo: { status } },
+  }, NOW);
+
+  await saveSeeds(["kubernetes", "argo cd"]);
+  const first = (await discovery.getDiscoveryConfig()).seedRefreshId;
+  expect(first).toBeTruthy();
+  await saveSeeds(["Argo   CD", "Kubernetes", "kubernetes"]);
+  expect((await discovery.getDiscoveryConfig()).seedRefreshId).toBe(first);
+  await finish(first, "skipped");
+  expect((await discovery.getDiscoveryConfig()).seedRefreshId).toBe(first);
+
+  await saveSeeds(["terraform"]);
+  const latest = (await discovery.getDiscoveryConfig()).seedRefreshId;
+  expect(latest).not.toBe(first);
+  await finish(first, "empty");
+  expect((await discovery.getDiscoveryConfig()).seedRefreshId).toBe(latest);
+  const state = (await discovery.sourceStates(db)).get("dataforseo");
+  expect(discovery.sourceDue(state, NOW, 1440, latest).due).toBe(true);
+  const seo = await getSeoSettings();
+  await saveSeoSettings({ ...seo, dataforseo: { ...seo.dataforseo, enabled: true, monthlyBudgetUsd: 5 } } as never, "admin");
+  const credentials = { DATAFORSEO_LOGIN: "test", DATAFORSEO_PASSWORD: "test" };
+  expect((await discovery.discoveryPlan({ env: credentials, now: NOW })).sources.dataforseo.due).toBe(true);
+  expect((await discovery.discoveryPlan({ env: {}, now: NOW })).sources.dataforseo.due).toBe(false);
+  expect(discovery.sourceDue(state, NOW, null, latest).due).toBe(false);
+  expect(discovery.sourceDue(state && { ...state, consecutive_failures: 1 }, NOW, 1440, latest).due).toBe(false);
+  await finish(latest, "empty");
+  expect((await discovery.getDiscoveryConfig()).seedRefreshId).toBeNull();
+  expect(discovery.sourceDue((await discovery.sourceStates(db)).get("dataforseo"), NOW, 1440).due).toBe(false);
+});
+
 describe("discovery callbacks", () => {
   it("refuses X requests while discovery is off, for closed endpoints, and once the monthly cap is reached", async () => {
     const fetchImpl = (async () => Response.json({ data: [] })) as unknown as typeof fetch;
