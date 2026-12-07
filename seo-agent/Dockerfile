@@ -9,7 +9,7 @@
 # docker, /seo-agent): a newer build of the same Ubuntu release changes the digest; a newer LTS (28.04) is a new tag that
 # a person moves to after CI's smoke test passes. Python is uv's own build at an exact version (Ubuntu's own Python is
 # newer than this service supports: pyproject.toml requires 3.13); bump PYTHON_VERSION by hand.
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS base
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS base
 # libgomp1: OpenMP, which the LightGBM wheel links against. ca-certificates: every HTTPS call.
 # The official archive first (archive.ubuntu.com and security.ubuntu.com, for amd64 and arm64 alike since 26.04). When
 # `apt-get update` fails in any way, every source moves to the next mirror: Canonical's mirror in Azure (where GitHub's
