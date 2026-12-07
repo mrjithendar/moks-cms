@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/db";
@@ -47,11 +48,18 @@ export function merge(raw: unknown): DiscoverySettings {
   return parsed.success ? parsed.data : { ...DEFAULT_DISCOVERY_SETTINGS };
 }
 
-export async function getDiscoverySettings(): Promise<DiscoverySettings> {
-  const db = await getDb();
-  const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, DISCOVERY_SETTINGS_KEY));
-  return merge(row?.value);
+export async function getDiscoveryConfig(db?: Db) {
+  const connection = db ?? (await getDb());
+  const [row] = await connection.select().from(schema.setting).where(eq(schema.setting.key, DISCOVERY_SETTINGS_KEY));
+  const raw = definedProps(row?.value);
+  return { settings: merge(raw), seedRefreshId: typeof raw.seedRefreshId === "string" ? raw.seedRefreshId : null };
 }
+
+export async function getDiscoverySettings(): Promise<DiscoverySettings> {
+  return (await getDiscoveryConfig()).settings;
+}
+
+const normalizedSeeds = (seeds: string[]) => [...new Set(seeds.map((seed) => seed.trim().toLowerCase().replace(/\s+/g, " ")))];
 
 export class DiscoverySettingsError extends Error {
   readonly status = 400;
@@ -67,18 +75,25 @@ export async function saveDiscoverySettings(raw: unknown, actorId: string | null
   const parsed = discoverySettingsSchema.safeParse(raw ?? {});
   if (!parsed.success) throw new DiscoverySettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   for (const q of parsed.data.x.queries) if (!parseTopic(q).query) throw new DiscoverySettingsError("The settings are not valid.", [`x.queries: "${q}" has no query`]);
-  const before = await getDiscoverySettings();
   const after: DiscoverySettings = {
     ...parsed.data,
     x: { ...parsed.data.x, woeids: [...new Set(parsed.data.x.woeids)], queries: [...new Set(parsed.data.x.queries)] },
-    dataforseo: { ...parsed.data.dataforseo, seeds: [...new Set(parsed.data.dataforseo.seeds.map((k) => k.toLowerCase().replace(/\s+/g, " ")))] },
+    dataforseo: { ...parsed.data.dataforseo, seeds: normalizedSeeds(parsed.data.dataforseo.seeds) },
   };
   const db = await getDb();
-  await db
-    .insert(schema.setting)
-    .values({ key: DISCOVERY_SETTINGS_KEY, value: after, updatedBy: actorId })
-    .onConflictDoUpdate({ target: schema.setting.key, set: { value: after, updatedBy: actorId, updatedAt: new Date() } });
-  return { before, after };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${DISCOVERY_SETTINGS_KEY})::bigint)`);
+    const [row] = await tx.select().from(schema.setting).where(eq(schema.setting.key, DISCOVERY_SETTINGS_KEY)).for("update");
+    const raw = definedProps(row?.value);
+    const before = merge(raw);
+    const changed = JSON.stringify(normalizedSeeds(before.dataforseo.seeds).sort()) !== JSON.stringify([...after.dataforseo.seeds].sort());
+    const now = new Date();
+    const seedRefreshId = changed ? randomUUID() : raw.seedRefreshId;
+    const value = { ...after, ...(after.dataforseo.seeds.length && typeof seedRefreshId === "string" ? { seedRefreshId } : {}) };
+    await tx.insert(schema.setting).values({ key: DISCOVERY_SETTINGS_KEY, value, updatedBy: actorId })
+      .onConflictDoUpdate({ target: schema.setting.key, set: { value, updatedBy: actorId, updatedAt: now } });
+    return { before, after };
+  });
 }
 
 async function xEnv() {
@@ -113,6 +128,7 @@ export function sourceDue(
   state: Pick<SourceStateRow, "next_due_at" | "consecutive_failures" | "last_status" | "last_attempt_at" | "last_error"> | undefined,
   now: Date,
   intervalMinutes: number | null,
+  seedRefreshId: string | null = null,
 ): SourceDue {
   const failures = Number(state?.consecutive_failures ?? 0);
   const lastAttempt = state?.last_attempt_at ? new Date(state.last_attempt_at) : null;
@@ -126,6 +142,16 @@ export function sourceDue(
       lastStatus: state?.last_status ?? null,
       lastAttemptAt,
       lastError: state?.last_error ?? null,
+    };
+  }
+  if (seedRefreshId) {
+    const next = failures > 0 && lastAttempt ? new Date(lastAttempt.getTime() + backoffMinutes(failures) * 60_000) : null;
+    const due = !next || next <= now;
+    return {
+      due,
+      reason: due ? "Seed keywords changed; eligible on the next scheduled run." : `Seed keywords changed; waiting for retry backoff until ${next?.toISOString()}.`,
+      nextDueAt: due ? null : next?.toISOString() ?? null,
+      failures, lastStatus: state?.last_status ?? null, lastAttemptAt, lastError: state?.last_error ?? null,
     };
   }
   const wait = failures > 0 ? Math.max(intervalMinutes, backoffMinutes(failures)) : intervalMinutes;
@@ -150,7 +176,7 @@ export async function sourceStates(db: Db): Promise<Map<string, SourceStateRow>>
 /** GET /editorial/discovery/plan */
 export async function discoveryPlan(opts: { env?: Record<string, string | undefined>; now?: Date } = {}) {
   const db = await getDb();
-  const settings = await getDiscoverySettings();
+  const { settings, seedRefreshId } = await getDiscoveryConfig(db);
   const { getSeoSettings } = await import("../seo-intel/settings");
   const seo = await getSeoSettings();
   const env = opts.env ?? (await xEnv());
@@ -181,13 +207,14 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
           : dfsLeft <= 0
             ? `DataForSEO's monthly budget of $${seo.dataforseo.monthlyBudgetUsd} is used up.`
             : null;
-  const due = Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, sourceDue(states.get(k), now, settings.intervals[k])])) as Record<DiscoverySource, SourceDue>;
+  const due = Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, sourceDue(states.get(k), now, settings.intervals[k], k === "dataforseo" && dfsWhyOff === null ? seedRefreshId : null)])) as Record<DiscoverySource, SourceDue>;
   return {
     enabled: settings.enabled,
     now: now.toISOString(),
     // Which sources may be asked in this run (D-178): the flow skips the others and says why.
     sources: due,
     intervals: settings.intervals,
+    seedRefreshId,
     x: {
       configured: Boolean(token),
       capabilities: capabilityStates(caps),
@@ -519,6 +546,7 @@ const sourceOutcome = z.object({
   note: z.string().max(600).nullable().optional(),
 });
 const finishBody = z.object({
+  seedRefreshId: z.uuid().optional(),
   runId: z.string().min(1).max(100),
   status: z.enum(["succeeded", "partial", "failed", "skipped"]),
   topics: z.number().int().min(0).default(0),
@@ -575,18 +603,25 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
   const db = await getDb();
   const settings = await getDiscoverySettings();
   const states = await sourceStates(db);
-  for (const [k, o] of Object.entries(b.sources) as [DiscoverySource, z.output<typeof sourceOutcome>][]) {
-    const next = nextSourceState(states.get(k), o, settings.intervals[k], now);
-    // Do not advance news.last_success_at on an empty run (e.g., no news_sources due): discoveryPlan uses it as `since`,
-    // so advancing it when nothing was consumed could skip clusters created concurrently or with older published_at.
-    const advanceSuccess = o.status === "succeeded" || (o.status === "empty" && k !== "news");
-    await db.execute(sql`
-      insert into seo_discovery_sources (source, last_attempt_at, last_success_at, last_status, last_error, last_note, last_found, last_run_id, consecutive_failures, next_due_at, updated_at)
-      values (${k}, ${now.toISOString()}::timestamptz, ${advanceSuccess ? now.toISOString() : null}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
-      on conflict (source) do update set last_attempt_at = excluded.last_attempt_at, last_success_at = coalesce(excluded.last_success_at, seo_discovery_sources.last_success_at),
-        last_status = excluded.last_status, last_error = excluded.last_error, last_note = excluded.last_note, last_found = excluded.last_found, last_run_id = excluded.last_run_id,
-        consecutive_failures = excluded.consecutive_failures, next_due_at = excluded.next_due_at, updated_at = now()`);
-  }
+  await db.transaction(async (tx) => {
+    for (const [k, o] of Object.entries(b.sources) as [DiscoverySource, z.output<typeof sourceOutcome>][]) {
+      const next = nextSourceState(states.get(k), o, settings.intervals[k], now);
+      // Do not advance news.last_success_at on an empty run (e.g., no news_sources due): discoveryPlan uses it as `since`,
+      // so advancing it when nothing was consumed could skip clusters created concurrently or with older published_at.
+      const advanceSuccess = o.status === "succeeded" || (o.status === "empty" && k !== "news");
+      await tx.execute(sql`
+        insert into seo_discovery_sources (source, last_attempt_at, last_success_at, last_status, last_error, last_note, last_found, last_run_id, consecutive_failures, next_due_at, updated_at)
+        values (${k}, ${now.toISOString()}::timestamptz, ${advanceSuccess ? now.toISOString() : null}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
+        on conflict (source) do update set last_attempt_at = excluded.last_attempt_at, last_success_at = coalesce(excluded.last_success_at, seo_discovery_sources.last_success_at),
+          last_status = excluded.last_status, last_error = excluded.last_error, last_note = excluded.last_note, last_found = excluded.last_found, last_run_id = excluded.last_run_id,
+          consecutive_failures = excluded.consecutive_failures, next_due_at = excluded.next_due_at, updated_at = now()`);
+    }
+    if (b.seedRefreshId && b.sources.dataforseo && b.sources.dataforseo.status !== "skipped") {
+      // An older in-flight run must leave a newly saved seed refresh pending.
+      await tx.execute(sql`update ${schema.setting} set value = value - 'seedRefreshId'
+        where key = ${DISCOVERY_SETTINGS_KEY} and value ->> 'seedRefreshId' = ${b.seedRefreshId}`);
+    }
+  });
   await recordRequests(db, X_DISCOVERY_JOB, b.runId, 0, b.status === "skipped" ? "skipped" : b.status).catch(() => {});
   const asked = Object.values(b.sources).some((o) => o && o.status !== "skipped");
   if (asked || b.status === "failed") {
