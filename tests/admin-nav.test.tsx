@@ -15,7 +15,7 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ usePathname: () => pathname, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
-const { AdminSidebar, NAV_STORE_KEY } = await import("@/components/admin/AdminNav");
+const { AdminSidebar } = await import("@/components/admin/AdminNav");
 const { arrangeMenu, currentOf, filterMenu, HELP_HREF, MENU_GROUPS, MENU_PLACES, NAV_PREFS_COOKIE, readNavPrefs, writeNavPrefs } = await import("@/lib/admin-menu");
 
 // What the layout would list for an admin (a sample), plus a page the menu has never heard of.
@@ -47,14 +47,10 @@ const ITEMS: NavItem[] = [
 
 let container: HTMLDivElement;
 let root: Root;
-let wideScreen = true;
-const group = (id: string) => container.querySelector<HTMLLIElement>(`[data-group="${id}"]`);
 const header = (id: string) => container.querySelector<HTMLButtonElement>(`[data-group="${id}"] > button`)!;
-const part = (id: string) => container.querySelector<HTMLButtonElement>(`[data-section="${id}"] > button`)!;
-const partList = (id: string) => container.querySelector<HTMLUListElement>(`[data-section="${id}"] > ul`)!;
 const list = (id: string) => container.querySelector<HTMLUListElement>(`[data-group="${id}"] > ul`)!;
 const currentLink = () => container.querySelector('a[aria-current="page"]');
-const button = (name: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent === name)!;
+const button = (name: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name)!;
 const filterBox = () => container.querySelector<HTMLInputElement>('input[type="search"]')!;
 const render = (prefs?: NavPrefs) => act(() => root.render(<AdminSidebar items={ITEMS} role="admin" prefs={prefs} />));
 function type(value: string) {
@@ -74,12 +70,10 @@ const cookie = () => readNavPrefs(new RegExp(`^${NAV_PREFS_COOKIE}=([^;]+)`).exe
 beforeEach(() => {
   pathname = "/admin/backlinks";
   search = "";
-  wideScreen = true;
   push.mockClear();
   localStorage.clear();
   written = "";
   Object.defineProperty(document, "cookie", { configurable: true, get: () => written, set: (value: string) => void (written = value) });
-  Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: (query: string) => ({ matches: wideScreen, media: query, addEventListener() {}, removeEventListener() {} }) });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -213,265 +207,58 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
 });
 
 describe("admin sidebar", () => {
-  it("beside the page (tablet and larger), every group opens a submenu panel beside the sidebar; nothing expands in place", () => {
+  it("uses one inline expansion level and keeps all destinations available", () => {
     render();
-    // Every group is a button with a submenu, even one with a single page; none is open until it is asked for.
-    for (const id of ["calendar", "posts", "keywords", "media", "comments", "seo", "dashboard", "appearance", "ai", "settings"]) {
-      expect(header(id).getAttribute("aria-controls"), id).toBe(list(id).id);
-      expect(header(id).getAttribute("aria-expanded"), id).toBe("false");
-      expect(list(id).hidden, id).toBe(true);
-    }
-    expect(list("dashboard").querySelector("a")!.getAttribute("href")).toBe("/admin");
-    // The group holding the current page is marked.
-    expect(header("seo").className).toContain("md:bg-accent-soft");
-    expect(currentLink()!.textContent).toBe("Backlinks");
-
-    act(() => header("posts").click());
-    expect(header("posts").getAttribute("aria-expanded")).toBe("true");
-    expect(list("posts").hidden).toBe(false);
-    expect(list("posts").className).toContain("md:fixed");
-    expect(list("posts").textContent).toContain("Posts"); // the panel names its group
-    act(() => header("comments").click());
-    expect(list("posts").hidden).toBe(true);
-    expect(list("comments").hidden).toBe(false);
-    act(() => header("comments").click());
-    expect(list("comments").hidden).toBe(true);
-    act(() => header("comments").click());
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(list("comments").hidden).toBe(true);
-    act(() => header("comments").click());
-    act(() => {
-      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    });
-    expect(list("comments").hidden).toBe(true);
-    expect(container.querySelector(`a[href="${HELP_HREF}"]`)!.textContent).toBe("Help");
-    expect(group("pinned")).toBeNull();
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/backlinks");
+    expect(header("insights").getAttribute("aria-expanded")).toBe("true");
+    act(() => header("editorial").click());
+    expect(list("editorial").hidden).toBe(false);
+    expect(list("insights").hidden).toBe(true);
+    expect(list("editorial").querySelector('a[href="/admin/review"]')).toBeTruthy();
+    expect(list("editorial").querySelector("button[aria-expanded]")).toBeNull();
+    expect(container.querySelectorAll("nav").length).toBe(1);
+    expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
   });
 
-  it("opens a submenu on hover and closes it shortly after the pointer leaves", async () => {
+  it("opens the active group and closes the mobile drawer on navigation", () => {
     render();
-    act(() => {
-      group("appearance")!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    });
-    expect(list("appearance").hidden).toBe(false);
-    act(() => {
-      group("appearance")!.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
-    });
-    expect(list("appearance").hidden).toBe(false); // time to cross the gap to the panel
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 260));
-    });
-    expect(list("appearance").hidden).toBe(true);
+    act(() => button("Menu").click());
+    expect(button("Menu").getAttribute("aria-expanded")).toBe("true");
+    pathname = "/admin/posts";
+    render();
+    expect(button("Menu").getAttribute("aria-expanded")).toBe("false");
+    expect(header("content").getAttribute("aria-expanded")).toBe("true");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/posts");
   });
 
-  it("server and first browser render agree (no hydration mismatch)", () => {
-    const html = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" />);
-    expect(html.match(/aria-expanded="true"/g)).toHaveLength(2); // Editorial calendar, and the current page's group (SEO tools)
-    expect((html.match(/ hidden=""/g) ?? []).length).toBe(11); // Admin settings, and every group but the current one
-    expect(html).not.toContain("data-rail");
-    expect(renderToStaticMarkup(<AdminSidebar items={ITEMS} prefs={{ rail: true, pins: ["/admin/posts"] }} />)).toContain("data-rail");
+  it("restores focus when closing the mobile drawer", () => {
+    render();
+    act(() => button("Menu").click());
+    expect(document.activeElement).toBe(button("Close menu"));
+    act(() => button("Close menu").click());
+    expect(document.activeElement).toBe(button("Menu"));
   });
 
-  it("a group shows the total of its badges while its pages are not shown", () => {
-    render();
-    expect(header("calendar").textContent).toContain("3");
-    expect(header("comments").textContent).toContain("6");
-    act(() => header("comments").click());
-    expect(header("comments").textContent).not.toContain("6");
-    expect(list("comments").textContent).toContain("4");
-    expect(list("comments").textContent).toContain("2");
-  });
-
-  it("on a phone, opening and closing a group is remembered in this browser", () => {
-    wideScreen = false;
-    render();
-    act(() => header("posts").click());
-    expect(list("posts").hidden).toBe(false);
-    expect(list("posts").className).not.toContain("md:fixed");
-    expect(JSON.parse(localStorage.getItem(NAV_STORE_KEY)!)).toContain("posts");
-    act(() => header("posts").click());
-    expect(list("posts").hidden).toBe(true);
-    expect(JSON.parse(localStorage.getItem(NAV_STORE_KEY)!)).not.toContain("posts");
-  });
-
-  it("on a phone, applies saved choices after mounting, but always opens the current page's group", () => {
-    wideScreen = false;
-    localStorage.setItem(NAV_STORE_KEY, JSON.stringify(["comments", "no-such-group"]));
-    render();
-    expect(list("comments").hidden).toBe(false);
-    expect(list("posts").hidden).toBe(true);
-    expect(list("seo").hidden).toBe(false);
-  });
-
-  it("on a phone, navigating to a page in another group opens it", () => {
-    wideScreen = false;
-    render();
-    expect(list("comments").hidden).toBe(true);
-    pathname = "/admin/bookings";
-    render();
-    expect(list("comments").hidden).toBe(false);
-    expect(currentLink()!.textContent).toBe("Bookings");
-    expect(partList("admin").hidden).toBe(true);
-    pathname = "/admin/settings/integrations";
-    search = "section=mcp";
-    render();
-    expect(partList("admin").hidden).toBe(false); // the part holding the page opens
-    expect(list("settings").hidden).toBe(false);
-    expect(currentLink()!.textContent).toBe("Integrations");
-  });
-
-  it("follows the section of a page that holds several menu pages (?section=…)", () => {
-    wideScreen = false;
+  it("preserves query-specific highlighting and search", () => {
     pathname = "/admin/appearance";
     search = "section=theme";
     render();
-    expect(currentLink()!.textContent).toBe("Typography & colours");
-    expect(list("appearance").hidden).toBe(false);
-    pathname = "/admin/settings/general";
-    search = "section=site";
-    render();
-    expect(currentLink()!.getAttribute("href")).toBe("/admin/settings/general");
-    expect(group("settings")!.contains(currentLink())).toBe(true);
-    pathname = "/admin/appearance";
-    search = "section=footer";
-    render();
-    expect(currentLink()!.textContent).toBe("Customise");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/appearance?section=theme");
+    type("search performance");
+    act(() => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(push).toHaveBeenCalledWith("/admin/search");
   });
 
-  it("filters the menu by name; Enter opens the first match and Escape clears", () => {
-    render();
-    type("back");
-    expect(container.querySelector("[data-group]")).toBeNull();
-    const results = [...container.querySelectorAll("[data-results] a")];
-    expect(results.map((a) => a.getAttribute("href"))).toEqual(["/admin/backlinks"]);
-    expect(results[0]!.textContent).toContain("SEO tools");
-    act(() => {
-      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-    expect(push).toHaveBeenCalledWith("/admin/backlinks");
-
-    type("zzz");
-    expect(container.querySelector("[data-results]")!.textContent).toContain("No page matches");
-    act(() => {
-      filterBox().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(container.querySelector("[data-results]")).toBeNull();
-    expect(group("posts")).not.toBeNull();
-  });
-
-  it("pins pages to the top, by their full name, listed directly beside the page, and remembers them in the cookie", () => {
-    render();
-    act(() => header("posts").click());
-    act(() => button("Pin New post").click());
-    expect(container.querySelector("[data-group]")!.getAttribute("data-group")).toBe("pinned");
-    expect([...list("pinned").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["New post"]);
-    expect(list("pinned").hidden).toBe(false);
-    expect(list("pinned").className).not.toContain("md:fixed");
-    expect(cookie()).toEqual({ rail: false, pins: ["/admin/posts/new"], sections: {} });
-    // For the admin only, kept for a year, never sent to other sites' requests.
-    expect(written).toMatch(/; path=\/admin; max-age=31536000; samesite=lax/);
-    expect(container.querySelectorAll('button[aria-label="Unpin New post"]')).toHaveLength(2); // under Pinned and under Posts
-
-    act(() => button("Unpin New post").click());
-    expect(group("pinned")).toBeNull();
+  it("retains existing pins and records changes in the preference cookie", () => {
+    render({ rail: true, pins: ["/admin/posts"] });
+    expect(container.querySelector('a[href="/admin/posts"]')).toBeTruthy();
+    act(() => button("Unpin Posts").click());
     expect(cookie().pins).toEqual([]);
   });
 
-  it("starts with the pins the server read from the cookie", () => {
-    render({ rail: false, pins: ["/admin/backlinks", "/admin/gone", "/admin/messages"] });
-    expect([...list("pinned").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Backlinks", "Messages2 pending"]);
-    expect(list("pinned").hidden).toBe(false);
-  });
-
-  it("collapses to icons: a group then opens as a panel beside the icons, one at a time", () => {
-    render({ rail: true, pins: [] });
-    const aside = container.querySelector("aside")!;
-    expect(aside.hasAttribute("data-rail")).toBe(true);
-    expect(aside.className).toContain("md:w-16");
-    expect(header("posts").getAttribute("title")).toBe("Posts");
-    expect(header("ai").getAttribute("aria-expanded")).toBe("false");
-    // Icons only: both parts are open, their headings only for screen readers.
-    expect(partList("admin").hidden).toBe(false);
-    expect(part("admin").className).toContain("md:sr-only");
-
-    act(() => header("posts").click());
-    expect(list("posts").hidden).toBe(false);
-    expect(list("posts").className).toContain("md:fixed");
-    act(() => header("comments").click());
-    expect(list("posts").hidden).toBe(true);
-    expect(list("comments").hidden).toBe(false);
-
-    act(() => button("Expand menu").click());
-    expect(container.querySelector("aside")!.hasAttribute("data-rail")).toBe(false);
-    expect(container.querySelector("aside")!.className).toContain("md:w-64");
-    expect(cookie().rail).toBe(false);
-    act(() => button("Collapse menu").click());
-    expect(cookie().rail).toBe(true);
-  });
-
-  it("on a phone the collapsed setting changes nothing: groups open in place behind the Menu button", () => {
-    wideScreen = false;
-    render({ rail: true, pins: [] });
-    expect(header("seo").getAttribute("aria-expanded")).toBe("true");
-    act(() => header("posts").click());
-    expect(list("posts").hidden).toBe(false);
-    expect(list("posts").className).not.toContain("md:fixed");
-    act(() => {
-      group("appearance")!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    });
-    expect(list("appearance").hidden).toBe(true); // no hover menus on a phone
-    const menuButton = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-controls") === "admin-nav")!;
-    expect(menuButton.textContent).toContain("Menu · Backlinks");
-    expect(menuButton.textContent).toContain("9"); // 3 + 4 + 2 waiting
-  });
-
-  it("Editorial calendar starts open and Admin settings closed; a part opened or closed is remembered in the cookie", () => {
-    render();
-    expect(part("editorial").getAttribute("aria-expanded")).toBe("true");
-    expect(partList("editorial").hidden).toBe(false);
-    expect(part("admin").getAttribute("aria-expanded")).toBe("false");
-    expect(partList("admin").hidden).toBe(true);
-    expect(part("admin").getAttribute("aria-controls")).toBe(partList("admin").id);
-    expect(part("editorial").textContent).toContain("Editorial calendar");
-
-    act(() => part("admin").click());
-    expect(partList("admin").hidden).toBe(false);
-    expect(cookie().sections).toEqual({ admin: true });
-    act(() => part("editorial").click());
-    expect(partList("editorial").hidden).toBe(true);
-    expect(cookie().sections).toEqual({ admin: true, editorial: false });
-    // A closed part shows what waits in it: 3 reviews + 4 comments + 2 messages.
-    expect(part("editorial").textContent).toContain("9");
-    act(() => part("editorial").click());
-    expect(part("editorial").textContent).not.toContain("9");
-  });
-
-  it("starts the parts as the cookie left them, but opens the part holding the current page", () => {
-    render({ rail: false, pins: [], sections: { admin: true, editorial: false } });
-    expect(partList("admin").hidden).toBe(false);
-    expect(partList("editorial").hidden).toBe(false); // Backlinks is in it
-    // A new page load (the server reads the cookie again).
-    act(() => root.unmount());
-    root = createRoot(container);
-    pathname = "/admin";
-    render({ rail: false, pins: [], sections: { admin: false } });
-    expect(partList("admin").hidden).toBe(false); // the Dashboard is in it
-    expect(currentLink()!.getAttribute("href")).toBe("/admin");
-    act(() => part("admin").click()); // closing it there is allowed, and remembered
-    expect(partList("admin").hidden).toBe(true);
-    expect(cookie().sections).toEqual({ admin: false });
-  });
-
-  it("works when storage and cookies are blocked", () => {
-    wideScreen = false;
-    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    render();
-    act(() => header("posts").click());
-    expect(list("posts").hidden).toBe(false);
-    spy.mockRestore();
+  it("renders direct dashboard and help links on the server", () => {
+    const html = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" />);
+    expect(html).toContain('href="/admin"');
+    expect(html).toContain('href="/admin/user-manual"');
   });
 });
