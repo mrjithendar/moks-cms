@@ -145,7 +145,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         <Card>
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-fg">DataForSEO keyword ideas</legend>
-            <Field label="Seed keywords" htmlFor="td-seeds" optional hint="One per line. DataForSEO Labs suggests related keywords with their search volume and difficulty (Live, about $0.01 a request plus $0.0001 per idea, within the monthly DataForSEO budget in Settings → Data sources). Empty: DataForSEO is not asked. It is also asked only when its interval below is set.">
+            <Field label="Seed keywords" htmlFor="td-seeds" optional hint="One per line. DataForSEO Labs suggests related keywords with their search volume and difficulty (Live, about $0.01 a request plus $0.0001 per idea, within the monthly DataForSEO budget in Settings → Data sources). Empty: DataForSEO is not asked. Set an interval below. Changing the seed keywords makes DataForSEO eligible on the next scheduled run, subject to budget and retry backoff.">
               <Textarea id="td-seeds" rows={3} value={seeds} onChange={(e) => setSeeds(e.target.value)} placeholder={"kubernetes operator\nterraform modules"} />
             </Field>
             {n("maxIdeas", "Ideas per request", "Empty: DataForSEO's own default (up to 700).", 1, 1000)}
@@ -172,7 +172,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
                       <span className="block text-fg-muted [overflow-wrap:anywhere]">
                         Last asked {fmt(x.lastAttemptAt, timeZone)}
                         {x.lastFound !== null && x.lastStatus !== "failed" && `, ${x.lastFound} found`}
-                        {x.due ? " · due now" : x.reason ? ` · ${x.reason}` : ""}
+                        {x.reason ? ` · ${x.reason}` : x.due ? " · due now" : ""}
                       </span>
                       {(x.lastError || x.lastNote) && <span className="block text-xs text-fg-subtle [overflow-wrap:anywhere]">{x.lastError ?? x.lastNote}</span>}
                     </span>
