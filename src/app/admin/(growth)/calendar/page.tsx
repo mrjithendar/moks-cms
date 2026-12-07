@@ -11,7 +11,7 @@ import { CalendarItemFields, type CalendarBrief } from "@/components/seo/Calenda
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { AutomationBanner } from "@/components/editorial/AutomationBanner";
-import { CalendarViews, calendarSettingsHref, type CalendarPhaseTab } from "@/components/editorial/CalendarViews";
+import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
@@ -383,8 +383,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     }
     return `?${q.toString()}`;
   };
-  const phaseHrefs = Object.fromEntries((["", ...PHASES] as const).map((p) => [p || "all", keep({ phase: p })]));
-  const phaseCounts = Object.fromEntries((["", ...PHASES] as const).map((p) => [p || "all", counts[p || "all"]]));
   const filtered = !!(f.source || f.category || f.cluster || f.draft || f.due || f.q);
   const select = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
 
@@ -395,7 +393,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         description="Plan blog and news items. The SEO agent writes each draft (new_article_flow) and its cover (image_generation_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
         actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
-      <CalendarViews current={(f.phase || "all") as CalendarPhaseTab} hrefs={phaseHrefs} counts={phaseCounts} />
       <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={calendarSettingsHref("editorial-publishing")} />
 
       <CalendarWritingPoller items={writingItems} />
@@ -414,11 +411,24 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       <Card className="mb-6 !p-4">
         <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter the calendar">
-          <input type="hidden" name="view" value={view} />
+          <label className="grid gap-1 text-xs font-medium text-fg-muted">
+            View
+            <select name="view" defaultValue={view} className={select}>
+              <option value="month">Month</option><option value="week">Week</option><option value="day">Day</option>
+            </select>
+          </label>
           {sp.month && <input type="hidden" name="month" value={sp.month} />}
           {sp.week && <input type="hidden" name="week" value={sp.week} />}
           {sp.day && <input type="hidden" name="day" value={sp.day} />}
-          {phaseParam(f.phase) && <input type="hidden" name="phase" value={phaseParam(f.phase)} />}
+          <label className="grid gap-1 text-xs font-medium text-fg-muted">
+            Status
+            <select name="phase" defaultValue={phaseParam(f.phase) || "scheduled"} className={select}>
+              <option value="scheduled">Scheduled ({counts.scheduled})</option>
+              <option value="unscheduled">Unscheduled ({counts.unscheduled})</option>
+              <option value="published">Published ({counts.published})</option>
+              <option value="all">All ({counts.all})</option>
+            </select>
+          </label>
           <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">
             Search
             <input type="search" name="q" defaultValue={f.q} placeholder="Title, cluster or category" className={select} />
@@ -499,10 +509,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </div>
 
         <nav aria-label="Calendar view" className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-          <Link href={keep({ view: "month" })} aria-current={view === "month" ? "true" : undefined} className={view === "month" ? "font-semibold" : "link"}>Month</Link>
-          <Link href={keep({ view: "week" })} aria-current={view === "week" ? "true" : undefined} className={view === "week" ? "font-semibold" : "link"}>Week</Link>
-          <Link href={keep({ view: "day" })} aria-current={view === "day" ? "true" : undefined} className={view === "day" ? "font-semibold" : "link"}>Day</Link>
-          <span className="text-fg-subtle" aria-hidden="true">|</span>
           {view === "day" ? (
             <>
               <Link className="link" href={keep({ day: addDays(day, -1) })}>← previous</Link>

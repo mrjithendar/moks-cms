@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ModuleGate } from "@/components/admin/ModuleGate";
-import { ConsoleNav } from "@/components/crewai/ConsoleNav";
 import { hasRunHistory } from "@/lib/crewai/runs";
 import { agentStatus } from "@/lib/seo-agent/endpoint";
 import { requireRole } from "@/lib/session";
@@ -20,7 +19,7 @@ export default async function CrewaiLayout({ children }: { children: ReactNode }
   return (
     <ModuleGate module="seo-agent">
     <div>
-      <ConsoleNav agent={{ enabled: agent.enabled, version: agent.version, reason: agent.reason }} />
+      {agent.enabled && <p className="mb-3 text-xs text-fg-muted">Agent online{agent.version ? ` · ${agent.version.slice(0, 12)}` : ""}</p>}
       {!agent.enabled && (
         <p role="status" className="mb-6 rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
           The SEO agent is off ({agent.reason}). Run history stays readable; re-running and cancelling need the agent. Set it up under{" "}

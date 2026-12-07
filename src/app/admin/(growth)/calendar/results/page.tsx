@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
-import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { feedbackSummary, type Group, type OutcomeWindow } from "@/lib/editorial/feedback";
@@ -77,7 +77,6 @@ export default async function ResultsPage() {
           </span>
         }
       />
-      <CalendarViews current="results" />
       <Card className="mb-6">
         <h2 className="text-base font-semibold text-fg">Predicted against measured</h2>
         <p className="mt-1 text-sm text-fg-muted">

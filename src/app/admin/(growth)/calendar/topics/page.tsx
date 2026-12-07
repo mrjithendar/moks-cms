@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarViews, calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { listCandidates } from "@/lib/editorial/discovery";
@@ -58,7 +58,6 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
           </span>
         }
       />
-      <CalendarViews current="topics" />
       <Card className="mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-fg">Discovery runs</h2>
@@ -101,13 +100,15 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
         )}
       </Card>
 
-      <nav aria-label="Topic status" className="mb-4 flex flex-wrap gap-1 border-b border-line">
-        {TABS.map((s) => (
-          <Link key={s.id} href={`/admin/calendar/topics?status=${s.id}`} aria-current={tab.id === s.id ? "page" : undefined} className={`-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium ${tab.id === s.id ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}>
-            {s.label}
-          </Link>
-        ))}
-      </nav>
+      <form action="/admin/calendar/topics" method="get" className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-sm font-medium text-fg">
+          Status
+          <select name="status" defaultValue={tab.id} className="min-h-10 rounded-md border border-line bg-surface px-3">
+            {TABS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="min-h-10 rounded-md bg-accent px-4 text-sm font-semibold text-on-accent">Apply</button>
+      </form>
       <Card>
         {sorted.length === 0 ? (
           <p className="text-sm text-fg-muted">No topics here.</p>

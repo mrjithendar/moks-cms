@@ -14,14 +14,6 @@ import { settingsHref } from "@/lib/settings-areas";
 export const metadata = { title: "Configuration" };
 export const dynamic = "force-dynamic";
 
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "repository", label: "Repository" },
-  { id: "transfer", label: "Import / export" },
-  { id: "history", label: "History" },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
-
 /**
  * AI & automation → Configuration (D-101): the CrewAI configuration as files in the site's repository (crewconfig/). Overview:
  * what runs, its version, Git revision, drift, and the two directions between the site and Git. Repository: browse,
@@ -29,14 +21,16 @@ type Tab = (typeof TABS)[number]["id"];
  * rollback. The repository and its token are set in Editorial calendar → Settings → Configuration repository (a tab here until
  * 2026-11-26; ?tab=settings is sent there).
  */
-export default async function CrewaiConfigPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function CrewaiConfigPage({ searchParams }: { searchParams: Promise<{ tab?: string; group?: string }> }) {
   const sp = await searchParams;
   if (sp.tab === "settings") redirect(settingsHref("crewai-repository"));
-  const tab: Tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as Tab) : "overview";
+  if (sp.tab && ["overview", "repository", "transfer", "history"].includes(sp.tab)) {
+    const group = sp.group ? `?group=${encodeURIComponent(sp.group)}` : "";
+    redirect(`/admin/crewai/config${group}#${sp.tab}`);
+  }
   const ready = await hasSyncTable().catch(() => false);
   const summary = await repoSummary();
-  const status = tab === "overview" ? await syncStatus() : null;
-  const syncs = tab === "history" && ready ? await listSyncs(100) : [];
+  const [status, syncs] = await Promise.all([syncStatus(), ready ? listSyncs(100) : []]);
   return (
     <>
       <AdminHeader
@@ -50,19 +44,24 @@ export default async function CrewaiConfigPage({ searchParams }: { searchParams:
         }
       />
       {!ready && <Card className="mb-6"><p className="text-sm text-fg-muted">Import and export work once database migration 0042 is applied (the web app applies it when it starts).</p></Card>}
-      <nav aria-label="Configuration" className="-mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <ul className="flex min-w-max gap-1 border-b border-line">
-          {TABS.map((t) => (
-            <li key={t.id}>
-              <Link href={t.id === "overview" ? "/admin/crewai/config" : `/admin/crewai/config?tab=${t.id}`} aria-current={tab === t.id ? "page" : undefined} className={`inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium ${tab === t.id ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}>{t.label}</Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      {status && <Overview status={status} configured={summary.configured} mode={summary.mode} webUrl={summary.webUrl} ready={ready} />}
-      {tab === "repository" && (summary.configured ? <RepoBrowser webUrl={summary.webUrl} /> : <Card><p className="text-sm text-fg-muted">Set up the repository first, in <Link href={settingsHref("crewai-repository")} className="link">Editorial calendar → Settings → Configuration repository</Link>.</p></Card>)}
-      {tab === "transfer" && <BundleTransfer disabled={!ready} />}
-      {tab === "history" && <History ready={ready} items={syncs} />}
+      <div className="space-y-6">
+        <section id="overview" className="scroll-mt-24">
+          <h2 className="mb-3 font-semibold text-fg">Overview</h2>
+          <Overview status={status} configured={summary.configured} mode={summary.mode} webUrl={summary.webUrl} ready={ready} />
+        </section>
+        <section id="repository" className="scroll-mt-24">
+          <h2 className="mb-3 font-semibold text-fg">Repository</h2>
+          {summary.configured ? <RepoBrowser webUrl={summary.webUrl} /> : <Card><Link href={settingsHref("crewai-repository")} className="link">Set up the configuration repository</Link></Card>}
+        </section>
+        <section id="transfer" className="scroll-mt-24">
+          <h2 className="mb-3 font-semibold text-fg">Import / export</h2>
+          <BundleTransfer disabled={!ready} />
+        </section>
+        <section id="history" className="scroll-mt-24">
+          <h2 className="mb-3 font-semibold text-fg">Sync history</h2>
+          <History ready={ready} items={syncs} />
+        </section>
+      </div>
     </>
   );
 }
