@@ -227,6 +227,8 @@ async def test_nothing_due_asks_nothing_and_leaves_no_history_row(llm: Any) -> N
     web = DiscoveryWeb(due=dict.fromkeys(SOURCES, False))
     r = await run(memory_container(settings(), llm=llm, web=web))
     assert r["outputs"]["outcome"] == "nothing_due"
+    assert r["outputs"]["result"]["notes"]["dataforseo"]
+    assert "gaps" in r["outputs"]["result"]["notes"]
     assert web.x_calls == [] and web.seo_calls == 0 and web.stored == []
     assert web.finished[0]["status"] == "skipped" and web.finished[0]["sources"] == {}
 
@@ -298,7 +300,7 @@ async def test_says_why_x_and_the_search_console_sources_found_nothing(llm: Any)
     notes = web.finished[0]["notes"]
     assert "No searches and no places are set" in notes["x"] and '"Also search the X topic spikes topics" is off (14 topics there)' in notes["x"]
     assert notes["gaps"].startswith("No query cluster has 50 impressions") and notes["ideas"].startswith("No content idea")
-    assert "news" not in notes
+    assert notes["news"] == "Content sources are off for discovery."
     assert web.finished[0]["sources"]["gsc"]["status"] == "empty" and web.finished[0]["sources"]["gsc"]["note"].startswith("No query cluster")
     assert web.finished[0]["status"] == "succeeded"
 
