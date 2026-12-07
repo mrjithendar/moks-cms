@@ -149,6 +149,9 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
 
     def _skip(self, source: str, why: str) -> None:
         """The source is off or not configured: recorded as skipped (no back-off), with why."""
+        note_key = "gaps" if source == "gsc" else source
+        if note_key not in self._notes:
+            self._note(note_key, why)
         self._sources[source] = {"status": "skipped", "found": 0, "note": why[:600]}
         metrics.EDITORIAL_SOURCE_RUNS.labels(source=source, status="skipped").inc()
 
@@ -197,9 +200,17 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             due = [k for k, v in (p.get("sources") or {}).items() if (v or {}).get("due", True)] if not self.state.force else list(SOURCE_LABELS)
             rec.detail.update({"enabled": bool(p.get("enabled")), "due": due, "forced": self.state.force, "open_topics": len(p.get("open") or [])})
             if not p.get("enabled"):
+                for source in SOURCE_LABELS:
+                    self._note("gaps" if source == "gsc" else source, "Topic discovery is switched off.")
                 self.state.outcome = "disabled"
                 log.info("Topic discovery is switched off (Settings → Editorial calendar → Topic discovery); nothing ran", extra={"event": "discovery_disabled"})
-            elif not due:
+            elif not self.state.force:
+                for source, status in (p.get("sources") or {}).items():
+                    if source in SOURCE_LABELS and status and not status.get("due", True):
+                        next_due = status.get("nextDueAt")
+                        reason = status.get("reason") or (f"Not due until {next_due}." if next_due else "Not due.")
+                        self._note("gaps" if source == "gsc" else source, reason)
+            if p.get("enabled") and not due:
                 self.state.outcome = "nothing_due"
                 log.info("No source is due in this run (each has its own interval in Topic discovery)", extra={"event": "discovery_nothing_due"})
 
@@ -580,7 +591,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             fin = await self.retry(
                 lambda: self.deps.web.editorial_discovery_finish(
-                    {"runId": s.id, "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": dict(self._sources)}
+                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": dict(self._sources)}
                 )
             )
             s.result = {
