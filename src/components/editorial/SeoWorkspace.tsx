@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { SEO_WORKSPACE_PARTS, seoWorkspaceItems, type SeoWorkspaceItemId } from "@/lib/seo-workspace";
-import { CalendarViews } from "./CalendarViews";
 import { WorkspaceLayout } from "./WorkspaceNav";
 
 /**
@@ -12,7 +11,6 @@ import { WorkspaceLayout } from "./WorkspaceNav";
 export function SeoWorkspace({ current, filters, children }: { current: SeoWorkspaceItemId; filters?: string | URLSearchParams; children: ReactNode }) {
   return (
     <>
-      <CalendarViews current="seo" />
       <WorkspaceLayout label="SEO" parts={SEO_WORKSPACE_PARTS} items={seoWorkspaceItems(filters)} current={current}>
         {children}
       </WorkspaceLayout>
