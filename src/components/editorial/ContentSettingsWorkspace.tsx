@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { AdminHeader } from "@/components/admin/ui";
 import { CONTENT_SETTINGS_GROUPS, CONTENT_SETTINGS_PARTS, contentSectionAnchor, contentSettingsGroup, contentSettingsGroupHref, type ContentSettingsGroupId } from "@/lib/content-settings";
-import { CalendarViews } from "./CalendarViews";
 import { ContentSettingsLayout } from "./ContentSettingsNav";
 
 /**
@@ -35,7 +34,6 @@ export function ContentSettingsWorkspace({
   return (
     <>
       <AdminHeader title="Content settings" description="Everything the editorial calendar and its content work from, in one place: the editorial workflow from topic discovery to promotion, content defaults, sources, topics and profiles." />
-      <CalendarViews current="settings" />
       <ContentSettingsLayout
         parts={CONTENT_SETTINGS_PARTS}
         groups={CONTENT_SETTINGS_GROUPS.map((g) => ({ id: g.id, label: g.label, icon: g.icon, part: g.part, href: contentSettingsGroupHref(g) }))}
