@@ -121,42 +121,38 @@ describe("automation overview and pipeline board (D-155)", () => {
   });
 });
 
-describe("one row of calendar tabs", () => {
+describe("calendar filters and workspace navigation", () => {
   type Page = (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-  const tabsOf = (html: string) => {
-    const nav = html.match(/<nav aria-label="Editorial calendar views"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
-    return {
-      labels: [...nav.matchAll(/<a [^>]*>([A-Za-z]+)/g)].map((m) => m[1]),
-      current: nav.match(/<a [^>]*aria-current="page"[^>]*>([A-Za-z]+)/)?.[1],
-    };
-  };
+  const selectedOption = (html: string, name: string) =>
+    html.match(new RegExp(`<select[^>]*name="${name}"[^>]*>([\\s\\S]*?)</select>`))?.[1]
+      ?.match(/<option value="([^"]+)" selected="">/)?.[1];
 
-  it("lists Scheduled, Unscheduled, Published, All, Pipeline, Topics, Results, SEO and Settings, and opens on Scheduled", async () => {
+  it("defaults to Scheduled and preserves the status filter in the URL", async () => {
     const dated = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '3 days')::date where id = ${dated}`);
     await cal.createItemWithMeta({ title: "An undated idea about Helm charts" }, { source: "manual" });
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
 
     const landing = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
-    expect(tabsOf(landing)).toEqual({ labels: ["Scheduled", "Unscheduled", "Published", "All", "Pipeline", "Topics", "Results", "SEO", "Settings"], current: "Scheduled" });
+    expect(selectedOption(landing, "phase")).toBe("scheduled");
+    expect(landing).not.toContain('aria-label="Editorial calendar views"');
     expect(landing).not.toContain('aria-label="Editorial calendar settings"');
     expect(landing).not.toContain('aria-label="Phase"');
     expect(landing).toContain("A dated article about etcd backups");
     expect(landing).not.toContain("An undated idea about Helm charts");
 
     const all = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "all" }) }));
-    expect(tabsOf(all).current).toBe("All");
+    expect(selectedOption(all, "phase")).toBe("all");
     expect(all).toContain("A dated article about etcd backups");
     expect(all).toContain("An undated idea about Helm charts");
-    expect(all).toContain('name="phase" value="all"');
 
     const undated = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "unscheduled" }) }));
-    expect(tabsOf(undated).current).toBe("Unscheduled");
+    expect(selectedOption(undated, "phase")).toBe("unscheduled");
     expect(undated).toContain("An undated idea about Helm charts");
     expect(undated).not.toContain("Calendar · ");
 
     const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as Page;
-    expect(tabsOf(renderToStaticMarkup(await Results({ searchParams: Promise.resolve({}) }))).current).toBe("Results");
+    expect(renderToStaticMarkup(await Results({ searchParams: Promise.resolve({}) }))).not.toContain('aria-label="Editorial calendar views"');
   });
 
   it("plans against a keyword: Keywords' query fills Add an item, the item keeps it as its target keyword and links back (D-164)", async () => {
@@ -188,7 +184,7 @@ describe("one row of calendar tabs", () => {
     expect(opener).toContain("day=2026-12-10");
     const day = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ view: "day", day: "2026-12-10" }) }));
     expect(day).toContain("Calendar · 2026-12-10");
-    expect(day).toMatch(/aria-current="true"[^>]*>Day</);
+    expect(selectedOption(day, "view")).toBe("day");
     expect(day).toContain("day=2026-12-09"); // ← previous
     expect(day).toContain("day=2026-12-11"); // next →
     expect(day).not.toContain(">Mon<"); // one column, no weekday header
@@ -199,11 +195,10 @@ describe("one row of calendar tabs", () => {
     const nav = (html: string) => html.match(/<nav aria-label="Content settings"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
     const listed = (html: string) => [...nav(html).split('lg:block')[1]!.matchAll(/<a [^>]*href="([^"]+)"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)<\/span>/g)].map((m) => m[2]!.replace("&amp;", "&"));
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
-    expect(tabsOf(html).current).toBe("Settings");
-    // No tab row below the calendar's own: not the old Settings row, not the groups, not the sections.
+    expect(html).not.toContain('aria-label="Editorial calendar views"');
     expect(html).not.toContain('aria-label="Editorial calendar settings"');
     expect(html).not.toContain('aria-label="Content settings groups"');
-    expect(html.match(/<nav /g)).toHaveLength(2); // the calendar's views, and the content settings list
+    expect(html.match(/<nav /g)).toHaveLength(1); // the content settings list
     expect(listed(html)).toEqual(["Topic discovery", "Editorial planning", "Article generation", "Publishing & scheduling", "Promotion", "Reports & history", "Content & publishing", "Content sources", "Content topics", "Profiles & playground"]);
     // On a phone: one select with the same groups.
     expect(nav(html).match(/<option /g)).toHaveLength(10);
@@ -250,7 +245,7 @@ describe("one row of calendar tabs", () => {
     for (const [dir, label] of pages) {
       const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/content/${dir}/page`)).default as unknown as () => Promise<React.ReactElement>;
       const html = renderToStaticMarkup(await P());
-      expect(tabsOf(html).current, dir).toBe("Settings");
+      expect(html, dir).not.toContain('aria-label="Editorial calendar views"');
       expect(html, dir).not.toContain('aria-label="Editorial calendar settings"');
       expect(html.match(/<nav aria-label="Content settings"[^>]*>([\s\S]*?)<\/nav>/)![1], dir).toMatch(new RegExp(`aria-current="page"[^>]*>[\\s\\S]*?${label}`));
       expect(html, dir).toMatch(new RegExp(`<h2[^>]*>${label}</h2>`));
@@ -268,11 +263,11 @@ describe("one row of calendar tabs", () => {
     const listed = (html: string) => [...nav(html).split("lg:block")[1]!.matchAll(/<a [^>]*href="([^"]+)"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)<\/span>/g)].map((m) => [m[2]!.replace("&amp;", "&"), m[1]!.replace(/&amp;/g, "&")]);
     const current = (html: string) => nav(html).match(/aria-current="page"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)</)?.[1];
     const noRows = (html: string, name: string) => {
-      expect(tabsOf(html).current, name).toBe("SEO");
+      expect(html, name).not.toContain('aria-label="Editorial calendar views"');
       expect(html, name).not.toContain('aria-label="Editorial calendar SEO"');
       expect(html, name).not.toContain('aria-label="Opportunity views"');
       expect(html, name).not.toContain('aria-label="Content tabs"');
-      expect(html.match(/<nav /g), name).toHaveLength(2); // the calendar's views and the SEO list (a sort control aside)
+      expect(html.match(/<nav /g), name).toHaveLength(1); // the SEO workspace list
     };
 
     // Keywords: the views are the list; the open one heads the page; switching keeps the filters, drops page and sort.
@@ -315,7 +310,7 @@ describe("one row of calendar tabs", () => {
     for (const [mod, name] of [["keywords/tracked", "Tracked keywords"], ["links", "Internal linking"], ["content/analytics", "Content analytics"]] as const) {
       const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/${mod}/page`)).default as unknown as Page;
       const html = renderToStaticMarkup(await P({ searchParams: Promise.resolve({}) }));
-      expect(tabsOf(html).current, mod).toBe("SEO");
+      expect(html, mod).not.toContain('aria-label="Editorial calendar views"');
       expect(current(html), mod).toBe(name);
       expect(html, mod).not.toContain('aria-label="Editorial calendar SEO"');
     }

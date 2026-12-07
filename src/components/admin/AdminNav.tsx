@@ -28,6 +28,14 @@ function Badge({ value = 0 }: { value?: number }) {
   return <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent">{value}<span className="sr-only"> pending</span></span>;
 }
 
+function savePins(pins: string[]) {
+  try {
+    document.cookie = `${NAV_PREFS_COOKIE}=${writeNavPrefs({ rail: false, pins })}; path=/admin; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+  } catch {
+    // Pins still work until this page is reloaded.
+  }
+}
+
 export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]; role?: string; account?: ReactNode; prefs?: NavPrefs }) {
   const pathname = usePathname();
   const query = useSearchParams();
@@ -94,11 +102,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   function togglePin(href: string) {
     const next = pins.includes(href) ? pins.filter((pin) => pin !== href) : [...pins, href].slice(-MAX_PINS);
     setPins(next);
-    try {
-      document.cookie = `${NAV_PREFS_COOKIE}=${writeNavPrefs({ rail: false, pins: next })}; path=/admin; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
-    } catch {
-      // Pins still work until this page is reloaded.
-    }
+    savePins(next);
   }
 
   const matches = search.trim() ? filterMenu(menu, search) : null;
