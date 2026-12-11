@@ -206,6 +206,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "mux", label: "Mux", category: "integrations", subgroup: "infrastructure", description: "The access token for publishing generated videos to Mux.", keywords: ["mux", "video"] },
   { id: "bunny-stream", label: "Bunny Stream", category: "integrations", subgroup: "infrastructure", description: "The video library and its API key for publishing generated videos to Bunny Stream.", keywords: ["bunny", "video", "stream"] },
   { id: "email", label: "Email delivery", category: "integrations", subgroup: "infrastructure", description: "The email provider (SMTP, Mailgun or Amazon SES), its keys and the sender it may send as.", keywords: ["smtp", "ses", "mailgun", "sender", "from address", "mail", "email provider"] },
+  { id: "mailchimp", label: "Mailchimp", category: "integrations", subgroup: "infrastructure", description: "The API key and audience the newsletter signup and new-post campaigns use.", keywords: ["mailchimp", "newsletter", "audience", "list", "subscribers", "email marketing", "campaigns"] },
   { id: "razorpay", label: "Razorpay", category: "integrations", subgroup: "infrastructure", description: "Keys and webhook secret for paid calls and invoice payments.", keywords: ["payments", "checkout", "webhook", "paid calls"] },
   { id: "calcom", label: "Cal.com", category: "integrations", subgroup: "infrastructure", description: "The webhook secret that lets Cal.com bookings arrive here.", keywords: ["cal.com", "bookings", "calendar", "webhook", "meetings"] },
   { id: "social", label: "Google & GitHub sign-in", category: "integrations", subgroup: "identity", description: "The OAuth apps readers sign in and register with, and whether each is on.", keywords: ["oauth", "google", "github", "login", "client id", "social sign-in", "social login"] },
@@ -213,6 +214,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   // Email & notifications
   { id: "email-sender", label: "Sender & notifications", category: "email", description: "Who the site's email comes from, and the notifications it sends and who receives them.", keywords: ["sender", "from address", "reply-to", "notifications", "alerts", "recipients", "digest"] },
+  { id: "newsletter", label: "Newsletter", category: "email", description: "The signup box under articles, and the Mailchimp campaign a new post gets: none, a draft, or sent at once.", keywords: ["newsletter", "mailchimp", "subscribe", "signup", "email marketing", "campaign", "new post email"] },
+  { id: "web-push", label: "Browser notifications", category: "email", description: "Notify readers in their browser when a new post goes live: on or off, the push keys and the number of subscribed browsers.", keywords: ["push", "web push", "notifications", "browser notifications", "vapid", "service worker"] },
   { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
 
   // AI & SEO

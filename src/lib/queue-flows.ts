@@ -47,6 +47,8 @@ export async function queueHandlers(): Promise<Record<string, JobHandler>> {
   const { ALT_JOB_KIND, altTextJobHandler } = await import("./media-gen/alt-text");
   // Content exports with media files (D-138).
   const { EXPORT_JOB, contentExportJobHandler } = await import("./content-export/jobs");
+  // A new post's newsletter campaign and browser notification (D-187). Always run by the web worker.
+  const { ANNOUNCE_JOB, announceJobHandler } = await import("./follow/announce");
   return {
     indexnow: indexNowHandler,
     seo: seoJobHandler,
@@ -58,6 +60,7 @@ export async function queueHandlers(): Promise<Record<string, JobHandler>> {
     [RAG_JOB_KIND]: ragSyncHandler(),
     [ALT_JOB_KIND]: altTextJobHandler(),
     [EXPORT_JOB]: contentExportJobHandler,
+    [ANNOUNCE_JOB]: announceJobHandler,
   };
 }
 

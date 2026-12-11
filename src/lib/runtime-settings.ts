@@ -152,6 +152,48 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    // D-187: newsletter signup and new-post campaigns (lib/follow/). Readers' addresses go to Mailchimp only.
+    id: "mailchimp",
+    title: "Mailchimp",
+    description:
+      "The newsletter: readers who sign up under an article are added to this Mailchimp audience, and each new post can become a campaign (Email & notifications → Newsletter). Mailchimp → Profile → Extras → API keys → Create a key. Audience → Settings → Audience name and defaults: Audience ID. Mailchimp sends the confirmation email (double opt-in), the unsubscribe link and the campaigns.",
+    fields: [
+      { env: "MAILCHIMP_API_KEY", label: "API key", type: "secret", pattern: /^$|^[0-9a-f]{32}-us\d{1,3}$/, placeholder: "…-us21", hint: "Ends in your data centre, e.g. -us21. Never shown again after saving." },
+      { env: "MAILCHIMP_AUDIENCE_ID", label: "Audience ID", type: "text", pattern: /^$|^[0-9a-z]{6,20}$/, placeholder: "a1b2c3d4e5" },
+    ],
+  },
+  {
+    id: "newsletter",
+    title: "Newsletter",
+    description:
+      "A signup box under every blog and news article, and what happens in Mailchimp when a post goes live for the first time. A draft campaign is safe: nobody receives it until you press Send in Mailchimp. Needs the Mailchimp connection (Integrations → Mailchimp).",
+    fields: [
+      { env: "NEWSLETTER_SIGNUP_ENABLED", label: "Show the newsletter signup under articles", type: "boolean" },
+      {
+        env: "NEWSLETTER_CAMPAIGNS",
+        label: "When a new post goes live",
+        type: "select",
+        options: [
+          { value: "draft", label: "Prepare a draft campaign in Mailchimp (default)" },
+          { value: "send", label: "Send the campaign to all subscribers at once" },
+          { value: "off", label: "Do nothing in Mailchimp" },
+        ],
+      },
+      { env: "NEWSLETTER_FROM_NAME", label: "From name", type: "text", pattern: /^$|^[^<>\n]{1,100}$/, hint: "Empty: the site's name." },
+      { env: "NEWSLETTER_REPLY_TO", label: "Reply-to address", type: "text", pattern: /^$|^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i, placeholder: "newsletter@jithendar.com", hint: "Needed for campaigns. Use an address on a domain you verified in Mailchimp." },
+    ],
+  },
+  {
+    id: "web-push",
+    title: "Browser notifications",
+    description:
+      "Readers can ask to be notified in their browser when a new post goes live (a button in the signup box under articles), and turn it off again from the same button. Standard Web Push: no third-party service. The site makes and keeps its own push keys (VAPID); a deployment can set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY instead.",
+    fields: [
+      { env: "WEB_PUSH_ENABLED", label: "Offer browser notifications and send them for new posts", type: "boolean" },
+      { env: "WEB_PUSH_SUBJECT", label: "Contact for push services", type: "text", pattern: /^$|^(mailto:[^\s@<>]+@[^\s@<>]+|https:\/\/[^\s<>]+)$/, placeholder: "mailto:you@jithendar.com", hint: "Browsers' push services use it if they need to reach you. Empty: mailto: the newsletter reply-to address." },
+    ],
+  },
+  {
     id: "media-limits",
     title: "Image and video generation limits",
     description: "Caps on generation (every image and clip costs money; budgets in money are LiteLLM's). Empty fields keep the default shown.",

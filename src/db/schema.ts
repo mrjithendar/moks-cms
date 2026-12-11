@@ -1372,3 +1372,47 @@ export const mediaAltSuggestion = pgTable(
     index("media_alt_suggestion_media_idx").on(t.mediaId, t.createdAt),
   ],
 );
+
+// --- Newsletter and browser notifications (D-187, migration 0084) ---------------------------------------------------
+
+/**
+ * One browser that asked to be notified of new posts (Web Push, RFC 8030/8291/8292). Anonymous: no account, no email,
+ * no IP. The endpoint is the push service's address for that browser; p256dh and auth are the browser's public key and
+ * auth secret that every message is encrypted to. A row is removed when the reader turns notifications off, or when the
+ * push service answers 404 or 410 (the browser dropped the subscription).
+ */
+export const pushSubscription = pgTable("push_subscription", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  lastSuccessAt: ts("last_success_at"),
+  /** Failed deliveries in a row (5xx, timeouts); reset by a success. Removed after 10. */
+  failures: integer("failures").notNull().default(0),
+});
+
+/**
+ * A post that went live and was announced (or skipped) once: the newsletter campaign and the browser notification.
+ * The primary key makes "the first time a post goes live" happen once across replicas and retries; a post that is
+ * unpublished and published again is never announced twice.
+ */
+export const postAnnouncement = pgTable("post_announcement", {
+  postId: uuid("post_id")
+    .primaryKey()
+    .references(() => post.id, { onDelete: "cascade" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  /** pending → done (each channel's own outcome below), or skipped (both channels off when it went live). */
+  status: text("status").notNull().default("pending"),
+  /** Mailchimp: off | draft | sent | failed, the campaign id (web id for the Mailchimp link) and the error. */
+  emailStatus: text("email_status"),
+  emailCampaignId: text("email_campaign_id"),
+  emailWebId: text("email_web_id"),
+  emailError: text("email_error"),
+  /** Browser notifications: off | sent | failed, with counts (never endpoints). */
+  pushStatus: text("push_status"),
+  pushSent: integer("push_sent").notNull().default(0),
+  pushRemoved: integer("push_removed").notNull().default(0),
+  pushFailed: integer("push_failed").notNull().default(0),
+  doneAt: ts("done_at"),
+});
