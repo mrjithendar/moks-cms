@@ -124,6 +124,11 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | GOOGLE_CLIENT_SECRET | Google client secret | none | INT | src/lib/auth-providers.ts:13 | Secret env (set-oauth-config.sh:26) | restart (admin: live) |
 | GITHUB_CLIENT_ID | GitHub sign-in client id | none | INT | src/lib/auth-providers.ts:12 | Secret env (set-oauth-config.sh:29) | restart (admin: live) |
 | GITHUB_CLIENT_SECRET | GitHub client secret | none | INT | src/lib/auth-providers.ts:13 | Secret env (set-oauth-config.sh:30) | restart (admin: live) |
+| GOOGLE_CALENDAR_CLIENT_ID | Google OAuth client for Connected calendar (falls back to GOOGLE_CLIENT_ID) | none | INT | src/lib/calendars/oauth.ts | Secret env (manual, docs/CALENDARS.md) | restart |
+| GOOGLE_CALENDAR_CLIENT_SECRET | Its secret | none | INT | src/lib/calendars/oauth.ts | Secret env (manual) | restart |
+| MICROSOFT_CALENDAR_CLIENT_ID | Microsoft Entra app for Connected calendar (Outlook / Teams) | none | INT | src/lib/calendars/oauth.ts | Secret env (manual) | restart |
+| MICROSOFT_CALENDAR_CLIENT_SECRET | Its secret | none | INT | src/lib/calendars/oauth.ts | Secret env (manual) | restart |
+| MICROSOFT_CALENDAR_TENANT | Which accounts may connect: common, organizations or a tenant ID | common | INT | src/lib/calendars/oauth.ts | Secret env (manual) | restart |
 | TURNSTILE_SITE_KEY | Cloudflare Turnstile site key (sign-in, sign-up, comments, contact) | Cloudflare test key outside production; none in production | RS (Admin → Integrations → Turnstile) | src/lib/turnstile.ts:10, 21 (via effectiveEnv :20) | Secret env (create-secrets.sh:36, required) | restart (admin: live) |
 | TURNSTILE_SECRET_KEY | Turnstile secret | test secret outside production | RS (sealed) | src/lib/turnstile.ts:14 | Secret env (create-secrets.sh:37, required) | restart (admin: live) |
 | MEMBERS_PREVIEW_PERCENT | Share of a members-only article shown signed out (5–95) | 30 | RS (Admin → Users) | src/lib/members.ts:26 | not set | restart (admin: live) |

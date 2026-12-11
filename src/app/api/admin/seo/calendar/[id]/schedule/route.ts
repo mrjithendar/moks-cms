@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pushItemSoon } from "@/lib/calendars/sync";
 import { draftIfScheduled } from "@/lib/seo-agent/orchestrate";
 import { scheduleItem, unscheduleItem } from "@/lib/seo-intel/calendar-schedule";
 import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
@@ -20,6 +21,7 @@ export const POST = seoRoute<{ id: string }>("calendar-schedule", { mutating: tr
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   const b = parse(body, ctx.body);
   const r = await scheduleItem(id, ctx.actor, b.date, b.time);
+  pushItemSoon(id);
   await ctx.audit(r.scheduled ? "calendar.schedule" : "calendar.date", id, { date: b.date, time: b.time, publishAt: r.publishAt, note: r.note });
   let draft: unknown = null;
   let draftError: string | null = null;
@@ -38,6 +40,7 @@ export const POST = seoRoute<{ id: string }>("calendar-schedule", { mutating: tr
 export const DELETE = seoRoute<{ id: string }>("calendar-unschedule", { mutating: true }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   const r = await unscheduleItem(id, ctx.actor);
+  pushItemSoon(id);
   await ctx.audit("calendar.unschedule", id, r);
   return json(r);
 });

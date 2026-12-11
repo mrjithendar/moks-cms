@@ -1,3 +1,4 @@
+import { pushItemSoon } from "@/lib/calendars/sync";
 import type { Actor } from "@/lib/posts";
 import { draftIfScheduled } from "@/lib/seo-agent/orchestrate";
 import { createItem, createSchema, istToday, listCalendar } from "@/lib/seo-intel/calendar";
@@ -37,6 +38,7 @@ export const POST = seoRoute("calendar-create", { mutating: true }, async (_req,
     throw new SeoApiError("Pick today or a future date (IST).", 400, "invalid");
   }
   const id = await createItem(input);
+  pushItemSoon(id); // the connected calendar (D-186), when one is chosen
   await ctx.audit("calendar.create", id, { title: input.title, category: input.category ?? null, targetDate: input.targetDate ?? null, primaryKeyword: input.primaryKeyword ?? null });
   return json({ id, ...(await autoDraft(id, ctx)) }, 201);
 });

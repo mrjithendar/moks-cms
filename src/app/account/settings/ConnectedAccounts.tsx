@@ -56,6 +56,8 @@ export function ConnectedAccounts({ accounts, available, fresh }: { accounts: Ro
       {!fresh && (
         <Alert tone="info">
           You signed in more than an hour ago. To connect or disconnect an account,{" "}
+          {/* A full page load of the sign-in page (not <Link>), so the new session starts clean. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href={reauthHref} className="link">
             sign in again
           </a>{" "}
@@ -104,6 +106,8 @@ export function ConnectedAccounts({ accounts, available, fresh }: { accounts: Ro
           {message.reauth && (
             <>
               {" "}
+              {/* A full page load of the sign-in page (not <Link>), so the new session starts clean. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href={reauthHref} className="link">
                 Sign in again
               </a>

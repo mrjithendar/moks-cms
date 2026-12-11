@@ -176,18 +176,21 @@ describe("calendar filters and workspace navigation", () => {
     expect(plain).not.toContain('value="argo rollouts canary"');
   });
 
-  it("has a day view beside month and week, opened from a day's number (D-164)", async () => {
+  it("has no month, week or day grid: a Calendar section says where the dates live (D-186)", async () => {
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    const month = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ month: "2026-12" }) }));
-    const opener = month.match(/<a [^>]*title="Open 2026-12-10 in the day view"[^>]*>/)?.[0];
-    expect(opener).toMatch(/href="\?[^"]*view=day[^"]*"/);
-    expect(opener).toContain("day=2026-12-10");
-    const day = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ view: "day", day: "2026-12-10" }) }));
-    expect(day).toContain("Calendar · 2026-12-10");
-    expect(selectedOption(day, "view")).toBe("day");
-    expect(day).toContain("day=2026-12-09"); // ← previous
-    expect(day).toContain("day=2026-12-11"); // next →
-    expect(day).not.toContain(">Mon<"); // one column, no weekday header
+    const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ month: "2026-12", view: "day", day: "2026-12-10" }) }));
+    expect(none).not.toContain("in the day view");
+    expect(none).not.toContain(">Mon<");
+    expect(selectedOption(none, "view")).toBeUndefined();
+    expect(none).toContain('href="/admin/calendar/connect"');
+    expect(none).toContain("No calendar is connected");
+
+    await db.execute(sql`insert into calendar_connection (provider, label, account, calendar_id, calendar_name, credentials, active)
+      values ('caldav', 'Work calendar', 'me@example.com', 'https://dav.example.com/cal/', 'Launch plan', '{}'::jsonb, true)`);
+    const connected = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+    expect(connected).toContain("Dates live in <strong");
+    expect(connected).toContain("Launch plan");
+    expect(connected).not.toContain("No calendar is connected");
   });
 
   it("Settings is one workspace: a vertical list of groups beside the open group's sections, no rows of tabs (D-166)", async () => {

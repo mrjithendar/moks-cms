@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { CalendarActions, type LinkablePostOption } from "@/components/seo/CalendarActions";
 import { CalendarBulkBar } from "@/components/seo/CalendarBulkBar";
-import { CalendarDayAddButton, CalendarGridChip } from "@/components/seo/CalendarGridControls";
+import { ConnectedCalendarSummary } from "@/components/calendars/ConnectedCalendarSummary";
 import { CalendarItemCard, DRAFT_LABEL } from "@/components/seo/CalendarItemCard";
 import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
@@ -14,8 +14,9 @@ import { AutomationBanner } from "@/components/editorial/AutomationBanner";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
+import { activeConnection } from "@/lib/calendars/store";
 import { getCategories } from "@/lib/categories";
-import { istToday, listCalendar, listLinkablePosts, monthRange, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
+import { istToday, listCalendar, listLinkablePosts, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
@@ -36,22 +37,6 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
 };
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
 type Sort = keyof typeof SORTS;
-
-const GRID_CHIP = {
-  scheduled: "bg-info-muted text-info-strong",
-  planned: "border border-dashed border-amber-400 bg-warning-soft text-warning-strong dark:border-amber-500/40",
-  writing: "bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-100",
-  attention: "border border-red-400 bg-red-50 text-danger-strong dark:border-red-500/50 dark:bg-red-500/15",
-  published: "bg-success-muted text-success-strong",
-} as const;
-
-function gridChipClass(i: CalendarItem): string {
-  if (i.phase === "published") return GRID_CHIP.published;
-  if (i.overdue || i.draft === "failed") return GRID_CHIP.attention;
-  if (i.draft === "writing") return GRID_CHIP.writing;
-  if (i.draft === "scheduled") return GRID_CHIP.scheduled;
-  return GRID_CHIP.planned;
-}
 
 /** The ?phase= value for a phase filter: Scheduled (the landing tab) needs none, every phase ("") is "all". */
 const phaseParam = (phase: string) => (phase === "scheduled" ? "" : phase || "all");
@@ -329,23 +314,17 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const f = readFilters(sp);
   const today = istToday();
-  const currentMonth = today.slice(0, 7);
   const currentWeek = weekStartOf(today);
-  // Month (default), week or one day (D-164: a day's items in one column, opened from a day's number or the Day link).
-  const view = sp.view === "week" ? "week" : sp.view === "day" ? "day" : "month";
-  const { from, to, month } = monthRange(sp.month);
-  const weekStart = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? weekStartOf(sp.week) : currentWeek;
-  const day = sp.day && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : today;
-  const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : view === "day" ? { from: day, to: day } : { from, to };
 
   const db = await getDb();
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation] = await Promise.all([
-    listCalendar(range),
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, connection] = await Promise.all([
+    listCalendar(),
     db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
     getCategories(),
     listLinkablePosts(),
     db.execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`).then((r) => rowsOf<PublishedRef>(r)),
     getEditorialSettings(),
+    activeConnection(),
   ]);
 
   const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
@@ -354,17 +333,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const shown = sortItems(applyFilters(cal.all, f), f.sort);
   const categories = [...new Set([...categoryOptions.map((c) => c.slug), ...cal.all.map((i) => i.category).filter((c): c is string => !!c)])].sort();
   const clusters = [...new Set(cal.all.map((i) => i.cluster).filter((c): c is string => !!c))].sort();
-
-  const days: string[] = [];
-  for (let d = range.from; d <= range.to; d = addDays(d, 1)) days.push(d);
-  const lead = view === "month" ? (new Date(`${range.from}T00:00:00Z`).getUTCDay() + 6) % 7 : 0;
-  const prevMonth = monthRange(addDays(from, -1).slice(0, 7)).month;
-  const nextMonth = monthRange(addDays(to, 1).slice(0, 7)).month;
-  const byDay = new Map<string, CalendarItem[]>();
-  for (const i of applyFilters(cal.scheduled, f)) {
-    if (!i.calendarDate) continue;
-    byDay.set(i.calendarDate, [...(byDay.get(i.calendarDate) ?? []), i]);
-  }
 
   // Cadence summary across this week (IST).
   const weekEnd = addDays(currentWeek, 6);
@@ -377,7 +345,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   const keep = (over: Record<string, string>) => {
     const q = new URLSearchParams();
-    for (const [k, raw] of Object.entries({ view, ...(sp.month ? { month: sp.month } : {}), ...(sp.week ? { week: sp.week } : {}), ...(sp.day ? { day: sp.day } : {}), ...f, ...over })) {
+    for (const [k, raw] of Object.entries({ ...f, ...over })) {
       const v = k === "phase" ? phaseParam(raw) : raw;
       if (v && !(k === "sort" && v === "date")) q.set(k, v);
     }
@@ -411,15 +379,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       <Card className="mb-6 !p-4">
         <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter the calendar">
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            View
-            <select name="view" defaultValue={view} className={select}>
-              <option value="month">Month</option><option value="week">Week</option><option value="day">Day</option>
-            </select>
-          </label>
-          {sp.month && <input type="hidden" name="month" value={sp.month} />}
-          {sp.week && <input type="hidden" name="week" value={sp.week} />}
-          {sp.day && <input type="hidden" name="day" value={sp.day} />}
           <label className="grid gap-1 text-xs font-medium text-fg-muted">
             Status
             <select name="phase" defaultValue={phaseParam(f.phase) || "scheduled"} className={select}>
@@ -485,10 +444,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
 
-      {/* Unscheduled items have no date, so the Unscheduled tab has no month or week grid. */}
-      {f.phase !== "unscheduled" && (
-      <Section title={view === "month" ? `Calendar · ${month}` : view === "day" ? `Calendar · ${day}` : `Calendar · ${range.from} – ${range.to}`}>
-        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+      {/* D-186: the month / week / day grid is gone. The dates live in the calendar the admin connected (Google,
+          Microsoft 365 / Teams or iCal), which shows them; this page keeps the items, their briefs and drafts. */}
+      <Section title="Calendar" description={<ConnectedCalendarSummary connection={connection} />}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span><strong className="font-semibold text-fg tabular-nums">{scheduledThisWeek}</strong> scheduled this week</span>
           <span>·</span>
           <span>
@@ -507,97 +466,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             </>
           )}
         </div>
-
-        <nav aria-label="Calendar view" className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-          {view === "day" ? (
-            <>
-              <Link className="link" href={keep({ day: addDays(day, -1) })}>← previous</Link>
-              <span className="font-semibold">{day}</span>
-              <Link className="link" href={keep({ day: addDays(day, 1) })}>next →</Link>
-              {day !== today && <Link className={buttonClass("ghost", "sm")} href={keep({ day: today })}>Today</Link>}
-            </>
-          ) : view === "month" ? (
-            <>
-              <Link className="link" href={keep({ month: prevMonth })}>← {prevMonth}</Link>
-              <span className="font-semibold">{month}</span>
-              <Link className="link" href={keep({ month: nextMonth })}>{nextMonth} →</Link>
-              {month !== currentMonth && <Link className={buttonClass("ghost", "sm")} href={keep({ month: currentMonth })}>Today</Link>}
-            </>
-          ) : (
-            <>
-              <Link className="link" href={keep({ week: addDays(weekStart, -7) })}>← previous</Link>
-              <span className="font-semibold">{range.from} – {range.to}</span>
-              <Link className="link" href={keep({ week: addDays(weekStart, 7) })}>next →</Link>
-              {weekStart !== currentWeek && <Link className={buttonClass("ghost", "sm")} href={keep({ week: currentWeek })}>Today</Link>}
-            </>
-          )}
-          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
-            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.scheduled}`}>Post scheduled</span>
-            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.planned}`}>Planned</span>
-            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.writing}`}>Writing</span>
-            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.attention}`}>Needs attention</span>
-            <span className={`rounded px-1.5 py-0.5 ${GRID_CHIP.published}`}>Published</span>
-          </span>
-        </nav>
-
-        {view !== "day" && (
-          <div className="hidden grid-cols-7 gap-1 text-xs font-semibold text-fg-subtle sm:grid">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-1">{d}</div>)}
-          </div>
-        )}
-        <ol className={view === "day" ? "grid gap-1" : "grid gap-1 sm:grid-cols-7"}>
-          {Array.from({ length: lead }, (_, i) => <li key={`lead-${i}`} className="hidden sm:block" aria-hidden="true" />)}
-          {days.map((d) => {
-            const dayItems = byDay.get(d) ?? [];
-            const isToday = d === today;
-            const stacked = dayItems.filter((i) => i.phase !== "published").length >= 2;
-            return (
-              <li
-                key={d}
-                className={`min-h-20 rounded-md border p-1 ${
-                  isToday
-                    ? "border-accent bg-surface ring-1 ring-accent/30"
-                    : dayItems.length
-                      ? "border-line-strong bg-surface"
-                      : "border-line bg-surface-muted"
-                } ${dayItems.length || isToday || view === "day" ? "" : "hidden sm:block"}`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <p className={`text-xs ${isToday ? "font-semibold text-accent" : "text-fg-subtle"}`}>
-                    {view === "day" ? (
-                      d
-                    ) : (
-                      <Link href={keep({ view: "day", day: d })} className="hover:underline" title={`Open ${d} in the day view`}>
-                        {d.slice(8)}
-                        <span className="sm:hidden"> {d}</span>
-                      </Link>
-                    )}
-                    {isToday && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px]">Today</span>}
-                    {stacked && <span className="ml-1 text-[10px] text-warning" title="Multiple posts planned on the same day">2+</span>}
-                  </p>
-                  {d >= today && <CalendarDayAddButton date={d} />}
-                </div>
-                <ul className="mt-1 space-y-1">
-                  {dayItems.map((i) => (
-                    <li key={i.id}>
-                      <CalendarGridChip
-                        id={i.id}
-                        title={i.title}
-                        time={i.calendarTime}
-                        tooltip={`${i.calendarTime ? `${i.calendarTime} IST · ` : ""}${i.title} · ${DRAFT_LABEL[i.draft]}${i.overdue ? " · Past due" : ""}`}
-                        className={gridChipClass(i)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            );
-          })}
-        </ol>
       </Section>
-      )}
 
-      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description={`${f.phase === "unscheduled" ? "Expand an item" : "Click a calendar chip or expand an item"} to edit its brief, generate or improve its draft, and schedule it.`}>
+      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Expand an item to edit its brief, generate or improve its draft, and schedule it.">
         <CalendarBulkBar
           visibleIds={shown.map((i) => i.id)}
           categories={categoryOptions.map((c) => ({ value: c.slug, label: c.label }))}
