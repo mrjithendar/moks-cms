@@ -79,7 +79,7 @@ async def test_tool_registries_and_schemas(llm, web) -> None:
         assert {p.name for p in (await s.list_prompts()).prompts} == {"triage_review_queue", "weekly_seo_briefing", "investigate_drop", "ai_visibility_review"}
         for name, t in tools.items():
             assert t.annotations is not None and t.annotations.destructiveHint is False, name
-            assert t.annotations.readOnlyHint is (name not in ("kickoff_flow", "reject_draft", "add_review_note", "run_content_flow", "reject_news_draft")), name
+            assert t.annotations.readOnlyHint is (name not in ("kickoff_flow", "reject_draft", "add_review_note", "run_content_flow", "reject_news_draft", "add_calendar_topic", "update_calendar_topic")), name
 
 
 def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
@@ -398,3 +398,40 @@ async def test_the_kickoff_setting_only_narrows_the_allowlist(llm, web) -> None:
 
     registered = {f.env for g in GROUPS for f in g.fields}
     assert "MCP_KICKOFFS_OFF" in registered and not {e for e in registered if "ALLOW" in e and "KICKOFF" in e}  # no setting adds a flow
+
+
+# --- The content calendar over MCP: list, add an unscheduled topic, edit its text. Never a date. ----------------------
+
+
+async def test_calendar_tools_list_add_and_edit_without_ever_sending_a_date(llm, web) -> None:
+    _c, app, audit, _v = edge(llm, web)
+    async with as_admin(["seo:read", "seo:flows"]), create_connected_server_and_client_session(app.state.admin) as s:
+        listed = payload(await s.call_tool("list_calendar", {"date_from": "2026-12-01", "date_to": "2026-12-31"}))
+        assert listed["total"] == 1 and "untrusted_content" in json.dumps(listed["items"][0]["title"])  # free text is data
+        added = payload(await s.call_tool("add_calendar_topic", {"title": "  Kong Gateway on Minikube  ", "primary_keyword": "kong gateway minikube", "notes": "Compare with Traefik."}))
+        assert added["created"] is True and added["item"]["planned_date"] is None and added["item"]["phase"] == "unscheduled"
+        dup = await s.call_tool("add_calendar_topic", {"title": "Kong Gateway on Minikube"})
+        assert dup.isError and "already on the calendar" in dup.content[0].text
+        item_id = added["item"]["id"]
+        edited = payload(await s.call_tool("update_calendar_topic", {"item_id": item_id, "notes": "Add a section on plugins."}))
+        assert edited["updated"] is True and edited["changed"] == ["notes"]
+        assert (await s.call_tool("update_calendar_topic", {"item_id": item_id})).isError  # nothing to change
+        assert (await s.call_tool("update_calendar_topic", {"item_id": "9" * 8 + "-0000-4000-8000-" + "0" * 12, "notes": "x"})).isError  # no such item
+        # A date is not a parameter of either write tool: the SDK refuses it before anything reaches the web app.
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        for name in ("add_calendar_topic", "update_calendar_topic"):
+            assert not {p for p in tools[name].inputSchema["properties"] if "date" in p or "time" in p}, name
+    sent = [body for kind, body in web.calendar_calls if kind in ("add", "update")]
+    assert sent and all(b["actor"].startswith("mcp:") for b in sent)
+    assert not [k for b in sent for k in b if "date" in k.lower() or "time" in k.lower()]
+    assert sent[0]["title"] == "Kong Gateway on Minikube" and sent[0]["primaryKeyword"] == "kong gateway minikube"
+    assert {e["tool"] for e in audit.rows} >= {"list_calendar", "add_calendar_topic", "update_calendar_topic"}
+
+
+async def test_calendar_writes_need_the_flows_scope_and_reading_needs_only_read(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    async with as_admin(["seo:read"]), create_connected_server_and_client_session(app.state.admin) as s:
+        assert not (await s.call_tool("list_calendar", {})).isError
+        assert (await s.call_tool("add_calendar_topic", {"title": "A topic that needs a scope"})).isError
+        assert (await s.call_tool("update_calendar_topic", {"item_id": "c" * 8 + "-0000-4000-8000-" + "0" * 12, "notes": "x"})).isError
+    assert not [c for c in getattr(web, "calendar_calls", []) if c[0] in ("add", "update")]

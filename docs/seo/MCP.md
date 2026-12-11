@@ -88,6 +88,12 @@ site pod, Kong spreading calls over them) each limit counts per pod. The site sh
 | `kickoff_flow(flow_name, inputs)` | seo:flows | **allowlist:** optimize_article_flow, new_article_flow, internal_linking_flow, tech_audit_flow, report_flow, gsc_sync_flow, ga4_sync_flow. Never publish_flow. Drafting flows only for a draft that is new (reserved, never generated) or `generation_failed`, of the flow's kind and for the given article/calendar item; `feedback` reaches the crew as untrusted data. Regenerating a draft under review happens only from the web review page |
 | `reject_draft(draft_id, reason)` | seo:review:reject | closes a draft (reversible: regenerate) |
 | `add_review_note(draft_id, note)` | seo:review:reject | a note shown in the web diff view |
+| `list_calendar(date_from?, date_to?, status?, limit?)` | seo:read | the content calendar: items planned in a date range plus the unscheduled topics, or every item with one status; titles and notes untrusted |
+| `add_calendar_topic(title, primary_keyword?, category?, notes?)` | seo:flows | adds a topic **without a date** (it appears under Unscheduled; nothing is drafted). Refused when a calendar item or a post has the same title |
+| `update_calendar_topic(item_id, title?, primary_keyword?, category?, notes?)` | seo:flows | edits the text of an item that is not published. No date, draft, post, owner or delete |
+
+The calendar tools cannot set a date on purpose: in the admin, a date starts a draft (paid LLM work) and leads to a
+scheduled post, so a person does that on the calendar page (`src/lib/seo-agent/callbacks-calendar.ts`).
 
 Prompts: `triage_review_queue`, `weekly_seo_briefing`, `investigate_drop(slug)`, `ai_visibility_review`.
 
