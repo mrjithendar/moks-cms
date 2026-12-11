@@ -68,6 +68,10 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.reconcile_drafts(2100)  # the sweep's drafts left generating without a run
     await web.reject_draft(UUID, "r", "admin")
     await web.add_review_note(UUID, "n", "admin")
+    # The content calendar for the admin MCP tools
+    await web.calendar_list({"from": "2026-12-01", "to": None, "limit": 50})
+    await web.calendar_add({"title": "A topic", "actor": "mcp:t"})
+    await web.calendar_update(UUID, {"notes": "n", "actor": "mcp:t"})
     await web.review_queue({"sort": "priority"})
     await web.draft_diff(UUID)
     await web.open_draft_articles(10)

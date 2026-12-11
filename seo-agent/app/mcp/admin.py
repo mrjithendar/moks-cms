@@ -22,6 +22,7 @@ from ..flows import MCP_KICKOFF_ALLOWLIST
 from ..runs import RunError
 from ..services import review, seo_data
 from ..services.content import ContentError
+from .calendar_tools import CALENDAR_ADMIN_TOOLS, register_calendar
 from .common import Guard, guarded
 from .news_tools import NEWS_ADMIN_TOOLS, register_admin
 
@@ -50,6 +51,7 @@ ADMIN_TOOLS = (
     "reject_draft",
     "add_review_note",
     *NEWS_ADMIN_TOOLS,
+    *CALENDAR_ADMIN_TOOLS,
 )
 KickoffName = Literal["optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"]
 Period = Literal["7d", "28d", "90d", "16m"]
@@ -245,6 +247,7 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
         return await review.add_review_note(web, site, draft_id, note, f"mcp:{key}")
 
     register_admin(mcp, c, guard, site, caller)  # news desk tools (read, run a job, reject); no approve/publish
+    register_calendar(mcp, web, guard, caller)  # content calendar: list, add an unscheduled topic, edit its text; never a date
 
     @mcp.prompt(name="triage_review_queue", title="Triage the review queue")
     def triage_review_queue() -> str:

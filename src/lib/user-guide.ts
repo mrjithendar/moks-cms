@@ -942,6 +942,7 @@ const guides: GuideEntry[] = [
       "To connect Claude: in Claude, Settings → Connectors → Add custom connector with the admin server URL shown on the page. Claude registers itself, sends you to a consent page on this site, and then appears under Connected clients.",
       "- seo:read: read SEO metrics, keyword opportunities, the review queue, draft diffs, audit issues, flow runs and LLM usage.",
       "- seo:flows: start drafting, sync, audit and report flows (drafts still wait for your approval on the site).",
+      "- Content calendar (since December 2026): with seo:read an assistant can list the calendar (list_calendar); with seo:flows it can add a topic (add_calendar_topic) and edit a topic's title, primary keyword, category or notes (update_calendar_topic). A topic added this way never has a date: it appears under Unscheduled and nothing is drafted until you give it a date on the calendar page. A topic whose title matches a calendar item or an existing post is refused. An assistant cannot set dates, delete items, or schedule anything.",
       "- seo:review:reject: reject drafts and add review notes.",
       "No scope can approve, publish, roll back or submit to search engines. Connected clients shows each client's scopes, who allowed it and when it was last used; Revoke ends its access at once.",
     ],
