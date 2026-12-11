@@ -266,7 +266,7 @@ export async function ArticleView({
 
             {!article.preview && <AskBlog placement="articles" />}
 
-            {!article.preview && (collection === "blog" || collection === "news") && <FollowBox />}
+            {!article.preview && <FollowBox />}
 
             {!article.preview && <ArticleEngagement collection={collection} slug={article.slug} />}
             {!article.preview && ads?.slots.articleEnd && <AdSlot client={ads.client} slot={ads.slots.articleEnd} test={ads.test} />}

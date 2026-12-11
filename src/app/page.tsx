@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AskBlog } from "@/components/ask/AskBlog";
+import { FollowBox } from "@/components/follow/FollowBox";
 import { Container } from "@/components/Container";
 import { JsonLd } from "@/components/JsonLd";
 import { HomeSections } from "@/components/sections/HomeSections";
@@ -31,6 +32,7 @@ export default async function HomePage() {
       <HomeSections config={config} />
       <Container>
         <AskBlog placement="home" />
+        <FollowBox placement="home" />
       </Container>
     </>
   );

@@ -166,9 +166,9 @@ export const GROUPS: Group[] = [
     id: "newsletter",
     title: "Newsletter",
     description:
-      "A signup box under every blog and news article, and what happens in Mailchimp when a post goes live for the first time. A draft campaign is safe: nobody receives it until you press Send in Mailchimp. Needs the Mailchimp connection (Integrations → Mailchimp).",
+      "A signup box at the end of every article and on the homepage, and what happens in Mailchimp when a post goes live for the first time. A draft campaign is safe: nobody receives it until you press Send in Mailchimp. Needs the Mailchimp connection (Integrations → Mailchimp).",
     fields: [
-      { env: "NEWSLETTER_SIGNUP_ENABLED", label: "Show the newsletter signup under articles", type: "boolean" },
+      { env: "NEWSLETTER_SIGNUP_ENABLED", label: "Show the newsletter signup after articles and on the homepage", type: "boolean" },
       {
         env: "NEWSLETTER_CAMPAIGNS",
         label: "When a new post goes live",
@@ -187,7 +187,7 @@ export const GROUPS: Group[] = [
     id: "web-push",
     title: "Browser notifications",
     description:
-      "Readers can ask to be notified in their browser when a new post goes live (a button in the signup box under articles), and turn it off again from the same button. Standard Web Push: no third-party service. The site makes and keeps its own push keys (VAPID); a deployment can set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY instead.",
+      "Readers can ask to be notified in their browser when a new post goes live (a button in the signup box after articles and on the homepage), and turn it off again from the same button. Standard Web Push: no third-party service. The site makes and keeps its own push keys (VAPID); a deployment can set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY instead.",
     fields: [
       { env: "WEB_PUSH_ENABLED", label: "Offer browser notifications and send them for new posts", type: "boolean" },
       { env: "WEB_PUSH_SUBJECT", label: "Contact for push services", type: "text", pattern: /^$|^(mailto:[^\s@<>]+@[^\s@<>]+|https:\/\/[^\s<>]+)$/, placeholder: "mailto:you@jithendar.com", hint: "Browsers' push services use it if they need to reach you. Empty: mailto: the newsletter reply-to address." },

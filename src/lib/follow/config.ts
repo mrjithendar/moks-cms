@@ -27,7 +27,7 @@ export function mailchimpConfig(env: Env): MailchimpConfig | null {
 export type CampaignMode = "off" | "draft" | "send";
 
 export type NewsletterSettings = {
-  /** The signup box under articles, and the signup action itself. */
+  /** The signup box after articles and on the homepage, and the signup action itself. */
   signup: boolean;
   campaigns: CampaignMode;
   fromName: string;

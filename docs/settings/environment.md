@@ -115,7 +115,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | AWS_SECRET_ACCESS_KEY | as above | none | as above | implicit, AWS SDK | not set | restart |
 | MAILCHIMP_API_KEY | Mailchimp Marketing API key (its suffix is the data centre) | none: newsletter off | RS (sealed; Admin → Integrations → Mailchimp) | src/lib/follow/config.ts (mailchimpConfig) | not set (Secret jithendar-com-env when used) | live |
 | MAILCHIMP_AUDIENCE_ID | The audience (list) readers join and campaigns go to | none | RS | src/lib/follow/config.ts | not set | live |
-| NEWSLETTER_SIGNUP_ENABLED | Show the newsletter signup under blog and news articles | off | RS (Email & notifications → Newsletter) | src/lib/follow/config.ts (newsletterSettings) | not set | live (pages within 5 min) |
+| NEWSLETTER_SIGNUP_ENABLED | Show the newsletter signup after every article and on the homepage | off | RS (Email & notifications → Newsletter) | src/lib/follow/config.ts (newsletterSettings) | not set | live (pages within 5 min) |
 | NEWSLETTER_CAMPAIGNS | A new post's campaign: draft, send or off | draft | RS | src/lib/follow/config.ts | not set | live |
 | NEWSLETTER_FROM_NAME | Campaign sender name | the site's name | RS | src/lib/follow/config.ts | not set | live |
 | NEWSLETTER_REPLY_TO | Campaign reply-to (required for campaigns; a domain verified in Mailchimp) | none | RS | src/lib/follow/config.ts | not set | live |
