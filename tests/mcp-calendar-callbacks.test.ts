@@ -39,12 +39,12 @@ afterEach(() => {
 
 describe("MCP calendar callbacks", () => {
   it("needs the callback token", async () => {
-    expect((await handleCallback("GET", "/internal/seo-agent/mcp-calendar", undefined, undefined, { SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
-    expect((await handleCallback("POST", "/internal/seo-agent/mcp-calendar", "Bearer wrong", { title: "A topic here", actor: "mcp:x" }, { SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
+    expect((await handleCallback("GET", "/internal/seo-agent/mcp-calendar/items", undefined, undefined, { SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
+    expect((await handleCallback("POST", "/internal/seo-agent/mcp-calendar/add", "Bearer wrong", { title: "A topic here", actor: "mcp:x" }, { SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
   });
 
   it("adds a topic without a date, drafts nothing, and lists it under unscheduled", async () => {
-    const res = await cb("POST", "/mcp-calendar", { title: "Kong Gateway on Minikube", primaryKeyword: "kong gateway minikube", notes: "Compare with Traefik.", actor: "mcp:claude" });
+    const res = await cb("POST", "/mcp-calendar/add", { title: "Kong Gateway on Minikube", primaryKeyword: "kong gateway minikube", notes: "Compare with Traefik.", actor: "mcp:claude" });
     expect(res.status).toBe(200);
     const added = res.body as { created: boolean; item: Item };
     expect(added.created).toBe(true);
@@ -52,7 +52,7 @@ describe("MCP calendar callbacks", () => {
     const [row] = rowsOf<{ target_date: string | null; post_id: string | null; fingerprint: string }>(await db.execute(sql`select target_date, post_id, fingerprint from seo_editorial_calendar where id = ${added.item.id}`));
     expect(row).toMatchObject({ target_date: null, post_id: null, fingerprint: mcpFingerprint("Kong Gateway on Minikube") });
     expect(rowsOf(await db.execute(sql`select id from seo_drafts`))).toHaveLength(0); // no draft, no LLM work
-    const list = (await cb("GET", "/mcp-calendar?from=2026-12-01&to=2026-12-31")).body as { total: number; unscheduled: number; items: Item[] };
+    const list = (await cb("GET", "/mcp-calendar/items?from=2026-12-01&to=2026-12-31")).body as { total: number; unscheduled: number; items: Item[] };
     expect(list.items.map((i) => i.id)).toContain(added.item.id);
     expect(list.unscheduled).toBeGreaterThanOrEqual(1);
     const audit = (await db.select().from(schema.auditLog)).filter((l) => l.action === "seo.calendar.create");
@@ -68,44 +68,44 @@ describe("MCP calendar callbacks", () => {
       { title: "abc", actor: "mcp:x" },
       { title: "A topic without an actor" },
     ]) {
-      expect((await cb("POST", "/mcp-calendar", body)).status, JSON.stringify(body)).toBe(400);
+      expect((await cb("POST", "/mcp-calendar/add", body)).status, JSON.stringify(body)).toBe(400);
     }
     expect(rowsOf(await db.execute(sql`select id from seo_editorial_calendar`))).toHaveLength(0);
   });
 
   it("refuses a topic that is already on the calendar or already a post, whatever the punctuation or case", async () => {
     expect(normalTitle("  Kong-Gateway: on  MINIKUBE! ")).toBe("kong gateway on minikube");
-    expect((await cb("POST", "/mcp-calendar", { title: "Kong Gateway on Minikube", actor: "mcp:x" })).status).toBe(200);
-    const again = await cb("POST", "/mcp-calendar", { title: "kong gateway: on minikube", actor: "mcp:x" });
+    expect((await cb("POST", "/mcp-calendar/add", { title: "Kong Gateway on Minikube", actor: "mcp:x" })).status).toBe(200);
+    const again = await cb("POST", "/mcp-calendar/add", { title: "kong gateway: on minikube", actor: "mcp:x" });
     expect(again.status).toBe(409);
     expect(JSON.stringify(again.body)).toContain("already on the calendar");
     const post = await seedArticle(db, {});
     const [p] = rowsOf<{ title: string }>(await db.execute(sql`select title from post where id = ${post.id}`));
-    const same = await cb("POST", "/mcp-calendar", { title: p!.title.toUpperCase(), actor: "mcp:x" });
+    const same = await cb("POST", "/mcp-calendar/add", { title: p!.title.toUpperCase(), actor: "mcp:x" });
     expect(same.status).toBe(409);
     expect(JSON.stringify(same.body)).toContain("post with this title");
     expect(rowsOf(await db.execute(sql`select id from seo_editorial_calendar`))).toHaveLength(1);
   });
 
   it("edits a topic's text only, and never its date, post or status", async () => {
-    const added = ((await cb("POST", "/mcp-calendar", { title: "Velero backups to R2", actor: "mcp:x" })).body as { item: Item }).item;
-    const ok = await cb("POST", `/mcp-calendar/${added.id}`, { title: "Velero backups to Cloudflare R2", primaryKeyword: "velero r2", notes: "Restore test too.", category: "kubernetes", actor: "mcp:claude" });
+    const added = ((await cb("POST", "/mcp-calendar/add", { title: "Velero backups to R2", actor: "mcp:x" })).body as { item: Item }).item;
+    const ok = await cb("POST", `/mcp-calendar/items/${added.id}`, { title: "Velero backups to Cloudflare R2", primaryKeyword: "velero r2", notes: "Restore test too.", category: "kubernetes", actor: "mcp:claude" });
     expect(ok.status).toBe(200);
     expect((ok.body as { changed: string[]; item: Item }).changed).toEqual(["category", "notes", "primaryKeyword", "title"]);
     expect((ok.body as { item: Item }).item).toMatchObject({ title: "Velero backups to Cloudflare R2", primary_keyword: "velero r2", notes: "Restore test too.", category: "kubernetes", planned_date: null });
     for (const body of [{ targetDate: "2027-01-10", actor: "mcp:x" }, { postId: null, actor: "mcp:x" }, { status: "published", actor: "mcp:x" }, { actor: "mcp:x" }]) {
-      expect((await cb("POST", `/mcp-calendar/${added.id}`, body)).status, JSON.stringify(body)).toBe(400);
+      expect((await cb("POST", `/mcp-calendar/items/${added.id}`, body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect((await cb("POST", "/mcp-calendar/11111111-1111-4111-8111-111111111111", { notes: "x", actor: "mcp:x" })).status).toBe(404);
-    expect((await cb("POST", "/mcp-calendar/not-an-id", { notes: "x", actor: "mcp:x" })).status).toBe(404);
+    expect((await cb("POST", "/mcp-calendar/items/11111111-1111-4111-8111-111111111111", { notes: "x", actor: "mcp:x" })).status).toBe(404);
+    expect((await cb("POST", "/mcp-calendar/items/not-an-id", { notes: "x", actor: "mcp:x" })).status).toBe(404);
     await db.execute(sql`update seo_editorial_calendar set status = 'published' where id = ${added.id}`);
-    expect((await cb("POST", `/mcp-calendar/${added.id}`, { notes: "late", actor: "mcp:x" })).status).toBe(409);
+    expect((await cb("POST", `/mcp-calendar/items/${added.id}`, { notes: "late", actor: "mcp:x" })).status).toBe(409);
     expect((await db.select().from(schema.auditLog)).filter((l) => l.action === "seo.calendar.update")).toHaveLength(1);
   });
 
   it("validates the list's filters", async () => {
-    expect((await cb("GET", "/mcp-calendar?from=tomorrow")).status).toBe(400);
-    expect((await cb("GET", "/mcp-calendar?status=live")).status).toBe(400);
-    expect((await cb("GET", "/mcp-calendar?status=approved&limit=1")).status).toBe(200);
+    expect((await cb("GET", "/mcp-calendar/items?from=tomorrow")).status).toBe(400);
+    expect((await cb("GET", "/mcp-calendar/items?status=live")).status).toBe(400);
+    expect((await cb("GET", "/mcp-calendar/items?status=approved&limit=1")).status).toBe(200);
   });
 });

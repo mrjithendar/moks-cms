@@ -120,9 +120,10 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // The agent's sweep (app/runs.py reconcile_drafts): its drafts left "generating" with no run become generation_failed.
   ["POST", /^\/drafts\/reconcile$/, async (_m, b) => (await import("../seo-intel/stuck-drafts")).reconcileDraftsCallback(b)],
   // The content calendar for the admin MCP server (callbacks-calendar.ts): list, add an unscheduled topic, edit text.
-  ["GET", /^\/mcp-calendar$/, async (_m, _b, q) => (await import("./callbacks-calendar")).mcpCalendarList(q)],
-  ["POST", /^\/mcp-calendar$/, async (_m, b) => (await import("./callbacks-calendar")).mcpCalendarAdd(b)],
-  ["POST", /^\/mcp-calendar\/([^/]+)$/, async (m, b) => (await import("./callbacks-calendar")).mcpCalendarUpdate(m[1]!, b)],
+  // One path per method: the first pattern that matches decides, and a different method there answers 405.
+  ["GET", /^\/mcp-calendar\/items$/, async (_m, _b, q) => (await import("./callbacks-calendar")).mcpCalendarList(q)],
+  ["POST", /^\/mcp-calendar\/add$/, async (_m, b) => (await import("./callbacks-calendar")).mcpCalendarAdd(b)],
+  ["POST", /^\/mcp-calendar\/items\/([^/]+)$/, async (m, b) => (await import("./callbacks-calendar")).mcpCalendarUpdate(m[1]!, b)],
   ["GET", /^\/review\/queue$/, (_m, _b, q) => v4.reviewQueueCb(q)],
   ["GET", /^\/drafts\/([^/]+)$/, (m) => v4.draftSummary(m[1]!)],
   ["GET", /^\/drafts\/([^/]+)\/diff$/, (m) => v4.draftDiff(m[1]!)],

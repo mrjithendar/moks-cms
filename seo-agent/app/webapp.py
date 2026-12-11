@@ -311,13 +311,13 @@ class HttpWebApp:
         return await self._req("POST", f"/drafts/{draft_id}/notes", json={"note": note, "actor": actor})
 
     async def calendar_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._req("GET", "/mcp-calendar", params={k: str(v) for k, v in params.items() if v is not None})
+        return await self._req("GET", "/mcp-calendar/items", params={k: str(v) for k, v in params.items() if v is not None})
 
     async def calendar_add(self, body: dict[str, Any]) -> dict[str, Any]:
-        return await self._req("POST", "/mcp-calendar", json=body)
+        return await self._req("POST", "/mcp-calendar/add", json=body)
 
     async def calendar_update(self, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        return await self._req("POST", f"/mcp-calendar/{item_id}", json=body)
+        return await self._req("POST", f"/mcp-calendar/items/{item_id}", json=body)
 
     async def review_queue(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._req("GET", "/review/queue", params={k: str(v) for k, v in params.items() if v is not None})

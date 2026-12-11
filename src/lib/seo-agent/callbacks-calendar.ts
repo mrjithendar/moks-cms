@@ -79,7 +79,7 @@ function slim(i: Item, origin: string) {
   };
 }
 
-/** GET /mcp-calendar?from&to&status&limit — items in a date range plus the unscheduled ones, newest plans first. */
+/** GET /mcp-calendar/items?from&to&status&limit — items in a date range plus the unscheduled ones, newest plans first. */
 export async function mcpCalendarList(q: URLSearchParams) {
   const from = q.get("from");
   const to = q.get("to");
@@ -113,7 +113,7 @@ async function duplicateOf(title: string, exceptId?: string): Promise<{ kind: "c
   return post ? { kind: "post", id: post.id, title: post.title } : null;
 }
 
-/** POST /mcp-calendar — add an unscheduled topic { title, category?, primaryKeyword?, notes?, actor }. Never a date. */
+/** POST /mcp-calendar/add — add an unscheduled topic { title, category?, primaryKeyword?, notes?, actor }. Never a date. */
 export async function mcpCalendarAdd(body: unknown) {
   const b = parse<AddInput>(addSchema, body);
   const { actor, ...input } = b;
@@ -127,7 +127,7 @@ export async function mcpCalendarAdd(body: unknown) {
   return { created: true, item: item ? slim(item, siteOrigin().origin) : { id }, note: "Added without a date. A person gives it a date on the calendar page; that starts its draft." };
 }
 
-/** POST /mcp-calendar/{id} — change title, category, primary keyword or notes of an item that is not published. */
+/** POST /mcp-calendar/items/{id} — change title, category, primary keyword or notes of an item that is not published. */
 export async function mcpCalendarUpdate(id: string, body: unknown) {
   const b = parse<UpdateInput>(updateSchema, body);
   const cur = await getItem(uuid(id));
