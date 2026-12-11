@@ -18,7 +18,7 @@ export function icsFeedProvider(feedUrl: string, name = "iCal feed", request: Ra
     if (res.status === 404 || res.status === 410) throw new CalendarProviderError("The feed no longer exists.", "not_found");
     if (res.status !== 200) throw new CalendarProviderError(`The feed answered ${res.status}.`, res.status >= 500 ? "unavailable" : "invalid");
     if (!/BEGIN:VCALENDAR/i.test(res.body)) throw new CalendarProviderError("That link did not return an iCal (.ics) calendar.", "invalid");
-    return parseEvents(res.body, tz).map(({ uid: _uid, ...e }) => e);
+    return parseEvents(res.body, tz).map((e): CalendarEvent => ({ id: e.id, title: e.title, description: e.description, when: e.when, itemId: e.itemId, etag: e.etag, url: e.url }));
   }
 
   return {

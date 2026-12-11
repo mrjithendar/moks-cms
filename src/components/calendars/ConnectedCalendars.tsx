@@ -227,6 +227,8 @@ export function ConnectedCalendars({ connections, oauth }: { connections: Connec
             <p className="font-medium text-fg">Google Calendar</p>
             <p className="text-sm text-fg-muted">Sign in with Google and allow calendar access. Then pick which calendar holds the editorial dates.</p>
             {oauth.google ? (
+              // A plain link (not <Link>): an API route that redirects to the sign-in page of the provider.
+              // eslint-disable-next-line @next/next/no-html-link-for-pages
               <a className={buttonClass("primary", "sm")} href="/api/admin/calendars/oauth/start?provider=google">Connect Google Calendar</a>
             ) : (
               <p className="text-xs text-fg-subtle">Not set up on this server yet: it needs a Google OAuth client (GOOGLE_CALENDAR_CLIENT_ID and GOOGLE_CALENDAR_CLIENT_SECRET). See docs/CALENDARS.md.</p>
@@ -236,6 +238,8 @@ export function ConnectedCalendars({ connections, oauth }: { connections: Connec
             <p className="font-medium text-fg">Microsoft 365 (Outlook / Teams)</p>
             <p className="text-sm text-fg-muted">The calendar Teams shows is your Outlook calendar. Sign in with your work, school or personal Microsoft account.</p>
             {oauth.microsoft ? (
+              // A plain link (not <Link>): an API route that redirects to the sign-in page of the provider.
+              // eslint-disable-next-line @next/next/no-html-link-for-pages
               <a className={buttonClass("primary", "sm")} href="/api/admin/calendars/oauth/start?provider=microsoft">Connect Microsoft 365</a>
             ) : (
               <p className="text-xs text-fg-subtle">Not set up on this server yet: it needs a Microsoft Entra app (MICROSOFT_CALENDAR_CLIENT_ID and MICROSOFT_CALENDAR_CLIENT_SECRET). See docs/CALENDARS.md.</p>
@@ -286,7 +290,7 @@ export function ConnectedCalendars({ connections, oauth }: { connections: Connec
             }}
           >
             <p className="font-medium text-fg">iCal feed (.ics link)</p>
-            <p className="text-sm text-fg-muted">A calendar's private iCal address. Read only: use it as the source of an import.</p>
+            <p className="text-sm text-fg-muted">A calendar&apos;s private iCal address. Read only: use it as the source of an import.</p>
             <label className="grid gap-1 text-xs text-fg-subtle">
               Feed address
               <input className={input} required placeholder="https://… or webcal://…" value={feed} onChange={(e) => setFeed(e.target.value)} />

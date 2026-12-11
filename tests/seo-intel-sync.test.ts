@@ -60,10 +60,11 @@ describe("migration 0011", () => {
     const allTables = async () => rowsOf<{ t: string }>(await clean.execute(sql`select table_name as t from information_schema.tables where table_schema = 'public' order by 1`)).map((r) => r.t);
     expect(await seoTables()).toContain("seo_gsc_daily_totals");
     expect((await seoTables()).length).toBe(18);
-    // Rollbacks run newest first: 0078 (publication attempts and lifecycle history, D-181), 0077 (quality runs, D-180) and 0076 (research briefs, draft images, D-179) reference seo_editorial_calendar, and 0078 reads the columns 0034 and 0020 add to it; 0075 (topic source items, D-178) references seo_topic_candidates, 0072 and 0070 add its
+    // Rollbacks run newest first: 0083 (connected calendar event links, D-186) references seo_editorial_calendar; 0078 (publication attempts and lifecycle history, D-181), 0077 (quality runs, D-180) and 0076 (research briefs, draft images, D-179) reference seo_editorial_calendar, and 0078 reads the columns 0034 and 0020 add to it; 0075 (topic source items, D-178) references seo_topic_candidates, 0072 and 0070 add its
     // columns; 0071 (topic outcomes, D-156), 0069 (topic candidates, D-150), 0068 (calendar events, D-148) and 0027 (content ideas) and 0015 (v3 new-article
     // drafts, ask gaps) reference seo_editorial_calendar; 0043 (report emails) references seo_reports.
     const script = (f: string) => fs.readFileSync(path.resolve(migrationsDir(), `../rollback/${f}`), "utf8").split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
+    for (const stmt of script("0083_external_calendars.down.sql")) await clean.execute(sql.raw(stmt));
     for (const stmt of script("0078_publication_lifecycle.down.sql")) await clean.execute(sql.raw(stmt));
     for (const stmt of script("0077_article_quality.down.sql")) await clean.execute(sql.raw(stmt));
     for (const stmt of script("0076_editorial_research_drafting.down.sql")) await clean.execute(sql.raw(stmt));
@@ -82,7 +83,7 @@ describe("migration 0011", () => {
     for (const stmt of script("0011_seo_intelligence.down.sql")) await clean.execute(sql.raw(stmt));
     expect(await seoTables()).toEqual([]);
     expect(await allTables()).toEqual(before);
-    expect(await migrateDb(clean)).toEqual(["0011_seo_intelligence.sql", "0015_seo_agent.sql", "0020_calendar_target_time.sql", "0027_seo_promotion.sql", "0034_calendar_schedule.sql", "0043_crewai_reports.sql", "0068_editorial_automation.sql", "0069_editorial_discovery.sql", "0070_editorial_ranking.sql", "0071_editorial_feedback.sql", "0072_topic_validation.sql", "0075_editorial_topic_flows.sql", "0076_editorial_research_drafting.sql", "0077_article_quality.sql", "0078_publication_lifecycle.sql"]);
+    expect(await migrateDb(clean)).toEqual(["0011_seo_intelligence.sql", "0015_seo_agent.sql", "0020_calendar_target_time.sql", "0027_seo_promotion.sql", "0034_calendar_schedule.sql", "0043_crewai_reports.sql", "0068_editorial_automation.sql", "0069_editorial_discovery.sql", "0070_editorial_ranking.sql", "0071_editorial_feedback.sql", "0072_topic_validation.sql", "0075_editorial_topic_flows.sql", "0076_editorial_research_drafting.sql", "0077_article_quality.sql", "0078_publication_lifecycle.sql", "0083_external_calendars.sql"]);
     expect((await seoTables()).length).toBe(18);
     await pg.close();
   });
