@@ -214,7 +214,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   // Email & notifications
   { id: "email-sender", label: "Sender & notifications", category: "email", description: "Who the site's email comes from, and the notifications it sends and who receives them.", keywords: ["sender", "from address", "reply-to", "notifications", "alerts", "recipients", "digest"] },
-  { id: "newsletter", label: "Newsletter", category: "email", description: "The signup box under articles, and the Mailchimp campaign a new post gets: none, a draft, or sent at once.", keywords: ["newsletter", "mailchimp", "subscribe", "signup", "email marketing", "campaign", "new post email"] },
+  { id: "newsletter", label: "Newsletter", category: "email", description: "The signup box after articles and on the homepage, and the Mailchimp campaign a new post gets: none, a draft, or sent at once.", keywords: ["newsletter", "mailchimp", "subscribe", "signup", "email marketing", "campaign", "new post email"] },
   { id: "web-push", label: "Browser notifications", category: "email", description: "Notify readers in their browser when a new post goes live: on or off, the push keys and the number of subscribed browsers.", keywords: ["push", "web push", "notifications", "browser notifications", "vapid", "service worker"] },
   { id: "email-test", label: "Test message", category: "email", description: "Send a test message to check delivery.", keywords: ["test email", "delivery"] },
 

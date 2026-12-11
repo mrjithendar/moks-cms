@@ -5,7 +5,7 @@
 
 The owner asked for email marketing and web notifications with Mailchimp, "no headache". D-187.
 
-- Readers: a **Get new posts** box under blog and news articles: email signup into a Mailchimp audience (double
+- Readers: a **Get new posts** box at the end of every article and on the homepage: email signup into a Mailchimp audience (double
   opt-in, Turnstile, rate limited, addresses never stored here) and a browser notification button that turns on and
   off again. Each part shows only while its switch is on.
 - On a blog or news post's first publication, job `post_announce` prepares a Mailchimp campaign (draft by default,
@@ -18,6 +18,8 @@ The owner asked for email marketing and web notifications with Mailchimp, "no he
 - Migration `0084_newsletter_web_push.sql` (+ rollback): `push_subscription`, `post_announcement`.
 - Docs: `docs/NEWSLETTER_PUSH.md`, `.env.example`, `docs/settings/environment.md`, user guide "Newsletter and browser
   notifications", `docs/PRIVACY.md`.
+- Also carries two fixes for `master` that #364 has too (same lines): the lint error in `ConnectedAccounts.tsx` and
+  the 405 on `GET/POST /mcp-calendar` in `internal-server.ts` that failed `tests/mcp-calendar-callbacks.test.ts`.
 - Tests: `tests/web-push.test.ts` (8), `tests/newsletter.test.ts` (11). **Not tried against a real Mailchimp account
   or in a real browser.** Requires manual configuration (Mailchimp API key, audience ID, reply-to).
 

@@ -3,7 +3,7 @@ import { mailchimpConfig, newsletterSettings, webPushSettings } from "@/lib/foll
 import { FollowForm } from "./FollowForm";
 
 /**
- * Server gate for "Get new posts" under an article (D-187): the newsletter signup when Admin → Email → Newsletter has
+ * Server gate for "Get new posts" at the end of every article and on the homepage (D-187): the newsletter signup when Admin → Email → Newsletter has
  * the signup box on and Mailchimp is connected (and a human check is available), and the browser notification button
  * when Admin → Email → Browser notifications is on. Nothing is rendered when both are off. A settings read that fails
  * hides the box rather than failing the page. Only the VAPID public key reaches the browser.
@@ -28,7 +28,7 @@ async function followState(): Promise<{ siteKey: string | null; pushKey: string 
   }
 }
 
-export async function FollowBox() {
+export async function FollowBox({ placement = "article" }: { placement?: "article" | "home" }) {
   const state = await followState();
-  return state ? <FollowForm siteKey={state.siteKey} pushKey={state.pushKey} /> : null;
+  return state ? <FollowForm siteKey={state.siteKey} pushKey={state.pushKey} placement={placement} /> : null;
 }

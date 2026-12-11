@@ -26,7 +26,7 @@ function pushSupported() {
  * loaded only once the reader starts typing an address, so reading an article loads no third-party script. The
  * service worker is registered only when the reader turns notifications on (or already had them on).
  */
-export function FollowForm({ siteKey, pushKey }: { siteKey: string | null; pushKey: string | null }) {
+export function FollowForm({ siteKey, pushKey, placement = "article" }: { siteKey: string | null; pushKey: string | null; placement?: "article" | "home" }) {
   const { data: session } = authClient.useSession();
   const signedIn = Boolean(session?.user);
   const [engaged, setEngaged] = useState(false);
@@ -113,7 +113,7 @@ export function FollowForm({ siteKey, pushKey }: { siteKey: string | null; pushK
   const showPush = pushKey && push !== "unsupported";
 
   return (
-    <section aria-labelledby="follow-title" className="mt-12 rounded-2xl border border-line bg-surface-muted p-4 sm:p-6">
+    <section aria-labelledby="follow-title" className={`mt-12 rounded-2xl border border-line bg-surface-muted p-4 sm:p-6 ${placement === "home" ? "mb-12" : ""}`}>
       <h2 id="follow-title" className="text-lg font-semibold text-fg">
         Get new posts
       </h2>

@@ -1,6 +1,6 @@
 # Newsletter (Mailchimp) and browser notifications (D-187)
 
-Readers can follow the site two ways, from a **Get new posts** box under every blog and news article:
+Readers can follow the site two ways, from a **Get new posts** box at the end of every article (blog, news and projects) and on the homepage:
 
 - **Email newsletter, through Mailchimp.** The reader types an address; Mailchimp emails a confirmation link (double
   opt-in) and only confirmed addresses get campaigns. Addresses live in Mailchimp only: this site never stores them
@@ -22,7 +22,7 @@ it on.
 2. **Admin → Settings → Integrations → Mailchimp:** paste the API key and the audience ID and save. The page shows the
    audience's name and member count when they work.
 3. **Admin → Settings → Email & notifications → Newsletter:**
-   - *Show the newsletter signup under articles*: on. The signup uses the same Turnstile human check as the contact
+   - *Show the newsletter signup after articles and on the homepage*: on. The signup uses the same Turnstile human check as the contact
      form, so Turnstile must be set up (it is on jithendar.com).
    - *When a new post goes live*: **Prepare a draft campaign** (default: you review and press Send in Mailchimp),
      **Send the campaign to all subscribers at once**, or **Do nothing in Mailchimp**.
