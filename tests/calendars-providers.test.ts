@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { googleProvider } from "@/lib/calendars/providers/google";
 import { caldavProvider } from "@/lib/calendars/providers/caldav";
 import { icsFeedProvider } from "@/lib/calendars/providers/ics-feed";
-import type { RawRequest } from "@/lib/calendars/providers/http";
+import type { RawRequest, RawResponse } from "@/lib/calendars/providers/http";
 import { CalendarProviderError } from "@/lib/calendars/types";
 
 /**
@@ -11,6 +11,7 @@ import { CalendarProviderError } from "@/lib/calendars/types";
  */
 
 const TZ = "Asia/Kolkata";
+const raw = (status: number, body = "", headers: Record<string, string> = {}): RawResponse => ({ status, headers, body });
 const json = (status: number, body: unknown) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 describe("Google Calendar", () => {
@@ -105,17 +106,17 @@ describe("CalDAV", () => {
     const store = new Map<string, string>();
     const request: RawRequest = async (url, init) => {
       if (init.method === "PUT") {
-        if (init.headers?.["If-None-Match"] === "*" && store.has(url)) return { status: 412, headers: {}, body: "" };
+        if (init.headers?.["If-None-Match"] === "*" && store.has(url)) return raw(412);
         store.set(url, init.body ?? "");
-        return { status: 201, headers: { etag: "\"e1\"" }, body: "" };
+        return raw(201, "", { etag: "\"e1\"" });
       }
-      if (init.method === "GET") return store.has(url) ? { status: 200, headers: { etag: "\"e1\"" }, body: store.get(url)! } : { status: 404, headers: {}, body: "" };
-      if (init.method === "DELETE") return { status: store.delete(url) ? 204 : 404, headers: {}, body: "" };
+      if (init.method === "GET") return store.has(url) ? raw(200, store.get(url)!, { etag: "\"e1\"" }) : raw(404);
+      if (init.method === "DELETE") return raw(store.delete(url) ? 204 : 404);
       if (init.method === "REPORT") {
         const body = [...store.entries()].map(([href, ics]) => `<d:response><d:href>${new URL(href).pathname}</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:calendar-data>${ics.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</c:calendar-data></d:prop></d:propstat></d:response>`).join("");
-        return { status: 207, headers: {}, body: multistatus(body) };
+        return raw(207, multistatus(body));
       }
-      return { status: 405, headers: {}, body: "" };
+      return raw(405);
     };
     const calId = "https://dav.example.com/calendars/me/editorial/";
     const cal = caldavProvider({ url: "https://dav.example.com/", username: "me", password: "pw" }, request, TZ);

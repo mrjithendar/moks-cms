@@ -193,10 +193,15 @@ export async function handleCallback(method: string, rawUrl: string, authorizati
   const url = new URL(rawUrl, "http://internal");
   if (!url.pathname.startsWith(PREFIX)) return { status: 404, body: { error: "not found", code: "not_found" } };
   const path = url.pathname.slice(PREFIX.length);
+  // A path can have one route per method (GET and POST /mcp-calendar): 405 only when no route of this method matches.
+  let otherMethod = false;
   for (const [m, re, fn] of ROUTES) {
     const match = re.exec(path);
     if (!match) continue;
-    if (m !== method) return { status: 405, body: { error: "method not allowed", code: "method" } };
+    if (m !== method) {
+      otherMethod = true;
+      continue;
+    }
     // The agent sends traceparent (seo-agent app/webapp.py): this callback becomes a span of the flow run's trace.
     const parent = propagation.extract(context.active(), headers);
     const route = routeName(re);
@@ -221,6 +226,7 @@ export async function handleCallback(method: string, rawUrl: string, authorizati
     const answer = await once.onceFor(await getDb(), { route: `${method} ${route}`, key, hash: once.requestHash(method, path, body), runId: header(headers, "x-flow-run-id") ?? null }, run);
     return { status: answer.status, body: answer.body };
   }
+  if (otherMethod) return { status: 405, body: { error: "method not allowed", code: "method" } };
   return { status: 404, body: { error: "not found", code: "not_found" } };
 }
 
