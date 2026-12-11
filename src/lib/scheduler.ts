@@ -51,6 +51,20 @@ export async function workerTick(now = new Date()) {
   await seoDraftTick(now);
   await seoScheduleTick(now);
   await retentionTick(now);
+  await calendarSyncTick();
+}
+
+/** D-186: two-way sync with the connected calendar, every few minutes (one replica claims each round). */
+async function calendarSyncTick() {
+  try {
+    const { calendarSyncTick: tick } = await import("./calendars/sync");
+    const r = await tick();
+    if (r && (r.created || r.updated || r.deleted || r.movedHere || r.clearedHere || r.newItems || r.errors.length)) {
+      log.info("calendar sync", { operation: "calendar_sync", created: r.created, updated: r.updated, deleted: r.deleted, movedHere: r.movedHere, clearedHere: r.clearedHere, newItems: r.newItems, errors: r.errors.length });
+    }
+  } catch (error) {
+    log.warn("calendar sync failed", { operation: "calendar_sync", err: error });
+  }
 }
 
 const retentionState = globalThis as unknown as { __retentionDay?: string };
