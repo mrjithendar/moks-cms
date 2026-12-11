@@ -177,6 +177,20 @@ const CHECKS: Record<string, (c: Ctx) => Promise<Partial0>> = {
     if (p.lastError) return { state: "down", detail: `The last test failed: ${p.lastError}`, lastSuccessAt: null, testable: false, facts };
     return { state: p.testedAt ? "ok" : "configured", detail: p.testedAt ? `${providerLabels[e.active]}; a test message went out.` : `${providerLabels[e.active]}; not tested yet (Email & notifications → Test message).`, lastSuccessAt: p.testedAt, testable: false, facts };
   },
+  async mailchimp({ env }) {
+    const { mailchimpConfig, newsletterSettings } = await import("./follow/config");
+    const cfg = mailchimpConfig(env);
+    if (!cfg) return set(env.MAILCHIMP_API_KEY) || set(env.MAILCHIMP_AUDIENCE_ID) ? { state: "degraded", detail: "Needs both a valid API key and an audience ID.", lastSuccessAt: null, testable: false } : notConfigured("No API key or audience.");
+    const n = newsletterSettings(env, "");
+    const facts = [
+      { label: "Data centre", value: cfg.dataCenter },
+      { label: "Signup box", value: n.signup ? "on" : "off" },
+      { label: "New posts", value: n.campaigns === "send" ? "campaign sent" : n.campaigns === "draft" ? "draft campaign" : "nothing" },
+    ];
+    const db = await getDb();
+    const [r] = rowsOf<{ last: string | null }>(await db.execute(sql`select max(done_at)::text as last from post_announcement where email_status in ('draft', 'sent')`));
+    return { state: "configured", detail: n.campaigns !== "off" && !n.replyTo ? "Set; campaigns need a reply-to address (Newsletter)." : "API key and audience set.", lastSuccessAt: iso(r?.last), testable: false, facts };
+  },
   async razorpay({ env }) {
     const { razorpayKeys } = await import("./razorpay");
     const k = razorpayKeys(env);

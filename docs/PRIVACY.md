@@ -121,6 +121,12 @@ time, so a new such column is covered without a change here).
 address: only a daily-rotating hash of the IP, for `ASK_BLOG_RETENTION_DAYS`), and page views and analytics (counted
 per page).
 
+**Newsletter and browser notifications (D-187).** Newsletter addresses are kept in Mailchimp, not in this database:
+a person unsubscribes with the link in any newsletter email, and a request to export or erase them is handled in
+Mailchimp (Audience → the contact → Delete permanently). Browser notification subscriptions (`push_subscription`)
+hold only the browser's push endpoint and keys, with no account, address or IP, so they are not linked to a person;
+the reader turns them off with the same button or in the browser.
+
 ## Known limits
 
 - **Backups.** Backups made before an erasure still hold the data until they are rotated out. Restoring one brings
