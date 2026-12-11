@@ -327,6 +327,19 @@ export const INTEGRATIONS_CATALOGUE: IntegrationDef[] = [
     credentials: "Keys saved here (encrypted); SMTP_URL in the deployment until a provider is saved.",
   },
   {
+    id: "mailchimp",
+    name: "Mailchimp",
+    group: "infrastructure",
+    description: "The newsletter: readers' signups (Mailchimp's double opt-in) and a campaign for each new post, a draft or sent.",
+    configure: [
+      { label: "API key and audience", section: "mailchimp" },
+      { label: "Newsletter settings", section: "newsletter" },
+    ],
+    credentials: "An API key and audience ID, saved here (key encrypted) or in the deployment (MAILCHIMP_API_KEY, MAILCHIMP_AUDIENCE_ID).",
+    access: "A Mailchimp API key (full account access: Mailchimp keys have no scopes); use an account with only this audience if that matters.",
+    docs: "https://mailchimp.com/developer/marketing/api/",
+  },
+  {
     id: "razorpay",
     name: "Razorpay",
     group: "infrastructure",
@@ -404,7 +417,7 @@ export const CATEGORY_INTEGRATIONS: Partial<Record<SettingsCategoryId, string[]>
   editorial: ["litellm", "seo-agent", "x-api", "gsc", "ga4", "dataforseo", "rag", "reddit", "content-sources"],
   "ai-seo": ["litellm", "seo-agent", "rag", "embeddings", "gsc", "ga4", "pagespeed"],
   access: ["google-sign-in", "github-sign-in", "turnstile"],
-  email: ["email"],
+  email: ["email", "mailchimp"],
   storage: ["media-storage", "cloudflare-stream", "mux", "bunny-stream"],
   payments: ["razorpay", "calcom"],
   practice: ["practice-executor", "litellm"],

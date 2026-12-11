@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AskBlog } from "@/components/ask/AskBlog";
+import { FollowBox } from "@/components/follow/FollowBox";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -264,6 +265,8 @@ export async function ArticleView({
             {a.share.enabled && a.share.networks.length > 0 && <ShareLinks url={canonicalFor(article)} title={fm.title} networks={a.share.networks} />}
 
             {!article.preview && <AskBlog placement="articles" />}
+
+            {!article.preview && <FollowBox />}
 
             {!article.preview && <ArticleEngagement collection={collection} slug={article.slug} />}
             {!article.preview && ads?.slots.articleEnd && <AdSlot client={ads.client} slot={ads.slots.articleEnd} test={ads.test} />}

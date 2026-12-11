@@ -12,6 +12,7 @@ import ResearchChecksSection from "./research-checks";
 import TopicValidationSection from "./topic-validation";
 import DraftImagesSection from "./draft-images";
 import { EmailProviderSection, EmailTestSection } from "./email";
+import { MailchimpSection, NewsletterSection, WebPushSection } from "./follow";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
 import LiteLlmSection from "./litellm";
@@ -98,6 +99,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   mux: { render: runtimeSection("mux") },
   "bunny-stream": { render: runtimeSection("bunny-stream") },
   email: { render: EmailProviderSection },
+  mailchimp: { render: MailchimpSection },
   razorpay: { render: RazorpaySection },
   calcom: { render: CalcomSection },
   social: { render: SocialSection },
@@ -112,6 +114,8 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   // Email & notifications
   "email-sender": { render: EmailSenderSection, ownHeading: true },
   "email-test": { render: EmailTestSection, ownHeading: true },
+  newsletter: { render: NewsletterSection, ownHeading: true },
+  "web-push": { render: WebPushSection, ownHeading: true },
 
   // Media & storage
   "video-destinations": { render: runtimeSection("video-destinations"), ownHeading: true },

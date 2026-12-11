@@ -323,6 +323,8 @@ async function afterChange(before: PostRow | null, after: PostRow | null, opts: 
   // them too, but pings no search engine and syncs nothing to moks-rag.
   const live = [before, after].filter((r): r is PostRow => r !== null && visiblePath(r) !== null);
   const pinMoved = before !== null && after !== null && pinChanged(before, after);
+  // D-187: the first time a blog or news post goes live, its newsletter campaign and browser notification are queued.
+  await (await import("./follow/announce")).queueAnnouncement(before, after);
   if ((visible || pinMoved) && live.length) queueCdnPurge({ posts: live.map((r) => ({ collection: r.collection, slug: r.slug, category: r.category, tags: r.tags, authorId: r.authorId })) });
   // moks-rag (lib/rag/sync.ts): both addresses when it was or is now in the collection; the job, in the background,
   // indexes what readers see there or removes it. Draft saves queue nothing.
