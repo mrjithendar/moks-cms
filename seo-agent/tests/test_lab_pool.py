@@ -30,6 +30,14 @@ ALL = tuple(POOL)
         ("kcadm.sh get realms", ["keycloak"]),
         ("gcloud pubsub topics create t && gcloud firestore indexes list", ["gcp-pubsub", "gcp-firestore"]),
         ("curl localhost:8080  # lab:emulators=keycloak,opensearch", ["opensearch", "keycloak"]),
+        ("rabbitmqadmin list queues", ["rabbitmq"]),
+        ("python3 -c 'import pika'", ["rabbitmq"]),
+        ("nats pub greet hi", ["nats"]),
+        ("clickhouse-client -q 'select 1'", ["clickhouse"]),
+        ("curl $DEX_ISSUER/.well-known/openid-configuration", ["dex"]),
+        ("ldapsearch -x -H $LDAP_URI -b $LDAP_BASE_DN", ["openldap"]),
+        ("curl -s $PROMETHEUS_URL/api/v1/query?query=up", ["prometheus"]),
+        ("telemetrygen traces --otlp-insecure", ["otel-collector"]),
         ("ls -la", []),
     ],
 )
@@ -81,7 +89,7 @@ class _Fake(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(out)
 
-    do_GET = do_POST = do_DELETE = _do
+    do_GET = do_POST = do_DELETE = do_PUT = _do
 
 
 @pytest.fixture
@@ -206,3 +214,87 @@ async def test_a_cloud_call_runs_on_the_pool_when_its_emulator_is_on(web, monkey
     assert ran == ["aws s3 ls"]  # the gcloud call has no emulator on: still "can't verify"
     assert flags["aws s3 ls"] == "Verified on emulator, not the real service: localstack"
     assert flags["gcloud compute instances list"].startswith("Can't verify in the lab")
+
+
+def test_the_new_emulators_get_a_space_named_for_the_run() -> None:
+    env = pool_env(["rabbitmq", "nats", "clickhouse", "dex", "openldap", "prometheus", "otel-collector"], "r1", "jithendar")
+    assert env["AMQP_URL"] == "amqp://lab:lab@lab-pool-rabbitmq.jithendar.svc.cluster.local:5672/lab-r1"
+    assert env["LAB_SUBJECT_PREFIX"] == "lab.r1." and env["CLICKHOUSE_DATABASE"] == "lab_r1"
+    assert env["OIDC_ISSUER"] == "http://lab-pool-dex.jithendar.svc.cluster.local:5556/dex"
+    assert env["LDAP_BASE_DN"] == "ou=lab-r1,dc=lab,dc=local" and env["LAB_RUN_LABEL"] == 'lab_run="r1"'
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://lab-pool-otel.jithendar.svc.cluster.local:4318"
+    assert env["OTEL_RESOURCE_ATTRIBUTES"] == "lab.run=r1"
+
+
+def test_rabbitmq_clickhouse_and_prometheus_lose_only_the_runs_data(fake: str) -> None:
+    env = {
+        "RABBITMQ_MANAGEMENT_URL": f"http://{fake}", "RABBITMQ_VHOST": "lab-r1", "RABBITMQ_USER": "lab", "RABBITMQ_PASSWORD": "lab",
+        "CLICKHOUSE_URL": f"http://{fake}", "CLICKHOUSE_USER": "lab", "CLICKHOUSE_PASSWORD": "lab", "CLICKHOUSE_DATABASE": "lab_r1",
+        "PROMETHEUS_URL": f"http://{fake}", "LAB_RUN_LABEL": 'lab_run="r1"',
+    }
+    _Fake.routes = {("PUT", "/api/vhosts/lab-r1"): (201, b""), ("PUT", "/api/permissions/lab-r1/lab"): (201, b"")}
+    assert setup(["rabbitmq", "clickhouse"], env) == []
+    assert cleanup(["rabbitmq", "clickhouse", "prometheus"], env) == []
+    calls = [(m, p.split("?")[0]) for m, p, _ in _Fake.calls]
+    assert ("PUT", "/api/vhosts/lab-r1") in calls and ("DELETE", "/api/vhosts/lab-r1") in calls
+    sql = [b.strip() for m, p, b in _Fake.calls if m == "POST" and p == "/"]
+    assert sql == ["CREATE DATABASE IF NOT EXISTS lab_r1", "DROP DATABASE IF EXISTS lab_r1 SYNC"]
+    prom = next(p for m, p, _ in _Fake.calls if "delete_series" in p)
+    assert "lab_run%3D%22r1%22" in prom
+    with pytest.raises(ValueError):
+        lab_pool._ident("x; DROP DATABASE default")
+
+
+def test_openldap_gets_an_ou_per_run_and_loses_its_whole_subtree() -> None:
+    from app.execution.lab_pool import _int, _read_tlv, _str, _tlv
+
+    ops: list[tuple[int, bytes]] = []
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(2)
+    tree = ["ou=lab-r1,dc=lab,dc=local", "cn=a,ou=lab-r1,dc=lab,dc=local"]
+
+    def reply(conn: socket.socket, mid: int, tag: int, body: bytes) -> None:
+        conn.sendall(_tlv(0x30, _int(mid) + _tlv(tag, body)))
+
+    def serve() -> None:
+        for _ in range(2):
+            conn, _ = srv.accept()
+            with conn:
+                buf = b""
+                while True:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    buf += chunk
+                    while len(buf) >= 2 and len(buf) >= 2 + buf[1]:
+                        _, msg, end = _read_tlv(buf, 0)
+                        buf = buf[end:]
+                        _, mid, j = _read_tlv(msg, 0)
+                        tag, op, _ = _read_tlv(msg, j)
+                        n = int.from_bytes(mid, "big")
+                        ops.append((tag, op))
+                        ok = _int(0, 0x0A) + _str("") + _str("")
+                        if tag == 0x60:
+                            reply(conn, n, 0x61, ok)
+                        elif tag == 0x68:
+                            reply(conn, n, 0x69, ok)
+                        elif tag == 0x63:
+                            for dn in tree:
+                                reply(conn, n, 0x64, _str(dn) + _tlv(0x30, b""))
+                            reply(conn, n, 0x65, ok)
+                        elif tag == 0x4A:
+                            reply(conn, n, 0x6B, ok)
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    env = {"LDAP_URI": f"ldap://127.0.0.1:{srv.getsockname()[1]}", "LDAP_BASE_DN": tree[0], "LDAP_BIND_DN": "cn=admin,dc=lab,dc=local", "LDAP_BIND_PASSWORD": "admin"}
+    try:
+        assert setup(["openldap"], env) == [] and cleanup(["openldap"], env) == []
+    finally:
+        t.join(5)
+        srv.close()
+    tags = [tag for tag, _ in ops if tag != 0x42]
+    assert tags == [0x60, 0x68, 0x60, 0x63, 0x4A, 0x4A]
+    assert tree[0].encode() in ops[1][1]
+    assert [op for tag, op in ops if tag == 0x4A] == [tree[1].encode(), tree[0].encode()]  # leaves first

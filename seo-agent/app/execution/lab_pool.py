@@ -7,6 +7,13 @@ sandbox lab run, instead of starting in each run's pod (the light ones are per-r
     keycloak        OIDC / SAML identity provider             lab-pool-keycloak:8080
     gcp-pubsub      Google Cloud Pub/Sub emulator             lab-pool-gcp:8085
     gcp-firestore   Google Cloud Firestore emulator           lab-pool-gcp:8086
+    rabbitmq        AMQP 0-9-1 broker (management API)        lab-pool-rabbitmq:5672 (:15672)
+    nats            NATS (core, no JetStream)                 lab-pool-nats:4222
+    clickhouse      ClickHouse                                lab-pool-clickhouse:8123 (native :9000)
+    dex             OIDC provider (static client and user)    lab-pool-dex:5556
+    openldap        LDAP directory                            lab-pool-openldap:389
+    prometheus      Prometheus (remote write + OTLP in)       lab-pool-prometheus:9090
+    otel-collector  OpenTelemetry Collector (debug exporter)  lab-pool-otel:4317 (gRPC) / :4318 (HTTP)
 
 Off until the owner lists the emulators to use in SEO_LAB_POOL_EMULATORS (and scales their Deployments up in
 jithendar.com kubernetes/seo-agent-55-lab-pool.yaml): pool memory, the AWS default (moto sidecar or LocalStack) and
@@ -22,12 +29,20 @@ space is deleted when the run ends, by the lab runner in the run's own pod:
     keycloak        its own realm (KEYCLOAK_REALM), created before the command and deleted after
     gcp-pubsub      its own project (lab-<run>); topics and subscriptions deleted
     gcp-firestore   its own project (lab-<run>); documents deleted
+    rabbitmq        its own vhost (lab-<run>), created before the command and deleted after (D-240)
+    nats            subjects under LAB_SUBJECT_PREFIX (lab.<run>.); core NATS keeps nothing, so nothing to delete
+    clickhouse      its own database (lab_<run>), created before and dropped after
+    dex             nothing per run: one static client and user, memory storage (tokens expire)
+    openldap        its own OU (ou=lab-<run>,dc=lab,dc=local), created before and deleted with everything under it
+    prometheus      series a run writes carry LAB_RUN_LABEL (lab_run="<run>"); deleted through the admin API
+    otel-collector  nothing kept: it prints what it receives to its log
 
 Standard library only: the lab image runs this file too (app/lab_runner.py).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -94,6 +109,63 @@ POOL: dict[str, PoolEmulator] = {
             "gcp-firestore", "lab-pool-gcp",
             patterns=(r"\bgcloud\s+firestore\b", r"google\.cloud\s+import\s+firestore", r"\bfirestore\.Client\b"),
             env={"FIRESTORE_EMULATOR_HOST": "{host}:8086", "GOOGLE_CLOUD_PROJECT": "lab-{run}", "CLOUDSDK_CORE_PROJECT": "lab-{run}"},
+        ),
+        # D-240: the pool emulators D-238 left out. Test credentials only (lab/lab, admin/admin), set in their images.
+        PoolEmulator(
+            "rabbitmq", "lab-pool-rabbitmq",
+            commands=("rabbitmqadmin",),
+            patterns=(r"\bamqps?://", r"\bimport pika\b", r"\bpika\.", r"\brabbitmq", r":5672\b", r":15672\b"),
+            env={
+                "AMQP_URL": "amqp://lab:lab@{host}:5672/lab-{run}", "RABBITMQ_URL": "amqp://lab:lab@{host}:5672/lab-{run}",
+                "RABBITMQ_MANAGEMENT_URL": "http://{host}:15672", "RABBITMQ_VHOST": "lab-{run}",
+                "RABBITMQ_USER": "lab", "RABBITMQ_PASSWORD": "lab",
+            },
+        ),
+        PoolEmulator(
+            "nats", "lab-pool-nats",
+            commands=("nats",),
+            patterns=(r"\bnats://", r"\bimport nats\b", r":4222\b"),
+            env={"NATS_URL": "nats://{host}:4222", "LAB_SUBJECT_PREFIX": "lab.{run}."},
+        ),
+        PoolEmulator(
+            "clickhouse", "lab-pool-clickhouse",
+            commands=("clickhouse-client", "clickhouse"),
+            patterns=(r"\bclickhouse", r":8123\b"),
+            env={
+                "CLICKHOUSE_HOST": "{host}", "CLICKHOUSE_PORT": "9000", "CLICKHOUSE_URL": "http://{host}:8123",
+                "CLICKHOUSE_USER": "lab", "CLICKHOUSE_PASSWORD": "lab", "CLICKHOUSE_DATABASE": "lab_{run}",
+            },
+        ),
+        PoolEmulator(
+            "dex", "lab-pool-dex",
+            patterns=(r"\bdex\b", r"\$\{?(DEX|OIDC)_ISSUER", r"/dex/", r":5556\b"),
+            env={
+                "DEX_ISSUER": "http://{host}:5556/dex", "OIDC_ISSUER": "http://{host}:5556/dex",
+                "OIDC_CLIENT_ID": "lab", "OIDC_CLIENT_SECRET": "lab", "OIDC_USERNAME": "lab@example.com", "OIDC_PASSWORD": "lab",
+            },
+        ),
+        PoolEmulator(
+            "openldap", "lab-pool-openldap",
+            commands=("ldapsearch", "ldapadd", "ldapmodify", "ldapdelete", "ldapwhoami", "ldappasswd"),
+            patterns=(r"\bldaps?://", r"\bimport ldap3\b", r"\bldap3\.", r"\bopenldap"),
+            env={
+                "LDAP_URI": "ldap://{host}:389", "LDAP_BASE_DN": "ou=lab-{run},dc=lab,dc=local", "LDAP_ROOT_DN": "dc=lab,dc=local",
+                "LDAP_BIND_DN": "cn=admin,dc=lab,dc=local", "LDAP_BIND_PASSWORD": "admin",
+            },
+        ),
+        PoolEmulator(
+            "prometheus", "lab-pool-prometheus",
+            patterns=(r"\$\{?PROMETHEUS_URL", r":9090\b", r"/api/v1/(query|query_range|write|otlp|series|labels)\b"),
+            env={"PROMETHEUS_URL": "http://{host}:9090", "LAB_RUN_LABEL": 'lab_run="{run}"', "LAB_RUN_ID_LABEL": "{run}"},
+        ),
+        PoolEmulator(
+            "otel-collector", "lab-pool-otel",
+            commands=("telemetrygen", "otel-cli"),
+            patterns=(r"\bOTEL_EXPORTER_OTLP", r":431[78]\b", r"\botelcol\b", r"\bopentelemetry-instrument\b"),
+            env={
+                "OTEL_EXPORTER_OTLP_ENDPOINT": "http://{host}:4318", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+                "OTEL_RESOURCE_ATTRIBUTES": "lab.run={run}", "OTEL_SERVICE_NAME": "lab-{run}",
+            },
         ),
     )
 }
@@ -243,10 +315,206 @@ def _clean_firestore(env: dict[str, str]) -> None:
     _http("DELETE", f"http://{env['FIRESTORE_EMULATOR_HOST']}/emulator/v1/projects/{env['GOOGLE_CLOUD_PROJECT']}/databases/(default)/documents")
 
 
-SETUP: dict[str, Callable[[dict[str, str]], None]] = {"keycloak": _setup_keycloak}
+def _rabbit(env: dict[str, str], method: str, path: str, body: dict[str, str] | None = None) -> int:
+    auth = base64.b64encode(f"{env['RABBITMQ_USER']}:{env['RABBITMQ_PASSWORD']}".encode()).decode()
+    headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
+    status, _ = _http(method, env["RABBITMQ_MANAGEMENT_URL"].rstrip("/") + path, json.dumps(body).encode() if body is not None else None, headers)
+    return status
+
+
+def _setup_rabbitmq(env: dict[str, str]) -> None:
+    vhost = urllib.parse.quote(env["RABBITMQ_VHOST"], safe="")
+    for path, body in ((f"/api/vhosts/{vhost}", {}), (f"/api/permissions/{vhost}/{env['RABBITMQ_USER']}", {"configure": ".*", "write": ".*", "read": ".*"})):
+        status = _rabbit(env, "PUT", path, body)
+        if status not in (201, 204):
+            raise RuntimeError(f"rabbitmq {path}: HTTP {status}")
+
+
+def _clean_rabbitmq(env: dict[str, str]) -> None:
+    _rabbit(env, "DELETE", f"/api/vhosts/{urllib.parse.quote(env['RABBITMQ_VHOST'], safe='')}")
+
+
+def _clickhouse(env: dict[str, str], sql: str) -> None:
+    headers = {"X-ClickHouse-User": env["CLICKHOUSE_USER"], "X-ClickHouse-Key": env["CLICKHOUSE_PASSWORD"]}
+    status, body = _http("POST", env["CLICKHOUSE_URL"].rstrip("/") + "/", sql.encode(), headers)
+    if status != 200:
+        raise RuntimeError(f"clickhouse `{sql}`: HTTP {status} {body[:120]!r}")
+
+
+def _setup_clickhouse(env: dict[str, str]) -> None:
+    _clickhouse(env, f"CREATE DATABASE IF NOT EXISTS {_ident(env['CLICKHOUSE_DATABASE'])}")
+
+
+def _clean_clickhouse(env: dict[str, str]) -> None:
+    _clickhouse(env, f"DROP DATABASE IF EXISTS {_ident(env['CLICKHOUSE_DATABASE'])} SYNC")
+
+
+def _ident(name: str) -> str:
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        raise ValueError(f"not a plain identifier: {name!r}")
+    return name
+
+
+def _clean_prometheus(env: dict[str, str]) -> None:
+    base = env["PROMETHEUS_URL"].rstrip("/")
+    match = urllib.parse.quote("{" + env["LAB_RUN_LABEL"] + "}")
+    status, body = _http("POST", f"{base}/api/v1/admin/tsdb/delete_series?match[]={match}")
+    if status not in (200, 204):
+        raise RuntimeError(f"prometheus delete_series: HTTP {status} {body[:120]!r}")
+    _http("POST", f"{base}/api/v1/admin/tsdb/clean_tombstones")
+
+
+# --- A minimal LDAP v3 client (BER by hand: bind, add, search, delete), standard library only ----------------------
+
+
+def _ber_len(n: int) -> bytes:
+    if n < 0x80:
+        return bytes([n])
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(b)]) + b
+
+
+def _tlv(tag: int, content: bytes) -> bytes:
+    return bytes([tag]) + _ber_len(len(content)) + content
+
+
+def _int(n: int, tag: int = 0x02) -> bytes:
+    return _tlv(tag, n.to_bytes(max(1, (n.bit_length() + 8) // 8), "big", signed=True))
+
+
+def _str(s: str, tag: int = 0x04) -> bytes:
+    return _tlv(tag, s.encode())
+
+
+def _read_tlv(data: bytes, i: int) -> tuple[int, bytes, int]:
+    """(tag, content, next index) of the element at data[i]."""
+    tag, n = data[i], data[i + 1]
+    i += 2
+    if n & 0x80:
+        k = n & 0x7F
+        n, i = int.from_bytes(data[i : i + k], "big"), i + k
+    return tag, data[i : i + n], i + n
+
+
+class _Ldap:
+    def __init__(self, uri: str, timeout: float = 10):
+        hostport = uri.split("://", 1)[1].rstrip("/")
+        host, _, port = hostport.partition(":")
+        self.sock = socket.create_connection((host, int(port or 389)), timeout=timeout)
+        self.msg_id = 0
+        self.buf = b""
+
+    def _send(self, op: bytes) -> int:
+        self.msg_id += 1
+        self.sock.sendall(_tlv(0x30, _int(self.msg_id) + op))
+        return self.msg_id
+
+    def _take(self) -> bytes | None:
+        """One whole LDAPMessage's content from the buffer, or None until it has all arrived."""
+        if len(self.buf) < 2:
+            return None
+        n, head = self.buf[1], 2
+        if n & 0x80:
+            head += n & 0x7F
+            if len(self.buf) < head:
+                return None
+            n = int.from_bytes(self.buf[2:head], "big")
+        if len(self.buf) < head + n:
+            return None
+        content, self.buf = self.buf[head : head + n], self.buf[head + n :]
+        return content
+
+    def _recv(self) -> tuple[int, bytes]:
+        """The next message's protocolOp tag and content."""
+        while (content := self._take()) is None:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise RuntimeError("ldap: connection closed")
+            self.buf += chunk
+        _, _, j = _read_tlv(content, 0)  # messageID
+        op_tag, op, _ = _read_tlv(content, j)
+        return op_tag, op
+
+    @staticmethod
+    def _result(op: bytes) -> tuple[int, str]:
+        _, code, j = _read_tlv(op, 0)
+        _, _, j = _read_tlv(op, j)
+        _, msg, _ = _read_tlv(op, j)
+        return int.from_bytes(code, "big"), msg.decode(errors="replace")
+
+    def call(self, op: bytes, want: int, ok: tuple[int, ...] = (0,)) -> int:
+        self._send(op)
+        tag, content = self._recv()
+        code, msg = self._result(content)
+        if tag != want or code not in ok:
+            raise RuntimeError(f"ldap: result {code} {msg}".strip())
+        return code
+
+    def bind(self, dn: str, password: str) -> None:
+        self.call(_tlv(0x60, _int(3) + _str(dn) + _str(password, 0x80)), 0x61)
+
+    def add(self, dn: str, attrs: dict[str, list[str]], ok: tuple[int, ...] = (0,)) -> int:
+        body = b"".join(_tlv(0x30, _str(k) + _tlv(0x31, b"".join(_str(v) for v in vs))) for k, vs in attrs.items())
+        return self.call(_tlv(0x68, _str(dn) + _tlv(0x30, body)), 0x69, ok)
+
+    def delete(self, dn: str) -> None:
+        self.call(_str(dn, 0x4A), 0x6B, (0, 32))  # 32: already gone
+
+    def subtree(self, base: str) -> list[str]:
+        """Every DN at and under base (empty when base does not exist)."""
+        flt = _str("objectClass", 0x87)  # (objectClass=*)
+        req = _str(base) + _int(2, 0x0A) + _int(0, 0x0A) + _int(0) + _int(0) + _tlv(0x01, b"\x00") + flt + _tlv(0x30, _str("1.1"))
+        self._send(_tlv(0x63, req))
+        dns: list[str] = []
+        while True:
+            tag, content = self._recv()
+            if tag == 0x64:
+                _, dn, _ = _read_tlv(content, 0)
+                dns.append(dn.decode())
+            elif tag == 0x65:
+                code, msg = self._result(content)
+                if code not in (0, 32):
+                    raise RuntimeError(f"ldap search: result {code} {msg}".strip())
+                return dns
+
+    def close(self) -> None:
+        try:
+            self.sock.sendall(_tlv(0x30, _int(self.msg_id + 1) + bytes([0x42, 0])))
+        finally:
+            self.sock.close()
+
+
+def _ldap(env: dict[str, str]) -> _Ldap:
+    c = _Ldap(env["LDAP_URI"])
+    c.bind(env["LDAP_BIND_DN"], env["LDAP_BIND_PASSWORD"])
+    return c
+
+
+def _setup_openldap(env: dict[str, str]) -> None:
+    c = _ldap(env)
+    try:
+        ou = env["LDAP_BASE_DN"].split(",", 1)[0].split("=", 1)[1]
+        c.add(env["LDAP_BASE_DN"], {"objectClass": ["organizationalUnit"], "ou": [ou]}, ok=(0, 68))  # 68: already there
+    finally:
+        c.close()
+
+
+def _clean_openldap(env: dict[str, str]) -> None:
+    c = _ldap(env)
+    try:
+        for dn in sorted(c.subtree(env["LDAP_BASE_DN"]), key=lambda d: d.count(","), reverse=True):  # leaves first
+            c.delete(dn)
+    finally:
+        c.close()
+
+
+SETUP: dict[str, Callable[[dict[str, str]], None]] = {
+    "keycloak": _setup_keycloak, "rabbitmq": _setup_rabbitmq, "clickhouse": _setup_clickhouse, "openldap": _setup_openldap,
+}
 CLEANUP: dict[str, Callable[[dict[str, str]], None]] = {
     "localstack": _clean_localstack, "redpanda": _clean_redpanda, "opensearch": _clean_opensearch,
     "keycloak": _clean_keycloak, "gcp-pubsub": _clean_pubsub, "gcp-firestore": _clean_firestore,
+    "rabbitmq": _clean_rabbitmq, "clickhouse": _clean_clickhouse, "openldap": _clean_openldap, "prometheus": _clean_prometheus,
 }
 
 
