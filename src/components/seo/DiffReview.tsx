@@ -9,6 +9,7 @@ import { Dialog } from "@/components/admin/Dialog";
 import { Alert, Button, buttonClass } from "@/components/ui/form";
 import type { BaseSnapshot, Change, Flag } from "@/lib/seo-intel/changeset";
 import { changeDiff, serpPreview, summarize, type Seg } from "@/lib/seo-intel/diff-model";
+import { noteText, splitNotes } from "@/lib/seo-intel/note-kind";
 import { Badge, StatusBadge } from "./badges";
 
 export type SubmissionRow = { engine: string; status: string; requestedAt: string; responseCode: number | null; error: string | null; inspection: { coverageState?: string; verdict?: string; lastCrawlTime?: string } | null; kind: string };
@@ -98,14 +99,22 @@ function Serp({ title, description, url, label }: { title: string; description: 
   );
 }
 
+/** Flags to check first; the writer's notes for the editor (D-215) last, marked as information. */
 function FlagList({ flags }: { flags: Flag[] }) {
   if (!flags.length) return null;
+  const { check, writer } = splitNotes(flags);
   return (
     <ul className="mt-2 space-y-1">
-      {flags.map((f, i) => (
+      {check.map((f, i) => (
         <li key={i} className={`flex items-start gap-2 text-sm ${f.severity === "error" ? "text-red-800 dark:text-red-200" : "text-amber-900 dark:text-amber-200"}`}>
           <Badge t={f.severity === "error" ? "red" : "amber"}>{f.code === "needs_fact_check" ? "Needs fact check" : f.severity === "error" ? "Blocks approval" : "Check"}</Badge>
           <span>{f.message}</span>
+        </li>
+      ))}
+      {writer.map((f, i) => (
+        <li key={`w${i}`} className="flex items-start gap-2 text-sm text-fg-muted">
+          <Badge t="gray" title="For information: nothing to fix">Writer&apos;s note</Badge>
+          <span>{noteText(f.message)}</span>
         </li>
       ))}
     </ul>
