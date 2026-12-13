@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { decideTopic } from "@/lib/editorial/ranking";
-import { vouchForTopic } from "@/lib/editorial/topic-flows";
+import { editTopic, vouchForTopic } from "@/lib/editorial/topic-flows";
 import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 
@@ -14,13 +14,30 @@ export const dynamic = "force-dynamic";
  * - `validate`: validate_calendar_topic_flow validates it now (whatever its verdict so far); nothing is scheduled;
  * - `schedule`: schedule_topic_flow ranks it and gives it a calendar date (a valid topic only);
  * - `override` (Add anyway, with an optional reason): it counts as valid, then as `schedule`;
- * - `reject` (with an optional reason) / `restore` (back to new, validated again).
+ * - `reject` (with an optional reason) / `restore` (back to new, validated again);
+ * - `edit` (D-195, Topics → Edit: `title`, `description`, `then`): a person rewrites a topic not on the calendar, then
+ *   `validate` (back to new and validated now; valid → scheduled and drafted at once), `valid` (Mark valid: as
+ *   `override`, so it is scheduled and drafted now) or `save` (only the words).
  * `check` and `select` are the old names of `validate` and `schedule`.
  */
 export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, rate: { max: 60, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Topic not found.", 404, "not_found");
-  const b = parse(z.object({ action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select"]), reason: z.string().trim().max(300).default("") }), ctx.body ?? {});
-  const action = b.action === "check" ? "validate" : b.action === "select" ? "schedule" : b.action;
+  const b = parse(
+    z.object({
+      action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit"]),
+      reason: z.string().trim().max(300).default(""),
+      title: z.string().trim().min(5).max(200).optional(),
+      description: z.string().trim().max(2000).default(""),
+      then: z.enum(["validate", "valid", "save"]).default("validate"),
+    }),
+    ctx.body ?? {},
+  );
+  if (b.action === "edit") {
+    if (!b.title) throw new SeoApiError("A title of at least 5 characters is needed.", 400, "invalid");
+    await editTopic(id, { title: b.title, description: b.description }, { id: ctx.actor.id, label: ctx.actor.label }, { revalidate: b.then === "validate" });
+    if (b.then === "save") return json({ ok: true });
+  }
+  const action = b.action === "edit" ? (b.then === "valid" ? "override" : "validate") : b.action === "check" ? "validate" : b.action === "select" ? "schedule" : b.action;
   const start = async (flow: FlowName, inputs: Record<string, unknown>, what: string) => {
     try {
       const r = await kickoff(flow, inputs, { actor: ctx.actor.label });
@@ -32,7 +49,7 @@ export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, r
     }
   };
   if (action === "validate") return start("validate_calendar_topic_flow", { candidate_ids: [id], actor: ctx.actor.label }, "topic.validate");
-  if (action === "override") await vouchForTopic(id, b.reason, { id: ctx.actor.id, label: ctx.actor.label });
+  if (action === "override") await vouchForTopic(id, b.reason || (b.action === "edit" ? "edited and marked valid" : ""), { id: ctx.actor.id, label: ctx.actor.label });
   if (action === "schedule" || action === "override") {
     const [t] = rowsOf<{ status: string; validation_status: string }>(await (await getDb()).execute(sql`select status, validation_status from seo_topic_candidates where id = ${id}`));
     if (!t) throw new SeoApiError("Topic not found.", 404, "not_found");

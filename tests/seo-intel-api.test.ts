@@ -65,14 +65,24 @@ describe("SEO API behaviour", () => {
   const post = (url: string, body: unknown, origin = "https://jithendar.com") =>
     new Request(url, { method: "POST", headers: { origin, host: "jithendar.com", "content-type": "application/json" }, body: JSON.stringify(body) });
 
-  it("plans a calendar item against a keyword: the manual add and Keywords' Draft new article keep it as the target keyword (D-164)", async () => {
+  it("plans a calendar item against a keyword: the manual add (validated first, D-195) and Keywords' Draft new article keep it as the target keyword (D-164)", async () => {
     currentUser = as("admin");
     vi.stubEnv("SEO_ORCHESTRATOR", "legacy"); // no agent: adding an item never calls one
     const brief = async (id: string) => rowsOf<{ brief: Record<string, unknown> }>(await db.execute(sql`select brief from seo_editorial_calendar where id = ${id}`))[0]!.brief;
     const { POST: create } = await import("@/app/api/admin/seo/calendar/route");
+    // D-195: Add an item makes a topic to validate first (no agent here: the next validation run takes it); the keyword
+    // waits on the topic until its calendar entry is made (tests/editorial-topic-flows.test.ts follows it there).
     const made = await create(post("https://jithendar.com/api/admin/seo/calendar", { title: "Gateway API for ingress", primaryKeyword: "gateway api vs ingress" }));
     expect(made.status).toBe(201);
-    expect(await brief(((await made.json()) as { id: string }).id)).toMatchObject({ primaryKeyword: "gateway api vs ingress", source: "manual" });
+    const added = (await made.json()) as { candidateId: string; status: string; validationStatus: string; runId: string | null; message: string };
+    expect(added).toMatchObject({ status: "new", validationStatus: "new", runId: null });
+    expect(added.message).toContain("the next validation run takes it");
+    const [topic] = rowsOf<{ signals: { manual: Record<string, unknown> }; keywords: string[]; sources: { kind: string }[] }>(await db.execute(sql`select signals, keywords, sources from seo_topic_candidates where id = ${added.candidateId}`));
+    expect(topic!.signals.manual).toMatchObject({ primaryKeyword: "gateway api vs ingress" });
+    expect(topic!.sources).toEqual([{ kind: "manual", ref: expect.any(String) }]);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_editorial_calendar`))).toHaveLength(0);
+    // The same title again is refused with where it is.
+    expect((await create(post("https://jithendar.com/api/admin/seo/calendar", { title: "Gateway API for ingress" }))).status).toBe(409);
     const { POST: act } = await import("@/app/api/admin/seo/keywords/actions/route");
     const drafted = await act(post("https://jithendar.com/api/admin/seo/keywords/actions", { action: "draft_new_article", query: "helm chart testing", evidence: "position 14" }));
     expect(drafted.status).toBe(200);

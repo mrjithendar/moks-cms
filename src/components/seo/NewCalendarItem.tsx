@@ -10,7 +10,8 @@ type CategoryOption = { slug: string; label: string };
 const titleFor = (query: string) => (query.length >= 5 ? query.charAt(0).toUpperCase() + query.slice(1) : "");
 
 /**
- * The calendar's "Add an item" form. `keyword` (from Keywords → Plan in calendar, `?keyword=`) starts it with that
+ * The calendar's "Add an item" form. D-195: the topic is validated before it reaches the calendar (valid → its entry
+ * and draft; invalid → Editorial calendar → Topics → Invalid topics). `keyword` (from Keywords → Plan in calendar, `?keyword=`) starts it with that
  * query as the target keyword and a title made from it.
  */
 export function NewCalendarItem({ categories = [], today, keyword: planned = "" }: { categories?: CategoryOption[]; today?: string; keyword?: string }) {
@@ -60,7 +61,7 @@ export function NewCalendarItem({ categories = [], today, keyword: planned = "" 
               ...(keyword.trim() ? { primaryKeyword: keyword.trim() } : {}),
             }),
           });
-          const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; draft?: unknown; draftError?: string };
+          const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; message?: string };
           if (!res.ok) setMsg({ ok: false, text: [data.error, ...(data.issues ?? [])].filter(Boolean).join(" ") });
           else {
             setTitle("");
@@ -69,7 +70,8 @@ export function NewCalendarItem({ categories = [], today, keyword: planned = "" 
             setTime("");
             setNotes("");
             setKeyword("");
-            setMsg({ ok: true, text: data.draftError ?? (data.draft ? "Added. Draft and featured image are being generated, and the post will auto-schedule for your chosen slot." : "Added.") });
+            // D-195: the topic is validated first; valid → calendar entry and draft, invalid → Topics → Invalid topics.
+            setMsg({ ok: true, text: data.message ?? "Added. It is being validated." });
             router.refresh();
           }
         } catch {
@@ -108,7 +110,7 @@ export function NewCalendarItem({ categories = [], today, keyword: planned = "" 
         <textarea className={`${input} min-h-20 py-2`} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Angle, target audience, or first-hand observations to include" />
       </label>
       <div className="flex items-center gap-3 sm:col-span-3">
-        <Button type="submit" size="sm" loading={busy}>Add to calendar</Button>
+        <Button type="submit" size="sm" loading={busy}>Add and validate</Button>
         {msg && <span role={msg.ok ? "status" : "alert"} className={`text-xs ${msg.ok ? "text-fg-muted" : "text-red-700 dark:text-red-300"}`}>{msg.text}</span>}
       </div>
     </form>

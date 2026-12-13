@@ -197,6 +197,77 @@ describe("validation results", () => {
   });
 });
 
+describe("topics a person adds or edits (D-195)", () => {
+  const admin = { id: "admin", label: "admin@example.com" };
+
+  it("validates a topic added by hand; once valid it is scheduled at once on the chosen date with its own title, keyword and notes, and drafted", async () => {
+    const added = await flows.addManualTopic({ title: "Gateway API for ingress on k3s", targetDate: "2027-06-18", targetTime: "11:30", category: "kubernetes", notes: "Use our own cluster.", primaryKeyword: "gateway api vs ingress" }, admin, NOW);
+    expect(added).toMatchObject({ status: "new", validationStatus: "new", reason: null });
+    const claimed = await claim("run-m", 10, [added.candidateId]);
+    expect(claimed.topics.map((t: { id: string }) => t.id)).toEqual([added.candidateId]);
+    const started: Record<string, unknown>[] = [];
+    const r = await flows.validationResultCallback({ runId: "run-m", results: [valid(added.candidateId, { improvedTitle: "A title the validator prefers" })] }, NOW, { kickoff: async (_f, inputs) => (started.push(inputs), { run_id: "sched-1" }) });
+    expect(r.scheduling).toEqual({ candidateIds: [added.candidateId], runId: "sched-1" });
+    expect(started).toEqual([{ candidate_ids: [added.candidateId], actor: "editorial-automation" }]);
+    // schedule_topic_flow for that one topic: its own title, never refused for its category, then committed.
+    await ranking.saveRankingSettings({ categories: { allowed: ["news-only"], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    const cands = await flows.scheduleCandidatesCallback({ runId: "s", candidateIds: [added.candidateId] }, NOW);
+    expect(cands.topics[0]).toMatchObject({ title: "Gateway API for ingress on k3s", category: "kubernetes", allowed: true, vouched: true });
+    const c = await commit("s", [added.candidateId], [added.candidateId]);
+    expect(c.scheduled).toEqual([expect.objectContaining({ candidateId: added.candidateId, targetDate: "2027-06-18", targetTime: "11:30" })]);
+    const [item] = rowsOf<{ title: string; category: string; brief: Record<string, unknown> }>(await db.execute(sql`select title, category, brief from seo_editorial_calendar where id = ${c.scheduled[0]!.calendarId}`));
+    expect(item).toMatchObject({ title: "Gateway API for ingress on k3s", category: "kubernetes" });
+    expect(item!.brief).toMatchObject({ source: "manual", primaryKeyword: "gateway api vs ingress", topic: { candidateId: added.candidateId } });
+    expect(String(item!.brief.notes)).toContain("Use our own cluster.");
+    // Drafting is attempted for a person's topic even with Research first off.
+    expect(c.drafting.map((d: { calendarId: string }) => d.calendarId)).toEqual([c.scheduled[0]!.calendarId]);
+  });
+
+  it("puts a hand-added topic that repeats the calendar under Invalid at once, and refuses the same title twice", async () => {
+    await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('Terraform state locking with DynamoDB explained', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
+    const added = await flows.addManualTopic({ title: "Terraform state locking with DynamoDB" }, admin, NOW);
+    expect(added).toMatchObject({ status: "rejected", validationStatus: "invalid" });
+    expect(added.reason).toContain("Repeats “Terraform state locking with DynamoDB explained”");
+    expect((await discovery.listCandidates({ validationStatus: "invalid" })).map((t) => t.id)).toEqual([added.candidateId]);
+    await expect(flows.addManualTopic({ title: "Terraform state locking with DynamoDB" }, admin, NOW)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("lets a person edit an invalid topic and send it back to validation, keeping the words it was found with", async () => {
+    const [id] = await seed(1);
+    await claim("run-a");
+    await result("run-a", [{ ...valid(id!), outcome: "invalid", explanation: "Too vague." }]);
+    expect(await topic(id!)).toMatchObject({ status: "rejected", validation_status: "invalid" });
+    await flows.editTopic(id!, { title: "Kubernetes 1.36: migrating off in-tree volume plugins", description: "A checklist." }, admin, { revalidate: true }, NOW);
+    const t = rowsOf<Row & { signals: { edited: { original: { title: string } } } }>(await db.execute(sql`select * from seo_topic_candidates where id = ${id}`))[0]!;
+    expect(t).toMatchObject({ title: "Kubernetes 1.36: migrating off in-tree volume plugins", summary: "A checklist.", status: "new", validation_status: "new", improved_title: null, validation_attempts: 0 });
+    expect(t.signals.edited.original.title).toBe(TITLES[0]);
+    // Valid now: scheduled at once, as a person's topic.
+    await claim("run-b", 10, [id!]);
+    const r = await flows.validationResultCallback({ runId: "run-b", results: [valid(id!)] }, NOW, { kickoff: async () => ({ run_id: "sched-2" }) });
+    expect(r.scheduling).toMatchObject({ candidateIds: [id], runId: "sched-2" });
+    // A topic on the calendar cannot be edited.
+    await commit("s", [id!], [id!]);
+    await expect(flows.editTopic(id!, { title: "Another title here", description: "" }, admin, {}, NOW)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("keeps a discovered topic's validation as before: valid waits for the ranking run, nothing is started", async () => {
+    const [id] = await seed(1);
+    await claim("run-a");
+    let started = 0;
+    const r = await flows.validationResultCallback({ runId: "run-a", results: [valid(id!)] }, NOW, { kickoff: async () => (started++, { run_id: "x" }) });
+    expect(r.scheduling).toBeUndefined();
+    expect(started).toBe(0);
+  });
+
+  it("says why when scheduling cannot start: the topic stays valid for the next run", async () => {
+    const added = await flows.addManualTopic({ title: "Cilium Gateway API with mTLS" }, admin, NOW);
+    await claim("run-c", 10, [added.candidateId]);
+    const r = await flows.validationResultCallback({ runId: "run-c", results: [valid(added.candidateId)] }, NOW, { kickoff: async () => { throw new Error("agent down"); } });
+    expect(r.scheduling).toEqual({ candidateIds: [added.candidateId], runId: null, error: "agent down" });
+    expect(await topic(added.candidateId)).toMatchObject({ status: "new", validation_status: "valid" });
+  });
+});
+
 // --- Scheduling ------------------------------------------------------------------------------------------------------
 
 async function validTopics(n: number) {

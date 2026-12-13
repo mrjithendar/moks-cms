@@ -292,7 +292,7 @@ async function articleAt(db: Db, path: string | undefined): Promise<(ArticleRef 
  * - held / failed: stays new; recovered by a later run (claimable()).
  * The original title and summary are never changed. Returns each topic's stored outcome.
  */
-export async function validationResultCallback(raw: unknown, now = new Date()) {
+export async function validationResultCallback(raw: unknown, now = new Date(), deps: { kickoff?: (flow: "schedule_topic_flow", inputs: Record<string, unknown>) => Promise<{ run_id: string }> } = {}) {
   const p = resultBody.safeParse(raw ?? {});
   if (!p.success) throw invalid(p.error);
   const { runId, results } = p.data;
@@ -302,6 +302,8 @@ export async function validationResultCallback(raw: unknown, now = new Date()) {
   let sc: Awaited<ReturnType<typeof loadSearchConsole>> | null = null;
   let articles: Map<string, ArticleRef> | null = null;
   const out: { candidateId: string; stored: boolean; outcome: string; status: string | null; recommendationId: string | null; reason: string }[] = [];
+  /** Valid topics a person added or edited: scheduled (and drafted) at once, D-195. */
+  const mine: string[] = [];
   for (const b of results) {
     const [t] = rowsOf<TopicRow & { validation_claimed_by: string | null }>(await db.execute(sql`select * from seo_topic_candidates where id = ${b.candidateId}`));
     if (!t || t.validation_claimed_by !== runId || t.status !== "new") {
@@ -386,10 +388,29 @@ export async function validationResultCallback(raw: unknown, now = new Date()) {
       if (status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { recommendationId, article: target?.path ?? verdict?.target?.path ?? null, runId });
     }
     if (done.length) recordEditorialTopicValidation(outcome);
+    if (done.length && outcome === "valid" && status === "new" && personsTopic(t)) mine.push(t.id);
     out.push({ candidateId: t.id, stored: done.length > 0, outcome, status: done.length ? status : t.status, recommendationId, reason });
   }
+  const scheduling = mine.length ? await scheduleNow(mine, deps.kickoff) : null;
   const [v] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_topic_candidates where status = 'new' and validation_status = 'valid' and calendar_id is null`));
-  return { results: out, validUnscheduled: Number(v?.n ?? 0) };
+  return { results: out, validUnscheduled: Number(v?.n ?? 0), ...(scheduling ? { scheduling } : {}) };
+}
+
+/**
+ * D-195: a topic a person added or edited is scheduled as soon as it is valid: schedule_topic_flow for just those topics
+ * (it gives them a calendar entry and starts the draft). When the agent cannot start it, the topics stay valid and the
+ * next scheduling run takes them; nothing is lost.
+ */
+async function scheduleNow(candidateIds: string[], start?: (flow: "schedule_topic_flow", inputs: Record<string, unknown>) => Promise<{ run_id: string }>): Promise<{ candidateIds: string[]; runId: string | null; error?: string }> {
+  try {
+    start ??= async (flow, inputs) => (await import("../seo-agent/client")).kickoff(flow, inputs, { actor: "editorial-automation" });
+    const r = await start("schedule_topic_flow", { candidate_ids: candidateIds.slice(0, 20), actor: "editorial-automation" });
+    log.info("person's topics valid: scheduling now", { operation: "editorial_validation", outcome: `${candidateIds.length} topics`, runId: r.run_id });
+    return { candidateIds, runId: r.run_id };
+  } catch (err) {
+    log.warn("person's topics valid but scheduling did not start", { operation: "editorial_validation", err });
+    return { candidateIds, runId: null, error: (err instanceof Error ? err.message : String(err)).slice(0, 300) };
+  }
 }
 
 /**
@@ -408,6 +429,106 @@ export async function vouchForTopic(id: string, reason: string, actor: { id: str
   );
   if (!done.length) throw new CallbackError("That topic cannot be added now.", 409, "conflict");
   await audit({ id: actor.id, label: actor.label }, "editorial.topic.override", id, { reason: reason || null });
+}
+
+// --- Topics a person adds or edits (D-195) ---------------------------------------------------------------------------
+
+/**
+ * What a person asked for when adding a topic by hand (Editorial calendar → Add an item): kept on the topic as
+ * signals.manual, so the calendar entry it gets once valid has the date, time, category, keyword and notes they chose.
+ */
+export type ManualRequest = { by: string; at: string; targetDate?: string; targetTime?: string; category?: string; notes?: string; primaryKeyword?: string };
+export const MANUAL_SOURCE = "manual";
+
+export function manualOf(t: { signals: Record<string, unknown> | null }): ManualRequest | null {
+  const m = t.signals?.manual;
+  return m && typeof m === "object" && !Array.isArray(m) ? (m as ManualRequest) : null;
+}
+
+/**
+ * A person chose this topic's words: added it by hand, or edited it (Topics → Edit). It keeps its title as written, is
+ * scheduled as soon as it is valid (not left to the next ranking run's cap), and its category is never refused.
+ */
+export function personsTopic(t: { signals: Record<string, unknown> | null }): boolean {
+  return Boolean(manualOf(t) || (t.signals?.edited && typeof t.signals.edited === "object"));
+}
+
+/** A person decided this topic: added or edited it, or vouched for it (Add anyway / Mark valid). */
+export function chosenByPerson(t: { signals: Record<string, unknown> | null; validation?: Record<string, unknown> | null }): boolean {
+  return personsTopic(t) || Boolean(t.validation?.override);
+}
+
+/**
+ * D-195: Add an item no longer writes the calendar directly. The topic is stored in seo_topic_candidates (source
+ * manual) and validated like a discovered one: valid → a calendar entry on the chosen date (or the next free slot) and
+ * its draft; invalid → Topics → Invalid, where a person can edit it and validate it again or mark it valid. A title
+ * that repeats an open calendar entry or a recent article is invalid at once (no model call). A title already among the
+ * topics is refused (409) with where it is.
+ */
+export async function addManualTopic(
+  input: { title: string; category?: string; targetDate?: string; targetTime?: string; notes?: string; primaryKeyword?: string },
+  actor: { id: string | null; label: string },
+  now = new Date(),
+): Promise<{ candidateId: string; status: "new" | "rejected"; validationStatus: "new" | "invalid"; reason: string | null }> {
+  const db = await getDb();
+  const [{ topicFingerprint }, { isNearDuplicateTitle }] = await Promise.all([import("./x-api"), import("../seo-intel/editorial")]);
+  const fp = topicFingerprint(input.title);
+  const [existing] = rowsOf<{ id: string; status: string; validation_status: string }>(await db.execute(sql`select id, status, validation_status from seo_topic_candidates where fingerprint = ${fp} limit 1`));
+  if (existing) {
+    const where = existing.status === "scheduled" ? "on the calendar" : existing.validation_status === "invalid" ? "under Topics → Invalid" : `under Topics (${existing.status}, ${existing.validation_status})`;
+    throw new CallbackError(`This topic is already ${where}: edit it there.`, 409, "conflict");
+  }
+  const manual: ManualRequest = {
+    by: actor.label,
+    at: now.toISOString(),
+    ...(input.targetDate ? { targetDate: input.targetDate, ...(input.targetTime ? { targetTime: input.targetTime } : {}) } : {}),
+    ...(input.category ? { category: input.category } : {}),
+    ...(input.notes ? { notes: input.notes } : {}),
+    ...(input.primaryKeyword ? { primaryKeyword: input.primaryKeyword } : {}),
+  };
+  const dup = isNearDuplicateTitle(input.title, await takenTitles(db));
+  const reason = dup ? `Repeats “${dup}” (on the calendar, or published or scheduled in the last year).` : null;
+  const validation = dup ? { outcome: "invalid", reason, reasons: [reason], checks: [{ key: "duplicate", result: "fail", detail: reason }], at: now.toISOString(), by: "add-an-item" } : null;
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      insert into seo_topic_candidates (fingerprint, title, summary, keywords, category, time_sensitive, sources, signals, first_run_id, last_run_id, status, validation_status,
+        validation_explanation, validation, validated_at, decided_at)
+      values (${fp}, ${input.title}, ${input.notes ?? ""}, ${textArray(input.primaryKeyword ? [input.primaryKeyword] : [])}::text[], ${input.category ?? null}, false,
+        ${JSON.stringify([{ kind: MANUAL_SOURCE, ref: actor.label }])}::jsonb, ${JSON.stringify({ manual })}::jsonb, ${MANUAL_SOURCE}, ${MANUAL_SOURCE},
+        ${dup ? "rejected" : "new"}, ${dup ? "invalid" : "new"}, ${reason}, ${validation ? JSON.stringify(validation) : null}::jsonb,
+        ${dup ? now.toISOString() : null}::timestamptz, ${dup ? now.toISOString() : null}::timestamptz)
+      on conflict (fingerprint) do nothing returning id`),
+  );
+  if (!row) throw new CallbackError("This topic was just added: look under Topics.", 409, "conflict");
+  await audit({ id: actor.id, label: actor.label }, "editorial.topic.manual", row.id, { title: input.title, targetDate: input.targetDate ?? null, invalid: reason });
+  return { candidateId: row.id, status: dup ? "rejected" : "new", validationStatus: dup ? "invalid" : "new", reason };
+}
+
+/**
+ * Topics → Edit (D-195): a person rewrites a topic that is not on the calendar (any status but scheduled or expired) and,
+ * with `revalidate`, sends it back to be validated (new, attempts reset). The words found first are kept once in
+ * signals.edited.original; the validator's improved title and description are cleared so the person's words show.
+ */
+export async function editTopic(id: string, input: { title: string; description: string }, actor: { id: string | null; label: string }, opts: { revalidate?: boolean } = {}, now = new Date()): Promise<void> {
+  const db = await getDb();
+  const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
+  const [t] = rowsOf<{ title: string; summary: string; signals: Record<string, unknown> | null; status: string; validation_claimed_by: string | null; validation_claimed_at: string | null }>(
+    await db.execute(sql`select title, summary, signals, status, validation_claimed_by, validation_claimed_at from seo_topic_candidates where id = ${id}`),
+  );
+  if (!t) throw new CallbackError("Topic not found.", 404, "not_found");
+  if (!["new", "rejected", "routed"].includes(t.status)) throw new CallbackError(`This topic is ${t.status}: it cannot be edited now.`, 409, "conflict");
+  if (t.validation_claimed_by && t.validation_claimed_at && new Date(t.validation_claimed_at).toISOString() >= lease) throw new CallbackError("A validation run is looking at this topic now: try again when it has finished.", 409, "conflict");
+  const prev = (t.signals?.edited ?? null) as { original?: { title: string; summary: string } } | null;
+  const edited = { by: actor.label, at: now.toISOString(), original: prev?.original ?? { title: t.title, summary: t.summary } };
+  const done = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_topic_candidates set title = ${input.title}, summary = ${input.description}, improved_title = null, improved_description = null,
+        signals = jsonb_set(coalesce(signals, '{}'::jsonb), '{edited}', ${JSON.stringify(edited)}::jsonb), updated_at = now()
+        ${opts.revalidate ? sql`, status = 'new', validation_status = 'new', validation_attempts = 0, validation_error = null, decided_at = null, validation_claimed_by = null, validation_claimed_at = null` : sql``}
+      where id = ${id} and status in ('new', 'rejected', 'routed') returning id`),
+  );
+  if (!done.length) throw new CallbackError("This topic changed meanwhile: reload and try again.", 409, "conflict");
+  await audit({ id: actor.id, label: actor.label }, "editorial.topic.edit", id, { title: input.title, revalidate: Boolean(opts.revalidate) });
 }
 
 // --- Scheduling -----------------------------------------------------------------------------------------------------
@@ -442,15 +563,17 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
     topics: rows.map((t) => {
       const keywords = [...new Set([...asList(t.improved_keywords), ...asList(t.keywords)])];
       const signals = withoutHistory(t.signals);
-      const category = categoryOf({ category: t.category, title: t.title, keywords, signals }, cats);
+      const manual = manualOf(t);
+      const category = manual?.category ?? categoryOf({ category: t.category, title: t.title, keywords, signals }, cats);
       const v = (t.validation ?? {}) as { scores?: Record<string, number | null>; overlapPath?: string | null; override?: unknown };
       return {
         id: t.id,
-        title: t.improved_title || t.title,
+        title: personsTopic(t) ? t.title : t.improved_title || t.title,
         originalTitle: t.title,
         keywords,
         category,
-        allowed: !settings.categories.allowed.length || (category !== null && settings.categories.allowed.includes(category)),
+        // A person's own topic is never refused for its category (D-195).
+        allowed: chosenByPerson(t) || !settings.categories.allowed.length || (category !== null && settings.categories.allowed.includes(category)),
         timeSensitive: t.time_sensitive,
         signals,
         sourceKinds: [...new Set(sourcesOf(t.sources).map((s) => String(s.kind ?? "")))].filter(Boolean),
@@ -459,7 +582,7 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
         validationScore: t.validation_score === null ? null : Number(t.validation_score),
         scores: v.scores ?? {},
         overlapPath: v.overlapPath ?? null,
-        vouched: Boolean(v.override),
+        vouched: chosenByPerson(t),
         keywordMetrics: queriesOf(t.improved_title ?? t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m)).slice(0, 8),
       };
     }),
@@ -561,6 +684,8 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
   const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
   const noSlot: { candidateId: string; reason: string }[] = [];
+  /** Calendar entries of topics a person added or edited: drafted now whatever Research first says (D-195). */
+  const persons = new Set<string>();
   const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
   for (const id of want.filter((x) => claimed.has(x))) {
     const x = ranked.find((y) => y.candidateId === id);
@@ -570,24 +695,40 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         const [t] = rowsOf<TopicRow & { schedule_claimed_by: string | null }>(await tx.execute(sql`select * from seo_topic_candidates where id = ${id}`));
         if (!t || t.schedule_claimed_by !== runId) return null;
         const keywords = asList(t.keywords);
-        const category = categoryOf({ category: t.category, title: t.title, keywords, signals: withoutHistory(t.signals) }, await newsTopicCategories(tx as unknown as Db));
+        const manual = manualOf(t);
+        const category = manual?.category ?? categoryOf({ category: t.category, title: t.title, keywords, signals: withoutHistory(t.signals) }, await newsTopicCategories(tx as unknown as Db));
         // Evergreen topics leave time to prepare when a preparation lead is set; news takes the earliest slot.
         const lead = !t.time_sensitive && editorial.preparation.leadHours !== null ? editorial.preparation.leadHours * 3_600_000 : pipeline.MIN_LEAD_MS;
+        // D-195: a topic added by hand keeps the date (and time) the person chose: with a time, that moment; with a date
+        // only, the first free publishing slot from that day on. Without a date it is placed like any other topic.
+        const planned = manual?.targetDate ? pipeline.earliestFor({ target_date: manual.targetDate, target_time: manual.targetTime ?? null }, editorial, now) : null;
         // Dated calendar entries count as taken too, so the topics of one run (and earlier runs) never share a slot.
-        const slot = await pipeline.proposeSlot(editorial, new Date(now.getTime() + lead), null, tx as unknown as Db, { calendarTaken: true, ...(ranking.spreadCategories && category ? { category } : {}) });
+        const slot =
+          planned && manual?.targetTime
+            ? planned
+            : await pipeline.proposeSlot(editorial, planned ?? new Date(now.getTime() + lead), null, tx as unknown as Db, { calendarTaken: true, ...(ranking.spreadCategories && category && !manual ? { category } : {}) });
         if (!slot) return { slot: null } as const;
         const targetDate = cal.istDateOf(slot.toISOString());
         const targetTime = cal.istTimeOf(slot.toISOString());
         const explanation = x?.explanation ?? "Scheduled by schedule_topic_flow.";
         const score = x?.score ?? 0;
         const brief = briefOf(t, explanation, score, method, runId);
-        const title = (t.improved_title || t.title).slice(0, 200);
+        if (manual?.primaryKeyword) Object.assign(brief, { primaryKeyword: manual.primaryKeyword, targetKeyword: manual.primaryKeyword });
+        // A person's topic keeps its title as written; a discovered one takes the validator's improved title.
+        const title = (personsTopic(t) ? t.title : t.improved_title || t.title).slice(0, 200);
         const created = await cal.createItemWithMeta(
-          { title: title.length >= 5 ? title : t.title.slice(0, 200), ...(category ? { category } : {}), targetDate, targetTime, notes: [t.validation_explanation ?? "", t.improved_description ?? ""].filter(Boolean).join("\n\n").slice(0, 2000) },
+          {
+            title: title.length >= 5 ? title : t.title.slice(0, 200),
+            ...(category ? { category } : {}),
+            targetDate,
+            targetTime,
+            notes: [manual?.notes ?? "", t.validation_explanation ?? "", t.improved_description ?? ""].filter(Boolean).join("\n\n").slice(0, 2000),
+            ...(manual?.primaryKeyword ? { primaryKeyword: manual.primaryKeyword } : {}),
+          },
           {
             fingerprint: `topic:${id}`,
-            source: "discovery",
-            actor: "schedule_topic_flow",
+            source: manual ? MANUAL_SOURCE : "discovery",
+            actor: manual ? manual.by : "schedule_topic_flow",
             kind: "editorial_idea",
             cluster: brief.primaryKeyword || null,
             priorityScore: score,
@@ -604,13 +745,16 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
           update seo_topic_candidates set status = 'scheduled', calendar_id = ${calendarId}, scheduled_for = ${slot.toISOString()}::timestamptz, planned_at = now(), decided_at = now(),
             selected_by = 'schedule_topic_flow', schedule_claimed_by = null, schedule_claimed_at = null, updated_at = now()
           where id = ${id}`);
-        return { slot, calendarId, targetDate, targetTime } as const;
+        return { slot, calendarId, targetDate, targetTime, persons: chosenByPerson(t) } as const;
       });
       if (!done) skipped.push({ candidateId: id, reason: "This run's claim was taken over." });
       else if (!done.slot) {
         await release(id);
         noSlot.push({ candidateId: id, reason: "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run." });
-      } else scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
+      } else {
+        scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
+        if (done.persons) persons.add(done.calendarId);
+      }
     } catch (err) {
       await release(id).catch(() => {});
       log.warn("topic not scheduled", { operation: "editorial_schedule", err });
@@ -618,7 +762,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
     }
   }
   log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });
-  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId));
+  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId), persons);
   return { ranked: ranked.length, scheduled, skipped, noSlot, drafting };
 }
 
@@ -630,10 +774,12 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
  * lead or a person), so switching it off is still the whole rollback. A draft that does not start never undoes the
  * scheduling.
  */
-async function draftScheduled(db: Db, calendarIds: string[]): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
-  if (!calendarIds.length) return [];
+async function draftScheduled(db: Db, all: string[], persons: Set<string> = new Set()): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
+  if (!all.length) return [];
   const { getResearchSettings } = await import("./research");
-  if (!(await getResearchSettings()).researchFlows) return [];
+  // D-195: a topic a person added or edited is drafted as soon as it has its date, as Add an item always did.
+  const calendarIds = (await getResearchSettings()).researchFlows ? all : all.filter((id) => persons.has(id));
+  if (!calendarIds.length) return [];
   const [{ draftIfScheduled }, { automationActor }] = await Promise.all([import("../seo-agent/orchestrate"), import("./pipeline")]);
   const out: { calendarId: string; started: boolean; error?: string }[] = [];
   for (const calendarId of calendarIds) {
