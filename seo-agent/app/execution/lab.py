@@ -502,14 +502,17 @@ class LabManager:
         loop = asyncio.get_running_loop()
         started = loop.time()
         end = started + limit_s
+        first = True
         while True:
             try:
                 if await probe() == ok:
                     waited = loop.time() - started
-                    LAB_SERVICE_WAKE.labels(service=service, outcome="ready").observe(waited)
+                    # "warm": up at the first look; "ready": it had to start (a cold start, KAN-105's dashboard).
+                    LAB_SERVICE_WAKE.labels(service=service, outcome="warm" if first else "ready").observe(waited)
                     return {"service": service, "ready": True, "waited_s": round(waited, 1)}
             except Exception:  # noqa: S110 - not up yet (scaled to zero, starting)
                 pass
+            first = False
             if loop.time() >= end:
                 LAB_SERVICE_WAKE.labels(service=service, outcome="timeout").observe(loop.time() - started)
                 return {"service": service, "ready": False, "waited_s": limit_s}
@@ -594,8 +597,13 @@ class LabManager:
             result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
             if wake is not None:
                 result["tool_cache_wake"] = wake
+                if not wake["ready"]:  # in words, for the fact-check flag (KAN-105)
+                    result["wake_errors"] = [f"the lab tool cache did not start within {self.tool_cache_wake_s} s (SEO_LAB_TOOL_CACHE_WAKE_SECONDS)"]
             if pool_woke is not None:
                 result["pool_wake"] = pool_woke
+                cold = [f"{s} did not start within {self.pool_wake_s} s (SEO_LAB_POOL_WAKE_SECONDS)" for s, w in pool_woke.items() if not w["ready"]]
+                if cold:  # the emulator flag ("Not verified: the emulator it needs is not available") names them
+                    result["emulator_errors"] = [*(result.get("emulator_errors") or []), *cold]
             return result
         finally:
             for k in held:

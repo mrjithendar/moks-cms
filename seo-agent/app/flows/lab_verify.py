@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -41,6 +43,9 @@ from ..narrate import count
 
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
 LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
+# The Python sets and npm tools a run installs from the tool cache (D-235, D-244). seo-agent/lab/ in the repo, /srv/lab/
+# in the agent image (seo-agent/Dockerfile copies the two lists only, for the writer's note).
+LAB_PACKAGES_DIR = Path(__file__).resolve().parents[2] / "lab"
 
 
 def tool_cache_on() -> bool:
@@ -75,7 +80,52 @@ def lab_tag_note() -> str:
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
         "It also has no container daemon, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run/build, aws/gcloud/az calls, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
+        + _packages_note()
         + _emulator_note()
+        + _pool_note()
+    )
+
+
+def lab_packages(lab_dir: Path = LAB_PACKAGES_DIR) -> tuple[list[str], list[str]]:
+    """(Python modules a run can import, commands a run can install) from lab/python-sets.toml and lab/npm/npm-tools.toml.
+    A list that is missing (an image without them) gives nothing: the writer is then not offered those packages."""
+    modules: list[str] = []
+    commands: list[str] = []
+    for path, key in ((lab_dir / "python-sets.toml", "sets"), (lab_dir / "npm" / "npm-tools.toml", "tools")):
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        for entry in (raw.get(key) or {}).values():
+            modules.extend(str(m) for m in entry.get("modules") or ())
+            commands.extend(str(c) for c in entry.get("commands") or ())
+    return list(dict.fromkeys(modules)), list(dict.fromkeys(commands))
+
+
+def _packages_note() -> str:
+    """The plan's writer note lists Python sets too (KAN-105 review): without it the writer was offered only the base
+    modules, and an article's `import boto3` looked unverifiable although the lab installs that set on demand."""
+    if not tool_cache_on():
+        return ""
+    modules, commands = lab_packages()
+    if not modules and not commands:
+        return ""
+    parts = []
+    if modules:
+        parts.append(f"python3 can also import {', '.join(modules)}")
+    if commands:
+        parts.append(f"these commands are also installed when a command runs them: {', '.join(commands)}")
+    return f" Installed on demand from the lab's tool cache (D-235, D-244): {'; '.join(parts)}."
+
+
+def _pool_note() -> str:
+    """Shared-pool emulators (D-238) the writer may use; the sidecar note above covers only the per-run ones."""
+    names = pool_on()
+    if not names:
+        return ""
+    return (
+        f" Shared emulators (D-238): {', '.join(names)} run once in the cluster; each run gets its own space there, deleted afterwards. "
+        "Commands that need them are found automatically; add `lab:emulators=name` in the command for others. A command verified on one is reported as verified on an emulator."
     )
 
 
@@ -240,7 +290,8 @@ class LabVerification:
                 unverified += 1
                 LAB_COMMANDS.labels("missing_tool").inc()
                 missing.update(dict.fromkeys(tools))
-                why = f" (could not install: {'; '.join(map(str, res['install_errors']))[:200]})" if res.get("install_errors") else ""
+                errors = [*(res.get("wake_errors") or []), *(res.get("install_errors") or [])]
+                why = f" (could not install: {'; '.join(map(str, errors))[:200]})" if errors else ""
                 unknown = [t for t in tools if cat.tool(t) is None and t not in cat.base_commands]
                 proposed.update(dict.fromkeys(unknown))
                 propose = (
