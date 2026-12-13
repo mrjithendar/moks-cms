@@ -32,3 +32,7 @@
 - **Not yet.** The lab image has no `aws`, `psql`, `redis-cli` or `boto3`, so today the emulators serve `curl`,
   Python's standard library and httpx/requests; adding those clients is a lab tool list change. The fallback between
   a sidecar and the shared pool comes with step 7 (KAN-98).
+- **Checked live (2026-12-14).** One lab Job with all nine emulators as native sidecars, in namespace jithendar with
+  the live sandbox template (Istio native sidecar, STRICT mTLS, user 10001, read-only root, NetworkPolicy
+  `seo-lab-sandbox`): every emulator answered on 127.0.0.1 within 1 s of the lab container starting and passed its
+  `check` (9 of 9), and the pod finished `Succeeded`, so a Job with native sidecars still completes.

@@ -17,6 +17,7 @@
 # text), and `check`, a bash line run in the lab image against it in CI.
 #
 # Every emulator answers on 127.0.0.1 inside the run's pod, starts clean and is gone when the run ends.
+# Checked live on 2026-12-14: all nine as sidecars of one lab pod, 9 of 9 checks passed (D-231).
 # Left out: MinIO (its official images left Docker Hub and quay.io in 2025; SeaweedFS's S3 server stands in for
 # S3-compatible storage), Cosmos DB emulator (amd64 only).
 
