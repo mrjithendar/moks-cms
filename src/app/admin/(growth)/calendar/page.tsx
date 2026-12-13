@@ -24,22 +24,12 @@ import { addDays } from "@/lib/seo-intel/sqlutil";
 import { automationOverview } from "@/lib/editorial/overview";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
+import { CALENDAR_SOURCE_LABEL } from "@/lib/editorial/source-labels";
 import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
 
 export const metadata = { title: "Editorial calendar" };
 
-const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
-  measured: "Search Console",
-  ml: "ML query clusters",
-  analytics: "Google Analytics",
-  x: "X topic spikes",
-  ai: "AI (reader questions, Promotion)",
-  news: "News desk",
-  discovery: "Topic discovery",
-  editorial: "Editorial idea",
-  manual: "Added by hand",
-  git: "Pushed from Git",
-};
+const SOURCE_LABEL = CALENDAR_SOURCE_LABEL;
 /** The overview's windows (D-155), as on Pipeline before D-212. */
 const OVERVIEW_WINDOWS = [7, 30];
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;

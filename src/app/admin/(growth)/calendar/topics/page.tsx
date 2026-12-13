@@ -12,12 +12,13 @@ import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { listTopics, STAGE_LABELS, TOPIC_FILTERS, TOPIC_SORTS, topicFilter, type TopicFilterId, type TopicRow, type TopicSort } from "@/lib/editorial/topic-lifecycle";
 import { istToday } from "@/lib/seo-intel/calendar";
+import { TOPIC_SOURCE_LABEL } from "@/lib/editorial/source-labels";
 import { isDay } from "@/lib/seo-intel/sqlutil";
 
 export const metadata = { title: "Topics" };
 export const dynamic = "force-dynamic";
 
-const SOURCE_LABEL: Record<string, string> = { manual: "Added by hand", calendar: "From the calendar", x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
+const SOURCE_LABEL = TOPIC_SOURCE_LABEL;
 /** Why a source gave nothing in a run (D-174), by source. */
 const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas", dataforseo: "DataForSEO" };
 const PAGE_SIZE = 50;

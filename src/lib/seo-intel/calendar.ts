@@ -31,8 +31,9 @@ export const PHASES = ["unscheduled", "scheduled", "published"] as const;
 export type Phase = (typeof PHASES)[number];
 
 /**
- * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, the AI
- * (reader questions on Ask the Blog, the Promotion crew's ideas), the editorial engine, or a person.
+ * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, X topic
+ * spikes, the news desk, the AI (reader questions on Ask the Blog, the Promotion crew's ideas), topic discovery, the
+ * editorial engine, a person, or a post pushed from Git. Labels: lib/editorial/source-labels.ts.
  */
 export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual" | "git";
 
