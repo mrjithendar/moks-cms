@@ -282,6 +282,16 @@ class Settings:
     lab_emulator_cpu: str = ""
     lab_emulator_memory: str = ""
     lab_emulator_max_runs: int = 0
+    # D-232 (KAN-97): the lab's research mode (Claude Code CLI in a lab pod, models through LiteLLM with a lab-only key
+    # the owner creates, research tools served by this agent). Every value is the owner's; until all are set the mode
+    # refuses to run (lab_research_missing). The key itself is never here: the research Job template reads it from a
+    # Secret.
+    lab_research_job_template: str = ""
+    lab_research_llm_base_url: str = ""  # the in-cluster LiteLLM URL (Anthropic-compatible), e.g. http://litellm.rag…:4000
+    lab_research_model: str = ""  # the LiteLLM alias the lab key may use
+    lab_research_max_turns: int = 0  # 0 = not set
+    lab_research_timeout_s: int = 0  # 0 = not set
+    lab_research_crew: bool = False  # the Editorial Researcher may start research runs on its own (owner's decision)
     require_grounding_sources: bool = False
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
@@ -307,6 +317,17 @@ class Settings:
         hosts an admin or the deployment added. Computed, so a live change of docs_extra_hosts applies at once. The web
         app's fetcher allows the same hosts (src/lib/seo-agent/docs-hosts.ts, D-145)."""
         return DEFAULT_DOCS_ALLOWLIST + tuple(h for h in self.docs_extra_hosts if h not in DEFAULT_DOCS_ALLOWLIST)
+
+    def lab_research_missing(self) -> list[str]:
+        """The research mode's settings still unset (D-232): it runs only when this is empty."""
+        need = {
+            "SEO_LAB_RESEARCH_JOB_TEMPLATE": self.lab_research_job_template,
+            "SEO_LAB_RESEARCH_LLM_BASE_URL": self.lab_research_llm_base_url,
+            "SEO_LAB_RESEARCH_MODEL": self.lab_research_model,
+            "SEO_LAB_RESEARCH_MAX_TURNS": self.lab_research_max_turns,
+            "SEO_LAB_RESEARCH_TIMEOUT_SECONDS": self.lab_research_timeout_s,
+        }
+        return [k for k, v in need.items() if not v]
 
     @property
     def rag_enabled(self) -> bool:
@@ -521,6 +542,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_emulator_cpu=env.get("SEO_LAB_EMULATOR_CPU", "").strip(),
         lab_emulator_memory=env.get("SEO_LAB_EMULATOR_MEMORY", "").strip(),
         lab_emulator_max_runs=max(0, _int("SEO_LAB_EMULATOR_MAX_RUNS", Settings.lab_emulator_max_runs, env)),
+        lab_research_job_template=env.get("SEO_LAB_RESEARCH_JOB_TEMPLATE", "").strip(),
+        lab_research_llm_base_url=env.get("SEO_LAB_RESEARCH_LLM_BASE_URL", "").strip().rstrip("/"),
+        lab_research_model=env.get("SEO_LAB_RESEARCH_MODEL", "").strip(),
+        lab_research_max_turns=max(0, _int("SEO_LAB_RESEARCH_MAX_TURNS", 0, env)),
+        lab_research_timeout_s=max(0, _int("SEO_LAB_RESEARCH_TIMEOUT_SECONDS", 0, env)),
+        lab_research_crew=_bool("SEO_LAB_RESEARCH_CREW", False, env),
         require_grounding_sources=_bool("SEO_REQUIRE_GROUNDING_SOURCES", False, env),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),

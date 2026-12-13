@@ -59,6 +59,17 @@ url = "https://github.com/opentofu/opentofu/releases/download/v{version}/tofu_{v
 member = "tofu"
 sha256 = { amd64 = "a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44", arm64 = "f161e2190a1b1c743748bc73acb2a0d9f139e01334d10fbf5213ced0cf7484aa" }
 
+# The Claude Code CLI (D-232, KAN-97): the lab's research mode runs it. Its npm platform package (the native binary,
+# about 300 MB, too big for a run's 128Mi /tmp, so it is built into the image). npm publishes a sha512 integrity per
+# package; each sha256 below is of the same tarball, taken after its sha512 matched npm's.
+[tools.claude]
+version = "2.1.346"
+check = "claude --version"
+url = "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-{arch}/-/claude-code-linux-{arch}-{version}.tgz"
+member = "package/claude"
+arch_names = { amd64 = "x64", arm64 = "arm64" }
+sha256 = { amd64 = "99130257232466f5f88f078959bf61c7e337e3200c3cc1b7552f70802a17bd9a", arm64 = "0cb3958f0d874cf075b17cad85ce272b6dae5b8c6a94035b86c7e3c3a69bbe62" }
+
 # --- Installed when a command needs them (D-225, KAN-93) -----------------------------------------------------------
 # `install = "cache"`: not in the image. A lab run whose command uses the tool fetches it from the in-cluster tool cache
 # (app/tool_cache.py, SEO_LAB_TOOL_CACHE_URL), which downloads only this URL and checks the sha256; the run checks it

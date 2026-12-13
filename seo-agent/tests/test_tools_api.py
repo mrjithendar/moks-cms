@@ -64,7 +64,8 @@ def test_allowlist_is_exactly_read_only() -> None:
     # web_search / official_site (D-191) only read: the web app runs the search and records it, nothing is written.
     # capture_output (D-202) runs one command in the ephemeral lab: an empty sandbox or read-only kubectl.
     # release_versions (D-214) reads four registries' public APIs through the web app.
-    assert ALLOWED_TOOLS == {"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions"}
+    # lab_research (D-232) asks the lab's research mode one question: it reads through the same research tools.
+    assert ALLOWED_TOOLS == {"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions", "lab_research"}
 
 
 def test_data_block_neutralises_closing_tags_and_redacts() -> None:

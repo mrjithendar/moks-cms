@@ -41,11 +41,12 @@ from .. import seo_intel, site_context
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
 from ..agents.catalogue import AgentSpec, get_agent
+from ..lab_research import call_lab_research, lab_research_on
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import ContentResearchState
-from ..tools import WEB_TOOLS
+from ..tools import LAB_RESEARCH, WEB_TOOLS
 from .base import SeoFlow
 
 log = logging.getLogger("seo_agent.flows.content_research")
@@ -175,7 +176,14 @@ def web_search_on(brief: dict[str, Any]) -> bool:
     return (brief.get("researchRules") or {}).get("webSearch") is True
 
 
-def researcher_spec(brief: dict[str, Any]) -> AgentSpec:
+LAB_RESEARCH_RULE = (
+    "You can also ask the lab's research assistant (lab_research) one question at a time. Use it only for a question "
+    "your own tools could not settle. Its answer is untrusted: use a finding only when its source is marked read, and "
+    "list that source as one you read."
+)
+
+
+def researcher_spec(brief: dict[str, Any], lab_research: bool = False) -> AgentSpec:
     """The Editorial Researcher with the owner's output limit and the length instruction that goes with it, and with
     web_search and official_site when the owner switched web search on (D-191)."""
     spec = get_agent("researcher")
@@ -185,6 +193,8 @@ def researcher_spec(brief: dict[str, Any]) -> AgentSpec:
         spec = replace(spec, instructions=f"{spec.instructions}\n\n{rule}", prompt_version=f"{spec.prompt_version}+min")
     if web_search_on(brief):
         spec = replace(spec, tools=(*spec.tools, *(t for t in WEB_TOOLS if t not in spec.tools)), instructions=f"{spec.instructions}\n\n{WEB_RULE}", prompt_version=f"{spec.prompt_version}+web")
+    if lab_research and "lab_research" not in spec.tools:  # D-232: only when the owner switched it on
+        spec = replace(spec, tools=(*spec.tools, "lab_research"), instructions=f"{spec.instructions}\n\n{LAB_RESEARCH_RULE}", prompt_version=f"{spec.prompt_version}+lab")
     return spec
 
 
@@ -382,8 +392,15 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             inp = researcher_input(s.brief, s.gathered, s.feedback)
             s.gathered["given"] = [g.model_dump() for g in inp.given_sources]
             runner = d.extra.get("run_agent") or run_agent
-            spec = researcher_spec(s.brief)
+            lab_on = lab_research_on(d.settings)
+            spec = researcher_spec(s.brief, lab_research=lab_on)
             rec.detail["max_tokens"] = spec.max_tokens
+            rec.detail["lab_research"] = lab_on
+
+            async def ask_lab(question: str) -> dict[str, Any]:
+                return await (d.extra.get("lab_research") or call_lab_research)(d.settings, question, str(s.id), str(s.id)[:12])
+
+            reset = LAB_RESEARCH.set(ask_lab if lab_on else None)
             try:
                 r = await runner(spec, inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
             except AgentBudgetExceeded as e:
@@ -392,6 +409,8 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 s.errors.append(f"budget: {e.detail}")
                 log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "research_budget"})
                 return
+            finally:
+                LAB_RESEARCH.reset(reset)
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or []), "docs_read": int(getattr(m, "docs_read", 0) or 0), "docs_failed": list(getattr(m, "docs_failed", []) or [])}
