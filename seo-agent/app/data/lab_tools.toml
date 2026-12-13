@@ -480,3 +480,98 @@ url = "https://releases.hashicorp.com/vault/{version}/vault_{version}_linux_{arc
 member = "vault"
 sha256 = { amd64 = "5700edf139113609962fe371af7d2a53de8ecb720d545dc39b43de204515d3c4", arm64 = "78634c8672601ad1ca9b27f24e76c54224d12521c59ece957ab8d23976ddca12" }
 install = "cache"
+
+# --- Programming languages (D-234, KAN-101) --------------------------------------------------------------------------
+# Runtimes installed when a command needs them. Python, Node.js, Go, gcc/g++/clang are built into the image (KAN-92).
+# `bin`: a runtime that is a whole folder is unpacked into the run's tools folder and these paths are put on PATH;
+# any of their commands (javac, pip3.12…) installs the runtime. Every sha256 is the project's published checksum.
+
+[tools.deno]
+version = "2.9.9"
+check = "deno --version"
+url = "https://github.com/denoland/deno/releases/download/v{version}/deno-{arch}-unknown-linux-gnu.zip"
+member = "deno"
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909", arm64 = "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1" }
+install = "cache"
+
+[tools.bun]
+version = "1.4.5"
+check = "bun --version"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-linux-{arch}.zip"
+member = "bun-linux-{arch}/bun"
+arch_names = { amd64 = "x64", arm64 = "aarch64" }
+sha256 = { amd64 = "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb", arm64 = "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84" }
+install = "cache"
+
+[tools.uv]
+version = "0.13.15"
+check = "uv --version"
+url = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-unknown-linux-gnu.tar.gz"
+member = "uv-{arch}-unknown-linux-gnu/uv"
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab", arm64 = "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767" }
+install = "cache"
+
+[tools."python3.12"]
+version = "3.12.16"
+check = "python3.12 --version"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-{version}+20261211-{arch}-unknown-linux-gnu-install_only.tar.gz"
+bin = ["python/bin/python3.12", "python/bin/pip3.12"]
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7", arm64 = "8a128b065cf47c8bc1a1d2174b590e5a0243f0d9fb70387b006d78129f4934a1" }
+install = "cache"
+
+[tools."python3.13"]
+version = "3.13.18"
+check = "python3.13 --version"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-{version}+20261211-{arch}-unknown-linux-gnu-install_only.tar.gz"
+bin = ["python/bin/python3.13", "python/bin/pip3.13"]
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "edb354775570823a7f1e9beb417e53fa74463e194540178808eb6392bce02277", arm64 = "59aac76a6fee75a5f3cfc02176f345cd1b92c2efface53d172c44844cb698d7a" }
+install = "cache"
+
+[tools."python3.14"]
+version = "3.14.11"
+check = "python3.14 --version"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-{version}+20261211-{arch}-unknown-linux-gnu-install_only.tar.gz"
+bin = ["python/bin/python3.14", "python/bin/pip3.14"]
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "f6950575f0de7fd0ef59a93842fbaa104d1261b72c5264e03ca36bd5ffb08b09", arm64 = "5416bb5c6e1cb853ef869b20773c46a42ae5b89c32b3d5290b2b897d908311b1" }
+install = "cache"
+
+[tools.java]
+version = "21.0.13.1"
+check = "java -version"
+url = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_{arch}_linux_hotspot_21.0.13.1_2.tar.gz"
+bin = ["jdk-21.0.13.1+2/bin/java", "jdk-21.0.13.1+2/bin/javac", "jdk-21.0.13.1+2/bin/jar", "jdk-21.0.13.1+2/bin/jshell"]
+arch_names = { amd64 = "x64", arm64 = "aarch64" }
+sha256 = { amd64 = "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e", arm64 = "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1" }
+install = "cache"
+
+[tools.zig]
+version = "0.17.1"
+check = "zig version"
+url = "https://ziglang.org/download/{version}/zig-{arch}-linux-{version}.tar.xz"
+bin = ["zig-{arch}-linux-{version}/zig"]
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a", arm64 = "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795" }
+install = "cache"
+
+[tools.dart]
+version = "3.14.3"
+check = "dart --version"
+url = "https://storage.googleapis.com/dart-archive/channels/stable/release/{version}/sdk/dartsdk-linux-{arch}-release.zip"
+bin = ["dart-sdk/bin/dart"]
+arch_names = { amd64 = "x64", arm64 = "arm64" }
+sha256 = { amd64 = "648ebde962aab334099dcb5f9bbbce7c58e7b89a343ae8b28290c9723bfabe02", arm64 = "d461797668f5445d28ef31f2d500ad851498ddef75a180cb3deca5e7a2df6e9a" }
+install = "cache"
+
+[tools.pwsh]
+version = "7.7.1"
+check = "pwsh -Version"
+url = "https://github.com/PowerShell/PowerShell/releases/download/v{version}/powershell-{version}-linux-{arch}.tar.gz"
+bin = ["pwsh"]
+arch_names = { amd64 = "x64", arm64 = "arm64" }
+sha256 = { amd64 = "a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb", arm64 = "e406d329edfec0a7c14b97acfce69c58365a4c709c8b682f1b4f71c0988d8ea1" }
+install = "cache"

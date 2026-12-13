@@ -352,3 +352,71 @@ def test_with_the_cache_unreachable_the_run_still_runs_and_says_what_failed(tmp_
     assert rc == 127 and "faketool" in err  # the command still ran: bash says the tool is missing
     assert report["installed"] == [] and report["fallbacks"] == []
     assert [e.split(":")[0] for e in report["install_errors"]] == ["faketool 1.0.0", "alttool 2.0.0"]
+
+
+# --- Folder runtimes: JDK, Python, Zig… (D-234, KAN-101) ------------------------------------------------------------
+
+
+def _runtime(kind: str, files: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    if kind == "zip":
+        import zipfile
+
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, script in files.items():
+                info = zipfile.ZipInfo(name)
+                info.external_attr = 0o755 << 16
+                z.writestr(info, f"#!/bin/sh\n{script}\n")
+        return buf.getvalue()
+    with tarfile.open(fileobj=buf, mode="w:xz" if kind == "xz" else "w:gz") as tf:
+        for name, script in files.items():
+            data = f"#!/bin/sh\n{script}\n".encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o755
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("kind", ["tgz", "xz", "zip"])
+def test_a_folder_runtime_is_unpacked_and_each_command_runs(tmp_path: Path, kind: str) -> None:
+    ext = {"tgz": "tar.gz", "xz": "tar.xz", "zip": "zip"}[kind]
+    rt = _runtime(kind, {"rt-1.0/bin/rtc": 'echo rtc ran "$@"; tail -n1 "$(dirname "$(readlink -f "$0")")/../lib/data"', "rt-1.0/bin/rtrun": "echo rtrun ran", "rt-1.0/lib/data": "lib data"})
+    sha = hashlib.sha256(rt).hexdigest()
+    cat = _cat(tmp_path, extra=f'\n[tools.rtrun]\nversion = "1.0"\ncheck = "rtrun"\nurl = "https://example.test/rt-{{version}}-{{arch}}.{ext}"\n'
+               f'bin = ["rt-{{version}}/bin/rtrun", "rt-{{version}}/bin/rtc"]\nsha256 = {{ amd64 = "{sha}", arm64 = "{sha}" }}\ninstall = "cache"\n')
+    tool = cat.tool("rtc")  # any of its commands finds the runtime
+    assert tool is not None and tool.name == "rtrun" and tool.provides == ("rtrun", "rtc")
+    (tmp_path / "scratch").mkdir()
+    inst = Installer(cat, "http://cache", "amd64", tmp_path / "scratch" / "tools",
+                     fetch=lambda t, a, c, d: fetch_from_cache(t, a, c, d, download=lambda u: rt))
+    rc, out, err, report = run_sandbox("rtc x && rtrun", 20, "http://cache", scratch_root=str(tmp_path / "scratch"), installer=inst)
+    assert (rc, err) == (0, "") and out.split("\n")[:3] == ["rtc ran x", "lib data", "rtrun ran"]
+    assert report["installed"] == ["rtrun 1.0"]  # once, though two of its commands ran
+
+
+def test_a_folder_runtime_refuses_paths_that_leave_its_folder(tmp_path: Path) -> None:
+    from app.execution.lab_tools import _unpack
+
+    bad = tmp_path / "bad.tar.gz"
+    bad.write_bytes(_runtime("tgz", {"../escape": "x"}))
+    with pytest.raises(tarfile.OutsideDestinationError):  # tar's "data" filter refuses it
+        _unpack(bad, "https://e.test/bad.tar.gz", tmp_path / "root")
+    assert not (tmp_path / "escape").exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ('bin = ["rt/bin/rtrun"]\nmember = "x"', "give member .one binary. or bin"),
+        ('bin = ["rt/bin/other"]', "bin must include the rtrun command itself"),
+        ('bin = ["/etc/passwd"]', "bin must be a list of paths inside the archive"),
+        ('bin = ["rt/bin/rtrun"]\ninstall = "image"', "installed from the cache only"),
+    ],
+)
+def test_a_wrong_folder_runtime_is_refused(tmp_path: Path, change: str, message: str) -> None:
+    p = tmp_path / "lab_tools.toml"
+    install = "" if "install" in change else 'install = "cache"\n'
+    p.write_text(f'base_commands = []\n[tools.rtrun]\nversion = "1"\ncheck = "rtrun"\nurl = "https://e.test/rt-{{arch}}.tar.gz"\n{change}\n'
+                 f'sha256 = {{ amd64 = "{SHA}", arm64 = "{SHA}" }}\n{install}', encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load(p)

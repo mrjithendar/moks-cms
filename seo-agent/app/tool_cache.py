@@ -45,6 +45,14 @@ def _log(event: str, **fields: object) -> None:
     print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **fields}), flush=True)
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 class Skipped(RuntimeError):
     """The file's last upstream download failed less than skip_s ago."""
 
@@ -81,13 +89,18 @@ class ToolCache:
 
     def get(self, tool: LabTool, arch: str) -> tuple[bytes, str]:
         """The file's bytes and where they came from ("cache" or "download"). Raises RuntimeError on a bad download."""
+        path, source = self.get_path(tool, arch)
+        return path.read_bytes(), source
+
+    def get_path(self, tool: LabTool, arch: str) -> tuple[Path, str]:
+        """The checked file on disk and where it came from. The handler sends it from disk in pieces (D-234: runtimes
+        such as a JDK are hundreds of MB)."""
         path = self.root / tool.name / tool.version / arch / "file"
         want = tool.sha256[arch]
         with self._lock(f"{tool.name}/{tool.version}/{arch}"):
             if path.is_file():
-                data = path.read_bytes()
-                if hashlib.sha256(data).hexdigest() == want:
-                    return data, "cache"
+                if _sha256_file(path) == want:
+                    return path, "cache"
                 path.unlink()  # a damaged copy is never served; fetch it again
             if self.r2 is not None:
                 try:
@@ -98,7 +111,7 @@ class ToolCache:
                 if data_r2 is not None and hashlib.sha256(data_r2).hexdigest() == want:
                     self._in_r2.add(want)
                     self._keep(path, data_r2)
-                    return data_r2, "r2"
+                    return path, "r2"
             key = f"{tool.name}/{tool.version}/{arch}"
             failed = self._failed.get(key)
             if failed and self.skip_s and self.clock() - failed[0] < self.skip_s:
@@ -117,7 +130,7 @@ class ToolCache:
                 _log("tool_cache_recovered", tool=tool.name, version=tool.version, arch=arch)
             self._keep(path, data)
             self.copy_to_r2(tool, arch, data)
-            return data, "download"
+            return path, "download"
 
     @staticmethod
     def _keep(path: Path, data: bytes) -> None:
@@ -175,9 +188,9 @@ class ToolCache:
                 key = f"{tool.name} {tool.version} {arch}"
                 started = time.monotonic()
                 try:
-                    data, source = self.get(tool, arch)
-                    if source != "download":  # files kept from before the R2 copy existed get one now
-                        self.copy_to_r2(tool, arch, data)
+                    path, source = self.get_path(tool, arch)
+                    if source != "download" and self.r2 is not None and tool.sha256[arch] not in self._in_r2:
+                        self.copy_to_r2(tool, arch, path.read_bytes())  # files kept from before the R2 copy existed
                     out[key] = source
                     _log("tool_cache_prefetched", tool=tool.name, version=tool.version, arch=arch, source=source, ms=int((time.monotonic() - started) * 1000))
                 except Exception as e:  # a later request tries again
@@ -221,7 +234,7 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
                 return
             started = time.monotonic()
             try:
-                data, source = cache.get(tool, m["arch"])
+                path, source = cache.get_path(tool, m["arch"])
             except Skipped as e:
                 _log("tool_cache_skipped", tool=tool.name, version=tool.version, arch=m["arch"], reason=str(e)[:300])
                 self._send(503, f"{e}\n".encode())
@@ -230,8 +243,15 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
                 _log("tool_cache_failed", tool=tool.name, version=tool.version, arch=m["arch"], error=str(e)[:300])
                 self._send(502, f"could not fetch {tool.name} {tool.version}: {e}\n".encode())
                 return
-            _log("tool_cache_served", tool=tool.name, version=tool.version, arch=m["arch"], source=source, bytes=len(data), ms=int((time.monotonic() - started) * 1000))
-            self._send(200, data, "application/octet-stream", {"X-Sha256": tool.sha256[m["arch"]], "X-Cache": source})
+            size = path.stat().st_size
+            self.send_response(200)
+            for k, v in {"Content-Type": "application/octet-stream", "Content-Length": str(size), "X-Sha256": tool.sha256[m["arch"]], "X-Cache": source}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            with open(path, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    self.wfile.write(chunk)
+            _log("tool_cache_served", tool=tool.name, version=tool.version, arch=m["arch"], source=source, bytes=size, ms=int((time.monotonic() - started) * 1000))
 
     return Handler
 

@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
+from typing import IO
 
 CATALOGUE = Path(__file__).resolve().parent.parent / "data" / "lab_tools.toml"
 ARCHES = ("amd64", "arm64")
@@ -60,6 +61,17 @@ class LabTool:
     compat: str = "none"
     # What the project calls each architecture in its file names (x86_64, aarch64, 64bit…); empty = amd64/arm64.
     arch_names: dict[str, str] = field(default_factory=dict)
+    # A runtime that is a whole folder (a JDK, Python, Zig…), D-234: the archive is unpacked into the run's tools
+    # folder and each of these paths inside it is linked onto PATH under its own file name. Cache tools only.
+    bin: tuple[str, ...] = ()
+
+    @property
+    def provides(self) -> tuple[str, ...]:
+        """The commands this tool puts on PATH: its name, or the file names of its `bin` entries."""
+        return tuple(b.rsplit("/", 1)[-1] for b in self.bin) if self.bin else (self.name,)
+
+    def bins_for(self, arch: str) -> tuple[str, ...]:
+        return tuple(b.format(version=self.version, arch=self.arch_names.get(arch, arch)) for b in self.bin)
 
     def url_for(self, arch: str) -> str:
         return self.url.format(version=self.version, arch=self.arch_names.get(arch, arch))
@@ -81,7 +93,8 @@ class Catalogue:
         return tuple(t for t in self.tools if t.install == "cache")
 
     def tool(self, name: str) -> LabTool | None:
-        return next((t for t in self.tools if t.name == name), None)
+        """The tool with this name, or else the folder runtime that puts this command on PATH (javac → java)."""
+        return next((t for t in self.tools if t.name == name), None) or next((t for t in self.tools if name in t.provides), None)
 
     def commands(self) -> list[str]:
         """Every command the sandbox has besides bash and coreutils, in the list's order (image tools only)."""
@@ -92,10 +105,18 @@ class Catalogue:
         cache on, also the tools a run installs when a command needs them."""
         commands = ", ".join(["bash", "coreutils", *self.base_commands, *(f"{t.name} {t.version}" for t in self.image_tools())])
         if cache_on and self.cache_tools():
-            commands += "; installed when a command needs them: " + ", ".join(f"{t.name} {t.version}" for t in self.cache_tools())
+            commands += "; installed when a command needs them: " + ", ".join(_described(t) for t in self.cache_tools())
         if not self.python_modules:
             return commands
         return f"{commands}; python3 can import {', '.join(self.python_modules)}"
+
+
+def _described(t: LabTool) -> str:
+    extra = [p for p in t.provides if p != t.name]
+    return f"{t.name} {t.version}" + (f" ({', '.join(extra)})" if extra else "")
+
+
+_ARCHIVES = (".tar.gz", ".tgz", ".tar.xz", ".zip")
 
 
 def load(path: Path = CATALOGUE) -> Catalogue:
@@ -128,12 +149,21 @@ def load(path: Path = CATALOGUE) -> Catalogue:
         member = t.get("member", "")
         if not isinstance(member, str):
             raise ValueError(f"{where}: member must be a path inside the archive")
-        archive = t["url"].endswith((".tar.gz", ".tgz", ".zip"))
-        if archive != bool(member):
-            raise ValueError(f"{where}: member is needed for a .tar.gz or .zip download, and only then")
+        bins = t.get("bin", [])
+        if not isinstance(bins, list) or not all(isinstance(b, str) and b and not b.startswith("/") and ".." not in b.split("/") for b in bins):
+            raise ValueError(f"{where}: bin must be a list of paths inside the archive")
+        archive = t["url"].endswith(_ARCHIVES)
+        if member and bins:
+            raise ValueError(f"{where}: give member (one binary) or bin (a whole folder), not both")
+        if archive != bool(member or bins):
+            raise ValueError(f"{where}: member is needed for a .tar.gz, .tar.xz or .zip download, and only then")
         install = t.get("install", "image")
         if install not in INSTALLS:
             raise ValueError(f"{where}: install must be one of {', '.join(INSTALLS)}")
+        if bins and install != "cache":
+            raise ValueError(f"{where}: a folder runtime (bin) is installed from the cache only, never built into the image")
+        if bins and name not in [b.rsplit("/", 1)[-1] for b in bins]:
+            raise ValueError(f"{where}: bin must include the {name} command itself")
         fallbacks = t.get("fallbacks", [])
         if not isinstance(fallbacks, list) or not all(isinstance(f, str) and f != name for f in fallbacks):
             raise ValueError(f"{where}: fallbacks must be a list of other tools on this list")
@@ -148,7 +178,7 @@ def load(path: Path = CATALOGUE) -> Catalogue:
         tools.append(
             LabTool(
                 name=name, version=t["version"], check=t["check"], url=t["url"], sha256=dict(sha), member=member,
-                install=install, fallbacks=tuple(fallbacks), compat=compat, arch_names=dict(arch_names),
+                install=install, fallbacks=tuple(fallbacks), compat=compat, arch_names=dict(arch_names), bin=tuple(bins),
             )
         )
     names = {t.name for t in tools}
@@ -180,17 +210,63 @@ def _download(url: str, attempts: int = 3) -> bytes:
 
 
 def _binary(data: bytes, url: str, member: str) -> bytes:
-    """The binary itself: the download, or the named member of a .tar.gz/.zip (only that member is read)."""
+    """The binary itself: the download, or the named member of a .tar.gz/.tar.xz/.zip (only that member is read)."""
+    return _binary_from(io.BytesIO(data), url, member)
+
+
+def _binary_from(src: IO[bytes], url: str, member: str) -> bytes:
     if url.endswith(".zip"):
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
+        with zipfile.ZipFile(src) as z:
             return z.read(member)
-    if url.endswith((".tar.gz", ".tgz")):
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+    if url.endswith(_ARCHIVES):
+        with tarfile.open(fileobj=src, mode="r:*") as tf:
             f = tf.extractfile(member)
             if f is None:
                 raise RuntimeError(f"{member} in {url} is not a regular file")
             return f.read()
-    return data
+    return src.read()
+
+
+def _unpack(src: Path, url: str, root: Path) -> None:
+    """Unpack a whole archive into root, refusing paths that leave it (tar's "data" filter; zip names checked)."""
+    root.mkdir(parents=True, exist_ok=True)
+    if url.endswith(".zip"):
+        with zipfile.ZipFile(src) as z:
+            for info in z.infolist():
+                target = (root / info.filename).resolve()
+                if not target.is_relative_to(root.resolve()):
+                    raise RuntimeError(f"{info.filename} in {url} leaves the folder")
+                z.extract(info, root)
+                mode = (info.external_attr >> 16) & 0o777
+                if mode and not info.is_dir():
+                    target.chmod(mode)
+        return
+    with tarfile.open(src, mode="r:*") as tf:
+        tf.extractall(root, filter="data")
+
+
+def _place(tool: LabTool, arch: str, src: Path, dest: Path) -> Path:
+    """Put a checked download on this folder's PATH: the one binary, or the unpacked folder with its bin links."""
+    dest.mkdir(parents=True, exist_ok=True)
+    url = tool.url_for(arch)
+    if tool.bin:
+        root = dest / ".runtimes" / f"{tool.name}-{tool.version}"
+        if root.exists():
+            shutil.rmtree(root)
+        _unpack(src, url, root)
+        for rel in tool.bins_for(arch):
+            target = root / rel
+            if not target.is_file():
+                raise RuntimeError(f"{tool.name} {tool.version} ({arch}): {rel} is not in {url}")
+            link = dest / target.name
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+        return dest / tool.name
+    target = dest / tool.name
+    with open(src, "rb") as f:
+        target.write_bytes(_binary_from(f, url, tool.member_for(arch)))
+    target.chmod(0o755)
+    return target
 
 
 def install_tool(tool: LabTool, arch: str, dest: Path, download: Callable[[str], bytes] = _download) -> Path:
@@ -200,10 +276,13 @@ def install_tool(tool: LabTool, arch: str, dest: Path, download: Callable[[str],
     want = tool.sha256[arch]
     if got != want:
         raise RuntimeError(f"{tool.name} {tool.version} ({arch}): the download's sha256 is {got}, the list says {want}; refusing {url}")
-    target = dest / tool.name
-    target.write_bytes(_binary(data, url, tool.member_for(arch)))
-    target.chmod(0o755)
-    return target
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest, prefix=f".{tool.name}-", delete=False) as tmp:
+        tmp.write(data)
+    try:
+        return _place(tool, arch, Path(tmp.name), dest)
+    finally:
+        os.unlink(tmp.name)
 
 
 def install(cat: Catalogue, arch: str, dest: Path, download: Callable[[str], bytes] = _download) -> list[Path]:
@@ -251,27 +330,41 @@ class CacheSkipped(RuntimeError):
     run would only fail the same way, so the runner goes straight to the tool's fallbacks."""
 
 
-def _download_from(url: str) -> bytes:
+
+def _stream_from(url: str, out: IO[bytes]) -> str:
+    """Write the cache's answer to `out` a megabyte at a time (a JDK is 200 MB; the lab pod's memory is small) and
+    return its sha256."""
+    h = hashlib.sha256()
     try:
         with urllib.request.urlopen(url, timeout=int(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 60)) as r:  # noqa: S310 - the cache's in-cluster URL
-            return r.read()
+            while chunk := r.read(1 << 20):
+                h.update(chunk)
+                out.write(chunk)
     except urllib.error.HTTPError as e:
         if e.code == 503:
             raise CacheSkipped(e.read().decode(errors="replace").strip()[:200] or "the tool cache is skipping this tool") from e
         raise
+    return h.hexdigest()
 
 
-def fetch_from_cache(tool: LabTool, arch: str, cache: str, dest: Path, download: Callable[[str], bytes] = _download_from) -> Path:
-    """Fetch one cache tool for this run into `dest`. Refuses a file whose sha256 is not the list's, wherever it came from."""
-    data = download(cache_url_for(cache, tool, arch))
-    got = hashlib.sha256(data).hexdigest()
-    if got != tool.sha256[arch]:
-        raise RuntimeError(f"{tool.name} {tool.version} ({arch}) from the tool cache has sha256 {got}, the list says {tool.sha256[arch]}")
+def fetch_from_cache(tool: LabTool, arch: str, cache: str, dest: Path, download: Callable[[str], bytes] | None = None) -> Path:
+    """Fetch one cache tool for this run into `dest`. Refuses a file whose sha256 is not the list's, wherever it came
+    from. The download goes to a file in `dest` as it arrives, never all into memory."""
     dest.mkdir(parents=True, exist_ok=True)
-    target = dest / tool.name
-    target.write_bytes(_binary(data, tool.url_for(arch), tool.member_for(arch)))
-    target.chmod(0o755)
-    return target
+    url = cache_url_for(cache, tool, arch)
+    with tempfile.NamedTemporaryFile(dir=dest, prefix=f".{tool.name}-", delete=False) as tmp:
+        if download is None:
+            got = _stream_from(url, tmp)
+        else:
+            data = download(url)
+            tmp.write(data)
+            got = hashlib.sha256(data).hexdigest()
+    try:
+        if got != tool.sha256[arch]:
+            raise RuntimeError(f"{tool.name} {tool.version} ({arch}) from the tool cache has sha256 {got}, the list says {tool.sha256[arch]}")
+        return _place(tool, arch, Path(tmp.name), dest)
+    finally:
+        os.unlink(tmp.name)
 
 
 # --- Checking the built image (CI) ---------------------------------------------------------------------------------

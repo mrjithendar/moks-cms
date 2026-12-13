@@ -81,9 +81,9 @@ class Installer:
         ready: list[str] = []
         for name in names:
             tool = self.cat.tool(name)
-            if tool is None or tool.install != "cache" or name in self._done:
+            if tool is None or tool.install != "cache" or tool.name in self._done:
                 continue
-            self._done.add(name)
+            self._done.add(tool.name)
             if self._fetch(tool):
                 ready.append(name)
                 continue

@@ -55,7 +55,7 @@ def test_the_list_in_the_repo_loads_and_has_both_architectures() -> None:
     ("change", "message"),
     [
         (('arm64 = "' + "b" * 64 + '"', 'arm64 = "short"'), r"\[tools.fake\]: sha256 needs a 64-character"),
-        (('member = "fake"\n', ""), r"\[tools.fake\]: member is needed for a .tar.gz or .zip download"),
+        (('member = "fake"\n', ""), r"\[tools.fake\]: member is needed for a .tar.gz, .tar.xz or .zip download"),
         (('check = "fake version"', 'check = "other version"'), r"\[tools.fake\]: check must run fake itself"),
         (("https://example.test", "http://example.test"), r"\[tools.fake\]: url must be https://"),
         (('version = "1.0.0"\n', ""), r"\[tools.fake\]: version is missing"),
