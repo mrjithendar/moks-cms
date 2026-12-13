@@ -44,9 +44,9 @@ optional model. **Image profile**: provider, style prompt, negative prompt (peop
 are always excluded), palette, variants, template fallback. Saving always creates a new version; *Activate* makes it the
 one content flows use (unless a content flow pins a version).
 
-**Proposed versions** come from the weekly style review: it compares the drafts with what you published, and proposes
-a new version with an explanation and before/after examples taken from your edits. Nothing changes until you click
-*Approve & activate*.
+**Proposed versions** came from the weekly style review (`news_style_review_flow`). That flow was removed in migration
+0054 and its button on Profiles & playground in D-194, so a new version is now only one you save yourself. Older
+proposed versions can still be approved with *Approve & activate*.
 
 **Playground**: pick a content flow (its run carries the cost), a recent story and versions A/B; the crew writes both and shows them side
 by side with tokens and cost. Nothing is saved to the review queue unless you click *Save as draft*, which runs the
@@ -81,5 +81,5 @@ pick an earlier cover, edit the alt text), category and tags.
 |---|---|---|
 | Ranker (LightGBM) | weekly, once ≥ 100 labelled decisions | only if it beats v1 on held-out AUC and NDCG@5 |
 | Topic classifier | weekly and on demand (Topics → Retrain) | only if macro F1 is not worse |
-| Writing style | weekly style review | proposed version; you approve it |
+| Writing style | by hand (the weekly style review was removed in 0054) | when you activate a version |
 | Source credibility | on the Sources page | suggestion; you apply it |

@@ -4,7 +4,6 @@ import { rowsOf } from "@/db/rows";
 import { Card } from "@/components/admin/ui";
 import { ContentSettingsWorkspace } from "@/components/editorial/ContentSettingsWorkspace";
 import { ProfileStudio } from "@/components/news/ProfileStudio";
-import { StyleReviewButton } from "@/components/news/StyleReviewButton";
 import { listJobs, listProfiles } from "@/lib/news/service";
 
 export const metadata = { title: "Content profiles & playground" };
@@ -23,7 +22,7 @@ export default async function ContentProfilesPage() {
   const usedBy = (key: string, kind: "writing" | "image") => jobs.filter((j) => (kind === "writing" ? j.writing_profile_key : j.image_profile_key) === key);
   const keys = (rows: Record<string, unknown>[]) => [...new Set(rows.map((r) => String(r.key)))];
   return (
-    <ContentSettingsWorkspace current="profiles" description="Versioned writing and image profiles that content flows write with. Proposed versions come from the weekly style review of your edits; nothing is applied until you approve it." actions={<StyleReviewButton />}>
+    <ContentSettingsWorkspace current="profiles" description="Versioned writing and image profiles that content flows write with. A new version is only used once you activate it.">
       <div className="space-y-8">
         {(["writing", "image"] as const).map((kind, i) => (
           <section key={kind} aria-labelledby={`${kind}-profiles-h`} className={`space-y-4 ${i > 0 ? "border-t border-line pt-8" : ""}`}>

@@ -50,4 +50,4 @@
   logs and items are no longer pruned by age); `retention_flow` does not cover the news tables. (b) The agent's
   `draft_story` / `make_cover` chain in `app/news/desk.py` (the body of `news_draft_flow`) is only reached by tests and
   the News crew's test replay. (c) The Content profiles page still shows the style-review button, whose route answers
-  410. Each needs an owner decision.
+  410. Each needs an owner decision. (a) and (c) were done in D-194.
