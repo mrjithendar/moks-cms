@@ -248,12 +248,25 @@ export function uniqueNotes<T extends Note>(notes: T[]): T[] {
   return out.map((o) => o.note);
 }
 
-/** The crew's notes for a post's latest calendar draft (shown in the CMS editor). */
-export async function crewNotesForPost(postId: string): Promise<{ flags: Note[]; incomplete: string | null } | null> {
+type Resolved = { by: string | null; label: string; at: string };
+export type CrewNote = Note & { resolved?: Resolved };
+
+/**
+ * The crew's notes for a post's latest calendar draft (shown in the CMS editor). `resolved`: a person marked the error
+ * fixed (D-198, draft-flags.ts); `incompleteBlocks`: the "crew stopped early" error is still open.
+ */
+export async function crewNotesForPost(postId: string): Promise<{ flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null } | null> {
   const db = await getDb();
   const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind = 'new_article' and calendar_id is not null order by created_at desc limit 1`));
   if (!d) return null;
-  const flags = (typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (Note & { code?: string })[] | null;
+  const flags = ((typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (CrewNote & { code?: string })[] | null) ?? [];
   const doc = asObj(d.document) ?? {};
-  return { flags: uniqueNotes((flags ?? []).filter((f) => f.code !== "incomplete")), incomplete: doc.incomplete ? String(doc.incomplete_reason ?? "the crew stopped early") : null };
+  const incompleteFlags = flags.filter((f) => f.code === "incomplete" && f.severity === "error");
+  const reason = doc.incomplete ? String(doc.incomplete_reason ?? "the crew stopped early") : (incompleteFlags[0]?.message ?? null);
+  return {
+    flags: uniqueNotes(flags.filter((f) => f.code !== "incomplete")),
+    incomplete: reason,
+    incompleteBlocks: incompleteFlags.some((f) => !f.resolved),
+    incompleteFixedBy: incompleteFlags.find((f) => f.resolved)?.resolved?.label ?? null,
+  };
 }

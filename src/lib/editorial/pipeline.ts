@@ -8,6 +8,7 @@ import { recordEditorialTransition } from "../metrics";
 import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { syncCalendarStatus } from "./calendar-status";
+import { blockingFlag } from "./draft-flags";
 import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
 import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
 import { IMAGES_HELD_NOTE, workHalted } from "./policy";
@@ -273,7 +274,7 @@ const readySelect = () => sql`
     exists (select 1 from seo_quality_runs q where q.calendar_id = c.id and q.post_id = c.post_id and q.approved_at is not null) as quality_approved,
     coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
       where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
-        and f->>'severity' = 'error'), 0) as agent_errors
+        and ${blockingFlag}), 0) as agent_errors
   from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null`;
 
 /**
