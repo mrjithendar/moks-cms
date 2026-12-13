@@ -359,7 +359,7 @@ export type CalendarGate = {
  */
 export async function calendarPublishGate(actor: Actor, postId: string, next: { status: string; publishedAt?: string | null } & PendingContent, opts: { approvalSource?: ApprovalSource } = {}): Promise<CalendarGate | null> {
   const db = await getDb();
-  const [item] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped' order by created_at desc limit 1`));
+  const [item] = rowsOf<{ id: string; source: string | null }>(await db.execute(sql`select id, brief ->> 'source' as source from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped' order by created_at desc limit 1`));
   if (!item) return null;
   const settings = await getEditorialSettings();
   const approver = canApprove(actor) ? actor : null;
@@ -386,7 +386,8 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
   return {
     calendarId: item.id,
     async check(tx, row) {
-      if (approver || !settings.requireApproval) return;
+      // D-223: an article pushed from Git needs no approval (its author's push is the approval).
+      if (approver || !settings.requireApproval || item.source === "git") return;
       const [ok] = rowsOf<{ current: boolean }>(await tx.execute(sql`select (approved_content_hash = editorial_content_hash(${row.id})) as current from seo_editorial_calendar where id = ${item.id}`));
       if (!ok?.current) throw new PostError("This save changes the post after it was approved: save it as a draft and ask an admin to approve it again.", 409, ["approval_stale"]);
     },

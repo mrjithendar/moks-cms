@@ -16,7 +16,8 @@ import { getEditorialSettings, type EditorialSettings } from "./settings";
  *      cover; and the quality gate when it is switched on);
  *   4. the required visual audits pass (when the visual audit gate is switched on);
  *   5. a person's editorial approval of the post as it is now exists (setting "Require a person's approval to
- *      publish", on by default); an edit after the approval asks for a new one;
+ *      publish", on by default); an edit after the approval asks for a new one. Not for an article pushed from Git
+ *      (D-223): the author's push is the approval;
  *   6. the publication schedule is confirmed (the post is scheduled and its time has come);
  *   7. no publication of it exists or is in progress.
  *
@@ -145,6 +146,8 @@ type ItemRow = {
   next_publish_at: string | null;
   approved_at: string | null;
   approved_by_label: string | null;
+  /** The item's brief source; "git" (D-223) needs no approval. */
+  source?: string | null;
   publication_cancelled_at: string | null;
   active_images: number;
   active_cover: number;
@@ -178,7 +181,7 @@ export async function publicationEligibility(
   const [item] = rowsOf<ItemRow>(
     await db.execute(sql`
       select c.id, c.status, c.pipeline_state, c.post_id, p.status as post_status, p.published_at, c.schedule_origin, c.next_publish_at,
-        c.approved_at, c.approved_by_label, c.publication_cancelled_at,
+        c.approved_at, c.approved_by_label, c.publication_cancelled_at, c.brief ->> 'source' as source,
         (select count(*)::int from media_generation_job j where j.post_id = c.post_id and j.status in ('pending', 'queued', 'running', 'reviewing')) as active_images,
         (select count(*)::int from media_generation_job j where j.post_id = c.post_id and j.purpose = 'featured' and j.status in ('pending', 'queued', 'running', 'reviewing')) as active_cover,
         (select sp.id::text from seo_publications sp where sp.calendar_id = c.id and sp.status in ('pending', 'claimed')
@@ -247,7 +250,8 @@ export async function publicationEligibility(
   }
 
   // 5. A person's editorial approval of the post as it is now.
-  if (settings.requireApproval && !(opts.mode !== "publish" && canApprove(opts.approver))) {
+  // D-223: an article pushed from Git needs none: its author wrote it and pushed it to be published.
+  if (settings.requireApproval && item.source !== "git" && !(opts.mode !== "publish" && canApprove(opts.approver))) {
     if (!snap?.snapshot.approvalCurrent) {
       reasons.push(
         item.approved_at

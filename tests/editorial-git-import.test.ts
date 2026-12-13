@@ -84,8 +84,8 @@ describe("a new article pushed from Git", () => {
       fingerprint: "git:blog/cert-manager-rotation",
       status: "in_review",
       pipeline_state: "article_drafted",
-      // The author chose the topic, and only a person schedules it.
-      schedule_origin: "person",
+      // The author chose the topic; the pipeline schedules it once its checks pass (D-223).
+      schedule_origin: null,
       validation_override_reason: git.GIT_VALIDATION_REASON,
       validation_state: "valid",
       post_id: postId,
@@ -140,10 +140,19 @@ describe("a new article pushed from Git", () => {
     expect((await item(calendarId)).pipeline_state).toBe("images_generated");
   });
 
-  it("is never scheduled by automation: a person's Schedule publishes it", async () => {
+  it("is never written or rewritten by the crew: Generate and Regenerate are refused (D-223)", async () => {
     const { calendarId } = await pushed();
+    const orch = await import("@/lib/seo-agent/orchestrate");
+    kickoffs = [];
+    await expect(orch.draftNewArticle(calendarId, ADMIN)).rejects.toMatchObject({ status: 409, message: orch.GIT_NO_DRAFT });
+    await expect(orch.improveCalendarDraft(calendarId, ADMIN, "make it shorter")).rejects.toMatchObject({ status: 409, message: orch.GIT_NO_DRAFT });
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("is left for the pipeline to schedule: no person's schedule is set (D-223)", async () => {
+    const { calendarId } = await pushed();
+    expect((await item(calendarId)).schedule_origin).toBeNull();
     expect(pipeline.waitingNote({ policy: "auto" } as never, { schedule_origin: "person", target_date: "2027-01-01", brief: { source: "git" } })).toMatch(/A person controls this item's schedule/);
-    expect((await item(calendarId)).schedule_origin).toBe("person");
   });
 });
 

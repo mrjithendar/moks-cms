@@ -412,6 +412,17 @@ async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
   const { readiness, failures } = readinessOf(checks);
   if (readiness === "ready_for_review") {
     const warnings = checks.filter((c) => c.status === "warning").length;
+    if (isGitItem(item.brief)) {
+      // D-223: an article pushed from Git needs no approval: its author wrote it. It goes on to be scheduled.
+      await moveTo(item.id, "content_validated", {
+        actor: AUTOMATION,
+        db,
+        from: ["images_generated", "validation_failed"],
+        note: `Every mandatory check passed${warnings ? ` (${warnings} warning${warnings === 1 ? "" : "s"})` : ""}. Pushed from Git: no approval needed, it is scheduled in the next free slot.`,
+        detail: { qualityRunId: run.id, summary: run.summary },
+      });
+      return;
+    }
     await moveTo(item.id, "ready_for_review", {
       actor: AUTOMATION,
       db,
@@ -565,6 +576,29 @@ async function actOnPolicy(db: Db, item: ReadyRow, settings: EditorialSettings, 
   return "scheduled";
 }
 
+/**
+ * D-223: a validated article pushed from Git is scheduled in the earliest free slot (the owner's times and limits),
+ * whatever the publishing policy, and publishes at that time. Only the emergency pause, a person's own schedule
+ * (`schedule_origin` person) or publication eligibility (D-181) holds it.
+ */
+async function actOnGit(db: Db, item: ReadyRow, settings: EditorialSettings, now: Date, actor: () => Promise<Actor>): Promise<"scheduled" | "waiting"> {
+  if (item.schedule_origin === "person") {
+    await noteOn(db, item.id, "Ready. A person controls this item's schedule: press Schedule to publish it.");
+    return "waiting";
+  }
+  if (settings.paused) {
+    await noteOn(db, item.id, `Automatic publishing is paused${settings.pauseReason ? `: ${settings.pauseReason}` : ""}.`);
+    return "waiting";
+  }
+  const elig = await publicationEligibility(item.id, { mode: "schedule", db, settings, now });
+  if (!elig.eligible) {
+    await noteOn(db, item.id, `Ready, not scheduled yet: ${reasonsLine(elig.reasons, 900)}`);
+    return "waiting";
+  }
+  await scheduleAutomatically(db, item, settings, now, await actor());
+  return "scheduled";
+}
+
 /** Draft-writing for items whose preparation time has come (only when a preparation lead is set). */
 async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): Promise<number> {
   // D-184: paused with "also stop writing and images": nothing starts; deferred items wait for Resume.
@@ -630,8 +664,8 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
     seen.add(key);
     let actorCache: Actor | null = null;
     const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.post_author]));
-    // D-199: an article pushed from Git is always checked (fact check, rules, image audit) and approved by a person,
-    // even while the quality gate is off for the calendar's own drafts.
+    // D-199: an article pushed from Git is always checked (fact check, rules, image audit), even while the quality gate
+    // is off for the calendar's own drafts. Since D-223 it needs no person's approval and is scheduled automatically.
     const quality = qualityOn || isGitItem(item.brief);
     try {
       if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
@@ -644,10 +678,12 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
       } else if (item.pipeline_state === "content_validated") {
         // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
         // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
-        if (quality && (!item.quality_approved || item.changed)) {
+        // D-223: a Git article needs no approval; only a change since its checks sends it back.
+        const git = isGitItem(item.brief);
+        if (quality && ((!git && !item.quality_approved) || item.changed)) {
           const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";
           await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["content_validated"], note });
-        } else if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;
+        } else if ((await (git ? actOnGit(db, item, settings, now, actor) : actOnPolicy(db, item, settings, now, actor))) === "scheduled") scheduled++;
       }
       advanced++;
     } catch (err) {

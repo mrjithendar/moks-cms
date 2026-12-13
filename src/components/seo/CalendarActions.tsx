@@ -22,6 +22,8 @@ export type CalendarActionItem = {
   agentRunStep?: string | null;
   agentStartedAt?: string | null;
   reviewComments?: ReviewComment[];
+  /** D-223: pushed from Git. The crew never writes or rewrites it: no Generate or Regenerate. */
+  fromGit?: boolean;
 };
 
 export type LinkablePostOption = { id: string; title: string; status: string; slug: string };
@@ -93,10 +95,11 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
   return (
     <div className="mt-4 space-y-3 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-2">
-        {["none", "outline", "failed"].includes(item.draft) && (
+        {item.fromGit && !published && <span className="text-sm text-fg-muted">Pushed from Git: change the file in the repository and push it again.</span>}
+        {!item.fromGit && ["none", "outline", "failed"].includes(item.draft) && (
           <ApiButton url={`${base}/draft`} label={item.draft === "failed" ? "Generate again" : "Generate draft"} variant="primary" confirm={item.draft === "none" ? undefined : "Start the SEO agent on this draft?"} />
         )}
-        {(item.draft === "ready" || item.draft === "scheduled" || item.draft === "failed") && item.postId && (
+        {!item.fromGit && (item.draft === "ready" || item.draft === "scheduled" || item.draft === "failed") && item.postId && (
           <Button type="button" size="sm" variant={improving ? "secondary" : "primary"} aria-expanded={improving} onClick={() => setImproving((v) => !v)}>
             Regenerate with comments
           </Button>
