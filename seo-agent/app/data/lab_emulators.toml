@@ -7,10 +7,13 @@
 #      (`python3 seo-agent/app/execution/lab_emulators.py ci-check`).
 #   4. The writer is told which emulators exist (only those switched on with SEO_LAB_EMULATORS).
 #
-# Nothing here runs until the owner lists emulators in SEO_LAB_EMULATORS (empty = off). Sizing (SEO_LAB_EMULATOR_CPU,
-# SEO_LAB_EMULATOR_MEMORY) and how many runs may use emulators at once (SEO_LAB_EMULATOR_MAX_RUNS) are the owner's too.
+# On since 2026-12-14 (owner: SEO_LAB_EMULATORS=all; `all` = every emulator here, empty = off). Each one still starts
+# only in a run whose command needs it. `cpu` and `memory` are the sidecar's requests = limits, chosen under the owner's
+# delegation of 2026-12-14 (D-245); SEO_LAB_EMULATOR_CPU / SEO_LAB_EMULATOR_MEMORY, when set, replace them for all.
 #
-# Each emulator: `image` pinned by digest (both linux/amd64 and linux/arm64 checked to exist), `args` (the container's
+# Each emulator: `image` pinned by digest (both linux/amd64 and linux/arm64 checked to exist), only ever the GHCR copy
+# (ghcr.io/mrjithendar/lab-emulators, same digest as `source`; .github/lab-emulator-images.txt and workflow
+# mirror-lab-emulators.yml make it), `args` (the container's
 # arguments; `command` replaces the image's entrypoint when set), `env` for the emulator, `writable` folders (each an
 # emptyDir), `ports` (the runner waits for the first; all listen inside the pod only: the lab pod admits no traffic
 # from outside), `lab_env` for the lab container, what selects it (`commands` a line runs, `patterns` in the command
@@ -23,7 +26,10 @@
 
 [emulators.moto]
 about = "AWS APIs (S3, SQS, DynamoDB, IAM, …) via moto server"
-image = "docker.io/motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
+image = "ghcr.io/mrjithendar/lab-emulators:moto-5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
+source = "docker.io/motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
+cpu = "250m"
+memory = "256Mi"
 args = []
 env = { HOME = "/tmp" }
 writable = ["/tmp"]
@@ -35,7 +41,10 @@ check = "curl -sf -X PUT http://127.0.0.1:5000/lab-check && curl -sf http://127.
 
 [emulators.seaweedfs]
 about = "S3-compatible storage (stands in for MinIO, R2, Contabo and Hetzner object storage) via SeaweedFS"
-image = "docker.io/chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
+image = "ghcr.io/mrjithendar/lab-emulators:seaweedfs-4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
+source = "docker.io/chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
+cpu = "250m"
+memory = "256Mi"
 args = ["mini", "-dir=/data", "-ip=127.0.0.1"]
 env = { HOME = "/tmp" }
 writable = ["/data", "/tmp"]
@@ -47,7 +56,10 @@ check = "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -q
 
 [emulators.azurite]
 about = "Azure Storage (Blob, Queue, Table) via Azurite"
-image = "mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec"
+image = "ghcr.io/mrjithendar/lab-emulators:azurite-3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec"
+source = "mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec"
+cpu = "200m"
+memory = "256Mi"
 args = ["azurite", "-l", "/data", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--skipApiVersionCheck", "--loose"]
 env = { HOME = "/tmp" }
 writable = ["/data", "/tmp"]
@@ -60,7 +72,10 @@ check = "curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:10000/devstore
 
 [emulators.fake-gcs]
 about = "Google Cloud Storage via fake-gcs-server"
-image = "docker.io/fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef"
+image = "ghcr.io/mrjithendar/lab-emulators:fake-gcs-1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef"
+source = "docker.io/fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef"
+cpu = "100m"
+memory = "128Mi"
 args = ["-scheme", "http", "-port", "4443", "-backend", "memory", "-public-host", "127.0.0.1:4443"]
 env = {}
 writable = ["/data"]
@@ -72,7 +87,10 @@ check = "curl -sf http://127.0.0.1:4443/storage/v1/b"
 
 [emulators.postgres]
 about = "PostgreSQL 17"
-image = "docker.io/library/postgres:17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c"
+image = "ghcr.io/mrjithendar/lab-emulators:postgres-17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c"
+source = "docker.io/library/postgres:17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c"
+cpu = "250m"
+memory = "256Mi"
 args = []
 env = { POSTGRES_PASSWORD = "lab", PGDATA = "/var/lib/postgresql/data/pgdata" }
 writable = ["/var/lib/postgresql/data", "/var/run/postgresql", "/tmp"]
@@ -84,7 +102,10 @@ check = "python3 -c \"import socket; s = socket.create_connection(('127.0.0.1', 
 
 [emulators.valkey]
 about = "Valkey (Redis-compatible)"
-image = "docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
+image = "ghcr.io/mrjithendar/lab-emulators:valkey-9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
+source = "docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
+cpu = "100m"
+memory = "64Mi"
 args = ["valkey-server", "--save", "", "--appendonly", "no"]
 env = {}
 writable = ["/data"]
@@ -96,7 +117,10 @@ check = "exec 3<>/dev/tcp/127.0.0.1/6379 && printf 'PING\\r\\n' >&3 && read -r -
 
 [emulators.mailpit]
 about = "SMTP server and mailbox via Mailpit (SMTP 1025, API 8025)"
-image = "docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
+image = "ghcr.io/mrjithendar/lab-emulators:mailpit-v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
+source = "docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
+cpu = "50m"
+memory = "64Mi"
 args = []
 env = {}
 writable = ["/tmp"]
@@ -108,7 +132,10 @@ check = "curl -sf http://127.0.0.1:8025/api/v1/info"
 
 [emulators.wiremock]
 about = "HTTP API mocks via WireMock (http://127.0.0.1:8089)"
-image = "docker.io/wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3"
+image = "ghcr.io/mrjithendar/lab-emulators:wiremock-3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3"
+source = "docker.io/wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3"
+cpu = "500m"
+memory = "384Mi"
 args = ["--port", "8089", "--root-dir", "/home/wiremock"]
 env = { HOME = "/tmp" }
 writable = ["/home/wiremock", "/tmp"]
@@ -120,7 +147,10 @@ check = "curl -sf http://127.0.0.1:8089/__admin/mappings"
 
 [emulators.toxiproxy]
 about = "Network faults (latency, timeouts, cut connections) via Toxiproxy"
-image = "ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa"
+image = "ghcr.io/mrjithendar/lab-emulators:toxiproxy-2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa"
+source = "ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa"
+cpu = "50m"
+memory = "64Mi"
 args = ["-host=0.0.0.0"]
 env = {}
 writable = []

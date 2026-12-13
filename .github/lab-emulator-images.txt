@@ -1,0 +1,31 @@
+# Lab emulator images copied into GHCR (owner decision 2026-12-14: emulator images only in GitHub's registry).
+# Workflow mirror-lab-emulators.yml copies each source, every CPU type, digest unchanged, to
+#   ghcr.io/mrjithendar/lab-emulators:<tag>@<the same digest>
+# seo-agent/app/data/lab_emulators.toml (sidecars, KAN-96) and jithendar.com kubernetes/seo-agent-55-lab-pool.yaml
+# (shared pool, KAN-98) name only those GHCR copies. To add or update an image: change its line here, merge, let the
+# workflow copy it, then change the reference. tests/test_lab_emulator_mirror.py checks the toml against this list.
+#
+# A third column `amd64-only` allows an image without linux/arm64 (every node is amd64); none needs it today.
+#
+# tag                     source
+moto-5.2.7                docker.io/motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+seaweedfs-4.57            docker.io/chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+azurite-3.38.0            mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+fake-gcs-1.56.1           docker.io/fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
+postgres-17.12-alpine3.24 docker.io/library/postgres:17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c
+valkey-9.2.2-alpine3.25   docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+mailpit-v1.35.1           docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+wiremock-3.13.2           docker.io/wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3
+toxiproxy-2.13.0          ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+localstack-2026.11.3      docker.io/localstack/localstack:2026.11.3@sha256:e6b9e018ef4198d00bb9e49cdf53a9caa407fd9d0a584bb7bc54fb73a8d21698
+redpanda-v26.3.2          docker.io/redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
+opensearch-3.10.1         docker.io/opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
+keycloak-26.8.2           quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+gcloud-emulators-595.0.0  gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b
+rabbitmq-4.4.1-management docker.io/library/rabbitmq:4.4.1-management-alpine@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a
+nats-2.15.3-alpine        docker.io/library/nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+clickhouse-26.11.19.9     docker.io/clickhouse/clickhouse-server:26.11.19.9@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
+dex-v2.46.1               ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+openldap-2.6.15           docker.io/osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
+prometheus-v3.17.0        docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+otel-collector-0.167.0    docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83

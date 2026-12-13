@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from app.execution.lab import LabManager, build_lab_job, extract_verifiable_blocks, strip_verify_fence_attrs
-from app.execution.lab_emulators import command_words, emulators, load, select
+from app.execution.lab_emulators import command_words, emulators, enabled_names, load, select
 from app.lab_runner import wait_for_emulators
 
 TEMPLATE = {"spec": {"template": {"spec": {"containers": [{"name": "lab", "image": "lab:{build}"}], "volumes": [{"name": "tmp", "emptyDir": {}}]}}}}
@@ -24,6 +24,28 @@ def test_the_list_loads_pinned_by_digest_with_distinct_ports() -> None:
     assert len(ports) == len(set(ports))
     for e in cat.values():
         assert "@sha256:" in e.image and e.check
+        assert e.cpu and e.memory, f"{e.name}: sized (D-245)"
+
+
+def test_every_emulator_image_is_the_ghcr_copy_of_a_mirrored_source() -> None:
+    """Owner decision 2026-12-14: emulator images only in GHCR. The copy keeps the source's digest (D-245)."""
+    import tomllib
+
+    root = Path(__file__).resolve().parents[2]
+    mirror = {}
+    for line in (root / ".github" / "lab-emulator-images.txt").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            tag, src = line.split()[:2]
+            mirror[src] = tag
+    raw = tomllib.loads((Path(__file__).resolve().parents[1] / "app" / "data" / "lab_emulators.toml").read_text(encoding="utf-8"))
+    for name, e in raw["emulators"].items():
+        assert e["source"] in mirror, f"{name}: source not in .github/lab-emulator-images.txt"
+        assert e["image"] == f"ghcr.io/mrjithendar/lab-emulators:{mirror[e['source']]}@{e['source'].split('@')[1]}", name
+
+
+def test_all_switches_on_every_emulator() -> None:
+    assert enabled_names(["all"]) == list(emulators())
+    assert enabled_names(["moto", "nosuch"]) == ["moto"]
 
 
 @pytest.mark.parametrize(
@@ -31,6 +53,8 @@ def test_the_list_loads_pinned_by_digest_with_distinct_ports() -> None:
     [
         (("@sha256:9d6a", "@sha256:zz6a"), "pinned by digest"),
         (("ports = [5000]", "ports = [15001]"), "outside Istio"),
+        (('cpu = "250m"', 'cpu = "lots"'), "CPU quantity"),
+        (('memory = "256Mi"', 'memory = "256MB"'), "memory quantity"),
         (("ports = [5000]", "ports = [6379]"), "port 6379 is also moto's"),
         (('AWS_REGION = "us-east-1"', 'aws_region = "us-east-1"'), "lab_env must map UPPER_CASE"),
     ],
@@ -74,7 +98,9 @@ def test_a_sandbox_job_gets_each_emulator_as_a_native_sidecar_wired_to_the_lab()
     moto = sides["emu-moto"]
     assert moto["restartPolicy"] == "Always" and "@sha256:" in moto["image"]
     assert moto["securityContext"]["readOnlyRootFilesystem"] is True and moto["securityContext"]["runAsNonRoot"] is True
-    assert moto["resources"] == {"requests": {"cpu": "250m"}, "limits": {"cpu": "250m"}}  # memory empty: not set
+    # The setting wins where set (cpu); otherwise the emulator's own size from the list (memory, D-245).
+    assert moto["resources"] == {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"cpu": "250m", "memory": "256Mi"}}
+    assert sides["emu-postgres"]["resources"]["limits"] == {"cpu": "250m", "memory": "256Mi"}
     pg = sides["emu-postgres"]
     assert [m["mountPath"] for m in pg["volumeMounts"]] == ["/var/lib/postgresql/data", "/var/run/postgresql", "/tmp"]
     assert {v["name"] for v in pod["volumes"]} >= {"tmp", "emu-postgres-0", "emu-postgres-1", "emu-postgres-2", "emu-moto-0"}

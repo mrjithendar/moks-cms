@@ -30,6 +30,7 @@ from ..execution.lab import (
     strip_verify_fence_attrs,
 )
 from ..execution.lab_emulators import describe as describe_emulators
+from ..execution.lab_emulators import enabled_names as enabled_emulator_names
 from ..execution.lab_emulators import parse_names as parse_emulator_names
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
 from ..execution.lab_pool import pool_for
@@ -55,8 +56,8 @@ def pool_on() -> tuple[str, ...]:
 
 
 def emulators_on() -> list[str]:
-    """The emulators lab runs may get (D-231): SEO_LAB_EMULATORS, empty = none."""
-    return parse_emulator_names(os.environ.get("SEO_LAB_EMULATORS", ""))
+    """The emulators lab runs may get (D-231): SEO_LAB_EMULATORS, empty = none, `all` = every one (D-245)."""
+    return enabled_emulator_names(parse_emulator_names(os.environ.get("SEO_LAB_EMULATORS", "")))
 
 
 def lab_can_run() -> str:

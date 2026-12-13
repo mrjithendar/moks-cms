@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import hashlib
 import hmac
 import logging
@@ -27,11 +28,11 @@ from typing import TYPE_CHECKING, Any, Literal
 from ..tools import redact
 from .lab_build import BuildSidecar, add_build_sidecar, needs_build
 from .lab_emulators import Emulator
-from .lab_emulators import emulators as emulator_list
+from .lab_emulators import enabled_names as enabled_emulator_names
 from .lab_emulators import lab_env as emulator_lab_env
 from .lab_emulators import select as select_emulators
 from .lab_emulators import sidecar as emulator_sidecar
-from .lab_pool import pool_env, pool_for
+from .lab_pool import POOL, pool_env, pool_for
 
 if TYPE_CHECKING:
     from .kube import Kube
@@ -384,6 +385,7 @@ class LabManager:
         wake_poll_s: float = 1.0,
         build_sidecar: BuildSidecar | None = None,
         pool_emulators: tuple[str, ...] = (),
+        pool_wake_s: int = 0,
         emulators_enabled: list[str] | tuple[str, ...] = (),
         emulator_cpu: str = "",
         emulator_memory: str = "",
@@ -411,10 +413,12 @@ class LabManager:
         self.failover = tuple(f for f in failover if f in FAILOVER_LAYERS)
         self.build_sidecar = build_sidecar
         self.pool_emulators = pool_emulators  # D-238: empty = the shared emulator pool is off
+        # D-245: > 0 = pool Deployments scale to zero (KEDA reads demand()[<service>]); wait up to this long for a run's
+        # pool pods to be Ready before its Job. 0 = the pool is always up: no wait.
+        self.pool_wake_s = pool_wake_s
         # D-231: emulators the owner switched on (SEO_LAB_EMULATORS; empty = none), their sizing, and how many runs may
         # have emulators at once (0 = no limit of its own).
-        known = emulator_list()
-        self.emulators_enabled = [n for n in emulators_enabled if n in known]
+        self.emulators_enabled = enabled_emulator_names(list(emulators_enabled))
         self.emulator_cpu, self.emulator_memory = emulator_cpu, emulator_memory
         self._emulator_slots = asyncio.Semaphore(emulator_max_runs) if emulator_max_runs > 0 else None
         self._pending: dict[str, _PendingLab] = {}
@@ -426,7 +430,8 @@ class LabManager:
         self.tool_cache_wake_s = tool_cache_wake_s
         self._http_get = http_get or _http_get
         self._wake_poll_s = wake_poll_s
-        self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0}
+        # One key per pool Deployment too (lab-pool-opensearch…), so KEDA wakes only the ones a run needs (D-245).
+        self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0, **{e.service: 0 for e in POOL.values()}}
         # D-232: the research mode. research_tools(run_id, on_source) builds the run's ToolContext (app/tools).
         self.research_template = load_template_lab(research_template_path) if research_template_path else None
         self.research_tools = research_tools
@@ -443,15 +448,31 @@ class LabManager:
 
     async def _wake(self, service: str, health_url: str) -> dict[str, Any]:
         """Wait until health_url answers 200, at most tool_cache_wake_s. The caller holds the service's demand."""
+        return await self._wait_ready(service, lambda: self._http_get(health_url), self.tool_cache_wake_s, ok=200)
+
+    async def _wake_pool(self, services: list[str]) -> dict[str, Any]:
+        """Wait until each pool Deployment has a Ready pod, at most pool_wake_s (D-245). Pods, not a health URL: some
+        emulators speak no HTTP (LDAP, Kafka), and through the mesh a TCP connect succeeds even with no pod."""
+        results = await asyncio.gather(*(self._wait_ready(svc, functools.partial(self._pool_ready, svc), self.pool_wake_s, ok=True) for svc in services))
+        return {r["service"]: {"ready": r["ready"], "waited_s": r["waited_s"]} for r in results}
+
+    async def _pool_ready(self, service: str) -> bool:
+        pods = await self.kube.list_pods(self.namespace, f"app={service}")
+        return any(
+            c.get("type") == "Ready" and c.get("status") == "True" and not (p.get("metadata") or {}).get("deletionTimestamp")
+            for p in pods for c in (p.get("status") or {}).get("conditions") or []
+        )
+
+    async def _wait_ready(self, service: str, probe: Callable[[], Any], limit_s: int, *, ok: Any) -> dict[str, Any]:
         # Imported here: this module is also in the lab image (lab_runner imports it), which has no prometheus_client.
         from ..metrics import LAB_SERVICE_WAKE
 
         loop = asyncio.get_running_loop()
         started = loop.time()
-        end = started + self.tool_cache_wake_s
+        end = started + limit_s
         while True:
             try:
-                if await self._http_get(health_url) == 200:
+                if await probe() == ok:
                     waited = loop.time() - started
                     LAB_SERVICE_WAKE.labels(service=service, outcome="ready").observe(waited)
                     return {"service": service, "ready": True, "waited_s": round(waited, 1)}
@@ -459,7 +480,7 @@ class LabManager:
                 pass
             if loop.time() >= end:
                 LAB_SERVICE_WAKE.labels(service=service, outcome="timeout").observe(loop.time() - started)
-                return {"service": service, "ready": False, "waited_s": self.tool_cache_wake_s}
+                return {"service": service, "ready": False, "waited_s": limit_s}
             await asyncio.sleep(self._wake_poll_s)
 
     async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> PodStart:
@@ -519,22 +540,34 @@ class LabManager:
             raise LabValidationError("lab namespace or callback URL is not configured")
 
         uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
-        if not uses_cache:
+        pool = pool_for(command, self.pool_emulators) if mode == "sandbox" else []
+        services = list(dict.fromkeys(POOL[n].service for n in pool))
+        if not uses_cache and not services:
             return await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
-        self._demand["tool_cache"] += 1  # from before the wake until the run ends: KEDA's idle time starts after
+        # Held from before the wake until the run ends: KEDA's idle time starts after.
+        held = (["tool_cache"] if uses_cache else []) + (["emulator_pool", *services] if services else [])
+        for k in held:
+            self._demand[k] = self._demand.get(k, 0) + 1
         try:
-            wake = None
-            if self.tool_cache_wake_s > 0:
-                # Before the Job: the lab command's clock starts with its pod (D-226), so a cold cache must not eat it.
-                wake = await self._wake("tool_cache", f"{self.tool_cache_url.rstrip('/')}/healthz")
-                if not wake["ready"]:
-                    log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
+            # Before the Job: the lab command's clock starts with its pod (D-226), so a cold service must not eat it.
+            cache_wake = self._wake("tool_cache", f"{self.tool_cache_url.rstrip('/')}/healthz") if uses_cache and self.tool_cache_wake_s > 0 else None
+            pool_wake = self._wake_pool(services) if services and self.pool_wake_s > 0 else None
+            waits = await asyncio.gather(*(w for w in (cache_wake, pool_wake) if w is not None))
+            wake = waits.pop(0) if cache_wake is not None else None
+            pool_woke = waits.pop(0) if pool_wake is not None else None
+            if wake is not None and not wake["ready"]:
+                log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
+            if pool_woke and not all(w["ready"] for w in pool_woke.values()):
+                log.warning(f"lab pool not ready after {self.pool_wake_s}s: {[s for s, w in pool_woke.items() if not w['ready']]}")
             result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
             if wake is not None:
                 result["tool_cache_wake"] = wake
+            if pool_woke is not None:
+                result["pool_wake"] = pool_woke
             return result
         finally:
-            self._demand["tool_cache"] -= 1
+            for k in held:
+                self._demand[k] -= 1
 
     async def _run_with_failover(self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator]) -> dict[str, Any]:
         result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen)

@@ -587,7 +587,7 @@ arch_names = { amd64 = "x64", arm64 = "arm64" }
 sha256 = { amd64 = "a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb", arm64 = "e406d329edfec0a7c14b97acfce69c58365a4c709c8b682f1b4f71c0988d8ea1" }
 install = "cache"
 
-# D-244: tools that publish a checksum now (re-checked 2026-12-14).
+# D-245: tools that publish a checksum now (re-checked 2026-12-14).
 [tools.k3d]
 version = "v5.9.0"
 check = "k3d version"

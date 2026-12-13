@@ -27,6 +27,9 @@ LIST_FILE = Path(__file__).resolve().parent.parent / "data" / "lab_emulators.tom
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,20}$")
 _IMAGE_RE = re.compile(r"^[a-z0-9.-]+(?::\d+)?/[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
 _ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+_CPU_RE = re.compile(r"^(?:\d+m|\d+(?:\.\d+)?)$")  # Kubernetes CPU quantities: 250m, 0.5, 1
+_MEMORY_RE = re.compile(r"^\d+(?:Ki|Mi|Gi)$")
+ALL = "all"  # SEO_LAB_EMULATORS=all: every emulator in the list (owner decision 2026-12-14, D-245)
 # Words that start a command in a shell line (as lab_tools.commands_in, kept here so this file stays standalone).
 _SPLIT_RE = re.compile(r"\|\||&&|[|;&\n(`]|\$\(")
 _ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -49,6 +52,8 @@ class Emulator:
     lab_env: dict[str, str] = field(default_factory=dict)
     commands: tuple[str, ...] = ()
     patterns: tuple[str, ...] = ()
+    cpu: str = ""  # requests = limits for the sidecar (D-245); SEO_LAB_EMULATOR_CPU / _MEMORY override every emulator
+    memory: str = ""
 
     def wanted_by(self, command: str, words: list[str]) -> bool:
         return any(c in words for c in self.commands) or any(re.search(p, command) for p in self.patterns)
@@ -93,11 +98,16 @@ def load(path: Path = LIST_FILE) -> dict[str, Emulator]:
         patterns = _strs(e.get("patterns", []), where, "patterns")
         for p in patterns:
             re.compile(p)
+        cpu, memory = e.get("cpu", ""), e.get("memory", "")
+        if not isinstance(cpu, str) or (cpu and not _CPU_RE.match(cpu)):
+            raise ValueError(f"{where}: cpu must be a Kubernetes CPU quantity (250m, 0.5)")
+        if not isinstance(memory, str) or (memory and not _MEMORY_RE.match(memory)):
+            raise ValueError(f"{where}: memory must be a Kubernetes memory quantity (256Mi, 1Gi)")
         out[name] = Emulator(
             name=name, about=str(e.get("about") or name), image=e["image"], ports=tuple(ports), check=e["check"],
             args=_strs(e.get("args", []), where, "args"), command=_strs(e.get("command", []), where, "command"),
             env=_env(e.get("env", {}), where, "env"), writable=writable, lab_env=_env(e.get("lab_env", {}), where, "lab_env"),
-            commands=_strs(e.get("commands", []), where, "commands"), patterns=patterns,
+            commands=_strs(e.get("commands", []), where, "commands"), patterns=patterns, cpu=cpu, memory=memory,
         )
     return out
 
@@ -121,8 +131,17 @@ def command_words(command: str) -> list[str]:
 
 
 def parse_names(value: str) -> list[str]:
-    """`"moto, postgres"` → ["moto", "postgres"] (lowercase, no duplicates, order kept)."""
+    """`"moto, postgres"` → ["moto", "postgres"] (lowercase, no duplicates, order kept). `all` stays as written:
+    enabled_names() turns it into every emulator in the list."""
     return list(dict.fromkeys(n.strip().lower() for n in re.split(r"[,\s]+", value or "") if n.strip()))
+
+
+def enabled_names(names: list[str] | tuple[str, ...], catalogue: dict[str, Emulator] | None = None) -> list[str]:
+    """SEO_LAB_EMULATORS → the known emulators it switches on: `all` = every one in the list; unknown names dropped."""
+    cat = emulators() if catalogue is None else catalogue
+    if ALL in names:
+        return list(cat)
+    return [n for n in names if n in cat]
 
 
 def select(command: str, tagged: list[str] | tuple[str, ...], enabled: list[str] | tuple[str, ...], catalogue: dict[str, Emulator] | None = None) -> tuple[list[Emulator], list[str]]:
@@ -155,7 +174,8 @@ def sidecar(e: Emulator, cpu: str = "", memory: str = "") -> tuple[dict[str, Any
         c["command"] = list(e.command)
     if e.args:
         c["args"] = list(e.args)
-    res = {k: v for k, v in (("cpu", cpu), ("memory", memory)) if v}
+    # The setting (cpu, memory) wins when set; otherwise the emulator's own size from the list (D-245).
+    res = {k: v for k, v in (("cpu", cpu or e.cpu), ("memory", memory or e.memory)) if v}
     if res:
         c["resources"] = {"requests": dict(res), "limits": dict(res)}
     return c, vols
