@@ -144,7 +144,7 @@ export function CalendarBulkBar({
             loading={busy === "delete"}
             disabled={busy !== null}
             onClick={() => {
-              if (!window.confirm(`Delete ${activeSelected.length} selected item(s) from the calendar? Linked posts are kept (scheduled posts go back to draft).`)) return;
+              if (!window.confirm(`Delete ${activeSelected.length} selected item(s) from the calendar? Their draft posts go to the trash in Posts (restorable) and their open drafts are closed. Published posts are kept.`)) return;
               void runBatch("delete", (id) => fetch(`/api/admin/seo/calendar/${id}`, { method: "DELETE" }));
             }}
           >
