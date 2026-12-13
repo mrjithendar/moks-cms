@@ -261,7 +261,7 @@ describe("editorial calendar", () => {
     await expect(cal.updateItem(s!.id, { title: "Edited after delete" })).rejects.toMatchObject({ status: 404 });
   });
 
-  describe("deleting an item takes its post and drafts with it (D-203, KAN-56)", () => {
+  describe("deleting an item moves it to the trash with its topic and article (D-220, KAN-106)", () => {
     const draftRow = async (articleId: string, calendarId: string, status: string) =>
       rowsOf<{ id: string }>(
         await db.execute(sql`insert into seo_drafts (article_id, collection, status, base_version, base_snapshot, changes, trigger, kind, calendar_id, thread_id)
@@ -275,10 +275,9 @@ describe("editorial calendar", () => {
     };
     const draftStatus = async (id: string) => rowsOf<{ status: string; reject_reason: string | null }>(await db.execute(sql`select status, reject_reason from seo_drafts where id = ${id}`))[0]!;
 
-    it("a scheduled draft post is unscheduled and trashed (restorable); its drafts are closed and cannot be saved", async () => {
+    it("a scheduled draft post is unscheduled and moved to the trash with its item and topic; restoring the post brings all back (D-220)", async () => {
       const sched = await import("@/lib/seo-intel/calendar-schedule");
-      const { deleteCalendarItem, CLOSED_REASON } = await import("@/lib/editorial/calendar-delete");
-      const { saveDraft } = await import("@/lib/seo-agent/callbacks");
+      const { removeFromCalendar } = await import("@/lib/editorial/calendar-delete");
       const { restorePost } = await import("@/lib/posts");
       const id = await cal.createItem({ title: "An item whose draft goes with it" });
       const { postId: draftId } = await cal.createDraftFromItem(id, admin);
@@ -286,48 +285,33 @@ describe("editorial calendar", () => {
       await readyToSchedule(id, draftId);
       await sched.scheduleItem(id, admin, "2027-01-05", "09:00", new Date("2026-11-18T08:00:00Z"));
       const generating = await agentDraft(draftId, id, "generating");
-      expect(await sched.holdScheduledPost(id, admin, "Item deleted from the calendar.")).toBe(true);
-      const r = await deleteCalendarItem(id, admin, new Date("2026-11-18T08:00:00Z"));
-      expect(r).toEqual({ trashedPostId: draftId, keptPostId: null, closedDraftIds: [generating] });
+      const r = await removeFromCalendar(id, admin, "Item deleted from the calendar.");
+      expect(r).toEqual({ trashedPostId: draftId, keptPostId: null, closedDraftIds: [], unscheduled: true });
       expect(await post(draftId)).toMatchObject({ status: "draft", deletedAt: expect.any(Date) });
-      expect(await draftStatus(generating)).toEqual({ status: "rejected", reject_reason: CLOSED_REASON });
-      // The flow that was writing it is refused, so nothing lands in the trashed post.
-      await expect(saveDraft(generating, { kind: "new_article", changes: [], threadId: generating })).rejects.toMatchObject({ status: 409 });
+      expect((await draftStatus(generating)).status).toBe("generating"); // drafts stay, to come back with a restore
       expect(await item(id)).toBeUndefined();
       await restorePost(admin, draftId);
       expect((await post(draftId)).deletedAt).toBeNull();
-      await expect(deleteCalendarItem(id, admin)).rejects.toMatchObject({ status: 404 });
+      expect(await item(id)).toMatchObject({ targetDate: "2027-01-05" });
     });
 
-    it("a published post is kept; a draft already publishing is left alone", async () => {
-      const { deleteCalendarItem } = await import("@/lib/editorial/calendar-delete");
+    it("a published post goes to the trash too and leaves the site (owner rule D-220)", async () => {
+      const { removeFromCalendar } = await import("@/lib/editorial/calendar-delete");
       const id = await cal.createItem({ title: "An item whose article is live" });
       const { postId: liveId } = await cal.createDraftFromItem(id, admin);
       await writeDraft(liveId);
       await db.update(schema.post).set({ status: "published", publishedAt: new Date("2026-11-20T06:00:00Z") }).where(eq(schema.post.id, liveId));
-      const publishing = await draftRow(liveId, id, "publishing");
-      // A published item is still a calendar item a person can delete; its article stays on the site.
-      await db.execute(sql`update seo_editorial_calendar set status = 'in_review' where id = ${id}`);
-      const r = await deleteCalendarItem(id, admin);
-      expect(r).toEqual({ trashedPostId: null, keptPostId: liveId, closedDraftIds: [] });
-      expect(await post(liveId)).toMatchObject({ status: "published", deletedAt: null });
-      expect((await draftStatus(publishing)).status).toBe("publishing");
+      const r = await removeFromCalendar(id, admin, "Item deleted from the calendar.");
+      expect(r).toMatchObject({ trashedPostId: liveId, keptPostId: null });
+      expect(await post(liveId)).toMatchObject({ status: "published", deletedAt: expect.any(Date) });
     });
 
-    it("an item with nothing written yet is only dropped", async () => {
-      const { deleteCalendarItem } = await import("@/lib/editorial/calendar-delete");
+    it("an item with nothing written yet goes to the trash alone", async () => {
+      const { removeFromCalendar } = await import("@/lib/editorial/calendar-delete");
       const id = await cal.createItem({ title: "An idea with nothing written yet" });
-      expect(await deleteCalendarItem(id, admin)).toEqual({ trashedPostId: null, keptPostId: null, closedDraftIds: [] });
-    });
-
-    it("wasLive: published, or a past publish time on a post that is not waiting to publish", async () => {
-      const { wasLive } = await import("@/lib/editorial/calendar-delete");
-      const now = new Date("2026-12-13T10:00:00Z");
-      expect(wasLive({ status: "published", published_at: null }, now)).toBe(true);
-      expect(wasLive({ status: "draft", published_at: "2026-11-01T00:00:00Z" }, now)).toBe(true); // unpublished later: once live
-      expect(wasLive({ status: "draft", published_at: "2027-01-05T03:30:00Z" }, now)).toBe(false); // was scheduled, put back to draft
-      expect(wasLive({ status: "scheduled", published_at: "2026-12-13T09:00:00Z" }, now)).toBe(false);
-      expect(wasLive({ status: "draft", published_at: null }, now)).toBe(false);
+      expect(await removeFromCalendar(id, admin, "x")).toEqual({ trashedPostId: null, keptPostId: null, closedDraftIds: [], unscheduled: false });
+      expect(await item(id)).toBeUndefined();
+      await expect(removeFromCalendar(id, admin, "x")).rejects.toMatchObject({ status: 409 });
     });
   });
 
@@ -450,7 +434,7 @@ describe("no automatic publishing", () => {
     expect(src).toMatch(/export async function scheduleItem[\s\S]*?MIN_LEAD_MS\) throw[\s\S]*?isOutline\(item\.post_body\)[\s\S]*?agent_errors > 0[\s\S]*?publishPost\(actor, item\.post_id, \{ publishedAt: publishAt \}/);
     expect(src).not.toMatch(/autoScheduleReadyItem/);
     for (const m of src.matchAll(/\bupdatePost\(([^)]*)\)/g)) expect(m[1]).toMatch(/\{ status: "draft" \}/);
-    // Reached only from calendar routes, a person's delete (calendar-delete.ts removeFromCalendar, D-213) and
+    // Reached only from calendar routes, a person's delete (trash.ts trashTopicOrItem, D-220) and
     // Improve/Regenerate (the handoff no longer schedules anything, D-148).
     const editorialDir = path.resolve(import.meta.dirname, "..", "src/lib/editorial");
     const importers = files
@@ -458,35 +442,43 @@ describe("no automatic publishing", () => {
       .filter((f) => f !== CAL_SCHEDULE && /\.tsx?$/.test(f) && /seo-intel\/calendar-schedule"|\.\/calendar-schedule"/.test(fs.readFileSync(f, "utf8")))
       .map((f) => path.relative(path.resolve(import.meta.dirname, ".."), f))
       .sort();
-    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/editorial/calendar-delete.ts", "src/lib/seo-agent/orchestrate.ts"]);
-    const del = fs.readFileSync(path.join(editorialDir, "calendar-delete.ts"), "utf8");
-    expect([...del.matchAll(/import \{([^}]*)\} from "\.\.\/seo-intel\/calendar-schedule"/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()))).toEqual(["holdScheduledPost"]);
+    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/editorial/trash.ts", "src/lib/seo-agent/orchestrate.ts"]);
+    // A person's delete (trash.ts, D-220) only unschedules first.
+    const del = fs.readFileSync(path.join(editorialDir, "trash.ts"), "utf8");
+    expect([...del.matchAll(/const \{([^}]*)\} = await import\("\.\.\/seo-intel\/calendar-schedule"\)/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()))).toEqual(["holdScheduledPost"]);
     // The handoff writes the draft into its post and starts the cover; it never schedules or publishes (D-148).
     expect(fs.readFileSync(path.resolve(import.meta.dirname, "..", "src/lib/seo-intel/handoff.ts"), "utf8")).not.toMatch(/\bpublishPost\(|autoSchedule/);
     const orch = fs.readFileSync(path.resolve(import.meta.dirname, "..", "src/lib/seo-agent/orchestrate.ts"), "utf8");
     expect([...orch.matchAll(/import \{([^}]*)\} from "\.\.\/seo-intel\/calendar-schedule"/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()))).toEqual(["holdScheduledPost"]);
   });
 
-  // Owner decision 2026-12-13 (D-203, KAN-56): deleting a calendar item trashes its post, unless it is or was live.
-  // calendar-delete.ts is that one module (outside the SEO roots above); the calendar DELETE route reaches it.
-  it("calendar-delete.ts only trashes (never publishes, updates or deletes for good) and only a post that was never live", () => {
-    const CAL_DELETE = path.resolve(import.meta.dirname, "..", "src/lib/editorial/calendar-delete.ts");
-    const src = fs.readFileSync(CAL_DELETE, "utf8");
-    expect(src).not.toMatch(/\b(publishPost|updatePost|publishDuePosts|deletePostPermanently|restorePost|createPost)\b/);
-    expect(src).not.toMatch(/update\s+"?post"?\s+set|\.update\(schema\.post\)|delete\s+from\s+"?post"?\b|\.delete\(schema\.post\)/i);
-    expect([...src.matchAll(/\btrashPost\(/g)].length).toBe(1);
-    expect(src).toMatch(/if \(wasLive\(linked, now\)\) \{[\s\S]*?return result;[\s\S]*?await trashPost\(actor, postId\)/);
+  // Owner decision 2026-12-13 (D-220, KAN-106, replacing D-203): a topic, its calendar item and its article share the
+  // trash. trash.ts is the one editorial module that moves a post to the trash, back, or deletes it for good, and only
+  // through posts.ts (trashPost / restorePost / deletePostPermanently, one call each). It never publishes, edits or
+  // creates a post, nor writes the post table itself. calendar-delete.ts only delegates to it.
+  it("trash.ts only trashes, restores or deletes for good, through posts.ts; calendar-delete.ts delegates to it", () => {
     const root = path.resolve(import.meta.dirname, "..");
+    const TRASH = path.join(root, "src/lib/editorial/trash.ts");
+    const CAL_DELETE = path.join(root, "src/lib/editorial/calendar-delete.ts");
+    const src = fs.readFileSync(TRASH, "utf8");
+    expect(src).not.toMatch(/\b(publishPost|updatePost|publishDuePosts|createPost|createPublishedPost|duplicatePost)\b/);
+    expect(src).not.toMatch(/update\s+"?post"?\s+set|\.update\(schema\.post\)|delete\s+from\s+"?post"?\b|\.delete\(schema\.post\)|insert\s+into\s+"?post"?\b/i);
+    for (const fn of ["trashPost", "restorePost", "deletePostPermanently"]) expect([...src.matchAll(new RegExp(`\\bawait ${fn}\\(`, "g"))].length).toBe(1);
+    const del = fs.readFileSync(CAL_DELETE, "utf8");
+    expect(del).not.toMatch(/\b(publishPost|updatePost|trashPost|restorePost|deletePostPermanently|createPost)\b/);
+    expect(del).toMatch(/trashTopicOrItem\(\{ itemId: id \}, actor\)/);
     const topicRoutes = path.join(root, "src/app/api/admin/editorial/topics");
     const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-    const importers = files
-      .concat(fs.readdirSync(path.join(root, "src/lib/editorial")).map((f) => path.join(root, "src/lib/editorial", f)), walk(topicRoutes))
-      .filter((f) => f !== CAL_DELETE && /\.tsx?$/.test(f) && /editorial\/calendar-delete"|\.\/calendar-delete"/.test(fs.readFileSync(f, "utf8")))
-      .map((f) => path.relative(root, f))
-      .sort();
-    // The calendar's Delete, and a person's Topics → Delete / bulk Delete of a topic on the calendar through
-    // topic-lifecycle.ts deleteTopic (D-213, KAN-63); the topic routes never import it themselves.
-    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts", "src/lib/editorial/topic-lifecycle.ts"]);
+    const importers = (re: RegExp, self: string) =>
+      files
+        .concat(fs.readdirSync(path.join(root, "src/lib/editorial")).map((f) => path.join(root, "src/lib/editorial", f)), walk(topicRoutes), [path.join(root, "src/lib/posts.ts")])
+        .filter((f) => f !== self && /\.tsx?$/.test(f) && re.test(fs.readFileSync(f, "utf8")))
+        .map((f) => path.relative(root, f))
+        .sort();
+    // The calendar's Delete route; Topics → Delete goes through topic-lifecycle.ts deleteTopic.
+    expect(importers(/editorial\/calendar-delete"|\.\/calendar-delete"/, CAL_DELETE)).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts"]);
+    // posts.ts calls back after a trash / restore / delete forever; Topics → Restore / Delete forever (the [id] route).
+    expect(importers(/editorial\/trash"|\.\/trash"/, TRASH)).toEqual(["src/app/api/admin/editorial/topics/[id]/route.ts", "src/lib/editorial/calendar-delete.ts", "src/lib/editorial/topic-lifecycle.ts", "src/lib/posts.ts"]);
   });
 
   // D-210 (KAN-37): the admin MCP server's content area changes a post's metadata through updatePost, in the admin's

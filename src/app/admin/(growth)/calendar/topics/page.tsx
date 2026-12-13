@@ -144,9 +144,11 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
           )}
           {t.stage === "published" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "archive" }} label="Archive" variant="ghost" confirm="Archive this topic? Its article stays live; the topic moves to Status → Archived." />}
           {t.stage === "archived" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "unarchive" }} label="Unarchive" variant="ghost" />}
-          {t.stage !== "published" && t.stage !== "archived" && <TopicDelete id={t.id} onCalendar={Boolean(cal)} />}
+          {t.stage !== "trashed" && <TopicDelete id={t.id} onCalendar={Boolean(cal)} published={t.stage === "published" || t.stage === "archived"} />}
+          {t.stage === "trashed" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "untrash" }} label="Restore" variant="secondary" />}
+          {t.stage === "trashed" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "delete_forever" }} label="Delete forever" variant="ghost" confirm="Delete this topic for good? Its calendar entry and its article (in the trash) are deleted for good too. This cannot be undone." />}
         </div>
-        {cal && t.stage !== "published" && t.stage !== "archived" && (
+        {cal && t.stage !== "published" && t.stage !== "archived" && t.stage !== "trashed" && (
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             <TopicSchedule calendarId={cal.id} date={cal.targetDate} time={cal.targetTime} today={today} />
             <TopicRegenerate calendarId={cal.id} hasDraft={Boolean(cal.postId) && t.stage !== "planned"} />

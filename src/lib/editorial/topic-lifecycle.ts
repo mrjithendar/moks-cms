@@ -4,7 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { CallbackError } from "../seo-agent/callbacks";
 import { candidateOf, type TopicCandidate } from "./discovery";
-import { removeFromCalendar, type CalendarDeleteResult } from "./calendar-delete";
+import { trashTopicOrItem, type TrashResult } from "./trash";
 import type { Actor } from "../posts";
 import { istDateOf } from "../seo-intel/calendar";
 
@@ -12,7 +12,7 @@ import { istDateOf } from "../seo-intel/calendar";
  * Editorial → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
  * stage: what validation decided while it is a topic, then what its calendar item and draft are doing once it is on the
  * calendar. Each topic has exactly one stage, and each stage belongs to exactly one filter, so "All" is the sum of the
- * filters (tests/editorial-topic-lifecycle.test.ts).
+ * filters except Trash (D-220), which All leaves out (tests/editorial-topic-lifecycle.test.ts).
  *
  * Pure apart from listTopics / deleteTopic / archiveTopic, which read and write the database.
  */
@@ -34,9 +34,10 @@ export type TopicStage =
   | "scheduled"
   | "review"
   | "published"
-  | "archived";
+  | "archived"
+  | "trashed";
 
-export type TopicFilterId = "all" | "not_validated" | "valid" | "invalid" | "scheduled" | "review" | "published" | "held" | "failed" | "rejected" | "routed" | "expired" | "archived";
+export type TopicFilterId = "all" | "not_validated" | "valid" | "invalid" | "scheduled" | "review" | "published" | "held" | "failed" | "rejected" | "routed" | "expired" | "archived" | "trash";
 
 /**
  * The filters, in the order the page draws them. `more`: behind "More". Ids are part of the address other pages link
@@ -55,6 +56,8 @@ export const TOPIC_FILTERS: readonly { id: Exclude<TopicFilterId, "all">; label:
   { id: "routed", label: "Sent to update an article", stages: ["routed"], more: true },
   { id: "expired", label: "Expired", stages: ["expired"], more: true },
   { id: "archived", label: "Archived", stages: ["archived"], more: true },
+  // D-220: in the trash with its calendar item and article; not counted under All.
+  { id: "trash", label: "Trash", stages: ["trashed"], more: true },
 ];
 
 /** The pill on each row. `tone`: how it is drawn. */
@@ -76,6 +79,7 @@ export const STAGE_LABELS: Record<TopicStage, { label: string; tone: "neutral" |
   review: { label: "Ready to review", tone: "warning" },
   published: { label: "Published", tone: "success" },
   archived: { label: "Archived", tone: "neutral" },
+  trashed: { label: "In the trash", tone: "danger" },
 };
 
 /** The ids the page used before D-213 (?status=new …), so old links keep working. */
@@ -112,6 +116,7 @@ const DRAFT_FAILED_STATES = new Set(["research_failed", "generation_failed", "im
 export function stageOf(t: { status: string; validationStatus: string; calendarId?: string | null }, cal: TopicCalendar | null): TopicStage | null {
   if (t.status === "deleted") return null;
   if (t.status === "archived") return "archived";
+  if (t.status === "trashed") return "trashed";
   // Only a scheduled topic follows its calendar item: a calendar idea sent back to discovery (status new, D-178) keeps
   // the id of the item it came from, which is dropped.
   if (t.status === "scheduled") {
@@ -208,7 +213,8 @@ export function queryTopics(all: TopicRow[], q: TopicQuery) {
   const counts = Object.fromEntries(TOPIC_FILTERS.map((f) => [f.id, 0])) as Record<Exclude<TopicFilterId, "all">, number>;
   for (const t of matching) counts[t.filter]++;
   const status = q.status ?? "all";
-  const shown = status === "all" ? matching : matching.filter((t) => t.filter === status);
+  // All leaves out the trash (D-220), as Posts' lists do.
+  const shown = status === "all" ? matching.filter((t) => t.filter !== "trash") : matching.filter((t) => t.filter === status);
   const sort = q.sort ?? "seen";
   const by: Record<TopicSort, (a: TopicRow, b: TopicRow) => number> = {
     seen: (a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt),
@@ -220,7 +226,7 @@ export function queryTopics(all: TopicRow[], q: TopicQuery) {
   const pageSize = q.pageSize ?? 50;
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const page = Math.min(Math.max(1, q.page ?? 1), pages);
-  return { counts: { all: matching.length, ...counts }, total: sorted.length, page, pages, rows: sorted.slice((page - 1) * pageSize, page * pageSize) };
+  return { counts: { all: matching.length - counts.trash, ...counts }, total: sorted.length, page, pages, rows: sorted.slice((page - 1) * pageSize, page * pageSize) };
 }
 
 export async function listTopics(q: TopicQuery = {}, db?: Db) {
@@ -234,29 +240,18 @@ async function oneTopic(id: string, db: Db): Promise<TopicRow> {
   return t;
 }
 
-export type TopicDeleteResult = { deleted: true; calendarId: string | null } & Partial<CalendarDeleteResult & { unscheduled: boolean }>;
+export type TopicDeleteResult = { deleted: true; calendarId: string | null } & Partial<TrashResult>;
 
 /**
- * Topics → Delete (D-213, owner-approved with KAN-63): the topic is hidden for good (status deleted; discovery finds it
- * by fingerprint and leaves it so). A topic on the calendar takes its item with it, exactly as the calendar's Delete
- * (D-203, KAN-56: drafts closed, a never-live post to the trash, its event off the connected calendar). A published
- * topic is never deleted: archive it instead.
+ * Topics → Delete since D-220 (KAN-106): the topic goes to the trash with its calendar item and its article, draft or
+ * published (trash.ts). Restore or Delete forever from Topics → More → Trash. Before D-220 (D-213) the topic was deleted
+ * for good and a published topic could not be deleted.
  */
 export async function deleteTopic(id: string, actor: Actor, db?: Db): Promise<TopicDeleteResult> {
   db ??= await getDb();
   const t = await oneTopic(id, db);
-  if (t.stage === "published" || t.stage === "archived") throw new CallbackError("This topic's article is published: archive the topic instead. Deleting never takes an article off the site.", 409, "published");
-  let removed: (CalendarDeleteResult & { unscheduled: boolean }) | null = null;
-  if (t.calendar && t.calendar.status !== "dropped") removed = await removeFromCalendar(t.calendar.id, actor, "Topic deleted (Topics → Delete).");
-  const done = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      update seo_topic_candidates set status = 'deleted', decided_at = now(), validation_claimed_by = null, schedule_claimed_by = null,
-        explanation = ${`Deleted by ${actor.label}.`}, updated_at = now()
-      where id = ${id} and status <> 'deleted' returning id`),
-  );
-  if (!done.length) throw new CallbackError("This topic changed meanwhile: reload and try again.", 409, "conflict");
-  await audit({ id: actor.id, label: actor.label }, "editorial.topic.delete", id, { calendarId: t.calendar?.id ?? null, stage: t.stage, ...(removed ?? {}) });
-  return { deleted: true, calendarId: t.calendar?.id ?? null, ...(removed ?? {}) };
+  const r = await trashTopicOrItem({ topicId: t.id }, actor);
+  return { deleted: true, ...r, calendarId: r.calendarId };
 }
 
 /** Topics → Archive / Unarchive: a published topic is put away from the lists (its article stays live), or back. */

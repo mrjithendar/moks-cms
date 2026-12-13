@@ -275,7 +275,7 @@ export async function reconcileCalendar(itemId?: string) {
   const c2Scope = itemId ? sql`and c2.id = ${itemId}` : sql``;
   await db.execute(sql`
     update seo_editorial_calendar c set post_id = null, updated_at = now()
-    where c.post_id is not null and c.status <> 'published' ${cScope}
+    where c.post_id is not null and c.status <> 'published' and c.trashed_at is null ${cScope}
       and not exists (select 1 from post p where p.id = c.post_id and p.deleted_at is null)`);
   // An item without a post is not being drafted or reviewed: its stored status goes back to "approved" (planned, no
   // draft), so history, filters and the health check no longer call it "in review" with nothing to review (two items

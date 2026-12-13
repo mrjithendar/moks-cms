@@ -143,15 +143,17 @@ export function TopicRegenerate({ calendarId, hasDraft }: { calendarId: string; 
   );
 }
 
-/** Topics → Delete (D-213): asks first, saying what goes with a topic on the calendar. */
-export function TopicDelete({ id, onCalendar }: { id: string; onCalendar: boolean }) {
+/** Topics → Delete (D-213; to the trash since D-220): asks first, saying what goes with a topic on the calendar. */
+export function TopicDelete({ id, onCalendar, published = false }: { id: string; onCalendar: boolean; published?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const run = async () => {
-    const what = onCalendar
-      ? "Delete this topic? Its calendar entry goes too: its drafts are closed and its post (never published) moves to the trash in Posts, where it can be restored. Its event leaves the connected calendar."
-      : "Delete this topic? It disappears from every list and topic discovery will not suggest it again.";
+    const what = published
+      ? "Move this topic to the trash? Its published article goes to the trash too and leaves the site until you restore it (Topics → More → Trash, or Posts → Trash)."
+      : onCalendar
+        ? "Move this topic to the trash? Its calendar entry and its draft go to the trash too (its event leaves the connected calendar). Restore all of it from Topics → More → Trash, or Posts → Trash."
+        : "Move this topic to the trash? Restore it from Topics → More → Trash.";
     if (!window.confirm(what)) return;
     setBusy(true);
     setMsg(null);
