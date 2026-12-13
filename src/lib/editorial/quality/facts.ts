@@ -6,6 +6,7 @@ import { rowsOf } from "@/db/rows";
 import { headingsOf, imagesOf, linksOf, normalizeForMatch } from "@/lib/seo-intel/article-rules";
 import { OUTLINE_MARKER } from "@/lib/seo-intel/calendar";
 import type { ImageRole } from "./types";
+import { LINKED_BY } from "../calendar-topics";
 import type { ImageFact, PostFacts, QualityFacts, QualitySettings, RequestedImage } from "./checks";
 
 /**
@@ -248,7 +249,7 @@ async function loadResearch(db: Db, calendarId: string): Promise<QualityFacts["r
 }
 
 async function loadTopic(db: Db, calendarId: string): Promise<QualityFacts["topic"]> {
-  const [row] = rowsOf<{ t: Record<string, unknown> }>(await db.execute(sql`select to_jsonb(x) as t from seo_topic_candidates x where x.calendar_id = ${calendarId} order by x.updated_at desc nulls last limit 1`));
+  const [row] = rowsOf<{ t: Record<string, unknown> }>(await db.execute(sql`select to_jsonb(x) as t from seo_topic_candidates x where x.calendar_id = ${calendarId} and x.selected_by is distinct from ${LINKED_BY} order by x.updated_at desc nulls last limit 1`));
   if (!row) return null;
   const t = json<Record<string, unknown>>(row.t);
   const validation = (t.validation && typeof t.validation === "object" ? t.validation : {}) as { outcome?: unknown; override?: unknown };

@@ -18,7 +18,10 @@ import { CALENDAR_TOPIC_SOURCE, type CalendarOrigin } from "./calendar-leftovers
  * `signals.calendar` the item's brief, as D-208 records it. Its validation stays `new`: it reached the calendar another
  * way, and `validation_explanation` says so. That keeps publication's "topic validated" requirement (lifecycle.ts
  * candidate_validation) exactly as it was for an item without a topic: not validated unless a person overrides it;
- * the validation flows only take topics with status `new`, so nothing validates it now.
+ * the validation flows only take topics with status `new`, so nothing validates it now. The quality check's
+ * "validated topic" (quality/facts.ts loadTopic) skips it (`selected_by` LINKED_BY): the item is judged as one that did
+ * not come through topic selection, a warning, as before; seeing `new` there failed the check and blocked every such
+ * item (caught by article-quality.test.ts after #405 merged, before it was released).
  *
  * Left alone:
  *   - dropped items (deleted, or returned to Topics by D-208);
@@ -32,6 +35,8 @@ import { CALENDAR_TOPIC_SOURCE, type CalendarOrigin } from "./calendar-leftovers
  */
 
 const BATCH = 50;
+/** `selected_by` of a linked topic: readers that judge an item by its topic (the quality check) skip it. */
+export const LINKED_BY = "calendar";
 export const LINKED_EXPLANATION = "Added to the calendar directly, not found by topic discovery: this topic follows its calendar item and was not validated as a topic (D-217).";
 
 /** Items D-208 returns to Topics; kept in step with `eligible` in calendar-leftovers.ts (without the open-draft check, which only delays it). */
@@ -86,7 +91,7 @@ export async function linkCalendarTopics(db: Db, now = new Date()): Promise<numb
             status, validation_status, validation_explanation, calendar_id, selected_by, planned_at, decided_at, first_seen_at, last_seen_at, updated_at)
           select ${taken ? `calendar:${item.id}` : fp}, ${item.title}, ${notes ?? str(brief.gap) ?? ""}, ${textArray(keywords)}::text[], ${item.category}, ${isTimeSensitive(brief)},
             ${JSON.stringify([{ kind: CALENDAR_TOPIC_SOURCE, ref: source ?? "editorial" }])}::jsonb, ${JSON.stringify({ calendar: origin })}::jsonb,
-            ${CALENDAR_TOPIC_SOURCE}, ${CALENDAR_TOPIC_SOURCE}, 'scheduled', 'new', ${LINKED_EXPLANATION}, ${item.id}, ${CALENDAR_TOPIC_SOURCE},
+            ${CALENDAR_TOPIC_SOURCE}, ${CALENDAR_TOPIC_SOURCE}, 'scheduled', 'new', ${LINKED_EXPLANATION}, ${item.id}, ${LINKED_BY},
             ${added}::timestamptz, ${now.toISOString()}::timestamptz, ${added}::timestamptz, ${added}::timestamptz, now()
           from seo_editorial_calendar c where c.id = ${item.id} and ${needsTopic}
           on conflict (fingerprint) do nothing returning id`),
