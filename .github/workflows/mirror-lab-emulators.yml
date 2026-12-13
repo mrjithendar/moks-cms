@@ -1,0 +1,59 @@
+name: Mirror lab emulator images
+
+# Copies every lab emulator image in .github/lab-emulator-images.txt into GHCR (owner decision 2026-12-14: emulator
+# images only in GitHub's registry; moks-cms D-242). `skopeo copy --all --preserve-digests`: every CPU type, and the
+# copy has the same digest as its source, so a reference is ghcr.io/mrjithendar/lab-emulators:<tag>@<source digest>.
+# Then checks each copy: digest unchanged, linux/amd64 and linux/arm64 both there. Copying an image already there
+# again is cheap (the registry already has its layers).
+
+on:
+  push:
+    paths:
+      - .github/lab-emulator-images.txt
+      - .github/workflows/mirror-lab-emulators.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: mirror-lab-emulators-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DEST: ghcr.io/mrjithendar/lab-emulators
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy into GHCR and check
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
+          echo "$GHCR_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+          fail=0
+          while read -r tag src; do
+            case "$tag" in ''|'#'*) continue ;; esac
+            want="${src##*@}"
+            dst="$DEST:$tag"
+            ok=""
+            for try in 1 2 3; do
+              if skopeo copy --all --preserve-digests --retry-times 3 "docker://$src" "docker://$dst"; then ok=1; break; fi
+              echo "::warning::copy $tag failed (try $try)"; sleep $((try * 20))
+            done
+            if [ -z "$ok" ]; then echo "::error::could not copy $src"; fail=1; continue; fi
+            raw=$(skopeo inspect --raw "docker://$dst")
+            got="sha256:$(printf '%s' "$raw" | sha256sum | cut -d' ' -f1)"
+            arches=$(printf '%s' "$raw" | jq -r '[.manifests[]? | select(.platform.os=="linux") | .platform.architecture] | unique | join(",")')
+            if [ "$got" != "$want" ]; then echo "::error::$tag digest $got, source $want"; fail=1; fi
+            case ",$arches," in *,amd64,*) ;; *) echo "::error::$tag has no linux/amd64 ($arches)"; fail=1 ;; esac
+            case ",$arches," in *,arm64,*) ;; *) echo "::error::$tag has no linux/arm64 ($arches)"; fail=1 ;; esac
+            echo "| \`$tag\` | \`${want:7:12}\` | $arches |" >> rows.md
+          done < .github/lab-emulator-images.txt
+          { echo "### Lab emulator images in $DEST"; echo; echo "| tag | digest | CPU types |"; echo "|---|---|---|"; cat rows.md; } >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
