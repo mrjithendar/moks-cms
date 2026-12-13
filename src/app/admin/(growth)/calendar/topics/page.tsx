@@ -138,7 +138,7 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label={t.validationStatus === "new" ? "Validate" : "Validate again"} variant="secondary" confirm="Have the Editorial Strategist validate this topic now? Nothing is scheduled." followHref />
           )}
           {t.status === "new" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />}
-          {(t.status === "rejected" || t.status === "routed") && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}
+          {(t.status === "rejected" || t.status === "routed" || t.stage === "removed") && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}
           {(t.status === "routed" || t.status === "rejected" || (t.status === "new" && (t.validationStatus === "held" || t.validationStatus === "failed"))) && (
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "override" }} label="Add anyway" variant="ghost" confirm="Count this topic as valid and give it a calendar date now?" followHref />
           )}

@@ -19,7 +19,7 @@ export async function shellData(): Promise<{ reviewCount: number; property: stri
     const [gsc, ga4] = await Promise.all([sourceStatus(db, s, "gsc"), sourceStatus(db, s, "ga4")]);
     const order = ["error", "stale", "no_data", "never_synced", "disconnected", "ok"] as const;
     const worst = [gsc, ga4].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))[0]!;
-    const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts where status = 'ready_for_review'`));
+    const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts d join post p on p.id = d.article_id and p.deleted_at is null where d.status = 'ready_for_review'`));
     const label = worst.state === "ok" ? `Synced ${ago(gsc.lastSuccessAt)}` : worst.state === "stale" ? "Stale data" : worst.state === "no_data" ? `No ${worst.source === "ga4" ? "GA4" : "Search Console"} data` : worst.state === "error" ? "Sync error" : worst.state === "never_synced" ? "Not synced yet" : "Not connected";
     // A sync that read no data shows like stale data (amber); its label and the detail say which.
     return { reviewCount: Number(n?.n ?? 0), property: s.google.gscProperty || null, sync: { state: worst.state === "no_data" ? "stale" : worst.state, label, detail: `${gsc.message} ${ga4.message}` } };

@@ -52,22 +52,27 @@ export function CalendarBulkBar({
     setMsg(null);
     let ok = 0;
     let failed = 0;
-    await Promise.all(
-      activeSelected.map(async (id) => {
-        try {
-          const res = await fn(id);
-          if (res.ok) ok++;
-          else failed++;
-        } catch {
-          failed++;
-        }
-      }),
-    );
+    let limited = 0;
+    // One at a time (KAN-104): all at once, more than the route's rate limit (30 a minute for deletes) came back 429
+    // and the message still read "Updated N item(s)". On a 429 the rest are left selected-out and counted as not done.
+    for (const [i, id] of activeSelected.entries()) {
+      try {
+        const res = await fn(id);
+        if (res.ok) ok++;
+        else if (res.status === 429) {
+          limited = activeSelected.length - i;
+          break;
+        } else failed++;
+      } catch {
+        failed++;
+      }
+    }
     setBusy(null);
     broadcast([]);
     setCategory("");
     setOwnerId("");
-    setMsg({ ok: failed === 0, text: failed === 0 ? `Updated ${ok} item(s).` : `Updated ${ok} item(s); ${failed} failed.` });
+    const parts = [`Updated ${ok} item(s)`, failed ? `${failed} failed` : "", limited ? `${limited} not done: too many changes in a minute, select them again in a minute` : ""].filter(Boolean);
+    setMsg({ ok: failed === 0 && limited === 0, text: `${parts.join("; ")}.` });
     router.refresh();
   };
 

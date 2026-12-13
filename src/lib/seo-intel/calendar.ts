@@ -238,14 +238,27 @@ const shape = (r: Row, today = istToday()) => {
 };
 export type CalendarItem = ReturnType<typeof shape>;
 
-/** Sync "published" from linked posts (the only way an item becomes published). */
+/**
+ * Sync "published" from linked posts (the only way an item becomes published). A deleted (dropped) item stays deleted:
+ * deleting a published item keeps its live post, and it must not come back as published (KAN-104).
+ * An item's article drafts still waiting for review, or failed, once its post is live are closed as superseded: the
+ * post was published another way (the editor, the publishing policy), and the review queue showed them for weeks
+ * (KAN-104: vLLM since 12-04, CI/CD tools since 12-13).
+ */
 async function syncPublished(itemId?: string) {
   const db = await getDb();
   const scope = itemId ? sql`and c.id = ${itemId}` : sql``;
   await db.execute(sql`
     update seo_editorial_calendar c set status = 'published', published_at = p.published_at, pipeline_state = 'published', pipeline_note = null, pipeline_at = now(), updated_at = now()
-    from post p where p.id = c.post_id and p.status = 'published' and p.deleted_at is null and c.status <> 'published' ${scope}`);
+    from post p where p.id = c.post_id and p.status = 'published' and p.deleted_at is null and c.status not in ('published', 'dropped') ${scope}`);
+  await db.execute(sql`
+    update seo_drafts d set status = 'superseded', failure_reason = ${PUBLISHED_ELSEWHERE}, updated_at = now()
+    from seo_editorial_calendar c join post p on p.id = c.post_id
+    where d.calendar_id = c.id and d.article_id = p.id and d.kind = 'new_article' and d.status in ('ready_for_review', 'generation_failed')
+      and p.status = 'published' and p.deleted_at is null and p.published_at > d.created_at ${scope}`);
 }
+
+export const PUBLISHED_ELSEWHERE = "The article was published while this draft waited: closed so the review queue no longer lists it. Its post is live; edit it there.";
 
 /**
  * Keep each item's link to its post true before it is shown:
