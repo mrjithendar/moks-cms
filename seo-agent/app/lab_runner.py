@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
-from app.execution.lab_tools import Catalogue, LabTool, commands_in, fetch_from_cache, load
+from app.execution.lab_tools import CacheSkipped, Catalogue, LabTool, commands_in, fetch_from_cache, load
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 
@@ -66,6 +66,9 @@ class Installer:
                 self.fetch(tool, self.arch, self.cache_url, self.dest)
                 self.installed.append(f"{tool.name} {tool.version}")
                 return True
+            except CacheSkipped as e:  # the cache already knows the download fails: no point trying again now
+                last = f"skipped by the tool cache: {str(e)[:200]}"
+                break
             except Exception as e:
                 last = str(e)[:200]
                 if n + 1 < self.attempts and self.wait_s:

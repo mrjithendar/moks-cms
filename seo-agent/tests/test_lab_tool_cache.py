@@ -18,7 +18,7 @@ import pytest
 from app.execution.lab import build_lab_job
 from app.execution.lab_tools import Catalogue, catalogue, commands_in, fetch_from_cache, install, load
 from app.lab_runner import Installer, run_sandbox
-from app.tool_cache import ToolCache, make_handler
+from app.tool_cache import Skipped, ToolCache, make_handler
 
 
 def _tool_tgz(name: str, script: str) -> bytes:
@@ -256,3 +256,99 @@ def test_the_cache_prefetches_every_cache_tool_for_both_architectures(tmp_path: 
     assert out["alttool 2.0.0 amd64"] == "download" and out["alttool 2.0.0 arm64"].startswith("failed: could not download")
     assert cache.prefetch()["faketool 1.0.0 amd64"] == "cache"  # kept: a run never waits on the upstream download
     assert len(calls) == 5  # four tries, then only the one that failed is fetched again
+
+
+# --- More tools, skipping a failing download, the cache unreachable (D-229) ----------------------------------------
+
+
+def test_arch_names_fill_in_the_name_the_download_uses(tmp_path: Path) -> None:
+    cat = _cat(tmp_path, extra='\n[tools.othertool]\nversion = "3.0.0"\ncheck = "othertool -v"\n'
+               'url = "https://example.test/othertool_{version}_{arch}.tar.gz"\nmember = "dir-{arch}/othertool"\n'
+               f'arch_names = {{ amd64 = "x86_64", arm64 = "aarch64" }}\nsha256 = {{ amd64 = "{SHA}", arm64 = "{SHA}" }}\ninstall = "cache"\n')
+    t = cat.tool("othertool")
+    assert t is not None
+    assert (t.url_for("amd64"), t.member_for("arm64")) == ("https://example.test/othertool_3.0.0_x86_64.tar.gz", "dir-aarch64/othertool")
+    assert cat.tool("faketool").url_for("arm64").endswith("_arm64.tar.gz")  # type: ignore[union-attr]
+    p = tmp_path / "lab_tools.toml"
+    p.write_text(p.read_text(encoding="utf-8").replace('amd64 = "x86_64", arm64', 'amd64 = "x86_64", s390x'), encoding="utf-8")
+    with pytest.raises(ValueError, match="arch_names maps amd64 and arm64"):
+        load(p)
+
+
+def test_every_listed_tool_has_a_check_that_names_it_and_both_architectures() -> None:
+    cat = catalogue()
+    assert len(cat.cache_tools()) >= 40  # Groups B and E (D-229)
+    for t in cat.tools:
+        for arch in ("amd64", "arm64"):
+            assert t.url_for(arch).startswith("https://") and "{" not in t.url_for(arch) + t.member_for(arch), t.name
+
+
+def test_a_failing_download_is_skipped_until_the_skip_time_is_over(tmp_path: Path) -> None:
+    now = [100.0]
+    calls: list[str] = []
+    fail = {"faketool_1.0.0_amd64"}
+    cache = ToolCache(_cat(tmp_path), tmp_path / "store", download=_downloads(calls, fail=fail), skip_s=60, clock=lambda: now[0])
+    tool = cache.lookup("faketool", "1.0.0", "amd64")
+    with pytest.raises(RuntimeError, match="could not download"):
+        cache.get(tool, "amd64")  # type: ignore[arg-type]
+    now[0] += 30
+    with pytest.raises(Skipped, match="skipped for 31s more: could not download"):
+        cache.get(tool, "amd64")  # type: ignore[arg-type]
+    assert len(calls) == 1 and list(cache.skipped()) == ["faketool/1.0.0/amd64"]
+    assert cache.get(cache.lookup("faketool", "1.0.0", "arm64"), "arm64")[1] == "download"  # type: ignore[arg-type]  # only that file
+    now[0] += 31
+    fail.clear()  # upstream is back: the next request is the health check
+    assert cache.get(tool, "amd64") == (FAKE, "download")  # type: ignore[arg-type]
+    assert cache.skipped() == {}
+
+
+def test_with_no_skip_time_a_failing_download_is_tried_every_time(tmp_path: Path) -> None:
+    calls: list[str] = []
+    cache = ToolCache(_cat(tmp_path), tmp_path / "store", download=_downloads(calls, fail={"faketool"}))
+    tool = cache.lookup("faketool", "1.0.0", "amd64")
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="could not download"):
+            cache.get(tool, "amd64")  # type: ignore[arg-type]
+    assert len(calls) == 3 and cache.skipped() == {}
+
+
+def test_a_skipped_tool_goes_straight_to_its_fallback_without_retries(tmp_path: Path) -> None:
+    calls: list[str] = []
+    cat = _cat(tmp_path)
+    cache = ToolCache(cat, tmp_path / "store", download=_downloads(calls, fail={"faketool"}), skip_s=600)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(cache))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{url}/tools/faketool/1.0.0/amd64")  # noqa: S310 - a local test server
+        assert e.value.code == 502  # the first failure is a real try
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{url}/tools/faketool/1.0.0/amd64")  # noqa: S310 - a local test server
+        assert e.value.code == 503
+        with urllib.request.urlopen(f"{url}/skipped") as r:  # noqa: S310 - a local test server
+            assert "faketool/1.0.0/amd64" in r.read().decode()
+        (tmp_path / "scratch").mkdir()
+        inst = Installer(cat, url, "amd64", tmp_path / "scratch" / "tools", attempts=3)
+        rc, out, _, report = run_sandbox("faketool x", 20, url, scratch_root=str(tmp_path / "scratch"), installer=inst)
+        assert (rc, out.strip()) == (0, "alttool ran x")
+        assert report["fallbacks"] == ["faketool → alttool 2.0.0"]
+        assert report["install_errors"][0].startswith("faketool 1.0.0: skipped by the tool cache: faketool 1.0.0 (amd64) is skipped")
+        assert [c for c in calls if "faketool" in c] == ["https://example.test/faketool_1.0.0_amd64.tar.gz"]  # no retries upstream
+    finally:
+        server.shutdown()
+
+
+def test_with_the_cache_unreachable_the_run_still_runs_and_says_what_failed(tmp_path: Path) -> None:
+    import socket
+
+    with socket.socket() as s:  # a port nothing listens on: the cache is down or blocked
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    (tmp_path / "scratch").mkdir()
+    inst = Installer(_cat(tmp_path), url, "amd64", tmp_path / "scratch" / "tools", attempts=2)
+    rc, _, err, report = run_sandbox("faketool x", 20, url, scratch_root=str(tmp_path / "scratch"), installer=inst)
+    assert rc == 127 and "faketool" in err  # the command still ran: bash says the tool is missing
+    assert report["installed"] == [] and report["fallbacks"] == []
+    assert [e.split(":")[0] for e in report["install_errors"]] == ["faketool 1.0.0", "alttool 2.0.0"]

@@ -79,3 +79,404 @@ check = "sops --version"
 url = "https://github.com/getsops/sops/releases/download/v{version}/sops-v{version}.linux.{arch}"
 sha256 = { amd64 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b", arm64 = "53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77" }
 install = "cache"
+
+# --- Groups B and E: DevOps and cloud provider CLIs (D-229, KAN-93) -------------------------------------------------
+# Latest releases on 2026-12-13. Every sha256 is the project's published checksum (checksum file or per-file .sha256),
+# and CI downloads each file for both architectures, checks it and runs `check` (lab_tools.py check --cache-tools).
+# `arch_names`: what the project calls amd64/arm64 in its file names; `{arch}` is filled in with it.
+
+[tools.k9s]
+version = "0.60.0"
+check = "k9s version --short"
+url = "https://github.com/derailed/k9s/releases/download/v{version}/k9s_Linux_{arch}.tar.gz"
+member = "k9s"
+sha256 = { amd64 = "5a85507b091a02d5891c90c2265d94f3ceb87b37bd9104f463fb919e7d71c53d", arm64 = "02f77292730706f30448a7ed30024558505b889a8d04d0a33fbb89ee9a1d3acc" }
+install = "cache"
+
+[tools.kubectx]
+version = "0.11.0"
+check = "kubectx --version"
+url = "https://github.com/ahmetb/kubectx/releases/download/v{version}/kubectx_v{version}_linux_{arch}.tar.gz"
+member = "kubectx"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "08e031c54fbffb3f100e904e4eae94bba2730fedf4869921fda79e4d7a8f5d4c", arm64 = "1dac2072216689e773325cb7587b858ea7415706ebcf04e23bf80e7e70555340" }
+install = "cache"
+
+[tools.kubens]
+version = "0.11.0"
+check = "kubens --version"
+url = "https://github.com/ahmetb/kubectx/releases/download/v{version}/kubens_v{version}_linux_{arch}.tar.gz"
+member = "kubens"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "326c021c7b35468ed9a187b361198d0f22ae32828139c65eb6670c0d8301cc09", arm64 = "37058abe82ef20c93b44f3dc8ca2382dbb95d416cec958fbf7b8f79f011be86c" }
+install = "cache"
+
+[tools.stern]
+version = "1.35.0"
+check = "stern --version"
+url = "https://github.com/stern/stern/releases/download/v{version}/stern_{version}_linux_{arch}.tar.gz"
+member = "stern"
+sha256 = { amd64 = "03729b01a8fcfab25f6ea53389bd38bc37400ff86d90cd2dcda541f248cf843e", arm64 = "b12f5e2ee0d01f6f21e0759cced0be2d8df9cd4e93e6a3cf11393170ae0f43cf" }
+install = "cache"
+
+[tools.kubeconform]
+version = "0.8.0"
+check = "kubeconform -v"
+url = "https://github.com/yannh/kubeconform/releases/download/v{version}/kubeconform-linux-{arch}.tar.gz"
+member = "kubeconform"
+sha256 = { amd64 = "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883", arm64 = "1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87" }
+install = "cache"
+
+[tools.kind]
+version = "0.33.0"
+check = "kind version"
+url = "https://github.com/kubernetes-sigs/kind/releases/download/v{version}/kind-linux-{arch}"
+sha256 = { amd64 = "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d", arm64 = "20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2" }
+install = "cache"
+
+[tools.velero]
+version = "1.19.0"
+check = "velero version --client-only"
+url = "https://github.com/vmware-tanzu/velero/releases/download/v{version}/velero-v{version}-linux-{arch}.tar.gz"
+member = "velero-v{version}-linux-{arch}/velero"
+sha256 = { amd64 = "048d6965f152e9fe3e39e290caa3e8297009eaaa071946ff414417de20281ffe", arm64 = "bd713bd4f616f47f18f1dad9ee85728e1158a95b213ca21356319401a4a8893e" }
+install = "cache"
+
+[tools.argocd]
+version = "3.6.6"
+check = "argocd version --client --short"
+url = "https://github.com/argoproj/argo-cd/releases/download/v{version}/argocd-linux-{arch}"
+sha256 = { amd64 = "7d501846c7fadf6e2cd3d077fb522f5464f9000b795c0530a154ed080dba8a51", arm64 = "00f13d0d5d84b8c9652613573027a19f9034dc6a8fc98c8113df3d4919de7027" }
+install = "cache"
+
+[tools.flux]
+version = "2.10.2"
+check = "flux version --client"
+url = "https://github.com/fluxcd/flux2/releases/download/v{version}/flux_{version}_linux_{arch}.tar.gz"
+member = "flux"
+sha256 = { amd64 = "bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544", arm64 = "08465ab8689552fa14cf595e83ce643f2a8576eb8b01251d7d7e5604302a82c6" }
+install = "cache"
+
+[tools.istioctl]
+version = "1.32.1"
+check = "istioctl version --remote=false"
+url = "https://github.com/istio/istio/releases/download/{version}/istioctl-{version}-linux-{arch}.tar.gz"
+member = "istioctl"
+sha256 = { amd64 = "a658dc3b11cfcf765f4c7511a4be6783330825d19c16c2d518cdba6d7d9575ad", arm64 = "9c11f8c9a162582ad7c1216949e20e56fb6467e9a7b627e0f36dafbd63f59cd0" }
+install = "cache"
+
+[tools.cilium]
+version = "0.20.3"
+check = "cilium version --client"
+url = "https://github.com/cilium/cilium-cli/releases/download/v{version}/cilium-linux-{arch}.tar.gz"
+member = "cilium"
+sha256 = { amd64 = "b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7", arm64 = "fa1bd66b407ec205e88746fc0b17590a247f255bf71bb9dfb0008b14d158f68d" }
+install = "cache"
+
+[tools.crictl]
+version = "1.37.0"
+check = "crictl --version"
+url = "https://github.com/kubernetes-sigs/cri-tools/releases/download/v{version}/crictl-v{version}-linux-{arch}.tar.gz"
+member = "crictl"
+sha256 = { amd64 = "67c983ee8a6bbce73d39a186e633c5fe4f8a70e62171ac3bd92a9c1b2c601670", arm64 = "c9dfdf9ebc353a0027c88622206a5e90ee6f0e78cfabf1a9ef4dc575298fd555" }
+install = "cache"
+
+[tools.terragrunt]
+version = "1.2.4"
+check = "terragrunt --version"
+url = "https://github.com/gruntwork-io/terragrunt/releases/download/v{version}/terragrunt_linux_{arch}"
+sha256 = { amd64 = "333353b0cf5de257062f8794028f6dafe3c321782776b3ae8462954afa740bf7", arm64 = "4dcd248653a7570030e2c8ef9df81473ed0fb22854cc792a39710a43567d5539" }
+install = "cache"
+
+[tools.tflint]
+version = "0.66.0"
+check = "tflint --version"
+url = "https://github.com/terraform-linters/tflint/releases/download/v{version}/tflint_linux_{arch}.zip"
+member = "tflint"
+sha256 = { amd64 = "22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e", arm64 = "1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e" }
+install = "cache"
+
+[tools.trivy]
+version = "0.77.0"
+check = "trivy --version"
+url = "https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_Linux-{arch}.tar.gz"
+member = "trivy"
+arch_names = { amd64 = "64bit", arm64 = "ARM64" }
+sha256 = { amd64 = "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6", arm64 = "fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595" }
+install = "cache"
+
+[tools.infracost]
+version = "0.10.54"
+check = "infracost --version"
+url = "https://github.com/infracost/infracost/releases/download/v{version}/infracost-linux-{arch}.tar.gz"
+member = "infracost-linux-{arch}"
+sha256 = { amd64 = "5345f721ec2df7b1ab851a3417906542b2379d01e6fd0f532a4f6d5361be529b", arm64 = "4bb5decfb7a188549dedae3f2d4dc835925635aff49158b775ac0485f2d9d50c" }
+install = "cache"
+
+[tools.hadolint]
+version = "2.16.1"
+check = "hadolint --version"
+url = "https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-{arch}"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244", arm64 = "1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e" }
+install = "cache"
+
+[tools.crane]
+version = "0.22.1"
+check = "crane version"
+url = "https://github.com/google/go-containerregistry/releases/download/v{version}/go-containerregistry_Linux_{arch}.tar.gz"
+member = "crane"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0", arm64 = "898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110" }
+install = "cache"
+
+[tools.dive]
+version = "0.13.1"
+check = "dive --version"
+url = "https://github.com/wagoodman/dive/releases/download/v{version}/dive_{version}_linux_{arch}.tar.gz"
+member = "dive"
+sha256 = { amd64 = "0970549eb4a306f8825a84145a2534153badb4d7dcf3febd1967c706367c3d0e", arm64 = "2fcd2cf20f634ccdb41efac44048b204bfc867c115641f37a7420693ed480a18" }
+install = "cache"
+
+[tools.cosign]
+version = "3.1.6"
+check = "cosign version"
+url = "https://github.com/sigstore/cosign/releases/download/v{version}/cosign-linux-{arch}"
+sha256 = { amd64 = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6", arm64 = "bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334" }
+install = "cache"
+
+[tools.syft]
+version = "1.57.2"
+check = "syft version"
+url = "https://github.com/anchore/syft/releases/download/v{version}/syft_{version}_linux_{arch}.tar.gz"
+member = "syft"
+sha256 = { amd64 = "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b", arm64 = "8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6" }
+install = "cache"
+
+[tools.grype]
+version = "0.122.1"
+check = "grype version"
+url = "https://github.com/anchore/grype/releases/download/v{version}/grype_{version}_linux_{arch}.tar.gz"
+member = "grype"
+sha256 = { amd64 = "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538", arm64 = "819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da" }
+install = "cache"
+
+[tools.act]
+version = "0.2.99"
+check = "act --version"
+url = "https://github.com/nektos/act/releases/download/v{version}/act_Linux_{arch}.tar.gz"
+member = "act"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd", arm64 = "e7544abd0d74a06fd63a158a45c0f935c54a3f8759bf4c615034b1eb66d3a950" }
+install = "cache"
+
+[tools.tkn]
+version = "0.47.1"
+check = "tkn version"
+url = "https://github.com/tektoncd/cli/releases/download/v{version}/tkn_{version}_Linux_{arch}.tar.gz"
+member = "tkn"
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "0c6eba5fd195831b302a266070fcd819e1bf6ffdbdad2ea58e8ac7624ade5cfc", arm64 = "6a68cb28fac546756754d92ebef881e72640256ae3cc6cbcf29d17050e48f046" }
+install = "cache"
+
+[tools.kubeseal]
+version = "0.41.2"
+check = "kubeseal --version"
+url = "https://github.com/bitnami-labs/sealed-secrets/releases/download/v{version}/kubeseal-{version}-linux-{arch}.tar.gz"
+member = "kubeseal"
+sha256 = { amd64 = "666b5db6788ad1dedb56e2d97064e1cc3779aa77bbd6f4b56b62beeb1941ed79", arm64 = "8a73c0b252f6c0e8752a7a749da51f55a6e99dc5603e3bd29ed3c00ff9e82db2" }
+install = "cache"
+
+[tools.promtool]
+version = "3.17.0"
+check = "promtool --version"
+url = "https://github.com/prometheus/prometheus/releases/download/v{version}/prometheus-{version}.linux-{arch}.tar.gz"
+member = "prometheus-{version}.linux-{arch}/promtool"
+sha256 = { amd64 = "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427", arm64 = "149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04" }
+install = "cache"
+
+[tools.amtool]
+version = "0.35.1"
+check = "amtool --version"
+url = "https://github.com/prometheus/alertmanager/releases/download/v{version}/alertmanager-{version}.linux-{arch}.tar.gz"
+member = "alertmanager-{version}.linux-{arch}/amtool"
+sha256 = { amd64 = "626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069", arm64 = "780c75de6941bcb31f2663679d190c9b62a714f5de5fb1e449213b4240e1279c" }
+install = "cache"
+
+[tools.logcli]
+version = "3.7.11"
+check = "logcli --version"
+url = "https://github.com/grafana/loki/releases/download/v{version}/logcli-linux-{arch}.zip"
+member = "logcli-linux-{arch}"
+sha256 = { amd64 = "105e26da6cc476a204fc7f5e65d81f9f3b8e8da15ae58da14e2b45cc5514aae9", arm64 = "94b4126170dd99e48a6a141c551ccd26c3d4ffebd8afa450d9debd9818817cca" }
+install = "cache"
+
+[tools.k6]
+version = "2.4.0"
+check = "k6 version"
+url = "https://github.com/grafana/k6/releases/download/v{version}/k6-v{version}-linux-{arch}.tar.gz"
+member = "k6-v{version}-linux-{arch}/k6"
+sha256 = { amd64 = "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87", arm64 = "7bb415f59d81ad649a86f6da6b3e1bd2e4e64e84909deef13e9bca70608abccb" }
+install = "cache"
+
+[tools.vegeta]
+version = "12.13.0"
+check = "vegeta -version"
+url = "https://github.com/tsenart/vegeta/releases/download/v{version}/vegeta_{version}_linux_{arch}.tar.gz"
+member = "vegeta"
+sha256 = { amd64 = "e8759ce45c14e18374bdccd3ba6068197bc3a9f9b7e484db3837f701b9d12e61", arm64 = "950381173a5575e25e8e086f36fc03bf65d61a2433329b48e41e1cb5e4133bba" }
+install = "cache"
+
+[tools.actionlint]
+version = "1.7.12"
+check = "actionlint -version"
+url = "https://github.com/rhysd/actionlint/releases/download/v{version}/actionlint_{version}_linux_{arch}.tar.gz"
+member = "actionlint"
+sha256 = { amd64 = "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8", arm64 = "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6" }
+install = "cache"
+
+[tools.task]
+version = "3.55.0"
+check = "task --version"
+url = "https://github.com/go-task/task/releases/download/v{version}/task_linux_{arch}.tar.gz"
+member = "task"
+sha256 = { amd64 = "82ed42072d958476ee5da1619366bcc6bff06cc567eb1403e83be3b03a21dd03", arm64 = "6dadcfe592c04b1ac4cbb3175cf4388a61e01359ce699164a2ddf441a50d36db" }
+install = "cache"
+
+[tools.just]
+version = "1.59.0"
+check = "just --version"
+url = "https://github.com/casey/just/releases/download/{version}/just-{version}-{arch}-unknown-linux-musl.tar.gz"
+member = "just"
+arch_names = { amd64 = "x86_64", arm64 = "aarch64" }
+sha256 = { amd64 = "409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e", arm64 = "23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d" }
+install = "cache"
+
+[tools.grpcurl]
+version = "1.9.4"
+check = "grpcurl -version"
+url = "https://github.com/fullstorydev/grpcurl/releases/download/v{version}/grpcurl_{version}_linux_{arch}.tar.gz"
+member = "grpcurl"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "97e13d58d2733a0e62cd2571d1d5f0c02823f0d25282f08bddedf1ad9c5d1736", arm64 = "ad66227d90631da5428b4a5ccf28d63846f0f15649d8b2367df044a59edbb617" }
+install = "cache"
+
+[tools.eksctl]
+version = "0.234.0"
+check = "eksctl version"
+url = "https://github.com/eksctl-io/eksctl/releases/download/v{version}/eksctl_Linux_{arch}.tar.gz"
+member = "eksctl"
+sha256 = { amd64 = "d79a3fb8f60031685b685718d4fcf7ca11cc55f1eb35e441c95a8f4c57c8dae2", arm64 = "fbea99d793395e5931e9403974f375b66f8d67dba87cd5c89e94b46b3729da6e" }
+install = "cache"
+
+[tools.doctl]
+version = "2.17.0"
+check = "doctl version"
+url = "https://github.com/digitalocean/doctl/releases/download/v{version}/doctl-{version}-linux-{arch}.tar.gz"
+member = "doctl"
+sha256 = { amd64 = "55deff8ada0f2bce3895768f369f26648cbb956d0d0f65750a99d16fdaa5f4de", arm64 = "d1605b496bcf0ee3a34e3188f931f6b3e616621a872f8000d7d20b94f8939b90" }
+install = "cache"
+
+[tools.hcloud]
+version = "1.72.1"
+check = "hcloud version"
+url = "https://github.com/hetznercloud/cli/releases/download/v{version}/hcloud-linux-{arch}.tar.gz"
+member = "hcloud"
+sha256 = { amd64 = "5b2fa697a333166b316444524d0e3763c9f94240d079acdef9519666c6a74a10", arm64 = "679a7a1bf8b59d4a4c4228e0f9c7ef59c0f2e5e85fd9d12a52fba3687a89ff24" }
+install = "cache"
+
+[tools.flyctl]
+version = "0.5.33"
+check = "flyctl version"
+url = "https://github.com/superfly/flyctl/releases/download/v{version}/flyctl_{version}_Linux_{arch}.tar.gz"
+member = "flyctl"
+arch_names = { amd64 = "x86_64", arm64 = "arm64" }
+sha256 = { amd64 = "56468699d01cdc278ad5b6269e7f5f74bc0ab63863f96c4c1b8f0873881d6a57", arm64 = "bdc103ea44b3db4f09321fec49991616a65ad16d2ac22d8e3270eca6463ad036" }
+install = "cache"
+
+[tools.cloudflared]
+version = "2026.12.0"
+check = "cloudflared --version"
+url = "https://github.com/cloudflare/cloudflared/releases/download/{version}/cloudflared-linux-{arch}"
+sha256 = { amd64 = "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef", arm64 = "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373" }
+install = "cache"
+
+[tools.rclone]
+version = "1.76.1"
+check = "rclone version"
+url = "https://github.com/rclone/rclone/releases/download/v{version}/rclone-v{version}-linux-{arch}.zip"
+member = "rclone-v{version}-linux-{arch}/rclone"
+sha256 = { amd64 = "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31", arm64 = "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698" }
+install = "cache"
+
+[tools.s5cmd]
+version = "2.3.0"
+check = "s5cmd version"
+url = "https://github.com/peak/s5cmd/releases/download/v{version}/s5cmd_{version}_Linux-{arch}.tar.gz"
+member = "s5cmd"
+arch_names = { amd64 = "64bit", arm64 = "arm64" }
+sha256 = { amd64 = "de0fdbfa3aceae55e069ba81a0fc17b2026567637603734a387b2fca06c299b4", arm64 = "1439f0d00ecedcd2a2f1f2c6749bbb0152b2257bf5086f29646ec8ae38798e24" }
+install = "cache"
+
+[tools.steampipe]
+version = "2.6.0"
+check = "steampipe --version"
+url = "https://github.com/turbot/steampipe/releases/download/v{version}/steampipe_linux_{arch}.tar.gz"
+member = "steampipe"
+sha256 = { amd64 = "786149cb4b43aca42e90c2a5f13072af36e0c4ac2d491274da58dcbaa943a50e", arm64 = "6b7fb08e43580c837d6201762a9379de00b9cd72567e0401cce1863149c16400" }
+install = "cache"
+
+[tools.kubelogin]
+version = "0.2.22"
+check = "kubelogin --version"
+url = "https://github.com/Azure/kubelogin/releases/download/v{version}/kubelogin-linux-{arch}.zip"
+member = "bin/linux_{arch}/kubelogin"
+sha256 = { amd64 = "716cbcb1880bca8f0e976b8917d06fcfe04de2c1e737eaaabbb26e2782330119", arm64 = "306a31d80af443d06fb71e04d2feaf65a6c9cf2e7e806e87b895b77fe2093ea6" }
+install = "cache"
+
+[tools.scw]
+version = "2.68.0"
+check = "scw version"
+url = "https://github.com/scaleway/scaleway-cli/releases/download/v{version}/scaleway-cli_{version}_linux_{arch}"
+sha256 = { amd64 = "ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7", arm64 = "c2b98439b1a1be41daa7c628118bbc717983c2064521cee2342548220dca8584" }
+install = "cache"
+
+[tools.vultr-cli]
+version = "3.12.0"
+check = "vultr-cli version"
+url = "https://github.com/vultr/vultr-cli/releases/download/v{version}/vultr-cli_v{version}_linux_{arch}.tar.gz"
+member = "vultr-cli"
+sha256 = { amd64 = "18f33787c77caea7df3509237c52b991ea900295abc1f091483452f52bda7968", arm64 = "9cac36ad8ff8e8ef3dc7aad959b520bcbe537f76f0461b608ced68285fe643b9" }
+install = "cache"
+
+[tools.pscale]
+version = "0.363.0"
+check = "pscale version"
+url = "https://github.com/planetscale/cli/releases/download/v{version}/pscale_{version}_linux_{arch}.tar.gz"
+member = "pscale"
+sha256 = { amd64 = "f29e1032adea1d349074dcb74e80fbd8ddd22d13441a0c84eda01e1128041081", arm64 = "fedac2b4c6a15099827717d5d3132b6472b9f5a6cfa52ab906a6091a0ca65273" }
+install = "cache"
+
+[tools.cntb]
+version = "1.7"
+check = "cntb version"
+url = "https://github.com/contabo/cntb/releases/download/v{version}/cntb_v{version}_linux_{arch}.tar.gz"
+member = "cntb"
+sha256 = { amd64 = "9ac98e6c384dcc47074d2e8c46316a49d1440f1baaaa1a7dd27e8147ecf312a8", arm64 = "2987525454a345ccb984ec3a6c5a0691eadd42021af32a11bf8706bbe23326db" }
+install = "cache"
+
+[tools.packer]
+version = "1.16.3"
+check = "packer version"
+url = "https://releases.hashicorp.com/packer/{version}/packer_{version}_linux_{arch}.zip"
+member = "packer"
+sha256 = { amd64 = "9d625866a239583652e6ea210234abfd6416a27459cd482e5a03a845b9726d6c", arm64 = "47f27ba2f2b313fc259e549d6bf9512b8f2a10fda9fdf4abd6aff8f267e7a032" }
+install = "cache"
+
+[tools.vault]
+version = "2.2.2"
+check = "vault version"
+url = "https://releases.hashicorp.com/vault/{version}/vault_{version}_linux_{arch}.zip"
+member = "vault"
+sha256 = { amd64 = "5700edf139113609962fe371af7d2a53de8ecb720d545dc39b43de204515d3c4", arm64 = "78634c8672601ad1ca9b27f24e76c54224d12521c59ece957ab8d23976ddca12" }
+install = "cache"

@@ -208,7 +208,7 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25  # D-229: + the cache tools' downloads
     permissions:
       contents: read
       packages: read
@@ -233,6 +233,11 @@ jobs:
           --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
         run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+      # Cache tools are never in the image: fetch each one for this architecture from its listed URL (sha256 checked)
+      # and run its check, so a wrong URL, member or version fails here and not in a lab run (D-229). Runs with every
+      # lab image build (lab changes only); about 1 GB of downloads per architecture.
+      - name: Check the tool cache's tools (download, sha256, version)
+        run: docker run --rm moks-cms-lab:ci python3 /srv/app/execution/lab_tools.py check --cache-tools "$ARCH"
       - name: Lab image size (fails only over the LAB_IMAGE_MAX_MB repository variable, if set)
         env:
           LAB_IMAGE_MAX_MB: ${{ vars.LAB_IMAGE_MAX_MB }}
