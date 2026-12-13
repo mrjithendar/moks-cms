@@ -1,0 +1,9 @@
+pandas
+numpy
+polars
+pyarrow
+duckdb
+sqlalchemy
+psycopg[binary]
+redis
+matplotlib

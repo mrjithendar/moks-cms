@@ -37,6 +37,7 @@ from pathlib import Path
 
 from app.execution.lab_tools import ARCHES, Catalogue, LabTool, _download, load
 from app.tool_cache_r2 import MANIFEST_KEY, R2Copy, from_env, sha_key
+from app.tool_mirrors import Mirrors, enabled_from_env
 
 _PATH_RE = re.compile(r"^/tools/(?P<name>[a-z0-9][a-z0-9._+-]*)/(?P<version>[A-Za-z0-9._+-]+)/(?P<arch>[a-z0-9]+)$")
 
@@ -200,7 +201,7 @@ class ToolCache:
         return out
 
 
-def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
+def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "lab-tool-cache"
 
@@ -225,6 +226,11 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
                 return
             if self.path == "/skipped":
                 self._send(200, json.dumps(cache.skipped(), indent=1).encode() + b"\n", "application/json")
+                return
+            if mirrors is not None and mirrors.handles(self.path):  # package mirrors (D-235)
+                status, body, ctype, extra = mirrors.serve(self.path, self.headers.get("Host", ""))
+                _log("tool_cache_mirror", path=self.path[:200], status=status, cache=extra.get("X-Cache", ""), bytes=len(body))
+                self._send(status, body, ctype, extra)
                 return
             m = _PATH_RE.match(self.path)
             tool = m and cache.lookup(m["name"], m["version"], m["arch"])
@@ -262,8 +268,9 @@ def main() -> int:
     cat = load()
     r2 = from_env()
     cache = ToolCache(cat, root, skip_s=float(os.environ.get("LAB_TOOL_CACHE_SKIP_SECONDS") or 0), r2=r2)
-    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache))  # noqa: S104 - a cluster Service in front
-    _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()], r2_copy=r2 is not None)
+    mirrors = Mirrors(root, enabled_from_env(), Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache, mirrors))  # noqa: S104 - a cluster Service in front
+    _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()], r2_copy=r2 is not None, mirrors=sorted(mirrors.enabled))
     if (os.environ.get("LAB_TOOL_CACHE_PREFETCH") or "1").strip() != "0":
         threading.Thread(target=cache.prefetch, name="prefetch", daemon=True).start()
     server.serve_forever()

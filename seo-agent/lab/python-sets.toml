@@ -1,0 +1,26 @@
+# Python sets a lab run installs when a command imports one of their modules (D-235, KAN-94). Each set is a lock file
+# with a hash for every package (lab/sets/<set>.txt, `uv pip compile --universal --generate-hashes --only-binary
+# :all:` from lab/sets/<set>.in); the lab runner installs it with `pip --require-hashes --only-binary=:all:` from the
+# tool cache's PyPI mirror into /tmp/venvs/<set>, and pip refuses anything the lock does not name. The cache serves
+# only packages named in these locks. `modules` are import names: `import boto3`, `from google.cloud import storage`.
+#
+# Not here, waiting on owner decisions: the ml set (torch, scikit-learn, scipy, onnxruntime; size), sentence-
+# transformers (needs torch), Playwright and its browsers (size), scapy and impacket (security set).
+
+[sets.cloud]
+modules = ["boto3", "botocore", "google.cloud.storage", "google.cloud.compute_v1", "azure.identity", "azure.mgmt.compute", "azure.storage.blob", "oci", "hcloud", "cloudflare", "libcloud"]
+
+[sets.devops]
+modules = ["ansible", "molecule", "testinfra", "pulumi", "hvac"]
+
+[sets.data]
+modules = ["pandas", "numpy", "polars", "pyarrow", "duckdb", "sqlalchemy", "psycopg", "redis", "matplotlib"]
+
+[sets.ai]
+modules = ["anthropic", "openai", "litellm", "langchain", "llama_index", "crewai", "tiktoken", "transformers", "huggingface_hub", "mcp"]
+
+[sets.web]
+modules = ["scrapy", "trafilatura", "newspaper", "feedparser", "bs4", "lxml"]
+
+[sets.security]
+modules = ["cryptography", "jwt", "jose"]

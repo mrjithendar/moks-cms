@@ -1,0 +1,149 @@
+"""Package mirrors in the tool cache and package installs in a lab run (D-235, KAN-94)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from app.lab_packages import Packages, imports_in, mirror_env, missing_modules, set_for
+from app.tool_mirrors import Mirrors, lock_names
+
+ROOT = Path(__file__).resolve().parents[1]
+SETS = ROOT / "lab" / "sets"
+
+
+def _mirrors(tmp_path: Path, pages: dict[str, bytes], enabled=("pypi", "npm", "terraform", "brew"), fail: bool = False) -> tuple[Mirrors, list[str]]:
+    calls: list[str] = []
+    (tmp_path / "sets").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "sets" / "data.txt").write_text("pandas==2.0.0 \\\n    --hash=sha256:" + "a" * 64 + "\n", encoding="utf-8")
+
+    def get(url: str, headers: dict[str, str] | None = None) -> bytes:
+        calls.append(url)
+        if fail:
+            raise OSError("site down")
+        return pages[url]
+
+    return Mirrors(tmp_path / "store", frozenset(enabled), tmp_path / "sets", get=get), calls
+
+
+def test_every_set_has_a_lock_with_hashes_and_its_modules_are_listed() -> None:
+    raw = (ROOT / "lab" / "python-sets.toml").read_text(encoding="utf-8")
+    for name in ("cloud", "devops", "data", "ai", "web", "security"):
+        assert f"[sets.{name}]" in raw
+        lock = (SETS / f"{name}.txt").read_text(encoding="utf-8")
+        assert "--hash=sha256:" in lock and (SETS / f"{name}.in").is_file()
+    assert "torch" not in lock_names(SETS) and "scapy" not in lock_names(SETS)  # owner decisions, not added
+    assert {"boto3", "pandas", "anthropic", "cryptography"} <= lock_names(SETS)
+
+
+def test_a_mirror_is_off_until_named(tmp_path: Path) -> None:
+    m, calls = _mirrors(tmp_path, {}, enabled=())
+    status, body, _, _ = m.serve("/pypi/simple/pandas/", "cache:8080")
+    assert status == 404 and b"mirror is off" in body and calls == []
+    assert m.handles("/pypi/simple/pandas/") and not m.handles("/tools/x/1/amd64") and not m.handles("/healthz")
+
+
+def test_pypi_serves_only_locked_packages_with_links_through_the_cache(tmp_path: Path) -> None:
+    page = b'<a href="https://files.pythonhosted.org/packages/ab/cd/' + b"e" * 60 + b'/pandas-2.0.0-cp312-none-any.whl">x</a>'
+    m, calls = _mirrors(tmp_path, {"https://pypi.org/simple/pandas/": page})
+    status, body, _, extra = m.serve("/pypi/simple/Pandas/", "cache")
+    assert status == 200 and b'href="/pypi/files/packages/ab/cd/' in body and extra["X-Cache"] == "download"
+    assert m.serve("/pypi/simple/requests-evil/", "cache")[0] == 404
+    assert m.serve(f"/pypi/files/packages/ab/cd/{'e' * 60}/evil-1.0-py3-none-any.whl", "cache")[0] == 404
+    assert len(calls) == 1
+
+
+def test_a_page_is_served_from_its_backup_copy_when_the_site_is_down(tmp_path: Path) -> None:
+    m, _ = _mirrors(tmp_path, {"https://pypi.org/simple/pandas/": b"page"})
+    assert m.serve("/pypi/simple/pandas/", "cache")[1] == b"page"
+    down, _ = _mirrors(tmp_path, {}, fail=True)
+    status, body, _, extra = down.serve("/pypi/simple/pandas/", "cache")
+    assert (status, body, extra["X-Cache"]) == (200, b"page", "stale")
+
+
+def test_npm_documents_point_tarballs_at_the_cache(tmp_path: Path) -> None:
+    doc = json.dumps({"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"}}).encode()
+    m, _ = _mirrors(tmp_path, {"https://registry.npmjs.org/left-pad": doc, "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz": b"tgz"})
+    assert b"http://lab-tool-cache:8080/npm/left-pad/-/left-pad-1.3.0.tgz" in m.serve("/npm/left-pad", "lab-tool-cache:8080")[1]
+    assert m.serve("/npm/left-pad/-/left-pad-1.3.0.tgz", "c")[1:4:2] == (b"tgz", {"X-Cache": "download", "X-Sha256": hashlib.sha256(b"tgz").hexdigest()})
+    assert m.serve("/npm/left-pad/-/left-pad-1.3.0.tgz", "c")[3]["X-Cache"] == "cache"
+
+
+def test_provider_zips_are_refused_unless_the_registry_sha256_matches(tmp_path: Path) -> None:
+    zip_ = b"provider-zip"
+    meta = "https://registry.terraform.io/v1/providers/hashicorp/null/3.2.4/download/linux/arm64"
+    good = {meta: json.dumps({"download_url": "https://releases.hashicorp.com/n.zip", "shasum": hashlib.sha256(zip_).hexdigest()}).encode(), "https://releases.hashicorp.com/n.zip": zip_}
+    m, _ = _mirrors(tmp_path, good)
+    assert m.serve("/terraform/registry.terraform.io/hashicorp/null/3.2.4/linux_arm64.zip", "c")[:2] == (200, zip_)
+    bad = {**good, meta: json.dumps({"download_url": "https://releases.hashicorp.com/n.zip", "shasum": "0" * 64}).encode()}
+    m2, _ = _mirrors(tmp_path / "b", bad)
+    assert m2.serve("/terraform/registry.terraform.io/hashicorp/null/3.2.4/linux_arm64.zip", "c")[0] == 502
+    assert m.serve("/terraform/evil.example/hashicorp/null/versions", "c")[0] == 404
+
+
+def test_brew_bottles_are_only_formula_bottles_with_that_sha256(tmp_path: Path) -> None:
+    bottle = b"bottle"
+    sha = hashlib.sha256(bottle).hexdigest()
+    formula = json.dumps({"bottle": {"stable": {"files": {"x86_64_linux": {"url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha, "sha256": sha}}}}}).encode()
+    m, _ = _mirrors(tmp_path, {"https://formulae.brew.sh/api/formula/jq.json": formula, "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha: bottle})
+    assert m.serve(f"/brew/bottles/jq/{sha}", "c")[:2] == (200, bottle)
+    assert m.serve(f"/brew/bottles/jq/{'1' * 64}", "c")[0] == 404
+
+
+def test_the_runner_finds_imports_and_sets() -> None:
+    sets = {"data": ("pandas", "numpy"), "cloud": ("boto3", "google.cloud.storage")}
+    assert imports_in("python3 -c 'import pandas as pd; from google.cloud import storage'") == ["pandas", "google.cloud"]
+    assert [set_for(m, sets) for m in ("pandas.io", "google.cloud", "boto3", "flask")] == ["data", "cloud", "cloud", None]
+    assert missing_modules("ModuleNotFoundError: No module named 'numpy'") == ["numpy"]
+
+
+def test_mirror_env_points_pip_npm_and_terraform_at_the_cache(tmp_path: Path) -> None:
+    env = mirror_env("http://cache:8080/", tmp_path)
+    assert env["PIP_INDEX_URL"] == "http://cache:8080/pypi/simple/" and env["NPM_CONFIG_REGISTRY"] == "http://cache:8080/npm/"
+    assert f'path = "{tmp_path / "tf-mirror"}"' in Path(env["TF_CLI_CONFIG_FILE"]).read_text(encoding="utf-8")
+
+
+def test_a_set_installs_with_require_hashes_from_the_cache(tmp_path: Path) -> None:
+    sets = tmp_path / "sets"
+    sets.mkdir()
+    (sets / "python-sets.toml").write_text('[sets.data]\nmodules = ["pandas"]\n', encoding="utf-8")
+    (sets / "data.txt").write_text("pandas==2\n", encoding="utf-8")
+    log = tmp_path / "argv"
+    py = tmp_path / "py"
+    py.write_text(f'#!/bin/sh\necho "$@" > {log}\n', encoding="utf-8")
+    py.chmod(0o755)
+    p = Packages("http://cache:8080", "amd64", tmp_path / "scratch", sets_dir=sets, python=str(py))
+    assert p.need_modules(["pandas.io", "pandas"]) is True and p.need_modules(["flask"]) is False
+    argv = log.read_text(encoding="utf-8")
+    assert "--require-hashes --only-binary=:all:" in argv and "--index-url http://cache:8080/pypi/simple/" in argv
+    assert p.installed == ["python set data"] and p.python_paths == [str(tmp_path / "scratch" / "venvs" / "data")]
+
+
+def test_init_that_cannot_get_a_provider_fetches_the_newest_one(tmp_path: Path) -> None:
+    versions = {"versions": [{"version": "3.2.4", "platforms": [{"os": "linux", "arch": "amd64"}]}, {"version": "3.10.0", "platforms": [{"os": "linux", "arch": "amd64"}]}, {"version": "4.0.0-beta", "platforms": []}]}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            body = json.dumps(versions).encode() if self.path.endswith("/versions") else b"zip:" + self.path.encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = Packages(f"http://127.0.0.1:{srv.server_address[1]}", "amd64", tmp_path)
+        err = "Error: Failed to query available provider packages\nCould not retrieve the list of available versions for provider hashicorp/null"
+        assert p.need_providers("echo x", err) is False
+        assert p.need_providers("terraform init -input=false", err) is True
+        zip_ = tmp_path / "tf-mirror" / "registry.terraform.io" / "hashicorp" / "null" / "terraform-provider-null_3.10.0_linux_amd64.zip"
+        assert zip_.read_bytes().startswith(b"zip:/terraform/registry.terraform.io/hashicorp/null/3.10.0/linux_amd64.zip")
+        assert p.installed == ["provider registry.terraform.io/hashicorp/null 3.10.0"]
+    finally:
+        srv.shutdown()

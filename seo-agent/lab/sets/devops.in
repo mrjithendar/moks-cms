@@ -1,0 +1,6 @@
+ansible
+ansible-core
+molecule
+pytest-testinfra
+pulumi
+hvac
