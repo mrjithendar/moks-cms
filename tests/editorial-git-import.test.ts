@@ -124,6 +124,20 @@ describe("a new article pushed from Git", () => {
     expect(planned.images[0]!.status).toBe("inserted");
   });
 
+  it("brings an image of its own: no diagrams or illustrations are added, only a cover is made (D-226)", async () => {
+    await images.saveImagesSettings({ articleImages: 2, infographics: 1 }, "admin");
+    const shot = await mediaImage("shot.png", "A renewal in the logs");
+    const body = BODY.replace("## How cert-manager renews\n", `## How cert-manager renews\n\n![A renewal in the logs](${shot.src})\n`);
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", body));
+    const planned = await draftImages.planDraftImages(calendarId, { draftId });
+    expect(planned.images.map((i) => [i.assetType, i.src])).toEqual([
+      ["featured_image", null],
+      ["inline_image", shot.src],
+    ]);
+    // The same body written by the crew would get new images in the sections without one.
+    expect(draftImages.planImages(body, { articleImages: 2, infographics: 1 }, null).some((i) => i.assetType !== "featured_image" && i.assetType !== "inline_image")).toBe(true);
+  });
+
   it("is always checked, even while the quality gate is off for the calendar's own drafts", async () => {
     const { calendarId } = await pushed();
     expect((await qualityGate({ calendarId })).required).toBe(true);

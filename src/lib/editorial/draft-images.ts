@@ -141,11 +141,14 @@ export function bodyImages(body: string): { src: string; mediaId: string; sectio
  * body's own images and the new diagrams and illustrations in the order of their sections. Never two new images in
  * one section (chooseSections), and none in a section that already has one.
  */
-export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null): PlannedImage[] {
+export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null, opts: { onlyWhenNone?: boolean } = {}): PlannedImage[] {
   const plan: PlannedImage[] = [{ assetType: "featured_image", placement: "featured", position: 0, section: null, ...(coverSrc ? { src: coverSrc } : {}) }];
-  const chosen = chooseSections(body, settings);
+  // D-226: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
+  // cover when it has none); one with no images gets them as every other article does.
+  const own = bodyImages(body);
+  const chosen = opts.onlyWhenNone && own.length > 0 ? { infographic: [], article: [] } : chooseSections(body, settings);
   const inline: (Omit<PlannedImage, "position"> & { order: number })[] = [
-    ...bodyImages(body).map((i, n) => ({ assetType: "inline_image" as const, placement: "inline" as const, section: i.section, src: i.src, order: (i.section?.index ?? 0) * 1000 + n })),
+    ...own.map((i, n) => ({ assetType: "inline_image" as const, placement: "inline" as const, section: i.section, src: i.src, order: (i.section?.index ?? 0) * 1000 + n })),
     ...chosen.infographic.map((t) => ({ assetType: "technical_diagram" as const, placement: "inline" as const, section: t, order: t.index * 1000 + 500 })),
     ...chosen.article.map((t) => ({ assetType: "supporting_illustration" as const, placement: "inline" as const, section: t, order: t.index * 1000 + 500 })),
   ].sort((a, b) => a.order - b.order);
@@ -200,15 +203,15 @@ export async function listDraftImages(calendarId: string, draftId?: string | nul
   return rowsOf<Row>(rows).map(toImage);
 }
 
-type Item = { id: string; post_id: string; owner_id: string | null; author_id: string; title: string; description: string; body: string; category: string; tags: string[]; featured_image: { src?: string } | null; draft_id: string; document: Record<string, unknown> | null };
+type Item = { id: string; post_id: string; owner_id: string | null; author_id: string; title: string; description: string; body: string; category: string; tags: string[]; featured_image: { src?: string } | null; draft_id: string; draft_kind?: string; document: Record<string, unknown> | null };
 
 /** The item, its post and the draft the images belong to (the given one, else its latest research-path draft). */
 async function itemFor(db: Db, calendarId: string, draftId: string | null): Promise<Item> {
   const [r] = rowsOf<Item>(
     await db.execute(sql`
-      select c.id, c.post_id, c.owner_id, p.author_id, p.title, p.description, p.body, p.category, p.tags, p.featured_image, d.id as draft_id, d.document
+      select c.id, c.post_id, c.owner_id, p.author_id, p.title, p.description, p.body, p.category, p.tags, p.featured_image, d.id as draft_id, d.document, d.kind as draft_kind
       from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null
-      join lateral (select id, document from seo_drafts where calendar_id = c.id and kind in ('new_article', ${GIT_DRAFT_KIND}) and (${draftId}::uuid is null or id = ${draftId}::uuid) order by created_at desc limit 1) d on true
+      join lateral (select id, document, kind from seo_drafts where calendar_id = c.id and kind in ('new_article', ${GIT_DRAFT_KIND}) and (${draftId}::uuid is null or id = ${draftId}::uuid) order by created_at desc limit 1) d on true
       where c.id = ${calendarId}`),
   );
   if (!r) throw new CallbackError("No calendar item with a drafted post and draft.", 404, "not_found");
@@ -258,7 +261,7 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
   // D-184 pause with "also stop writing and images": nothing is planned now; the editorial tick plans after Resume.
   if (opts.start === false) return { draftId: item.draft_id, planned: false, held: true, images: [] as DraftImage[] };
   const settings = await getImagesSettings(db);
-  const plan = planImages(item.body, settings, item.featured_image?.src ?? null);
+  const plan = planImages(item.body, settings, item.featured_image?.src ?? null, { onlyWhenNone: item.draft_kind === GIT_DRAFT_KIND });
   // Rows first, under a lock on the item: a second planner at the same moment finds them and starts nothing.
   const inserted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`draft-images:${item.draft_id}`}))`);
