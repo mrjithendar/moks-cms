@@ -14,4 +14,4 @@
   `lab_tool_cache_served_bytes_total{source}`, `lab_tool_cache_skipped_files`. Prometheus finds it through the
   headless Service `lab-tool-cache-metrics` (jithendar.com), job `lab-tool-cache` (k8s-deployments). While KEDA holds
   the cache at zero pods there is no target, and its counters restart with each pod (the panels use `increase`).
-- **Dashboard.** `dashboards/private/Jithendar.com/lab-sandbox.json` in mrjithendar/monitoring.
+- **Dashboard.** `dashboards/private/Jithendar.com/jithendar-com-lab.json` in mrjithendar/monitoring (/grafana/d/jithendar-com-lab).
