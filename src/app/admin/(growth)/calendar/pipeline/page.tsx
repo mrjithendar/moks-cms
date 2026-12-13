@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { AutomationOverview } from "@/components/editorial/AutomationOverview";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { PublicationPanel } from "@/components/editorial/PublicationPanel";
 import { StuckItemsBanner } from "@/components/editorial/StuckItemsBanner";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
-import { automationOverview, pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
+import { pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
 import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
@@ -22,7 +21,6 @@ const GROUPS: { id: string; label: string; states: PipelineState[] }[] = [
   { id: "scheduled", label: "Scheduled", states: ["scheduled"] },
   { id: "published", label: "Published (last 14 days)", states: ["published"] },
 ];
-const WINDOWS = [7, 30];
 /** States with a quality report to read (D-180): checked, waiting for review, failed its checks, or approved. */
 const QUALITY_STATES: ReadonlySet<PipelineState> = new Set(["images_generated", "ready_for_review", "validation_failed", "content_validated", "scheduled"]);
 
@@ -101,28 +99,40 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
   );
 }
 
-/** Editorial calendar → Pipeline (D-155): the automation overview and every item by where it is in the pipeline. */
+/**
+ * Editorial → Pipeline (D-155): every item by where it is in the pipeline. The automation overview is on the Calendar
+ * since D-212 (its numbers link to the groups here, by their ids: #attention, #progress, #review, #ready, #scheduled).
+ */
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const days = WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
   const tz = editorialTimeZone();
   const stuckSettings = await getStuckSettings();
-  const [overview, rows, stuck] = await Promise.all([automationOverview(days), pipelineRows(), stuckItems(stuckSettings)]);
+  const [rows, stuck] = await Promise.all([pipelineRows(), stuckItems(stuckSettings)]);
+  // The overview's old address (?days=) opens it on the Calendar.
+  const overviewHref = `/admin/calendar${sp.days === "30" ? "?days=30" : ""}#overview-h`;
   return (
     <>
       <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
       <StuckItemsBanner items={stuck} afterHours={stuckSettings.afterHours} settingsHref={calendarSettingsHref("stuck-alerts")} />
-      <AutomationOverview o={overview} timeZone={tz} windows={WINDOWS.map((d) => ({ days: d, href: `/admin/calendar/pipeline?days=${d}` }))} />
+      <p className="mb-4 text-sm text-fg-muted">
+        What the automation did, and what needs you, is in the{" "}
+        <Link className="underline" href={overviewHref}>
+          automation overview on the Calendar
+        </Link>
+        .
+      </p>
       <div className="space-y-6">
         {GROUPS.map((g) => {
           const mine = rows.filter((r) => g.states.includes(r.state));
           return (
-            <Card key={g.id}>
-              <h2 className="text-base font-semibold text-fg">
+            <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`}>
+            <Card>
+              <h2 id={`${g.id}-h`} className="text-base font-semibold text-fg">
                 {g.label} <span className="text-sm font-normal text-fg-subtle">({mine.length})</span>
               </h2>
               {mine.length === 0 ? <p className="mt-1 text-sm text-fg-muted">Nothing here.</p> : <ul className="mt-2 divide-y divide-line">{mine.map((r) => <Row key={r.id} r={r} tz={tz} />)}</ul>}
             </Card>
+            </section>
           );
         })}
       </div>

@@ -10,8 +10,9 @@ import { CalendarItemCard, DRAFT_LABEL } from "@/components/seo/CalendarItemCard
 import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
-import { AutomationBanner } from "@/components/editorial/AutomationBanner";
-import { StuckItemsBanner } from "@/components/editorial/StuckItemsBanner";
+import { AutomationOverview } from "@/components/editorial/AutomationOverview";
+import { NeedsAttention } from "@/components/editorial/NeedsAttention";
+import { QuickActions, ThisWeek } from "@/components/editorial/ThisWeek";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
@@ -20,7 +21,8 @@ import { getCategories } from "@/lib/categories";
 import { istToday, listCalendar, listLinkablePosts, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
-import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { automationOverview } from "@/lib/editorial/overview";
+import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
 import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
 
@@ -38,6 +40,8 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
   manual: "Added by hand",
   git: "Pushed from Git",
 };
+/** The overview's windows (D-155), as on Pipeline before D-212. */
+const OVERVIEW_WINDOWS = [7, 30];
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
 type Sort = keyof typeof SORTS;
 
@@ -321,7 +325,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   const db = await getDb();
   const stuckSettings = await getStuckSettings(db);
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck, connection] = await Promise.all([
+  const days = OVERVIEW_WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck, connection, overview] = await Promise.all([
     listCalendar(),
     db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
     getCategories(),
@@ -330,6 +335,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     getEditorialSettings(),
     stuckItems(stuckSettings, new Date(), db),
     activeConnection(),
+    automationOverview(days, new Date(), db),
   ]);
 
   const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
@@ -344,13 +350,21 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const scheduledThisWeek = cal.all.filter((i) => i.draft === "scheduled" && i.calendarDate && i.calendarDate >= currentWeek && i.calendarDate <= weekEnd).length;
   const readyToSchedule = cal.all.filter((i) => i.draft === "ready").length;
   const pastDue = cal.all.filter((i) => i.overdue).length;
+  const failed = cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length;
+  const readyToReview = cal.all.filter((i) => i.pipelineState === "ready_for_review").length;
+  // This week's next dates: dated items from today on that are not published yet, soonest first.
+  const nextDates = cal.all
+    .filter((i) => i.phase === "scheduled" && i.calendarDate && i.calendarDate >= today)
+    .sort((a, b) => a.calendarDate!.localeCompare(b.calendarDate!) || (a.calendarTime ?? "").localeCompare(b.calendarTime ?? ""))
+    .slice(0, 5)
+    .map((i) => ({ id: i.id, title: i.title, date: i.calendarDate!, time: i.calendarTime }));
   const writingItems = cal.all
     .filter((i) => i.draft === "writing")
     .map((i) => ({ id: i.id, title: i.title, step: i.agentRunStep, startedAt: i.agentStartedAt }));
 
   const keep = (over: Record<string, string>) => {
     const q = new URLSearchParams();
-    for (const [k, raw] of Object.entries({ ...f, ...over })) {
+    for (const [k, raw] of Object.entries({ ...f, ...(days !== 7 ? { days: String(days) } : {}), ...over })) {
       const v = k === "phase" ? phaseParam(raw) : raw;
       if (v && !(k === "sort" && v === "date")) q.set(k, v);
     }
@@ -366,16 +380,37 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         description="Plan blog and news items. The SEO agent researches each draft (content_research_agent_flow), writes it from that research (draft_topic_flow) and adds its images (add_images_to_draft_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
         actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
-      <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={calendarSettingsHref("editorial-publishing")} />
-      <StuckItemsBanner items={stuck} afterHours={stuckSettings.afterHours} settingsHref={calendarSettingsHref("stuck-alerts")} />
+      {/* D-212: what the automation did, what needs a person, this week and the flow buttons; the calendar below is unchanged. */}
+      <AutomationOverview
+        o={overview}
+        timeZone={editorialTimeZone()}
+        windows={OVERVIEW_WINDOWS.map((d) => ({ days: d, href: keep({ days: d === 7 ? "" : String(d) }) }))}
+        settings={automation}
+        settingsHref={calendarSettingsHref("editorial-publishing")}
+      />
+      <NeedsAttention
+        settings={automation}
+        failed={failed}
+        stuck={stuck}
+        stuckAfterHours={stuckSettings.afterHours}
+        pastDue={f.due ? 0 : pastDue}
+        pastDueHref={keep({ due: "past", phase: "" })}
+        readyToReview={readyToReview}
+        policyHref={calendarSettingsHref("editorial-publishing")}
+        stuckHref={calendarSettingsHref("stuck-alerts")}
+      />
+      <ThisWeek
+        scheduledThisWeek={scheduledThisWeek}
+        readyToSchedule={readyToSchedule}
+        readyHref={keep({ draft: "ready", phase: "" })}
+        pastDue={pastDue}
+        pastDueHref={keep({ due: "past", phase: "" })}
+        next={nextDates}
+        connection={<ConnectedCalendarSummary connection={connection} />}
+      />
+      <QuickActions />
 
       <CalendarWritingPoller items={writingItems} />
-
-      {pastDue > 0 && !f.due && (
-        <p role="status" className="mb-4 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">
-          {pastDue} item(s) are past their date and not scheduled. <Link className="font-medium underline" href={keep({ due: "past", phase: "" })}>Show them</Link> to choose a new date, finish the draft or delete the idea.
-        </p>
-      )}
 
       {cal.truncated && (
         <p role="status" className="mb-4 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
@@ -385,6 +420,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       <Card className="mb-6 !p-4">
         <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter the calendar">
+          {days !== 7 && <input type="hidden" name="days" value={days} />}
           <label className="grid gap-1 text-xs font-medium text-fg-muted">
             Status
             <select name="phase" defaultValue={phaseParam(f.phase) || "scheduled"} className={select}>
@@ -450,30 +486,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
       </Card>
 
-      {/* D-186: the month / week / day grid is gone. The dates live in the calendar the admin connected (Google,
-          Microsoft 365 / Teams or iCal), which shows them; this page keeps the items, their briefs and drafts. */}
-      <Section title="Calendar" description={<ConnectedCalendarSummary connection={connection} />}>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-          <span><strong className="font-semibold text-fg tabular-nums">{scheduledThisWeek}</strong> scheduled this week</span>
-          <span>·</span>
-          <span>
-            <Link className="hover:underline" href={keep({ draft: "ready", phase: "" })}>
-              <strong className="font-semibold text-fg tabular-nums">{readyToSchedule}</strong> draft{readyToSchedule === 1 ? "" : "s"} ready to schedule
-            </Link>
-          </span>
-          {pastDue > 0 && (
-            <>
-              <span>·</span>
-              <span>
-                <Link className="font-medium text-warning-strong hover:underline" href={keep({ due: "past", phase: "" })}>
-                  {pastDue} overdue
-                </Link>
-              </span>
-            </>
-          )}
-        </div>
-      </Section>
-
       <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Expand an item to edit its brief, generate or improve its draft, and schedule it.">
         <CalendarBulkBar
           visibleIds={shown.map((i) => i.id)}
@@ -500,7 +512,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         )}
       </Section>
 
-      <Section title="Add an item">
+      <Section title="Add an item" id="add-item">
         <Card>
           {/* ?keyword= comes from Keywords → Plan in calendar: the form starts with it as the target keyword. */}
           <NewCalendarItem categories={categoryOptions} today={today} keyword={(sp.keyword ?? "").trim().slice(0, 120)} />
