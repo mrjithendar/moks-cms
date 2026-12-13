@@ -657,10 +657,16 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
   return { advanced, scheduled };
 }
 
-/** The worker tick (lib/scheduler.ts): preparation-time drafts, then drafted items through images, checks and policy. */
-export async function editorialTick(now = new Date()): Promise<{ drafted: number; advanced: number; scheduled: number }> {
+/** The worker tick (lib/scheduler.ts): undated leftovers back to Topics (D-208), preparation-time drafts, then drafted items through images, checks and policy. */
+export async function editorialTick(now = new Date()): Promise<{ drafted: number; advanced: number; scheduled: number; returned: number }> {
   const db = await getDb();
   const settings = await getEditorialSettings();
+  // D-208: undated items that were never started go back to Topics, where validation and ranking plan them.
+  const { returnUndatedItems } = await import("./calendar-leftovers");
+  const returned = await returnUndatedItems(db, settings, now).catch((err) => {
+    log.warn("undated calendar items not checked", { operation: "editorial_return_undated", err });
+    return 0;
+  });
   const drafted = await startDueDrafts(db, settings, now);
   // Quality check runs whose agent run ended without reporting get those checks as unverified (D-180).
   const quality = await import("./quality/service");
@@ -686,5 +692,5 @@ export async function editorialTick(now = new Date()): Promise<{ drafted: number
   // D-192: the opt-in email about items stuck past the owner's threshold (off unless both are set).
   const { stuckAlertTick } = await import("./stuck-alerts");
   await stuckAlertTick(now, { db }).catch((err) => log.warn("stuck item alert failed", { operation: "editorial_stuck", err }));
-  return { drafted, advanced, scheduled };
+  return { drafted, advanced, scheduled, returned };
 }

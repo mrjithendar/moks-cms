@@ -8,6 +8,7 @@ import { recordEditorialTopicValidation, recordSeoRecommendations } from "../met
 import { CallbackError } from "../seo-agent/callbacks";
 import { themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
+import { calendarOriginOf } from "./calendar-leftovers";
 import { ALL_VALID_TOPICS, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
 import { judge, loadArticleUrls, loadSearchConsole, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type Verdict } from "./validation";
 
@@ -694,6 +695,9 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         if (!t || t.schedule_claimed_by !== runId) return null;
         const keywords = asList(t.keywords);
         const manual = manualOf(t);
+        // D-208: a topic returned from the calendar keeps its item's notes and target keyword.
+        const fromCalendar = calendarOriginOf(t);
+        const primaryKeyword = manual?.primaryKeyword ?? fromCalendar?.primaryKeyword;
         const category = manual?.category ?? categoryOf({ category: t.category, title: t.title, keywords, signals: withoutHistory(t.signals) }, await newsTopicCategories(tx as unknown as Db));
         // Evergreen topics leave time to prepare when a preparation lead is set; news takes the earliest slot.
         const lead = !t.time_sensitive && editorial.preparation.leadHours !== null ? editorial.preparation.leadHours * 3_600_000 : pipeline.MIN_LEAD_MS;
@@ -711,7 +715,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         const explanation = x?.explanation ?? "Scheduled by schedule_topic_flow.";
         const score = x?.score ?? 0;
         const brief = briefOf(t, explanation, score, method, runId);
-        if (manual?.primaryKeyword) Object.assign(brief, { primaryKeyword: manual.primaryKeyword, targetKeyword: manual.primaryKeyword });
+        if (primaryKeyword) Object.assign(brief, { primaryKeyword, targetKeyword: primaryKeyword });
         // A person's topic keeps its title as written; a discovered one takes the validator's improved title.
         const title = (personsTopic(t) ? t.title : t.improved_title || t.title).slice(0, 200);
         const created = await cal.createItemWithMeta(
@@ -720,8 +724,8 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
             ...(category ? { category } : {}),
             targetDate,
             targetTime,
-            notes: [manual?.notes ?? "", t.validation_explanation ?? "", t.improved_description ?? ""].filter(Boolean).join("\n\n").slice(0, 2000),
-            ...(manual?.primaryKeyword ? { primaryKeyword: manual.primaryKeyword } : {}),
+            notes: [manual?.notes ?? fromCalendar?.notes ?? "", t.validation_explanation ?? "", t.improved_description ?? ""].filter(Boolean).join("\n\n").slice(0, 2000),
+            ...(primaryKeyword ? { primaryKeyword } : {}),
           },
           {
             fingerprint: `topic:${id}`,

@@ -9,7 +9,7 @@ import { editorialTimeZone } from "@/lib/editorial/pipeline";
 export const metadata = { title: "Editorial results" };
 export const dynamic = "force-dynamic";
 
-const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", discovery: "Discovery", manual: "Added by a person" };
+const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", discovery: "Discovery", manual: "Added by a person", calendar: "From the calendar" };
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
 const n = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? "—" : v.toLocaleString("en-GB", { maximumFractionDigits: d }));
 const date = (iso: string, tz: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
