@@ -46,7 +46,7 @@ const EditIn = ({ href, children }: { href: string; children: ReactNode }) => (
 
 // --- Content & publishing -----------------------------------------------------------------------------------------
 
-/** Editorial calendar → Settings → Content & publishing → Content types & defaults. */
+/** Editorial → Settings → Content & publishing → Content types & defaults. */
 export async function ContentStructureSection() {
   const categories = await getCategories().catch(() => []);
   return (
@@ -98,7 +98,7 @@ export async function ContentStructureSection() {
   );
 }
 
-/** Editorial calendar → Settings → Content & publishing → Comments & moderation (Appearance → General holds them, published with the design). */
+/** Editorial → Settings → Content & publishing → Comments & moderation (Appearance → General holds them, published with the design). */
 export async function CommentsSection() {
   const g = (await getPublishedConfig()).config.general;
   return (
@@ -123,7 +123,7 @@ export async function CommentsSection() {
   );
 }
 
-/** Editorial calendar → Settings → Content & publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
+/** Editorial → Settings → Content & publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
 export async function TitleTemplatesSection() {
   const seo = (await getPublishedConfig()).config.seo;
   return (
@@ -175,7 +175,7 @@ const HISTORY: { href: string; label: string; description: string }[] = [
   { href: "/admin/audit", label: "Audit log", description: "Who did what: publishing, scheduling, pausing and settings changes." },
 ];
 
-/** Editorial calendar → Settings → History: where each part of the workflow keeps its history (records pages). */
+/** Editorial → Settings → Reports & history → History: where each part of the workflow keeps its history (records pages). */
 export function EditorialHistorySection() {
   return (
     <section aria-labelledby="editorial-history-title" className="space-y-4">
@@ -295,10 +295,10 @@ export async function EmailSenderSection() {
           </Row>
           <Row label="To clients">Invoices and receipts, from Billing → Invoices.</Row>
           <Row label="SEO-AI reports">
-            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · <Link className="link" href={settingsHref("reports")}>Editorial calendar → Reports</Link>
+            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · <Link className="link" href={settingsHref("reports")}>Editorial → Settings → Reports &amp; history → Reports</Link>
           </Row>
           <Row label="Draft digest">
-            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · <Link className="link" href={settingsHref("ai")}>Editorial calendar → AI &amp; drafts</Link>
+            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · <Link className="link" href={settingsHref("ai")}>Editorial → Settings → Research &amp; writing → AI &amp; drafts</Link>
           </Row>
         </Rows>
         <p className="mt-3 text-xs text-fg-subtle">Nothing is sent while delivery is off. The reports and the digest are sent only to the addresses listed in their settings.</p>

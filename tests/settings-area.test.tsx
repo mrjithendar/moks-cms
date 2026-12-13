@@ -305,7 +305,7 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(redirects).toEqual(["/admin/settings/general?q=smtp%20host"]);
   });
 
-  it("send the content settings' addresses to the Editorial calendar, with their query (D-164)", async () => {
+  it("send the content settings' addresses to Editorial → Settings, with their query (D-164, D-211)", async () => {
     await expect(page("editorial", "topics")).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects).toEqual(["/admin/calendar/settings?section=topics"]);
     redirects.length = 0;
@@ -315,33 +315,45 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(areas.calendarSettingsTarget("editorial", { section: "editorial-publishing", ok: "Saved." })).toBe("/admin/calendar/settings?section=editorial-publishing&ok=Saved.");
     expect(areas.calendarSettingsTarget("content", { tab: "x" })).toBe("/admin/calendar/settings?group=content&tab=x");
     expect(areas.calendarSettingsTarget("integrations", {})).toBeNull();
-    // Every content section is drawn by the calendar's Content settings page (D-166: with the rest of its group, each
-    // section's title once: a section that draws its own heading gets none from the page), the asked one marked.
+    // Every content section is drawn once, in a collapsible panel of its area on Editorial → Settings (D-211): the
+    // asked one open, its title once (a section that draws its own heading keeps it, the panel's title is no heading).
     const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
     const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
-    const { groupOfSection, sectionsOfGroup } = await import("@/lib/content-settings");
+    const { groupOfSection } = await import("@/lib/content-settings");
     const esc = (t: string) => t.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category))) {
-      const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ section: s.id }) }));
-      // The page adds a heading to a section only when the section has none of its own and is not its group's only
-      // one; and no heading text appears twice (except a section named like its group of several, under the group's).
-      const g = groupOfSection(s.id)!;
-      const single = sectionsOfGroup(g).length === 1;
+      const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: groupOfSection(s.id)!.id, section: s.id }) }));
       const own = Boolean(SECTION_RENDERS[s.id]!.ownHeading);
-      expect(html.match(new RegExp(`<h3 class="text-lg font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the page's heading`).toHaveLength(own || single ? 0 : 1);
+      expect(html.match(new RegExp(`<h3 class="text-base font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the panel's heading`).toHaveLength(own ? 0 : 1);
       const headings = [...html.matchAll(/<h[23][^>]*>([^<]+)<\/h[23]>/g)].map((m) => m[1]!);
-      const twice = headings.filter((t, i) => headings.indexOf(t) !== i);
-      expect(twice, `${s.id}: headings drawn twice`).toEqual(single ? [] : sectionsOfGroup(g).some((x) => x.label === g.label) ? [esc(g.label).replace(/\\/g, "")] : []);
-      expect(html, s.id).toContain(`id="section-${s.id}"`);
-      // A group of several lists its sections in the navigation, the asked one marked.
-      if (!single) expect(html, s.id).toMatch(new RegExp(`aria-current="location"[^>]*>${esc(s.label)}<`));
+      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${s.id}: headings drawn twice`).toEqual([]);
+      expect(html, s.id).toMatch(new RegExp(`<section id="section-${s.id}"[^>]*><button type="button" aria-expanded="true"`));
+      expect(html.match(new RegExp(`id="section-${s.id}"`, "g")), s.id).toHaveLength(1);
       const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
       expect(ids.filter((id, i) => ids.indexOf(id) !== i), `${s.id}: element ids used twice`).toEqual([]);
     }
-    // A group that is a page of its own opens that page.
+    // An area opens with its first panel open and the others collapsed, each collapsed header showing a summary.
+    const discovery = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "discovery" }) }));
+    const states = [...discovery.matchAll(/<section id="section-[^"]+"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]);
+    expect(states[0]).toBe("true");
+    expect(states.slice(1).every((x) => x === "false")).toBe(true);
+    // Calendar & connections holds the connected calendar (once its own page, /admin/calendar/connect).
+    const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar" }) }));
+    expect(calendar).toContain('id="section-connected-calendar"');
+    expect(calendar).toContain('id="section-editorial-time-zone"');
+    // Library lists its record pages.
+    const library = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "library" }) }));
+    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) expect(library).toContain(`href="${href}"`);
+    // Old group and tab names open their new area, keeping the rest of the address.
     redirects.length = 0;
     await expect(Calendar({ searchParams: Promise.resolve({ group: "sources" }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/content/sources"]);
+    await expect(Calendar({ searchParams: Promise.resolve({ tab: "generation", ok: "Saved." }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/calendar/settings?group=library", "/admin/calendar/settings?ok=Saved.&group=writing"]);
+    // The old Connected calendar page sends its query (an OAuth result) to Calendar & connections.
+    redirects.length = 0;
+    const Connect = (await import("@/app/admin/(growth)/calendar/connect/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    await expect(Connect({ searchParams: Promise.resolve({ connected: "google" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/calendar/settings?group=calendar&connected=google"]);
   }, 120_000);
 });
 

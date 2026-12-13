@@ -417,7 +417,7 @@ conflicts, 30 open questions, 30 headings, 20 internal links; these were already
 evidence, no fact repeated as a finding, and fewer well-sourced items when space runs short (prompt version
 `agents-v2+length`). An answer cut off at the limit is still a failed research: no partial brief is stored, the brief
 is `failed` and the item shows "The research did not finish: researcher truncated: output cut off at max_tokens=N (the
-researcher output limit is N tokens: raise it in Editorial calendar → Settings → Research checks)".
+researcher output limit is N tokens: raise it in Editorial → Settings → Research & writing → Research checks)".
 
 **When.** Every entry schedule_topic_flow schedules is drafted right away (status `drafting`), or at its preparation
 time when a lead is set.
@@ -461,11 +461,11 @@ requested, it returns 422 with the reason and the state is unchanged.
   covers each window.
 - editorial_feedback_flow then trains the topic model (agent `app/seo_ml/topics.py`) and stores it through
   `/editorial/feedback/model`. It is active only when it beats the owner's weights on held-out articles.
-- Editorial calendar → Results shows the outcomes, the groups by source and category, and the models.
+- Editorial → Results shows the outcomes, the groups by source and category, and the models.
 
 ## Article quality validation and human review (D-180)
 
-Settings → Editorial calendar → Quality review (`setting` key `editorial_quality`). Off by default: the pipeline then
+Editorial → Settings → Research & writing → Quality review (`setting` key `editorial_quality`). Off by default: the pipeline then
 validates as above (D-148), and a check run starts only from an item's quality report (Check again).
 
 With the gate on, an item at `images_generated` gets a **check run** (`src/lib/editorial/quality/`, migration 0077) of
@@ -490,7 +490,7 @@ flow run ends without reporting (the worker asks the agent each tick), gets ever
 a vision failure is never a pass. With nothing pending the run is `ready_for_review` (every mandatory check passed) or
 `blocked`. Blocked: the item goes to `validation_failed` with the reasons; editing the post checks it again (manual
 correction → re-audit); Check again re-runs without an edit. Ready: the item waits at `ready_for_review` until a person
-approves it on Editorial calendar → Pipeline → the item (`/admin/calendar/pipeline/{id}`). Approval is stored on the run
+approves it on Editorial → Pipeline → the item (`/admin/calendar/pipeline/{id}`). Approval is stored on the run
 (so on that version of the post: `content_hash`), recorded in the item's history and the audit log, and moves the
 item to `content_validated`; the publishing policy then applies as before. Nothing here publishes, and no audit changes
 an image, alt text or post.

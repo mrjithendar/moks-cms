@@ -11,7 +11,7 @@ const titleFor = (query: string) => (query.length >= 5 ? query.charAt(0).toUpper
 
 /**
  * The calendar's "Add an item" form. D-196: the topic is validated before it reaches the calendar (valid → its entry
- * and draft; invalid → Editorial calendar → Topics → Invalid topics). `keyword` (from Keywords → Plan in calendar, `?keyword=`) starts it with that
+ * and draft; invalid → Editorial → Topics → Invalid topics). `keyword` (from Keywords → Plan in calendar, `?keyword=`) starts it with that
  * query as the target keyword and a title made from it.
  */
 export function NewCalendarItem({ categories = [], today, keyword: planned = "" }: { categories?: CategoryOption[]; today?: string; keyword?: string }) {

@@ -203,7 +203,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 for source in SOURCE_LABELS:
                     self._note("gaps" if source == "gsc" else source, "Topic discovery is switched off.")
                 self.state.outcome = "disabled"
-                log.info("Topic discovery is switched off (Settings → Editorial calendar → Topic discovery); nothing ran", extra={"event": "discovery_disabled"})
+                log.info("Topic discovery is switched off (Editorial → Settings → Topic discovery); nothing ran", extra={"event": "discovery_disabled"})
             elif not self.state.force:
                 for source, status in (p.get("sources") or {}).items():
                     if source in SOURCE_LABELS and status and not status.get("due", True):
@@ -353,7 +353,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 self._skip("news", "Content sources are off for discovery.")
                 return
             if n.get("sources") == 0:
-                self._note("news", "No content source is switched on (Editorial calendar → Content sources).")
+                self._note("news", "No content source is switched on (Editorial → Settings → Library → Content sources).")
             async with self._asking("news") as found:
                 ingested: int | None = None
                 touched_ids: list[str] = []

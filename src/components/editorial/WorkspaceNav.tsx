@@ -19,7 +19,7 @@ export type SearchEntry = SettingsSectionDef & { href: string; groupLabel: strin
 export type WorkspaceSearch = { entries: readonly SearchEntry[]; fields?: Record<string, string[]>; initialQuery?: string };
 
 /**
- * The secondary navigation of a workspace: Editorial calendar → Settings (D-166) and → SEO (D-168), and Admin settings
+ * The secondary navigation of a workspace: Editorial → Settings (D-166) and → SEO (D-168), and Admin settings
  * (D-169). A vertical list beside the content instead of rows of tabs.
  *
  * - From `lg` up: a sticky, independently scrolling list of `items` under their `parts` headings; the open item lists

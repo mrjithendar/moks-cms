@@ -11,7 +11,7 @@ const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 const str = (v: number | null) => (v === null ? "" : String(v));
 
 /**
- * Editorial calendar → Settings → Quality review (D-180): the quality gate before human review, and your own limits for
+ * Editorial → Settings → Research & writing → Quality review (D-180): the quality gate before human review, and your own limits for
  * the image and duplicate checks. Off and empty until you set them.
  */
 export function QualitySettingsCard({ initial }: { initial: Settings }) {

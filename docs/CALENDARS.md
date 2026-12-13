@@ -13,7 +13,7 @@ feeds need nothing on the server.
 
 - **Editorial calendar** (`/admin/calendar`): a Calendar section that says where the dates live (or that no calendar is
   connected, with a link), the week's counts, then the items as before. The View control and the grid are gone.
-- **Editorial calendar → Connected calendar** (`/admin/calendar/connect`):
+- **Editorial → Settings → Calendar & connections** (`/admin/calendar/connect`):
   - **Connect a calendar**: Connect Google Calendar, Connect Microsoft 365 (each says when it is not set up on the
     server), a CalDAV form (server address, user name, app password) and an .ics feed form (read only).
   - **Connected calendars**: each connection with its account and chosen calendar; Pick a calendar / Change calendar,

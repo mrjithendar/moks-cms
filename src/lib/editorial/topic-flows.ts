@@ -435,7 +435,7 @@ export async function vouchForTopic(id: string, reason: string, actor: { id: str
 // --- Topics a person adds or edits (D-196) ---------------------------------------------------------------------------
 
 /**
- * What a person asked for when adding a topic by hand (Editorial calendar → Add an item): kept on the topic as
+ * What a person asked for when adding a topic by hand (Editorial → Calendar → Add an item): kept on the topic as
  * signals.manual, so the calendar entry it gets once valid has the date, time, category, keyword and notes they chose.
  */
 export type ManualRequest = { by: string; at: string; targetDate?: string; targetTime?: string; category?: string; notes?: string; primaryKeyword?: string };

@@ -77,8 +77,8 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
 
             if not enabled:
                 s.outcome = "disabled"
-                rec.detail["reason"] = "X topic spikes is switched off in Settings → Editorial calendar → X topic spikes"
-                log.info("X topic spikes is switched off (Settings → Editorial calendar → X topic spikes): nothing to send", extra={"event": "x_topics_disabled"})
+                rec.detail["reason"] = "X topic spikes is switched off in Editorial → Settings → Topic discovery → X topic spikes"
+                log.info("X topic spikes is switched off (Editorial → Settings → Topic discovery → X topic spikes): nothing to send", extra={"event": "x_topics_disabled"})
                 return
             if not configured:
                 s.outcome = "not_configured"
@@ -90,8 +90,8 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
                 return
             if not topics:
                 s.outcome = "no_topics"
-                rec.detail["reason"] = "no topics configured in Settings → Editorial calendar → X topic spikes"
-                log.info("No X topics are configured (Settings → Editorial calendar → X topic spikes): nothing to send", extra={"event": "x_topics_no_topics"})
+                rec.detail["reason"] = "no topics configured in Editorial → Settings → Topic discovery → X topic spikes"
+                log.info("No X topics are configured (Editorial → Settings → Topic discovery → X topic spikes): nothing to send", extra={"event": "x_topics_no_topics"})
                 return
 
             room = len(topics) if remaining is None else min(len(topics), max(0, int(remaining)))
@@ -223,9 +223,9 @@ class XTopicSpikesFlow(SeoFlow[XTopicSpikesState]):
             if s.outcome in SKIP_OUTCOMES:
                 outcome = str(s.outcome)
                 reason = {
-                    "disabled": "X topic spikes are switched off (Settings → Editorial calendar → X topic spikes).",
+                    "disabled": "X topic spikes are switched off (Editorial → Settings → Topic discovery → X topic spikes).",
                     "not_configured": "The X bearer token is not set (Settings → Integrations → X API, or X_BEARER_TOKEN).",
-                    "no_topics": "No X topics are set (Settings → Editorial calendar → X topic spikes).",
+                    "no_topics": "No X topics are set (Editorial → Settings → Topic discovery → X topic spikes).",
                     "budget": f"The monthly cap of {self._cap} X requests is reached ({self._used_before} sent this month).",
                 }[outcome]
                 await self.deps.web.x_topics_finish(

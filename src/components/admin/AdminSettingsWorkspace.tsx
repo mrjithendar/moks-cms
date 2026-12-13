@@ -9,7 +9,7 @@ import { CALENDAR_SETTINGS_PATH, SETTINGS_GROUPS, settingsCategoryHref, type Set
  * The frame of every page of Admin settings (D-169): the vertical navigation of its categories under their headings
  * (lib/settings-areas.ts SETTINGS_GROUPS), with a search over every section, and the open category's heading above its
  * content. Drawn by app/admin/settings/[category]/page.tsx. The navigation is the workspaces' one
- * (components/editorial/WorkspaceNav.tsx), which Editorial calendar → Settings and → SEO use with their own items; the
+ * (components/editorial/WorkspaceNav.tsx), which Editorial → Settings and → SEO use with their own items; the
  * workspaces are separate, and this one only points to the calendar's settings.
  *
  * `categories`: the ones to list (visible, in order); `sections`: the open category's sections, listed under it in the
@@ -52,9 +52,9 @@ export function AdminSettingsWorkspace({
         search={{ entries: search, fields, initialQuery: query }}
         footer={
           <>
-            Content settings (the editorial workflow, content types, comments and titles) are in{" "}
+            Editorial settings (the editorial workflow, content types, comments and titles) are in{" "}
             <Link href={CALENDAR_SETTINGS_PATH} className="link">
-              Editorial calendar → Settings
+              Editorial → Settings
             </Link>
             .
           </>

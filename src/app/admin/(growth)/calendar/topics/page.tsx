@@ -235,7 +235,7 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
 }
 
 /**
- * Editorial calendar → Topics (D-155, D-178, D-213 / KAN-63): every topic in one list, from discovery to publication.
+ * Editorial → Topics (D-155, D-178, D-213 / KAN-63): every topic in one list, from discovery to publication.
  * Filters by lifecycle stage (lib/editorial/topic-lifecycle.ts), search, source, category, first-seen dates and sort,
  * 50 a page; each row carries what can be done to it now, and several can be acted on at once.
  */

@@ -6,10 +6,10 @@
  *
  * - The switch (`enabled`): AI & automation → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
  * - limits:   Settings → AI & SEO → Agent limits.
- * - models:   Editorial calendar → Settings → AI & drafts.
- * - quality:  Editorial calendar → Settings → AI & drafts.
+ * - models:   Editorial → Settings → Research & writing → AI & drafts.
+ * - quality:  Editorial → Settings → Research & writing → AI & drafts.
  * - ranking:  Settings → AI & SEO → ML & retrieval.
- * - fetching: Editorial calendar → Settings → Content sources.
+ * - fetching: Editorial → Settings → Library → Content sources.
  * - logs:     Settings → AI & SEO → Run history.
  *
  * The values themselves (and their defaults) are the row's, as before: nothing new is preset here.
@@ -76,7 +76,7 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
   },
   ranking: {
     id: "ranking",
-    title: "Content topics and ranking",
+    title: "Topic categories and ranking",
     description: "How content flows classify items into content topics and when the ranking model may train from your review decisions.",
     fields: [
       { key: "classifier_threshold", label: "Topic classifier confidence", kind: "number", step: 0.01, hint: "Below this, the fast model is asked" },

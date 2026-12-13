@@ -9,8 +9,13 @@ content a content flow writes, under AI & SEO (no jobs since 2026-11-23: flows a
 since 2026-11-26** (D-106): every setting is under Settings, by category; no other group lists a settings page. Since 2026-12-04 (D-149) the AI & models, SEO agent, Assistants, Search & SEO and Content & publishing categories
 are one category, **Editorial calendar** (nine headings inside it); their old addresses redirect.
 
+**Editorial since 2026-12-13 (D-211, KAN-60/KAN-62):** the part is called **Editorial**; its Calendar entry lists
+Calendar, Topics, Pipeline, Results, Review queue, Promotion and **Settings ▸**, which expands in the sidebar to the ten
+areas of Editorial → Settings (a third level). Connected calendar is no longer an entry: it is a panel of Settings →
+Calendar & connections. Wording across the admin and the agent's log lines is "Editorial → …".
+
 **Two parts since 2026-12-04 (D-164)** (owner brief: "content planning and SEO live together; admin configuration
-stays separate"): **Editorial calendar** (open) and **Admin settings** (closed until opened). Every content page and
+stays separate"): **Editorial calendar** (called **Editorial** since D-211; open) and **Admin settings** (closed until opened). Every content page and
 every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
 was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
 
@@ -33,7 +38,7 @@ single page.
 
 | Part | Entry | Pages |
 |---|---|---|
-| Editorial calendar | Calendar | Calendar, Pipeline, Topics, Results. **Review & promote:** Review queue, Promotion. **Settings:** Content settings (`/admin/calendar/settings`: the Editorial calendar and Content & publishing settings, their only home; Content sources, Content topics and Profiles & playground are its tabs) |
+| Editorial | Calendar | Calendar, Topics, Pipeline, Results, Review queue, Promotion, **Settings ▸** (D-211: expands to its ten areas, `/admin/calendar/settings?group=<area>`; the only home of every content setting, and of Content sources, Topic categories and Writing & image profiles under Library) |
 | | Posts | All posts, Add new post, Categories, Tags |
 | | Keywords (SEO agent module) | Keyword opportunities, Striking distance (`?view=striking`), Content gaps (`?view=gaps`), Cannibalization (`?view=cannibalization`), Tracked keywords |
 | | Media | Library, Generate |
@@ -118,7 +123,7 @@ the editor once it is live), the Comments, Messages and Review queue counts, **C
   phone the setting changes nothing.
 - An entry shows the total of its badges while its pages are not shown; in the narrow menu a dot marks an entry with
   something waiting.
-- Authors see only what they may open: under Editorial calendar, Posts, Media, Pages and Comments; under Admin
+- Authors see only what they may open: under Editorial, Posts, Media, Pages and Comments; under Admin
   settings, Dashboard, Your account and Practice.
 
 ## How it is built
@@ -128,12 +133,13 @@ the editor once it is live), the Comments, Messages and Review queue counts, **C
 | Which pages a person may see, and the badge counts | `src/app/admin/layout.tsx` (the `items` list) |
 | Where each page sits: part, entry, order, short name, sub-heading | `src/lib/admin-menu.ts` (`MENU_SECTIONS`, `MENU_GROUPS`, `MENU_PLACES`, `arrangeMenu`) |
 | Content settings live in the calendar | `src/lib/settings-areas.ts` (`CALENDAR_SETTINGS_CATEGORIES`, `settingsHref`, `calendarSettingsTarget`) |
-| Current page, filter, preferences cookie | `src/lib/admin-menu.ts` (`currentOf`, `filterMenu`, `readNavPrefs`) |
+| Current page, filter, preferences cookie | `src/lib/admin-menu.ts` (`currentOf`, `menuQuery`, `filterMenu`, `readNavPrefs`) |
+| Items that expand to a third level (Settings ▸ areas) | `src/lib/admin-menu.ts` (`MENU_CHILDREN`), areas from `src/lib/content-settings.ts` |
 | The sidebar | `src/components/admin/AdminNav.tsx` (`AdminSidebar`), icons in `menu-icons.tsx` |
 | Tests | `tests/admin-nav.test.tsx` |
 
 **Adding a page:** add it to `items` in the layout (role, badge) and give it a place in `MENU_PLACES` (its group says
-which part it is in). A content or SEO page belongs in Editorial calendar, never in Admin settings
+which part it is in). A content or SEO page belongs in Editorial, never in Admin settings
 (`tests/admin-nav.test.tsx` checks the obvious ones). A page without a place is not lost: it shows in an entry named
 after its `section`, at the end of Admin settings, and
 `tests/admin-nav.test.tsx` fails until it has a place. `tests/user-guide.test.ts` still requires a guide entry for it.
@@ -155,49 +161,49 @@ tags, on/off, last run, sort, pages), with the same filter bar and the same acti
 only while the SEO agent module is set up (`lib/modules.ts`, `menuForModules` in `app/admin/layout.tsx`); its pages
 show a set-up notice otherwise, and the agent is set up under Settings → Editorial calendar → Connection.
 
-## Editorial calendar → Settings (D-166)
+## Editorial → Settings (D-211, replacing D-166's workspace)
 
-One workspace for every content setting: the calendar's own tabs at the top (Settings open), a vertical list of groups
-on the left, and the open group on the right with all its sections one after the other. Before D-166 the same page had
-three rows of tabs below the calendar's (Content settings / Content sources / Content topics / Profiles & playground;
-then the groups; then one tab per section, one form at a time).
+Every content setting, in ten **areas**. The menu's **Settings ▸** item lists them (a third level of the sidebar, its
+open state in the `admin_nav` cookie with the open group); the page has no navigation of its own. Before D-211 (D-166)
+the page had a vertical list of ten groups beside the open group's sections.
 
-- **Groups** (`src/lib/content-settings.ts`, the one list): under "Editorial workflow" the six headings of the
-  Editorial calendar settings category (`SETTINGS_SUBGROUPS.editorial`); under "Content" the Content & publishing
-  category, then Content sources, Content topics and Profiles & playground, which manage records and keep their own
-  pages (`/admin/content/sources|topics|profiles`), drawn in the same workspace. A new section of either category
-  appears in its group by itself; a test fails if a content setting has no group or two.
-- **Addresses:** `/admin/calendar/settings?group=<id>` opens a group (`?tab=<id>`, the D-159 address, still works);
-  `?section=<id>` (what `settingsHref()` and every form's redirect use) opens the group holding it, scrolls to it and
-  shows the saved message there. Without a group the page opens on the first group with something to show (without the
-  SEO agent, its own groups say why they are empty). `?group=sources|topics|profiles` opens those pages.
-- **Layout:** from `lg` a sticky, independently scrolling list (13 rem, 15.5 rem from `xl`) with the open group's
-  sections under it as links to where each is drawn; below `lg` one `<select>` of the groups. Each section has one
-  heading: the page's, or its own when its render draws one (`SectionImpl.ownHeading`); a group of one section shows
-  one heading for both. Unsaved changes in a form (`useUnsavedChanges`) make leaving the group ask first, as in the
-  Settings area.
-- **Profiles & playground:** writing profiles (with the A/B playground), then image profiles, each with the content
-  flows that use it; they were two tabs of one editor.
-- The Newsroom-era tab strip above /admin/content/* (`ContentNav`) is gone; Content flows is a button on Content
-  sources, and Content analytics is an entry of the calendar's SEO list.
+- **Areas** (`src/lib/content-settings.ts`, `CONTENT_SETTINGS_GROUPS`, the one list): the editorial headings
+  (`SETTINGS_SUBGROUPS.editorial`) map to areas (`AREA_OF_SUBGROUP`), with media and quality sections moved by id
+  (`SECTION_AREA`). A new section of either content category appears in its area by itself; a test fails if a
+  content setting has no area or two. Sections are only regrouped: no setting was added, removed or changed.
+- **Page:** a header with the area's name, what it holds, "Last changed by X on date" (from the audit log, for the
+  areas whose saves are recorded there: `audit` on each area; nothing for Reports & history and Library), and a
+  search box over the area's panels. Each section is a collapsible panel (`components/editorial/SettingsPanels.tsx`):
+  the first open, the others collapsed; a collapsed header shows a one-line summary of its values
+  (`lib/editorial/settings-summaries.ts`, eight sections; the others their description). A panel shows "Unsaved
+  changes" while one of its forms is edited, with **Cancel changes** (puts the form back); Save is each section's own
+  button; a saved form's message shows in its panel.
+- **Addresses:** `/admin/calendar/settings?group=<area>` opens an area; `?section=<id>` (what `settingsHref()` and
+  every form's redirect use) opens the area holding it, opens and scrolls to its panel and shows the saved message
+  there. Old names redirect: `?group=` / `?tab=` with a D-159 or D-166 group (`generation` → `writing`,
+  `sources|topics|profiles` → `library`, `connect` → `calendar`), `/admin/settings/editorial|content` (as before) and
+  `/admin/calendar/connect` (→ `?group=calendar`, keeping its query; the calendar OAuth callback comes back there).
+- **Library:** cards for Content sources, Topic categories (was "Content topics") and Writing & image profiles (was
+  "Profiles & playground"); each keeps its own address (`/admin/content/sources|topics|profiles`) and is drawn in
+  the same frame (`components/editorial/SettingsAreaFrame.tsx`), named under Settings → Library.
 
-| Group | Sections (lib/settings-areas.ts ids) or page | Before D-166 |
-|---|---|---|
-| Topic discovery | `topic-discovery`, `x-topic-spikes`, `content-fetching` | Content settings → Topic discovery → 3 tabs |
-| Editorial planning | `topics`, `topic-ranking`, `topic-validation` | Content settings → Editorial planning → 3 tabs |
-| Article generation | `research-checks`, `ai`, `media-generation`, `draft-images`, `media-limits`, `media-ai-label`, `media-alt-text` | Content settings → Article generation → 7 tabs |
-| Publishing & scheduling | `editorial-publishing` | Content settings → Publishing & scheduling |
-| Promotion | `promotion` | Content settings → Promotion |
-| Reports & history | `reports`, `editorial-history` | Content settings → Reports & history → 2 tabs |
-| Content & publishing | `content-structure`, `members`, `comments`, `title-templates` | Content settings → Content & publishing → 4 tabs |
-| Content sources | page `/admin/content/sources` | Settings row → Content sources |
-| Content topics | page `/admin/content/topics` | Settings row → Content topics |
-| Profiles & playground | page `/admin/content/profiles` (writing, then image profiles) | Settings row → Profiles & playground (Writing / Image tabs) |
+| Area | `?group=` | Sections (lib/settings-areas.ts ids) or pages | Before D-211 |
+|---|---|---|---|
+| Calendar & connections | `calendar` | Connected calendar (was `/admin/calendar/connect`), Editorial time zone (read only, from site.json) | Connected calendar page |
+| Topic discovery | `discovery` | `topic-discovery`, `x-topic-spikes`, `content-fetching` | Topic discovery |
+| Validation & planning | `planning` | `topics`, `topic-ranking`, `topic-validation` | Editorial planning |
+| Research & writing | `writing` | `research-checks`, `ai`, `quality-review` | Article generation (first two), Publishing (`quality-review`) |
+| Images & media | `media` | `media-generation`, `draft-images`, `media-limits`, `media-ai-label`, `media-alt-text` | Article generation |
+| Publishing & approval | `publishing` | `editorial-publishing`, `stuck-alerts` | Publishing & scheduling |
+| Promotion | `promotion` | `promotion` | Promotion |
+| Reports & history | `reports` | `reports`, `editorial-history` | Reports & history |
+| Content defaults | `content` | `content-structure`, `members`, `comments`, `title-templates` | Content & publishing |
+| Library | `library` | pages `/admin/content/sources`, `/admin/content/topics`, `/admin/content/profiles` | Content sources, Content topics, Profiles & playground |
 
-The SEO agent's sections (all of Topic discovery and Editorial planning, `research-checks`, `ai`, `draft-images` and
-`reports`) are listed only while the agent is set up, as before.
+The SEO agent's sections are listed only while the agent is set up, as before; an area with nothing else says why it
+is empty.
 
-## Editorial calendar → SEO (D-168)
+## Editorial → SEO (D-168)
 
 The keyword views and the content SEO tools in one workspace, like Settings: the calendar's tabs (SEO open), a vertical
 list on the left (`src/lib/seo-workspace.ts`, drawn by `components/editorial/SeoWorkspace.tsx`), the open page on the
@@ -224,7 +230,7 @@ audit's Articles / News were rows of links or tabs too.
 
 ## Admin settings → Settings (D-169)
 
-The same kind of workspace as Editorial calendar → Settings, for everything that is not content: the page heading,
+The same kind of workspace as Editorial → Settings, for everything that is not content: the page heading,
 a vertical list of groups on the left, the open group on the right with all its sections one after the other. Before
 D-169: an overview page (`/admin/settings`: pinned sections, collapsible category cards, a search), then one section
 at a time per category page beside a two-level sidebar with collapsible parent groups, a quick filter and a sticky
@@ -238,7 +244,7 @@ section header, and below `lg` a category select plus a row of section pills.
   categories redirect as before.
 - **Layout** (`components/editorial/WorkspaceNav.tsx`, the calendar's workspaces' too): from `lg` a sticky list that
   scrolls on its own, the open group's sections under it as links (AI & SEO's under its four headings), a search box
-  above it, and a line pointing to Editorial calendar → Settings below it; below `lg` the search and one `<select>`.
+  above it, and a line pointing to Editorial → Settings below it; below `lg` the search and one `<select>`.
   Leaving a group with unsaved changes asks first. No rows of tabs or pills.
 - **Integrations:** one row per integration (state, what is missing, Configure, Test; Details on demand), filtered by
   name, state or group; Configure opens that integration's form under its row and only that form is loaded; the list

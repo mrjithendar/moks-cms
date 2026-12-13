@@ -43,7 +43,7 @@ anywhere.
 | `LITELLM_MODEL_PRACTICE` | web | the tutor's alias. Default: the fast alias |
 | `LITELLM_TIMEOUT_MS` | web | per attempt; default 120 s |
 | `LITELLM_UI_URL` | web | LiteLLM's Admin UI, for links only (`https://jithendar.com/llm/ui`) |
-| `MEDIA_ALT_TEXT_MODEL` | web (also Settings → Editorial calendar → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
+| `MEDIA_ALT_TEXT_MODEL` | web (also Editorial → Settings → Images & media → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
 
 Without `LITELLM_BASE_URL` and `LITELLM_API_KEY` no model is called. Drafting, enrichment, AI visibility and the tutor
 say what to set, flows fail with `not_configured`, and the rule-based parts of the site keep working. There is no

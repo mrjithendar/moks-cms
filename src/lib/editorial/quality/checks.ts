@@ -368,7 +368,7 @@ export function ruleChecks(f: QualityFacts): CheckResult[] {
     const max = f.settings.images.maxBytes;
     const stored = f.images.filter((i) => i.resolved && i.mediaId);
     const ev = { images: stored.map((i) => ({ key: i.key, bytes: i.bytes })), maxBytes: max };
-    if (max === null) out.push(r("image_file_size", "skipped", "No maximum image file size is set (Editorial calendar → Settings → Quality review).", ev));
+    if (max === null) out.push(r("image_file_size", "skipped", "No maximum image file size is set (Editorial → Settings → Research & writing → Quality review).", ev));
     else if (!stored.length) out.push(r("image_file_size", "skipped", "No uploaded images to weigh.", ev));
     else {
       const unknown = stored.filter((i) => i.bytes === null);

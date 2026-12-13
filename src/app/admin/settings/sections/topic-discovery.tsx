@@ -6,7 +6,7 @@ import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { getXCapabilities } from "@/lib/editorial/x-api";
 
-/** Editorial calendar → Settings → Topic discovery (D-150, D-178): sources, rate limits and their state, X access, filters, Run now and the last runs. */
+/** Editorial → Settings → Topic discovery (D-150, D-178): sources, rate limits and their state, X access, filters, Run now and the last runs. */
 export default async function TopicDiscoverySection() {
   const now = new Date();
   const [{ settings, seedRefreshId }, caps, runs, tokenSet, states] = await Promise.all([

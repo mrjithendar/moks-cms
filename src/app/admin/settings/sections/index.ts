@@ -36,7 +36,7 @@ export type { SectionRender };
 /**
  * What each section of the Settings area draws (lib/settings-areas.ts lists them, their names and categories). Called
  * with the address's query, so a render may be async: Admin settings (app/admin/settings/[category]/page.tsx) and
- * Editorial calendar → Settings draw all of a group's sections one after the other (D-166, D-169); Integrations draws
+ * Editorial → Settings draw all of a group's sections one after the other (D-166, D-169); Integrations draws
  * only the one its address opens, under that integration's row. `available`: listed only while it has something to do.
  */
 export type SectionImpl = {

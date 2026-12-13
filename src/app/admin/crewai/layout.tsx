@@ -23,7 +23,7 @@ export default async function CrewaiLayout({ children }: { children: ReactNode }
       {!agent.enabled && (
         <p role="status" className="mb-6 rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
           The SEO agent is off ({agent.reason}). Run history stays readable; re-running and cancelling need the agent. Set it up under{" "}
-          <Link className="font-medium underline" href="/admin/settings/integrations?section=seo-agent">Editorial calendar → Settings</Link>.
+          <Link className="font-medium underline" href="/admin/settings/integrations?section=seo-agent">Editorial → Settings</Link>.
         </p>
       )}
       {!history && (

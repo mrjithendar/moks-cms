@@ -9,7 +9,7 @@ export function ConnectedCalendarSummary({ connection }: { connection: Connectio
   if (!connection) {
     return (
       <span>
-        No calendar is connected. The dates are kept with each item below; to see them in a calendar, <Link className="link" href="/admin/calendar/connect">connect Google Calendar, Microsoft 365 (Teams) or an iCal calendar</Link>.
+        No calendar is connected. The dates are kept with each item below; to see them in a calendar, <Link className="link" href="/admin/calendar/settings?group=calendar">connect Google Calendar, Microsoft 365 (Teams) or an iCal calendar</Link>.
       </span>
     );
   }
@@ -18,7 +18,7 @@ export function ConnectedCalendarSummary({ connection }: { connection: Connectio
       Dates live in <strong className="font-semibold text-fg">{connection.calendarName ?? connection.label}</strong> ({connection.providerLabel}
       {connection.account ? `, ${connection.account}` : ""}). Moving or deleting an event there changes the item here; a moved post waits for you to press Schedule.{" "}
       {connection.lastSyncError ? <span className="text-danger-strong">Last sync problem: {connection.lastSyncError}. </span> : null}
-      <Link className="link" href="/admin/calendar/connect">Connected calendar</Link>
+      <Link className="link" href="/admin/calendar/settings?group=calendar">Connected calendar</Link>
     </span>
   );
 }

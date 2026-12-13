@@ -1,5 +1,5 @@
 /**
- * Editorial calendar → SEO (D-168): one workspace for the keyword views and the content SEO tools, with a vertical
+ * Editorial → SEO (D-168): one workspace for the keyword views and the content SEO tools, with a vertical
  * list beside them (components/editorial/SeoWorkspace.tsx) instead of the SEO tab's row of tabs and the Keywords page's
  * row of views under it. This file is that list, in order: the eight views of Keyword opportunities (`?view=`) and
  * Tracked keywords under "Keywords"; Recommendations, Content audit, Internal linking and Content analytics under

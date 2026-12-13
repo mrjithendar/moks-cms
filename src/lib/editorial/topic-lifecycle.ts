@@ -8,7 +8,7 @@ import { removeFromCalendar, type CalendarDeleteResult } from "./calendar-delete
 import type { Actor } from "../posts";
 
 /**
- * Editorial calendar → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
+ * Editorial → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
  * stage: what validation decided while it is a topic, then what its calendar item and draft are doing once it is on the
  * calendar. Each topic has exactly one stage, and each stage belongs to exactly one filter, so "All" is the sum of the
  * filters (tests/editorial-topic-lifecycle.test.ts).

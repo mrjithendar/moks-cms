@@ -216,7 +216,7 @@ export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSe
 
   return (
     <form
-      // One area as a section (`only`) sits among other sections (Editorial calendar → Settings stacks a group's, D-166):
+      // One area as a section (`only`) sits among other sections (Editorial → Settings stacks a group's, D-166):
       // no room left below its save bar; the whole document keeps it.
       className={`space-y-4 ${only ? "pb-2" : "pb-24"}`}
       onSubmit={async (e) => {

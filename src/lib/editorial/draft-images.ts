@@ -24,7 +24,7 @@ import { automationActor } from "./pipeline";
  *   D-209 keep their infographic spec;
  * - supporting illustrations: an image model's picture of one section (3:2), the editor's article image;
  * - inline images already in the body (a lab capture, a person's upload) are recorded as they are.
- * How many diagrams and illustrations: the owner's numbers in Editorial calendar → Settings → Images (empty = none).
+ * How many diagrams and illustrations: the owner's numbers in Editorial → Settings → Images & media → Images (empty = none).
  * Alt text, title, caption and description come from the media library row, which the Visual crew's librarian writes
  * by looking at the finished image (an infographic's from its drawn words), so they describe the actual image.
  * Nothing here publishes or schedules: the pipeline's checks and the owner's policy still decide.

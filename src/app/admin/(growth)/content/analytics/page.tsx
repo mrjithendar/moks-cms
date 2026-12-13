@@ -39,7 +39,7 @@ function RateTable({ rows, label }: { rows: Rate[]; label: string }) {
 const sel = "min-h-11 rounded-lg border border-line bg-surface px-3 text-sm text-fg";
 
 /**
- * Editorial calendar → SEO tools → Content analytics: what every content flow drafted (news stories and blog articles) and how it did, filtered
+ * Editorial → SEO tools → Content analytics: what every content flow drafted (news stories and blog articles) and how it did, filtered
  * as you need (period, content flow, what it writes, category, topic, source; all in the address, so a view can be bookmarked):
  * approval rates, edit-distance trend (falling = drafts match your style), time to review, performance, cost, models.
  */
