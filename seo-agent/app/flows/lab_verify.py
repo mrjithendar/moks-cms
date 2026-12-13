@@ -3,7 +3,7 @@
 The writer marks up to `lab_max_commands` safe, self-contained commands with `verify="sandbox"` or `verify="k3s-ro"`;
 each runs in the ephemeral lab. A command that fails is a fact-check flag of severity error on the draft, so the
 editorial pipeline stops the item at validation (it is not scheduled) until a person fixes it; a command the lab
-refuses, lacks the tool for, or does not answer in time is a warning. Verified commands may add a terminal capture.
+refuses, lacks the tool for, cannot write for (D-195) or does not answer in time is a warning. Verified commands may add a terminal capture.
 """
 
 from __future__ import annotations
@@ -12,7 +12,15 @@ import logging
 import re
 from typing import Any
 
-from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, missing_commands, strip_verify_fence_attrs
+from ..execution.lab import (
+    LabCommandRefused,
+    LabUnavailable,
+    extract_verifiable_blocks,
+    lab_run_token,
+    missing_commands,
+    read_only_failure,
+    strip_verify_fence_attrs,
+)
 from ..execution.lab_tools import catalogue as lab_tools
 from ..narrate import count
 
@@ -111,6 +119,11 @@ class LabVerification:
                 unverified += 1
                 missing.update(dict.fromkeys(tools))
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+            elif read_only_failure(rc, str(res.get("stderr") or "")):
+                # "Vendor-Neutral AI Coding Harness" (2026-12-13, KAN-35) failed validation on "mkdir: Read-only file
+                # system": the lab could not write, which says nothing about the article (D-195).
+                unverified += 1
+                flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
             elif res.get("timed_out"):
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
