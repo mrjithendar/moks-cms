@@ -1,4 +1,4 @@
-## D-220 Topics lists "Pushed from Git" as a source (2026-12-13)
+## D-221 Topics lists "Pushed from Git" as a source (2026-12-13)
 
 - **Problem.** A Git article's topic is the linked topic D-217 makes: source kind `calendar`, ref `git`. Topics' Source
   filter listed only the topic kinds, so it had "From the calendar" but no Git option, and the topic's Details said
