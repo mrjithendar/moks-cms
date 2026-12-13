@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -35,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 CATALOGUE = Path(__file__).resolve().parent.parent / "data" / "lab_tools.toml"
 ARCHES = ("amd64", "arm64")
@@ -200,21 +202,72 @@ def catalogue() -> Catalogue:
 CHUNK = 1 << 20  # downloads, hashes and copies go 1 MiB at a time: a tool is never held whole in memory
 
 
-def _download(url: str, attempts: int = 3) -> bytes:
+# Some CDN addresses (Fastly, GitHub's) often stall in the TLS handshake while TCP connects. So the connect + handshake
+# has its own short timeout, each try goes to the next address the name resolves to, and there are more tries.
+CONNECT_TIMEOUT_S = float(os.environ.get("LAB_DOWNLOAD_CONNECT_TIMEOUT_SECONDS") or 15)
+READ_TIMEOUT_S = float(os.environ.get("LAB_DOWNLOAD_READ_TIMEOUT_SECONDS") or 120)
+ATTEMPTS = int(os.environ.get("LAB_DOWNLOAD_ATTEMPTS") or 6)
+
+
+class _RotatingHTTPSConnection(http.client.HTTPSConnection):
+    """Connects to address number `attempt` (round robin) of the host, with the connect timeout for TCP + TLS."""
+
+    def __init__(self, host: str, *, attempt: int = 0, connect_timeout: float = CONNECT_TIMEOUT_S, **kw: object) -> None:
+        super().__init__(host, **kw)  # type: ignore[arg-type]
+        self._attempt, self._connect_timeout = attempt, connect_timeout
+
+    def connect(self) -> None:
+        if getattr(self, "_tunnel_host", None):  # through a proxy: the proxy picks the address
+            super().connect()
+            return
+        infos = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        addrs = list(dict.fromkeys(str(i[4][0]) for i in infos))
+        sock = socket.create_connection((addrs[self._attempt % len(addrs)], self.port), self._connect_timeout)
+        try:
+            sock.settimeout(self._connect_timeout)
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)  # type: ignore[attr-defined]
+        except BaseException:
+            sock.close()
+            raise
+        self.sock.settimeout(self.timeout)  # the read timeout from here on
+
+
+class _RotatingHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, attempt: int) -> None:
+        super().__init__()
+        self._attempt = attempt
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        attempt = self._attempt
+
+        def conn(host: str, **kw: Any) -> _RotatingHTTPSConnection:
+            return _RotatingHTTPSConnection(host, attempt=attempt, **kw)
+
+        return self.do_open(conn, req, context=self._context)  # type: ignore[attr-defined]
+
+
+def _open(url: str, attempt: int) -> IO[bytes]:
+    """Open `url` for try number `attempt` (from 0): redirects follow the same address rotation."""
+    return urllib.request.build_opener(_RotatingHTTPSHandler(attempt)).open(url, timeout=READ_TIMEOUT_S)
+
+
+def _download(url: str, attempts: int | None = None) -> bytes:
     """The whole download in memory: only for callers that want bytes. Everything on the install path streams."""
     buf = io.BytesIO()
     _download_to(url, buf, attempts)
     return buf.getvalue()
 
 
-def _download_to(url: str, out: IO[bytes], attempts: int = 3) -> str:
-    """Stream `url` into `out` (a file), 1 MiB at a time, and return its sha256. A failed try starts the file again."""
+def _download_to(url: str, out: IO[bytes], attempts: int | None = None) -> str:
+    """Stream `url` into `out` (a file), 1 MiB at a time, and return its sha256. A failed try starts the file again,
+    on the next resolved address, after a short pause."""
+    attempts = attempts or ATTEMPTS
     for n in range(1, attempts + 1):
         out.seek(0)
         out.truncate()
         h = hashlib.sha256()
         try:
-            with urllib.request.urlopen(url, timeout=120) as r:  # noqa: S310 - https:// only (load checks it)
+            with _open(url, n - 1) as r:
                 while chunk := r.read(CHUNK):
                     h.update(chunk)
                     out.write(chunk)
@@ -223,7 +276,7 @@ def _download_to(url: str, out: IO[bytes], attempts: int = 3) -> str:
         except OSError as e:
             if n == attempts:
                 raise RuntimeError(f"could not download {url} after {attempts} attempts: {e}") from e
-            time.sleep(2 * n)
+            time.sleep(min(n, 5))
     raise AssertionError("unreachable")
 
 
