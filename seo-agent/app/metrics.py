@@ -68,6 +68,13 @@ PURPOSES = {"draft", "regenerate", "crew", "report", "ask_grade", "ask_answer", 
 MCP_SERVERS = {"public", "admin"}
 _BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800)
 
+LAB_SERVICE_WAKE = Histogram(
+    "seo_lab_service_wake_seconds",
+    "Time a lab run waited for a scale-to-zero lab service (tool cache, emulator pool) to answer, by outcome (D-237).",
+    ["service", "outcome"],
+    buckets=_BUCKETS,
+    registry=REGISTRY,
+)
 FLOW_RUNS = Counter("seo_flow_runs_total", "Flow runs by final status.", ["flow", "status"], registry=REGISTRY)
 FLOW_DURATION = Histogram("seo_flow_duration_seconds", "Flow run wall-clock duration.", ["flow"], buckets=_BUCKETS, registry=REGISTRY)
 # D-176 workflows: attempts that ended in a retry (by the kind of failure), and the starts of workflows waiting for a run.
