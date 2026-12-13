@@ -85,6 +85,8 @@ export type ImageFact = {
   aiGenerated: boolean;
   /** Drawn by the site from structured text (D-141): never an image model's picture. */
   infographic: boolean;
+  /** Drawn by the site from a draw.io file (D-209, media tag "drawio"); its description is the diagram in words. */
+  drawio?: boolean;
   /** The media item's credit (Phase 6 adds media.credit; null until then). */
   credit: string | null;
   checksum: string | null;

@@ -78,6 +78,10 @@ export async function qualityImages(runId: string) {
       width: i.width,
       height: i.height,
       infographic: i.infographic,
+      // D-209: drawn by the site from a draw.io file; the diagram in words (every part and arrow) for the auditor to
+      // compare the picture with, alongside the section's text.
+      drawio: Boolean(i.drawio),
+      diagramText: i.drawio ? i.description.slice(0, 4000) : "",
       // A broken reference cannot be shown to the auditor: it is reported as failed without a model call.
       available: i.resolved,
     })),

@@ -38,8 +38,8 @@
       "sha256": "163e0f9f0101e8df89194485dcb516c86cb9dad66213ec4a26eed82b0d4ad277"
     },
     "technical-diagram-review": {
-      "version": "1.0.0",
-      "sha256": "165ac826b4f48bd5e4204f7eb3aff41d73063c3032f5553e8aae53ee25395207"
+      "version": "1.1.0",
+      "sha256": "e5baa4ceaefc2e5b723879d9222e9a573b31b6d4cd266ac7a6199f62b27e5f6b"
     }
   }
 }

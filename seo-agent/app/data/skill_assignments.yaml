@@ -38,6 +38,12 @@ profiles:
     bind: [visual_quality.visual_auditor]
     skills: [image-seo, technical-diagram-review]
 
+  # D-209: the Visual crew's diagram writer drafts a draft's technical diagram as a draw.io file (run tag task:diagram).
+  diagram_writer:
+    title: Diagram Writer
+    bind: [visual.diagram_writer]
+    skills: [image-seo, technical-diagram-review]
+
   content_performance_analyst:
     title: Content Performance Analyst
     bind: [performance_intelligence.performance_analyst]

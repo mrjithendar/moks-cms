@@ -54,6 +54,8 @@ EXPECTED_ASSIGNMENTS = {
     "visual_quality.visual_auditor": ["image-seo", "technical-diagram-review"],
     "performance_intelligence.performance_analyst": ["content-performance-analysis", "seo-performance-analysis"],
     "editorial_intelligence.quality_reviewer": ["fact-checking", "content-quality-review", "seo-content-optimization"],
+    # D-209: the Visual crew's diagram writer (draw.io files of a draft's technical diagrams).
+    "visual.diagram_writer": ["image-seo", "technical-diagram-review"],
 }
 
 
@@ -141,7 +143,7 @@ def test_the_assignments_are_the_briefs_table_bound_to_the_phase_3_agents() -> N
     got = {b: [str(s) for s in p.skills] for p in reg.profiles for b in p.bind}
     assert got == EXPECTED_ASSIGNMENTS
     titles = {p.title for p in reg.profiles}
-    assert titles == {"Editorial Researcher", "Editorial Strategist", "Content Writer", "SEO Strategist", "Visual Auditor", "Content Performance Analyst", "Editorial Quality Reviewer"}
+    assert titles == {"Editorial Researcher", "Editorial Strategist", "Content Writer", "SEO Strategist", "Visual Auditor", "Content Performance Analyst", "Editorial Quality Reviewer", "Diagram Writer"}
     # Within the per-agent limits of app/crews/skills.py, so nothing is left out at run time.
     for p in reg.profiles:
         assert len(p.skills) <= admin_skills.MAX_PER_AGENT
@@ -157,7 +159,7 @@ def test_the_older_crews_get_no_registry_skills() -> None:
 
 def test_the_cli_validates_lists_and_relocks_without_changes(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli(["validate"]) == 0
-    assert "10 of 10 skill(s) valid, 7 profile(s)" in capsys.readouterr().out
+    assert "10 of 10 skill(s) valid, 8 profile(s)" in capsys.readouterr().out
     assert cli(["list"]) == 0
     assert "fact-checking@1.1.0" in capsys.readouterr().out
     before = lock_mod.LOCK_PATH.read_text(encoding="utf-8")
@@ -644,7 +646,7 @@ async def test_a_single_model_call_gets_and_records_skills_the_same_way() -> Non
     web = FakeWebApp(skills=[{"name": "alt-text-house-rules", "description": "admin", "instructions": "ALT", "agents": ["visual_quality.*"], "tags": [], "version": 1}])
     rs = await reg.skills_for_run(web, ())
     chosen = admin_skills.select(rs.skills, "visual_quality", "visual_auditor", frozenset())
-    assert [s.ref for s in chosen] == ["image-seo@1.0.0", "technical-diagram-review@1.0.0", "alt-text-house-rules@v1"]
+    assert [s.ref for s in chosen] == ["image-seo@1.0.0", "technical-diagram-review@1.1.0", "alt-text-house-rules@v1"]
     await reg.record_run(rs, run_id="v1", crew="visual_quality", run_status="completed", built=[("visual_quality", "visual_auditor")], used={"visual_auditor": [s.ref for s in chosen]})
     rows = await reg.executions(run_id="v1")
     assert {(r["skill"], r["source"], r["status"]) for r in rows} == {("image-seo", "registry", "loaded"), ("technical-diagram-review", "registry", "loaded"), ("alt-text-house-rules", "admin", "loaded")}
@@ -716,7 +718,7 @@ async def test_the_visual_auditors_vision_call_gets_and_records_its_registry_ski
         r = await run_agent("visual_auditor", vision_input(), deps(llm)[0])
     finally:
         CURRENT_RUN_ID.reset(token)
-    assert r.ok and r.metadata.skills == ["image-seo@1.0.0", "technical-diagram-review@1.0.0"]
+    assert r.ok and r.metadata.skills == ["image-seo@1.0.0", "technical-diagram-review@1.1.0"]
     system = "\n".join(llm.inner.calls[0].cached_system)
     assert '<skill name="image-seo">' in system and '<skill name="technical-diagram-review">' in system
     rows = await reg.executions(run_id="run-v")

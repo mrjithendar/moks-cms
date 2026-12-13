@@ -25,6 +25,7 @@ from app.crews.visual import (
     final_prompt,
     labelled,
     needs_art_director,
+    parse_drawio,
     prompt_problems,
     short_avoid,
     stray_labels,
@@ -61,6 +62,8 @@ class MediaWeb(FakeWebApp):
     job_row: dict[str, Any] = field(default_factory=job)
     generate_error: Exception | None = None
     cancel_at: str | None = None  # the callback that finds the job cancelled
+    # The web app's answer to a draw.io file (D-209, infographics/jobs.ts completeDrawioJob).
+    drawio_answer: dict[str, Any] = field(default_factory=lambda: {"accepted": True, "status": "completed", "format": "drawio", "cells": 5, "labels": 3})
     calls: list[tuple[str, Any]] = field(default_factory=list)
     made: int = 0
     polls: int = 0
@@ -105,6 +108,8 @@ class MediaWeb(FakeWebApp):
 
     async def media_complete(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._note("complete", body)
+        if "drawio" in body:
+            return self.drawio_answer
         if "infographic" in body:  # the web app checks the figures and keeps the draft on the job (callbacks.ts)
             return {"status": "completed", "layout": body["infographic"]["layout"], "items": len(body["infographic"]["items"]) - 1, "dropped": 1}
         return {"status": "completed", "media": [{"outputId": o["id"], "src": f"/media/{o['id']}/x.png"} for o in body["outputs"] if o["keep"]]}
@@ -159,8 +164,9 @@ def test_registered_schedulable_manual_never_mcp_and_strict_inputs() -> None:
 
 def test_the_visual_crew_is_in_the_catalogue_and_editable() -> None:
     crew = crew_config.registry()["visual"]
-    assert [a.key for a in crew.agents] == ["art_director", "prompt_engineer", "reviewer", "librarian", "infographic_writer"]
-    assert [t.key for t in crew.tasks] == ["brief", "prompt", "review", "metadata", "infographic"]
+    assert [a.key for a in crew.agents] == ["art_director", "prompt_engineer", "reviewer", "librarian", "infographic_writer", "diagram_writer"]
+    assert [t.key for t in crew.tasks] == ["brief", "prompt", "review", "metadata", "infographic", "drawio"]
+    assert crew.prompt_version == "visual-crew-v6"
     crew_config.validate(crew, {"agents": {"reviewer": {"backstory": "Strict."}}, "tasks": {"brief": {"instructions": "Plan one {kind}."}}})
 
 
@@ -555,3 +561,89 @@ async def test_an_unusable_infographic_answer_fails_the_job_and_says_why(llm: An
     [fail] = web.of("fail")
     assert "did not write a usable infographic" in fail["message"] and "blank infographic" in fail["message"]
     assert web.of("complete") == [] and web.of("generate") == []
+
+
+# --- draw.io diagrams (D-209, KAN-44): the diagram writer writes the file, the web app checks it and draws it ----------
+
+DRAWIO_RULES = ["- Shapes (style): rounded=0 or rounded=1 (a box), ellipse, rhombus, shape=cylinder3, text, swimlane and group."]
+DRAWIO = """<mxfile host="moks-cms"><diagram id="p" name="Scaling with KEDA"><mxGraphModel><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="q" value="queue consumers" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="140" height="60" as="geometry"/></mxCell>
+<mxCell id="k" value="KEDA" style="ellipse;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="140" height="60" as="geometry"/></mxCell>
+<mxCell id="e" value="" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;" edge="1" parent="1" source="k" target="q"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"""
+
+
+def drawio_job(**over: Any) -> dict[str, Any]:
+    j = infographic_job(focus="Results", format="drawio", drawioRules=DRAWIO_RULES, **over)
+    j["title"] = "Diagram: KEDA vs HPA"
+    return j
+
+
+def test_parse_drawio_takes_the_file_from_the_answer_and_checks_its_structure() -> None:
+    p = parse_drawio(DRAWIO)
+    assert p.xml == DRAWIO and p.title == "Scaling with KEDA" and p.cells == 5 and p.problems == []
+    # A markdown fence or a sentence around it is tolerated: the file is taken out of the answer.
+    fenced = parse_drawio(f"Here is the diagram:\n```xml\n{DRAWIO}\n```")
+    assert fenced.xml == DRAWIO
+    assert parse_drawio("I cannot draw that.").problems == ["the answer has no <mxfile>…</mxfile>"]
+    bad = {
+        "<mxfile><diagram><mxGraphModel><root><mxCell id='1' parent='0'/></root></mxGraphModel></diagram></mxfile>": 'the root must start with <mxCell id="0"/>',
+        '<!DOCTYPE x [<!ENTITY e "x">]><mxfile></mxfile>': "DOCTYPE, entity declarations and CDATA are not allowed",
+        DRAWIO.replace('value="KEDA"', 'value="&lt;script&gt;"').replace("&lt;script&gt;", "<script>"): "the file contains a script",
+        DRAWIO.replace('target="q"', 'target="nope"'): "cell e: its target 'nope' is not a vertex in the file",
+        DRAWIO.replace('width="140" height="60" as="geometry"/></mxCell>\n<mxCell id="k"', 'width="0" height="60" as="geometry"/></mxCell>\n<mxCell id="k"'): "cell q needs a width and a height above 0",
+        DRAWIO.replace("</diagram>", '</diagram><diagram name="two"/>'): "the file must have one <diagram> page (it has 2)",
+        '<mxfile><diagram name="x">7ZXBbqMwEIafhmOkAEnTHpO0u71UqtpDz1M8AauDjWwnJPv0a2MbmrRJVKlS9rAHhOcfzxj/H8OcnSxv9g==</diagram></mxfile>': "the page must hold <mxGraphModel><root>…</root></mxGraphModel>, uncompressed",
+        "<mxfile><diagram><mxGraphModel><root><mxCell id='0'/><mxCell id='1' parent='0'/></root></mxGraphModel></diagram>": "the answer has no <mxfile>…</mxfile>",
+    }
+    for xml, problem in bad.items():
+        got = parse_drawio(xml)
+        assert got.xml is None and problem in got.problems, (problem, got.problems)
+    big = DRAWIO.replace('value="KEDA"', f'value="{"x" * 300_001}"')
+    assert parse_drawio(big).problems == ["the file is larger than 300,000 bytes"]
+
+
+async def test_a_diagram_job_is_written_as_a_drawio_file_and_kept_by_the_web_app(llm: Any) -> None:
+    web = MediaWeb(job_row=drawio_job())
+    llm.queue("crew", f"```xml\n{DRAWIO}\n```")
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    assert r["outputs"]["result"] == {"job_id": JOB, "format": "drawio", "cells": 5, "labels": 3}
+    [done] = web.of("complete")
+    assert done == {"runId": r["run_id"], "drawio": {"xml": DRAWIO, "title": "Scaling with KEDA"}}
+    # One call (the diagram writer), with the web app's rules, the contract and the section; no infographic, no image model.
+    assert [c.purpose for c in llm.calls] == ["crew"] and web.of("generate") == []
+    sent = llm.calls[0].user
+    assert DRAWIO_RULES[0] in sent and "Answer with the draw.io file only" in sent and "Scale-up latency fell from 90 seconds" in sent and "Results" in sent
+    assert "Draw one technical diagram" in sent
+    assert [b.get("step") for b in web.of("progress")][:3] == ["draft", "drawio", "drawio"]
+
+
+async def test_a_file_the_web_app_refuses_falls_back_to_the_infographic_spec_and_says_why(llm: Any) -> None:
+    web = MediaWeb(job_row=drawio_job(), drawio_answer={"accepted": False, "status": "refused", "format": "drawio", "problems": ['The label "Vault" uses words the article does not contain.']})
+    llm.queue("crew", DRAWIO, json.dumps(DRAFT))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    drawio_call, spec_call = web.of("complete")
+    assert "drawio" in drawio_call
+    assert spec_call["infographic"]["title"] == DRAFT["title"] and spec_call["drawioRefused"] == ['The label "Vault" uses words the article does not contain.']
+    assert r["outputs"]["result"]["drawio_refused"] == ['The label "Vault" uses words the article does not contain.']
+
+
+async def test_a_file_refused_here_is_not_sent_and_the_spec_is_drawn_instead(llm: Any) -> None:
+    web = MediaWeb(job_row=drawio_job())
+    llm.queue("crew", "Here is a diagram: boxes and arrows.", json.dumps(DRAFT))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    [done] = web.of("complete")
+    assert "drawio" not in done and done["drawioRefused"] == ["the answer has no <mxfile>…</mxfile>"]
+
+
+async def test_an_infographic_job_without_the_drawio_format_never_asks_the_diagram_writer(llm: Any) -> None:
+    web = MediaWeb(job_row=infographic_job())
+    llm.queue("crew", json.dumps(DRAFT))
+    r = await run(web, llm)
+    assert r["status"] == "succeeded", r
+    [done] = web.of("complete")
+    assert "drawioRefused" not in done and "drawio" not in done

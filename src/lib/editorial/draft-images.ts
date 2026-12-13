@@ -16,8 +16,12 @@ import { automationActor } from "./pipeline";
  * image in seo_draft_images. The existing image infrastructure does the work; this module only plans, follows and
  * records it:
  * - featured image: the editor's one-click cover (lib/media-gen/simple.ts, D-146/D-147), 16:9, when the post has none;
- * - technical diagrams: infographics the Visual crew drafts from a section's own words and the site draws (D-141/D-142),
- *   so every label is the article's; the drawn spec is kept as `diagram_source` and stays editable;
+ * - technical diagrams: since D-209 a draw.io file the Visual crew writes from a section's own words; the site checks it
+ *   (structure, safety, the subset it draws, every label in the article), keeps it as a .drawio file in the media library
+ *   and draws the image from it (`diagram_source.format = "drawio"`); a person can download it, edit it in diagrams.net
+ *   and upload it again (replaceDiagramFromDrawio). When the crew's file fails the checks, the infographic spec the crew
+ *   then drafts is drawn instead (D-141/D-142, `format: "infographic-spec"`), with a flag saying so. Rows made before
+ *   D-209 keep their infographic spec;
  * - supporting illustrations: an image model's picture of one section (3:2), the editor's article image;
  * - inline images already in the body (a lab capture, a person's upload) are recorded as they are.
  * How many diagrams and illustrations: the owner's numbers in Editorial calendar → Settings → Images (empty = none).
@@ -304,7 +308,7 @@ async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetT
     if (assetType === "featured_image") {
       jobId = (await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.title, item.description, [item.category, ...item.tags.slice(0, 3)]), null, { purpose: "featured", postId: item.post_id }))).job.id;
     } else if (assetType === "technical_diagram") {
-      jobId = (await createInfographicJob(actor, { title: item.title, summary: item.description, body: sectionText(section!), focus: section!.heading })).job.id;
+      jobId = (await createInfographicJob(actor, { title: item.title, summary: item.description, body: sectionText(section!), focus: section!.heading, format: "drawio" })).job.id;
     } else {
       jobId = (await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(item.title, sectionText(section!)), null, { purpose: "illustration", postId: item.post_id }))).job.id;
     }
@@ -338,6 +342,21 @@ export async function retryDraftImages(calendarId: string, opts: { draftId?: str
     if ((await requestImage(db, item, img.id, img.assetType, img.section, actor)) !== "failed") requested++;
   }
   return { draftId: item.draft_id, requested };
+}
+
+const DRAWIO_CREDIT = "Drawn by the site from the Visual crew's draw.io file (labels from the article's own text); not drawn by an image model";
+
+/** The note and flag when the crew's draw.io file failed the checks and its infographic spec was drawn instead (D-209). */
+export function drawioFallbackNote(problems: string[]): string {
+  const shown = problems.slice(0, 3).map((p) => p.replace(/\.$/, "")).join("; ");
+  return `The Visual crew's draw.io file failed the checks (${shown}${problems.length > 3 ? `; ${problems.length - 3} more` : ""}), so the diagram was drawn from its infographic spec instead and has no .drawio file.`.slice(0, 500);
+}
+
+/** Add a note to the draft's flags once (the review page's "Needs a human check"). */
+async function flagDraft(db: Db, draftId: string, flag: { code: string; severity: "warning" | "error"; message: string }) {
+  await db.execute(sql`
+    update seo_drafts set flags = coalesce(flags, '[]'::jsonb) || ${JSON.stringify([flag])}::jsonb, updated_at = now()
+    where id = ${draftId} and not coalesce(flags, '[]'::jsonb) @> ${JSON.stringify([{ code: flag.code, message: flag.message }])}::jsonb`);
 }
 
 const imageMarkdown = (alt: string, src: string) => `![${alt.replace(/[[\]\n]/g, " ").trim()}](${src})`;
@@ -420,14 +439,27 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
       }
       if (job.status !== "completed") continue;
       if (img.assetType === "technical_diagram") {
-        const spec = (obj(job.brief) as { spec?: unknown } | null)?.spec;
-        if (!spec) {
-          await fail("The Visual crew's infographic draft is missing.");
-          continue;
+        const brief = obj(job.brief) as { spec?: unknown; format?: string; drawio?: { xml?: string; title?: string; labels?: string[]; cells?: number }; drawioRefused?: string[] } | null;
+        let saved: { mediaId: string; src: string; alt: string };
+        if (brief?.format === "drawio" && typeof brief.drawio?.xml === "string") {
+          // D-209: the crew's draw.io file (checked when the job completed) is stored and the image drawn from it.
+          const { checkedModel, saveDrawioDiagram } = await import("../diagrams/service");
+          const d = await saveDrawioDiagram(await actor(), { model: checkedModel(brief.drawio.xml), title: brief.drawio.title, context: `posts/${item.post_id}` });
+          saved = d;
+          await record(db, img.id, d.mediaId, { status: "generated", jobId: img.jobId, diagramSource: { format: "drawio", title: d.title, drawio: d.drawio, cells: d.cells, labels: brief.drawio.labels ?? [] }, credit: DRAWIO_CREDIT }, keywords);
+        } else {
+          const spec = brief?.spec;
+          if (!spec) {
+            await fail("The Visual crew's infographic draft is missing.");
+            continue;
+          }
+          const refused = Array.isArray(brief?.drawioRefused) ? brief.drawioRefused.map(String) : [];
+          const note = refused.length ? drawioFallbackNote(refused) : null;
+          const { saveInfographic } = await import("../infographics/service");
+          saved = await saveInfographic(await actor(), { spec, context: `posts/${item.post_id}` });
+          await record(db, img.id, saved.mediaId, { status: "generated", jobId: img.jobId, diagramSource: { format: "infographic-spec", spec, ...(refused.length ? { drawioRefused: refused } : {}) }, credit: "Drawn by the site from the article's own text (infographic); not drawn by an image model", note }, keywords);
+          if (note) await flagDraft(db, item.draft_id, { code: "diagram_drawio_refused", severity: "warning", message: `${img.section ? `Diagram for "${img.section.heading}": ` : ""}${note}` });
         }
-        const { saveInfographic } = await import("../infographics/service");
-        const saved = await saveInfographic(await actor(), { spec, context: `posts/${item.post_id}` });
-        await record(db, img.id, saved.mediaId, { status: "generated", jobId: img.jobId, diagramSource: { format: "infographic-spec", spec }, credit: "Drawn by the site from the article's own text (infographic); not drawn by an image model" }, keywords);
         const ok = await insertImage(db, item.post_id, img.section!, saved.alt, saved.src, await actor());
         if (ok) await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
         else await fail("Its section is no longer in the draft.");
@@ -479,6 +511,49 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
     failed: images.filter((i) => i.status === "failed").length,
     held: !start,
   };
+}
+
+/**
+ * A person's edited .drawio replaces a draft's diagram (D-209, the review page's upload): the file is checked like the
+ * crew's (structure, safety, the subset the site draws), stored, drawn again, and the new image takes the old one's
+ * place in the draft with the same alt text. Labels the section does not contain are returned as warnings, not refused:
+ * the words are the editor's. Only while the post is a draft (or in review); a published post is edited in the editor.
+ */
+export async function replaceDiagramFromDrawio(actor: Actor, imageId: string, xml: string, opts: { db?: Db } = {}): Promise<{ image: DraftImage; warnings: string[] }> {
+  const db = opts.db ?? (await getDb());
+  if (!UUID.test(imageId)) throw new CallbackError("Diagram not found.", 404, "not_found");
+  const [r] = rowsOf<Row>(await db.execute(sql`select * from seo_draft_images where id = ${imageId}`));
+  if (!r || r.asset_type !== "technical_diagram") throw new CallbackError("Diagram not found.", 404, "not_found");
+  const img = toImage(r);
+  if (img.status !== "inserted" && img.status !== "generated") throw new CallbackError("This diagram is not in the draft yet: wait for it to be made, or retry the images.", 409, "conflict");
+  const item = await itemFor(db, img.calendarId, img.draftId);
+  const [post] = rowsOf<{ body: string; version: number; status: string }>(await db.execute(sql`select body, version, status from post where id = ${img.postId} and deleted_at is null`));
+  if (!post || !["draft", "review"].includes(post.status)) throw new CallbackError("The post is no longer a draft: change its images in the editor.", 409, "conflict");
+  const { checkedModel, saveDrawioDiagram } = await import("../diagrams/service");
+  const { drawioLabels, labelsNotInText } = await import("../diagrams/drawio");
+  const model = checkedModel(xml);
+  const section = img.section ? (sectionsOf(item.body).find((x) => x.level === img.section!.level && x.heading === img.section!.heading && x.ordinal === img.section!.ordinal) ?? null) : null;
+  const warnings = labelsNotInText(model, [item.title, item.description, section ? `${section.heading}\n\n${section.text}` : item.body].join("\n\n")).map((l) => `The label "${l.slice(0, 80)}" uses words the ${section ? "section" : "article"} does not contain.`);
+  const saved = await saveDrawioDiagram(actor, { model, title: model.name, alt: img.alt, context: `posts/${img.postId}` });
+  const { updatePost } = await import("../posts");
+  const old = img.src ? `](${img.src})` : null;
+  if (old && post.body.includes(old)) {
+    await updatePost(actor, img.postId, { body: post.body.split(old).join(`](${saved.src})`) }, { baseVersion: Number(post.version), reason: "diagram-edit", incompleteDrafts: true, notifySearchEngines: false });
+  } else if (!img.section || !(await insertImage(db, img.postId, img.section, saved.alt, saved.src, actor))) {
+    throw new CallbackError("The diagram's place in the draft is gone (its section was removed): add the image in the editor.", 409, "conflict");
+  }
+  const previous = { mediaId: img.mediaId, src: img.src, format: (img.diagramSource?.format as string | undefined) ?? null };
+  await record(
+    db,
+    img.id,
+    saved.mediaId,
+    { status: "inserted", jobId: img.jobId, diagramSource: { format: "drawio", title: saved.title, drawio: saved.drawio, cells: saved.cells, labels: drawioLabels(model), editedBy: actor.label, editedAt: new Date().toISOString(), previous }, credit: `Drawn by the site from a draw.io file edited by ${actor.label}; not drawn by an image model`, note: `Replaced from an edited .drawio file by ${actor.label}.` },
+    keywordsOf(item.document),
+  );
+  const { audit } = await import("../audit");
+  await audit(actor, "editorial.diagram.replace", img.id, { draftId: img.draftId, mediaId: saved.mediaId, drawio: saved.drawio.mediaId, previous: previous.mediaId, warnings: warnings.length });
+  const [now] = rowsOf<Row>(await db.execute(sql`select * from seo_draft_images where id = ${imageId}`));
+  return { image: toImage(now!), warnings };
 }
 
 /** One line for the calendar item's note: what the images came to. */

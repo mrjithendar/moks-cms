@@ -225,6 +225,10 @@ const completeBody = z.object({
     .default([]),
   /** An infographic draft's words (D-142): checked and kept on the job, never drawn here. */
   infographic: z.record(z.string(), z.unknown()).optional(),
+  /** A technical diagram's draw.io file (D-209): checked and kept on the job, or refused with its problems. */
+  drawio: z.object({ xml: z.string().max(400_000), title: z.string().max(300).optional() }).optional(),
+  /** Sent with `infographic` when the crew's draw.io file was refused: the spec is the fallback, and why (D-209). */
+  drawioRefused: z.array(z.string().max(600)).max(20).optional(),
 });
 
 export async function mediaComplete(jobId: string, body: unknown) {
@@ -235,8 +239,9 @@ export async function mediaComplete(jobId: string, body: unknown) {
     if (prior?.kind === "infographic") {
       const ig = await import("../infographics/jobs");
       if (prior.status === "completed" && (!b.runId || prior.runId === b.runId)) return ig.completedInfographic(prior);
+      if (b.drawio) return ig.completeDrawioJob(prior.id, b.runId ?? null, b.drawio);
       if (!b.infographic) throw new CallbackError("Send the infographic's words (infographic).", 400, "invalid");
-      return ig.completeInfographicJob(prior.id, b.runId ?? null, b.infographic);
+      return ig.completeInfographicJob(prior.id, b.runId ?? null, b.infographic, { drawioRefused: b.drawioRefused });
     }
     if (prior?.status === "completed" && (!b.runId || prior.runId === b.runId)) {
       // A completion sent again after its answer was lost.

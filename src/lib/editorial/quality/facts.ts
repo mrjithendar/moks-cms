@@ -167,7 +167,8 @@ export async function loadImages(db: Db, post: PostFacts): Promise<ImageFact[]> 
     const id = mediaIdOf(x.src);
     const m = id ? media.get(id) : undefined;
     const tags = m ? (Array.isArray(json<unknown>(m.tags)) ? (json<string[]>(m.tags) ?? []) : []) : [];
-    const infographic = tags.map((t) => String(t).toLowerCase()).includes("infographic");
+    const lowTags = tags.map((t) => String(t).toLowerCase());
+    const infographic = lowTags.includes("infographic");
     if (m) {
       const resolved = m.status === "ready" && m.visibility === "public" && m.kind === "images";
       out.push({
@@ -187,6 +188,7 @@ export async function loadImages(db: Db, post: PostFacts): Promise<ImageFact[]> 
         contentType: m.content_type,
         aiGenerated: Boolean(m.ai_generated),
         infographic,
+        drawio: lowTags.includes("drawio"),
         credit: m.credit ?? null,
         checksum: m.checksum_sha256,
         section: x.section,

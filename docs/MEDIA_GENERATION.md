@@ -197,6 +197,21 @@ and top to bottom on a tall one. Each stage has a name, up to four components (c
 optional note. A drafted diagram keeps only the components the article names (`checkNames`); the rest are listed as
 left out. The spec is the editable source (Mermaid is not rendered: it needs a browser to lay out).
 
+### Technical diagrams of calendar drafts as draw.io files (D-209)
+
+A calendar draft's technical diagrams (Images in drafts → Infographics per draft) are **draw.io files** since D-209.
+The job (kind `infographic`, `request.format = "drawio"`) asks the Visual crew's **diagram writer** (task `drawio`,
+skill technical-diagram-review) for one mxfile from the section, in the subset the site draws
+(`src/lib/diagrams/drawio.ts` `DRAWIO_RULES`). The web app checks it (`readDrawio`: structure, no DTD/entities/CDATA,
+no scripts, links, URLs, images or custom properties, one page, size caps; `labelsNotInText`: every label word in the
+article), keeps the canonical file (`writeDrawio`) on the job, and the draft's image settle stores it as a private
+`.drawio` document next to the PNG drawn from it (`src/lib/diagrams/render.tsx`: the SVG layout without text as the
+background, every label drawn by next/og in its bundled font). `diagram_source = {format: "drawio", drawio: {mediaId,
+src, filename, bytes, sha256}, title, labels, cells}`. A refused file falls back to the infographic spec (the flow sends
+`drawioRefused`; the row's note and a warning flag on the draft say why). The review page lists the diagrams with
+Download .drawio, Open in diagrams.net (`#R` + the compressed file in the link) and Upload edited .drawio
+(`POST /api/admin/editorial/diagrams/{id}`: checked, drawn again, swapped into the draft, alt text kept).
+
 Limits: 20 drafts per author per 10 minutes, 60 previews per 5 minutes. Only Latin text renders offline (other scripts
 and emoji make next/og fetch a font).
 
