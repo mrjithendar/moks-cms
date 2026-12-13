@@ -16,6 +16,7 @@ import {
   EXCLUDED_OBJECT_PREFIXES,
   FORMAT,
   FORMAT_VERSION,
+  LAB_TOOL_CACHE_MANIFEST_KEY,
   SITE_OBJECT_ROOT,
   TYPE_COMPONENTS,
   archiveName,
@@ -374,6 +375,11 @@ export async function createBackup(opts: CreateOptions): Promise<CreateResult> {
         1,
       ),
     );
+    // The lab tool cache's manifest (D-236): what the cache holds and where its R2 copy of each file is. Never the files.
+    if (media) {
+      const m = await retry(() => media.read(LAB_TOOL_CACHE_MANIFEST_KEY)).catch(() => null);
+      if (m) await add("deployment/lab-tool-cache.json", m.body); // a site without the lab has none
+    }
     await add(
       "deployment/restore-requirements.json",
       JSON.stringify({ formatVersion: FORMAT_VERSION, schemaVersion, databaseServerVersion: database.serverVersion, secrets: REQUIRED_SECRETS }, null, 1),

@@ -71,6 +71,9 @@ async function seed() {
   await db.insert(schema.auditLog).values({ actor: admin.label, action: "post.publish", target: POST_A });
   const media = fake.store("media");
   await media.put(mediaKey, PNG, "image/png", "public, max-age=31536000, immutable");
+  // The lab tool cache's R2 copy (D-236): only its manifest goes into a backup, never the tools.
+  await media.put("lab-tool-cache/manifest.json", new TextEncoder().encode('{"files":[{"tool":"sops","sha256":"ab"}]}'), "application/json");
+  await media.put("lab-tool-cache/sha256/ab", new TextEncoder().encode("binary"), "application/octet-stream");
   await media.put(docKey, Buffer.from("%PDF-1.4 invoice"), "application/pdf", "private, no-store");
   await media.put(siteImageKey, PNG, "image/png");
   await media.put(tmpKey, PNG, "image/png");
@@ -149,6 +152,9 @@ describe("a full site backup", () => {
     expect(names).toContain(`${root}/uploads/${docKey}`);
     expect(names).toContain(`${root}/uploads/${siteImageKey}`);
     expect(names.some((n) => n.includes("/www/tmp/") || n.includes("uploads/jithendar/backups"))).toBe(false);
+    expect(names).toContain(`${root}/deployment/lab-tool-cache.json`);
+    expect(names.some((n) => n.includes("lab-tool-cache/sha256"))).toBe(false);
+    expect(await zip.text("deployment/lab-tool-cache.json")).toContain('"tool":"sops"');
     // Credentials never leave: no session table, no password or OAuth token, no sealed value.
     expect(names.some((n) => /tables\/(session|verification|api_key|job|backup_run|schema_migrations)\.jsonl$/.test(n))).toBe(false);
     expect(zip.entries.filter((e) => !e.filename.endsWith("README.txt")).every((e) => e.encrypted)).toBe(true);

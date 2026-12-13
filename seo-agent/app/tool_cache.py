@@ -6,6 +6,7 @@ the lab runner asks this service for it:
     GET /tools/<name>/<version>/<arch>   the tool's download (archive or binary), exactly as the list names it
     GET /healthz                         200 when the service answers
     GET /skipped                         the files skipped now and why (JSON)
+    GET /manifest                        what the cache holds and where each file's R2 copy is (JSON, D-236)
 
 The cache downloads only the URL the list gives for that name, version and architecture, and only when the file's
 sha256 matches the list: the list is the allowlist, so a request for anything else is a 404 and nothing is fetched.
@@ -35,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from app.execution.lab_tools import ARCHES, Catalogue, LabTool, _download, load
+from app.tool_cache_r2 import MANIFEST_KEY, R2Copy, from_env, sha_key
 
 _PATH_RE = re.compile(r"^/tools/(?P<name>[a-z0-9][a-z0-9._+-]*)/(?P<version>[A-Za-z0-9._+-]+)/(?P<arch>[a-z0-9]+)$")
 
@@ -50,8 +52,10 @@ class Skipped(RuntimeError):
 class ToolCache:
     """Find, fetch and keep the files the list names. Thread-safe: one download per file at a time."""
 
-    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] = _download, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] = _download, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic, r2: R2Copy | None = None):
         self.cat = cat
+        self.r2 = r2  # the second copy (D-236): volume → R2 → original site
+        self._in_r2: set[str] = set()  # sha256s known to be in R2
         self.root = root
         self.download = download
         self.skip_s = max(0.0, skip_s)
@@ -85,6 +89,16 @@ class ToolCache:
                 if hashlib.sha256(data).hexdigest() == want:
                     return data, "cache"
                 path.unlink()  # a damaged copy is never served; fetch it again
+            if self.r2 is not None:
+                try:
+                    data_r2 = self.r2.get(want)
+                except Exception as e:  # R2 down: the original site is the next option
+                    data_r2 = None
+                    _log("tool_cache_r2_failed", tool=tool.name, version=tool.version, arch=arch, op="get", error=str(e)[:300])
+                if data_r2 is not None and hashlib.sha256(data_r2).hexdigest() == want:
+                    self._in_r2.add(want)
+                    self._keep(path, data_r2)
+                    return data_r2, "r2"
             key = f"{tool.name}/{tool.version}/{arch}"
             failed = self._failed.get(key)
             if failed and self.skip_s and self.clock() - failed[0] < self.skip_s:
@@ -101,11 +115,57 @@ class ToolCache:
                 raise
             if self._failed.pop(key, None):
                 _log("tool_cache_recovered", tool=tool.name, version=tool.version, arch=arch)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-                tmp.write(data)
-            os.replace(tmp.name, path)
+            self._keep(path, data)
+            self.copy_to_r2(tool, arch, data)
             return data, "download"
+
+    @staticmethod
+    def _keep(path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            tmp.write(data)
+        os.replace(tmp.name, path)
+
+    def copy_to_r2(self, tool: LabTool, arch: str, data: bytes) -> bool:
+        """Write the file's second copy once (never overwritten: the key is its sha256). Best effort: logged on failure."""
+        sha = tool.sha256[arch]
+        if self.r2 is None:
+            return False
+        if sha in self._in_r2:
+            return True
+        try:
+            if not self.r2.has(sha):
+                self.r2.put(sha, data)
+                _log("tool_cache_r2_copied", tool=tool.name, version=tool.version, arch=arch, bytes=len(data))
+            self._in_r2.add(sha)
+            return True
+        except Exception as e:
+            _log("tool_cache_r2_failed", tool=tool.name, version=tool.version, arch=arch, op="put", error=str(e)[:300])
+            return False
+
+    def manifest(self) -> dict[str, object]:
+        """What the cache holds and where each file's R2 copy is: a full site backup copies this (D-236)."""
+        files = []
+        for tool in self.cat.cache_tools():
+            for arch in ARCHES:
+                sha = tool.sha256[arch]
+                files.append({
+                    "tool": tool.name, "version": tool.version, "arch": arch, "sha256": sha, "url": tool.url_for(arch),
+                    "r2_key": sha_key(sha), "in_r2": sha in self._in_r2,
+                    "on_volume": (self.root / tool.name / tool.version / arch / "file").is_file(),
+                })
+        return {"updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "r2_key_prefix": sha_key(""), "files": files}
+
+    def write_manifest(self) -> bool:
+        if self.r2 is None:
+            return False
+        try:
+            self.r2.put_manifest(json.dumps(self.manifest(), indent=1).encode())
+            _log("tool_cache_manifest_written", key=MANIFEST_KEY, files=len(self.cat.cache_tools()) * len(ARCHES), in_r2=len(self._in_r2))
+            return True
+        except Exception as e:
+            _log("tool_cache_r2_failed", op="manifest", error=str(e)[:300])
+            return False
 
     def prefetch(self) -> dict[str, str]:
         """Download every cache tool for every architecture now, one at a time. Returns "name version arch" → outcome."""
@@ -115,12 +175,15 @@ class ToolCache:
                 key = f"{tool.name} {tool.version} {arch}"
                 started = time.monotonic()
                 try:
-                    _, source = self.get(tool, arch)
+                    data, source = self.get(tool, arch)
+                    if source != "download":  # files kept from before the R2 copy existed get one now
+                        self.copy_to_r2(tool, arch, data)
                     out[key] = source
                     _log("tool_cache_prefetched", tool=tool.name, version=tool.version, arch=arch, source=source, ms=int((time.monotonic() - started) * 1000))
                 except Exception as e:  # a later request tries again
                     out[key] = f"failed: {str(e)[:200]}"
                     _log("tool_cache_prefetch_failed", tool=tool.name, version=tool.version, arch=arch, error=str(e)[:300])
+        self.write_manifest()
         return out
 
 
@@ -143,6 +206,9 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             if self.path == "/healthz":
                 self._send(200, b"ok\n")
+                return
+            if self.path == "/manifest":
+                self._send(200, json.dumps(cache.manifest(), indent=1).encode() + b"\n", "application/json")
                 return
             if self.path == "/skipped":
                 self._send(200, json.dumps(cache.skipped(), indent=1).encode() + b"\n", "application/json")
@@ -174,9 +240,10 @@ def main() -> int:
     root = Path(os.environ.get("LAB_TOOL_CACHE_DIR") or "/var/cache/lab-tools")
     port = int(os.environ.get("LAB_TOOL_CACHE_PORT") or 8080)
     cat = load()
-    cache = ToolCache(cat, root, skip_s=float(os.environ.get("LAB_TOOL_CACHE_SKIP_SECONDS") or 0))
+    r2 = from_env()
+    cache = ToolCache(cat, root, skip_s=float(os.environ.get("LAB_TOOL_CACHE_SKIP_SECONDS") or 0), r2=r2)
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache))  # noqa: S104 - a cluster Service in front
-    _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()])
+    _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()], r2_copy=r2 is not None)
     if (os.environ.get("LAB_TOOL_CACHE_PREFETCH") or "1").strip() != "0":
         threading.Thread(target=cache.prefetch, name="prefetch", daemon=True).start()
     server.serve_forever()

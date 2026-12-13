@@ -69,7 +69,7 @@ COPY app/execution/jobs.py /srv/app/execution/jobs.py
 COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py
 # The tool cache (D-225) runs from this image with `python3 -m app.tool_cache`; lab Jobs never start it.
-COPY app/tool_cache.py /srv/app/tool_cache.py
+COPY app/tool_cache.py app/tool_cache_r2.py /srv/app/
 RUN mkdir -p /srv/app/execution /srv/app/tools && touch /srv/app/__init__.py /srv/app/execution/__init__.py
 
 # Placed at the end so a new commit SHA never invalidates the tool/package layers above.

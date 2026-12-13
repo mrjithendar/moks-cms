@@ -22,6 +22,12 @@ export const FORMAT_VERSION = 2;
 export const BACKUP_ROOT = "jithendar/backups";
 /** The site's own objects in the media bucket; everything under it is a website-managed file, except below. */
 export const SITE_OBJECT_ROOT = "jithendar/";
+/**
+ * The lab tool cache's second copy (D-236, KAN-107) lives beside the site's files, never under SITE_OBJECT_ROOT: a full
+ * backup holds only its manifest (deployment/lab-tool-cache.json), not the tools, which are public downloads pinned by
+ * sha256 in the lab's tool list. A restore leaves the copy where it is; the cache refills its volume from it.
+ */
+export const LAB_TOOL_CACHE_MANIFEST_KEY = "lab-tool-cache/manifest.json";
 /** Never in a backup: the backups themselves, and unaccepted AI images (they expire after a day). */
 export const EXCLUDED_OBJECT_PREFIXES = [`${BACKUP_ROOT}/`, "jithendar/www/tmp/"] as const;
 
@@ -125,7 +131,7 @@ export type EntryKind =
   | { kind: "deployment"; file: string };
 
 const APPLICATION_FILE = /^(settings\.json|metadata\.json|site-files\/site\.json|site-files\/config\/[a-z0-9][a-z0-9._-]{0,80}\.json)$/;
-const DEPLOYMENT_FILE = /^(environment\.json|kubernetes\.json|restore-requirements\.json)$/;
+const DEPLOYMENT_FILE = /^(environment\.json|kubernetes\.json|restore-requirements\.json|lab-tool-cache\.json)$/;
 
 /**
  * What an archive entry is, from its path inside the root folder, or a reason to reject the whole archive. The only

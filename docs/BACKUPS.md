@@ -6,6 +6,10 @@ downloads, verifies, restores and deletes them. Settings → System → Backups 
 limit, encryption and the bucket. The CrewAI flow `backup_flow` makes them on a CrewAI schedule. On jithendar.com that
 schedule is `website-full-backup`, daily at 02:00 Asia/Kolkata.
 
+The lab tool cache's files are not in a backup: they are public downloads pinned by sha256, kept as a second copy in
+the bucket under `lab-tool-cache/` (outside `jithendar/`). A backup holds only the cache's manifest,
+`deployment/lab-tool-cache.json` (D-236); after a restore the cache refills from that copy.
+
 To move posts and pages to another site, or read them with ordinary tools, use the content export instead
 (Tools → Export & import, [CONTENT_EXPORT.md](CONTENT_EXPORT.md)): Markdown or JSON files, imported as drafts.
 
