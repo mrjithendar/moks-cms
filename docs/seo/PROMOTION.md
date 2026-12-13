@@ -14,7 +14,7 @@ the crew's agents have no tools, and "Mark as posted" only records what you did.
 (AGENTS.md A3.10).
 
 Related: [FLOWS.md](FLOWS.md) · [CREWS.md](CREWS.md) · [MANUAL_SETUP.md](MANUAL_SETUP.md#37-promotion-reddit-api-app-and-the-promotion-cronjobs)
-· [DECISIONS.md](DECISIONS.md) D-88.
+· [D-88](decisions/D-088-promotion-drafts-and-ideas-for-a-person-never-automatic.md).
 
 ## How it works
 

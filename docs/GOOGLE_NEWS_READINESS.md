@@ -14,7 +14,7 @@ Google News discovers and ranks publishers automatically; there is no applicatio
 | `robots.txt` lists both sitemaps and does not block Googlebot or Googlebot-News | Done | `/robots.txt` |
 | Drafts, review and future items never public | Done (tested) | `getPublishedContent()` |
 | HTTPS, single canonical host (www → apex, http → https, one hop) | Done | Traefik middlewares |
-| Fast, accessible pages | Lighthouse (local, 2026-10-27): accessibility 100; desktop performance 100; mobile 95–96 | `docs/PROGRESS.md` |
+| Fast, accessible pages | Lighthouse (local, 2026-10-27): accessibility 100; desktop performance 100; mobile 95–96 | [docs/progress/](progress/2026-10-27-04-phases-3-4-transparency-pages-and-content-platform.md) |
 | Featured images ≥ 1200 px wide with alt text | Supported; none published yet | `featuredImage` frontmatter |
 | Search Console property verified, sitemaps submitted | **Manual, not done** | See below |
 

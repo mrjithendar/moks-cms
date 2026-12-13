@@ -7,7 +7,7 @@
 | [OPERATIONS.md](OPERATIONS.md) | Deployment, daily sync, backfill, recommendation workflow, admin guide, troubleshooting, alerts, backup/rollback |
 | [SCORING.md](SCORING.md) | Recommendation scoring, normalisation, recalibration from outcomes |
 | [SECURITY.md](SECURITY.md) | Access control, secrets, SSRF, LLM safeguards, content integrity, review findings |
-| [DECISIONS.md](DECISIONS.md) | Where the implementation deviates from the brief, and why |
+| [decisions/](decisions/README.md) ([DECISIONS.md](DECISIONS.md) index) | Where the implementation deviates from the brief, and why |
 | [DISCOVERY.md](DISCOVERY.md) · [PLAN.md](PLAN.md) · [PROGRESS.md](PROGRESS.md) | Phase 1 findings, plan, progress log |
 | [prometheus-alerts.yml](prometheus-alerts.yml) | Alert rules for the miniKube repo |
 | [REVIEW_WORKFLOW.md](REVIEW_WORKFLOW.md) · [SUBMISSION.md](SUBMISSION.md) · [INTERNAL_LINKING.md](INTERNAL_LINKING.md) · [STYLE_GUIDE.md](STYLE_GUIDE.md) | v2: review and approval, search-engine submission, internal links, the drafting style guide |

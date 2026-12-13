@@ -99,7 +99,7 @@ sequenceDiagram
 | `seo_llm_cache` | input hash × prompt version | validated outputs + tokens |
 
 Reused instead of new tables: `setting` (key `seo`) for settings, `audit_log` (`seo.*` actions) for audit, `revision` +
-`autosave` for versioning (DECISIONS.md D-04/05/06). Indexes cover `(page, date)`, `(query, date)`, `(date, search_type)`
+`autosave` for versioning (decisions [D-04](decisions/D-004-audit-log-instead-of-a-new-seo-audit-logs-table.md)/[05](decisions/D-005-setting-row-seo-instead-of-a-seo-settings-table.md)/[06](decisions/D-006-accept-writes-to-the-editors-working-copy-never-to-the-post.md)). Indexes cover `(page, date)`, `(query, date)`, `(date, search_type)`
 and the status/score lists the dashboard reads. Retention: daily tables keep `sync.retentionMonths` (default 16).
 
 **URL normalisation:** site hosts (apex and `www.`) → canonical https origin; query and fragment dropped; trailing slash

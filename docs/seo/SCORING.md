@@ -65,7 +65,7 @@ Quarterly (or after ≥ 20 implemented recommendations):
    the same windows and subtract it.
 3. If a category's high-band items do not outperform its low-band items, lower the weight of the input that drives
    that category (e.g. `effort` overrates cheap snippet changes) or raise its threshold.
-4. Change weights/thresholds in Settings (audit-logged) and note the reason and date in DECISIONS.md.
+4. Change weights/thresholds in Settings (audit-logged) and record the reason and date as a new decision in [decisions/](decisions/README.md).
 
 These are observational comparisons, not controlled experiments: other changes (algorithm updates, seasonality,
 new competitors) affect the same windows, so treat them as signals, not proof.

@@ -1,0 +1,8 @@
+## D-85 SEO is part of the CMS; calendar articles are written into their CMS draft post (owner request 2026-11-11)
+
+"Do not make anything separate, integrate the SEO dashboard into the CMS." Two changes:
+
+- **One admin shell.** The SEO section rail is gone; every SEO page is an item in the main admin sidebar (Editorial calendar and AI review queue under Content, analysis pages under SEO, SEO settings/integrations/MCP under Site, sync history and ML models under Operations). URLs are unchanged. The dashboard keeps its view controls and ⌘K palette.
+- **No separate review step for calendar articles.** When the Editorial Crew saves a calendar draft, `seo-intel/handoff.ts` writes its title, meta description and body into the item's CMS **draft** post (through `updatePost`, never publishing, never changing status) and marks the seo_drafts row superseded. It only replaces the generated outline: if the post body was edited, nothing is overwritten. Opening the post in the editor runs the same handoff, so drafts that finished earlier move too. The crew's fact-check flags are shown above the editor. Publishing is the editor's own Publish button; the calendar follows the post status. News desk drafts are unchanged. This narrows D-21 (publish.ts is the only SEO module that publishes) rather than replacing it; `tests/seo-intel-cms.test.ts` pins both.
+
+The crew's reviewer sometimes wrapped the body ("## Corrected MDX body", notes, a ```mdx fence, a "needs_fact_check items" heading). `split_review` (seo-agent) and `cleanCrewBody` (www) now unwrap it, including a wrapper cut off by the token cap.

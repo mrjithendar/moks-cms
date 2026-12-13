@@ -88,7 +88,7 @@ are owned by other workloads — the site must not shadow them.
 - [ ] `lint`, `typecheck`, `test`, and `build` have been run and their real output is summarized.
 - [ ] New behavior has automated tests (or a documented reason why not).
 - [ ] Relevant docs in `docs/` are updated, and the in-app user guide (rule 16).
-- [ ] `docs/PROGRESS.md` updated: what changed, files touched, commands run + results, open issues, manual steps required.
+- [ ] A new progress entry in `docs/progress/` (one file, see `docs/progress/README.md`; never edit `docs/PROGRESS.md`): what changed, files touched, commands run + results, open issues, manual steps required.
 - [ ] Work stops and a phase report (A5) is produced. Do not start the next phase unprompted.
 
 ## A5. Phase report format

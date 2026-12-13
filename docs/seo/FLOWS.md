@@ -7,7 +7,7 @@ Temporal or Celery. Kubernetes CronJobs only **trigger** flows. The MCP servers 
 onto the same service functions and the same kickoff, never a second orchestrator.
 
 Related: [CREWS.md](CREWS.md) · [MCP.md](MCP.md) · [RAG.md](RAG.md) · [COSTS.md](COSTS.md) ·
-[MANUAL_SETUP.md](MANUAL_SETUP.md#v4-crewai-flows-mcp-report-pdfs) · [DECISIONS.md](DECISIONS.md) D-54 onward.
+[MANUAL_SETUP.md](MANUAL_SETUP.md#v4-crewai-flows-mcp-report-pdfs) · [decisions](decisions/README.md) [D-54](decisions/D-054-versions-and-the-apis-checked.md) onward.
 
 ## Where a run executes (D-114)
 
@@ -125,7 +125,7 @@ migrations, `schedule_topic_flow`-style event triggers in `seo-agent/app/workflo
 `kickoff`, admin buttons, the admin MCP server). Rows an admin made in CrewAI console → Schedules are not in the code:
 "console only" means nothing in the code starts the flow, an admin's schedule or Run with parameters does. **No flow was
 removed**: every one has a live starter. The full reasoning, and why `new_article_flow` stays, is in
-[DECISIONS.md D-190](DECISIONS.md).
+[D-190](decisions/D-190-flow-inventory-no-flow-is-unused-new-article-flow-stays-dead.md).
 
 | Flow | Started by | Status |
 |---|---|---|

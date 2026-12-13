@@ -28,7 +28,7 @@ connection and credential**: each form that holds one is a section there, and th
 connections they use ("Connections used here") and link to them. Editorial calendar keeps the editorial workflow;
 AI & SEO the product-level AI and SEO settings. No value, store or action changed; three runtime groups and two SEO
 document tabs were split where they mixed a credential with a policy. Where every section went is the mapping in
-section 4 below; the decision is D-154 in `docs/seo/DECISIONS.md`.
+section 4 below; the decision is [D-154](seo/decisions/D-154-settings-in-eleven-categories-integrations-is-the-one-home.md).
 
 **2026-12-04 (D-164):** the content settings left the Settings area. **Editorial calendar** and **Content &
 publishing** are edited only in the Editorial calendar, Calendar → Content settings (`/admin/calendar/settings`, a

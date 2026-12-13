@@ -26,7 +26,7 @@ nothing on it is worth keeping.
 - **AUD-015:** install Node ≥ 24 locally.
 - Confirm the publication name `Jithendar.com` and the host provider and spec (AUD-009).
 
-### Phase 2 — Scaffold, content model & SEO foundation ✅ (2026-10-27, see PROGRESS.md)
+### Phase 2 — Scaffold, content model & SEO foundation ✅ (2026-10-27, see [progress](progress/2026-10-27-02-phase-2-content-model-seo-foundation.md))
 Depends on: Node 24.
 - Scaffold Next.js (App Router, TS, Tailwind, ESLint) in this folder, with its own `package.json`. Do **not** join the root `npm test` (avoids coupling with RoboShop CI).
 - Zod content schema + `getPublishedContent()` single source of truth; build fails on invalid frontmatter.

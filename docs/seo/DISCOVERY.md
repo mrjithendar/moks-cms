@@ -28,7 +28,7 @@ Everything below was read from the repository or queried read-only from the `mk4
 - Rate limiting: `hit(key, max, windowSeconds)` (`src/lib/rate-limit.ts`): Redis if configured, otherwise the
   `rate_limit` table. Production has no Redis (removed 2026-11-09), so Postgres is used.
 - Audit: append-only `audit_log` table with severity, IP and user agent (`src/lib/audit.ts`). Reused for SEO
-  mutations instead of a separate `seo_audit_logs` table (see DECISIONS.md D-04).
+  mutations instead of a separate `seo_audit_logs` table (see [D-04](decisions/D-004-audit-log-instead-of-a-new-seo-audit-logs-table.md)).
 - `/admin/*` is `noindex` and gated in `src/app/admin/layout.tsx` (`requireRole("admin", "author")`); admin-only
   nav items are filtered by role.
 
@@ -47,7 +47,7 @@ Everything below was read from the repository or queried read-only from the `mk4
   rewritten (`src/lib/revisions.ts`). → No `seo_article_versions` table is needed.
 - Publishing is a manual action in the editor (`publishPost`, `src/lib/posts.ts`); `publishDuePosts` publishes only
   posts a human scheduled. Editing a *published* post with `updatePost` changes the live page immediately, so the SEO
-  platform must never call it (see DECISIONS.md D-06).
+  platform must never call it (see [D-06](decisions/D-006-accept-writes-to-the-editors-working-copy-never-to-the-post.md)).
 - Editor: `src/app/admin/posts/PostEditor.tsx` (Tiptap block editor + Markdown).
 - Existing link tools: `internalLinks()`, `findBrokenLinks()`, `findImageProblems()` in `src/lib/content/links.ts`.
 
@@ -136,5 +136,5 @@ Recorded in PROGRESS.md under "Baseline" once the pre-change test run finishes.
 ## Repository rules that matter here (`www/AGENTS.md`)
 
 - AI never publishes; AI output must land as a draft for human review. → consistent with this brief.
-- "Agents do not commit or push." → conflicts with this brief's per-phase commits and PR; see DECISIONS.md D-01.
+- "Agents do not commit or push." → conflicts with this brief's per-phase commits and PR; see [D-01](decisions/D-001-commits-and-the-pr-despite-agents-md-rule-12.md).
 - Prefer existing dependencies; no new microservices without written justification.
