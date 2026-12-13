@@ -14,12 +14,19 @@ import { siteOrigin } from "../seo-intel/urls";
  * - Tokens are audience-bound (RFC 8707) to the /mcp/admin resource, opaque, and stored only as SHA-256 hashes in
  *   the shared Postgres; seo-agent (the resource server) verifies them with one lookup. Access tokens live 15 minutes;
  *   refresh tokens 30 days and rotate on every use; presenting a used refresh token revokes the whole grant.
- * - Scopes: seo:read, seo:flows, seo:review:reject. There is no approve/publish scope.
+ * - Scopes: seo:read, seo:flows, seo:review:reject, and since D-210 content:read, content:write, cms:read, cms:write,
+ *   users:read. There is no approve/publish scope, and none that deletes, manages users or changes a setting. A grant
+ *   keeps the scopes it was given: a client connected before D-210 connects again to get the new ones.
  */
 export const SCOPES = {
   "seo:read": "Read SEO metrics, keyword opportunities, the review queue, draft diffs, audit issues, flow runs and LLM usage",
   "seo:flows": "Start drafting, sync, audit and report flows (drafts still wait for your approval on the site)",
   "seo:review:reject": "Reject drafts and add review notes",
+  "content:read": "Read posts: the list, and one post's metadata, status, version, text and its AI draft's flags",
+  "content:write": "Change the title, excerpt, SEO title and description, focus keyphrase, category and tags of posts that are not live, and mark their draft flags fixed (never publish, schedule or delete)",
+  "cms:read": "Read backup status, image and video generation jobs, and settings (secrets are never shown)",
+  "cms:write": "Purge pages from the site's caches and Cloudflare",
+  "users:read": "List accounts: name, role, banned, created and last sign-in (no email addresses)",
 } as const;
 export type Scope = keyof typeof SCOPES;
 export const ACCESS_TTL_S = 15 * 60;

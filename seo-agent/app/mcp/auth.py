@@ -24,7 +24,9 @@ from mcp.server.auth.provider import AccessToken
 
 from .. import metrics
 
-SCOPES = ("seo:read", "seo:flows", "seo:review:reject")
+# The site's OAuth server (src/lib/mcp-oauth/oauth.ts SCOPES) offers the same list. D-210 added the last five; a grant
+# keeps the scopes it was given, so a client connected before then connects again to get them.
+SCOPES = ("seo:read", "seo:flows", "seo:review:reject", "content:read", "content:write", "cms:read", "cms:write", "users:read")
 
 
 def token_hash(token: str) -> str:

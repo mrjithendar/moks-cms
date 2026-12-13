@@ -92,6 +92,18 @@ class WebApp(Protocol):
     async def calendar_list(self, params: dict[str, Any]) -> dict[str, Any]: ...
     async def calendar_add(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def calendar_update(self, item_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    # The admin MCP server's content, CMS and user areas (app/mcp/site_tools.py, D-210). `grant` is the OAuth grant of the
+    # client's token: the web app checks its scopes and its admin again (src/lib/seo-agent/callbacks-mcp.ts).
+    async def mcp_posts(self, grant: str, params: dict[str, Any]) -> dict[str, Any]: ...
+    async def mcp_post(self, grant: str, params: dict[str, Any]) -> dict[str, Any]: ...
+    async def mcp_update_post_metadata(self, grant: str, post_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def mcp_mark_draft_flag_fixed(self, grant: str, post_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def mcp_backup_status(self, grant: str) -> dict[str, Any]: ...
+    async def mcp_settings_groups(self, grant: str) -> dict[str, Any]: ...
+    async def mcp_settings(self, grant: str, group: str) -> dict[str, Any]: ...
+    async def mcp_media_jobs(self, grant: str, params: dict[str, Any]) -> dict[str, Any]: ...
+    async def mcp_purge_cache(self, grant: str, paths: list[str]) -> dict[str, Any]: ...
+    async def mcp_users(self, grant: str, params: dict[str, Any]) -> dict[str, Any]: ...
     async def review_queue(self, params: dict[str, Any]) -> dict[str, Any]: ...
     async def draft_diff(self, draft_id: str) -> dict[str, Any]: ...
     async def open_draft_articles(self, limit: int) -> list[str]: ...
@@ -336,6 +348,44 @@ class HttpWebApp:
 
     async def calendar_update(self, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return await self._req("POST", f"/mcp-calendar/{item_id}", json=body)
+
+    @staticmethod
+    def _grant(grant: str) -> dict[str, str]:
+        return {"X-MCP-Grant": grant}
+
+    @staticmethod
+    def _params(params: dict[str, Any]) -> dict[str, str]:
+        return {k: str(v) for k, v in params.items() if v is not None}
+
+    async def mcp_posts(self, grant: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-content/posts", params=self._params(params), headers=self._grant(grant))
+
+    async def mcp_post(self, grant: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-content/post", params=self._params(params), headers=self._grant(grant))
+
+    async def mcp_update_post_metadata(self, grant: str, post_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("POST", f"/mcp-content/posts/{post_id}/metadata", json=body, headers=self._grant(grant))
+
+    async def mcp_mark_draft_flag_fixed(self, grant: str, post_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("POST", f"/mcp-content/posts/{post_id}/draft-flags", json=body, headers=self._grant(grant))
+
+    async def mcp_backup_status(self, grant: str) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-cms/backup", headers=self._grant(grant))
+
+    async def mcp_settings_groups(self, grant: str) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-cms/settings", headers=self._grant(grant))
+
+    async def mcp_settings(self, grant: str, group: str) -> dict[str, Any]:
+        return await self._req("GET", f"/mcp-cms/settings/{group}", headers=self._grant(grant))
+
+    async def mcp_media_jobs(self, grant: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-cms/media-jobs", params=self._params(params), headers=self._grant(grant))
+
+    async def mcp_purge_cache(self, grant: str, paths: list[str]) -> dict[str, Any]:
+        return await self._req("POST", "/mcp-cms/cache/purge", json={"paths": paths}, headers=self._grant(grant))
+
+    async def mcp_users(self, grant: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("GET", "/mcp-users", params=self._params(params), headers=self._grant(grant))
 
     async def review_queue(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._req("GET", "/review/queue", params={k: str(v) for k, v in params.items() if v is not None})

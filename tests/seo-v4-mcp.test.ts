@@ -60,8 +60,9 @@ describe("admin MCP OAuth authorization server", () => {
   it("publishes RFC 8414 and RFC 9728 metadata for the /mcp/admin resource", () => {
     const m = oauth.metadata();
     expect(m).toMatchObject({ issuer: "https://jithendar.com", code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"], registration_endpoint: "https://jithendar.com/api/mcp-oauth/register" });
-    expect(m.scopes_supported).toEqual(["seo:read", "seo:flows", "seo:review:reject"]);
-    expect(m.scopes_supported.some((s) => /approve|publish/.test(s))).toBe(false); // no approve/publish scope exists
+    expect(m.scopes_supported).toEqual(["seo:read", "seo:flows", "seo:review:reject", "content:read", "content:write", "cms:read", "cms:write", "users:read"]);
+    expect(m.scopes_supported.some((s) => /approve|publish|delete|admin|role|ban|settings|credential/.test(s))).toBe(false); // no approve/publish scope exists
+    expect(oauth.protectedResourceMetadata().scopes_supported).toEqual(m.scopes_supported);
     expect(oauth.protectedResourceMetadata()).toEqual(expect.objectContaining({ resource: "https://jithendar.com/mcp/admin", authorization_servers: ["https://jithendar.com"] }));
   });
 
@@ -104,6 +105,17 @@ describe("admin MCP OAuth authorization server", () => {
     const t3 = await oauth.exchange({ grant_type: "authorization_code", code: again.code, client_id: again.clientId, redirect_uri: REDIRECT, code_verifier: VERIFIER });
     await db.execute(sql`update "user" set role = 'author' where id = 'admin'`);
     await expect(oauth.exchange({ grant_type: "refresh_token", refresh_token: t3.refresh_token, client_id: again.clientId })).rejects.toMatchObject({ error: "invalid_grant" });
+  });
+
+  it("D-210: a grant made before the new scopes keeps only what it was given; connecting again grants them", async () => {
+    const { clientId, code } = await connect("seo:read seo:flows");
+    const t1 = await oauth.exchange({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: REDIRECT, code_verifier: VERIFIER });
+    await expect(oauth.exchange({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: clientId, scope: "seo:read content:write" })).rejects.toMatchObject({ error: "invalid_scope" });
+    const t2 = await oauth.exchange({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: clientId });
+    expect(t2.scope).toBe("seo:read seo:flows");
+    const again = await connect("content:read content:write cms:read cms:write users:read");
+    const t3 = await oauth.exchange({ grant_type: "authorization_code", code: again.code, client_id: again.clientId, redirect_uri: REDIRECT, code_verifier: VERIFIER });
+    expect(t3.scope.split(" ").sort()).toEqual(["cms:read", "cms:write", "content:read", "content:write", "seo:read", "users:read"]);
   });
 
   it("revocation from Settings kills every token of the grant at once", async () => {

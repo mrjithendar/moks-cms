@@ -28,7 +28,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
         <h1 className="text-xl font-semibold text-fg">Connect “{req.clientName}”?</h1>
         <p className="mt-2 text-sm text-fg-muted">
-          It will act as <strong>{user.email}</strong> on the jithendar.com SEO tools and return to <span className="font-mono text-xs">{new URL(req.redirectUri).host}</span>.
+          It will act as <strong>{user.email}</strong> with the permissions below on jithendar.com and return to <span className="font-mono text-xs">{new URL(req.redirectUri).host}</span>.
         </p>
         <h2 className="mt-5 text-sm font-semibold text-fg">It will be able to</h2>
         <ul className="mt-2 space-y-2 text-sm">
@@ -44,7 +44,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
           ))}
         </ul>
         <p className="mt-5 rounded-lg bg-surface-sunken p-3 text-sm text-fg-muted">
-          It can <strong>never</strong> approve or publish a draft, roll back, or submit pages to search engines. Approval stays on this site&apos;s review page. You can revoke access any time in AI &amp; SEO › Settings › MCP.
+          It can <strong>never</strong> approve, publish or schedule, roll back, submit pages to search engines, edit or delete a live post, add, remove or ban users or change their roles, or change settings, credentials or integrations. Approval stays on this site&apos;s review page. You can revoke access any time in AI &amp; SEO › Settings › MCP.
         </p>
         <form action={decide} className="mt-6 flex gap-3">
           {Object.entries(q).map(([k, v]) => (typeof v === "string" ? <input key={k} type="hidden" name={`q_${k}`} value={v} /> : null))}
