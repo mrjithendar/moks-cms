@@ -1,4 +1,4 @@
-## D-241 Seven more emulators in the lab's shared pool (KAN-98, 2026-12-14)
+## D-243 Seven more emulators in the lab's shared pool (KAN-98, 2026-12-14)
 
 - **Why.** D-238 shipped the cloud emulators of step 7; the plan also listed message brokers, an analytics
   database, identity providers and an observability set.
