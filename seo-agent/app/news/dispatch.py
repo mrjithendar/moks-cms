@@ -5,7 +5,8 @@ A content flow (a `news_jobs` row: AI & SEO → Flows → Content flows in the w
 schedule row `news-dispatch` started `news_dispatch_flow` every 15 minutes, and that flow started the jobs that were
 due. Now `POST /schedules/dispatch` (called every minute by the one CronJob, app/schedules.py) also calls
 `dispatch_jobs`: a job starts within a minute of its time, and after a pause it catches up within the same window as
-the schedules (SCHEDULE_CATCHUP_MINUTES). `news_dispatch_flow` keeps the daily housekeeping and the gauges.
+the schedules (SCHEDULE_CATCHUP_MINUTES). `news_dispatch_flow` itself was removed with its schedule row (moks-cms
+migration 0054); its old runs stay in the run history (moks-cms src/lib/crewai/flows.ts BACKGROUND_FLOWS).
 
 Once per time: a time slot is identified as before (`YYYYMMDDTHHMMZ` of the due time as the cron sees it in the job's
 time zone, so a slot started by the old dispatcher is recognised) and runs once per job (news_runs_slot_uq, moks-cms
