@@ -236,6 +236,11 @@ def _strip_article_todos(body: str) -> tuple[str, int]:
     return (re.sub(r"\n{3,}", "\n\n", cleaned).strip(), count) if count else (body, 0)
 
 
+def _transient_fetch(status: int, error: str) -> bool:
+    """A documentation fetch that may work when tried again: a timeout or network error (status 0), 429 or 5xx."""
+    return (status in (0, 429) or status >= 500) and "outside the allowlist" not in error
+
+
 class ToolContext:
     """Implements the tools on top of the web app callback API and the retriever. All results are data blocks.
 
@@ -254,6 +259,7 @@ class ToolContext:
         self.on_source = on_source
         self.calls: list[tuple[str, str]] = []
         self.refused_urls: list[str] = []
+        self.failed_docs: list[str] = []  # documentation pages that still failed (timeout, 429, 5xx) after a retry
         self._article_cache: dict[str, str] = {}
         self._docs_cache: dict[str, str] = {}
         self._gsc_topic_cache: dict[str, str] = {}
@@ -394,8 +400,13 @@ class ToolContext:
             return out
         page, _, section = clean.partition("#")  # the fragment is never sent: it picks the section to read
         # A host opened by this run's web search is allowed by the web app only for this run (D-191).
-        r = await (self.web.fetch_docs(page, run_id=self.run_id) if self.search_hosts and self.run_id else self.web.fetch_docs(page))
-        status, error = int(r.get("status") or 0), str(r.get("error") or "")
+        # A timeout, 429 or 5xx is tried once more here before the agent hears of it (KAN-57): a researcher told "a retry
+        # may work" once moved on without retrying, and its brief had no official documentation at all.
+        for _ in range(2):
+            r = await (self.web.fetch_docs(page, run_id=self.run_id) if self.search_hosts and self.run_id else self.web.fetch_docs(page))
+            status, error = int(r.get("status") or 0), str(r.get("error") or "")
+            if not _transient_fetch(status, error):
+                break
         if "outside the allowlist" in error:  # the web app checks every hop: a redirect left the allowlist
             self.refused_urls.append(raw[:300])
             out = data_block("fetch_refused", {"url": raw[:300], "reason": error[:300], "allowed_hosts": sorted(allowed)})
@@ -404,9 +415,11 @@ class ToolContext:
         if error or status != 200:
             # A timeout, 429 or 5xx is not kept for the run: fetching the URL again fetches it again. A cached timeout
             # once came back as the same failure, and the agent took it for a refusal.
-            transient = status in (0, 429) or status >= 500
-            out = data_block("fetch_failed", {"url": clean, "status": status, "reason": error or None, **({"note": "temporary: fetching the same URL again may work"} if transient else {})})
-            if not transient:
+            transient = _transient_fetch(status, error)
+            out = data_block("fetch_failed", {"url": clean, "status": status, "reason": error or None, **({"note": "temporary: fetched twice already; fetching the same URL again later may work"} if transient else {})})
+            if transient:
+                self.failed_docs.append(clean[:300])
+            else:
                 self._docs_cache[raw] = out
             return out
         if self.on_source:

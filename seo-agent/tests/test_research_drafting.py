@@ -239,6 +239,20 @@ def test_the_brief_body_attributes_every_claim_and_never_verifies_one_without_a_
     assert brief_body(st, None, error="researcher timeout: no answer", model={}, given=[])["status"] == "failed"
 
 
+def test_a_brief_whose_official_documentation_could_not_be_read_is_insufficient() -> None:
+    st = ContentResearchState(id="run-1", calendar_id=CAL, draft_id=DRAFT, brief={"title": "Terraform state"}, gathered={})
+    state_page = "https://developer.hashicorp.com/terraform/language/state"
+    # KAN-57: the researcher tried the docs, every page failed even after the tool's retry, and it read none.
+    b = brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": [state_page]}, given=[])
+    assert b["status"] == "insufficient" and b["error"].startswith("Research insufficient: no official documentation could be read")
+    assert state_page in b["error"] and "Regenerate" in b["error"]
+    # One page read is enough; a researcher that never tried the docs is not held back either.
+    assert brief_body(st, research_output(), error=None, model={"docs_read": 1, "docs_failed": [state_page]}, given=[])["status"] == "complete"
+    assert brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": []}, given=[])["status"] == "complete"
+    many = brief_body(st, research_output(), error=None, model={"docs_failed": [f"https://kubernetes.io/{i}" for i in range(5)]}, given=[])
+    assert "and 2 more" in many["error"]
+
+
 async def test_the_researcher_s_structured_output_on_real_crewai_drops_sources_it_never_had() -> None:
     """Real CrewAI agent + task, FakeLlm answering (mocked model). The invented URL is dropped by post-processing."""
     llm = FakeLlm(UsageLedger(MemorySpendStore()))
@@ -296,7 +310,8 @@ def test_the_writer_gets_the_style_guide_through_its_tool_and_the_official_docs_
     assert w.style_guide == "Write plainly." and w.official_docs == ["kubernetes.io", "developer.hashicorp.com"]
     text = task_text(AGENTS["writer"], w)
     assert "Write plainly." not in text and "developer.hashicorp.com" in text  # the tool serves the guide, not the input block
-    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v5"
+    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v6"
+    assert "never fold" in AGENTS["writer"].instructions  # KAN-58: each removed claim is an unsupported item
 
 
 def test_fact_check_items_keep_their_kind_and_get_its_reason() -> None:
@@ -323,7 +338,9 @@ def test_fact_check_items_keep_their_kind_and_get_its_reason() -> None:
     assert [f["reason"] for f in flags] == [FACT_CHECK_REASONS[k] for k in ("unsupported", "unsupported", "not_run", "author_confirm", "editor_note", "unsupported")]
     assert len({f["reason"] for f in flags}) == 4 and all(f["severity"] == "warning" for f in flags)
     assert len(fact_check_flags([a.FactCheckItem(claim=f"c{i}") for i in range(30)])) == 20
-    assert len(fact_check_flags([a.FactCheckItem(claim="x " * 400)])[0]["claim"]) == 300
+    # KAN-59: the agent no longer cuts at 300 (mid-word); the web app cuts what it shows at a word, with "…".
+    long = "The previous draft's HashiCorp-documentation claims were removed: " + "plan modes and sensitive values " * 40
+    assert fact_check_flags([a.FactCheckItem(claim=long)])[0]["claim"] == " ".join(long.split())[:1000]
 
 
 def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> None:

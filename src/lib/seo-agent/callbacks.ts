@@ -107,7 +107,8 @@ export async function articleContext(articleId: string, body: unknown, now = new
 const MDX_H1 = /^#\s/m;
 
 /** New-article document checks (the crew's NewArticleDraft). Errors block; flags are shown to the reviewer. */
-/** = one_line(claim, 300) in seo-agent/app/flows/draft_topic.py (D-203). */
+/** What the review shows of a fact-check claim (D-203). The agent sends up to FACT_CHECK_CLAIM_SENT (1,000) characters, so a
+ * longer claim is cut here at a word with "…" (KAN-59), never mid-word by the agent. */
 export const FACT_CHECK_CLAIM_MAX = 300;
 
 /** At most `max` characters; a longer text is cut at the last space and ends with "…" (D-203: no "one-t", "canno"). */
@@ -157,8 +158,8 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
     if (dupSeo.length) flags.push({ code: "duplicate_seo_title", severity: "warning", message: "Another published article already shows this SEO title in search results." });
   }
   // The reason carries up to 500 characters: a note the crew moved out of the body ("Note left in the draft") is a
-  // whole instruction for the editor (what to verify, which output to capture). The claim keeps the agent's 300
-  // characters, cut at a word when longer (D-203). The message limit is 1,000.
+  // whole instruction for the editor (what to verify, which output to capture). The claim is cut to 300 characters at a
+  // word when longer (D-203, KAN-59). The message limit is 1,000.
   for (const f of (Array.isArray(doc.fact_check_flags) ? doc.fact_check_flags : []) as { claim?: string; reason?: string; severity?: string }[]) {
     flags.push({ code: "needs_fact_check", severity: f.severity === "error" ? "error" : "warning", message: `${clipAtWord(String(f.claim ?? ""), FACT_CHECK_CLAIM_MAX)}: ${String(f.reason ?? "").slice(0, 500)}` });
   }

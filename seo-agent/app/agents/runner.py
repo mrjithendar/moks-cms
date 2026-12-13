@@ -97,6 +97,8 @@ class ExecutionMetadata(BaseModel):
     cost_usd: float = 0.0  # as LiteLLM reported it; 0 when it reported none
     tool_calls: list[str] = []  # tool names, in call order
     skills: list[str] = []  # "name@vN" of the skills the agent got
+    docs_read: int = 0  # documentation pages fetch_allowlisted_docs returned (KAN-57)
+    docs_failed: list[str] = []  # documentation pages that still failed (timeout, 429, 5xx) after the tool's retry
     trace_id: str | None = None
 
 
@@ -317,6 +319,8 @@ class _Attempt:
     tool_calls: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     seen: Seen = field(default_factory=Seen)
+    docs_read: int = 0
+    docs_failed: list[str] = field(default_factory=list)
 
 
 async def _crew_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, metered: MeteredLlm, alias: str, limit_s: int, tags: Iterable[str]) -> _Attempt:
@@ -347,7 +351,7 @@ async def _crew_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, metere
     if parsed is None:
         raise _Failure("invalid_output", "the agent's final answer did not match its output schema", True)
     seen = Seen(fetched=frozenset(norm(u) for u in fetched), read_paths=frozenset(norm(i) for t, i in ctx.calls if t == "read_article"))
-    return _Attempt(parsed, [t for t, _ in ctx.calls], sorted({r for refs in o.skills.values() for r in refs}), seen)
+    return _Attempt(parsed, [t for t, _ in ctx.calls], sorted({r for refs in o.skills.values() for r in refs}), seen, len(set(seen.fetched)), list(dict.fromkeys(ctx.failed_docs)))
 
 
 def _skills_block(chosen: list[agent_skills.AgentSkill]) -> str:
@@ -523,6 +527,7 @@ def _finish(meta: ExecutionMetadata, metered: MeteredLlm, attempt: _Attempt | No
         setattr(meta, k, v)
     if attempt is not None:
         meta.tool_calls, meta.skills = attempt.tool_calls, attempt.skills
+        meta.docs_read, meta.docs_failed = attempt.docs_read, attempt.docs_failed
 
 
 def _span_numbers(meta: ExecutionMetadata) -> dict[str, Any]:
