@@ -45,7 +45,7 @@ def test_the_list_in_the_repo_loads_and_has_both_architectures() -> None:
     for t in cat.tools:
         assert sorted(t.sha256) == sorted(ARCHES)
         for arch in ARCHES:
-            assert arch in t.url_for(arch) and "{" not in t.url_for(arch)
+            assert t.arch_names.get(arch, arch) in t.url_for(arch) and "{" not in t.url_for(arch)
     assert cat.tools[1].member_for("arm64") == "linux-arm64/helm"
     assert cat.describe().startswith("bash, coreutils, curl, jq, openssl")
     assert "terraform 1.17.3" in cat.describe() and "tofu 1.13.11" in cat.describe()
@@ -157,7 +157,8 @@ def test_the_lab_image_and_ci_take_their_tools_from_the_list() -> None:
     for tool in catalogue().tools:  # installed only through the list, never by a second download line
         assert f"/{tool.name}" not in dockerfile.replace("/srv/app/execution/lab_tools.py", "")
     ci = (ROOT / ".github" / "workflows" / "ci-moks-cms.yml").read_text(encoding="utf-8")
-    assert ci.count("python3 /srv/app/execution/lab_tools.py check") == 2  # the PR build and the release build
+    assert ci.count("python3 /srv/app/execution/lab_tools.py check &&") == 2  # the PR build and the release build
+    assert ci.count('lab_tools.py check --cache-tools "$ARCH"') == 1  # D-229: the cache tools, on the PR build
 
 
 def test_the_linux_basics_and_python_base_set_are_on_the_list() -> None:

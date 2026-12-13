@@ -5,6 +5,7 @@ the lab runner asks this service for it:
 
     GET /tools/<name>/<version>/<arch>   the tool's download (archive or binary), exactly as the list names it
     GET /healthz                         200 when the service answers
+    GET /skipped                         the files skipped now and why (JSON)
 
 The cache downloads only the URL the list gives for that name, version and architecture, and only when the file's
 sha256 matches the list: the list is the allowlist, so a request for anything else is a 404 and nothing is fetched.
@@ -12,6 +13,11 @@ Good files are kept in LAB_TOOL_CACHE_DIR, so an upstream outage after the first
 cache downloads every listed cache tool for both architectures in the background (LAB_TOOL_CACHE_PREFETCH, on unless
 "0"): a lab run then never waits on the upstream download (sops, 52 MB, took about two minutes from GitHub). Standard
 library only: it runs from the lab image (`python3 -m app.tool_cache`).
+
+A tool whose upstream download fails is skipped for LAB_TOOL_CACHE_SKIP_SECONDS (D-229; 0, the default, never skips):
+in that time a request for it gets 503 at once instead of another slow failing download, and the lab runner goes
+straight to the tool's fallbacks. After that time the next request (or prefetch) is the health check: it downloads
+again, and a good download ends the skip.
 """
 
 from __future__ import annotations
@@ -37,15 +43,27 @@ def _log(event: str, **fields: object) -> None:
     print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **fields}), flush=True)
 
 
+class Skipped(RuntimeError):
+    """The file's last upstream download failed less than skip_s ago."""
+
+
 class ToolCache:
     """Find, fetch and keep the files the list names. Thread-safe: one download per file at a time."""
 
-    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] = _download):
+    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] = _download, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic):
         self.cat = cat
         self.root = root
         self.download = download
+        self.skip_s = max(0.0, skip_s)
+        self.clock = clock
+        self._failed: dict[str, tuple[float, str]] = {}  # "name/version/arch" → (when the download failed, why)
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
+
+    def skipped(self) -> dict[str, str]:
+        """The files being skipped now and why: for the health endpoint and the logs."""
+        now = self.clock()
+        return {k: why for k, (at, why) in list(self._failed.items()) if self.skip_s and now - at < self.skip_s}
 
     def lookup(self, name: str, version: str, arch: str) -> LabTool | None:
         t = self.cat.tool(name)
@@ -67,11 +85,22 @@ class ToolCache:
                 if hashlib.sha256(data).hexdigest() == want:
                     return data, "cache"
                 path.unlink()  # a damaged copy is never served; fetch it again
+            key = f"{tool.name}/{tool.version}/{arch}"
+            failed = self._failed.get(key)
+            if failed and self.skip_s and self.clock() - failed[0] < self.skip_s:
+                left = int(self.skip_s - (self.clock() - failed[0])) + 1
+                raise Skipped(f"{tool.name} {tool.version} ({arch}) is skipped for {left}s more: {failed[1]}")
             url = tool.url_for(arch)
-            data = self.download(url)
-            got = hashlib.sha256(data).hexdigest()
-            if got != want:
-                raise RuntimeError(f"{tool.name} {tool.version} ({arch}): {url} has sha256 {got}, the list says {want}")
+            try:
+                data = self.download(url)
+                got = hashlib.sha256(data).hexdigest()
+                if got != want:
+                    raise RuntimeError(f"{tool.name} {tool.version} ({arch}): {url} has sha256 {got}, the list says {want}")
+            except Exception as e:
+                self._failed[key] = (self.clock(), str(e)[:200])
+                raise
+            if self._failed.pop(key, None):
+                _log("tool_cache_recovered", tool=tool.name, version=tool.version, arch=arch)
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
                 tmp.write(data)
@@ -115,6 +144,9 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
             if self.path == "/healthz":
                 self._send(200, b"ok\n")
                 return
+            if self.path == "/skipped":
+                self._send(200, json.dumps(cache.skipped(), indent=1).encode() + b"\n", "application/json")
+                return
             m = _PATH_RE.match(self.path)
             tool = m and cache.lookup(m["name"], m["version"], m["arch"])
             if not m or not tool:
@@ -124,6 +156,10 @@ def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
             started = time.monotonic()
             try:
                 data, source = cache.get(tool, m["arch"])
+            except Skipped as e:
+                _log("tool_cache_skipped", tool=tool.name, version=tool.version, arch=m["arch"], reason=str(e)[:300])
+                self._send(503, f"{e}\n".encode())
+                return
             except Exception as e:
                 _log("tool_cache_failed", tool=tool.name, version=tool.version, arch=m["arch"], error=str(e)[:300])
                 self._send(502, f"could not fetch {tool.name} {tool.version}: {e}\n".encode())
@@ -138,7 +174,7 @@ def main() -> int:
     root = Path(os.environ.get("LAB_TOOL_CACHE_DIR") or "/var/cache/lab-tools")
     port = int(os.environ.get("LAB_TOOL_CACHE_PORT") or 8080)
     cat = load()
-    cache = ToolCache(cat, root)
+    cache = ToolCache(cat, root, skip_s=float(os.environ.get("LAB_TOOL_CACHE_SKIP_SECONDS") or 0))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache))  # noqa: S104 - a cluster Service in front
     _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()])
     if (os.environ.get("LAB_TOOL_CACHE_PREFETCH") or "1").strip() != "0":
