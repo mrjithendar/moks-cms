@@ -669,7 +669,12 @@ export async function editorialTick(now = new Date()): Promise<{ drafted: number
   // D-181: lifecycle changes no pipeline move records (an edit that makes an approval stale, a topic validated later),
   // then the publication attempts: recovering lost ones and the web app's live checks.
   await syncOpenLifecycles({ db, requireApproval: settings.requireApproval }).catch((err) => log.warn("editorial lifecycle sweep failed", { operation: "editorial_lifecycle", err }));
-  const { publicationSweep } = await import("./publication");
+  const { publicationSweep, publishRequestsTick } = await import("./publication");
+  // D-192: a person's Publish / Schedule that waited for images, checks or its time is carried out once they clear.
+  await publishRequestsTick(now, { db }).catch((err) => log.warn("publish requests not checked", { operation: "editorial_publish", err }));
   await publicationSweep(now).catch((err) => log.warn("publication sweep failed", { operation: "editorial_publish", err }));
+  // D-192: the opt-in email about items stuck past the owner's threshold (off unless both are set).
+  const { stuckAlertTick } = await import("./stuck-alerts");
+  await stuckAlertTick(now, { db }).catch((err) => log.warn("stuck item alert failed", { operation: "editorial_stuck", err }));
   return { drafted, advanced, scheduled };
 }

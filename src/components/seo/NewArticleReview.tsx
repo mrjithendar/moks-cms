@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ReadinessChecklist, type ChecklistData } from "@/components/editorial/ReadinessChecklist";
 import { useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
 import { Alert, Button } from "@/components/ui/form";
@@ -24,11 +25,11 @@ export type NewArticleDoc = {
   incomplete_reason?: string | null;
 };
 
-type Props = { draft: { id: string; status: string; flags: Flag[]; failureReason: string | null }; doc: NewArticleDoc | null; html: string; editorUrl: string };
+type Props = { draft: { id: string; status: string; flags: Flag[]; failureReason: string | null; calendarId?: string | null }; doc: NewArticleDoc | null; html: string; editorUrl: string };
 
 async function post(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j = (await res.json().catch(() => ({}))) as { error?: string };
+  const j = (await res.json().catch(() => ({}))) as { error?: string; status?: string; message?: string };
   if (!res.ok) throw new Error(j.error ?? `Request failed (${res.status}).`);
   return j;
 }
@@ -44,6 +45,8 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-192: a calendar article's readiness for Approve & publish; blocked (a hold or refusal) disables the button.
+  const [readiness, setReadiness] = useState<ChecklistData | null>(null);
   const flags = [...draft.flags];
   const blocking = flags.filter((f) => f.severity === "error");
   const open = draft.status === "ready_for_review";
@@ -139,8 +142,13 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
         <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur">
           <Button size="sm" variant="ghost" onClick={() => setDialog("reject")}>Reject</Button>
           <Button size="sm" variant="secondary" onClick={() => setDialog("changes")}>Request changes</Button>
-          <Button size="sm" disabled={blocking.length > 0 || Boolean(doc.incomplete)} onClick={() => setDialog("publish")}>Approve &amp; publish</Button>
+          <span title={readiness?.blocked ? (readiness.hint ?? undefined) : undefined}>
+            <Button size="sm" disabled={blocking.length > 0 || Boolean(doc.incomplete) || Boolean(readiness?.blockedForEditor)} onClick={() => setDialog("publish")}>Approve &amp; publish</Button>
+          </span>
         </div>
+      )}
+      {open && draft.calendarId && (
+        <ReadinessChecklist query={{ id: draft.calendarId }} onLoad={setReadiness} />
       )}
 
       <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title="Approve and publish this new article" footer={<><Button variant="ghost" onClick={() => setDialog(null)}>Cancel</Button><Button disabled={busy} onClick={() => act(`/api/admin/seo/drafts/${draft.id}/approve`, {})}>Approve &amp; publish</Button></>}>

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { editorActor, run, staffActor, type ActionResult } from "@/lib/admin";
+import { bulkSummary } from "@/lib/bulk-summary";
 import { log } from "@/lib/log";
 import { rowToForm, type PostFormValue } from "@/lib/post-form";
 import {
@@ -88,6 +89,8 @@ export async function savePostAction(id: string | null, data: PostFormValue, int
     }
     if (intent === "publish") {
       const row = await publishPost(actor, id, { ...data }, { baseVersion, allowDuplicate });
+      // D-192: a calendar post waiting only for images, checks or its draft is saved and queued, not refused.
+      if (row.queued) return ok(row, `Saved. ${row.queued.message} Your request is recorded; nothing more to do.`);
       return ok(row, row.status === "scheduled" ? "Scheduled." : "Published.");
     }
     if (intent === "unpublish") {
@@ -175,20 +178,27 @@ export async function duplicatePostAction(id: string): Promise<ActionResult> {
 export async function bulkPosts(ids: string[], action: "publish" | "draft" | "archive" | "trash" | "restore" | "delete"): Promise<ActionResult> {
   const actor = await staffActor();
   const failures: string[] = [];
+  const queued: string[] = [];
   const db = await getDb();
   const rows = await db.select({ id: schema.post.id, title: schema.post.title }).from(schema.post).where(inArray(schema.post.id, ids.slice(0, 200)));
   for (const row of rows) {
+    let waiting: string | null = null;
     const result = await run(async () => {
       if (action === "trash") return trashPost(actor, row.id);
       if (action === "restore") return restorePost(actor, row.id);
       if (action === "delete") return deletePostPermanently(actor, row.id);
-      if (action === "publish") return void (await publishPost(actor, row.id, {}));
+      if (action === "publish") {
+        const saved = await publishPost(actor, row.id, {});
+        waiting = saved.queued?.message ?? null;
+        return;
+      }
       await updatePost(actor, row.id, { status: action === "archive" ? "archived" : "draft" });
     });
     if (!result.ok) failures.push(`${row.title}: ${result.issues?.[0] ?? result.error}`);
+    else if (waiting) queued.push(`${row.title}: ${waiting}`);
   }
   revalidatePath("/admin/posts");
-  return failures.length ? { ok: false, error: `${rows.length - failures.length} done, ${failures.length} failed.`, issues: failures } : { ok: true, message: `${rows.length} updated.` };
+  return bulkSummary(rows.length, queued, failures);
 }
 
 /** One changed row of the bulk SEO view (admin/posts/seo): the version it was loaded at and its three search fields. */

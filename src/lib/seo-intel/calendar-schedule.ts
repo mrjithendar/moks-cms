@@ -60,7 +60,8 @@ async function note(id: string, text: string | null, scheduledBy: string | null)
   await db.execute(sql`update seo_editorial_calendar set schedule_note = ${text}, scheduled_by = ${scheduledBy}, updated_at = now() where id = ${id}`);
 }
 
-export type ScheduleResult = { scheduled: boolean; publishAt: string; note: string | null };
+/** `queued` (D-192): it waits only for images, checks or its draft; the request is recorded and it is scheduled once they clear. */
+export type ScheduleResult = { scheduled: boolean; publishAt: string; note: string | null; queued?: boolean };
 
 /**
  * Set the item's date and time and, when its draft is ready, schedule the post to publish then. The date is kept
@@ -90,7 +91,8 @@ export async function scheduleItem(id: string, actor: Actor, date: string, time:
   if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor, then press Schedule again.`);
   try {
     // The publication requirements (D-181) apply: posts.ts updatePost checks them; an admin's Schedule is their approval.
-    await publishPost(actor, item.post_id, { publishedAt: publishAt }, { approvalSource: "schedule" }, now);
+    const saved = await publishPost(actor, item.post_id, { publishedAt: publishAt }, { approvalSource: "schedule" }, now);
+    if (saved.queued) return { ...(await wait(saved.queued.message)), queued: true };
   } catch (e) {
     if (e instanceof PostError) return wait(`The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000));
     throw e;

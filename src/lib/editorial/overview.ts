@@ -28,7 +28,40 @@ export type Overview = {
   articlesPublished: number;
   failedJobs: number;
   itemsNeedingAttention: number;
+  /** D-192: research failures by cause over the last RESEARCH_FAILURE_DAYS days (the source rule of D-191, the output limit). */
+  researchFailures: ResearchFailures;
+  /** D-192: items stuck past the owner's threshold now; null while the threshold is not set. */
+  stuckItems: number | null;
 };
+
+export type ResearchCause = "insufficient" | "truncated" | "other";
+export type ResearchFailures = Record<ResearchCause, number> & { days: number };
+/** The research failure counts always cover the last week, whichever window the overview shows. */
+export const RESEARCH_FAILURE_DAYS = 7;
+
+/**
+ * Why a research failed, from the note the item got (seo_calendar_events): cut off at the researcher's output limit
+ * ("researcher truncated"), too few independent sources ("Research insufficient: N independent source(s)…", which the
+ * official-sources rule of D-191 can raise), or anything else.
+ */
+export function researchFailureCause(note: string | null): ResearchCause {
+  const n = note ?? "";
+  if (/researcher truncated|output cut off at max_tokens/i.test(n)) return "truncated";
+  if (/^Research insufficient:/.test(n) && /independent source/i.test(n)) return "insufficient";
+  return "other";
+}
+
+/** Research failures by cause since `since`: moves to research_failed, and writing failures that were a truncated research. */
+export async function researchFailureCounts(db: Db, since: string): Promise<Record<ResearchCause, number>> {
+  const notes = rowsOf<{ note: string | null }>(
+    await db.execute(sql`
+      select note from seo_calendar_events where at >= ${since}
+        and (state = 'research_failed' or (state = 'generation_failed' and note ilike '%researcher truncated%'))`),
+  );
+  const out: Record<ResearchCause, number> = { insufficient: 0, truncated: 0, other: 0 };
+  for (const { note } of notes) out[researchFailureCause(note)]++;
+  return out;
+}
 
 const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
 const n = (v: unknown) => Number(v ?? 0);
@@ -71,6 +104,10 @@ export async function automationOverview(windowDays: number, now = new Date(), d
         (select count(*)::int from media_generation_job where status = 'failed' and created_at >= ${since} and (post_id in (select post_id from seo_editorial_calendar where post_id is not null) or kind = 'infographic')) as media`),
   ).map((r) => r);
   const [a] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where status <> 'dropped' and pipeline_state = any(${`{${[...FAILED_STATES].join(",")}}`}::text[])`));
+  const research = await researchFailureCounts(db, new Date(now.getTime() - RESEARCH_FAILURE_DAYS * 86_400_000).toISOString());
+  const { getStuckSettings, stuckItems } = await import("./stuck-alerts");
+  const stuckSettings = await getStuckSettings(db);
+  const stuck = stuckSettings.afterHours === null ? null : (await stuckItems(stuckSettings, now, db, 500)).length;
   return {
     windowDays,
     lastDiscovery: lastDiscovery ? { at: iso(lastDiscovery.started_at)!, status: lastDiscovery.status, topics: lastDiscovery.detail?.topics ?? null, created: lastDiscovery.detail?.created ?? null } : null,
@@ -87,6 +124,8 @@ export async function automationOverview(windowDays: number, now = new Date(), d
     articlesPublished: n(e?.published),
     failedJobs: n(f?.runs) + n(f?.media),
     itemsNeedingAttention: n(a?.n),
+    researchFailures: { ...research, days: RESEARCH_FAILURE_DAYS },
+    stuckItems: stuck,
   };
 }
 

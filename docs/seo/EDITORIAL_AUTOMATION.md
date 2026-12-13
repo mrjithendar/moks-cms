@@ -156,6 +156,38 @@ attempts cancelled, the post back to draft, the calendar date kept; refused whil
 **Metrics** `moks_editorial_publications_total{outcome}`: published, waiting, held, ineligible, duplicate,
 failed, lost, cancelled, retrying, verified, verification_failed.
 
+## Publish requests, readiness and stuck items (D-192)
+
+**A wait is not a failure.** A person's Publish, Publish now, Schedule or Approve & publish (single or bulk) whose only
+unmet reasons are self-clearing waits (`images_pending`, `quality_pending`, `visual_audit_pending`,
+`article_incomplete`, `not_due`; `eligibility.ts onlySelfClearing`) records a publish request on the item
+(`publish_request_by/_by_label/_at/_mode/_publish_at/_source/_note`, audit `seo.calendar.publish_requested`) and
+answers "Will publish when …" (`queuedMessage`). `publishRequestsTick` (editorial tick, before `publicationSweep`) runs
+`publicationEligibility` in the requested mode with the person as approver: eligible → `publishPost` in their name;
+still waiting → note updated; hold, refusal, approver no longer an admin, or a publish error → withdrawn with the reason
+(`seo_calendar_events`, lifecycle). Holds and refusals fail at once, as before. Withdraw request
+(`POST …/publication {action:"withdraw"}`), Cancel and Reject clear it. Bulk summaries: "X done, Y queued (waiting),
+Z failed." (`lib/bulk-summary.ts`).
+
+**Readiness checklist** (`readinessChecklist`, `GET /api/admin/editorial/readiness?id|postId&mode`): the seven
+requirements as OK / Waiting / Blocked with reasons, in the editor, the review queue and Pipeline → Publication.
+Publish is disabled only when one is blocked.
+
+**Stuck image jobs** (`MEDIA_JOB_STALL_TIMEOUT_MS`, Generation limits, 5–1,440 minutes, empty = off): an image or
+infographic job with no heartbeat (or update) for that long is restarted once, then failed with `error_code` "stalled";
+the draft image and `asset_state` follow. Off: the 10-minute silent-runner restart (up to 3) as before.
+
+**Stuck items** (`editorial_stuck_alerts`: `afterHours` 1–720, empty = off; `email` off): a banner on the calendar and
+the pipeline and a count in the overview for items at a failed step, waiting in a step, with a publish request, or due
+and not published for longer than that; with email on, each is sent once (`editorial_stuck_alerts_sent`).
+
+**Research failures by cause** (overview, 7 days, `seo_calendar_events`): too few sources / cut off at the output limit
+/ other.
+
+**Migration 0086** also re-checked once: publisher-only `validation_failed` → `images_generated`; researcher-truncated
+`research_failed` / `generation_failed` (dated, no written post) → `calendar_created`. Roll back with
+`src/db/rollback/0086_publish_requests.down.sql` (drops the columns).
+
 ## Preparation lead
 
 `preparation.leadHours` (empty by default): a dated item starts writing that many hours before its publication time

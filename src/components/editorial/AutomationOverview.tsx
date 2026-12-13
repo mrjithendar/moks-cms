@@ -39,8 +39,15 @@ export function AutomationOverview({ o, timeZone, windows }: { o: Overview; time
         <Stat label="Articles scheduled" value={o.articlesScheduled} />
         <Stat label="Articles published" value={o.articlesPublished} />
         <Stat label="Failed jobs" value={o.failedJobs} hint="discovery, validation, scheduling, writing, images" />
-        <Stat label="Need attention" value={o.itemsNeedingAttention} hint="items at a failed step now" />
+        <Stat label="Need attention" value={o.itemsNeedingAttention} hint={o.stuckItems ? `items at a failed step now; ${o.stuckItems} stuck` : "items at a failed step now"} />
       </div>
+      <p className="mt-3 text-sm text-fg-muted">
+        Research failed in the last {o.researchFailures.days} days:{" "}
+        {o.researchFailures.insufficient + o.researchFailures.truncated + o.researchFailures.other === 0
+          ? "none"
+          : `${o.researchFailures.insufficient} too few independent (official) sources · ${o.researchFailures.truncated} cut off at the researcher's output limit · ${o.researchFailures.other} other`}
+        .
+      </p>
     </section>
   );
 }

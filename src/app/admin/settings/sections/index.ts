@@ -9,6 +9,7 @@ import EditorialPublishingSection from "./editorial-publishing";
 import TopicDiscoverySection from "./topic-discovery";
 import TopicRankingSection from "./topic-ranking";
 import ResearchChecksSection from "./research-checks";
+import StuckAlertsSection from "./stuck-alerts";
 import TopicValidationSection from "./topic-validation";
 import DraftImagesSection from "./draft-images";
 import { EmailProviderSection, EmailTestSection } from "./email";
@@ -69,6 +70,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "media-ai-label": { render: runtimeSection("media-ai-label"), ownHeading: true },
   "media-alt-text": { render: MediaAltTextSection, ownHeading: true },
   "editorial-publishing": { render: EditorialPublishingSection },
+  "stuck-alerts": { render: StuckAlertsSection },
   promotion: { render: PromotionSection, ownHeading: true },
   "editorial-history": { render: EditorialHistorySection, ownHeading: true },
 

@@ -140,6 +140,25 @@ async def test_approve_starts_publish_flow_which_publishes_verifies_submits_and_
     assert done["state_json"]["reindex"] is not None and done["state_json"]["measurement"]["windows_days"] == [28, 56]
 
 
+async def test_a_queued_publish_ends_the_run_without_a_live_check(llm, web, monkeypatch) -> None:
+    # D-192: the web app recorded the approval as a publish request (the calendar post still waits for an image).
+    c = await draft_ready(llm, web)
+    d = web.approve(DRAFT)
+    original = web.publish
+
+    async def queued(draft_id: str, approval_id: str, accepted_change_ids: list[str], edits: dict[str, str] | None = None) -> dict[str, Any]:
+        await original(draft_id, approval_id, accepted_change_ids, edits)
+        web.published.remove(draft_id)
+        return {"status": "queued", "version": 8, "substantive": True, "message": "Will publish when the 1 image finishes."}
+
+    monkeypatch.setattr(web, "publish", queued)
+    r = await review.decide(c.runner, web, DRAFT, "approve", approval_id=d["approval_id"], accepted_change_ids=d["accepted_change_ids"], actor="admin@example.com")
+    done = await c.runner.wait(r["run_id"], 30)
+    assert done["outputs"]["outcome"] == "publish_queued"
+    assert web.published == [] and web.submitted == []
+    assert not any(x[0] == "verify" for x in web.calls)
+
+
 async def test_reject_publishes_nothing(llm, web) -> None:
     c = await draft_ready(llm, web)
     r = await review.decide(c.runner, web, DRAFT, "reject", feedback="Not needed", actor="admin")
