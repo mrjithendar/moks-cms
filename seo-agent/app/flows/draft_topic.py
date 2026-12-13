@@ -1,13 +1,13 @@
 """draft_topic_flow (D-179): write a calendar article from its research brief.
 
     load (brief + research) → write (Content Writer) ─┬─ budget → paused
-                  ▲                                  ├─ unsupported claims, first time → gap_research ─┐ (D-204)
+                  ▲                                  ├─ unsupported claims, first time → gap_research ─┐ (D-205)
                   ├── new facts: write again ──────────────────────────────────────────────────────────┘
                   │                                  └─ check (structured output + web app) ─┬─ ok → save (draft_ready)
                   └── problems, first attempt ───────────────────────────────────────────────┤
                                                                                              └─ problems again → failed
 
-Gap research (D-204, app/flows/gap_research.py): once per run, the claims the writer marked unsupported go back to the
+Gap research (D-205, app/flows/gap_research.py): once per run, the claims the writer marked unsupported go back to the
 Editorial Researcher, who checks them against official documentation; its sourced facts are added to the brief, stored
 as a new brief of the item, and the writer writes again from it. That rewrite is not one of the MAX_ATTEMPTS.
 
@@ -368,7 +368,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
 
     @listen("to_gap")
     async def gap_research(self) -> None:
-        """D-204: the researcher checks the writer's unsupported claims; sourced facts become a new brief to write from."""
+        """D-205: the researcher checks the writer's unsupported claims; sourced facts become a new brief to write from."""
         async with self.step("gap_research") as rec:
             s, d = self.state, self.deps
             s.gap_checked = True

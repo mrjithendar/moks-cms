@@ -1,4 +1,4 @@
-## Gap check before a draft is saved (D-204, KAN-53, 2026-12-13)
+## Gap check before a draft is saved (D-205, KAN-53, 2026-12-13)
 
 - **What changed.** draft_topic_flow gets a `gap_research` step: after the first write, the writer's unsupported claims
   go to the Editorial Researcher, whose sourced facts are added to the brief, stored as a new brief of the item, and

@@ -119,7 +119,7 @@ def writer_output(**over: Any) -> a.WriterOutput:
             "category": "kubernetes",
             "tags": ["cert-manager", "tls"],
             "source_references": [a.SourceReference(url=DOC, title="Certificate resource", publisher="cert-manager"), a.SourceReference(url=INVENTED, title="Stats")],
-            # An editor note: an unsupported claim would start the gap check (D-204), tested on its own below.
+            # An editor note: an unsupported claim would start the gap check (D-205), tested on its own below.
             "needs_fact_check": [{"claim": "No keyword data for this topic", "kind": "editor_note"}],
             **over,
         }
@@ -553,7 +553,7 @@ async def test_one_retry_fixes_the_draft() -> None:
     assert web.drafts[DRAFT]["document"]["title"] == "How cert-manager renews certificates" and runs["add_images_to_draft_flow"]["status"] == "succeeded"
 
 
-# --- gap check (D-204, KAN-53) -----------------------------------------------------------------------------------------
+# --- gap check (D-205, KAN-53) -----------------------------------------------------------------------------------------
 
 HC = "https://developer.hashicorp.com/terraform/language/backend/s3"
 

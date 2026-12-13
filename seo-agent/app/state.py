@@ -246,9 +246,9 @@ class DraftTopicState(RunState):
     agent: dict[str, Any] = Field(default_factory=dict)
     result: dict[str, Any] = Field(default_factory=dict)
     evidence: list[dict[str, Any]] = Field(default_factory=list)  # D-202: the writer's capture_output recordings, all attempts
-    unsupported: list[str] = Field(default_factory=list)  # D-204: the last draft's unsupported claims
-    gap_checked: bool = False  # D-204: the gap check ran (once per run)
-    gap_rewrites: int = 0  # D-204: rewrites after a gap check, not counted in MAX_ATTEMPTS
+    unsupported: list[str] = Field(default_factory=list)  # D-205: the last draft's unsupported claims
+    gap_checked: bool = False  # D-205: the gap check ran (once per run)
+    gap_rewrites: int = 0  # D-205: rewrites after a gap check, not counted in MAX_ATTEMPTS
 
 
 class DraftImagesState(RunState):
