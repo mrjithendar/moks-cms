@@ -129,6 +129,18 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/mcp-calendar$/, async (_m, _b, q) => (await import("./callbacks-calendar")).mcpCalendarList(q)],
   ["POST", /^\/mcp-calendar$/, async (_m, b) => (await import("./callbacks-calendar")).mcpCalendarAdd(b)],
   ["POST", /^\/mcp-calendar\/([^/]+)$/, async (m, b) => (await import("./callbacks-calendar")).mcpCalendarUpdate(m[1]!, b)],
+  // The admin MCP server's content, CMS and user areas (callbacks-mcp.ts, D-210): each call names the OAuth grant
+  // (X-MCP-Grant), whose scopes and admin are checked again here. Never publish, delete, users' emails or a setting saved.
+  ["GET", /^\/mcp-content\/posts$/, async (_m, _b, q, h) => (await import("./callbacks-mcp")).mcpListPosts(q, h)],
+  ["GET", /^\/mcp-content\/post$/, async (_m, _b, q, h) => (await import("./callbacks-mcp")).mcpGetPost(q, h)],
+  ["POST", /^\/mcp-content\/posts\/([^/]+)\/metadata$/, async (m, b, _q, h) => (await import("./callbacks-mcp")).mcpUpdatePostMetadata(m[1]!, b, h)],
+  ["POST", /^\/mcp-content\/posts\/([^/]+)\/draft-flags$/, async (m, b, _q, h) => (await import("./callbacks-mcp")).mcpMarkDraftFlagFixed(m[1]!, b, h)],
+  ["GET", /^\/mcp-cms\/backup$/, async (_m, _b, _q, h) => (await import("./callbacks-mcp")).mcpBackupStatus(h)],
+  ["GET", /^\/mcp-cms\/settings$/, async (_m, _b, _q, h) => (await import("./callbacks-mcp")).mcpListSettingsGroups(h)],
+  ["GET", /^\/mcp-cms\/settings\/([a-z_]+)$/, async (m, _b, _q, h) => (await import("./callbacks-mcp")).mcpGetSettings(m[1]!, h)],
+  ["GET", /^\/mcp-cms\/media-jobs$/, async (_m, _b, q, h) => (await import("./callbacks-mcp")).mcpListMediaJobs(q, h)],
+  ["POST", /^\/mcp-cms\/cache\/purge$/, async (_m, b, _q, h) => (await import("./callbacks-mcp")).mcpPurgeCache(b, h)],
+  ["GET", /^\/mcp-users$/, async (_m, _b, q, h) => (await import("./callbacks-mcp")).mcpListUsers(q, h)],
   ["GET", /^\/review\/queue$/, (_m, _b, q) => v4.reviewQueueCb(q)],
   ["GET", /^\/drafts\/([^/]+)$/, (m) => v4.draftSummary(m[1]!)],
   ["GET", /^\/drafts\/([^/]+)\/diff$/, (m) => v4.draftDiff(m[1]!)],

@@ -477,9 +477,24 @@ describe("no automatic publishing", () => {
     expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts"]);
   });
 
+  // D-210 (KAN-37): the admin MCP server's content area changes a post's metadata through updatePost, in the admin's
+  // name, only for a post that is not live and only at the version read. Never status, body, publish or delete.
+  const MCP_AREAS = path.resolve(import.meta.dirname, "..", "src/lib/seo-agent/callbacks-mcp.ts");
+
+  it("callbacks-mcp.ts only saves a not-live post's metadata: one updatePost after writable(), no status, no publish/delete/raw writes", () => {
+    const src = fs.readFileSync(MCP_AREAS, "utf8");
+    expect(src).not.toMatch(/\b(publishPost|createPublishedPost|publishScheduledPost|publishDuePosts|deletePost|trashPost|deletePostPermanently|restorePost|createPost|duplicatePost)\b/);
+    expect(src).not.toMatch(/update\s+"?post"?\s+set|\.update\(schema\.post\)|insert\s+into\s+"?post"?\b/i);
+    expect(src).not.toMatch(/status:\s*["']/);
+    expect([...src.matchAll(/\bupdatePost\(/g)].length).toBe(1);
+    expect(src).toMatch(/export async function mcpUpdatePostMetadata[\s\S]*?await writable\(actor, id, version\)[\s\S]*?updatePost\(actor, id, patch, \{ baseVersion: version/);
+    expect(src).toMatch(/const metadataSchema = z[\s\S]*?\.strict\(\)/);
+    expect(src.match(/const metadataSchema = z([\s\S]*?)\.strict\(\)/)![1]).not.toMatch(/\b(status|body|publishedAt|slug|collection)\s*:/);
+  });
+
   it("no SEO module calls the CMS's publish/update/delete functions or writes post status", () => {
     expect(files.length).toBeGreaterThan(20);
-    for (const f of files.filter((x) => x !== PUBLISHER && x !== HANDOFF && x !== CAL_SCHEDULE)) {
+    for (const f of files.filter((x) => x !== PUBLISHER && x !== HANDOFF && x !== CAL_SCHEDULE && x !== MCP_AREAS)) {
       const src = fs.readFileSync(f, "utf8");
       expect(src, f).not.toMatch(/\b(publishPost|updatePost|publishDuePosts|deletePost|trashPost|deletePostPermanently|restorePost)\b/);
       expect(src, f).not.toMatch(/update\s+"?post"?\s+set|\.update\(schema\.post\)|insert\s+into\s+"?post"?\b/i);

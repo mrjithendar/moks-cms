@@ -77,6 +77,17 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.calendar_list({"from": "2026-12-01", "to": None, "limit": 50})
     await web.calendar_add({"title": "A topic", "actor": "mcp:t"})
     await web.calendar_update(UUID, {"notes": "n", "actor": "mcp:t"})
+    # The admin MCP server's site areas (D-210): each names the grant
+    await web.mcp_posts("g", {"status": "draft", "type": None})
+    await web.mcp_post("g", {"id": UUID})
+    await web.mcp_update_post_metadata("g", UUID, {"version": 1, "title": "t"})
+    await web.mcp_mark_draft_flag_fixed("g", UUID, {"version": 1, "incomplete": True})
+    await web.mcp_backup_status("g")
+    await web.mcp_settings_groups("g")
+    await web.mcp_settings("g", "editorial")
+    await web.mcp_media_jobs("g", {"limit": 5})
+    await web.mcp_purge_cache("g", ["/"])
+    await web.mcp_users("g", {"role": None})
     await web.review_queue({"sort": "priority"})
     await web.draft_diff(UUID)
     await web.open_draft_articles(10)
@@ -175,3 +186,20 @@ async def test_web_app_errors_carry_status_and_transience() -> None:
     with pytest.raises(WebAppError) as e2:
         await web2.submit(UUID)
     assert e2.value.transient
+
+
+async def test_site_area_calls_name_the_grant() -> None:
+    """D-210: the web app checks the grant's scopes and admin itself, so every site-area call must carry it."""
+    seen: list[tuple[str, str | None]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.url.path, req.headers.get("x-mcp-grant")))
+        return httpx.Response(200, json={})
+
+    web = HttpWebApp("http://web:9465", "c" * 40, transport=httpx.MockTransport(handler))
+    await web.mcp_posts("grant-7", {})
+    await web.mcp_update_post_metadata("grant-7", UUID, {"version": 1, "title": "t"})
+    await web.mcp_purge_cache("grant-7", ["/"])
+    await web.mcp_users("grant-7", {})
+    await web.close()
+    assert len(seen) == 4 and all(g == "grant-7" for _p, g in seen)

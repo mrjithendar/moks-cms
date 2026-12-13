@@ -21,11 +21,12 @@ from app.main import memory_container
 from app.mcp import ADMIN_TOOLS, PUBLIC_TOOLS, create_edge_app
 from app.mcp.auth import MemoryTokenVerifier
 from app.mcp.common import MemoryAuditLog, RateLimiter
+from app.mcp.site_tools import SITE_ADMIN_TOOLS, SITE_WRITE_TOOLS
 from tests.conftest import ARTICLE, DRAFT, FakeOptimizationCrew, FakeWebApp, hits, settings
 
 RESOURCE = "https://jithendar.com/mcp/admin"
 FUTURE = int(time.time()) + 600
-FORBIDDEN = ("approve", "publish", "rollback", "submit", "indexnow", "sitemap")
+FORBIDDEN = ("approve", "publish", "rollback", "submit", "indexnow", "sitemap", "schedule", "delete", "trash", "restore", "ban", "role", "invite", "create_user", "password", "credential", "secret", "integration", "save_settings", "set_setting", "mcp_settings_save")
 
 
 def edge(llm: Any, web: FakeWebApp, **kw: Any) -> tuple[Any, Any, MemoryAuditLog, MemoryTokenVerifier]:
@@ -43,10 +44,11 @@ def edge(llm: Any, web: FakeWebApp, **kw: Any) -> tuple[Any, Any, MemoryAuditLog
 
 
 @contextlib.asynccontextmanager
-async def as_admin(scopes: list[str], client_id: str = "claude-connector") -> AsyncIterator[None]:
+async def as_admin(scopes: list[str], client_id: str = "claude-connector", grant: str | None = "grant-1") -> AsyncIterator[None]:
     from mcp.server.auth.provider import AccessToken
 
-    tok = auth_context_var.set(AuthenticatedUser(AccessToken(token="t", client_id=client_id, scopes=scopes, resource=RESOURCE, subject="admin-user")))
+    claims = {"grant_id": grant} if grant else None
+    tok = auth_context_var.set(AuthenticatedUser(AccessToken(token="t", client_id=client_id, scopes=scopes, resource=RESOURCE, subject="admin-user", claims=claims)))
     try:
         yield
     finally:
@@ -79,7 +81,7 @@ async def test_tool_registries_and_schemas(llm, web) -> None:
         assert {p.name for p in (await s.list_prompts()).prompts} == {"triage_review_queue", "weekly_seo_briefing", "investigate_drop", "ai_visibility_review"}
         for name, t in tools.items():
             assert t.annotations is not None and t.annotations.destructiveHint is False, name
-            assert t.annotations.readOnlyHint is (name not in ("kickoff_flow", "reject_draft", "add_review_note", "run_content_flow", "reject_news_draft", "add_calendar_topic", "update_calendar_topic")), name
+            assert t.annotations.readOnlyHint is (name not in ("kickoff_flow", "reject_draft", "add_review_note", "run_content_flow", "reject_news_draft", "add_calendar_topic", "update_calendar_topic", *SITE_WRITE_TOOLS)), name
 
 
 def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
@@ -93,12 +95,19 @@ def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
     for name in (*PUBLIC_TOOLS, *ADMIN_TOOLS):
         assert not any(w in name for w in FORBIDDEN), name
     assert "publish_flow" not in MCP_KICKOFF_ALLOWLIST and "publish_flow" not in typing.get_args(KickoffName)
+    # D-210: the site tools reach the web app only through these client methods (reads, a not-live post's metadata, a
+    # draft flag, a page purge). Nothing that trashes, deletes, manages users, saves a setting or starts a backup.
+    site_calls: set[str] = set()
     for f in pathlib.Path(__file__).parent.parent.joinpath("app", "mcp").glob("*.py"):
         tree = ast.parse(f.read_text())
         calls = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         assert not calls & {"publish", "verify", "submit", "decide", "approve"}, f
+        web_calls = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "web"}
+        assert not {a for a in web_calls if any(w in a for w in ("publish", "trash", "delete", "rollback", "submit", "role", "ban", "invite", "create_user", "save_group", "settings_save", "backup_start", "backup_run", "restore"))}, f
+        site_calls |= {a for a in web_calls if a.startswith("mcp_")}
         strs = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in ("approve", "publish_flow")}
         assert not strs, f
+    assert site_calls == {"mcp_posts", "mcp_post", "mcp_update_post_metadata", "mcp_mark_draft_flag_fixed", "mcp_backup_status", "mcp_settings_groups", "mcp_settings", "mcp_media_jobs", "mcp_purge_cache", "mcp_users"}, site_calls
 
 
 async def test_kickoff_publish_flow_from_mcp_is_rejected(llm, web) -> None:
@@ -435,3 +444,156 @@ async def test_calendar_writes_need_the_flows_scope_and_reading_needs_only_read(
         assert (await s.call_tool("add_calendar_topic", {"title": "A topic that needs a scope"})).isError
         assert (await s.call_tool("update_calendar_topic", {"item_id": "c" * 8 + "-0000-4000-8000-" + "0" * 12, "notes": "x"})).isError
     assert not [c for c in getattr(web, "calendar_calls", []) if c[0] in ("add", "update")]
+
+
+# --- D-210 (KAN-37): posts, the CMS's state and accounts. The web app re-checks the grant; these test the agent's side. --
+
+DRAFT_POST = "d" * 8 + "-0000-4000-8000-" + "0" * 12
+LIVE_POST = "e" * 8 + "-0000-4000-8000-" + "0" * 12
+SITE_SCOPES = ["seo:read", "content:read", "content:write", "cms:read", "cms:write", "users:read"]
+
+
+def test_the_agent_and_the_oauth_server_offer_the_same_scopes() -> None:
+    import re
+
+    from app.mcp.auth import SCOPES
+    from tests.moks_cms import www
+
+    src = www("src/lib/mcp-oauth/oauth.ts").read_text()
+    block = src.split("export const SCOPES = {", 1)[1].split("} as const;", 1)[0]
+    assert tuple(re.findall(r'^\s*"([a-z:]+)":', block, re.M)) == SCOPES
+    assert {"content:read", "content:write", "cms:read", "cms:write", "users:read"} <= set(SCOPES)
+
+
+async def test_site_tools_need_their_scope_each(llm, web) -> None:
+    _c, app, audit, _v = edge(llm, web)
+    calls = {
+        "list_posts": {},
+        "get_post": {"post_id": DRAFT_POST},
+        "update_post_metadata": {"post_id": DRAFT_POST, "version": 3, "title": "A new title"},
+        "mark_draft_flag_fixed": {"post_id": DRAFT_POST, "version": 3, "message": "Unsourced claim"},
+        "get_backup_status": {},
+        "list_settings_groups": {},
+        "get_settings": {"group": "editorial"},
+        "list_media_jobs": {},
+        "purge_cache": {"paths": ["/blog/x"]},
+        "list_users": {},
+    }
+    assert set(calls) == set(SITE_ADMIN_TOOLS)
+    async with as_admin(["seo:read", "seo:flows", "seo:review:reject"]), create_connected_server_and_client_session(app.state.admin) as s:
+        for name, args in calls.items():
+            r = await s.call_tool(name, args)
+            assert r.isError and "insufficient_scope" in r.content[0].text, name
+    assert not getattr(web, "site_calls", [])  # nothing reached the web app
+    assert [e["status"] for e in audit.rows] == ["forbidden"] * len(calls)
+    # read scopes do not give write tools
+    async with as_admin(["seo:read", "content:read", "cms:read", "users:read"]), create_connected_server_and_client_session(app.state.admin) as s:
+        for name in SITE_WRITE_TOOLS:
+            r = await s.call_tool(name, calls[name])
+            assert r.isError and "insufficient_scope" in r.content[0].text, name
+        assert not (await s.call_tool("list_posts", {})).isError
+    assert not [k for k, *_ in web.site_calls if k in ("metadata", "flag", "purge")]
+
+
+async def test_content_tools_read_and_change_a_draft_and_mark_text_untrusted(llm, web) -> None:
+    _c, app, audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        listed = payload(await s.call_tool("list_posts", {"status": "draft", "type": "blog", "search": "draft", "limit": 5}))
+        assert listed["count"] == 2 and "untrusted_content" in json.dumps(listed["posts"][0]["title"])
+        post = payload(await s.call_tool("get_post", {"path": "/blog/draft-post"}))
+        assert post["version"] == 3 and post["admin_url"].endswith(DRAFT_POST)
+        assert "untrusted_content" in json.dumps(post["body"]) and "untrusted_content" in json.dumps(post["draft"]["flags"][0]["message"])
+        assert post["draft"]["flags"][1]["resolved"]["label"] == "Admin"  # resolved flags are listed too
+        assert (await s.call_tool("get_post", {})).isError
+        saved = payload(await s.call_tool("update_post_metadata", {"post_id": DRAFT_POST, "version": 3, "title": "A better title", "excerpt": "Short.", "seo_title": "", "tags": ["kubernetes", "ingress"]}))
+        assert saved == {"updated": True, "changed": ["description", "seoTitle", "tags", "title"], "version": 4, "admin_url": f"https://jithendar.com/admin/posts/{DRAFT_POST}"}
+        stale = await s.call_tool("update_post_metadata", {"post_id": DRAFT_POST, "version": 3, "title": "Again"})
+        assert stale.isError and "changed since you read it" in stale.content[0].text
+        assert (await s.call_tool("update_post_metadata", {"post_id": DRAFT_POST, "version": 4})).isError  # nothing to change
+        fixed = payload(await s.call_tool("mark_draft_flag_fixed", {"post_id": DRAFT_POST, "version": 4, "message": "Unsourced claim"}))
+        assert fixed["resolved"] == 1 and fixed["admin_url"].endswith(DRAFT_POST)
+        assert (await s.call_tool("mark_draft_flag_fixed", {"post_id": DRAFT_POST, "version": 4})).isError  # message or incomplete
+        assert (await s.call_tool("mark_draft_flag_fixed", {"post_id": DRAFT_POST, "version": 4, "message": "x", "incomplete": True})).isError
+    sent = [p for k, _g, p in web.site_calls if k == "metadata"]
+    assert sent[0] == {"id": DRAFT_POST, "version": 3, "title": "A better title", "description": "Short.", "seoTitle": None, "tags": ["kubernetes", "ingress"]}
+    assert all(g == "grant-1" for _k, g, _p in web.site_calls)  # every call names the token's grant
+    assert {e["tool"] for e in audit.rows} >= {"list_posts", "get_post", "update_post_metadata", "mark_draft_flag_fixed"}
+
+
+async def test_live_posts_are_refused(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        r = await s.call_tool("update_post_metadata", {"post_id": LIVE_POST, "version": 7, "title": "Changed"})
+        assert r.isError and "live posts are edited only in the admin editor" in r.content[0].text
+        f = await s.call_tool("mark_draft_flag_fixed", {"post_id": LIVE_POST, "version": 7, "incomplete": True})
+        assert f.isError and "published" in f.content[0].text
+    assert web.posts[LIVE_POST]["title"] == "A live post" and web.posts[LIVE_POST]["version"] == 7
+    # no write tool takes a status, a date or a body: the SDK refuses them before anything reaches the web app
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        for name in ("update_post_metadata", "mark_draft_flag_fixed"):
+            assert not {p for p in tools[name].inputSchema["properties"] if p in ("status", "body", "published_at", "slug", "date")}, name
+
+
+async def test_cms_and_user_tools(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        assert payload(await s.call_tool("get_backup_status", {}))["settings"]["schedule"] == "daily"
+        groups = [g["id"] for g in payload(await s.call_tool("list_settings_groups", {}))["groups"]]
+        assert "editorial" in groups and "agent.mcp" in groups
+        ed = payload(await s.call_tool("get_settings", {"group": "editorial"}))
+        assert ed["values"]["apiKey"] == "[redacted]"
+        assert (await s.call_tool("get_settings", {"group": "nope"})).isError
+        mcp_group = payload(await s.call_tool("get_settings", {"group": "agent.mcp"}))
+        assert {f["env"] for f in mcp_group["fields"]} >= {"ADMIN_MCP_ENABLED", "MCP_ADMIN_TOOLS_OFF"}
+        assert (await s.call_tool("get_settings", {"group": "agent.nope"})).isError
+        jobs = payload(await s.call_tool("list_media_jobs", {"status": "active"}))
+        assert "untrusted_content" in json.dumps(jobs["jobs"][0]["title"])
+        pr = await s.call_tool("purge_cache", {"paths": ["/blog/x", "/blog/x", "/"]})
+        assert not pr.isError, pr.content[0].text
+        purged = payload(pr)
+        assert purged["purged"] == 2
+        assert (await s.call_tool("purge_cache", {"paths": ["https://evil.example/x"]})).isError
+        assert (await s.call_tool("purge_cache", {"paths": [f"/p{i}" for i in range(21)]})).isError  # at most 20
+        users = payload(await s.call_tool("list_users", {"role": "admin"}))
+        assert "email" not in json.dumps(users) and "leak@" not in json.dumps(users)
+        assert set(users["users"][0]) == {"id", "name", "role", "banned", "created_at", "last_sign_in_at"}
+    assert [p for k, _g, p in web.site_calls if k == "purge"] == [["/blog/x", "/"]]
+
+
+async def test_agent_secret_settings_never_show_a_value(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    from app.admin_settings import GROUPS
+
+    secret = next(((g.id, f.env) for g in GROUPS for f in g.fields if f.secret), None)
+    if secret is None:
+        pytest.skip("no secret field in the agent's settings registry")
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        g = payload(await s.call_tool("get_settings", {"group": f"agent.{secret[0]}"}))
+    row = next(f for f in g["fields"] if f["env"] == secret[1])
+    assert "value" not in row and "default" not in row and isinstance(row["set"], bool)
+
+
+async def test_a_token_without_a_grant_cannot_use_the_site_tools(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES, grant=None), create_connected_server_and_client_session(app.state.admin) as s:
+        r = await s.call_tool("list_posts", {})
+        assert r.isError and "grant" in r.content[0].text
+    assert not getattr(web, "site_calls", [])
+
+
+async def test_the_web_apps_scope_refusal_reaches_the_client(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES, grant="grant-readonly"), create_connected_server_and_client_session(app.state.admin) as s:
+        r = await s.call_tool("update_post_metadata", {"post_id": DRAFT_POST, "version": 3, "title": "Nope"})
+        assert r.isError and "insufficient_scope" in r.content[0].text
+    assert web.posts[DRAFT_POST]["version"] == 3
+
+
+async def test_site_tools_can_be_switched_off(llm, web) -> None:
+    _c, app, _audit, _v = edge(llm, web, mcp_admin_tools_off=("purge_cache", "update_post_metadata"))
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        names = {t.name for t in (await s.list_tools()).tools}
+        assert not names & {"purge_cache", "update_post_metadata"} and "get_post" in names
+        assert (await s.call_tool("purge_cache", {"paths": ["/"]})).isError  # removed from the server: unknown tool
+    assert not [k for k, *_ in getattr(web, "site_calls", []) if k == "purge"]

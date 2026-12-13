@@ -403,7 +403,7 @@ async def test_news_mcp_tools_read_run_and_reject_but_never_approve(llm: Any) ->
     async with as_admin(["seo:read", "seo:flows", "seo:review:reject"]), create_connected_server_and_client_session(app.state.admin) as s:
         names = {t.name for t in (await s.list_tools()).tools}
         assert {"list_content_flows", "get_content_flow", "get_news_run", "run_content_flow", "reject_news_draft"} <= names
-        assert not [n for n in names if "job" in n]
+        assert not [n for n in names if "job" in n and n != "list_media_jobs"]  # news jobs became content flows; media jobs are D-210
         assert not [n for n in names if "approve" in n or "publish" in n]
         flows = (await s.call_tool("list_content_flows", {})).structuredContent
         assert flows["flows"][0]["id"] == JOB and flows["admin_url"].endswith("/admin/crewai/flows")

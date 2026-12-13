@@ -92,6 +92,22 @@ site pod, Kong spreading calls over them) each limit counts per pod. The site sh
 | `add_calendar_topic(title, primary_keyword?, category?, notes?)` | seo:flows | adds a topic **without a date** (it appears under Unscheduled; nothing is drafted). Refused when a calendar item or a post has the same title |
 | `update_calendar_topic(item_id, title?, primary_keyword?, category?, notes?)` | seo:flows | edits the text of an item that is not published. No date, draft, post, owner or delete |
 
+| `list_posts(status?, type?, search?, limit?)` | content:read | posts newest saved first: path, title (untrusted), status, version, `editable_over_mcp`, `admin_url`; no bodies |
+| `get_post(post_id? \| path?)` | content:read | one post: metadata, status, version, body (untrusted, up to 120k characters), its AI draft's flags incl. resolved ones, `not_editable_because`, `admin_url` |
+| `update_post_metadata(post_id, version, title?, excerpt?, seo_title?, seo_description?, focus_keyphrase?, category?, tags?)` | content:write | the editor's save of those fields, **only for posts that are not live** (draft, in review, scheduled for later); 409 when the version is stale or the post is live. Never status, dates, slug or body |
+| `mark_draft_flag_fixed(post_id, version, message? \| incomplete?)` | content:write | D-198's Mark fixed in the admin's name, same rules |
+| `get_backup_status()` | cms:read | backup settings without secrets, latest / last successful / running operation |
+| `list_settings_groups()` / `get_settings(group)` | cms:read | the site's settings groups and the agent's (`agent.<id>`), read only, secrets `[redacted]` (an agent secret field says only `set`) |
+| `list_media_jobs(status?, kind?, limit?)` | cms:read | image and video generation jobs |
+| `purge_cache(paths)` | cms:write | the admin bar's "purge this page" for up to 20 public paths (site caches on every server, then Cloudflare) |
+| `list_users(role?, limit?)` | users:read | id, name, role, banned, created, last sign-in; **no email addresses**, passwords or sessions |
+
+The site tools (D-210, `app/mcp/site_tools.py` → `src/lib/seo-agent/callbacks-mcp.ts`) send the OAuth grant of the
+client's token (`X-MCP-Grant`); the web app checks that grant's scopes, that it is not revoked and that its user is
+still an admin, on every call. Never over MCP: publish, schedule, approve, roll back, submit, trash or delete posts,
+edit a live post, create, invite, delete or ban users or change roles, change settings, credentials, integrations or
+the MCP servers, start or restore a backup, purge everything.
+
 The calendar tools cannot set a date on purpose: in the admin, a date starts a draft (paid LLM work) and leads to a
 scheduled post, so a person does that on the calendar page (`src/lib/seo-agent/callbacks-calendar.ts`).
 
@@ -130,8 +146,10 @@ standards-based implementation inside the web app, restricted to the existing ad
   (`seo_mcp_tokens`), bound to the `/mcp/admin` resource (RFC 8707: a different `resource` is refused; the verifier
   reports the token's resource and the SDK refuses any other). Access tokens live 15 minutes; refresh tokens 30 days and
   rotate on every use; presenting a used refresh token (or a used code) revokes the whole grant. No signing keys exist.
-- **Scopes:** `seo:read`, `seo:flows`, `seo:review:reject`. `seo:read` is always included. There is no approve or
-  publish scope.
+- **Scopes:** `seo:read`, `seo:flows`, `seo:review:reject`, and since D-210 `content:read`, `content:write`,
+  `cms:read`, `cms:write`, `users:read`. `seo:read` is always included. There is no approve or publish scope, and none
+  that deletes, manages users or changes settings. A grant keeps the scopes it was given (a refresh never widens it):
+  a client connected before D-210 connects again to get the new ones.
 - **Admin only:** a grant stops working at once if its user is no longer an admin or is banned.
 - **Revocation:** AI & SEO › Settings › MCP lists connected clients (scopes, when allowed, last use) with **Revoke**;
   revocation kills every token of the grant on the next request. Kill switch: `ADMIN_MCP_ENABLED=false` (the agent's
@@ -197,6 +215,8 @@ size caps; `ask_blog`; injected instructions labelled and inert; every admin too
 and review links; per-tool scopes; kickoff rate limit and budget; safe errors; 401/403/audience over HTTP; Origin/Host
 validation; kill switches; per-IP limits. `tests/seo-v4-mcp.test.ts`: the OAuth server (metadata, PKCE,
 hashes, replay, rotation, reuse detection, demoted admin, revocation, registration and authorize validation).
+`tests/mcp-areas-callbacks.test.ts` (D-210): the site areas' routes (grant re-checked, live posts and stale versions
+refused, secrets redacted, no emails, purge limits, the file's imports and its routes pinned).
 `tests/seo-mcp-keyword-views.test.ts`: the `/data/keywords` read model for cannibalization and gaps (paging by
 limit/offset, `q`, personal-data queries dropped, the head's DataForSEO numbers, "Asked on site" on the first page) and
 every stored top result in `/data/tracked-keywords`.
