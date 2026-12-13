@@ -89,6 +89,9 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+SKIPPED_HEADER = "X-Lab-Tool-Cache"  # set to "skipped" on the cache's own 503, so the runner can tell it from a mesh 503
+
+
 class Skipped(RuntimeError):
     """The file's last upstream download failed less than skip_s ago."""
 
@@ -287,7 +290,7 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
                 path, source = cache.get_path(tool, m["arch"])
             except Skipped as e:
                 _log("tool_cache_skipped", tool=tool.name, version=tool.version, arch=m["arch"], reason=str(e)[:300])
-                self._send(503, f"{e}\n".encode())
+                self._send(503, f"{e}\n".encode(), extra={SKIPPED_HEADER: "skipped"})
                 return
             except Exception as e:
                 _log("tool_cache_failed", tool=tool.name, version=tool.version, arch=m["arch"], error=str(e)[:300])
