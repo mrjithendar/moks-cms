@@ -657,10 +657,13 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
   return { advanced, scheduled };
 }
 
-/** The worker tick (lib/scheduler.ts): undated leftovers back to Topics (D-208), preparation-time drafts, then drafted items through images, checks and policy. */
+/** The worker tick (lib/scheduler.ts): a topic for every calendar item (D-217), undated leftovers back to Topics (D-208), preparation-time drafts, then drafted items through images, checks and policy. */
 export async function editorialTick(now = new Date()): Promise<{ drafted: number; advanced: number; scheduled: number; returned: number }> {
   const db = await getDb();
   const settings = await getEditorialSettings();
+  // D-217: calendar items that reached the calendar without a topic get a linked one, so Topics lists every item.
+  const { linkCalendarTopics } = await import("./calendar-topics");
+  await linkCalendarTopics(db, now).catch((err) => log.warn("calendar items not linked to topics", { operation: "editorial_link_topics", err }));
   // D-208: undated items that were never started go back to Topics, where validation and ranking plan them.
   const { returnUndatedItems } = await import("./calendar-leftovers");
   const returned = await returnUndatedItems(db, settings, now).catch((err) => {
