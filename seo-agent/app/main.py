@@ -77,6 +77,7 @@ from .crews.report import ReportCrew
 from .embeddings import HashEmbeddings
 from .execution.kube import Kube, KubeError
 from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError, lab_run_token
+from .execution.lab_build import BuildSidecar
 from .execution.manager import ExecutionManager
 from .flows import CRON_FLOWS, SPECS, check_kickoff
 from .flows import catalogue as flow_catalogue
@@ -529,6 +530,7 @@ async def _start_execution(c: Container) -> None:
                 install_attempts=s.lab_install_attempts,
                 install_wait_s=s.lab_install_wait_s,
                 tool_cache_wake_s=s.lab_tool_cache_wake_s,
+                build_sidecar=BuildSidecar(image=s.lab_build_image, memory_limit=s.lab_build_memory_limit, state_size=s.lab_build_state_size, cpu_limit=s.lab_build_cpu_limit),
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:

@@ -1,0 +1,4 @@
+#!/bin/sh
+# docker/podman in a lab run with the build sidecar (D-239): `docker build …` runs as `buildctl build` against the
+# pod's rootless BuildKit; anything else says the lab has no container runtime. On PATH only when the sidecar is there.
+exec python3 -m app.execution.lab_build "$@"

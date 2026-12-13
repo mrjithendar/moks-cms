@@ -38,7 +38,8 @@ def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SC
     else:
         # The image's PATH (the Python base set first, D-224), with the tools this run installed in front (D-225). A
         # login shell may reset PATH from /etc/profile, so the command line restores it before the command runs.
-        lab_path = os.pathsep.join(p for p in (tools_dir, os.environ.get("PATH", "")) if p)
+        # D-239: with the build sidecar, the docker/podman shim and buildctl come first.
+        lab_path = os.pathsep.join(p for p in (os.environ.get("LAB_BUILD_PATH", ""), tools_dir, os.environ.get("PATH", "")) if p)
         env = {**os.environ, **(extra_env or {}), "PATH": lab_path, "LAB_PATH": lab_path}
         with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work:
             proc = subprocess.run(["/bin/bash", "-lc", 'PATH="$LAB_PATH"; ' + command], cwd=work, env=env, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
