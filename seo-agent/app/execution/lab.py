@@ -23,6 +23,7 @@ import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from ..metrics import LAB_SERVICE_WAKE
 from ..tools import redact
 
 if TYPE_CHECKING:
@@ -341,6 +342,9 @@ class LabManager:
         install_wait_s: float = 0.0,
         start_timeout_s: int = 0,
         failover: tuple[str, ...] = (),
+        tool_cache_wake_s: int = 0,
+        http_get: Any = None,
+        wake_poll_s: float = 1.0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -358,6 +362,35 @@ class LabManager:
         self._pending: dict[str, _PendingLab] = {}
         self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
         self._good_image = ""  # the image digest of the last run that started
+        # Scale to zero (D-237, KAN-105): KEDA reads demand() through GET /internal/lab/demand and keeps a service at
+        # one replica while a run needs it. tool_cache_wake_s > 0 = the cache may be at zero: wait (at most that long)
+        # for its /healthz before the Job is created. 0 = the cache is always on: no wait.
+        self.tool_cache_wake_s = tool_cache_wake_s
+        self._http_get = http_get or _http_get
+        self._wake_poll_s = wake_poll_s
+        self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0}
+
+    def demand(self) -> dict[str, int]:
+        """Lab runs that need each scale-to-zero service right now (KEDA's metrics-api scaler reads this)."""
+        return dict(self._demand)
+
+    async def _wake(self, service: str, health_url: str) -> dict[str, Any]:
+        """Wait until health_url answers 200, at most tool_cache_wake_s. The caller holds the service's demand."""
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        end = started + self.tool_cache_wake_s
+        while True:
+            try:
+                if await self._http_get(health_url) == 200:
+                    waited = loop.time() - started
+                    LAB_SERVICE_WAKE.labels(service=service, outcome="ready").observe(waited)
+                    return {"service": service, "ready": True, "waited_s": round(waited, 1)}
+            except Exception:  # noqa: S110 - not up yet (scaled to zero, starting)
+                pass
+            if loop.time() >= end:
+                LAB_SERVICE_WAKE.labels(service=service, outcome="timeout").observe(loop.time() - started)
+                return {"service": service, "ready": False, "waited_s": self.tool_cache_wake_s}
+            await asyncio.sleep(self._wake_poll_s)
 
     async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> PodStart:
         """Wait until the lab container starts (or the answer already came), at most start_timeout_s. Stops early when
@@ -394,6 +427,25 @@ class LabManager:
         if not self.namespace or not self.callback_base_url:
             raise LabValidationError("lab namespace or callback URL is not configured")
 
+        uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
+        if not uses_cache:
+            return await self._run_with_failover(template, mode, command, capture, run_hint)
+        self._demand["tool_cache"] += 1  # from before the wake until the run ends: KEDA's idle time starts after
+        try:
+            wake = None
+            if self.tool_cache_wake_s > 0:
+                # Before the Job: the lab command's clock starts with its pod (D-226), so a cold cache must not eat it.
+                wake = await self._wake("tool_cache", f"{self.tool_cache_url.rstrip('/')}/healthz")
+                if not wake["ready"]:
+                    log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
+            result = await self._run_with_failover(template, mode, command, capture, run_hint)
+            if wake is not None:
+                result["tool_cache_wake"] = wake
+            return result
+        finally:
+            self._demand["tool_cache"] -= 1
+
+    async def _run_with_failover(self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str) -> dict[str, Any]:
         result, start = await self._attempt(template, mode, command, capture, run_hint)
         # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
         # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
@@ -510,6 +562,17 @@ class PodStart:
     node: str = ""
     image_id: str = ""
     detail: str = ""
+
+
+async def _http_get(url: str) -> int:
+    """GET url; the status code. In a thread: the standard library client blocks."""
+    import urllib.request
+
+    def get() -> int:
+        with urllib.request.urlopen(url, timeout=3) as r:  # noqa: S310 - the in-cluster cache URL
+            return int(r.status)
+
+    return await asyncio.to_thread(get)
 
 
 async def _pod_start(kube: Any, namespace: str, job_name: str) -> PodStart:

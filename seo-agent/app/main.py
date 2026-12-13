@@ -528,6 +528,7 @@ async def _start_execution(c: Container) -> None:
                 tool_cache_url=s.lab_tool_cache_url,
                 install_attempts=s.lab_install_attempts,
                 install_wait_s=s.lab_install_wait_s,
+                tool_cache_wake_s=s.lab_tool_cache_wake_s,
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:
@@ -937,6 +938,13 @@ def create_app(container: Container | None = None) -> FastAPI:
             return await c.lab.run(mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint)
         except LabValidationError as e:
             raise HTTPException(422, str(e)) from e
+
+    @app.get("/internal/lab/demand")
+    async def internal_lab_demand(request: Request) -> dict[str, int]:
+        """KEDA's metrics-api scaler (D-237, KAN-105): how many lab runs need each scale-to-zero service now. Counts
+        only, no secrets; reachable from the keda namespace only (jithendar.com NetworkPolicy)."""
+        c = ctr(request)
+        return c.lab.demand() if c.lab is not None else {"tool_cache": 0, "emulator_pool": 0}
 
     @app.post("/internal/lab/callback/{job_id}")
     async def internal_lab_callback(job_id: str, request: Request) -> dict[str, Any]:

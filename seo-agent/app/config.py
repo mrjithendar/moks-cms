@@ -251,6 +251,8 @@ class Settings:
     # D-233: what to try, in order, when a lab pod does not start: "node" (another node), "arch" (a node of the other
     # CPU type), "digest" (the image of the last run that started). Empty = no failover. Each layer is tried once.
     lab_failover: tuple[str, ...] = ()
+    # D-237 (KAN-105): > 0 = the tool cache may be scaled to zero; wait up to this long for it before a lab Job.
+    lab_tool_cache_wake_s: int = 0
     lab_job_ttl_s: int = 60
     lab_max_commands: int = 5
     lab_max_gifs: int = 2
@@ -472,6 +474,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_k3s_ro_job_template=env.get("SEO_LAB_K3S_RO_JOB_TEMPLATE", "").strip(),
         lab_job_timeout_s=max(5, min(180, _int("SEO_LAB_JOB_TIMEOUT_SECONDS", Settings.lab_job_timeout_s, env))),
         lab_start_timeout_s=max(0, _int("SEO_LAB_START_TIMEOUT_SECONDS", Settings.lab_start_timeout_s, env)),
+        lab_tool_cache_wake_s=max(0, _int("SEO_LAB_TOOL_CACHE_WAKE_SECONDS", Settings.lab_tool_cache_wake_s, env)),
         lab_failover=tuple(x for x in (p.strip().lower() for p in env.get("SEO_LAB_FAILOVER", "").split(",")) if x in ("node", "arch", "digest")),
         lab_job_ttl_s=max(10, min(600, _int("SEO_LAB_JOB_TTL_SECONDS", Settings.lab_job_ttl_s, env))),
         lab_max_commands=max(1, min(15, _int("SEO_LAB_MAX_COMMANDS", Settings.lab_max_commands, env))),
