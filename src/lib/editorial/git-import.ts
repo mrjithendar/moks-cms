@@ -181,7 +181,7 @@ export async function afterGitUpdate(item: { id: string; draftId: string | null 
       update seo_draft_images set status = 'generated', updated_at = now()
       where draft_id = ${draftId} and status = 'inserted' and placement = 'inline' and asset_type in ('technical_diagram', 'supporting_illustration')
         and media_id is not null and src is not null`);
-    // D-226: the generated cover goes back too when the file named another one (settle sets it again).
+    // D-228: the generated cover goes back too when the file named another one (settle sets it again).
     await db.execute(sql`
       update seo_draft_images i set status = 'generated', updated_at = now()
       from post p where i.draft_id = ${draftId} and i.asset_type = 'featured_image' and i.status = 'inserted' and i.media_id is not null and i.src is not null

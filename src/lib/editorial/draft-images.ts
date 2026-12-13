@@ -142,9 +142,9 @@ export function bodyImages(body: string): { src: string; mediaId: string; sectio
  * one section (chooseSections), and none in a section that already has one.
  */
 export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null, opts: { onlyWhenNone?: boolean; newCover?: boolean } = {}): PlannedImage[] {
-  // D-226: `newCover` (a Git article) always gets a generated cover, even when its file names one.
+  // D-228: `newCover` (a Git article) always gets a generated cover, even when its file names one.
   const plan: PlannedImage[] = [{ assetType: "featured_image", placement: "featured", position: 0, section: null, ...(coverSrc && !opts.newCover ? { src: coverSrc } : {}) }];
-  // D-226: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
+  // D-228: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
   // cover when it has none); one with no images gets them as every other article does.
   const own = bodyImages(body);
   const chosen = opts.onlyWhenNone && own.length > 0 ? { infographic: [], article: [] } : chooseSections(body, settings);
@@ -400,7 +400,7 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
   const start = opts.start ?? true;
   const item = await itemFor(db, calendarId, opts.draftId ?? null);
   const keywords = keywordsOf(item.document);
-  // D-226: a Git article's generated cover replaces the one its file names.
+  // D-228: a Git article's generated cover replaces the one its file names.
   const git = item.draft_kind === GIT_DRAFT_KIND;
   let actorCache: Actor | null = null;
   const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.author_id]));

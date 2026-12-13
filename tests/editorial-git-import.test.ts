@@ -110,7 +110,7 @@ describe("a new article pushed from Git", () => {
     expect(await git.preparingFromGitCount()).toBe(0);
   });
 
-  it("always gets a generated cover, even when its file names one, and one illustration where it has no image (D-226)", async () => {
+  it("always gets a generated cover, even when its file names one, and one illustration where it has no image (D-228)", async () => {
     await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
     const hero = await mediaImage("hero.png", "A certificate");
     const cover = `featuredImage: { src: ${hero.src}, alt: A certificate, width: 1600, height: 900 }\n`;
@@ -125,7 +125,7 @@ describe("a new article pushed from Git", () => {
     expect(planned.images[0]!.status).not.toBe("inserted");
   });
 
-  it("puts the generated cover in place of the one its file names (D-226)", async () => {
+  it("puts the generated cover in place of the one its file names (D-228)", async () => {
     await images.saveImagesSettings({ articleImages: null, infographics: null }, "admin");
     const hero = await mediaImage("hero.png", "A certificate");
     const cover = `featuredImage: { src: ${hero.src}, alt: A certificate, width: 1600, height: 900 }\n`;
@@ -139,7 +139,7 @@ describe("a new article pushed from Git", () => {
     expect(p!.src).toBe(made.src);
   });
 
-  it("brings an image of its own: no diagrams or illustrations are added, only a cover is made (D-226)", async () => {
+  it("brings an image of its own: no diagrams or illustrations are added, only a cover is made (D-228)", async () => {
     await images.saveImagesSettings({ articleImages: 2, infographics: 1 }, "admin");
     const shot = await mediaImage("shot.png", "A renewal in the logs");
     const body = BODY.replace("## How cert-manager renews\n", `## How cert-manager renews\n\n![A renewal in the logs](${shot.src})\n`);

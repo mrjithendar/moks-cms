@@ -8,7 +8,9 @@ the lab runner asks this service for it:
 
 The cache downloads only the URL the list gives for that name, version and architecture, and only when the file's
 sha256 matches the list: the list is the allowlist, so a request for anything else is a 404 and nothing is fetched.
-Good files are kept in LAB_TOOL_CACHE_DIR, so an upstream outage after the first download changes nothing. Standard
+Good files are kept in LAB_TOOL_CACHE_DIR, so an upstream outage after the first download changes nothing. At start the
+cache downloads every listed cache tool for both architectures in the background (LAB_TOOL_CACHE_PREFETCH, on unless
+"0"): a lab run then never waits on the upstream download (sops, 52 MB, took about two minutes from GitHub). Standard
 library only: it runs from the lab image (`python3 -m app.tool_cache`).
 """
 
@@ -76,6 +78,22 @@ class ToolCache:
             os.replace(tmp.name, path)
             return data, "download"
 
+    def prefetch(self) -> dict[str, str]:
+        """Download every cache tool for every architecture now, one at a time. Returns "name version arch" → outcome."""
+        out: dict[str, str] = {}
+        for tool in self.cat.cache_tools():
+            for arch in ARCHES:
+                key = f"{tool.name} {tool.version} {arch}"
+                started = time.monotonic()
+                try:
+                    _, source = self.get(tool, arch)
+                    out[key] = source
+                    _log("tool_cache_prefetched", tool=tool.name, version=tool.version, arch=arch, source=source, ms=int((time.monotonic() - started) * 1000))
+                except Exception as e:  # a later request tries again
+                    out[key] = f"failed: {str(e)[:200]}"
+                    _log("tool_cache_prefetch_failed", tool=tool.name, version=tool.version, arch=arch, error=str(e)[:300])
+        return out
+
 
 def make_handler(cache: ToolCache) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
@@ -123,6 +141,8 @@ def main() -> int:
     cache = ToolCache(cat, root)
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache))  # noqa: S104 - a cluster Service in front
     _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()])
+    if (os.environ.get("LAB_TOOL_CACHE_PREFETCH") or "1").strip() != "0":
+        threading.Thread(target=cache.prefetch, name="prefetch", daemon=True).start()
     server.serve_forever()
     return 0
 

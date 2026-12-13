@@ -246,3 +246,13 @@ def test_the_settings_read_the_cache_and_install_tries() -> None:
     assert (s.lab_tool_cache_url, s.lab_install_attempts, s.lab_install_wait_s) == ("http://lab-tool-cache:8080", 3, 2.0)
     d = load_settings({})
     assert (d.lab_tool_cache_url, d.lab_install_attempts, d.lab_install_wait_s) == ("", 1, 0.0)
+
+
+def test_the_cache_prefetches_every_cache_tool_for_both_architectures(tmp_path: Path) -> None:
+    calls: list[str] = []
+    cache = ToolCache(_cat(tmp_path), tmp_path / "store", download=_downloads(calls, fail={"alttool_2.0.0_arm64"}))
+    out = cache.prefetch()
+    assert out["faketool 1.0.0 amd64"] == "download" and out["faketool 1.0.0 arm64"] == "download"
+    assert out["alttool 2.0.0 amd64"] == "download" and out["alttool 2.0.0 arm64"].startswith("failed: could not download")
+    assert cache.prefetch()["faketool 1.0.0 amd64"] == "cache"  # kept: a run never waits on the upstream download
+    assert len(calls) == 5  # four tries, then only the one that failed is fetched again
