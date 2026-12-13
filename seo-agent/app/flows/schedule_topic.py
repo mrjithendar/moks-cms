@@ -127,7 +127,7 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
                 for x in r.get(key) or []:
                     metrics.EDITORIAL_PLANNED.labels(planned_by="ranking", outcome=outcome).inc()
                     log.info("“%s” not scheduled: %s", titles.get(str(x.get("candidateId")), "")[:120], str(x.get("reason") or "")[:300], extra={"event": f"schedule_{outcome}"})
-            # D-179: with Research first on, the web app starts drafting each scheduled entry (research → draft → images).
+            # D-179, D-197: the web app starts drafting each scheduled entry (research → draft → images).
             drafting = [dict(x) for x in r.get("drafting") or []]
             for x in drafting:
                 if x.get("started"):

@@ -219,7 +219,7 @@ describe("topics a person adds or edits (D-196)", () => {
     expect(item).toMatchObject({ title: "Gateway API for ingress on k3s", category: "kubernetes" });
     expect(item!.brief).toMatchObject({ source: "manual", primaryKeyword: "gateway api vs ingress", topic: { candidateId: added.candidateId } });
     expect(String(item!.brief.notes)).toContain("Use our own cluster.");
-    // Drafting is attempted for a person's topic even with Research first off.
+    // Every scheduled topic is drafted (D-197), a person's included.
     expect(c.drafting.map((d: { calendarId: string }) => d.calendarId)).toEqual([c.scheduled[0]!.calendarId]);
   });
 
@@ -328,13 +328,16 @@ describe("schedule candidates and commit", () => {
     expect(rest).toMatchObject({ status: "new", validation_status: "valid", calendar_id: null, explanation: "Rank 4 of 4" });
     expect(Number(rest.score)).toBeCloseTo(0.75, 5);
     const [item] = rowsOf<{ title: string; fingerprint: string; post_id: string | null; pipeline_state: string; brief: Record<string, unknown> }>(await db.execute(sql`select title, fingerprint, post_id, pipeline_state, brief from seo_editorial_calendar where id = ${r.scheduled[0]!.calendarId}`));
-    expect(item).toMatchObject({ title: `${TITLES[0]}: improved`, fingerprint: `topic:${ids[0]}`, post_id: null, pipeline_state: "calendar_created" });
-    expect(item!.brief).toMatchObject({ source: "discovery", angle: "Migration checklist", audience: "Platform engineers", primaryKeyword: "kubernetes 1.36", collection: "news", assignedFlow: "new_article_flow", topic: { candidateId: ids[0], originalTitle: TITLES[0], originalSummary: "Original summary 0", description: "Improved description.", method: "weights-v1" } });
+    expect(item).toMatchObject({ title: `${TITLES[0]}: improved`, fingerprint: `topic:${ids[0]}`, pipeline_state: "calendar_created" });
+    // D-197: research first is the only path, so a scheduled topic is drafted at once (D-179). Without the SEO agent
+    // (legacy mode here) that stops at its outline post, never published.
+    expect(item!.post_id).not.toBeNull();
+    expect(item!.brief).toMatchObject({ source: "discovery", angle: "Migration checklist", audience: "Platform engineers", primaryKeyword: "kubernetes 1.36", collection: "news", assignedFlow: "content_research_agent_flow", topic: { candidateId: ids[0], originalTitle: TITLES[0], originalSummary: "Original summary 0", description: "Improved description.", method: "weights-v1" } });
     expect((item!.brief.sources as { url: string }[]).map((s) => s.url)).toEqual(["https://example.org/0", "https://kubernetes.io/blog/x"]);
     expect((await pipeline.listEvents(r.scheduled[0]!.calendarId)).map((e) => e.state).reverse()).toEqual(["topic_selected", "calendar_created"]);
-    // Nothing is drafted or published here.
+    // Nothing is written or published here: an outline post per scheduled topic, still a draft.
     expect(rowsOf(await db.execute(sql`select 1 from seo_drafts`))).toHaveLength(0);
-    expect(rowsOf(await db.execute(sql`select 1 from post`))).toHaveLength(0);
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from post`)).map((p) => p.status)).toEqual(["draft", "draft"]);
   });
 
   it("never schedules a topic twice when two runs commit at once, and a retry finds it done", async () => {

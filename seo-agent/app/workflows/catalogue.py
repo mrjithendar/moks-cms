@@ -32,7 +32,8 @@ def _after_research(run: Mapping[str, Any]) -> dict[str, Any] | None:
     if out.get("outcome") != "research_complete":
         return None
     rid = (out.get("result") or {}).get("research_id")
-    return {**_draft_ids(run), **({"research_id": rid} if rid else {})}
+    fb = (run.get("inputs") or {}).get("feedback")  # D-197: Improve / Regenerate: the writer revises the current draft
+    return {**_draft_ids(run), **({"research_id": rid} if rid else {}), **({"feedback": fb} if fb else {})}
 
 
 def _after_draft(run: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -45,13 +46,13 @@ def _after_draft(run: Mapping[str, Any]) -> dict[str, Any] | None:
 _RESEARCH_DRAFTING = (
     WorkflowDefinition(
         "content_research_agent_flow",
-        version="1",
+        version="2",  # D-197: feedback
         description="Researches a calendar topic and stores a research brief; writes no article.",
         credentials=frozenset({"llm", "rag"}),
     ),
     WorkflowDefinition(
         "draft_topic_flow",
-        version="1",
+        version="2",  # D-197: feedback revises the current draft
         description="Writes a calendar article from its research brief and saves it into the item's draft post.",
         credentials=frozenset({"llm"}),  # the writer reads the brief and the site through the web app, not moks-rag
         after=(EventTrigger("content_research_agent_flow", inputs=_after_research),),

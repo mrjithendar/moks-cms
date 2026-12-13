@@ -169,7 +169,6 @@ NEWS_JOB_CONSECUTIVE_FAILURES = Gauge("news_job_consecutive_failures", "Consecut
 # Editorial automation (moks-cms D-150 to D-157). Fixed label sets; a run pod's counts reach the manager (D-114).
 EDITORIAL_TOPIC_SOURCES = {"x_trend", "x_search", "news", "gsc_gap", "content_idea", "dataforseo"}
 EDITORIAL_TOPICS_FOUND = Counter("seo_editorial_topics_found_total", "Topics a discovery run stored, by source (a topic found in several places counts once for each).", ["source"], registry=REGISTRY)
-EDITORIAL_RESEARCH_GATE = Counter("seo_editorial_research_gate_total", "Research checks before writing (each attempt), by result: passed, insufficient, exempt (first-hand article or revision).", ["result"], registry=REGISTRY)
 EDITORIAL_TOPIC_RESEARCH = Counter("seo_editorial_topic_research_total", "Topics validate_calendar_topic_flow decided (D-178), by outcome: valid, invalid, held, failed.", ["outcome"], registry=REGISTRY)
 EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Topics schedule_topic_flow tried to put on the calendar (D-178), by planned_by (ranking) and outcome (scheduled, no_slot, skipped).", ["planned_by", "outcome"], registry=REGISTRY)
 EDITORIAL_SOURCE_RUNS = Counter("seo_editorial_discovery_source_total", "Topic sources find_content_topics_flow asked (D-178), by source and status: succeeded, empty, failed, skipped (off), not_due.", ["source", "status"], registry=REGISTRY)

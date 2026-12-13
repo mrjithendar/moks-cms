@@ -233,9 +233,9 @@ async def test_required_inputs_and_defaults(crews: Crews) -> None:
 
 
 async def test_a_code_crew_runs_in_a_step_with_the_tools_that_need_no_article(crews: Crews) -> None:
-    c, _ = container(flow({"kind": "crew", "crew": "editorial", "inputs": {}, "save_as": "out"}))
+    c, _ = container(flow({"kind": "crew", "crew": "promotion", "inputs": {}, "save_as": "out"}))
     fr = await go(c)
-    assert fr["status"] == "succeeded" and crews.calls[0]["crew"] == "editorial"
+    assert fr["status"] == "succeeded" and crews.calls[0]["crew"] == "promotion"
     assert all(t in cc.CUSTOM_TOOLS for tools in crews.calls[0]["tools"] for t in tools)
 
 
@@ -302,10 +302,13 @@ def test_every_flow_has_catalogue_metadata_and_categories_never_decide_how_it_ru
 
 def test_crew_as_spec_endpoint(web: FakeWebApp) -> None:
     with TestClient(create_app(memory_container(settings(), llm=None, web=web))) as client:
-        r = client.post("/crews/editorial/as-spec", headers=AUTH, json={"key": "editorial_copy", "label": "Editorial (copy)"})
+        r = client.post("/crews/promotion/as-spec", headers=AUTH, json={"key": "promotion_copy", "label": "Promotion (copy)"})
         assert r.status_code == 200, r.text
-        assert r.json()["spec"]["key"] == "editorial_copy" and r.json()["spec"]["label"] == "Editorial (copy)"
-        assert client.post("/crews/editorial/as-spec", headers=AUTH, json={"key": "report"}).status_code == 422
+        assert r.json()["spec"]["key"] == "promotion_copy" and r.json()["spec"]["label"] == "Promotion (copy)"
+        assert client.post("/crews/promotion/as-spec", headers=AUTH, json={"key": "report"}).status_code == 422
+        # The removed Editorial crew (D-197): nothing to copy, and its key stays reserved.
+        assert client.post("/crews/editorial/as-spec", headers=AUTH, json={"key": "x_y"}).status_code == 404
+        assert client.post("/crews/promotion/as-spec", headers=AUTH, json={"key": "editorial"}).status_code == 422
         assert client.post("/crews/nope/as-spec", headers=AUTH, json={"key": "x_y"}).status_code == 404
         crews_ = client.get("/crews", headers=AUTH).json()["items"]
         assert {c["crew"]: c["categories"] for c in crews_}["report"] == ["seo"]

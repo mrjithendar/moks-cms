@@ -407,7 +407,7 @@ class HttpWebApp:
         return await self._req("POST", "/news/drafts", json=body, timeout=120)
 
     async def news_schedule_calendar(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Add a discovered news topic to the Editorial Calendar with a schedule and trigger new_article_flow."""
+        """Add a discovered news topic to the Editorial Calendar with a schedule; the calendar drafts it research-first (D-197)."""
         return await self._req("POST", "/news/schedule-calendar", json=body, timeout=120)
 
     async def jobs_draft_ideas(self, body: dict[str, Any]) -> dict[str, Any]:

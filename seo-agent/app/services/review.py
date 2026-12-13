@@ -45,7 +45,9 @@ async def decide(runner: FlowRunner, web: Any, draft_id: str, decision: str, *, 
 
     approve    → publish_flow with the approval the web app just recorded (it re-checks it before publishing)
     reject     → cancel any drafting run for the draft; close the draft (idempotent in the web app)
-    regenerate → a new drafting run (optimize_article_flow or new_article_flow) with the reviewer's feedback
+    regenerate → a new drafting run with the reviewer's feedback: optimize_article_flow for an optimisation draft;
+                 content_research_agent_flow for a new-article (calendar) draft, which researches again and has
+                 draft_topic_flow revise the current draft (D-197)
     """
     draft_id = check_uuid(draft_id, "draft id")
     if decision == "approve":
@@ -64,7 +66,7 @@ async def decide(runner: FlowRunner, web: Any, draft_id: str, decision: str, *, 
         await runner.cancel_for_draft(draft_id, DRAFTING_FLOWS)
         fb = (feedback or "The reviewer asked for a fresh set of changes.")[:2000]
         if d.get("kind") == "new_article":
-            return await runner.kickoff("new_article_flow", {"draft_id": draft_id, "calendar_id": d["calendarId"], "article_id": d.get("articleId"), "feedback": fb}, triggered_by="manual", actor=actor)
+            return await runner.kickoff("content_research_agent_flow", {"draft_id": draft_id, "calendar_id": d["calendarId"], "article_id": d.get("articleId"), "feedback": fb}, triggered_by="manual", actor=actor)
         return await runner.kickoff("optimize_article_flow", {"draft_id": draft_id, "article_id": d["articleId"], "recommendation_ids": d.get("recommendationIds") or [], "feedback": fb, "trigger": "regenerate"}, triggered_by="manual", actor=actor)
     raise RunError(400, "decision must be approve, reject or regenerate")
 
@@ -90,7 +92,7 @@ async def check_mcp_draft(web: Any, flow_name: str, inputs: dict[str, Any]) -> N
     new = status == "generating" and not d.get("generatedAt")
     if not (new or status == "generation_failed"):
         raise ContentError(f"this draft is {status.replace('_', ' ') or 'not available'}; from MCP only a new draft or one whose generation failed can be (re)drafted. Regenerate it from the review page instead.")
-    kind = "new_article" if flow_name == "new_article_flow" else "optimize"
+    kind = "optimize" if flow_name == "optimize_article_flow" else "new_article"
     if (d.get("kind") or "optimize") != kind:
         raise ContentError(f"this draft is not a {kind} draft")
     if kind == "optimize" and inputs.get("article_id") and str(inputs["article_id"]).lower() != str(d.get("articleId") or "").lower():

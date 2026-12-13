@@ -49,7 +49,7 @@ from pydantic import (
 )
 
 from .common import AgentDef
-from .config import CREW_IDS, MODEL_RE, PLACEHOLDER, render
+from .config import CREW_IDS, MODEL_RE, PLACEHOLDER, RETIRED_CREW_IDS, render
 
 # The tools a custom crew's agent may hold: read-only, and usable without a fixed article or a news run (so not
 # gsc_queries_for_page, which needs the article being optimised, nor the News Desk's tools). app/tools ALLOWED_TOOLS.
@@ -136,6 +136,8 @@ class CustomCrewSpec(BaseModel):
         # A code crew's own key is allowed only when this service materializes it (a flow step running a code crew).
         if v in CREW_IDS and not (info.context or {}).get("code_crew"):
             raise ValueError(f"{v} is the key of a crew defined in code; pick another key")
+        if v in RETIRED_CREW_IDS:
+            raise ValueError(f"{v} is the key of a crew that was removed (its old skills and runs still name it); pick another key")
         return v
 
     @field_validator("inputs", mode="before")

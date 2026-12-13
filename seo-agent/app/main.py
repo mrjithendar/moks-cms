@@ -71,7 +71,6 @@ from .ask import AskService, MemoryAskLog, PgAskLog
 from .ask_runtime import PgAskRuntime, StaticAskRuntime
 from .config import Settings, load_secret_files, load_settings
 from .crews import config as crew_config
-from .crews.editorial import EditorialCrew
 from .crews.optimization import OptimizationCrew
 from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
@@ -222,7 +221,6 @@ class Container:
 def _crews(deps: Deps) -> None:
     s, llm, web, ret = deps.settings, deps.llm, deps.web, deps.retriever
     deps.optimization_crew = deps.optimization_crew or (lambda: OptimizationCrew(s, llm, web, ret))
-    deps.editorial_crew = deps.editorial_crew or (lambda: EditorialCrew(s, llm, web, ret))
     deps.report_crew = deps.report_crew or (lambda: ReportCrew(s, llm, web, ret))
     deps.promotion_crew = deps.promotion_crew or (lambda: PromotionCrew(s, llm, web, ret))
 

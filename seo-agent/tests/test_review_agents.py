@@ -13,51 +13,30 @@ import httpx
 import pytest
 
 from app.crews.common import CrewBudgetExceeded, CrewCancelled, CrewRun, feedback_section, long_output_tokens
-from app.crews.editorial import NOTE_CLAIM, NOTES_RULE, EditorialCrew, code_blocks_of, extract_editor_notes, merge_flags, split_review
 from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, CallSpec, FakeLlm, InvalidOutput, MemorySpendStore, Usage, UsageLedger
 from app.main import memory_container
 from app.mcp.common import CLIENT_IP, Guard, RateLimiter, guarded
-from app.schemas import FactCheckFlag
 from app.services import review
 from app.services.content import ContentError
 from app.webapp import HttpWebApp, WebAppError
 from tests.conftest import ARTICLE, CALENDAR, DRAFT, FakeOptimizationCrew, FakeWebApp, hits, settings
-
-BRIEF = {"title": "Rotating cert-manager certificates", "outline": ["Why rotate", "How"], "styleGuide": "Sentence case headings."}
-REVIEWED = "## Why rotate\n\nCertificates expire.\n\n```bash\nkubectl get certificate -A\n```"
-META = json.dumps(
-    {
-        "title": "Rotate cert-manager certificates safely",
-        "slug_suggestion": "rotate-cert-manager-certificates",
-        "meta_description": "How cert-manager renews certificates, how to force a rotation, and how to verify the new certificate is served by your ingress.",
-        "outline": ["Why rotate"],
-        "sources": [],
-        "fact_check_flags": [],
-        "internal_links": [],
-        # A body the editor emits anyway is ignored: the reviewed body is the one that ships.
-        "body_mdx": "## Rewritten after review\n\nUnchecked text.",
-    }
-)
+from tests.test_crews import opt_script, run_opt
 
 
 def final(text: str) -> str:
     return f"Thought: I now know the final answer\nFinal Answer: {text}"
 
 
-def editorial_script(review: str = REVIEWED + "\n\nNEEDS_FACT_CHECK:\n- cert-manager renews at 2/3 of lifetime | no source fetched") -> list[str]:
-    return [final("Notes: cert-manager renews certificates."), final("## Why rotate\n\nDraft body."), final(review), final(META)]
-
-
-def crew_with(llm: FakeLlm, web: FakeWebApp, **kw: Any) -> EditorialCrew:
-    return EditorialCrew(settings(**kw), llm, web, MemoryRetriever(hits()))
+# The generic crew tests run on the Optimization crew (analyst → editor → reviewer) since the Editorial crew went (D-197).
+OPT_INPUTS = {"article_id": ARTICLE, "draft_id": DRAFT, "recommendation_ids": ["r1"]}
 
 
 # --- 1. cancellation -------------------------------------------------------------------------------------------------
 
 
 async def test_a_cancelled_crew_run_stops_making_llm_calls(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *editorial_script())
+    llm.queue("draft", *opt_script(with_tool=False))
     started: list[float] = []
     ev = asyncio.Event()
     orig = llm.text
@@ -69,7 +48,7 @@ async def test_a_cancelled_crew_run_stops_making_llm_calls(llm: FakeLlm, web: Fa
         return await orig(spec)
 
     llm.text = slow  # type: ignore[method-assign]
-    task = asyncio.create_task(crew_with(llm, web).run(BRIEF))
+    task = asyncio.create_task(run_opt(llm, web))
     await asyncio.wait_for(ev.wait(), 10)
     task.cancel()  # what FlowRunner.cancel / cancel_for_draft / the runner's wall clock do to the flow task
     with pytest.raises(asyncio.CancelledError):
@@ -79,7 +58,7 @@ async def test_a_cancelled_crew_run_stops_making_llm_calls(llm: FakeLlm, web: Fa
 
 
 async def test_runner_cancel_stops_the_crew_of_a_drafting_run(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *editorial_script())
+    llm.queue("draft", *opt_script(with_tool=False))
     started: list[str] = []
     ev = asyncio.Event()
     orig = llm.text
@@ -92,11 +71,11 @@ async def test_runner_cancel_stops_the_crew_of_a_drafting_run(llm: FakeLlm, web:
 
     llm.text = slow  # type: ignore[method-assign]
     c = memory_container(settings(), llm=llm, web=web, retriever=MemoryRetriever(hits()))
-    r = await c.runner.kickoff("new_article_flow", {"calendar_id": CALENDAR, "draft_id": DRAFT})
+    r = await c.runner.kickoff("optimize_article_flow", OPT_INPUTS)
     await asyncio.wait_for(ev.wait(), 10)
-    assert await c.runner.cancel_for_draft(DRAFT, ("new_article_flow",)) == [r["run_id"]]
+    assert await c.runner.cancel_for_draft(DRAFT, ("optimize_article_flow",)) == [r["run_id"]]
     await asyncio.sleep(1.5)
-    assert started == ["researcher"] and (await c.store.get(r["run_id"]))["status"] == "cancelled"
+    assert started == ["analyst"] and (await c.store.get(r["run_id"]))["status"] == "cancelled"
 
 
 def test_a_cancelled_crew_run_refuses_calls_and_cancels_in_flight_futures() -> None:
@@ -111,19 +90,7 @@ def test_a_cancelled_crew_run_refuses_calls_and_cancels_in_flight_futures() -> N
         run.check()
 
 
-# --- 2. truncation, output caps, body assembly -----------------------------------------------------------------------
-
-
-async def test_the_body_is_the_reviewed_body_and_the_seo_editor_returns_metadata_only(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *editorial_script())
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "completed"
-    assert r.draft.title.startswith("Rotate") and r.draft.body_mdx == REVIEWED  # not the editor's rewrite
-    assert [(b.lang, b.code) for b in r.draft.code_blocks] == [("bash", "kubectl get certificate -A")]
-    assert [f.claim for f in r.draft.fact_check_flags] == ["cert-manager renews at 2/3 of lifetime"]  # from the review
-    by_agent = {s.agent: s.max_tokens for s in llm.calls}
-    assert by_agent == {"researcher": 8192, "writer": 16_000, "reviewer": 16_000, "seo_editor": 4096}
-    assert "Do NOT include the article body" in llm.calls[3].user
+# --- 2. truncation, output caps --------------------------------------------------------------------------------------
 
 
 def test_long_output_cap_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,156 +102,14 @@ def test_long_output_cap_is_configurable(monkeypatch: pytest.MonkeyPatch) -> Non
 
 async def test_a_truncated_answer_is_an_error_not_a_short_draft(llm: FakeLlm, web: FakeWebApp) -> None:
     truncated = InvalidOutput("stop_reason=max_tokens", Usage("claude-sonnet-5-5", 100, 16_000))  # e.g. llm.Truncated
-    llm.queue("crew", final("Notes."), truncated, *editorial_script()[2:])
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "incomplete" and r.draft.incomplete and "max_tokens" in (r.draft.incomplete_reason or "")
-    assert len(llm.calls) == 2  # nothing after the truncated writer answer
+    llm.queue("draft", final("The page ranks 6.2."), truncated, *opt_script(with_tool=False)[2:])
+    r = await run_opt(llm, web)
+    assert r.status == "incomplete" and "max_tokens" in (r.reason or "")
+    assert len(llm.calls) == 2  # nothing after the truncated editor answer
     assert r.tokens >= 16_100  # the truncated call's usage is counted
 
 
-def test_split_review() -> None:
-    body, flags = split_review("```mdx\n## A\n\nText.\n```\n\n**needs_fact_check**:\n- flag one | why\n- none")
-    assert body == "## A\n\nText." and [(f.claim, f.reason) for f in flags] == [("flag one", "why")]
-    assert split_review("## A\n\nneeds_fact_check: none") == ("## A", [])
-    assert [b.lang for b in code_blocks_of("```\nx\n```\n```yaml\na: 1\n```")] == ["text", "yaml"]
-
-
-def test_split_review_wrapped_body() -> None:
-    # The reviewer ignored the marker format: a preamble, the body in an ```mdx fence, then a notes heading.
-    wrapped = "## Corrected MDX body\n\nNotes on the edits.\n\n```mdx\nIntro.\n\n## A\n\n```bash\nls\n```\n\nEnd.\n```\n\n## needs_fact_check items\n\n- claim | why\n"
-    body, flags = split_review(wrapped)
-    assert body == "Intro.\n\n## A\n\n```bash\nls\n```\n\nEnd."
-    assert [(f.claim, f.reason) for f in flags] == [("claim", "why")]
-    # Cut off inside the wrapper (token cap): keep everything after the opening fence, inner code blocks intact.
-    cut = "## Corrected MDX body\n\nNotes.\n\n```mdx\nIntro.\n\n```bash\nls\n```\n\n## Command reference"
-    assert split_review(cut)[0] == "Intro.\n\n```bash\nls\n```\n\n## Command reference"
-    assert split_review("## Corrected body\n\n## A\n\nText.")[0] == "## A\n\nText."
-
-
-def test_split_review_keeps_a_shell_pipe_in_the_claim() -> None:
-    rest = (
-        "## A\n\nNEEDS_FACT_CHECK:\n"
-        "- `ps -eo pid,stat,wchan:20,cmd \\| awk '$2 ~ /^D/'` | ps(1) not retrievable\n"
-        "- `dmesg | tail` shows the OOM kill | no source\n"
-        "- ps -ef | grep x | unbalanced `backtick\n"
-        "- a claim with no reason\n"
-    )
-    assert [(f.claim, f.reason) for f in split_review(rest)[1]] == [
-        ("`ps -eo pid,stat,wchan:20,cmd | awk '$2 ~ /^D/'`", "ps(1) not retrievable"),
-        ("`dmesg | tail` shows the OOM kill", "no source"),
-        ("ps -ef | grep x", "unbalanced `backtick"),
-        ("a claim with no reason", "the technical reviewer could not verify this against a source"),
-    ]
-
-
-async def test_the_seo_editors_copy_of_a_review_flag_is_listed_once(llm: FakeLlm, web: FakeWebApp) -> None:
-    # The reviewer reconciles flags cleanly (no duplicate copies from the SEO editor, which outputs SeoMetadata only).
-    review = json.dumps(
-        {
-            "edits": [],
-            "fact_check_flags": [
-                {"claim": "Boot chain (UEFI → GRUB 2 → systemd), and the diagram", "reason": "no boot docs", "severity": "warning"},
-                {"claim": "Boot chain (UEFI -> GRUB 2 -> systemd) and the diagram", "reason": "no boot docs", "severity": "warning"},
-                {"claim": "`systemctl daemon-reload` is required", "reason": "systemctl(1) not retrieved", "severity": "warning"},
-                {"claim": "systemctl daemon-reload is required", "reason": "systemctl(1) not retrieved", "severity": "warning"},
-                {"claim": "`/blog/guide` is published", "reason": "It is a draft. Confirm it before linking.", "severity": "warning"},
-                {"claim": "`lsof +L1` lists deleted files", "reason": "no lsof docs", "severity": "warning"},
-            ],
-        }
-    )
-    meta = json.loads(META)
-    llm.queue("crew", final("Notes."), final(REVIEWED), final(review), final(json.dumps(meta)))
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "completed"
-    assert [(f.claim, f.reason, f.severity) for f in r.draft.fact_check_flags] == [
-        ("Boot chain (UEFI → GRUB 2 → systemd), and the diagram", "no boot docs", "warning"),
-        ("`systemctl daemon-reload` is required", "systemctl(1) not retrieved", "warning"),
-        ("`/blog/guide` is published", "It is a draft. Confirm it before linking.", "warning"),
-        ("`lsof +L1` lists deleted files", "no lsof docs", "warning"),
-    ]
-
-
-def test_merge_flags_keeps_flags_that_share_a_claim_but_not_a_reason() -> None:
-    note = "Note left in the draft"
-    w = lambda c, r, s="warning": FactCheckFlag(claim=c, reason=r, severity=s)  # noqa: E731
-    merged = merge_flags([w(note, "capture real output"), w(note, "confirm the link"), w("`x` is set", "no source")], [w("x is set", "No source. Check the man page.", "error"), w(note, "Capture real output.")])
-    assert [(f.claim, f.reason, f.severity) for f in merged] == [
-        (note, "capture real output", "warning"),
-        (note, "confirm the link", "warning"),
-        ("`x` is set", "No source. Check the man page.", "error"),
-    ]
-
-
 # The note a writer put at the top of a real draft (2026-11-18): the site renders plain Markdown, so it was printed.
-OWNER_NOTE = (
-    "{/* TODO(owner): Draft for editorial review. Sources and checks: (1) Every technical claim here comes from "
-    "/blog/devops-interview-preparation-guide. Verify each claim against the man pages before publishing. (2) The worked "
-    "example has no captured output. Run each command on a throwaway VM and paste the real output. (3) Confirm "
-    "/blog/devops-interview-preparation-guide is published. */}"
-)
-
-
-def test_editor_notes_leave_the_body_and_become_flags() -> None:
-    body = f"{OWNER_NOTE}\n\nIntro.\n\n## A\n\nText <!-- check this number --> here.\n\n<Todo>add the kernel version</Todo>\n\nEnd."
-    clean, flags = extract_editor_notes(body)
-    assert clean == "Intro.\n\n## A\n\nText  here.\n\nEnd."  # the emptied paragraph leaves no blank-line run
-    assert "TODO" not in clean and "{/*" not in clean and "<!--" not in clean and "Todo" not in clean
-    assert [f.claim for f in flags] == [NOTE_CLAIM] * 5 and all(f.severity == "warning" for f in flags)
-    reasons = [f.reason for f in flags]
-    assert reasons[0].startswith("Every technical claim") and reasons[1].startswith("The worked example") and reasons[2].startswith("Confirm")
-    assert reasons[3:] == ["check this number", "add the kernel version"]  # the "Sources and checks:" lead-in is dropped
-
-
-def test_editor_notes_never_touch_code() -> None:
-    body = "Comment JSX with `{/* like this */}`.\n\n```jsx\n{/* a real JSX comment */}\n<App />\n```\n\n~~~html\n<!-- kept -->\n~~~"
-    assert extract_editor_notes(body) == (body, [])
-    # Only notes outside code go; the fence after the note is untouched.
-    clean, flags = extract_editor_notes("{/* TODO: verify */}\n\n```jsx\n{/* kept */}\n```")
-    assert clean == "```jsx\n{/* kept */}\n```" and [f.reason for f in flags] == ["verify"]
-
-
-def test_other_note_shapes_leave_the_body() -> None:
-    body = (
-        "Intro.\n\n{ /* TODO(owner): spaced comment */ }\n\nTODO(owner): capture the real output\n\n"
-        "> **TODO:** confirm the link\n\n- FIXME(owner): pin the version\n\nRun it [TODO(owner): add the flag] now.\n\n"
-        "{/* TODO(owner): never closed\nstill the note\n\n## A\n\nText.\n\n<!-- also never closed\n\n{/* closed */}\n\n## B\n\nKept."
-    )
-    clean, flags = extract_editor_notes(body)
-    assert clean == "Intro.\n\nRun it  now.\n\n## A\n\nText.\n\n## B\n\nKept."
-    assert [f.reason for f in flags] == ["spaced comment", "capture the real output", "confirm the link", "pin the version", "add the flag", "never closed still the note", "also never closed", "closed"]
-    # Prose that only mentions a TODO, and TODO lines inside code, stay.
-    kept = "Leave a TODO: marker for later.\n\n```python\n# TODO(owner): kept\n```\n\nSee `TODO(owner):` above."
-    assert extract_editor_notes(kept) == (kept, [])
-
-
-def test_many_editor_notes_are_capped() -> None:
-    clean, flags = extract_editor_notes("\n\n".join(f"<!-- note {i} -->" for i in range(14)) + "\n\nText.")
-    assert clean == "Text." and len(flags) == 10 and flags[-1].reason.startswith("5 more notes")
-
-
-def test_split_review_skips_a_second_marker_line() -> None:
-    body, flags = split_review("## A\n\nText.\n\nNEEDS_FACT_CHECK:\n- writer item | why\nNEEDS_FACT_CHECK:\n- reviewer item | why")
-    assert body == "## A\n\nText." and [f.claim for f in flags] == ["writer item", "reviewer item"]
-
-
-async def test_a_note_the_reviewer_left_in_the_body_is_moved_to_the_flags(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *editorial_script(f"{OWNER_NOTE}\n\n{REVIEWED}\n\nNEEDS_FACT_CHECK:\n- none"))
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "completed" and r.draft.body_mdx == REVIEWED
-    assert [f.claim for f in r.draft.fact_check_flags] == [NOTE_CLAIM] * 3
-    _research, write, review, _seo = (c.user for c in llm.calls)
-    assert NOTES_RULE in write and "remove any editor note left in the body" in review and "fact_check_flags" in review
-
-
-async def test_without_a_review_the_writer_notes_become_flags(llm: FakeLlm, web: FakeWebApp) -> None:
-    truncated = InvalidOutput("stop_reason=max_tokens", Usage("claude-sonnet-5-5", 100, 16_000))
-    llm.queue("crew", final("Notes."), final(f"{OWNER_NOTE}\n\n## Why rotate\n\nDraft body.\n\nNEEDS_FACT_CHECK:\n- renew window | no source"), truncated)
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "incomplete" and r.draft.body_mdx == "## Why rotate\n\nDraft body."
-    claims = [f.claim for f in r.draft.fact_check_flags]
-    assert claims[0] == "renew window" and "whole article" in claims and claims.count(NOTE_CLAIM) == 3
-
-
 # --- 3. publish idempotency ------------------------------------------------------------------------------------------
 
 
@@ -398,7 +223,7 @@ async def test_mcp_drafting_kickoff_only_for_new_or_failed_drafts(web: FakeWebAp
     web.drafts[DRAFT] = {"status": "generating"}
     await review.check_mcp_draft(web, "optimize_article_flow", opt)
     with pytest.raises(ContentError, match="not a new_article draft"):
-        await review.check_mcp_draft(web, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
+        await review.check_mcp_draft(web, "content_research_agent_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
     with pytest.raises(ContentError, match="article_id"):
         await review.check_mcp_draft(web, "optimize_article_flow", {"article_id": "44444444-4444-4444-8444-444444444444", "draft_id": DRAFT})
     await review.check_mcp_draft(web, "gsc_sync_flow", {})  # non-drafting flows are not checked
@@ -426,29 +251,29 @@ async def test_mcp_feedback_reaches_the_crew_as_untrusted_data(llm: FakeLlm, web
 
 
 async def test_budget_stop_keeps_the_crews_spend_on_the_run(web: FakeWebApp) -> None:
-    # The researcher's call goes through; LiteLLM refuses the writer's (its budget is used up: BudgetExceeded).
+    # The analyst's call goes through; LiteLLM refuses the editor's (its budget is used up: BudgetExceeded).
     refused = [BudgetExceeded("litellm_team", "LiteLLM refused the call: the budget of the jithendar.com team is used up.")] * 10
     llm = FakeLlm(UsageLedger(MemorySpendStore()))
-    llm.queue("crew", editorial_script()[0], *refused)
+    llm.queue("draft", opt_script(with_tool=False)[0], *refused)
     with pytest.raises(CrewBudgetExceeded) as e:
-        await crew_with(llm, web).run(BRIEF)
+        await run_opt(llm, web)
     assert e.value.tokens == 1500 and e.value.cost_usd > 0
 
     llm2 = FakeLlm(UsageLedger(MemorySpendStore()))
-    llm2.queue("crew", editorial_script()[0], *refused)
+    llm2.queue("draft", opt_script(with_tool=False)[0], *refused)
     c = memory_container(settings(), llm=llm2, web=web, retriever=MemoryRetriever(hits()))
-    r = await c.runner.kickoff("new_article_flow", {"calendar_id": CALENDAR, "draft_id": DRAFT})
+    r = await c.runner.kickoff("optimize_article_flow", OPT_INPUTS)
     done = await c.runner.wait(r["run_id"], 30)
     assert done["status"] == "paused_budget" and done["tokens"] == 1500 and done["cost_usd"] > 0
 
 
 async def test_crew_calls_carry_the_run_id_and_the_agent(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *editorial_script())
+    llm.queue("draft", *opt_script(with_tool=False))
     c = memory_container(settings(), llm=llm, web=web, retriever=MemoryRetriever(hits()))
-    r = await c.runner.kickoff("new_article_flow", {"calendar_id": CALENDAR, "draft_id": DRAFT})
+    r = await c.runner.kickoff("optimize_article_flow", OPT_INPUTS)
     await c.runner.wait(r["run_id"], 60)
     assert {s.run_id for s in llm.calls} == {r["run_id"]}
-    assert [s.agent for s in llm.calls] == ["researcher", "writer", "reviewer", "seo_editor"]
+    assert [s.agent for s in llm.calls] == ["analyst", "editor", "reviewer"]
 
 
 # --- 8. public MCP per-client daily cap --------------------------------------------------------------------------------

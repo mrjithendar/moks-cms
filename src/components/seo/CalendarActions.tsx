@@ -148,7 +148,7 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
             <textarea className={`${input} min-h-20 py-2`} maxLength={1500} value={asks} onChange={(e) => setAsks(e.target.value)} placeholder="e.g. add a troubleshooting section, verify kubectl output against the cluster, shorten the introduction" />
           </label>
           <p className="text-xs text-fg-subtle">
-            The agent considers your comments together with previous notes, rewrites the article via <code className="font-mono">new_article_flow</code>, and generates a featured image if missing.
+            The agent researches the topic again with your comments and previous notes (<code className="font-mono">content_research_agent_flow</code>), revises the article from that research (<code className="font-mono">draft_topic_flow</code>) and adds any missing images.
             {item.targetDate ? " Once the regenerated draft is ready, it will auto-schedule for its planned publish slot." : ""}
           </p>
           <div className="flex flex-wrap gap-2">

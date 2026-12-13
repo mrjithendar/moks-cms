@@ -1,5 +1,5 @@
 """Tests for article drafting improvements (allowlist, tool caching, cannibalization, patch reviewer, slimmer SEO editor)
-and ephemeral lab verification (k3s-ro sanitizer, redaction, Job builder, LabManager, verify_and_capture step)."""
+and ephemeral lab verification (k3s-ro sanitizer, redaction, Job builder, LabManager, draft_topic_flow's verify step)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pytest
 
 from app import site_context
 from app.config import DEFAULT_DOCS_ALLOWLIST
-from app.crews.editorial import apply_review_patch
 from app.execution.lab import (
     LabManager,
     LabValidationError,
@@ -22,7 +21,7 @@ from app.execution.lab import (
     strip_verify_fence_attrs,
     validate_k3s_ro_command,
 )
-from app.flows.new_article import NewArticleFlow
+from app.flows.draft_topic import DraftTopicFlow
 from app.index import MemoryRetriever
 from app.moks_rag import RagChunk
 from app.schemas import NewArticleDraft
@@ -121,32 +120,6 @@ async def test_cannibalization_matches_hyphenated_titles() -> None:
     assert report.flagged is True
     assert len(report.flagged_matches) == 1
     assert report.flagged_matches[0].path == "/blog/lets-encrypt-k3s-cert-manager-automatic-renewal"
-
-
-def test_apply_review_patch_applies_surgical_edits_and_flags_unmatched() -> None:
-    writer_body = "## Setup\n\nRun `sshd -t` and reload `ssh`."
-    patch_json = json.dumps(
-        {
-            "edits": [
-                {"find": "reload `ssh`", "replace": "reload `sshd`", "reason": "unit name"},
-                {"find": "nonexistent snippet", "replace": "x", "reason": "typo"},
-            ],
-            "fact_check_flags": [{"claim": "systemd unit name", "reason": "depends on distro", "severity": "warning"}],
-        }
-    )
-    body, flags, ok = apply_review_patch(writer_body, patch_json)
-    assert ok is True
-    assert "reload `sshd`" in body
-    assert any("systemd unit name" in f.claim for f in flags)
-    assert any("Unapplied reviewer edit" in f.claim for f in flags)
-
-
-def test_apply_review_patch_falls_back_to_legacy_full_body() -> None:
-    legacy = "## Setup\n\nCorrected text.\n\nNEEDS_FACT_CHECK:\n- version 9.8 | check release notes"
-    body, flags, ok = apply_review_patch("old body", legacy)
-    assert ok is True
-    assert body == "## Setup\n\nCorrected text."
-    assert len(flags) == 1 and flags[0].claim == "version 9.8"
 
 
 @pytest.mark.parametrize(
@@ -313,7 +286,7 @@ async def test_verify_and_capture_embeds_media_and_flags_failures(web: FakeWebAp
         store=MemoryRunStore(),
         extra={"lab_run": fake_lab},
     )
-    flow = NewArticleFlow()
+    flow = DraftTopicFlow()
     flow._deps = deps
     flow.state.draft_id = "00000000-0000-0000-0000-000000000001"
     flow.state.document = NewArticleDraft(
@@ -324,7 +297,7 @@ async def test_verify_and_capture_embeds_media_and_flags_failures(web: FakeWebAp
         body_mdx='## Test\n\n```bash verify="sandbox" capture="png"\nsshd -t\n```\n\n```bash verify="sandbox"\nsshd --bad\n```',
     ).model_dump()
 
-    await flow.verify_and_capture()
+    await flow.verify()
     doc = flow.state.document
     assert 'verify="' not in doc["body_mdx"]
     assert "![Verified terminal output for sshd -t](/media/seo/captures/lab-1.png)" in doc["body_mdx"]
@@ -337,13 +310,13 @@ async def test_verify_and_capture_embeds_media_and_flags_failures(web: FakeWebAp
 TWO_COMMANDS = '## Test\n\n```bash verify="sandbox"\nsshd -t\n```\n\n```bash verify="sandbox"\nssh-keygen -l -f key.pub\n```'
 
 
-def _lab_flow(web: FakeWebApp, body: str, **kw: Any) -> NewArticleFlow:
+def _lab_flow(web: FakeWebApp, body: str, **kw: Any) -> DraftTopicFlow:
     from app.flows.base import Deps
     from app.llm import FakeLlm, MemorySpendStore, UsageLedger
     from app.runs import MemoryRunStore
 
     extra = {"lab_run": kw.pop("lab_run")} if "lab_run" in kw else {}
-    flow = NewArticleFlow()
+    flow = DraftTopicFlow()
     flow._deps = Deps(settings=settings(lab_verification_enabled=True, **kw), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=web, retriever=MemoryRetriever(hits()), store=MemoryRunStore(), extra=extra)
     flow.state.draft_id = "00000000-0000-0000-0000-000000000001"
     flow.state.document = NewArticleDraft(title="SSH test", slug_suggestion="ssh-test", meta_description="Test meta description for SSH verification.", outline=["Test"], body_mdx=body).model_dump()
@@ -402,7 +375,7 @@ async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: Fake
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.ASGITransport(app=app), **kw))
 
     flow = _lab_flow(web, TWO_COMMANDS, agent_token="", lab_manager_url="http://seo-agent.test")
-    await flow.verify_and_capture()
+    await flow.verify()
     assert [r["command"] for r in runs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
     assert flow.state.document["fact_check_flags"] == []
 
@@ -417,8 +390,8 @@ async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: p
 
     body = '## Plan\n\n```hcl\nterraform {}\n```\n\n```bash\nterraform init\nterraform plan\n```\n\n~~~sh\nterraform fmt\n~~~'
     flow = _lab_flow(web, body, lab_run=lab)
-    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
-        await flow.verify_and_capture()
+    with caplog.at_level("INFO", logger="seo_agent.flows.draft_topic"):
+        await flow.verify()
     assert calls == []
     messages = [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_nothing_marked"]
     assert messages == [
@@ -439,8 +412,8 @@ async def test_a_tool_the_lab_lacks_is_a_warning_not_a_fact_check_error(web: Fak
 
     body = '## Check\n\n```bash verify="sandbox"\nterraform version\n```\n\n```bash verify="sandbox"\nterraform plan -help\n```\n\n```bash verify="sandbox"\nopenssl version\n```'
     flow = _lab_flow(web, body, lab_run=lab)
-    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
-        await flow.verify_and_capture()
+    with caplog.at_level("INFO", logger="seo_agent.flows.draft_topic"):
+        await flow.verify()
     reason = "Not verified: the lab has no terraform (its tools are listed in seo-agent/app/data/lab_tools.toml)"
     assert flow.state.document["fact_check_flags"] == [
         {"claim": "terraform version", "reason": reason, "severity": "warning"},
@@ -478,7 +451,7 @@ async def test_a_command_the_lab_cannot_write_for_is_a_warning_not_a_fact_check_
         return {"exit_code": 1, "stdout": "", "stderr": "ssh-keygen: key.pub: No such file or directory\n", "media_mime": None, "media_b64": None}
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
-    await flow.verify_and_capture()
+    await flow.verify()
     assert [(f["claim"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
         ("sshd -t", "warning"),
         ("ssh-keygen -l -f key.pub", "error"),  # a real failure of the command is still an error
@@ -491,7 +464,7 @@ async def test_a_lab_pod_that_never_answers_is_a_warning(web: FakeWebApp) -> Non
         return {"exit_code": 124, "stdout": "", "stderr": "ephemeral lab job timed out after 45s", "media_mime": None, "media_b64": None, "timed_out": True}
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
-    await flow.verify_and_capture()
+    await flow.verify()
     assert [(f["claim"], f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
         ("sshd -t", "Not verified: the lab did not answer within 45 s", "warning"),
         ("ssh-keygen -l -f key.pub", "Not verified: the lab did not answer within 45 s", "warning"),
@@ -516,15 +489,15 @@ async def test_the_lab_manager_marks_its_own_timeout(tmp_path) -> None:
 
 async def test_a_draft_without_shell_blocks_and_a_lab_that_is_off_say_so(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
     flow = _lab_flow(web, "## Only prose\n\n```yaml\na: 1\n```")
-    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
-        await flow.verify_and_capture()
+    with caplog.at_level("INFO", logger="seo_agent.flows.draft_topic"):
+        await flow.verify()
     assert any("(the draft has no shell block)" in r.getMessage() for r in caplog.records)
 
     off = _lab_flow(web, TWO_COMMANDS)
     off._deps.settings = dataclasses.replace(off._deps.settings, lab_verification_enabled=False)
     caplog.clear()
-    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
-        await off.verify_and_capture()
+    with caplog.at_level("INFO", logger="seo_agent.flows.draft_topic"):
+        await off.verify()
     assert [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_off"] == [
         "Lab verification is off (SEO_LAB_VERIFICATION_ENABLED), so no command in this draft was run"
     ]
@@ -533,8 +506,8 @@ async def test_a_draft_without_shell_blocks_and_a_lab_that_is_off_say_so(web: Fa
 
 async def test_no_lab_manager_url_is_a_warning_not_silence(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
     flow = _lab_flow(web, TWO_COMMANDS, lab_manager_url="")
-    with caplog.at_level("INFO", logger="seo_agent.flows.new_article"):
-        await flow.verify_and_capture()
+    with caplog.at_level("INFO", logger="seo_agent.flows.draft_topic"):
+        await flow.verify()
     warned = [r for r in caplog.records if r.levelname == "WARNING"]
     assert [r.getMessage() for r in warned] == ["Lab verification is on, but SEO_LAB_MANAGER_URL is not set: 2 marked commands not checked"]
 
@@ -549,7 +522,7 @@ async def test_an_unavailable_lab_is_one_note_not_a_flag_per_command(web: FakeWe
         raise LabUnavailable("HTTP 401: unauthorized")
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=down)
-    await flow.verify_and_capture()
+    await flow.verify()
     flags = flow.state.document["fact_check_flags"]
     assert calls == ["sshd -t"]  # stops asking after the first failure
     assert flags == [{"claim": "Lab verification", "reason": "The lab did not run (HTTP 401: unauthorized); 2 commands in this draft not checked", "severity": "warning"}]
@@ -565,7 +538,7 @@ async def test_a_command_the_lab_refuses_is_flagged_and_the_rest_still_run(web: 
         return {"exit_code": 0, "stdout": "ok", "stderr": "", "media_mime": None, "media_b64": None}
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
-    await flow.verify_and_capture()
+    await flow.verify()
     assert flow.state.document["fact_check_flags"] == [{"claim": "sshd -t", "reason": "Not verified: the lab will not run this command (shell metacharacters are not allowed)", "severity": "warning"}]
 
 

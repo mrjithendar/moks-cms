@@ -91,18 +91,17 @@ export async function resumeScheduled(draftId: string, now = new Date(), deps: A
 
 /**
  * Editorial calendar, "Generate draft": the item's CMS draft post (an outline from the brief, or the outline post it
- * already has) → new_article_flow (the Editorial Crew), which writes the article into that post (handoff.ts). With
- * "Research first" on (Editorial calendar → Settings, D-179) the run is content_research_agent_flow instead, which
- * stores a research brief and starts draft_topic_flow, which starts add_images_to_draft_flow (seo-agent workflow
- * triggers). Legacy mode (no SEO agent) stops at the outline post.
+ * already has) → content_research_agent_flow, which stores a research brief and starts draft_topic_flow, which writes
+ * the article into that post (handoff.ts) and starts add_images_to_draft_flow (seo-agent workflow triggers). Research
+ * first is the only path (D-197). Legacy mode (no SEO agent) stops at the outline post.
  */
 export async function draftNewArticle(calendarId: string, actor: Actor, deps: AgentDeps = {}) {
   const created = await createDraftFromItem(calendarId, actor);
   if ((await orchestrator(deps)) === "legacy") return { ...created, orchestrator: "legacy" as const };
-  return { ...created, ...(await runEditorialCrew(calendarId, created.postId, actor, { trigger: "calendar" }, deps)) };
+  return { ...created, ...(await startDrafting(calendarId, created.postId, actor, { trigger: "calendar" }, deps)) };
 }
 
-/** new_article_flow's `feedback` input takes at most this many characters (seo-agent/app/state.py NewArticleInput). */
+/** content_research_agent_flow's `feedback` input takes at most this many characters (seo-agent/app/state.py ResearchDraftInput). */
 export const FEEDBACK_MAX = 2000;
 
 /**
@@ -127,12 +126,13 @@ export function improveFeedback(asked: string | null, earlier: string[], max = F
   return kept.length ? [head, `${label}\n${kept.join("\n")}`, askLine].filter(Boolean).join("\n") : fixed;
 }
 
-/** The editor's request to Improve, sent to the crew as feedback next to the current draft (`currentDraft` in the brief). */
+/** The editor's request to Improve, sent as feedback; the Content Writer gets the current draft next to it (`current_draft`). */
 export const IMPROVE_FEEDBACK =
-  "Improve the current draft (current_draft in the brief) instead of starting over: keep its structure, the author's voice and everything that is correct; fix factual and technical errors against your research; complete every outline section it is missing or treats thinly; make code examples minimal, runnable and consistent; cut padding and repetition; keep its first-hand material. Return the complete revised article.";
+  "Improve the current draft (current_draft) instead of starting over: keep its structure, the author's voice and everything that is correct; fix factual and technical errors against the research; complete every outline section it is missing or treats thinly; make code examples minimal, runnable and consistent; cut padding and repetition; keep its first-hand material. Return the complete revised article.";
 
 /**
- * Editorial calendar, "Improve": the crew reads the item's current draft (its CMS post, as the editor left it) and
+ * Editorial calendar, "Improve": the item is researched again with the editor's request (content_research_agent_flow),
+ * then draft_topic_flow revises the item's current draft (its CMS post, as the editor left it) from that research and
  * returns a revised version, which replaces the post body only if nobody edits the post meanwhile (handoff.ts). A
  * scheduled post goes back to draft first: the person reviews the improved text and schedules it again.
  */
@@ -143,13 +143,13 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
   if (item.draft === "published") throw new CalendarError("This item is already published. Improve published articles from the review queue.", 409);
   if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
   if (!item.postId || !["ready", "scheduled", "failed"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to regenerate yet.", 409);
-  // The crew reads the first CURRENT_DRAFT_CHARS only and its revision replaces the whole body (handoff.ts): the rest
+  // The writer reads the first CURRENT_DRAFT_CHARS only and its revision replaces the whole body (handoff.ts): the rest
   // of a longer draft would be lost. Checked before the post is unscheduled.
   const db = await getDb();
   const [size] = rowsOf<{ n: number }>(await db.execute(sql`select length(body)::int as n from post where id = ${item.postId}`));
   const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
   if (Number(size?.n ?? 0) > CURRENT_DRAFT_CHARS)
-    throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the crew can read, so Improve would drop the rest. Edit it by hand.`, 409);
+    throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the writer can read, so Improve would drop the rest. Edit it by hand.`, 409);
   const unscheduled = await holdScheduledPost(
     calendarId,
     actor,
@@ -164,16 +164,16 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
     await db.execute(sql`update seo_editorial_calendar set brief = brief || ${JSON.stringify({ reviewComments: updatedComments })}::jsonb, updated_at = now() where id = ${calendarId}`);
   }
   const feedback = improveFeedback(asked, existingComments.slice(-5).map((c) => String(c.text)));
-  return { ...(await runEditorialCrew(calendarId, item.postId, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
+  return { ...(await startDrafting(calendarId, item.postId, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
 }
 
 /**
- * Start the Editorial Crew on an item's post. `fresh`: an open draft row from an earlier run is closed first, so the
- * new one snapshots the post as it is now (the handoff only writes over exactly that text). A calendar draft starts
- * with content_research_agent_flow when the owner switched research-first drafting on (D-179); Improve always runs
- * new_article_flow, which stays the rollback path.
+ * Start drafting an item's post: content_research_agent_flow, then draft_topic_flow and add_images_to_draft_flow (D-179;
+ * the only path since D-197). `feedback` (Improve) goes to the researcher and the writer, and the writer revises the
+ * current draft. `fresh`: an open draft row from an earlier run is closed first, so the new one snapshots the post as it
+ * is now (the handoff only writes over exactly that text).
  */
-async function runEditorialCrew(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; fresh?: boolean }, deps: AgentDeps) {
+async function startDrafting(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; fresh?: boolean }, deps: AgentDeps) {
   const db = await getDb();
   const open = await openDraft(db, postId);
   if (open?.status === "generating") throw new CalendarError("The SEO agent is already writing this draft.", 409);
@@ -186,12 +186,12 @@ async function runEditorialCrew(calendarId: string, postId: string, actor: Actor
   await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${calendarId} and status not in ('published', 'dropped')`);
   const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: postId };
   if (opts.feedback) inputs.feedback = opts.feedback.slice(0, FEEDBACK_MAX);
-  const flow = await draftingFlow(opts.trigger);
+  const flow = DRAFTING_FLOW;
   const { moveTo } = await import("../editorial/pipeline");
   await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id, flow } });
   let r: Awaited<ReturnType<typeof kickoff>>;
   try {
-    r = await kickoff(flow, flow === "new_article_flow" ? inputs : { calendar_id: calendarId, draft_id: d.id, article_id: postId }, { actor: actor.label }, deps);
+    r = await kickoff(flow, inputs, { actor: actor.label }, deps);
   } catch (e) {
     // Nothing will write this draft: say so instead of showing "writing" for ever.
     const why = `The SEO agent did not start writing: ${e instanceof Error ? e.message : String(e)}`.slice(0, 1000);
@@ -202,16 +202,12 @@ async function runEditorialCrew(calendarId: string, postId: string, actor: Actor
   return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id, flow };
 }
 
-/** The flow a calendar run starts with: research first when the owner switched it on (D-179), else the Editorial Crew. */
-export async function draftingFlow(trigger: string): Promise<"new_article_flow" | "content_research_agent_flow"> {
-  if (trigger !== "calendar") return "new_article_flow";
-  const { getResearchSettings } = await import("../editorial/research");
-  return (await getResearchSettings()).researchFlows ? "content_research_agent_flow" : "new_article_flow";
-}
+/** The flow every calendar draft and Improve starts with (D-197: research first is the only path). */
+export const DRAFTING_FLOW = "content_research_agent_flow" as const;
 
 /**
  * Owner decision 2026-11-10: picking a date for an item that has no draft yet starts "Generate draft" by itself. Same
- * path as the button: a CMS DRAFT post (never published) and, in crewai mode, the Editorial Crew writes it. The post is
+ * path as the button: a CMS DRAFT post (never published) and, in crewai mode, the research and drafting flows write it. The post is
  * scheduled only once the person has seen the draft and presses Schedule (calendar-schedule.ts). Returns null when the
  * item has a draft already.
  */

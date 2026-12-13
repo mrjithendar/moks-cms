@@ -2,16 +2,15 @@
 
     news_job_flow     finds trending news topics from configured sources (ingest → dedupe/cluster → classify →
                       score/select), adds each selected topic to the Editorial Calendar with a publish schedule,
-                      and immediately triggers `new_article_flow` (followed by `image_generation_flow` and
-                      scheduled publishing on handoff).
+                      and the calendar drafts it at once, research first (`content_research_agent_flow` →
+                      `draft_topic_flow` → `add_images_to_draft_flow`, D-197).
     news_ingest_flow  manual "fetch now" / test sources outside a content flow.
     news_train_flow   retrains the topic classifier that ingest uses (and the ranker, given enough review decisions);
                       a new model serves only when it scores better. Content topics → Retrain now / Bootstrap labels.
 
 Legacy per-story news flows (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_style_review_flow`,
-`news_playground_flow`) have been removed: all drafting runs through `new_article_flow`,
-all featured images run through `image_generation_flow`, and all scheduling/publishing runs through the Editorial
-Calendar.
+`news_playground_flow`) have been removed: all drafting runs through the Editorial Calendar's research-first flows
+(new_article_flow too was removed, D-197), and all scheduling/publishing runs through the Editorial Calendar.
 """
 
 from __future__ import annotations
@@ -316,7 +315,7 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         return out
 
     async def _schedule_to_calendar(self, d: nd.DeskDeps, rec: RunRecorder, job: Job, work: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Send each selected news topic to the Editorial Calendar and start `new_article_flow`.
+        """Send each selected news topic to the Editorial Calendar, which starts drafting it (research first).
 
         The web app proposes the publication time (the admin's limits, the site's time zone) and the admin's publishing
         policy decides whether it is scheduled (D-148): this flow never picks a publish delay.
@@ -387,7 +386,7 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         return out
 
     async def _ideas(self, d: nd.DeskDeps, rec: RunRecorder, job: Job, *, limit: int) -> list[dict[str, Any]]:
-        """The content ideas intake: puts matching ideas on the editorial calendar with a schedule and starts `new_article_flow`."""
+        """The content ideas intake: puts matching ideas on the editorial calendar with a schedule and starts drafting them (research first)."""
         s: NewsJobState = self.state
         if limit <= 0:
             rec.log("info", "no room for content ideas in this run (max articles per run is used up)", outcome="skipped")

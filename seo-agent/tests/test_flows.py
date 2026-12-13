@@ -404,48 +404,31 @@ async def test_reindex_and_ask_gaps_flows(llm, web) -> None:
     assert (await run(c, "ask_gaps_flow", {}, "cron"))["outputs"]["result"] == {"clustered": 3}
 
 
-async def test_new_article_flow_saves_a_draft(llm, web) -> None:
-    from app.crews.editorial import CrewResult
-    from app.schemas import NewArticleDraft
+async def test_new_article_flow_and_the_editorial_crew_stay_removed(llm, web) -> None:
+    """D-197: research first is the only drafting path. new_article_flow, its input and the Editorial crew are gone; old
+    runs of it stay in the run history only."""
+    import importlib.util
 
-    class Ed:
-        async def run(self, brief: dict[str, Any], **kw: Any) -> CrewResult:
-            d = NewArticleDraft(title="Rotate cert-manager certificates", slug_suggestion="rotate", meta_description="m" * 130, outline=["a"], body_mdx="## a\n\nb")
-            return CrewResult(d, "completed", 9000, 0.05, [], [])
+    from app.crews import config as crew_config
+    from app.flows import CRON_FLOWS, DRAFTING_FLOWS, MCP_KICKOFF_ALLOWLIST, RETIRED_FLOWS, SPECS, check_kickoff
+    from app.workflows.catalogue import DECLARED
 
-    c = memory_container(settings(), llm=llm, web=web, editorial_crew=lambda: Ed())
-    r = await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
-    assert r["outputs"]["outcome"] == "draft_ready" and web.drafts[DRAFT]["kind"] == "new_article" and web.published == []
+    for name in ("app.flows.new_article", "app.crews.editorial", "app.crews.research_gate"):
+        assert importlib.util.find_spec(name) is None, name
+    import app.state as state
 
-
-async def test_new_article_flow_flags_each_documentation_site_the_crew_was_refused(llm, web) -> None:
-    """Run #17 (vLLM): three Kubernetes pages fetched, docs.vllm.ai refused, and no warning, because the warning only
-    came when nothing at all was fetched (D-145)."""
-    from app.crews.editorial import CrewResult
-    from app.schemas import NewArticleDraft
-
-    refused = ["https://docs.vllm.ai/en/stable/", "https://docs.vllm.ai/en/latest/serving/", "https://github.com/vllm-project/vllm"]
-
-    class Ed:
-        async def run(self, brief: dict[str, Any], **kw: Any) -> CrewResult:
-            d = NewArticleDraft(title="Serving models with vLLM", slug_suggestion="vllm", meta_description="m" * 130, outline=["a"], body_mdx="## a\n\nb")
-            return CrewResult(d, "completed", 9000, 0.05, [], ["https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/"], refused_sources=refused)
-
-    c = memory_container(settings(), llm=llm, web=web, editorial_crew=lambda: Ed())
-    r = await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
-    assert r["outputs"]["outcome"] == "draft_ready"
-    flags = [f for f in web.drafts[DRAFT]["document"]["fact_check_flags"] if f["claim"].startswith("Documentation not read")]
-    assert [f["claim"] for f in flags] == ["Documentation not read: docs.vllm.ai", "Documentation not read: github.com"]
-    assert all(f["severity"] == "warning" and "Extra documentation sites agents may read" in f["reason"] for f in flags)
-
-
-def test_refused_hosts_beyond_five_share_one_flag() -> None:
-    from app.flows.new_article import refused_host_flags, refused_hosts
-
-    hosts = refused_hosts([f"https://docs{i}.example.org/x" for i in range(7)] + ["https://docs0.example.org/y", "not a url"])
-    assert hosts == [f"docs{i}.example.org" for i in range(7)]
-    flags = refused_host_flags(hosts)
-    assert len(flags) == 6 and flags[-1]["reason"].startswith("2 more sites refused: docs5.example.org, docs6.example.org")
+    assert not hasattr(state, "NewArticleInput") and not hasattr(state, "NewArticleState")
+    assert "new_article_flow" in RETIRED_FLOWS
+    assert not RETIRED_FLOWS & (set(SPECS) | CRON_FLOWS | MCP_KICKOFF_ALLOWLIST | set(DRAFTING_FLOWS) | {w.name for w in DECLARED})
+    assert "content_research_agent_flow" in MCP_KICKOFF_ALLOWLIST and "content_research_agent_flow" in DRAFTING_FLOWS
+    assert "editorial" not in crew_config.CREW_IDS and "editorial" not in crew_config.registry() and "editorial" in crew_config.RETIRED_CREW_IDS
+    with pytest.raises(RunError) as e:
+        check_kickoff("new_article_flow", "manual")
+    assert e.value.status == 410 and "content_research_agent_flow" in str(e.value)
+    c = memory_container(settings(), llm=llm, web=web)
+    with pytest.raises(RunError) as e:
+        await c.runner.kickoff("new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
+    assert e.value.status in (404, 410)
 
 
 # --- report_flow ---------------------------------------------------------------------------------------------------

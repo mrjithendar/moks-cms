@@ -20,7 +20,7 @@ from app.main import memory_container
 from app.tracing import span
 from app.webapp import HttpWebApp
 from tests.conftest import ARTICLE, DRAFT, FakeWebApp, settings
-from tests.test_crews import BRIEF, DOC_URL, crew_with, final_json, scripted
+from tests.test_crews import opt_script, run_opt
 
 EXPORTER = InMemorySpanExporter()
 
@@ -48,42 +48,41 @@ def sample(name: str, **labels: str) -> float:
 
 
 async def test_crew_task_and_tool_spans_nest_under_the_crew(llm: FakeLlm, web: FakeWebApp, spans, caplog) -> None:
-    web.docs[DOC_URL] = "<p>An Ingress gives Services externally-reachable URLs.</p>"
-    llm.queue("crew", *scripted(final_json([DOC_URL]), with_tool=True))
-    tools_before = sample("seo_crew_tool_calls_total", crew="editorial", tool="fetch_allowlisted_docs", status="ok")
+    llm.queue("draft", *opt_script(with_tool=True))
+    tools_before = sample("seo_crew_tool_calls_total", crew="optimization", tool="gsc_queries_for_page", status="ok")
     caplog.set_level(logging.INFO)
 
-    r = await crew_with(llm, web).run(BRIEF)
+    r = await run_opt(llm, web)
     assert r.status == "completed"
 
     s = by_name(spans)
-    crew = s["crew.editorial"][0]
-    assert crew.attributes["crew.status"] == "completed" and crew.attributes["crew.tasks_done"] == 4 and crew.attributes["crew.tool_calls"] == 1
+    crew = s["crew.optimization"][0]
+    assert crew.attributes["crew.status"] == "completed" and crew.attributes["crew.tasks_done"] == 3 and crew.attributes["crew.tool_calls"] == 1
     assert crew.attributes["crew.tokens"] > 0
-    tasks = [n for n in s if n.startswith("crew.editorial.task.")]
-    assert sorted(tasks) == ["crew.editorial.task.researcher", "crew.editorial.task.reviewer", "crew.editorial.task.seo_editor", "crew.editorial.task.writer"]
-    tool = s["tool.fetch_allowlisted_docs"][0]
-    for child in [tool, *(s[n][0] for n in tasks), s["crew.editorial.researcher"][0]]:
+    tasks = [n for n in s if n.startswith("crew.optimization.task.")]
+    assert sorted(tasks) == ["crew.optimization.task.analyst", "crew.optimization.task.editor", "crew.optimization.task.reviewer"]
+    tool = s["tool.gsc_queries_for_page"][0]
+    for child in [tool, *(s[n][0] for n in tasks), s["crew.optimization.analyst"][0]]:
         assert child.context.trace_id == crew.context.trace_id and child.parent.span_id == crew.context.span_id, child.name
     assert tool.attributes["tool.output_chars"] > 0 and tool.status.is_ok
 
     events = [rec.__dict__.get("event") for rec in caplog.records]
-    assert events.count("crew_task") == 4 and events.count("crew_tool_call") == 1 and events.count("crew_finished") == 1
+    assert events.count("crew_task") == 3 and events.count("crew_tool_call") == 1 and events.count("crew_finished") == 1
     finished = next(rec for rec in caplog.records if rec.__dict__.get("event") == "crew_finished")
-    assert finished.status == "completed" and finished.tasks_done == 4 and finished.tool_calls == 1
-    assert sample("seo_crew_tool_calls_total", crew="editorial", tool="fetch_allowlisted_docs", status="ok") == tools_before + 1
-    assert sample("seo_crew_task_duration_seconds_count", crew="editorial", agent="writer") >= 1
+    assert finished.status == "completed" and finished.tasks_done == 3 and finished.tool_calls == 1
+    assert sample("seo_crew_tool_calls_total", crew="optimization", tool="gsc_queries_for_page", status="ok") == tools_before + 1
+    assert sample("seo_crew_task_duration_seconds_count", crew="optimization", agent="editor") >= 1
 
 
 async def test_a_stopped_crew_marks_its_running_task_failed(web: FakeWebApp, spans) -> None:
     llm = FakeLlm(UsageLedger(MemorySpendStore()), tokens=(1500, 500))  # 2,000 tokens per call
-    llm.queue("crew", *scripted(final_json([])))
-    r = await crew_with(llm, web, crew_max_tokens_per_run=3000).run(BRIEF)
+    llm.queue("draft", *opt_script(with_tool=False))
+    r = await run_opt(llm, web, crew_max_tokens_per_run=3000)
     assert r.status == "incomplete"
     s = by_name(spans)
-    crew = s["crew.editorial"][0]
+    crew = s["crew.optimization"][0]
     assert crew.attributes["crew.status"] == "incomplete" and not crew.status.is_ok and "token cap" in crew.attributes["crew.reason"]
-    done = [n for n in s if n.startswith("crew.editorial.task.")]
+    done = [n for n in s if n.startswith("crew.optimization.task.")]
     failed = [x for n in done for x in s[n] if not x.status.is_ok]
     assert len(failed) == 1 and crew.attributes["crew.tasks_done"] == len(done) - 1
 

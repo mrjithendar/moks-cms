@@ -76,11 +76,12 @@ describe("pages", () => {
   it("Crews and Flows are one list each, filtered on the server, with the same filter bar", async () => {
     await catalog.createItem("crew", { id: "admin", role: "admin", label: "admin@example.com" }, { key: "explainer", label: "Explainer", description: "Explains Kubernetes", categories: ["research"], tags: ["k8s"], spec: CREW });
     const crews = renderToStaticMarkup(await CrewsPage({ searchParams: Promise.resolve({}) }));
-    for (const h of ["Editorial crew", "Report crew", "Explainer", "New crew", "Search crews by name, description or tag", "Categories", "Tags"]) expect(crews).toContain(h);
+    for (const h of ["Optimization crew", "Report crew", "Explainer", "New crew", "Search crews by name, description or tag", "Categories", "Tags"]) expect(crews).toContain(h);
     expect(crews).not.toMatch(/Custom crews|Built-in/);
     const filtered = renderToStaticMarkup(await CrewsPage({ searchParams: Promise.resolve({ category: "research" }) }));
     expect(filtered).toContain("Explainer");
-    expect(filtered).not.toContain("Editorial crew");
+    expect(filtered).not.toContain("Optimization crew");
+    expect(crews).not.toContain("Editorial crew"); // retired (D-197, migration 0087)
     expect(filtered).toContain("Clear all");
     const none = renderToStaticMarkup(await CrewsPage({ searchParams: Promise.resolve({ q: "nothing-like-this" }) }));
     expect(none).toContain("Nothing matches these filters.");
@@ -90,8 +91,8 @@ describe("pages", () => {
   });
 
   it("a code crew's page has the same header and details as any crew, its version editor, and the flows that run it", async () => {
-    const html = renderToStaticMarkup(await CrewPage({ params: Promise.resolve({ crew: "editorial" }), searchParams: Promise.resolve({}) }));
-    for (const h of ["Editorial crew", "Details", "Objective", "Run by", "New article", "Duplicate", "Delete", "Switch off", "Agents and tasks", "Run history"]) expect(html).toContain(h);
+    const html = renderToStaticMarkup(await CrewPage({ params: Promise.resolve({ crew: "optimization" }), searchParams: Promise.resolve({}) }));
+    for (const h of ["Optimization crew", "Details", "Objective", "Run by", "Optimize article", "Duplicate", "Delete", "Switch off", "Agents and tasks", "Run history"]) expect(html).toContain(h);
   });
 
   it("a spec crew's page has its inputs, model, agents, tasks, output, Check, Test run and versions", async () => {
@@ -160,8 +161,8 @@ describe("API routes", () => {
     expect(r.status).toBe(201);
     r = await itemRoute.POST(req("/api/admin/crewai/catalog/flows/gsc_sync_flow", "POST", { action: "disable", reason: "quota" }), p({ kind: "flows", key: "gsc_sync_flow" }));
     expect(((await r.json()) as { item: { enabled: boolean; disabledReason: string } }).item).toMatchObject({ enabled: false, disabledReason: "quota" });
-    r = await itemRoute.DELETE(req("/api/admin/crewai/catalog/crews/editorial", "DELETE"), p({ kind: "crews", key: "editorial" }));
-    expect(r.status).toBe(409); // new_article_flow runs it
+    r = await itemRoute.DELETE(req("/api/admin/crewai/catalog/crews/optimization", "DELETE"), p({ kind: "crews", key: "optimization" }));
+    expect(r.status).toBe(409); // optimize_article_flow runs it
     r = await itemRoute.DELETE(req("/api/admin/crewai/catalog/crews/explainer", "DELETE"), p({ kind: "crews", key: "explainer" }));
     expect(r.status).toBe(200);
     r = await itemRoute.POST(req("/api/admin/crewai/catalog/crews/explainer", "POST", { action: "restore" }), p({ kind: "crews", key: "explainer" }));

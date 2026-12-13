@@ -1,4 +1,4 @@
-"""Lab verification of a draft's marked commands (D-158), shared by new_article_flow and draft_topic_flow (D-179).
+"""Lab verification of a draft's marked commands (D-158), used by draft_topic_flow (D-179).
 
 The writer marks up to `lab_max_commands` safe, self-contained commands with `verify="sandbox"` or `verify="k3s-ro"`;
 each runs in the ephemeral lab. A command that fails is a fact-check flag of severity error on the draft, so the
@@ -31,6 +31,17 @@ LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
     return f"self-contained commands using {lab_tools().describe()}, or read-only kubectl, without internet access"
+
+
+def lab_tag_note() -> str:
+    """The writer's lab instructions. The sandbox's commands come from the lab's tool list (D-158), so the writer marks
+    only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have."""
+    return (
+        "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
+        f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe()}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
+        'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
+        "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed."
+    )
 
 
 def shell_blocks(body: str) -> int:

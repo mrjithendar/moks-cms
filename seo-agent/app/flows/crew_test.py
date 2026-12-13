@@ -34,7 +34,7 @@ from .news import NewsHelpers
 
 log = logging.getLogger("seo_agent.flows")
 
-CrewId = Literal["editorial", "optimization", "report", "promotion", "news"]
+CrewId = Literal["optimization", "report", "promotion", "news"]
 OUTPUT_CHARS = 60_000  # a whole article body fits; anything longer is cut in the run's outputs
 
 
@@ -137,13 +137,6 @@ class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
             r = await d.report_crew().run(numbers, fact_list)
             self.state.add_cost(r.cost_usd, r.tokens)
             return {"status": r.status, "reason": r.reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "narrative": r.narrative, "check": check_numbers(r.narrative, fact_list, names(numbers)) if r.narrative else None}
-        if crew == "editorial":
-            brief = st.get("brief") or {}
-            if not brief:
-                raise ReplayError("the source run has no brief (it stopped before loading it)")
-            r = await d.editorial_crew().run(brief, feedback=st.get("feedback"), feedback_untrusted=untrusted, draft_id=None)
-            self.state.add_cost(r.cost_usd, r.tokens)
-            return {"status": r.status, "reason": r.draft.incomplete_reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "draft": r.draft.model_dump(), "tool_calls": len(r.tool_calls), "fetched_sources": r.fetched_sources}
         if crew == "optimization":
             context, article_id = st.get("context") or {}, st.get("article_id") or inputs.get("article_id")
             if not context or not article_id:
