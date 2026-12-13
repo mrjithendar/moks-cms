@@ -104,11 +104,15 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
             return
         async with self.step("commit") as rec:
             # Five a request (the web app's cap per commit), best first; every topic's ranking goes with the first one.
+            # Later requests carry the ranking of their own topics: the web app takes a calendar entry's score and
+            # explanation from `ranked`, so without it topics six and on would be scheduled with score 0.
             ids = [r.id for r in self._selected]
             batches = [ids[i : i + topic_ranking.MAX_PER_RUN] for i in range(0, len(ids), topic_ranking.MAX_PER_RUN)] or [[]]
             r: dict[str, Any] = {}
             for n, batch in enumerate(batches):
-                body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [x.payload() for x in self._ranked[:500]] if n == 0 else [], "selected": batch}
+                mine = set(batch)
+                ranked = self._ranked[:500] if n == 0 else [x for x in self._ranked if x.id in mine]
+                body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [x.payload() for x in ranked], "selected": batch}
                 got = await self.retry(partial(self.deps.web.editorial_schedule_commit, body))
                 for key in ("scheduled", "noSlot", "skipped", "drafting"):
                     r[key] = [*(r.get(key) or []), *(got.get(key) or [])]
