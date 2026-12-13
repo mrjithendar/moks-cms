@@ -29,6 +29,10 @@ def _mirrors(tmp_path: Path, pages: dict[str, bytes], enabled=("pypi", "npm", "t
     return Mirrors(tmp_path / "store", frozenset(enabled), tmp_path / "sets", get=get), calls
 
 
+def _body(r: tuple) -> bytes:
+    return r[1].read_bytes() if isinstance(r[1], Path) else r[1]
+
+
 def test_every_set_has_a_lock_with_hashes_and_its_modules_are_listed() -> None:
     raw = (ROOT / "lab" / "python-sets.toml").read_text(encoding="utf-8")
     for name in ("cloud", "devops", "data", "ai", "web", "security"):
@@ -68,7 +72,9 @@ def test_npm_documents_point_tarballs_at_the_cache(tmp_path: Path) -> None:
     doc = json.dumps({"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"}}).encode()
     m, _ = _mirrors(tmp_path, {"https://registry.npmjs.org/left-pad": doc, "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz": b"tgz"})
     assert b"http://lab-tool-cache:8080/npm/left-pad/-/left-pad-1.3.0.tgz" in m.serve("/npm/left-pad", "lab-tool-cache:8080")[1]
-    assert m.serve("/npm/left-pad/-/left-pad-1.3.0.tgz", "c")[1:4:2] == (b"tgz", {"X-Cache": "download", "X-Sha256": hashlib.sha256(b"tgz").hexdigest()})
+    first = m.serve("/npm/left-pad/-/left-pad-1.3.0.tgz", "c")
+    assert _body(first) == b"tgz" and first[3] == {"X-Cache": "download", "X-Sha256": hashlib.sha256(b"tgz").hexdigest()}
+    assert isinstance(first[1], Path)  # files are kept on disk and sent from there, never whole in memory (D-240)
     assert m.serve("/npm/left-pad/-/left-pad-1.3.0.tgz", "c")[3]["X-Cache"] == "cache"
 
 
@@ -77,10 +83,12 @@ def test_provider_zips_are_refused_unless_the_registry_sha256_matches(tmp_path: 
     meta = "https://registry.terraform.io/v1/providers/hashicorp/null/3.2.4/download/linux/arm64"
     good = {meta: json.dumps({"download_url": "https://releases.hashicorp.com/n.zip", "shasum": hashlib.sha256(zip_).hexdigest()}).encode(), "https://releases.hashicorp.com/n.zip": zip_}
     m, _ = _mirrors(tmp_path, good)
-    assert m.serve("/terraform/registry.terraform.io/hashicorp/null/3.2.4/linux_arm64.zip", "c")[:2] == (200, zip_)
+    r = m.serve("/terraform/registry.terraform.io/hashicorp/null/3.2.4/linux_arm64.zip", "c")
+    assert (r[0], _body(r)) == (200, zip_)
     bad = {**good, meta: json.dumps({"download_url": "https://releases.hashicorp.com/n.zip", "shasum": "0" * 64}).encode()}
     m2, _ = _mirrors(tmp_path / "b", bad)
     assert m2.serve("/terraform/registry.terraform.io/hashicorp/null/3.2.4/linux_arm64.zip", "c")[0] == 502
+    assert not list((tmp_path / "b" / "store").rglob("*.zip")) and not list((tmp_path / "b" / "store").rglob(".part-*"))  # a bad file is not kept
     assert m.serve("/terraform/evil.example/hashicorp/null/versions", "c")[0] == 404
 
 
@@ -89,7 +97,8 @@ def test_brew_bottles_are_only_formula_bottles_with_that_sha256(tmp_path: Path) 
     sha = hashlib.sha256(bottle).hexdigest()
     formula = json.dumps({"bottle": {"stable": {"files": {"x86_64_linux": {"url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha, "sha256": sha}}}}}).encode()
     m, _ = _mirrors(tmp_path, {"https://formulae.brew.sh/api/formula/jq.json": formula, "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha: bottle})
-    assert m.serve(f"/brew/bottles/jq/{sha}", "c")[:2] == (200, bottle)
+    r = m.serve(f"/brew/bottles/jq/{sha}", "c")
+    assert (r[0], _body(r)) == (200, bottle)
     assert m.serve(f"/brew/bottles/jq/{'1' * 64}", "c")[0] == 404
 
 
@@ -103,6 +112,7 @@ def test_the_runner_finds_imports_and_sets() -> None:
 def test_mirror_env_points_pip_npm_and_terraform_at_the_cache(tmp_path: Path) -> None:
     env = mirror_env("http://cache:8080/", tmp_path)
     assert env["PIP_INDEX_URL"] == "http://cache:8080/pypi/simple/" and env["NPM_CONFIG_REGISTRY"] == "http://cache:8080/npm/"
+    assert env["PIP_TRUSTED_HOST"] == "cache"  # pip ignores a plain-HTTP index otherwise
     assert f'path = "{tmp_path / "tf-mirror"}"' in Path(env["TF_CLI_CONFIG_FILE"]).read_text(encoding="utf-8")
 
 
@@ -119,6 +129,7 @@ def test_a_set_installs_with_require_hashes_from_the_cache(tmp_path: Path) -> No
     assert p.need_modules(["pandas.io", "pandas"]) is True and p.need_modules(["flask"]) is False
     argv = log.read_text(encoding="utf-8")
     assert "--require-hashes --only-binary=:all:" in argv and "--index-url http://cache:8080/pypi/simple/" in argv
+    assert "--trusted-host cache " in argv  # the cache is HTTP in the cluster; the lock's hashes still guard every file
     assert p.installed == ["python set data"] and p.python_paths == [str(tmp_path / "scratch" / "venvs" / "data")]
 
 
@@ -188,3 +199,22 @@ def test_a_command_installs_its_set_or_npm_tool_once(tmp_path: Path) -> None:
     assert len(lines) == 2 and "--require-hashes" in lines[0]
     assert lines[1].startswith(f"{tmp_path / 'scratch' / 'npm' / 'cdk'} http://cache:8080/npm/ ci --ignore-scripts")
     assert p.installed == ["python set aws", "npm tool cdk"] and p.npm_bins == [str(tmp_path / "scratch" / "npm" / "cdk" / "node_modules" / ".bin")]
+
+
+def test_the_cache_sends_a_mirror_file_from_disk_over_http(tmp_path: Path) -> None:
+    import urllib.request
+
+    from app.execution.lab_tools import Catalogue
+    from app.tool_cache import ToolCache, make_handler
+
+    tgz = b"x" * (3 << 20)  # bigger than one 1 MiB piece
+    m, _ = _mirrors(tmp_path, {"https://registry.npmjs.org/big/-/big-1.0.0.tgz": tgz})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ToolCache(Catalogue((), ()), tmp_path / "tools"), m))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/npm/big/-/big-1.0.0.tgz"
+        for want in ("download", "cache"):
+            with urllib.request.urlopen(url) as r:
+                assert r.read() == tgz and r.headers["X-Cache"] == want and r.headers["Content-Length"] == str(len(tgz))
+    finally:
+        server.shutdown()

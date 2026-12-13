@@ -276,8 +276,19 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
                 return
             if mirrors is not None and mirrors.handles(self.path):  # package mirrors (D-235)
                 status, body, ctype, extra = mirrors.serve(self.path, self.headers.get("Host", ""))
-                _log("tool_cache_mirror", path=self.path[:200], status=status, cache=extra.get("X-Cache", ""), bytes=len(body))
-                self._send(status, body, ctype, extra)
+                if isinstance(body, Path):  # a kept package file: sent from disk in pieces, never whole in memory
+                    size = body.stat().st_size
+                    self.send_response(status)
+                    for k, v in {"Content-Type": ctype, "Content-Length": str(size), **extra}.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    with open(body, "rb") as f:
+                        while chunk := f.read(1 << 20):
+                            self.wfile.write(chunk)
+                else:
+                    size = len(body)
+                    self._send(status, body, ctype, extra)
+                _log("tool_cache_mirror", path=self.path[:200], status=status, cache=extra.get("X-Cache", ""), bytes=size)
                 return
             m = _PATH_RE.match(self.path)
             tool = m and cache.lookup(m["name"], m["version"], m["arch"])

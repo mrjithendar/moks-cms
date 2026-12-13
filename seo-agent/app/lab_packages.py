@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tomllib
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -74,6 +75,13 @@ def missing_modules(stderr: str) -> list[str]:
     return _NO_MODULE_RE.findall(stderr)
 
 
+def cache_host(cache_url: str) -> str:
+    """The cache's host name. The cache is plain HTTP inside the cluster, and pip ignores an HTTP index unless its host is
+    trusted (live run 2026-12-14: "use HTTPS instead … --trusted-host", every set failed with "from versions: none").
+    Trusting it costs nothing: pip still checks every file against the lock's sha256 (--require-hashes)."""
+    return urllib.parse.urlsplit(cache_url).hostname or ""
+
+
 def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
     """Environment that points pip, npm and Terraform/OpenTofu at the cache."""
     cache = cache_url.rstrip("/")
@@ -83,6 +91,7 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
         rc.write_text(f'provider_installation {{\n  filesystem_mirror {{\n    path = "{tf_mirror}"\n  }}\n}}\n', encoding="utf-8")
     return {
         "PIP_INDEX_URL": f"{cache}/pypi/simple/",
+        "PIP_TRUSTED_HOST": cache_host(cache),
         "PIP_ONLY_BINARY": ":all:",
         "NPM_CONFIG_REGISTRY": f"{cache}/npm/",
         "NPM_CONFIG_CACHE": str(scratch / "npm-cache"),
@@ -148,7 +157,7 @@ class Packages:
             target = self.scratch / "venvs" / name
             p = subprocess.run(  # noqa: S603
                 [self.python, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:",
-                 "--target", str(target), "--index-url", f"{self.cache}/pypi/simple/", "-r", str(self.sets_dir / f"{name}.txt")],
+                 "--target", str(target), "--index-url", f"{self.cache}/pypi/simple/", "--trusted-host", cache_host(self.cache), "-r", str(self.sets_dir / f"{name}.txt")],
                 capture_output=True, text=True, timeout=int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600), check=False,
             )
             if p.returncode == 0:
