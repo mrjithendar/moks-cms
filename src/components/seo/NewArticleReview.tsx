@@ -48,7 +48,7 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
   // D-192: a calendar article's readiness for Approve & publish; blocked (a hold or refusal) disables the button.
   const [readiness, setReadiness] = useState<ChecklistData | null>(null);
   const flags = [...draft.flags];
-  const blocking = flags.filter((f) => f.severity === "error");
+  const blocking = flags.filter((f) => f.severity === "error" && !f.resolved);
   const open = draft.status === "ready_for_review";
   const act = async (url: string, body: unknown) => {
     setBusy(true);
@@ -103,8 +103,8 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
           <ul className="mt-2 space-y-1.5 text-sm">
             {flags.map((f, i) => (
               <li key={i} className="flex gap-2">
-                <Badge t={f.severity === "error" ? "red" : "amber"}>{f.severity === "error" ? "blocks approval" : f.code.replace(/_/g, " ")}</Badge>
-                <span className="text-fg">{f.message}</span>
+                <Badge t={f.resolved ? "green" : f.severity === "error" ? "red" : "amber"}>{f.resolved ? "fixed" : f.severity === "error" ? "blocks approval" : f.code.replace(/_/g, " ")}</Badge>
+                <span className="text-fg">{f.message}{f.resolved && <span className="text-fg-subtle"> (marked fixed by {f.resolved.label})</span>}</span>
               </li>
             ))}
           </ul>

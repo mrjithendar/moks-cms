@@ -136,7 +136,7 @@ export type QualityFacts = {
   post: PostFacts;
   calendar: { id: string; title: string; status: string; pipelineState: string; targetDate: string | null; postId: string | null } | null;
   /** The latest new_article draft of the item: the crew's fact-check flags and its sources. */
-  draft: { id: string; calendarId: string | null; flags: { code: string; severity: string; message: string }[]; sources: string[] } | null;
+  draft: { id: string; calendarId: string | null; flags: { code: string; severity: string; message: string; resolved?: boolean }[]; sources: string[] } | null;
   /** Phase 6's research brief (seo_editorial_research), when that table exists and has one. */
   research: { status: string; sources: number; unverifiedClaims: string[] } | null;
   /** The item's topic candidate (topic selection), when it came from one. */
@@ -220,7 +220,7 @@ export function ruleChecks(f: QualityFacts): CheckResult[] {
     else out.push(r("research_sources", "passed", `${plural(total, "source")} recorded (post ${counts.post}, draft ${counts.draft}, research ${counts.research}).`, { counts, sources: p.sources.slice(0, 20).map((s) => s.url) }));
   }
   {
-    const errors = (f.draft?.flags ?? []).filter((x) => x.severity === "error");
+    const errors = (f.draft?.flags ?? []).filter((x) => x.severity === "error" && !x.resolved); // a person marked the others fixed (D-198)
     const warnings = (f.draft?.flags ?? []).filter((x) => x.severity === "warning");
     const unverified = f.research?.unverifiedClaims ?? [];
     if (!f.draft) out.push(r("factual_evidence", "unverified", "No fact-check of this article is on record: it has no draft from the editorial crew (written by hand, or the draft record is gone).", {}));

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
+import { blockingFlag } from "./draft-flags";
 import { rowsOf } from "@/db/rows";
 import { publishIssues, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
@@ -117,7 +118,7 @@ export async function contentIssues(db: Db, postId: string, calendarId: string |
       select (ltrim(p.body) like ${`${OUTLINE_MARKER}%`}) as outline, (p.featured_image is not null) as featured,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
           where d.id = (select id from seo_drafts where calendar_id = ${calendarId} and kind = 'new_article' order by created_at desc limit 1)
-            and f->>'severity' = 'error'), 0) as agent_errors,
+            and ${blockingFlag}), 0) as agent_errors,
         exists (select 1 from seo_drafts d where d.calendar_id = ${calendarId} and d.status = 'generating') as generating
       from post p where p.id = ${postId} and p.deleted_at is null`),
   );
