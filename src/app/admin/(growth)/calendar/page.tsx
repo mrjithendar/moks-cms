@@ -342,6 +342,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const pastDue = cal.all.filter((i) => i.overdue).length;
   const failed = cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length;
   const readyToReview = cal.all.filter((i) => i.pipelineState === "ready_for_review").length;
+  // D-219: Git articles are never dated automatically (D-199), so the Scheduled landing tab does not list them.
+  const gitUndated = cal.all
+    .filter((i) => i.source === "git" && i.phase === "unscheduled")
+    .map((i) => ({ id: i.id, title: i.title, href: `?phase=unscheduled&source=git#item-${i.id}` }));
   // This week's next dates: dated items from today on that are not published yet, soonest first.
   const nextDates = cal.all
     .filter((i) => i.phase === "scheduled" && i.calendarDate && i.calendarDate >= today)
@@ -386,6 +390,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         pastDue={f.due ? 0 : pastDue}
         pastDueHref={keep({ due: "past", phase: "" })}
         readyToReview={readyToReview}
+        gitUndated={f.phase === "unscheduled" && (!f.source || f.source === "git") ? [] : gitUndated}
+        gitUndatedHref={keep({ phase: "unscheduled", source: "git" })}
         policyHref={calendarSettingsHref("editorial-publishing")}
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />

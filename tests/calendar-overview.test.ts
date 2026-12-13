@@ -70,6 +70,21 @@ describe("Needs attention (D-212)", () => {
     expect(html).toContain('href="/admin/calendar/pipeline#review"');
   });
 
+  it("lists articles pushed from Git that have no date, since the Scheduled landing tab does not (D-219)", () => {
+    const gitUndated = [
+      { id: "g1", title: "Building the Self-Installing Lab", href: "?phase=unscheduled&source=git#item-g1" },
+      { id: "g2", title: "Planning a Lab Sandbox", href: "?phase=unscheduled&source=git#item-g2" },
+    ];
+    const rows = attentionRows({ ...base, gitUndated, gitUndatedHref: "?phase=unscheduled&source=git", readyToReview: 1 });
+    expect(rows.map((r) => r.id)).toEqual(["git", "review"]);
+    const html = renderToStaticMarkup(NeedsAttention({ ...base, gitUndated, gitUndatedHref: "?phase=unscheduled&source=git" })!);
+    expect(html).toContain("2 articles pushed from Git have no date yet");
+    expect(html).toContain("Building the Self-Installing Lab");
+    expect(html).toContain('href="?phase=unscheduled&amp;source=git#item-g1"');
+    expect(html).toContain('href="?phase=unscheduled&amp;source=git"');
+    expect(attentionRows({ ...base, gitUndated: [] })).toEqual([]);
+  });
+
   it("leaves the stuck row out while the threshold is off", () => {
     const stuck = [{ id: "s1", title: "x", href: "#", step: "Research", hours: 30, kind: "stuck", reason: null }] as unknown as StuckItem[];
     expect(attentionRows({ ...base, stuck, stuckAfterHours: null })).toEqual([]);
