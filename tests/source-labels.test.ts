@@ -27,7 +27,7 @@ describe("source labels (KAN-102)", () => {
     expect(sourceLabel("something_new")).toBe("something_new");
   });
 
-  it("files a Git article's linked topic under Pushed from Git, on Topics as on the Calendar (D-220)", () => {
+  it("files a Git article's linked topic under Pushed from Git, on Topics as on the Calendar (D-221)", () => {
     expect(topicSourceKey({ kind: "calendar", ref: "git" })).toBe("git");
     expect(topicSourceKey({ kind: "calendar", ref: "editorial" })).toBe("calendar");
     expect(topicSourceKey({ kind: "x_trend" })).toBe("x_trend");

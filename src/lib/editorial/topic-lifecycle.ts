@@ -34,11 +34,12 @@ export type TopicStage =
   | "approved"
   | "scheduled"
   | "review"
+  | "checks_failed"
   | "published"
   | "archived"
   | "trashed";
 
-export type TopicFilterId = "all" | "not_validated" | "valid" | "invalid" | "scheduled" | "review" | "published" | "held" | "failed" | "rejected" | "routed" | "expired" | "archived" | "trash";
+export type TopicFilterId = "all" | "not_validated" | "valid" | "invalid" | "scheduled" | "review" | "checks_failed" | "published" | "held" | "failed" | "rejected" | "routed" | "expired" | "archived" | "trash";
 
 /**
  * The filters, in the order the page draws them. `more`: behind "More". Ids are part of the address other pages link
@@ -50,9 +51,12 @@ export const TOPIC_FILTERS: readonly { id: Exclude<TopicFilterId, "all">; label:
   { id: "invalid", label: "Invalid", stages: ["invalid"] },
   { id: "scheduled", label: "Scheduled", stages: ["planned", "drafting", "draft_failed", "approved", "scheduled"] },
   { id: "review", label: "Ready to review", stages: ["review"] },
+  // D-222: the article's checks failed (calendar state validation_failed); it is not ready for a person to approve.
+  { id: "checks_failed", label: "Validation failed", stages: ["checks_failed"] },
   { id: "published", label: "Published", stages: ["published"] },
   { id: "held", label: "Held", stages: ["held"], more: true },
-  { id: "failed", label: "Validation failed", stages: ["failed"], more: true },
+  // The topic validation run itself errored (validation_status failed); "Validation failed" is the article's checks.
+  { id: "failed", label: "Validation error", stages: ["failed"], more: true },
   { id: "rejected", label: "Rejected", stages: ["rejected", "removed"], more: true },
   { id: "routed", label: "Sent to update an article", stages: ["routed"], more: true },
   { id: "expired", label: "Expired", stages: ["expired"], more: true },
@@ -67,7 +71,7 @@ export const STAGE_LABELS: Record<TopicStage, { label: string; tone: "neutral" |
   valid: { label: "Valid", tone: "success" },
   invalid: { label: "Invalid", tone: "danger" },
   held: { label: "Held", tone: "warning" },
-  failed: { label: "Validation failed", tone: "danger" },
+  failed: { label: "Validation error", tone: "danger" },
   rejected: { label: "Rejected", tone: "neutral" },
   routed: { label: "Update an article", tone: "info" },
   expired: { label: "Expired", tone: "neutral" },
@@ -78,6 +82,7 @@ export const STAGE_LABELS: Record<TopicStage, { label: string; tone: "neutral" |
   approved: { label: "Approved", tone: "success" },
   scheduled: { label: "Scheduled", tone: "success" },
   review: { label: "Ready to review", tone: "warning" },
+  checks_failed: { label: "Validation failed", tone: "danger" },
   published: { label: "Published", tone: "success" },
   archived: { label: "Archived", tone: "neutral" },
   trashed: { label: "In the trash", tone: "danger" },
@@ -109,7 +114,7 @@ export type TopicCalendar = {
   category: string | null;
 };
 
-const REVIEW_STATES = new Set(["ready_for_review", "validation_failed"]);
+const REVIEW_STATES = new Set(["ready_for_review"]);
 const DRAFTING_STATES = new Set(["article_research", "article_drafted", "images_generated"]);
 const DRAFT_FAILED_STATES = new Set(["research_failed", "generation_failed", "image_generation_failed", "publish_failed"]);
 
@@ -124,6 +129,7 @@ export function stageOf(t: { status: string; validationStatus: string; calendarI
     if (!cal || cal.status === "dropped" || cal.pipelineState === "cancelled") return "removed";
     if (cal.status === "published" || cal.pipelineState === "published" || cal.postStatus === "published") return "published";
     if (REVIEW_STATES.has(cal.pipelineState ?? "")) return "review";
+    if (cal.pipelineState === "validation_failed") return "checks_failed";
     if (DRAFT_FAILED_STATES.has(cal.pipelineState ?? "")) return "draft_failed";
     if (DRAFTING_STATES.has(cal.pipelineState ?? "")) return "drafting";
     if (cal.pipelineState === "scheduled" || cal.postStatus === "scheduled") return "scheduled";

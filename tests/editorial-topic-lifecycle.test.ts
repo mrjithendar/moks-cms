@@ -83,7 +83,9 @@ describe("stages and filters", () => {
     expect(life.stageOf(s, cal0({ pipelineState: "article_research" }))).toBe("drafting");
     expect(life.stageOf(s, cal0({ pipelineState: "generation_failed" }))).toBe("draft_failed");
     expect(life.stageOf(s, cal0({ pipelineState: "ready_for_review" }))).toBe("review");
-    expect(life.stageOf(s, cal0({ pipelineState: "validation_failed" }))).toBe("review");
+    expect(life.stageOf(s, cal0({ pipelineState: "validation_failed" }))).toBe("checks_failed");
+    expect(life.filterOfStage("checks_failed")).toBe("checks_failed");
+    expect(life.STAGE_LABELS.checks_failed.label).toBe("Validation failed");
     expect(life.stageOf(s, cal0({ pipelineState: "content_validated" }))).toBe("approved");
     expect(life.stageOf(s, cal0({ pipelineState: "scheduled", postStatus: "scheduled" }))).toBe("scheduled");
     expect(life.stageOf(s, cal0({ pipelineState: "published" }))).toBe("published");
@@ -97,7 +99,7 @@ describe("stages and filters", () => {
     for (const st of stages) expect(life.TOPIC_FILTERS.filter((f) => f.stages.includes(st)), st).toHaveLength(1);
     expect(new Set(life.TOPIC_FILTERS.map((f) => f.id)).size).toBe(life.TOPIC_FILTERS.length);
     // The ids other pages link to (the calendar's automation overview) and the old ones.
-    for (const id of ["all", "not_validated", "valid", "invalid", "scheduled", "review", "published", "held", "failed", "rejected"]) expect(life.topicFilter(id)).toBe(id);
+    for (const id of ["all", "not_validated", "valid", "invalid", "scheduled", "review", "checks_failed", "published", "held", "failed", "rejected"]) expect(life.topicFilter(id)).toBe(id);
     expect(life.topicFilter("new")).toBe("not_validated");
     expect(life.topicFilter("nonsense")).toBe("all");
     expect(life.topicFilter(undefined)).toBe("all");

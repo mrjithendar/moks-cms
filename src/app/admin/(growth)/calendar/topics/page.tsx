@@ -76,7 +76,7 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
     `first ${when(t.firstSeenAt, tz)}`,
     cal?.targetDate ? `publishes ${cal.targetDate}${cal.targetTime ? ` ${cal.targetTime}` : ""}` : t.scheduledFor ? `publishes ${when(t.scheduledFor, tz)}` : null,
   ].filter(Boolean);
-  const reviewHref = cal?.reviewDraftId ? `/admin/review/${cal.reviewDraftId}` : cal?.postId && t.stage === "review" ? `/admin/posts/${cal.postId}` : null;
+  const reviewHref = cal?.reviewDraftId ? `/admin/review/${cal.reviewDraftId}` : cal?.postId && (t.stage === "review" || t.stage === "checks_failed") ? `/admin/posts/${cal.postId}` : null;
   return (
     <li id={`topic-${t.id}`} className="flex gap-3 py-3">
       <input type="checkbox" name="topic" value={t.id} aria-label={`Select “${title}”`} className="mt-1.5 shrink-0" />
@@ -107,7 +107,7 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
             </>
           )}
         </p>
-        {t.stage === "draft_failed" && cal?.pipelineNote && <p className="text-sm text-danger-strong [overflow-wrap:anywhere]">{cal.pipelineNote}</p>}
+        {(t.stage === "draft_failed" || t.stage === "checks_failed") && cal?.pipelineNote && <p className="text-sm text-danger-strong [overflow-wrap:anywhere]">{cal.pipelineNote}</p>}
         {(t.stage === "invalid" || t.stage === "failed" || t.stage === "held") && (t.validationExplanation || t.validationError) && <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{t.validationError ?? t.validationExplanation}</p>}
         {t.status === "routed" && (
           <p className="text-sm">
