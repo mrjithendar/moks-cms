@@ -27,6 +27,27 @@ Publishing and scheduling.
 Every change is a row in `seo_calendar_events` (state, from_state, note, actor, detail, at). Automatic changes are made
 as `editorial-automation`; posts are edited as the item's owner or the post's author when staff, else the first admin.
 
+### The stored status follows the state (D-188)
+
+The row's older `status` column (suggested, approved, drafting, in_review, published, dropped; filters and history read
+it, the calendar shows the phase) never contradicts `pipeline_state`. `lib/editorial/calendar-status.ts` holds the one
+table; `moveTo()` applies it on every move (and on a move to the same state), `reconcileCalendar()` on every calendar
+load. Only a contradiction changes the status:
+
+| Pipeline state | Status it rules out | Becomes |
+|---|---|---|
+| `article_research` | suggested, approved, in_review | drafting |
+| `research_failed`, `generation_failed` | drafting | approved (an Improve run that failed on a written draft stays in_review) |
+| `article_drafted`, `images_generated`, `image_generation_failed`, `ready_for_review`, `content_validated`, `scheduled`, `publish_failed` | suggested, approved, drafting | in_review |
+| `validation_failed` | suggested, approved, in_review | drafting |
+
+`topic_selected`, `calendar_created`, `published` and `cancelled` leave the status alone; `published` and `dropped` are
+never changed (the post and Delete own them); drafting / in_review are only set on an item that has a post. Migration
+0085 applied the table once to the rows written before.
+
+A source without a publisher is valid (D-188): a post's `sources[].publisher` may be empty or missing, and the article
+shows the title alone. Before, such a draft stopped at `validation_failed` with `sources.0.publisher: Too small`.
+
 ## Publishing policy
 
 | Policy | After `content_validated` |

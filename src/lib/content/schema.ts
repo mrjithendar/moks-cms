@@ -18,10 +18,14 @@ const relatedRef = z.string().regex(/^(blog|news|projects)\/[a-z0-9]+(?:-[a-z0-9
 /** ISO 8601 date-time that carries an explicit offset (Z or ±hh:mm). */
 export const isoDateTime = z.iso.datetime({ offset: true, local: false });
 
+/**
+ * A cited source. Many web pages name no publisher, so an empty or missing one is valid (D-188): "" (what the editor's
+ * "Title | URL |" line and the research briefs store) is read as absent and the page shows the title alone.
+ */
 const source = z.strictObject({
   title: z.string().min(1),
   url: z.url({ protocol: /^https?$/ }),
-  publisher: z.string().min(1),
+  publisher: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().min(1).optional()),
 });
 
 const featuredImage = z.strictObject({

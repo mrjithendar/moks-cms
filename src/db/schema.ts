@@ -124,7 +124,8 @@ export const authorProfile = pgTable("author_profile", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-export type Source = { title: string; url: string; publisher: string };
+/** A cited source. `publisher` is left out when the source names none (D-188); older rows may hold "". */
+export type Source = { title: string; url: string; publisher?: string };
 export type Correction = { date: string; note: string };
 /** Cover image. `focalX`/`focalY` (0–100, default 50) keep the subject in view when cards crop it. */
 export type FeaturedImage = { src: string; alt: string; width: number; height: number; focalX?: number; focalY?: number };

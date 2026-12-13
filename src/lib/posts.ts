@@ -40,7 +40,7 @@ export const postInput = z.object({
   featuredImage: z
     .object({ src: z.string(), alt: z.string(), width: z.number(), height: z.number(), focalX: z.number().min(0).max(100).optional(), focalY: z.number().min(0).max(100).optional() })
     .nullish(),
-  sources: z.array(z.object({ title: z.string(), url: z.string(), publisher: z.string() })).default([]),
+  sources: z.array(z.object({ title: z.string(), url: z.string(), publisher: z.string().default("") })).default([]),
   corrections: z.array(z.object({ date: z.string(), note: z.string() })).default([]),
   sponsored: z.boolean().default(false),
   sponsor: z.string().nullish(),

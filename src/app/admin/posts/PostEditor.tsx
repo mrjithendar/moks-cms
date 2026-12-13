@@ -58,13 +58,14 @@ const slugify = (s: string) =>
   s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 80);
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-const sourcesToText = (s: Source[]) => s.map((x) => `${x.title} | ${x.url} | ${x.publisher}`).join("\n");
+const sourcesToText = (s: Source[]) => s.map((x) => `${x.title} | ${x.url} | ${x.publisher ?? ""}`).join("\n");
+// The publisher is optional (D-188): "Title | URL" is a whole source.
 const textToSources = (t: string): Source[] =>
   t
     .split("\n")
     .map((l) => l.split("|").map((p) => p.trim()))
-    .filter((p) => p.length >= 3 && p[0])
-    .map(([title, url, publisher]) => ({ title: title!, url: url!, publisher: publisher! }));
+    .filter((p) => p.length >= 2 && p[0])
+    .map(([title, url, publisher]) => ({ title: title!, url: url!, publisher: publisher ?? "" }));
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const localKey = (userId: string, id: string | null) => `editor:${userId}:post:${id ?? "new"}`;
@@ -510,7 +511,7 @@ export function PostEditor({
           </Panel>
 
           <Panel title="Sources, related & sponsorship">
-            <Field label="Sources" htmlFor="sources" hint="One per line: Title | https://url | Publisher. Required for News and Curated summaries.">
+            <Field label="Sources" htmlFor="sources" hint="One per line: Title | https://url | Publisher (the publisher can be left out). Required for News and Curated summaries.">
               <Textarea id="sources" rows={4} value={sources} onChange={(e) => setSources(e.target.value)} className="font-mono text-xs" />
             </Field>
             <Field label="Related posts" htmlFor="related" hint="One per line, e.g. blog/github-actions-authenticate-minikube">
