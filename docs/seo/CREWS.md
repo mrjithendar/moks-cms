@@ -173,6 +173,7 @@ database write. The one write in the system (create/update a draft) is a flow st
 | `gsc_queries_for_page` | the same for the article being optimised (bound per run; an agent cannot ask about another page) | web callback |
 | `style_guide` | the site's style guide | sent with the article context or brief |
 | `fetch_allowlisted_docs` | official documentation | checked in Python (https, default port, no credentials, no IP literal, allowlisted host), then fetched by the web app's SSRF-safe fetcher (DNS resolved inside the socket, private ranges refused, redirects re-checked). The web app sends 300,000 characters from the page's `<main>` (else `<article>`) element, so a long sidebar cannot push the content out; the agent returns that element's text, at most 12,000 characters. A cut page ends with the anchors of its later sections, and `url#anchor` reads from that section (the fragment is never sent). A short page (a "moved" notice) ends with its links |
+| `release_versions` | versions from an official registry (D-214): Terraform providers, HashiCorp products, PyPI, npm | web callback `/editorial/research/release-versions`: only registry.terraform.io, api.releases.hashicorp.com, pypi.org and registry.npmjs.org, through the same SSRF-safe fetcher; answers whether a version exists, its date, the latest and recent versions, and `source_url` (the registry's page for the version), which counts as read so the researcher can cite it |
 
 Docs allowlist (`SEO_AGENT_DOCS_ALLOWLIST`, read by both services; a host or its subdomains): the default is the list of
 official documentation sites in `seo-agent/app/config.py` (`DEFAULT_DOCS_ALLOWLIST`), mirrored in
@@ -254,7 +255,7 @@ report it as unverified instead of pausing). `seo_strategist_flow` and `content_
 
 | Crew | Agent (key) | Tier | Tools |
 |---|---|---|---|
-| Editorial Intelligence (`editorial_intelligence`) | Editorial Researcher (`researcher`) | `cms-primary` | vector_search, read_article, fetch_allowlisted_docs, gsc_queries_for_topic |
+| Editorial Intelligence (`editorial_intelligence`) | Editorial Researcher (`researcher`) | `cms-primary` | vector_search, read_article, fetch_allowlisted_docs, gsc_queries_for_topic, release_versions |
 | | Editorial Strategist (`strategist`) | `cms-primary` | vector_search, read_article, gsc_queries_for_topic, fetch_allowlisted_docs |
 | | Content Writer (`writer`) | `cms-primary` | read_article, style_guide |
 | | SEO Strategist (`seo_strategist`) | `cms-fast` | gsc_queries_for_topic, vector_search |

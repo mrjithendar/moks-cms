@@ -268,7 +268,7 @@ async def test_the_researcher_s_structured_output_on_real_crewai_drops_sources_i
     llm.queue("crew", f"Thought: I now know the final answer\nFinal Answer: {json.dumps(answer)}")
     inp = researcher_input({"title": "Rotating certs", "sources": [{"url": NEWS}]}, {"internal_links": [{"path": "/blog/cert-manager-lets-encrypt"}]})
     r = await run_agent("researcher", inp, AgentDeps(settings(), llm, FakeWebApp(), MemoryRetriever()), tags=("task:research", "task:fact-check"))
-    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v3"
+    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v4"
     o = r.output
     assert [s.url for s in o.sources] == [NEWS] and (o.sources[0].reliability, o.sources[0].kind) == ("high", "other")
     assert (o.facts[1].source_url, o.facts[1].more_source_urls) == ("", [NEWS]) and o.findings[0].source_urls == [NEWS]
