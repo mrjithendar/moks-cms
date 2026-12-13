@@ -26,6 +26,11 @@ from typing import TYPE_CHECKING, Any, Literal
 from ..metrics import LAB_SERVICE_WAKE
 from ..tools import redact
 from .lab_build import BuildSidecar, add_build_sidecar, needs_build
+from .lab_emulators import Emulator
+from .lab_emulators import emulators as emulator_list
+from .lab_emulators import lab_env as emulator_lab_env
+from .lab_emulators import select as select_emulators
+from .lab_emulators import sidecar as emulator_sidecar
 from .lab_pool import pool_env, pool_for
 
 if TYPE_CHECKING:
@@ -113,7 +118,8 @@ _VERIFY_FENCE_RE = re.compile(
 )
 _ATTR_VERIFY_RE = re.compile(r'\bverify\s*=\s*"(?P<val>sandbox|k3s-ro)"')
 _ATTR_CAPTURE_RE = re.compile(r'\bcapture\s*=\s*"(?P<val>png|gif|none)"')
-_STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture)\s*=\s*"[^"]*"')
+_ATTR_EMULATORS_RE = re.compile(r'\bemulators\s*=\s*"(?P<val>[a-z0-9, -]*)"')  # D-231: emulators="moto,postgres"
+_STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators)\s*=\s*"[^"]*"')
 
 
 class LabValidationError(ValueError):
@@ -198,6 +204,7 @@ class VerifiableBlock:
     capture: CaptureMode
     command: str
     full_match: str
+    emulators: tuple[str, ...] = ()
 
 
 def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs: int = 2) -> list[VerifiableBlock]:
@@ -222,7 +229,9 @@ def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs:
         cmd = m.group("code").strip()
         if not cmd:
             continue
-        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0)))
+        em = _ATTR_EMULATORS_RE.search(attrs)
+        emus = tuple(dict.fromkeys(n.strip() for n in em.group("val").split(",") if n.strip())) if em else ()
+        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus))
     return out
 
 
@@ -257,11 +266,17 @@ def build_lab_job(
     image: str = "",
     build_sidecar: BuildSidecar | None = None,
     extra_env: dict[str, str] | None = None,
+    emulators: list[Emulator] | None = None,
+    emulator_cpu: str = "",
+    emulator_memory: str = "",
+    emulator_wait_s: int = 0,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
     Failover (D-233): `avoid_nodes` keeps the pod off nodes where a run did not start, `avoid_arch` off nodes of that
-    CPU type, and `image` replaces the lab image (the previous good digest)."""
+    CPU type, and `image` replaces the lab image (the previous good digest). Sandbox runs get the `emulators` chosen
+    for their command as native sidecars in the same pod (D-231)."""
+    emulators = list(emulators or []) if mode == "sandbox" else []
     job = copy.deepcopy(template)
     labels = {MANAGED_BY: MANAGER, LAB_ROLE_LABEL: mode, LAB_JOB_LABEL: job_name}
     job["apiVersion"], job["kind"] = "batch/v1", "Job"
@@ -317,12 +332,22 @@ def build_lab_job(
             )
         # The runner reports its node and CPU type, so the manager learns which node has which (D-233).
         env_map["LAB_NODE_NAME"] = {"name": "LAB_NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}}
+        env_map.update({k: {"name": k, "value": v} for k, v in emulator_lab_env(emulators).items()})
+        if emulators:
+            env_map["LAB_EMULATOR_WAIT_SECONDS"] = {"name": "LAB_EMULATOR_WAIT_SECONDS", "value": str(max(5, emulator_wait_s or 60))}
         for k, v in (extra_env or {}).items():  # D-238 pool emulators: never replaces what is already set
             env_map.setdefault(k, {"name": k, "value": v})
         c["env"] = list(env_map.values())
     # D-239: rootless BuildKit only for a sandbox run that builds an image, and only once the owner set it up.
     if mode == "sandbox" and build_sidecar and build_sidecar.enabled and needs_build(command):
         add_build_sidecar(pod_spec, build_sidecar)
+    if emulators:
+        inits, vols = list(pod_spec.get("initContainers") or []), list(pod_spec.get("volumes") or [])
+        for e in emulators:
+            side, side_vols = emulator_sidecar(e, emulator_cpu, emulator_memory)
+            inits.append(side)
+            vols.extend(side_vols)
+        pod_spec["initContainers"], pod_spec["volumes"] = inits, vols
     return job
 
 
@@ -356,6 +381,10 @@ class LabManager:
         wake_poll_s: float = 1.0,
         build_sidecar: BuildSidecar | None = None,
         pool_emulators: tuple[str, ...] = (),
+        emulators_enabled: list[str] | tuple[str, ...] = (),
+        emulator_cpu: str = "",
+        emulator_memory: str = "",
+        emulator_max_runs: int = 0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -372,6 +401,12 @@ class LabManager:
         self.failover = tuple(f for f in failover if f in FAILOVER_LAYERS)
         self.build_sidecar = build_sidecar
         self.pool_emulators = pool_emulators  # D-238: empty = the shared emulator pool is off
+        # D-231: emulators the owner switched on (SEO_LAB_EMULATORS; empty = none), their sizing, and how many runs may
+        # have emulators at once (0 = no limit of its own).
+        known = emulator_list()
+        self.emulators_enabled = [n for n in emulators_enabled if n in known]
+        self.emulator_cpu, self.emulator_memory = emulator_cpu, emulator_memory
+        self._emulator_slots = asyncio.Semaphore(emulator_max_runs) if emulator_max_runs > 0 else None
         self._pending: dict[str, _PendingLab] = {}
         self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
         self._good_image = ""  # the image digest of the last run that started
@@ -429,7 +464,28 @@ class LabManager:
             pending.future.set_result(payload)
         return True
 
-    async def run(self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "") -> dict[str, Any]:
+    async def run(self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+        chosen, off = select_emulators(command, emulators, self.emulators_enabled) if mode == "sandbox" else ([], [])
+        if not chosen or self._emulator_slots is None:
+            res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen)
+        else:
+            try:  # wait for a free emulator slot no longer than a pod may take to start
+                await asyncio.wait_for(self._emulator_slots.acquire(), timeout=self.start_timeout_s)
+            except TimeoutError:
+                names = ", ".join(e.name for e in chosen)
+                return {
+                    "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
+                    "stderr": f"every emulator slot was busy for {self.start_timeout_s}s (SEO_LAB_EMULATOR_MAX_RUNS); needed {names}",
+                }
+            try:
+                res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen)
+            finally:
+                self._emulator_slots.release()
+        if off:
+            res["emulators_off"] = off
+        return res
+
+    async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator]) -> dict[str, Any]:
         if mode == "k3s-ro":
             validate_k3s_ro_command(command)
             template = self.k3s_ro_template
@@ -442,7 +498,7 @@ class LabManager:
 
         uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
         if not uses_cache:
-            return await self._run_with_failover(template, mode, command, capture, run_hint)
+            return await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
         self._demand["tool_cache"] += 1  # from before the wake until the run ends: KEDA's idle time starts after
         try:
             wake = None
@@ -451,15 +507,15 @@ class LabManager:
                 wake = await self._wake("tool_cache", f"{self.tool_cache_url.rstrip('/')}/healthz")
                 if not wake["ready"]:
                     log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
-            result = await self._run_with_failover(template, mode, command, capture, run_hint)
+            result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
             if wake is not None:
                 result["tool_cache_wake"] = wake
             return result
         finally:
             self._demand["tool_cache"] -= 1
 
-    async def _run_with_failover(self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str) -> dict[str, Any]:
-        result, start = await self._attempt(template, mode, command, capture, run_hint)
+    async def _run_with_failover(self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator]) -> dict[str, Any]:
+        result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen)
         # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
         # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
         avoid_nodes: list[str] = []
@@ -490,7 +546,7 @@ class LabManager:
                 image = self._good_image
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
             log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
-            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image)
+            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen)
             tried.append(f"{label}: {'started' if not result.get('not_started') else 'did not start'}")
             if not result.get("not_started"):
                 result["failover"] = [label]
@@ -500,8 +556,9 @@ class LabManager:
 
     async def _attempt(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str,
-        *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "",
+        *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "", chosen: list[Emulator] | None = None,
     ) -> tuple[dict[str, Any], PodStart]:
+        chosen = chosen or []
         job_id = secrets.token_hex(6)
         hint = re.sub(r"[^a-z0-9-]", "", run_hint.lower())[:18].strip("-")
         name = f"seo-lab-{hint + '-' if hint else ''}{job_id}"[:57]
@@ -519,7 +576,8 @@ class LabManager:
             capture=capture,
             callback_url=f"{self.callback_base_url}/internal/lab/callback/{job_id}",
             callback_token=token,
-            deadline_s=self.start_timeout_s + self.timeout_s + 15,  # the Job's own clock includes the image pull
+            # The Job's own clock includes the image pull, and with emulators their start (the runner waits for them).
+            deadline_s=self.start_timeout_s * (2 if chosen else 1) + self.timeout_s + 15,
             runner_timeout_s=self.timeout_s + 5,
             ttl_s=self.ttl_s,
             build=self.build,
@@ -531,6 +589,10 @@ class LabManager:
             image=image,
             build_sidecar=self.build_sidecar,
             extra_env=pool_env(pool_for(command, self.pool_emulators), job_id, self.namespace) if mode == "sandbox" else None,
+            emulators=chosen,
+            emulator_cpu=self.emulator_cpu,
+            emulator_memory=self.emulator_memory,
+            emulator_wait_s=self.start_timeout_s,
         )
         start = PodStart("unknown")
         try:
@@ -542,9 +604,10 @@ class LabManager:
                 why = {
                     "unschedulable": f"no node can take the lab pod ({start.detail})",
                     "pull_failed": f"the node{' ' + start.node if start.node else ''} could not pull the lab image ({start.detail})",
-                }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image?)")
+                }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image{' or the emulator images' if chosen else ''}?)")
                 return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why}, start
-            result = await asyncio.wait_for(fut, timeout=self.timeout_s)
+            # With emulators the runner first waits for them, at most the pod start time (D-231).
+            result = await asyncio.wait_for(fut, timeout=self.timeout_s + (self.start_timeout_s if chosen else 0))
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]

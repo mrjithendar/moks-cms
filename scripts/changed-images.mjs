@@ -34,8 +34,8 @@ const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/, /^seo-agent\/lab\//, /^seo-age
 const LAB_SHARED = [
   /^seo-agent\/app\/lab_runner\.py$/,
   /^seo-agent\/app\/lab_packages\.py$/,
-  /^seo-agent\/app\/execution\/(lab|lab_tools|lab_pool|jobs|kube)\.py$/,
-  /^seo-agent\/app\/data\/lab_tools\.toml$/,
+  /^seo-agent\/app\/execution\/(lab|lab_tools|lab_pool|lab_emulators|jobs|kube)\.py$/,
+  /^seo-agent\/app\/data\/lab_(tools|emulators)\.toml$/,
   /^seo-agent\/app\/tools\/__init__\.py$/,
 ];
 const CREWS = [/^seo-agent\//, /^scripts\/smoke-(runner|seo-agent)-image\.sh$/];

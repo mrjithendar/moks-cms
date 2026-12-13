@@ -29,6 +29,8 @@ from ..execution.lab import (
     read_only_failure,
     strip_verify_fence_attrs,
 )
+from ..execution.lab_emulators import describe as describe_emulators
+from ..execution.lab_emulators import parse_names as parse_emulator_names
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
 from ..execution.lab_pool import pool_for
 from ..execution.lab_tools import catalogue as lab_tools
@@ -51,6 +53,11 @@ def pool_on() -> tuple[str, ...]:
     return tuple(n for n in (x.strip() for x in os.environ.get("SEO_LAB_POOL_EMULATORS", "").split(",")) if n in POOL)
 
 
+def emulators_on() -> list[str]:
+    """The emulators lab runs may get (D-231): SEO_LAB_EMULATORS, empty = none."""
+    return parse_emulator_names(os.environ.get("SEO_LAB_EMULATORS", ""))
+
+
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
     return f"self-contained commands using {lab_tools().describe(tool_cache_on())}; or read-only kubectl, without internet access"
@@ -66,6 +73,19 @@ def lab_tag_note() -> str:
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
         "It also has no container daemon, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run/build, aws/gcloud/az calls, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
+        + _emulator_note()
+    )
+
+
+def _emulator_note() -> str:
+    names = emulators_on()
+    about = describe_emulators(names)
+    if not about:
+        return ""
+    return (
+        f" Emulators (D-231): a sandbox command can use these local stand-ins, with fake credentials already set: {about}. "
+        'Commands that use them are found automatically (aws → moto, gsutil → fake-gcs, az storage → azurite, psql → postgres); add `emulators="name,name"` to the fence for others. '
+        "A command verified on an emulator is reported as such, not as checked against the real service."
     )
 
 
@@ -119,6 +139,7 @@ class LabVerification:
         missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
         installed: dict[str, None] = {}  # tools runs installed from the tool cache (D-225), and fallbacks used
         used_fallbacks: dict[str, None] = {}
+        used_emulators: dict[str, None] = {}
         unavailable = ""
         flags = list(doc.get("fact_check_flags") or [])
         updated_body = str(doc.get("body_mdx") or "")
@@ -150,6 +171,7 @@ class LabVerification:
             if res.get("fallbacks"):
                 # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
+            used_emulators.update(dict.fromkeys(map(str, res.get("emulators") or [])))
             if rc == 0 and res.get("emulators"):
                 flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(map(str, res['emulators']))[:200]}", "severity": "warning"})
             if rc == 0:
@@ -201,6 +223,11 @@ class LabVerification:
                 # system": the lab could not write, which says nothing about the article (D-195).
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
+            elif res.get("emulators_off") or res.get("emulator_errors"):
+                # D-231: the command needed an emulator that is switched off or did not start: nothing about the article.
+                unverified += 1
+                why = "; ".join([*(f"{n} is off (SEO_LAB_EMULATORS)" for n in res.get("emulators_off") or []), *map(str, res.get("emulator_errors") or [])])
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the emulator it needs is not available ({why[:200]})", "severity": "warning"})
             elif res.get("not_started"):
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab pod did not start in time ({str(res.get('stderr') or '')[:150]})", "severity": "warning"})
@@ -224,6 +251,7 @@ class LabVerification:
                 **({"missing_tools": list(missing)} if missing else {}),
                 **({"installed_tools": list(installed)} if installed else {}),
                 **({"fallbacks": list(used_fallbacks)} if used_fallbacks else {}), **({"unavailable": unavailable} if unavailable else {}),
+                **({"emulators": list(used_emulators)} if used_emulators else {}),
             }
         )
         if unavailable:
@@ -273,7 +301,7 @@ class LabVerification:
             async with httpx.AsyncClient(timeout=starts + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "emulators": list(getattr(blk, "emulators", ()) or ())},
                     headers=headers,
                 )
         except httpx.HTTPError as e:
