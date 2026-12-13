@@ -365,6 +365,7 @@ export async function reviewQueue(f: QueueFilter = {}) {
         (select json_build_object('job', j.name, 'jobId', a.job_id, 'score', a.score, 'reviewPriority', j.review_priority, 'status', a.status, 'mode', a.mode) from news_articles a left join news_jobs j on j.id = a.job_id where a.draft_id = d.id order by a.created_at desc limit 1) as news
       from seo_drafts d join post p on p.id = d.article_id
       where d.status in ${f.done ? sql`('published', 'rolled_back')` : sql`('ready_for_review', 'generation_failed', 'generating', 'scheduled')`}
+        ${f.done ? sql`` : sql`and p.deleted_at is null`}
         ${f.collection ? sql`and d.collection = ${f.collection}` : sql``}
         ${f.maxAgeDays ? sql`and d.created_at > now() - make_interval(days => ${f.maxAgeDays})` : sql``}
       order by d.created_at desc limit 300`),

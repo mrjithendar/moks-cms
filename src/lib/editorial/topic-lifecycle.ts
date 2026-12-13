@@ -6,6 +6,7 @@ import { CallbackError } from "../seo-agent/callbacks";
 import { candidateOf, type TopicCandidate } from "./discovery";
 import { removeFromCalendar, type CalendarDeleteResult } from "./calendar-delete";
 import type { Actor } from "../posts";
+import { istDateOf } from "../seo-intel/calendar";
 
 /**
  * Editorial → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
@@ -185,7 +186,7 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
       : null;
     const stage = stageOf(t, calendar);
     if (!stage) continue;
-    rows.push({ ...t, stage, filter: filterOfStage(stage), calendar, firstSeenDay: t.firstSeenAt.slice(0, 10) });
+    rows.push({ ...t, stage, filter: filterOfStage(stage), calendar, firstSeenDay: istDateOf(t.firstSeenAt) }); // the editorial time zone's day, as every other date here (KAN-104)
   }
   return { rows, truncated: raw.length > TOPIC_READ_LIMIT };
 }

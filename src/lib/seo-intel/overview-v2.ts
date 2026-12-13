@@ -116,7 +116,7 @@ export async function overviewExtras(f: Filters, gp: Period, gsc: SourceStatus) 
     siteHealth(db, gsc),
     annotations(db, gp.start, gp.end),
     onboarding(db, gsc),
-    db.execute(sql`select count(*) filter (where status = 'ready_for_review')::int as ready, count(*) filter (where status = 'generation_failed')::int as failed, count(*) filter (where status = 'scheduled')::int as scheduled from seo_drafts`),
+    db.execute(sql`select count(*) filter (where d.status = 'ready_for_review')::int as ready, count(*) filter (where d.status = 'generation_failed')::int as failed, count(*) filter (where d.status = 'scheduled')::int as scheduled from seo_drafts d join post p on p.id = d.article_id and p.deleted_at is null`),
   ]);
   const [q] = rowsOf<{ ready: number; failed: number; scheduled: number }>(rq);
   return { series, movers, health, annotations: notes, steps, queue: { ready: Number(q?.ready ?? 0), failed: Number(q?.failed ?? 0), scheduled: Number(q?.scheduled ?? 0) } };

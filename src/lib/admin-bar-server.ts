@@ -9,10 +9,10 @@ import type { SessionUser } from "./session";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
-/** AI drafts waiting for a person (the Review queue badge). 0 when the SEO tables do not exist yet. */
+/** AI drafts waiting for a person (the Review queue badge), not counting drafts of a post in the trash, which the queue does not list. 0 when the SEO tables do not exist yet. */
 export async function reviewCount(db: Db): Promise<number> {
   try {
-    const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts where status = 'ready_for_review'`));
+    const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_drafts d join post p on p.id = d.article_id and p.deleted_at is null where d.status = 'ready_for_review'`));
     return Number(r?.n ?? 0);
   } catch {
     return 0;

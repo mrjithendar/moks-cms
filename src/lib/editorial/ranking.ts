@@ -65,7 +65,9 @@ export async function activeTopicModel(db?: Db): Promise<TopicModel | null> {
 
 /**
  * A person rejects an open topic (with a reason), or puts a rejected or routed one back: new, to be validated again by
- * validate_calendar_topic_flow.
+ * validate_calendar_topic_flow. A scheduled topic whose calendar item was deleted ("Removed") can be put back too
+ * (KAN-104): before, only Delete was offered, and discovery kept merging new sightings into a topic nothing could plan.
+ * Its calendar link is cleared, so scheduling it again makes a new calendar item.
  */
 export async function decideTopic(id: string, decision: "reject" | "restore", reason: string, actor: { id: string | null; label: string }): Promise<void> {
   const db = await getDb();
@@ -76,8 +78,10 @@ export async function decideTopic(id: string, decision: "reject" | "restore", re
             explanation = ${`Rejected by ${actor.label}${reason ? `: ${reason}` : "."}`}, updated_at = now()
           where id = ${id} and status = 'new' returning id`)
       : await db.execute(sql`
-          update seo_topic_candidates set status = 'new', validation_status = 'new', validation_attempts = 0, validation_error = null, decided_at = null, selected_by = null, updated_at = now()
-          where id = ${id} and status in ('rejected', 'routed') returning id`),
+          update seo_topic_candidates t set status = 'new', validation_status = 'new', validation_attempts = 0, validation_error = null, decided_at = null, selected_by = null,
+            calendar_id = case when t.status = 'scheduled' then null else t.calendar_id end, scheduled_for = case when t.status = 'scheduled' then null else t.scheduled_for end, updated_at = now()
+          where t.id = ${id} and (t.status in ('rejected', 'routed') or (t.status = 'scheduled' and not exists (
+            select 1 from seo_editorial_calendar c where c.id = t.calendar_id and c.status <> 'dropped' and coalesce(c.pipeline_state, '') <> 'cancelled'))) returning id`),
   );
   if (!done.length) throw new CallbackError("That topic cannot change this way now.", 409, "conflict");
   await audit({ id: actor.id, label: actor.label }, `editorial.topic.${decision}`, id, { reason: reason || null });
