@@ -192,3 +192,15 @@ def test_the_python_base_set_installs_only_with_hashes() -> None:
     assert all("--hash=sha256:" in b for b in blocks if "==" in b)
     ci = (ROOT / ".github" / "workflows" / "ci-moks-cms.yml").read_text(encoding="utf-8")
     assert ci.count("seo-agent/scripts/lab-image-size.sh") == 2  # the PR build and the release build
+
+
+def test_the_lab_image_modules_import_only_what_the_lab_image_has() -> None:
+    """The lab image copies a few app files and has no prometheus_client: a top-level import of app.metrics in a
+    module the lab imports broke the lab image's smoke test (and so every release) after D-237."""
+    import ast
+
+    for rel in ("app/execution/lab.py", "app/lab_runner.py", "app/execution/lab_tools.py", "app/tool_cache.py"):
+        tree = ast.parse((ROOT / "seo-agent" / rel).read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[-1] == "metrics":
+                raise AssertionError(f"{rel} imports metrics at module level")
