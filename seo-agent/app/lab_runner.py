@@ -20,6 +20,7 @@ from pathlib import Path
 
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
 from app.execution.lab_tools import CacheSkipped, Catalogue, LabTool, commands_in, fetch_from_cache, load
+from app.lab_packages import Packages, imports_in, mirror_env, missing_modules
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 
@@ -30,7 +31,7 @@ MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 SCRATCH_ROOT = "/tmp"  # noqa: S108 - the pod's emptyDir
 
 
-def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, tools_dir: str = "") -> tuple[int, str, str]:
+def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, tools_dir: str = "", extra_env: dict[str, str] | None = None) -> tuple[int, str, str]:
     if mode == "k3s-ro":
         argv = validate_k3s_ro_command(command)
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
@@ -38,7 +39,7 @@ def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SC
         # The image's PATH (the Python base set first, D-224), with the tools this run installed in front (D-225). A
         # login shell may reset PATH from /etc/profile, so the command line restores it before the command runs.
         lab_path = os.pathsep.join(p for p in (tools_dir, os.environ.get("PATH", "")) if p)
-        env = {**os.environ, "PATH": lab_path, "LAB_PATH": lab_path}
+        env = {**os.environ, **(extra_env or {}), "PATH": lab_path, "LAB_PATH": lab_path}
         with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work:
             proc = subprocess.run(["/bin/bash", "-lc", 'PATH="$LAB_PATH"; ' + command], cwd=work, env=env, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     return proc.returncode, proc.stdout or "", proc.stderr or ""
@@ -110,7 +111,7 @@ def _arch() -> str:
     return "arm64" if machine in ("aarch64", "arm64") else "amd64"
 
 
-def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None) -> tuple[int, str, str, dict[str, list[str]]]:
+def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None, packages: Packages | None = None) -> tuple[int, str, str, dict[str, list[str]]]:
     """Install what the command needs from the tool cache, run it, and when bash still says a listed cache tool is
     missing (exit 127: the scan missed it), install that and run once more."""
     if not cache_url:
@@ -122,14 +123,32 @@ def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str 
         attempts=int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1), wait_s=float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0),
     )
     started = time.monotonic()
+    pkgs = packages or Packages(cache_url, _arch(), Path(scratch_root))
     inst.need(commands_in(command))
-    left = max(5, int(timeout_s - (time.monotonic() - started)))
-    rc, out, err = _run_command("sandbox", command, left, scratch_root, str(dest))
-    missing = missing_commands(rc, err)
-    if missing and inst.need(missing):
+    pkgs.need_modules(imports_in(command))
+
+    def run() -> tuple[int, str, str]:
         left = max(5, int(timeout_s - (time.monotonic() - started)))
-        rc, out, err = _run_command("sandbox", command, left, scratch_root, str(dest))
-    return rc, out, err, inst.report()
+        env = mirror_env(cache_url, Path(scratch_root))
+        if pkgs.python_paths:
+            env["PYTHONPATH"] = os.pathsep.join(pkgs.python_paths)
+        bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths)])
+        return _run_command("sandbox", command, left, scratch_root, bins, env)
+
+    rc, out, err = run()
+    # Once more if the scan missed something: a listed cache tool (exit 127, D-225), a Python set's module, or a
+    # Terraform/OpenTofu provider `init` could not get (D-235).
+    missing = missing_commands(rc, err)
+    again = bool(missing and inst.need(missing))
+    if rc != 0:
+        again = pkgs.need_modules(missing_modules(err)) or again
+        again = pkgs.need_providers(command, err) or again
+    if again:
+        rc, out, err = run()
+    report = inst.report()
+    report["installed"] = [*report["installed"], *pkgs.installed]
+    report["install_errors"] = [*report["install_errors"], *pkgs.errors]
+    return rc, out, err, report
 
 
 def _render_png(command: str, output: str, workdir: Path) -> bytes | None:

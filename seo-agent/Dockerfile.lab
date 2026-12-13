@@ -53,6 +53,8 @@ RUN set -eu; \
     /opt/lab-python/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /opt/lab-python/python-base.txt; \
     rm -rf /root/.cache
 ENV PATH=/opt/lab-python/bin:$PATH
+# The Python sets (D-235): lock files a lab run installs from the tool cache's PyPI mirror when a command imports one.
+COPY lab/python-sets.toml lab/sets/*.txt /opt/lab-python/sets/
 
 # Every tool on the lab's list, each download refused unless its sha256 matches the list. After freeze and agg, so a
 # change to the list re-runs only this step.
@@ -69,7 +71,7 @@ COPY app/execution/jobs.py /srv/app/execution/jobs.py
 COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py
 # The tool cache (D-225) runs from this image with `python3 -m app.tool_cache`; lab Jobs never start it.
-COPY app/tool_cache.py app/tool_cache_r2.py /srv/app/
+COPY app/tool_cache.py app/tool_cache_r2.py app/tool_mirrors.py app/lab_packages.py /srv/app/
 RUN mkdir -p /srv/app/execution /srv/app/tools && touch /srv/app/__init__.py /srv/app/execution/__init__.py
 
 # Placed at the end so a new commit SHA never invalidates the tool/package layers above.
