@@ -150,6 +150,10 @@ export type AgentCrew = {
   agents: { key: string; role: string; goal: string; backstory: string; tools: string[]; max_tokens: number | null }[];
   tasks: { key: string; agent: string; label: string; instructions: string; expected_output: string; variables: string[]; contract: string; output_editable: boolean }[];
 };
+/** One command in the agent's ephemeral lab (D-206: the editor's Record now). Read-only kubectl → k3s-ro, else the sandbox. */
+export type LabRunResult = { exit_code: number; stdout: string; stderr: string; timed_out?: boolean };
+export const labRun = (body: { mode: "sandbox" | "k3s-ro"; command: string; run_hint?: string }, deps?: AgentDeps) =>
+  call<LabRunResult>("POST", "/internal/lab/run", { capture: "none", ...body }, deps, 330_000);
 export const flowCatalogue = (deps?: AgentDeps) => call<{ items: AgentFlow[] }>("GET", "/flows", undefined, deps, 8_000);
 /** One tool an agent can be given (seo-agent/app/config_catalogue.py). */
 export type AgentTool = { name: string; description: string; groups: string[]; read_only: boolean; custom: boolean; crews: string[]; agents: string[] };
