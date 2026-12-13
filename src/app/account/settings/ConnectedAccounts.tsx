@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { GitHubIcon, GoogleIcon, LinkIcon } from "@/components/icons";
@@ -56,9 +57,9 @@ export function ConnectedAccounts({ accounts, available, fresh }: { accounts: Ro
       {!fresh && (
         <Alert tone="info">
           You signed in more than an hour ago. To connect or disconnect an account,{" "}
-          <a href={reauthHref} className="link">
+          <Link href={reauthHref} className="link">
             sign in again
-          </a>{" "}
+          </Link>{" "}
           first.
         </Alert>
       )}
@@ -104,9 +105,9 @@ export function ConnectedAccounts({ accounts, available, fresh }: { accounts: Ro
           {message.reauth && (
             <>
               {" "}
-              <a href={reauthHref} className="link">
+              <Link href={reauthHref} className="link">
                 Sign in again
-              </a>
+              </Link>
             </>
           )}
         </Alert>
