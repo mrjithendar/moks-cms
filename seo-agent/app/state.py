@@ -236,6 +236,7 @@ class DraftTopicState(RunState):
     research_id: str | None = None
     feedback: str | None = None  # D-197: a person's request; with it the writer revises current_draft
     current_draft: str = ""  # D-197: the item's post body as the editor left it, when the run has feedback
+    style_guide: str = ""  # D-203: the brief's style guide, for the writer's style_guide tool
     brief: dict[str, Any] = Field(default_factory=dict)
     research: dict[str, Any] = Field(default_factory=dict)
     document: dict[str, Any] | None = None

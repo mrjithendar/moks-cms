@@ -107,6 +107,18 @@ export async function articleContext(articleId: string, body: unknown, now = new
 const MDX_H1 = /^#\s/m;
 
 /** New-article document checks (the crew's NewArticleDraft). Errors block; flags are shown to the reviewer. */
+/** = one_line(claim, 300) in seo-agent/app/flows/draft_topic.py (D-203). */
+export const FACT_CHECK_CLAIM_MAX = 300;
+
+/** At most `max` characters; a longer text is cut at the last space and ends with "…" (D-203: no "one-t", "canno"). */
+export function clipAtWord(text: string, max: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
+}
+
 export async function validateNewArticle(db: Db, articleId: string, doc: Record<string, unknown>) {
   const errors: string[] = [];
   const flags: Flag[] = [];
@@ -145,9 +157,10 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
     if (dupSeo.length) flags.push({ code: "duplicate_seo_title", severity: "warning", message: "Another published article already shows this SEO title in search results." });
   }
   // The reason carries up to 500 characters: a note the crew moved out of the body ("Note left in the draft") is a
-  // whole instruction for the editor (what to verify, which output to capture). The message limit is 1,000.
+  // whole instruction for the editor (what to verify, which output to capture). The claim keeps the agent's 300
+  // characters, cut at a word when longer (D-203). The message limit is 1,000.
   for (const f of (Array.isArray(doc.fact_check_flags) ? doc.fact_check_flags : []) as { claim?: string; reason?: string; severity?: string }[]) {
-    flags.push({ code: "needs_fact_check", severity: f.severity === "error" ? "error" : "warning", message: `${String(f.claim ?? "").slice(0, 160)}: ${String(f.reason ?? "").slice(0, 500)}` });
+    flags.push({ code: "needs_fact_check", severity: f.severity === "error" ? "error" : "warning", message: `${clipAtWord(String(f.claim ?? ""), FACT_CHECK_CLAIM_MAX)}: ${String(f.reason ?? "").slice(0, 500)}` });
   }
   // An entry planned from a ranked topic (D-151/D-152): its primary keyword belongs in the title or meta description.
   const [planned] = rowsOf<{ brief: { primaryKeyword?: string } | null }>(await db.execute(sql`select brief from seo_editorial_calendar where post_id = ${articleId} and status <> 'dropped' limit 1`));

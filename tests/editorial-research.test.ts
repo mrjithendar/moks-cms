@@ -84,6 +84,19 @@ describe("research checks (D-152)", () => {
     expect(ok.flags.map((f) => f.code)).not.toContain("primary_keyword");
   });
 
+  it("shows a fact-check claim whole, or cut at a word, with the reason its kind gives (D-203)", async () => {
+    const { postId } = await itemWithDraft();
+    const claim = "Not in the facts list, carried over from the previous draft and unchecked against official docs: the three jobs of state (mapping, metadata, performance); one-time setup";
+    const long = `${"word ".repeat(80)}tail`;
+    const doc = { title: "Terraform state, modules and plans", meta_description: "How Terraform state, modules and saved plans work, and what to check before sharing a Terraform layout with a team.", body_mdx: "## State\n\nState maps resources.", fact_check_flags: [{ claim, kind: "unsupported", reason: "Not among the research brief's verified facts.", severity: "warning" }, { claim: long, reason: "r", severity: "warning" }] };
+    const messages = (await callbacks.validateNewArticle(db, postId, doc)).flags.filter((f) => f.code === "needs_fact_check").map((f) => f.message);
+    expect(messages[0]).toBe(`${claim}: Not among the research brief's verified facts.`); // 166 characters: no longer cut at 160
+    expect(messages[1]).toMatch(/^(word ){50,}word…: r$/);
+    expect(messages[1]!.split(":")[0]!.length).toBeLessThanOrEqual(callbacks.FACT_CHECK_CLAIM_MAX);
+    expect(callbacks.clipAtWord("abc ".repeat(10), 12)).toBe("abc abc…");
+    expect(callbacks.clipAtWord("x".repeat(20), 10)).toBe(`${"x".repeat(9)}…`); // one long word: cut inside it
+  });
+
   it("checks the crew's SEO title instead of a long title, and warns when another article already shows it", async () => {
     const { postId } = await itemWithDraft();
     const doc = { title: "Kubernetes 1.36 removes the in-tree volume plugins: what storage teams must migrate", meta_description: "What changes for storage in Kubernetes 1.36 and which clusters need to act before upgrading to it this year.", body_mdx: "## What changed\n\nThe in-tree plugins are gone." };
