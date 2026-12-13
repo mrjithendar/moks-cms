@@ -4,8 +4,11 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
+import { docsHosts } from "../seo-agent/docs-hosts";
+import { siteOrigin } from "../seo-intel/urls";
 import { isTimeSensitive } from "./pipeline";
 import { getResearchSettings, type ResearchSettings } from "./research";
+import { countsAsIndependent, hostOf, runWebFindings, siteOf } from "./web-research";
 
 /**
  * Research briefs (D-179): what content_research_agent_flow found for a calendar item, stored per run in
@@ -16,7 +19,9 @@ import { getResearchSettings, type ResearchSettings } from "./research";
  * - a source needs an http(s) URL or the path of a published article on this site; anything else is dropped;
  * - a claim or finding may only point at sources of the same brief; a claim left with no source is not verified;
  * - an internal link must be a published article;
- * - "complete" needs the owner's source minimum (Research checks, D-152): distinct sites behind the verified claims.
+ * - "complete" needs the owner's source minimum (Research checks, D-152): distinct sites behind the verified claims
+ *   (a site's subdomains are one site; this site's own pages, by path or full URL, are one). When the run searched the
+ *   web (D-191), a page found that way counts only when it is official (web-research.ts countsAsIndependent).
  *   Short of it, the brief is stored as "insufficient" and nothing is written from it.
  */
 
@@ -139,8 +144,11 @@ export function requiredSources(rules: Pick<ResearchSettings, "minSources" | "mi
   return rules.minSources ?? 0;
 }
 
-/** Distinct sites behind the verified claims (this site's own articles count as one). */
-export function independentSources(claims: ResearchClaim[], sources: ResearchSource[]): number {
+/**
+ * Distinct sites behind the verified claims (this site's own articles count as one; a site's subdomains are one site).
+ * `counts` leaves out external sources that may not count (D-191: a non-official page found through web search).
+ */
+export function independentSources(claims: ResearchClaim[], sources: ResearchSource[], counts: (url: string) => boolean = () => true): number {
   const byId = new Map(sources.map((s) => [s.id, s]));
   const sites = new Set<string>();
   for (const c of claims) {
@@ -148,7 +156,8 @@ export function independentSources(claims: ResearchClaim[], sources: ResearchSou
     for (const id of c.sourceIds) {
       const s = byId.get(id);
       if (!s) continue;
-      sites.add(s.url.startsWith("/") ? "(this site)" : (host(s.url) ?? s.url));
+      if (s.url.startsWith("/")) sites.add("(this site)");
+      else if (counts(s.url)) sites.add(siteOf(host(s.url) ?? s.url));
     }
   }
   return sites.size;
@@ -160,14 +169,15 @@ export type Attribution = { dropped: { sources: { url: string; why: string }[]; 
  * The attribution rules on a brief (pure, so it is tested without a database): `published` is the set of this site's
  * published article paths. Returns what is kept and what was dropped, and why.
  */
-export function attribute(b: z.output<typeof saveResearchSchema>, published: ReadonlySet<string>, now: Date): { brief: z.output<typeof saveResearchSchema>; sources: ResearchSource[]; attribution: Attribution } {
+export function attribute(b: z.output<typeof saveResearchSchema>, published: ReadonlySet<string>, now: Date, siteHost?: string): { brief: z.output<typeof saveResearchSchema>; sources: ResearchSource[]; attribution: Attribution } {
   const dropped: Attribution["dropped"] = { sources: [], links: [], sourceRefs: 0 };
   const accessed = isoOrNull(b.researchedAt) ?? now.toISOString();
   const seen = new Map<string, string>(); // url → kept source id (a source listed twice is one source)
   const alias = new Map<string, string>(); // any listed id → the kept id
   const sources: ResearchSource[] = [];
   for (const s of b.sources) {
-    const url = sourceUrl(s.url);
+    // This site's own page given as a full URL is the same source as its path (it once counted as a second site).
+    const url = ownPath(sourceUrl(s.url), siteHost);
     if (!url) {
       dropped.sources.push({ url: s.url.slice(0, 200), why: "not an http(s) URL or a site path" });
       continue;
@@ -210,6 +220,14 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
   return { brief: { ...b, claims, findings, conflicts, internalLinks }, sources, attribution: { dropped, unverified } };
 }
 
+/** A full URL on this site's host as its path (`https://site/blog/x` → `/blog/x`); anything else unchanged. */
+export function ownPath(url: string | null, siteHost: string | undefined): string | null {
+  if (!url || !siteHost || url.startsWith("/")) return url;
+  const h = host(url);
+  if (h !== siteHost.toLowerCase().replace(/^www\./, "")) return url;
+  return sourceUrl(new URL(url).pathname) ?? url;
+}
+
 async function publishedPaths(db: Db): Promise<Set<string>> {
   const rows = rowsOf<{ path: string }>(await db.execute(sql`select '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null`));
   return new Set(rows.map((r) => r.path));
@@ -226,15 +244,27 @@ export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } =
   const now = opts.now ?? new Date();
   const [item] = rowsOf<{ id: string; brief: Record<string, unknown> | null }>(await db.execute(sql`select id, brief from seo_editorial_calendar where id = ${parsed.data.calendarId}`));
   if (!item) throw new CallbackError("Calendar item not found.", 404, "not_found");
-  const { brief, sources, attribution } = attribute(parsed.data, await publishedPaths(db), now);
+  const { brief, sources, attribution } = attribute(parsed.data, await publishedPaths(db), now, siteOrigin().hostname);
   const rules = await getResearchSettings();
   const required = requiredSources(rules, isTimeSensitive(item.brief));
-  const independent = independentSources(brief.claims, sources);
+  // D-191: when this run searched the web, a page it found that way counts only when it is official.
+  let counts: (url: string) => boolean = () => true;
+  const notCounted: string[] = [];
+  if (rules.webSearch) {
+    const web = await runWebFindings(brief.runId, db);
+    if (web.hosts.length) {
+      const docs = await docsHosts();
+      const given = ((item.brief?.sources as { url?: unknown }[] | undefined) ?? []).map((x) => (typeof x?.url === "string" ? hostOf(x.url) : null)).filter((h): h is string => Boolean(h));
+      counts = (url) => countsAsIndependent(url, web, docs, given);
+      for (const s of sources) if (!s.url.startsWith("/") && !counts(s.url)) notCounted.push(s.url);
+    }
+  }
+  const independent = independentSources(brief.claims, sources, counts);
   let status: ResearchStatus = brief.status;
   let error = brief.error;
   if (status === "complete" && independent < required) {
     status = "insufficient";
-    error = `Research insufficient: ${independent} independent source(s) behind the verified claims; your minimum is ${required}.`;
+    error = `Research insufficient: ${independent} independent source(s) behind the verified claims; your minimum is ${required}.` + (notCounted.length ? ` Found through web search but not official, so not counted: ${notCounted.map((u) => hostOf(u)).filter((h, i, a) => h && a.indexOf(h) === i).slice(0, 5).join(", ")}.` : "");
   }
   const researchedAt = isoOrNull(brief.researchedAt) ?? now.toISOString();
   const j = (v: unknown) => JSON.stringify(v);
@@ -242,7 +272,7 @@ export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } =
     await db.execute(sql`
       insert into seo_editorial_research (calendar_id, topic_id, run_id, status, topic, scope, search_intent, summary, findings, claims, sources, conflicts, gaps, outline, internal_links, search_data, model, error, researched_at)
       values (${brief.calendarId}, ${brief.topicId}, ${brief.runId}, ${status}, ${brief.topic}, ${brief.scope}, ${brief.searchIntent}, ${brief.summary}, ${j(brief.findings)}::jsonb, ${j(brief.claims)}::jsonb, ${j(sources)}::jsonb,
-        ${j(brief.conflicts)}::jsonb, ${j(brief.gaps)}::jsonb, ${j(brief.outline)}::jsonb, ${j(brief.internalLinks)}::jsonb, ${j({ ...brief.searchData, attribution })}::jsonb, ${j(brief.model)}::jsonb, ${error}, ${researchedAt})
+        ${j(brief.conflicts)}::jsonb, ${j(brief.gaps)}::jsonb, ${j(brief.outline)}::jsonb, ${j(brief.internalLinks)}::jsonb, ${j({ ...brief.searchData, attribution: { ...attribution, notOfficial: notCounted } })}::jsonb, ${j(brief.model)}::jsonb, ${error}, ${researchedAt})
       on conflict (run_id) do update set calendar_id = excluded.calendar_id, topic_id = excluded.topic_id, status = excluded.status, topic = excluded.topic, scope = excluded.scope,
         search_intent = excluded.search_intent, summary = excluded.summary, findings = excluded.findings, claims = excluded.claims, sources = excluded.sources, conflicts = excluded.conflicts,
         gaps = excluded.gaps, outline = excluded.outline, internal_links = excluded.internal_links, search_data = excluded.search_data, model = excluded.model, error = excluded.error,
@@ -250,7 +280,7 @@ export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } =
       returning id`),
   );
   log.info("research brief stored", { operation: "editorial_research", outcome: status });
-  return { researchId: row!.id, status, error, required, independent, sources: sources.length, claims: brief.claims.length, verified: brief.claims.filter((c) => c.verified).length, attribution };
+  return { researchId: row!.id, status, error, required, independent, sources: sources.length, claims: brief.claims.length, verified: brief.claims.filter((c) => c.verified).length, attribution: { ...attribution, notOfficial: notCounted } };
 }
 
 type Row = Record<string, unknown>;

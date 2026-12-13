@@ -24,8 +24,8 @@ import { siteOrigin } from "./urls";
  * `dataforseo.monthlyBudgetUsd`: a run stops before a request that would cross the cap.
  */
 export const DFS_JOB_TYPES = ["dataforseo_keywords", "serp_ranks", "backlinks"] as const;
-/** Every job row whose detail.costUsd counts towards the monthly budget: the jobs above and topic discovery's keyword ideas (D-178). */
-export const DFS_SPEND_JOB_TYPES = [...DFS_JOB_TYPES, "dataforseo_discovery"] as const;
+/** Every job row whose detail.costUsd counts towards the monthly budget: the jobs above, topic discovery's keyword ideas (D-178) and the researcher's web searches (D-191). */
+export const DFS_SPEND_JOB_TYPES = [...DFS_JOB_TYPES, "dataforseo_discovery", "dataforseo_research"] as const;
 const BASE = "https://api.dataforseo.com/v3";
 const KEYWORDS_PER_REQUEST = 700;
 /** Upper bounds used to refuse a request before it is sent (the real cost comes back in the response). */

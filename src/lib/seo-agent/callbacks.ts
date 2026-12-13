@@ -389,11 +389,17 @@ export function docsContent(html: string): string {
   return html.slice(start?.index ?? 0, (start?.index ?? 0) + DOCS_BODY_CHARS);
 }
 
-/** POST /fetch-docs — the crew's only way out to the internet: allowlisted documentation domains, SSRF-guarded. */
+/** POST /fetch-docs — the crew's only way out to the internet: allowlisted documentation domains (plus, with web search, the run's search results), SSRF-guarded. */
 export async function fetchDocs(body: unknown, fetcher?: PageFetcher) {
-  const b = parse(z.object({ url: z.string().url().max(2000) }), body);
+  const b = parse(z.object({ url: z.string().url().max(2000), runId: z.string().min(1).max(80).optional() }), body);
   // The built-in hosts, the deployment's and the admin's extra hosts (docs-hosts.ts, D-145): the same list the agent checks.
-  const r = await (fetcher ?? docsFetcher(await docsHosts(), { timeoutMs: 15_000, maxBytes: 1_500_000, maxRedirects: 3 }))(b.url);
+  // With web search on (D-191), also the hosts of the run's own search results and its confirmed official sites.
+  const hosts = await docsHosts();
+  if (b.runId && !fetcher) {
+    const { getResearchSettings } = await import("../editorial/research");
+    if ((await getResearchSettings()).webSearch) hosts.push(...(await (await import("../editorial/web-research")).runWebFindings(b.runId)).hosts);
+  }
+  const r = await (fetcher ?? docsFetcher(hosts, { timeoutMs: 15_000, maxBytes: 1_500_000, maxRedirects: 3 }))(b.url);
   if (r.error) return { status: r.status, finalUrl: r.finalUrl, error: r.error };
   const type = r.headers["content-type"] ?? "";
   if (!/text\/html|text\/plain|application\/xhtml/.test(type)) return { status: r.status, finalUrl: r.finalUrl, error: `Unsupported content type ${type.slice(0, 60)}.` };
@@ -494,11 +500,11 @@ export async function calendarBrief(calendarId: string) {
     const ml = await mlIntentFor(db, brief.supportingQueries.map(String));
     if (ml) Object.assign(brief, { intent: ml.intent, intentSource: ml.label });
   }
-  // The research gate's minimums (D-152) and the researcher's output limit (D-189), never the stored brief's.
+  // The research gate's minimums (D-152), the researcher's output limit (D-189) and web search (D-191), never the stored brief's.
   const researchRules = await (await import("../editorial/research"))
     .getResearchSettings()
-    .then(({ minSources, minSourcesNews, researcherMaxTokens }) => ({ minSources, minSourcesNews, researcherMaxTokens }))
-    .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null }));
+    .then(({ minSources, minSourcesNews, researcherMaxTokens, webSearch }) => ({ minSources, minSourcesNews, researcherMaxTokens, webSearch }))
+    .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null, webSearch: false }));
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
   return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }

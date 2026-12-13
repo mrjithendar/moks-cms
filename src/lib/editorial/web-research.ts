@@ -1,0 +1,182 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { log } from "../log";
+import { CallbackError } from "../seo-agent/callbacks";
+import { DataForSeoError, DfsClient, dfsCredentials, EST, monthSpend } from "../seo-intel/dataforseo";
+import { getSeoSettings } from "../seo-intel/settings";
+import { getResearchSettings } from "./research";
+
+/**
+ * Web research (D-191): the Editorial Researcher searches Google instead of reading only a fixed list of documentation
+ * sites. Owner decision 2026-12-13 (KAN-13): search through DataForSEO's SERP API (already set up; every search counts
+ * against the DataForSEO monthly budget), read any search result through the guarded fetcher, and count only official
+ * sources towards the research minimum.
+ *
+ * - `web_search` (POST /editorial/research/web-search): one live Google search (organic results). The hosts of its
+ *   results may be fetched by this run (fetchDocs with the run id), nothing else is opened.
+ * - `official_site` (POST /editorial/research/official-site): the official site of a vendor or project, confirmed by
+ *   Google: the first organic result for its name, skipping sites that are never anyone's official site (Wikipedia,
+ *   social media, code hosting, Q&A). The confirmed site (registrable domain, e.g. openai.com) is recorded for the run.
+ * - Each search is a `seo_sync_jobs` row (job type `dataforseo_research`, correlation id = the flow run id) holding the
+ *   query, the results and the cost: the run's audit trail, its fetchable hosts, its official sites and its spend.
+ *
+ * Off until the owner switches it on (Editorial calendar → Settings → Research checks → Search the web). The optional
+ * searches-per-run cap is the owner's; empty means no cap beyond the DataForSEO monthly budget.
+ */
+
+export const RESEARCH_JOB_TYPE = "dataforseo_research";
+/** Organic results kept per search. */
+const DEPTH = 10;
+
+/** Sites that are never the official site of a vendor or project, whatever Google ranks first for its name. */
+export const NEVER_OFFICIAL = ["wikipedia.org", "wikimedia.org", "youtube.com", "reddit.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "medium.com", "substack.com", "github.com", "gitlab.com", "stackoverflow.com", "stackexchange.com", "quora.com", "crunchbase.com"] as const;
+
+/** Two-label public suffixes under a country code (co.uk, com.au, …): the site is the label before them. */
+const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
+
+/** A hostname without "www." and a trailing dot, lowercased; null for anything that is not a URL with a host. */
+export function hostOf(url: string): string | null {
+  try {
+    const h = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+    return h ? h.replace(/^www\./, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The site a host belongs to (its registrable domain): developers.openai.com → openai.com, docs.aws.amazon.com →
+ * amazon.com, www.gov.uk-style hosts keep three labels. One site counts once however many of its hosts were read.
+ */
+export function siteOf(host: string): string {
+  const labels = host.toLowerCase().replace(/\.$/, "").replace(/^www\./, "").split(".").filter(Boolean);
+  if (labels.length <= 2) return labels.join(".");
+  const lastTwo = labels.slice(-2).join(".");
+  return SECOND_LEVEL.test(lastTwo) ? labels.slice(-3).join(".") : lastTwo;
+}
+
+const onSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
+const neverOfficial = (host: string) => NEVER_OFFICIAL.some((s) => onSite(host, s));
+
+export type SearchResult = { position: number; url: string; domain: string; title: string; description: string };
+type OrganicItem = { type: string; rank_group?: number; domain?: string; url?: string; title?: string; description?: string };
+
+/** The organic results of a SERP, https only. */
+export function organicResults(items: OrganicItem[] | null | undefined): SearchResult[] {
+  return (items ?? [])
+    .filter((i) => i.type === "organic" && i.url?.startsWith("https://") && hostOf(i.url))
+    .slice(0, DEPTH)
+    .map((i) => ({ position: i.rank_group ?? 0, url: i.url!, domain: hostOf(i.url!)!, title: (i.title ?? "").slice(0, 200), description: (i.description ?? "").slice(0, 400) }));
+}
+
+/** The official site among a name's results: the first result whose site can be anyone's official site. */
+export function officialFrom(results: SearchResult[]): SearchResult | null {
+  return results.find((r) => !neverOfficial(r.domain)) ?? null;
+}
+
+type JobDetail = { kind?: string; query?: string; results?: { url: string; domain: string }[]; officialSite?: string | null; costUsd?: number };
+
+async function runJobs(db: Db, runId: string): Promise<JobDetail[]> {
+  return rowsOf<{ detail: JobDetail }>(await db.execute(sql`select detail from seo_sync_jobs where job_type = ${RESEARCH_JOB_TYPE} and correlation_id = ${runId} and status = 'succeeded'`)).map((r) =>
+    typeof r.detail === "string" ? (JSON.parse(r.detail) as JobDetail) : r.detail,
+  );
+}
+
+/** What one run found on the web: the hosts of its search results (fetchable by the run) and its confirmed official sites. */
+export async function runWebFindings(runId: string, db?: Db): Promise<{ hosts: string[]; officialSites: string[] }> {
+  db ??= await getDb();
+  const jobs = await runJobs(db, runId);
+  const hosts = new Set<string>();
+  const sites = new Set<string>();
+  for (const j of jobs) {
+    for (const r of j.results ?? []) if (r.domain) hosts.add(r.domain);
+    if (j.officialSite) sites.add(j.officialSite);
+  }
+  for (const s of sites) hosts.add(s); // the official site itself may be read, not only the result page Google showed
+  return { hosts: [...hosts], officialSites: [...sites] };
+}
+
+const searchBody = z.object({ runId: z.string().min(1).max(80), query: z.string().trim().min(2).max(200) });
+const officialBody = z.object({ runId: z.string().min(1).max(80), name: z.string().trim().min(2).max(100) });
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const p = schema.safeParse(body ?? {});
+  if (!p.success) throw new CallbackError(`Invalid request: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  return p.data;
+}
+
+export type WebResearchDeps = { db?: Db; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; now?: Date };
+
+/** One live Google search for a run, recorded as its job row; refused with the reason a person can fix. */
+async function search(runId: string, query: string, kind: "search" | "official", deps: WebResearchDeps): Promise<{ results: SearchResult[]; costUsd: number; db: Db; record: (extra: Record<string, unknown>) => Promise<void> }> {
+  const rules = await getResearchSettings();
+  if (!rules.webSearch) throw new CallbackError("Web search is off (Editorial calendar → Settings → Research checks → Search the web).", 409, "disabled");
+  const s = (await getSeoSettings()).dataforseo;
+  if (!s.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Data sources), so the web cannot be searched.", 409, "disabled");
+  const creds = dfsCredentials(deps.env);
+  if (!creds) throw new CallbackError("DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).", 409, "not_configured");
+  const db = deps.db ?? (await getDb());
+  const now = deps.now ?? new Date();
+  if (rules.webSearchMaxPerRun !== null) {
+    const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_sync_jobs where job_type = ${RESEARCH_JOB_TYPE} and correlation_id = ${runId}`));
+    if (Number(n?.n ?? 0) >= rules.webSearchMaxPerRun) throw new CallbackError(`This research already made ${rules.webSearchMaxPerRun} web searches, your limit per run (Research checks → Web searches per research).`, 429, "limit");
+  }
+  const c = new DfsClient(creds, s.monthlyBudgetUsd - (await monthSpend(db, now)), deps.fetchImpl);
+  let results: SearchResult[] = [];
+  const write = async (status: string, error: string | null, extra: Record<string, unknown>) =>
+    db
+      .execute(
+        sql`insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
+          values (${RESEARCH_JOB_TYPE}, 'flow', ${status}, ${now.toISOString()}::timestamptz, now(), ${results.length}, ${c.requests}, ${error}, ${runId}, 'content_research_agent_flow',
+            ${JSON.stringify({ via: "content_research_agent_flow", kind, query, results: results.map((r) => ({ position: r.position, url: r.url, domain: r.domain, title: r.title })), costUsd: Math.round(c.spent * 1e5) / 1e5, requests: c.requests, ...extra })}::jsonb)`,
+      )
+      .then(() => undefined)
+      .catch((err) => log.warn("web research job row not written", { operation: RESEARCH_JOB_TYPE, err }));
+  try {
+    const result = await c.post<{ items?: OrganicItem[] | null }>("serp/google/organic/live/regular", { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: DEPTH }, EST.serpPage);
+    results = organicResults(result?.items);
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 300);
+    await write(e instanceof DataForSeoError && e.code === "budget" ? "skipped" : "failed", msg, {});
+    if (e instanceof DataForSeoError) throw new CallbackError(msg, e.code === "budget" ? 429 : 502, e.code);
+    throw e;
+  }
+  return { results, costUsd: c.spent, db, record: (extra) => write("succeeded", null, extra) };
+}
+
+/** POST /editorial/research/web-search — the researcher's web_search tool. */
+export async function webSearchCallback(body: unknown, deps: WebResearchDeps = {}) {
+  const b = parse(searchBody, body);
+  const r = await search(b.runId, b.query, "search", deps);
+  await r.record({});
+  log.info("research web search", { operation: RESEARCH_JOB_TYPE, outcome: "succeeded" });
+  return { query: b.query, results: r.results };
+}
+
+/** POST /editorial/research/official-site — the researcher's official_site tool: a vendor's site, confirmed by Google. */
+export async function officialSiteCallback(body: unknown, deps: WebResearchDeps = {}) {
+  const b = parse(officialBody, body);
+  const r = await search(b.runId, b.name, "official", deps);
+  const top = officialFrom(r.results);
+  const site = top ? siteOf(top.domain) : null;
+  await r.record({ officialSite: site, name: b.name });
+  return site
+    ? { name: b.name, site, url: top!.url, title: top!.title, note: `Pages on ${site} and its subdomains count as official sources for ${b.name}.` }
+    : { name: b.name, site: null, note: `Google showed no result for “${b.name}” that can be an official site; search for the vendor's own name.` };
+}
+
+/**
+ * Which external sources of a brief count towards the minimum when the run searched the web: a page the researcher
+ * found through web search counts only when it is official (a documentation site the crews may always read, or a
+ * vendor site confirmed with official_site). Sources the workflow gave it (the topic's own, stored data) count as before.
+ */
+export function countsAsIndependent(url: string, web: { hosts: string[]; officialSites: string[] }, docs: string[], given: string[]): boolean {
+  const h = hostOf(url);
+  if (!h) return false;
+  if (!web.hosts.some((x) => onSite(h, x))) return true; // not from web search: as before
+  if (given.some((g) => onSite(h, g))) return true;
+  if (docs.some((d) => onSite(h, d))) return true;
+  return web.officialSites.some((s) => onSite(h, s));
+}
