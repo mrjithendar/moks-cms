@@ -8,6 +8,7 @@ import { recordEditorialTransition } from "../metrics";
 import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { syncCalendarStatus } from "./calendar-status";
+import { GIT_DRAFT_KIND, isGitItem } from "./git-import";
 import { blockingFlag } from "./draft-flags";
 import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
 import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
@@ -287,8 +288,10 @@ const readySelect = () => sql`
  */
 async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, opts: { start: boolean } = { start: true }): Promise<void> {
   const [topic] = rowsOf<{ id: string; fresh: boolean }>(
-    await db.execute(sql`select id, updated_at > now() - make_interval(secs => ${IMAGES_FLOW_GRACE_MS / 1000}) as fresh from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' and research_id is not null
-      and id = (select id from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' order by created_at desc limit 1)`),
+    // A draft written from research (D-179), or the row a Git article's images are recorded against (D-199).
+    await db.execute(sql`select id, updated_at > now() - make_interval(secs => ${IMAGES_FLOW_GRACE_MS / 1000}) as fresh from seo_drafts
+      where calendar_id = ${item.id} and ((kind = 'new_article' and research_id is not null) or kind = ${GIT_DRAFT_KIND})
+      and id = (select id from seo_drafts where calendar_id = ${item.id} and kind in ('new_article', ${GIT_DRAFT_KIND}) order by created_at desc limit 1)`),
   );
   if (topic) return checkDraftImages(db, item, topic, { start: opts.start });
   const { requestPipelineImages, settlePipelineImages, imagesNote } = await import("./images");
@@ -624,18 +627,21 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
     seen.add(key);
     let actorCache: Actor | null = null;
     const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.post_author]));
+    // D-199: an article pushed from Git is always checked (fact check, rules, image audit) and approved by a person,
+    // even while the quality gate is off for the calendar's own drafts.
+    const quality = qualityOn || isGitItem(item.brief);
     try {
       if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
         await checkImages(db, item, actor, { start: !halted });
       } else if (item.pipeline_state === "images_generated" || item.pipeline_state === "validation_failed") {
-        if (qualityOn) await qualityStep(db, item);
+        if (quality) await qualityStep(db, item);
         else await validate(db, item);
       } else if (item.pipeline_state === "ready_for_review") {
-        await awaitReview(db, item, qualityOn);
+        await awaitReview(db, item, quality);
       } else if (item.pipeline_state === "content_validated") {
         // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
         // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
-        if (qualityOn && (!item.quality_approved || item.changed)) {
+        if (quality && (!item.quality_approved || item.changed)) {
           const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";
           await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["content_validated"], note });
         } else if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;

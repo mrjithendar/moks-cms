@@ -23,9 +23,16 @@ import { createPost, PostError, updatePost } from "./posts";
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
  *   update.
  * Nothing is ever published from a file.
+ *
+ * D-199 (KAN-45): a new article also enters the editorial calendar with source `git` (lib/editorial/git-import.ts): it
+ * gets its images and its checks there, and its post is listed in Posts only once it is ready for review. `calendar`
+ * in the answer says where it is. A Git article pushed again while it is still a draft keeps its cover when the file has
+ * none, gets the images made for it back and is checked again.
  */
 export type PushAction = "created" | "updated" | "unchanged" | "exists" | "skipped";
-export type PushOutcome = { action: PushAction; id: string; status: string; url: string; admin: string; reason?: string; warnings?: string[] };
+export type PushOutcome = { action: PushAction; id: string; status: string; url: string; admin: string; reason?: string; warnings?: string[]; calendar?: { id: string; state: string; admin: string } };
+
+const calendarOf = (id: string, state: string) => ({ id, state, admin: `/admin/calendar?phase=all#item-${id}` });
 
 const EDITABLE = new Set(["draft", "review"]);
 /** A file is a few hundred kilobytes at most: the body alone may hold 200,000 characters. */
@@ -70,7 +77,7 @@ function stable(value: unknown): string {
 }
 
 /** True when the post already holds exactly what the file says, so sending it again need not add a revision. */
-export function sameAsFile(row: PostRow, fields: Fields): boolean {
+export function sameAsFile(row: PostRow, fields: Partial<Fields>): boolean {
   const current = row as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(fields)) {
     if (key === "updatedAt") {
@@ -102,7 +109,17 @@ export async function pushPostFile(
     if (moved) throw new PostError(`${url} was moved to ${moved.path}; this file was not made into a new post.`, 409, [`slug: ${url} redirects to ${moved.path} (${moved.status}). Rename the file to match that post, or edit it in Admin → Posts. To use this address for a new post, delete the redirect in Admin → Redirects first.`]);
     // A new draft has no publication date, and `updatedAt` is only valid with one.
     const created = await createPost(actor, { ...fields, updatedAt: null, status: "draft" }, { refuseDuplicates: true });
-    return outcome("created", created, created.warnings?.length ? { warnings: created.warnings } : {});
+    const warnings = [...(created.warnings ?? [])];
+    let calendar: PushOutcome["calendar"];
+    try {
+      const { enterCalendar } = await import("./editorial/git-import");
+      const entered = await enterCalendar(created, actor, db);
+      calendar = calendarOf(entered.calendarId, entered.state);
+    } catch (err) {
+      // The post is saved; without its calendar item it is a plain draft, as before D-199.
+      warnings.push(`Not added to the editorial calendar (${err instanceof Error ? err.message : String(err)}): it is a plain draft in Admin → Posts.`);
+    }
+    return outcome("created", created, { ...(warnings.length ? { warnings } : {}), ...(calendar ? { calendar } : {}) });
   }
   // An author's key sees only the author's own posts; the slug is taken either way.
   if (actor.role !== "admin" && current.authorId !== actor.id) throw new PostError(`A ${collection} post with slug "${slug}" already exists and belongs to another author.`, 409);
@@ -114,9 +131,19 @@ export async function pushPostFile(
     return outcome("skipped", current, { reason: `${url} is ${current.status}; ${how}` });
   }
   // A post that was never published keeps no `updatedAt` (the schema refuses one without a publication date).
-  const next = current.publishedAt ? fields : { ...fields, updatedAt: null };
-  if (sameAsFile(current, next)) return outcome("unchanged", current);
+  let next: Partial<Fields> = current.publishedAt ? fields : { ...fields, updatedAt: null };
+  // D-199: a Git article still a draft keeps the cover the calendar made for it when the file has none.
+  const { gitItemOf, afterGitUpdate } = await import("./editorial/git-import");
+  const git = live ? null : await gitItemOf(current.id, db);
+  if (git && !next.featuredImage && current.featuredImage) {
+    const { featuredImage: _kept, ...rest } = next;
+    void _kept;
+    next = rest;
+  }
+  if (sameAsFile(current, next)) return outcome("unchanged", current, git ? { calendar: calendarOf(git.id, git.state) } : {});
   // baseVersion: if an editor saved or published it since it was read above, the write is refused (409).
   const updated = await updatePost(actor, current.id, next, { baseVersion: current.version });
-  return outcome("updated", updated, updated.warnings?.length ? { warnings: updated.warnings } : {});
+  const extra: Partial<PushOutcome> = updated.warnings?.length ? { warnings: updated.warnings } : {};
+  if (git) extra.calendar = calendarOf(git.id, await afterGitUpdate(git, actor, db));
+  return outcome("updated", updated, extra);
 }

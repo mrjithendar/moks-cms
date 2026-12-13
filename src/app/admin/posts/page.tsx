@@ -5,6 +5,7 @@ import { AdminHeader } from "@/components/admin/ui";
 import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { pinActive } from "@/lib/content/pins";
+import { notPreparingFromGit, preparingFromGitCount } from "@/lib/editorial/git-import";
 import { postCounts } from "@/lib/posts";
 import { requireRole } from "@/lib/session";
 import { BulkPosts } from "./BulkPosts";
@@ -47,8 +48,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     collection ? eq(schema.post.collection, collection) : undefined,
     cornerstone ? eq(schema.post.cornerstone, true) : undefined,
     q.trim() ? or(ilike(schema.post.title, like(q.trim())), ilike(schema.post.slug, like(q.trim()))) : undefined,
+    // D-199: an article pushed from Git is listed once it is ready for review; until then it is in the calendar.
+    status === "trash" ? undefined : notPreparingFromGit(),
   );
-  const [rows, [total], counts] = await Promise.all([
+  const [rows, [total], counts, fromGit] = await Promise.all([
     db
       .select({ post: schema.post, author: schema.user.name })
       .from(schema.post)
@@ -59,6 +62,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       .offset((page - 1) * PAGE_SIZE),
     db.select({ n: count() }).from(schema.post).where(where),
     postCounts(),
+    preparingFromGitCount(db),
   ]);
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / PAGE_SIZE));
   const href = (over: Partial<Search>) => {
@@ -79,6 +83,12 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </>}
       />
       {error && <p role="alert" className="mb-4 rounded-xl border border-danger-line bg-danger-soft p-3 text-sm text-danger-strong">{error}</p>}
+      {fromGit > 0 && (
+        <p className="mb-4 rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">
+          {fromGit === 1 ? "1 article pushed from Git is" : `${fromGit} articles pushed from Git are`} getting images and checks in the{" "}
+          <Link className="underline" href="/admin/calendar/pipeline">editorial pipeline</Link>. {fromGit === 1 ? "It shows" : "They show"} here once ready for review.
+        </p>
+      )}
       <nav aria-label="Filter by status" className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 text-sm">
         {STATUSES.map(([value, label]) => (
           <Link key={value} href={href({ status: value, page: undefined })} aria-current={status === value ? "page" : undefined}

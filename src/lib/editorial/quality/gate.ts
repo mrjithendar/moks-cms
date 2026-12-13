@@ -1,4 +1,5 @@
 import { getDb, type Db } from "@/db";
+import { isGitItem } from "../git-import";
 import { blockingFailures, CHECK_BY_ID } from "./checks";
 import { loadCalendar } from "./facts";
 import { currentHash } from "./service";
@@ -14,16 +15,17 @@ import type { GateFailure, QualityGate, QualityRun, StoredCheck } from "./types"
  * - `approval`: a person approved that same run (approve.ts). Approval of older content does not carry over.
  * - `status`: "not_run" (no run yet), "running", "stale" (the post or its images changed since the run), "blocked" or
  *   "passed".
- * - `required`: the gate is switched on (Editorial calendar → Settings → Quality review).
+ * - `required`: the gate is switched on (Editorial calendar → Settings → Quality review), or the item came from Git
+ *   (D-199: always checked).
  */
 
 type Target = { calendarId?: string | null; postId?: string | null };
 
-async function resolve(db: Db, target: Target): Promise<{ calendarId: string | null; postId: string | null }> {
-  if (target.postId) return { calendarId: target.calendarId ?? null, postId: target.postId };
-  if (!target.calendarId) return { calendarId: null, postId: null };
-  const c = await loadCalendar(db, { calendarId: target.calendarId });
-  return { calendarId: target.calendarId, postId: c?.post_id ?? null };
+async function resolve(db: Db, target: Target): Promise<{ calendarId: string | null; postId: string | null; git: boolean }> {
+  if (!target.calendarId && !target.postId) return { calendarId: null, postId: null, git: false };
+  const c = await loadCalendar(db, target.calendarId ? { calendarId: target.calendarId } : { postId: target.postId });
+  // D-199: an article pushed from Git is always checked, whatever the switch says.
+  return { calendarId: target.calendarId ?? null, postId: target.postId ?? c?.post_id ?? null, git: isGitItem(c?.brief) };
 }
 
 function gateOf(required: boolean, run: QualityRun | null, checks: StoredCheck[], hash: string | null, inScope: (checkId: string) => boolean = () => true): QualityGate {
@@ -40,12 +42,13 @@ function gateOf(required: boolean, run: QualityRun | null, checks: StoredCheck[]
 export async function qualityGate(target: Target, db?: Db): Promise<QualityGate> {
   db ??= await getDb();
   const settings = await getQualitySettings(db);
-  const { calendarId, postId } = await resolve(db, target);
+  const { calendarId, postId, git } = await resolve(db, target);
+  const required = settings.enabled || git;
   const run = await latestRun(db, calendarId ? { calendarId } : { postId });
   // An item whose run was made before it had a post (or for another post) has nothing to compare: read as not run.
-  if (!run || (postId && run.postId !== postId)) return gateOf(settings.enabled, null, [], null);
+  if (!run || (postId && run.postId !== postId)) return gateOf(required, null, [], null);
   const [checks, hash] = await Promise.all([runChecks(db, run.id), currentHash(db, run.postId)]);
-  return gateOf(settings.enabled, run, checks, hash);
+  return gateOf(required, run, checks, hash);
 }
 
 /**
@@ -55,9 +58,10 @@ export async function qualityGate(target: Target, db?: Db): Promise<QualityGate>
 export async function visualAuditGate(target: Target, db?: Db): Promise<QualityGate> {
   db ??= await getDb();
   const settings = await getQualitySettings(db);
-  const { calendarId, postId } = await resolve(db, target);
+  const { calendarId, postId, git } = await resolve(db, target);
+  const required = settings.enabled || git;
   const run = await latestRun(db, calendarId ? { calendarId } : { postId });
-  if (!run || (postId && run.postId !== postId)) return gateOf(settings.enabled, null, [], null);
+  if (!run || (postId && run.postId !== postId)) return gateOf(required, null, [], null);
   const [checks, hash] = await Promise.all([runChecks(db, run.id), currentHash(db, run.postId)]);
-  return gateOf(settings.enabled, run, checks, hash, (id) => CHECK_BY_ID.get(id)?.category === "images");
+  return gateOf(required, run, checks, hash, (id) => CHECK_BY_ID.get(id)?.category === "images");
 }

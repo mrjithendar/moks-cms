@@ -30,12 +30,6 @@ async function put(key: string | null, path: string, source: string, query = "")
   return { status: res.status, data: json.data, error: json.error };
 }
 
-async function publish(id: string) {
-  const { PATCH } = await import("@/app/api/v1/posts/[id]/route");
-  const res = await PATCH(new Request(`${site}/api/v1/posts/${id}`, { method: "PATCH", headers: { authorization: `Bearer ${writeKey}` }, body: JSON.stringify({ status: "published", publishedAt: "2026-10-27T18:00:00+05:30" }) }), { params: Promise.resolve({ id }) });
-  expect(res.status).toBe(200);
-}
-
 beforeEach(async () => {
   db = await freshDb();
   await db.insert(schema.user).values([
@@ -117,7 +111,13 @@ describe("PUT /api/v1/posts/by-path", () => {
 
   it("leaves a published post alone, unless a key that may publish asks for live=1", async () => {
     const first = (await put(draftKey, "blog/live-post", mdx("live-post"))).data!;
-    await publish(first.id);
+    // D-199: a pushed article is in the editorial calendar and cannot be published before its checks and a person's
+    // approval; here it is published as if both had happened.
+    const { PATCH } = await import("@/app/api/v1/posts/[id]/route");
+    const refused = await PATCH(new Request(`${site}/api/v1/posts/${first.id}`, { method: "PATCH", headers: { authorization: `Bearer ${writeKey}` }, body: JSON.stringify({ status: "published", publishedAt: "2026-10-27T18:00:00+05:30" }) }), { params: Promise.resolve({ id: first.id }) });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toMatch(/cannot be published yet/);
+    await db.update(schema.post).set({ status: "published", publishedAt: new Date("2026-10-27T12:30:00.000Z") }).where(eq(schema.post.id, first.id));
     const edited = mdx("live-post", "Edited after publishing.");
 
     const skipped = (await put(draftKey, "blog/live-post", edited)).data!;

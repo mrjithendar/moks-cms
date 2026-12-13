@@ -20,6 +20,7 @@ import { pageNodeIds, parseCustomJsonLd } from "./seo/custom-jsonld";
 import { clearAutosave, recordRevision } from "./revisions";
 import { FOCUS_KEYPHRASE_MAX } from "./seo/field-limits";
 import { changedDuplicateFields, duplicateIssues, findDuplicatePosts, isLiveStatus, onlyFields, type DuplicatePost } from "./post-duplicates";
+import { notPreparingFromGit } from "./editorial/git-import";
 import type { ApprovalSource } from "./editorial/publication";
 
 export type Actor = { id: string; role: Role; label: string };
@@ -373,6 +374,8 @@ export async function listPosts(actor: Actor, filter: { status?: string; collect
     filter.status && filter.status !== "trash" ? eq(schema.post.status, filter.status) : undefined,
     filter.collection ? eq(schema.post.collection, filter.collection) : undefined,
     q ? or(ilike(schema.post.title, `%${q.replace(/[%_\\]/g, "\\$&")}%`), ilike(schema.post.slug, `%${q.replace(/[%_\\]/g, "\\$&")}%`)) : undefined,
+    // D-199: an article pushed from Git is listed once it is ready for review (lib/editorial/git-import.ts).
+    filter.status === "trash" ? undefined : notPreparingFromGit(),
   );
   return db
     .select()
@@ -678,6 +681,7 @@ export async function postCounts() {
   const rows = await db
     .select({ status: sql<string>`case when ${schema.post.deletedAt} is not null then 'trash' else ${schema.post.status} end`, n: sql<number>`count(*)::int` })
     .from(schema.post)
+    .where(or(isNotNull(schema.post.deletedAt), notPreparingFromGit()))
     .groupBy(sql`1`);
   return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)])) as Record<string, number>;
 }
