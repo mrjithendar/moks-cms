@@ -119,6 +119,9 @@ class LabVerification:
             if not res.get("timed_out"):
                 # D-202: what the lab printed is a recording the article's output blocks may copy.
                 doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
+            if any(not f.startswith("another node") for f in res.get("failover") or []):
+                # D-233: the lab pod ran on the other CPU type or an older lab image: not what a reader runs.
+                flags.append({"claim": blk.command[:200], "reason": f"Verified after a lab failover, on {'; '.join(map(str, res['failover']))[:200]}", "severity": "warning"})
             if res.get("fallbacks"):
                 # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
@@ -215,7 +218,9 @@ class LabVerification:
         token = lab_run_token(st.callback_token) or st.agent_token
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
-            async with httpx.AsyncClient(timeout=(st.lab_start_timeout_s or st.lab_job_timeout_s) + st.lab_job_timeout_s + 20) as client:
+            # One start wait per try: the first and each failover layer (D-233).
+            starts = (st.lab_start_timeout_s or st.lab_job_timeout_s) * (1 + len(getattr(st, "lab_failover", ()) or ()))
+            async with httpx.AsyncClient(timeout=starts + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
                     json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},

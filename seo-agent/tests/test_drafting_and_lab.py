@@ -251,7 +251,7 @@ async def test_lab_manager_spawns_waits_for_callback_and_deletes_job(tmp_path) -
 
         async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
             self.created.append(job)
-            env = {e["name"]: e["value"] for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
+            env = {e["name"]: e.get("value") for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
             job_id = env["LAB_CALLBACK_URL"].rsplit("/", 1)[-1]
             token = env["LAB_CALLBACK_TOKEN"]
             assert self.mgr is not None
@@ -666,7 +666,7 @@ async def test_the_lab_command_time_starts_when_the_pod_does(tmp_path) -> None:
     assert (res["exit_code"], res["stdout"]) == (0, "ok")
     spec = jobs[0]["spec"]
     assert spec["activeDeadlineSeconds"] == 5 + 1 + 15  # the Job's own clock includes the pull
-    env = {e["name"]: e["value"] for e in spec["template"]["spec"]["containers"][0]["env"]}
+    env = {e["name"]: e.get("value") for e in spec["template"]["spec"]["containers"][0]["env"]}
     assert env["LAB_TIMEOUT_SECONDS"] == "6"  # the command's own time is unchanged
 
 
@@ -703,3 +703,134 @@ def test_the_start_timeout_setting() -> None:
 
     assert load_settings({}).lab_start_timeout_s == 0
     assert load_settings({"SEO_LAB_START_TIMEOUT_SECONDS": "150"}).lab_start_timeout_s == 150
+
+
+# --- Lab pod failover (D-233, KAN-99) --------------------------------------------------------------------------------
+
+
+def _pod_on(node: str, state: str, *, image_id: str = "", reason: str = "", unschedulable: bool = False) -> dict[str, Any]:
+    lab: dict[str, Any] = {"name": "lab", "state": {state: ({"reason": reason, "message": "pull failed"} if reason else {})}, "imageID": image_id}
+    conditions = [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "message": "0/4 nodes are available"}] if unschedulable else []
+    return {"spec": {"nodeName": node}, "status": {"containerStatuses": [lab], "conditions": conditions}}
+
+
+class _FailoverKube:
+    """Each Job gets the pod the test's `plan` gives for its attempt number; a pod that starts answers at once."""
+
+    def __init__(self, plan: list[dict[str, Any]], answer: dict[str, Any]):
+        self.plan, self.answer, self.jobs, self.mgr = plan, answer, [], None
+
+    async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
+        self.jobs.append(job)
+
+    async def delete_job(self, namespace: str, name: str) -> None:
+        return None
+
+    async def list_pods(self, namespace: str, selector: str) -> list[dict[str, Any]]:
+        n = next(i for i, j in enumerate(self.jobs) if selector.endswith(j["metadata"]["name"]))
+        pod = self.plan[n]
+        if "running" in pod["status"]["containerStatuses"][0]["state"]:
+            job_id = self.jobs[n]["metadata"]["name"].rsplit("-", 1)[-1]
+            p = self.mgr._pending.get(job_id)  # type: ignore[attr-defined]
+            if p is not None:
+                self.mgr.submit_callback(job_id, p.token, dict(self.answer))  # type: ignore[attr-defined]
+        return [pod]
+
+
+def _failover_mgr(tmp_path, kube: _FailoverKube, failover: tuple[str, ...]) -> LabManager:
+    mgr = LabManager(kube, namespace="jithendar", sandbox_template_path=_lab_template(tmp_path), k3s_ro_template_path="", callback_base_url="http://cb", timeout_s=2, start_timeout_s=1, failover=failover)  # type: ignore[arg-type]
+    kube.mgr = mgr
+    return mgr
+
+
+def _affinity(job: dict[str, Any]) -> list[dict[str, Any]]:
+    aff = job["spec"]["template"]["spec"].get("affinity") or {}
+    terms = (aff.get("nodeAffinity") or {}).get("requiredDuringSchedulingIgnoredDuringExecution", {}).get("nodeSelectorTerms") or [{}]
+    return terms[0].get("matchExpressions") or []
+
+
+async def test_without_failover_a_pod_that_cannot_pull_its_image_is_reported_at_once(tmp_path) -> None:
+    kube = _FailoverKube([_pod_on("worker-2", "waiting", reason="ImagePullBackOff")], {})
+    res = await _failover_mgr(tmp_path, kube, ()).run(mode="sandbox", command="echo ok")
+    assert res["not_started"] and res["stderr"].startswith("the node worker-2 could not pull the lab image (ImagePullBackOff")
+    assert len(kube.jobs) == 1 and "failover_tried" not in res
+
+
+async def test_a_pod_that_does_not_start_runs_again_on_another_node(tmp_path) -> None:
+    answer = {"exit_code": 0, "stdout": "ok", "stderr": "", "node": "worker-1", "arch": "amd64"}
+    kube = _FailoverKube([_pod_on("worker-2", "waiting", reason="ErrImagePull"), _pod_on("worker-1", "running", image_id="ghcr.io/x/lab@sha256:" + "a" * 64)], answer)
+    mgr = _failover_mgr(tmp_path, kube, ("node", "arch", "digest"))
+    res = await mgr.run(mode="sandbox", command="echo ok")
+    assert (res["exit_code"], res["stdout"]) == (0, "ok")
+    assert res["failover"] == ["another node (not worker-2)"] and res["failover_tried"] == ["another node (not worker-2): started"]
+    assert _affinity(kube.jobs[1]) == [{"key": "kubernetes.io/hostname", "operator": "NotIn", "values": ["worker-2"]}]
+    assert _affinity(kube.jobs[0]) == []
+    assert "node" not in res and "arch" not in res  # kept by the manager, not passed on
+    assert mgr._node_arch == {"worker-1": "amd64"} and mgr._good_image.endswith("a" * 64)
+    env = {e["name"]: e for e in kube.jobs[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["LAB_NODE_NAME"]["valueFrom"] == {"fieldRef": {"fieldPath": "spec.nodeName"}}
+
+
+async def test_the_other_cpu_type_and_the_previous_image_are_tried_and_labelled(tmp_path) -> None:
+    good = "ghcr.io/x/lab@sha256:" + "b" * 64
+    answer = {"exit_code": 0, "stdout": "ok", "stderr": ""}
+    kube = _FailoverKube(
+        [
+            _pod_on("worker-2", "waiting", reason="ErrImagePull"),  # first try
+            _pod_on("worker-3", "waiting", reason="ErrImagePull"),  # another node: also fails
+            _pod_on("", "waiting", unschedulable=True),  # no node of the other CPU type
+            _pod_on("worker-3", "running"),  # the previous good image starts
+        ],
+        answer,
+    )
+    mgr = _failover_mgr(tmp_path, kube, ("node", "arch", "digest"))
+    mgr._node_arch = {"worker-3": "amd64"}
+    mgr._good_image = good
+    res = await mgr.run(mode="sandbox", command="echo ok")
+    assert res["exit_code"] == 0
+    assert res["failover_tried"] == [
+        "another node (not worker-2): did not start",
+        "the other CPU type (not amd64): did not start",
+        "the previous good lab image (sha256:bbbbbbbbbbbb): started",
+    ]
+    assert res["failover"] == ["the previous good lab image (sha256:bbbbbbbbbbbb)"]
+    assert {"key": "kubernetes.io/arch", "operator": "NotIn", "values": ["amd64"]} in _affinity(kube.jobs[2])
+    assert kube.jobs[3]["spec"]["template"]["spec"]["containers"][0]["image"] == good
+    assert {"key": "kubernetes.io/hostname", "operator": "NotIn", "values": ["worker-2", "worker-3"]} in _affinity(kube.jobs[3])
+
+
+async def test_failover_layers_with_nothing_to_go_on_are_skipped_and_said(tmp_path) -> None:
+    kube = _FailoverKube([_pod_on("", "waiting", unschedulable=True)], {})
+    res = await _failover_mgr(tmp_path, kube, ("node", "arch", "digest")).run(mode="sandbox", command="echo ok")
+    assert res["not_started"] and res["stderr"].startswith("no node can take the lab pod")
+    assert res["failover_tried"] == [
+        "another node: skipped (the pod was never placed on a node)",
+        "the other CPU type: skipped (the failed node's CPU type is not known yet)",
+        "the previous good lab image: skipped (none recorded yet)",
+    ]
+    assert len(kube.jobs) == 1
+
+
+async def test_a_command_that_ran_and_failed_is_never_run_again(tmp_path) -> None:
+    kube = _FailoverKube([_pod_on("worker-1", "running")], {"exit_code": 1, "stdout": "", "stderr": "boom"})
+    res = await _failover_mgr(tmp_path, kube, ("node",)).run(mode="sandbox", command="false")
+    assert res["exit_code"] == 1 and len(kube.jobs) == 1 and "failover" not in res
+
+
+async def test_a_failover_to_another_cpu_type_or_image_is_a_warning(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        layer = "another node (not worker-2)" if blk.command.startswith("sshd") else "the previous good lab image (sha256:bbbbbbbbbbbb)"
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "failover": [layer]}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify()
+    assert [(f["claim"], f["reason"]) for f in flow.state.document["fact_check_flags"]] == [
+        ("ssh-keygen -l -f key.pub", "Verified after a lab failover, on the previous good lab image (sha256:bbbbbbbbbbbb)"),
+    ]
+
+
+def test_the_failover_setting_reads_known_layers_only() -> None:
+    from app.config import load_settings
+
+    assert load_settings({"SEO_LAB_FAILOVER": "node, Digest,bogus"}).lab_failover == ("node", "digest")
+    assert load_settings({}).lab_failover == ()

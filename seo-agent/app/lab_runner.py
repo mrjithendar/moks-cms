@@ -200,6 +200,8 @@ def main() -> int:
     timeout_s = max(5, min(120, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
 
     payload: dict[str, object] = {"exit_code": 1, "stdout": "", "stderr": "", "media_mime": None, "media_b64": None}
+    # Where it ran, so the manager learns each node's CPU type for its failover (D-233).
+    payload.update({"node": os.environ.get("LAB_NODE_NAME", "").strip()[:100], "arch": _arch()})
     try:
         if mode == "sandbox":
             rc, stdout, stderr, installs = run_sandbox(command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip())
