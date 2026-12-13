@@ -1,4 +1,5 @@
 # Lab emulator images copied into GHCR (owner decision 2026-12-14: emulator images only in GitHub's registry).
+# Also the lab build sidecar's rootless BuildKit image (D-239; same rule for lab images).
 # Workflow mirror-lab-emulators.yml copies each source, every CPU type, digest unchanged, to
 #   ghcr.io/mrjithendar/lab-emulators:<tag>@<the same digest>
 # seo-agent/app/data/lab_emulators.toml (sidecars, KAN-96) and jithendar.com kubernetes/seo-agent-55-lab-pool.yaml
@@ -29,3 +30,6 @@ dex-v2.46.1               ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada
 openldap-2.6.15           docker.io/osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
 prometheus-v3.17.0        docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 otel-collector-0.167.0    docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+kafka-4.3.2               docker.io/apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+elasticsearch-9.5.7       docker.io/library/elasticsearch:9.5.7@sha256:6a49bc82dbe14b1619032578b0769e0ae56f0ddec5e4fe9e3eea1bf468e22500
+buildkit-v0.35.2-rootless docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585

@@ -100,10 +100,30 @@ def test_the_shim_says_what_it_cannot_do(argv: list[str], says: str) -> None:
     assert isinstance(out, str) and says in out
 
 
-def test_the_settings_are_empty_by_default() -> None:
+def test_the_settings_are_off_by_default_with_the_ghcr_image() -> None:
     from app.config import load_settings
+    from app.execution.lab_build import LAB_BUILD_IMAGE
 
     d = load_settings({})
-    assert (d.lab_build_image, d.lab_build_memory_limit, d.lab_build_state_size, d.lab_build_cpu_limit) == ("", "", "", "")
+    assert (d.lab_build_image, d.lab_build_memory_limit, d.lab_build_state_size, d.lab_build_cpu_limit) == (LAB_BUILD_IMAGE, "", "", "")
+    assert not BuildSidecar(d.lab_build_image, d.lab_build_memory_limit, d.lab_build_state_size, d.lab_build_cpu_limit).enabled  # owner's switch
     s = load_settings({"SEO_LAB_BUILD_IMAGE": IMAGE, "SEO_LAB_BUILD_MEMORY_LIMIT": "1Gi", "SEO_LAB_BUILD_STATE_SIZE": "2Gi", "SEO_LAB_BUILD_CPU_LIMIT": "1"})
     assert BuildSidecar(s.lab_build_image, s.lab_build_memory_limit, s.lab_build_state_size, s.lab_build_cpu_limit).enabled
+
+
+def test_the_default_buildkit_image_is_the_ghcr_copy_of_a_mirrored_source() -> None:
+    """D-251: lab images only from GHCR. The default is the copy workflow mirror-lab-emulators.yml makes, same digest."""
+    from pathlib import Path
+
+    from app.execution.lab_build import LAB_BUILD_IMAGE
+
+    root = Path(__file__).resolve().parents[2]
+    mirror = {}
+    for line in (root / ".github" / "lab-emulator-images.txt").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            tag, src = line.split()[:2]
+            mirror[tag] = src
+    ref, digest = LAB_BUILD_IMAGE.split("@")
+    repo, tag = ref.rsplit(":", 1)
+    assert repo == "ghcr.io/mrjithendar/lab-emulators" and tag in mirror
+    assert mirror[tag].endswith("@" + digest) and "buildkit" in mirror[tag] and "rootless" in mirror[tag]

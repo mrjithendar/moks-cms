@@ -1,8 +1,8 @@
 """The lab's container-build sidecar (D-239, KAN-100): rootless BuildKit next to the lab command, so `docker build`,
 `docker buildx build`, `podman build` and `buildctl build` lines in a draft can run in a sandbox lab run.
 
-Off unless the owner fills every setting it needs (SEO_LAB_BUILD_IMAGE, SEO_LAB_BUILD_MEMORY_LIMIT,
-SEO_LAB_BUILD_STATE_SIZE; SEO_LAB_BUILD_CPU_LIMIT is optional), and added only to a sandbox run whose command builds
+Off unless the owner fills every setting it needs (SEO_LAB_BUILD_MEMORY_LIMIT, SEO_LAB_BUILD_STATE_SIZE; the image
+defaults to LAB_BUILD_IMAGE, the GHCR copy; SEO_LAB_BUILD_CPU_LIMIT is optional), and added only to a sandbox run whose command builds
 an image. Shape, tested on the cluster on 2026-12-13:
 
 - `buildctl-copy` (init container): copies `buildctl` out of the same digest-pinned BuildKit image into the pod, so the
@@ -28,6 +28,10 @@ from typing import Any
 
 from app.execution.lab_tools import commands_in
 
+# The image the owner's switch uses unless SEO_LAB_BUILD_IMAGE names another: the GHCR copy of moby/buildkit:v0.35.2-rootless
+# (the version tested on the cluster, D-239), copied by digest by workflow mirror-lab-emulators.yml (D-251: lab images
+# only from GHCR). Setting it alone does not switch the sidecar on.
+LAB_BUILD_IMAGE = "ghcr.io/mrjithendar/lab-emulators:buildkit-v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"
 BUILDKIT_ADDR = "tcp://127.0.0.1:1234"
 BUILD_BIN = "/lab-build/bin"  # buildctl, copied in by the init container
 SHIM_BIN = "/opt/lab-build/bin"  # docker/podman shims from the lab image (seo-agent/lab/docker-build)

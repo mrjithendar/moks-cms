@@ -156,6 +156,11 @@ def _count_run(res: dict[str, Any], on_pool: bool) -> None:
         LAB_FALLBACKS.labels("emulator", "sidecar").inc()
     if on_pool:
         LAB_FALLBACKS.labels("emulator", "pool").inc()
+    # D-251: a pool emulator's fallback ("redpanda → kafka (…)"), and a sidecar that did not start handing over to the pool.
+    if res.get("pool_fallbacks"):
+        LAB_FALLBACKS.labels("emulator", "pool_fallback").inc(len(res["pool_fallbacks"]))
+    if res.get("emulator_fallbacks"):
+        LAB_FALLBACKS.labels("emulator", "sidecar_to_pool").inc(len(res["emulator_fallbacks"]))
 
 
 def shell_blocks(body: str) -> int:

@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 
+from .execution.lab_build import LAB_BUILD_IMAGE
 from .execution.lab_emulators import parse_names as parse_emulator_names
 
 # Third-party telemetry off before crewai is imported anywhere (crewai_core 1.15.30 reads these at import/first use).
@@ -270,10 +271,11 @@ class Settings:
     # Tries per tool before its fallbacks, and seconds between tries. 1 and 0 = one try, no wait.
     lab_install_attempts: int = 1
     lab_install_wait_s: float = 0.0
-    # D-239 (KAN-100): the rootless BuildKit sidecar for `docker build` lines. Off until the owner sets the image (by
-    # digest), its memory limit and its state size; the CPU limit is optional. Needs seccomp/AppArmor Unconfined on
-    # that one container (never privileged).
-    lab_build_image: str = ""
+    # D-239 (KAN-100): the rootless BuildKit sidecar for `docker build` lines. Off until the owner sets its memory limit
+    # and its state size; the CPU limit is optional. Needs seccomp/AppArmor Unconfined on that one container (never
+    # privileged). The image defaults to the GHCR copy (D-251: lab images only from GHCR; .github/lab-emulator-images.txt);
+    # SEO_LAB_BUILD_IMAGE replaces it.
+    lab_build_image: str = LAB_BUILD_IMAGE
     lab_build_memory_limit: str = ""
     lab_build_state_size: str = ""
     lab_build_cpu_limit: str = ""
@@ -537,7 +539,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_tool_cache_url=env.get("SEO_LAB_TOOL_CACHE_URL", "").strip().rstrip("/"),
         lab_install_attempts=max(1, _int("SEO_LAB_INSTALL_ATTEMPTS", Settings.lab_install_attempts, env)),
         lab_install_wait_s=max(0.0, _float("SEO_LAB_INSTALL_WAIT_SECONDS", Settings.lab_install_wait_s, env)),
-        lab_build_image=env.get("SEO_LAB_BUILD_IMAGE", "").strip(),
+        lab_build_image=env.get("SEO_LAB_BUILD_IMAGE", "").strip() or Settings.lab_build_image,
         lab_build_memory_limit=env.get("SEO_LAB_BUILD_MEMORY_LIMIT", "").strip(),
         lab_build_state_size=env.get("SEO_LAB_BUILD_STATE_SIZE", "").strip(),
         lab_build_cpu_limit=env.get("SEO_LAB_BUILD_CPU_LIMIT", "").strip(),
