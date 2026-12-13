@@ -14,12 +14,12 @@
       "sha256": "dd96a9cad986e20ca50dfe6352f30022a53108a5ca24fff440a0f5eaeb37a5b6"
     },
     "editorial-writing": {
-      "version": "1.0.0",
-      "sha256": "36fad556f4bd3495bb0d03ebfac4120854f3156c2b018bba3fc4aa492a201241"
+      "version": "1.1.0",
+      "sha256": "39cdc510fc0adaa9c677dc789829aa6af807c8b39a054be1698c60ad9fdf13b5"
     },
     "fact-checking": {
-      "version": "1.0.0",
-      "sha256": "ac96fe7d85c38982857fe69a395fcfe9567c1ffc4087367c5850a592144b7929"
+      "version": "1.1.0",
+      "sha256": "a9fc188ef60c53f123db4e2cbf3962ec05a8fa5fb8cd9ad2da845230fc588085"
     },
     "image-seo": {
       "version": "1.0.0",

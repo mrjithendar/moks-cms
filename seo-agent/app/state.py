@@ -244,6 +244,7 @@ class DraftTopicState(RunState):
     attempts: int = 0
     agent: dict[str, Any] = Field(default_factory=dict)
     result: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)  # D-202: the writer's capture_output recordings, all attempts
 
 
 class DraftImagesState(RunState):

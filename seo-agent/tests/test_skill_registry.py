@@ -132,7 +132,7 @@ def test_the_shipped_skills_are_the_ten_the_brief_asked_for_and_all_valid() -> N
         text = (pkg.path / "SKILL.md").read_text(encoding="utf-8")
         for section in REQUIRED_SECTIONS:
             assert f"\n## {section}\n" in text, f"{pkg.name}: no '## {section}'"
-        assert pkg.description and pkg.version == "1.0.0" and pkg.task_kinds <= TASK_KINDS
+        assert pkg.description and pkg.version == lock_mod.read()[0][pkg.name]["version"] and pkg.task_kinds <= TASK_KINDS
         assert pkg.sha256 == lock_mod.read()[0][pkg.name]["sha256"]
 
 
@@ -159,7 +159,7 @@ def test_the_cli_validates_lists_and_relocks_without_changes(capsys: pytest.Capt
     assert cli(["validate"]) == 0
     assert "10 of 10 skill(s) valid, 7 profile(s)" in capsys.readouterr().out
     assert cli(["list"]) == 0
-    assert "fact-checking@1.0.0" in capsys.readouterr().out
+    assert "fact-checking@1.1.0" in capsys.readouterr().out
     before = lock_mod.LOCK_PATH.read_text(encoding="utf-8")
     assert cli(["lock"]) == 0
     assert lock_mod.LOCK_PATH.read_text(encoding="utf-8") == before
@@ -549,7 +549,7 @@ async def test_a_crew_run_gets_its_registry_skills_and_records_the_exact_version
         assert f'<skill name="{name}">' in write
     assert "## Reference: source-hierarchy" in research  # references reach the agent with the skill
     assert not any("load_skill" in system_of(c) or "load_skill" in c.user for c in llm.calls)
-    assert out.skills["researcher"] == ["content-research@1.0.0", "fact-checking@1.0.0"]
+    assert out.skills["researcher"] == ["content-research@1.0.0", "fact-checking@1.1.0"]
     rows = await reg.executions(run_id="run-1")
     loaded = {(r["agent"], r["skill"]): r for r in rows if r["status"] == "loaded"}
     assert set(loaded) == {("researcher", "content-research"), ("researcher", "fact-checking"), ("writer", "editorial-writing"), ("writer", "seo-content-optimization"), ("writer", "internal-linking"), ("writer", "image-seo")}
@@ -562,7 +562,7 @@ async def test_task_tags_narrow_what_a_run_loads(llm: FakeLlm, web: FakeWebApp) 
     reg = registry_mod.install(MemorySkillStore())
     llm.queue("crew", FINAL, FINAL)
     out = await intel_run(llm, web, tags=("task:fact-check",))
-    assert out.skills == {"researcher": ["fact-checking@1.0.0"]}
+    assert out.skills == {"researcher": ["fact-checking@1.1.0"]}
     rows = {(r["agent"], r["skill"]): r for r in await reg.executions(run_id="run-1")}
     assert rows[("writer", "editorial-writing")]["status"] == "skipped"
     assert rows[("writer", "editorial-writing")]["reason"] == "not relevant to this run's tasks (fact-check)"
@@ -660,7 +660,7 @@ def test_the_internal_api(llm: FakeLlm, web: FakeWebApp) -> None:
         r = client.get("/skills/registry", headers=AUTH).json()
         assert r["valid"] is True and {s["name"] for s in r["skills"]} == EXPECTED_SKILLS
         fc = next(s for s in r["skills"] if s["name"] == "fact-checking")
-        assert fc["active"] is True and fc["version"] == "1.0.0" and set(fc["profiles"]) == {"editorial_researcher", "editorial_quality_reviewer"}
+        assert fc["active"] is True and fc["version"] == "1.1.0" and set(fc["profiles"]) == {"editorial_researcher", "editorial_quality_reviewer"}
         assert client.post("/skills/registry/fact-checking/deactivate", json={"reason": "x"}, headers=AUTH).status_code == 422
         assert client.post("/skills/registry/ghost/deactivate", json={"actor": "me"}, headers=AUTH).status_code == 404
         assert client.post("/skills/registry/fact-checking/rewrite", json={"actor": "me"}, headers=AUTH).status_code == 404
@@ -685,10 +685,10 @@ async def test_the_postgres_store(pool) -> None:  # noqa: F811 - the fixture
     reg = SkillRegistry(store=store)
     assert {r.status for r in await reg.register()} == {"new"}
     assert {r.status for r in await reg.register()} == {"known"}
-    conflict = await store.register([("fact-checking", "1.0.0", "0" * 64)], "test")
+    conflict = await store.register([("fact-checking", "1.1.0", "0" * 64)], "test")
     assert conflict[0].status == "conflict" and conflict[0].registered_sha256 == reg.get("fact-checking").sha256
-    new = await store.register([("fact-checking", "1.1.0", "1" * 64)], "test")
-    assert new[0].status == "new" and new[0].previous_version == "1.0.0"
+    new = await store.register([("fact-checking", "1.2.0", "1" * 64)], "test")
+    assert new[0].status == "new" and new[0].previous_version == "1.1.0"
     st = await reg.set_active("image-seo", False, "owner", "why")
     assert st.active is False and st.updated_at
     assert (await store.states())["image-seo"].reason == "why"
@@ -701,7 +701,7 @@ async def test_the_postgres_store(pool) -> None:  # noqa: F811 - the fixture
     assert {g["skill"] for g in got} == {"image-seo", "technical-diagram-review"} and all(g["at"] for g in got)
     audit = await reg.audit()
     assert audit[0]["action"] == "deactivated" and any(a["action"] == "version_changed" for a in audit)
-    assert [v["version"] for v in await reg.versions("fact-checking")] == ["1.0.0", "1.1.0"]
+    assert [v["version"] for v in await reg.versions("fact-checking")] == ["1.1.0", "1.2.0"]
 
 
 async def test_the_visual_auditors_vision_call_gets_and_records_its_registry_skills() -> None:

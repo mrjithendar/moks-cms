@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
+from types import SimpleNamespace
 from typing import Any
 
+from ..execution.evidence import evidence_entry
 from ..execution.lab import (
     LabCommandRefused,
     LabUnavailable,
@@ -40,7 +42,8 @@ def lab_tag_note() -> str:
         "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
         f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe()}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
         'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
-        "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed."
+        "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
+        'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
     )
 
 
@@ -103,6 +106,9 @@ class LabVerification:
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
             rc = int(res.get("exit_code", 1))
+            if not res.get("timed_out"):
+                # D-202: what the lab printed is a recording the article's output blocks may copy.
+                doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
             if rc == 0:
                 verified += 1
                 media_b64 = res.get("media_b64")
@@ -168,6 +174,17 @@ class LabVerification:
             + (f". The lab has no {', '.join(missing)}: add {'it' if len(missing) == 1 else 'them'} to {LAB_TOOLS_FILE} to check such commands" if missing else ""),
             extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures, "missing_tools": list(missing)},
         )
+
+    def _lab_ready(self) -> bool:
+        """The lab can run a command for this flow: verification is on and there is a lab to ask."""
+        st = self.deps.settings
+        return bool(st.lab_verification_enabled and (self.deps.extra.get("lab_run") is not None or st.lab_manager_url))
+
+    async def _lab_capture(self, mode: str, command: str) -> dict[str, Any]:
+        """One command for the writer's capture_output tool (D-202), through the same lab as the marked commands."""
+        blk = SimpleNamespace(index=0, mode=mode, command=command, capture="none", full_match="")
+        lab_fn = self.deps.extra.get("lab_run")
+        return dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
 
     async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
         """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run
