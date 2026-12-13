@@ -231,7 +231,7 @@ async def test_a_skill_test_runs_one_agent_with_the_skill_for_that_run_only() ->
     st = run["state_json"]
     assert st["outcome"] == "done" and st["loaded"] is True and st["result"]["status"] == "completed"
     assert st["preview"]["assigned"] is False and st["preview"]["decision"]["status"] == "not_assigned"
-    assert "fact-checking@1.0.0" in st["result"]["metadata"]["skills"] and st["result"]["output"]["audits"][0]["name"] == "cover"
+    assert "fact-checking@1.1.0" in st["result"]["metadata"]["skills"] and st["result"]["output"]["audits"][0]["name"] == "cover"
     assert '<skill name="fact-checking">' in "\n".join(llm.calls[-1].cached_system)
     # Nothing saved: no assignment, the skill still deactivated, and the next ordinary run does not get it.
     assert await reg.store.assignments() == {} and (await reg.store.states())["fact-checking"].active is False

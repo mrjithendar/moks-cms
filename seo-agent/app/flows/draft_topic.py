@@ -37,6 +37,7 @@ from crewai.flow import listen, or_, persist, router, start
 
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
+from ..execution.evidence import EVIDENCE_SINK, LAB_CAPTURE, output_provenance
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
@@ -259,6 +260,9 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             runner = d.extra.get("run_agent") or run_agent
             what = "revises the current draft with the person's feedback" if s.current_draft else "writes the article and its metadata" + (" with the person's feedback" if s.feedback else "")
             log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer {what}" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})
+            # D-202: the writer records real output with capture_output; its recordings are kept across attempts.
+            sink = list(s.evidence)
+            t_sink, t_lab = EVIDENCE_SINK.set(sink), LAB_CAPTURE.set(self._lab_capture if self._lab_ready() else None)
             try:
                 r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=WRITER_TAGS)
             except AgentBudgetExceeded as e:
@@ -267,6 +271,12 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 s.errors.append(f"budget: {e.detail}")
                 log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "draft_topic_budget"})
                 return
+            finally:
+                EVIDENCE_SINK.reset(t_sink)
+                LAB_CAPTURE.reset(t_lab)
+                if len(sink) > len(s.evidence):
+                    log.info(f"The writer recorded {count(len(sink) - len(s.evidence), 'command output')} in the lab", extra={"event": "draft_topic_captured", "captures": len(sink) - len(s.evidence)})
+                s.evidence = sink
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "skills": list(getattr(m, "skills", []) or [])}
@@ -279,6 +289,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
                 return
             s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            s.document["lab_evidence"] = list(s.evidence)
             rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
 
     @router(write)
@@ -296,8 +307,30 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         """The owner's fact check in the lab (content.txt, D-179): a marked command that fails is an error flag on the
         draft, so the editorial pipeline stops the item at validation and it is not scheduled."""
         async with self.step("verify") as rec:
-            if self.state.document is not None:
-                await self._verify_in_lab(self.state.document, rec, log)
+            doc = self.state.document
+            if doc is not None:
+                await self._verify_in_lab(doc, rec, log)
+                self._check_output_provenance(doc, rec)
+
+    def _check_output_provenance(self, doc: dict[str, Any], rec: Any) -> None:
+        """D-202 (KAN-47): every output block must copy a recording of this run (or quote a source page). One that does
+        not is an error flag, so the item stops at validation before the fact-check model reads it."""
+        s = self.state
+        sources = [str(x.get("url") or "") for x in doc.get("source_references") or [] if isinstance(x, dict)]
+        flags, counts = output_provenance(str(doc.get("body_mdx") or ""), doc.get("lab_evidence") or [], sources, exempt=s.current_draft)
+        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + flags
+        rec.detail["output_provenance"] = {**counts, "recordings": len(doc.get("lab_evidence") or [])}
+        if not counts["output_blocks"]:
+            return
+        bad = counts["unrecorded"] + counts["differs"]
+        log.log(
+            logging.WARNING if bad else logging.INFO,
+            f"Output blocks: {counts['output_blocks']} in the draft, {counts['recorded']} copied from a lab recording"
+            + (f", {counts['quoted']} quoted from a source" if counts["quoted"] else "")
+            + (f", {counts['exempt']} kept from the person's version" if counts["exempt"] else "")
+            + (f"; {count(bad, 'block')} not backed by a recording, so the item stops at validation" if bad else ""),
+            extra={"event": "output_provenance", **counts},
+        )
 
     @listen(verify)
     async def validate_draft(self) -> None:
