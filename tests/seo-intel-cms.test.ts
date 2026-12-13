@@ -450,9 +450,17 @@ describe("no automatic publishing", () => {
     expect(src).toMatch(/export async function scheduleItem[\s\S]*?MIN_LEAD_MS\) throw[\s\S]*?isOutline\(item\.post_body\)[\s\S]*?agent_errors > 0[\s\S]*?publishPost\(actor, item\.post_id, \{ publishedAt: publishAt \}/);
     expect(src).not.toMatch(/autoScheduleReadyItem/);
     for (const m of src.matchAll(/\bupdatePost\(([^)]*)\)/g)) expect(m[1]).toMatch(/\{ status: "draft" \}/);
-    // Reached only from calendar routes and Improve/Regenerate (the handoff no longer schedules anything, D-148).
-    const importers = files.filter((f) => f !== CAL_SCHEDULE && /seo-intel\/calendar-schedule"|\.\/calendar-schedule"/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(path.resolve(import.meta.dirname, ".."), f)).sort();
-    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts", "src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/seo-agent/orchestrate.ts"]);
+    // Reached only from calendar routes, a person's delete (calendar-delete.ts removeFromCalendar, D-213) and
+    // Improve/Regenerate (the handoff no longer schedules anything, D-148).
+    const editorialDir = path.resolve(import.meta.dirname, "..", "src/lib/editorial");
+    const importers = files
+      .concat(fs.readdirSync(editorialDir).map((f) => path.join(editorialDir, f)))
+      .filter((f) => f !== CAL_SCHEDULE && /\.tsx?$/.test(f) && /seo-intel\/calendar-schedule"|\.\/calendar-schedule"/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(path.resolve(import.meta.dirname, ".."), f))
+      .sort();
+    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/schedule/route.ts", "src/lib/editorial/calendar-delete.ts", "src/lib/seo-agent/orchestrate.ts"]);
+    const del = fs.readFileSync(path.join(editorialDir, "calendar-delete.ts"), "utf8");
+    expect([...del.matchAll(/import \{([^}]*)\} from "\.\.\/seo-intel\/calendar-schedule"/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()))).toEqual(["holdScheduledPost"]);
     // The handoff writes the draft into its post and starts the cover; it never schedules or publishes (D-148).
     expect(fs.readFileSync(path.resolve(import.meta.dirname, "..", "src/lib/seo-intel/handoff.ts"), "utf8")).not.toMatch(/\bpublishPost\(|autoSchedule/);
     const orch = fs.readFileSync(path.resolve(import.meta.dirname, "..", "src/lib/seo-agent/orchestrate.ts"), "utf8");
@@ -469,12 +477,16 @@ describe("no automatic publishing", () => {
     expect([...src.matchAll(/\btrashPost\(/g)].length).toBe(1);
     expect(src).toMatch(/if \(wasLive\(linked, now\)\) \{[\s\S]*?return result;[\s\S]*?await trashPost\(actor, postId\)/);
     const root = path.resolve(import.meta.dirname, "..");
+    const topicRoutes = path.join(root, "src/app/api/admin/editorial/topics");
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
     const importers = files
-      .concat(fs.readdirSync(path.join(root, "src/lib/editorial")).map((f) => path.join(root, "src/lib/editorial", f)))
+      .concat(fs.readdirSync(path.join(root, "src/lib/editorial")).map((f) => path.join(root, "src/lib/editorial", f)), walk(topicRoutes))
       .filter((f) => f !== CAL_DELETE && /\.tsx?$/.test(f) && /editorial\/calendar-delete"|\.\/calendar-delete"/.test(fs.readFileSync(f, "utf8")))
       .map((f) => path.relative(root, f))
       .sort();
-    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts"]);
+    // The calendar's Delete, and a person's Topics → Delete / bulk Delete of a topic on the calendar through
+    // topic-lifecycle.ts deleteTopic (D-213, KAN-63); the topic routes never import it themselves.
+    expect(importers).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts", "src/lib/editorial/topic-lifecycle.ts"]);
   });
 
   // D-210 (KAN-37): the admin MCP server's content area changes a post's metadata through updatePost, in the admin's
