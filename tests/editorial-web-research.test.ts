@@ -28,13 +28,15 @@ const { monthSpend } = await import("@/lib/seo-intel/dataforseo");
 const RUN = "11111111-2222-4333-8444-555555555555";
 const CREDS = { DATAFORSEO_LOGIN: "test", DATAFORSEO_PASSWORD: "test" };
 let db: Db;
-let requests: { keyword: string }[] = [];
+let requests: { keyword: string; engine: string }[] = [];
 
-/** A DataForSEO SERP answer with these organic results (and one paid result, which is never kept). */
-function serp(urls: string[], cost = 0.002): typeof fetch {
-  return (async (_u: string | URL, init?: RequestInit) => {
-    requests.push((JSON.parse(String(init?.body)) as { keyword: string }[])[0]!);
-    const items = [{ type: "paid", url: "https://ads.example.com/" }, ...urls.map((url, i) => ({ type: "organic", rank_group: i + 1, url, domain: new URL(url).hostname, title: `Result ${i + 1}`, description: "about it" }))];
+/** A DataForSEO SERP answer with these organic results (and one paid result, which is never kept); `bing` answers Bing's. */
+function serp(urls: string[], cost = 0.002, bing?: string[]): typeof fetch {
+  return (async (u: string | URL, init?: RequestInit) => {
+    const engine = String(u).includes("/serp/bing/") ? "bing" : "google";
+    requests.push({ ...(JSON.parse(String(init?.body)) as { keyword: string }[])[0]!, engine });
+    const list = engine === "bing" && bing ? bing : urls;
+    const items = [{ type: "paid", url: "https://ads.example.com/" }, ...list.map((url, i) => ({ type: "organic", rank_group: i + 1, url, domain: new URL(url).hostname, title: `Result ${i + 1}`, description: "about it" }))];
     return new Response(JSON.stringify({ status_code: 20000, status_message: "Ok.", cost, tasks: [{ status_code: 20000, status_message: "Ok.", cost, result: [{ items }] }] }), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
 }
@@ -93,8 +95,9 @@ describe("web research helpers (pure)", () => {
       { id: "s4", url: "/news/october-2026-tech-roundup" },
     ] as never[];
     const claims = [{ verified: true, sourceIds: ["s1", "s2"] }, { verified: true, sourceIds: ["s3"] }, { verified: true, sourceIds: ["s4"] }] as never[];
-    expect(briefs.independentSources(claims, sources)).toBe(3); // openai.com, blog.example.com, this site
-    expect(briefs.independentSources(claims, sources, (u) => !u.includes("blog.example.com"))).toBe(2);
+    // Hosts, as since D-152 (D-193): the docs host and the announcement host are two sources.
+    expect(briefs.independentSources(claims, sources)).toBe(4);
+    expect(briefs.independentSources(claims, sources, (u) => !u.includes("blog.example.com"))).toBe(3);
   });
 });
 
@@ -110,13 +113,13 @@ describe("web search and official sites (D-191)", () => {
 
   it("searches Google, records the run's results and cost, and opens only their hosts to the run", async () => {
     await enable();
-    const r = await web.webSearchCallback({ runId: RUN, query: "GPT-6.3 Astra announcement" }, { env: CREDS, fetchImpl: serp(["https://openai.com/index/introducing-gpt-6-3-astra", "https://blog.example.com/gpt"]) });
-    expect(r.results.map((x) => x.url)).toEqual(["https://openai.com/index/introducing-gpt-6-3-astra", "https://blog.example.com/gpt"]);
-    expect(requests[0]).toMatchObject({ keyword: "GPT-6.3 Astra announcement", depth: 10 });
+    const r = await web.webSearchCallback({ runId: RUN, query: "GPT-6.3 Astra announcement" }, { env: CREDS, fetchImpl: serp(["https://openai.com/index/introducing-gpt-6-3-astra", "https://blog.example.com/gpt", "https://news.example.org/astra"]) });
+    expect(r.results.map((x) => x.url)).toEqual(["https://openai.com/index/introducing-gpt-6-3-astra", "https://blog.example.com/gpt", "https://news.example.org/astra"]);
+    expect(requests).toEqual([expect.objectContaining({ keyword: "GPT-6.3 Astra announcement", depth: 10, engine: "google" })]); // enough results: no Bing
     const [job] = rowsOf<{ job_type: string; correlation_id: string; status: string; detail: { kind: string; costUsd: number } }>(await db.execute(sql`select job_type, correlation_id, status, detail from seo_sync_jobs`));
     expect(job).toMatchObject({ job_type: "dataforseo_research", correlation_id: RUN, status: "succeeded", detail: { kind: "search", costUsd: 0.002 } });
     expect(await monthSpend(db)).toBeCloseTo(0.002);
-    expect(await web.runWebFindings(RUN, db)).toEqual({ hosts: ["openai.com", "blog.example.com"], officialSites: [] });
+    expect(await web.runWebFindings(RUN, db)).toEqual({ hosts: ["openai.com", "blog.example.com", "news.example.org"], officialSites: [] });
     expect(await web.runWebFindings("another-run", db)).toEqual({ hosts: [], officialSites: [] });
   });
 
@@ -134,7 +137,7 @@ describe("web search and official sites (D-191)", () => {
     await web.webSearchCallback({ runId: RUN, query: "first" }, { env: CREDS, fetchImpl: serp(["https://openai.com/"]) });
     await expect(web.webSearchCallback({ runId: RUN, query: "second" }, { env: CREDS, fetchImpl: serp(["https://openai.com/"]) })).rejects.toMatchObject({ status: 429, code: "limit" });
     await web.webSearchCallback({ runId: "other-run", query: "first" }, { env: CREDS, fetchImpl: serp(["https://openai.com/"]) });
-    expect(requests).toHaveLength(2);
+    expect(requests.map((r) => r.engine)).toEqual(["google", "bing", "google", "bing"]); // one result each: Bing asked too
   });
 
   it("counts only official pages found on the web towards the research minimum", async () => {
@@ -159,8 +162,43 @@ describe("web search and official sites (D-191)", () => {
         [{ id: "c1", sourceIds: ["s1"] }, { id: "c2", sourceIds: ["s2"] }, { id: "c3", sourceIds: ["s3"] }, { id: "c4", sourceIds: ["s4"] }],
       ),
     );
-    // openai.com (both hosts are one site); the blog is not official; the site's own unpublished URL is dropped as a path.
-    expect(withVendor).toMatchObject({ status: "insufficient", independent: 1 });
+    // openai.com and developers.openai.com (two official hosts); the blog is not official; the site's own unpublished URL
+    // is dropped as a path.
+    expect(withVendor).toMatchObject({ status: "complete", independent: 2 });
     expect(withVendor.attribution.dropped.sources.map((s) => s.url)).toEqual(["/news/does-not-exist"]);
+  });
+
+  it("follows Google's redirect links to the page, and asks Bing when Google leaves too few results (D-193)", async () => {
+    await enable();
+    const goto = (n: number) => `https://google.com/goto?url=CAES${n}&gsessionid=x`;
+    const hops: string[] = [];
+    const redirectFetch = (async (u: string | URL) => {
+      const url = String(u);
+      hops.push(url);
+      if (url === goto(1)) return new Response(null, { status: 301, headers: { location: `https://www.google.com/goto?url=CAES1` } });
+      if (url === "https://www.google.com/goto?url=CAES1") return new Response(null, { status: 302, headers: { location: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_invites.html" } });
+      if (url === goto(2)) return new Response(null, { status: 302, headers: { location: "javascript:alert(1)" } });
+      return new Response("no", { status: 200 });
+    }) as typeof fetch;
+    const r = await web.webSearchCallback(
+      { runId: RUN, query: "AWS Organizations one-time passcode" },
+      { env: CREDS, redirectFetch, fetchImpl: serp([goto(1), goto(2), goto(3)], 0.002, ["https://aws.amazon.com/about-aws/whats-new/2026/12/aws-orgs-otp", "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_invites.html"]) },
+    );
+    expect(r.results.map((x) => x.url)).toEqual(["https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_invites.html", "https://aws.amazon.com/about-aws/whats-new/2026/12/aws-orgs-otp"]);
+    expect(requests.map((x) => x.engine)).toEqual(["google", "bing"]);
+    expect((await web.runWebFindings(RUN, db)).hosts).toEqual(["docs.aws.amazon.com", "aws.amazon.com"]);
+    expect(hops).toContain("https://www.google.com/goto?url=CAES1");
+    expect(await web.resolveRedirectLink("https://openai.com/x")).toBe("https://openai.com/x"); // not a redirect link
+  });
+
+  it("confirms an official site only where Google and Bing agree", async () => {
+    await enable();
+    // Google's order was unreliable (a trading site first for "OpenAI"): Bing must show the same site.
+    const r = await web.officialSiteCallback({ runId: RUN, name: "OpenAI" }, { env: CREDS, fetchImpl: serp(["https://www.mql5.com/en/market", "https://openai.com/"], 0.002, ["https://openai.com/", "https://x.com/OpenAI"]) });
+    expect(r).toMatchObject({ site: "openai.com" });
+    const none = await web.officialSiteCallback({ runId: RUN, name: "Odd" }, { env: CREDS, fetchImpl: serp(["https://www.mql5.com/en/market"], 0.002, ["https://odd.example.com/"]) });
+    expect(none.site).toBeNull();
+    const bingOnly = await web.officialSiteCallback({ runId: RUN, name: "AWS" }, { env: CREDS, fetchImpl: serp([], 0.002, ["https://aws.amazon.com/"]) });
+    expect(bingOnly).toMatchObject({ site: "amazon.com" });
   });
 });

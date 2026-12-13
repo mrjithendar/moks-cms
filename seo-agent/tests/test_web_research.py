@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.flows.content_research import WEB_RULE, researcher_spec, web_search_on
+from app.flows.content_research import WEB_RULE, minimum_rule, researcher_spec, source_minimum, web_search_on
 from app.tools import WEB_TOOLS, ToolContext, build_tools
 from tests.conftest import FakeWebApp
 
@@ -73,3 +73,17 @@ def test_the_researcher_gets_web_search_only_when_the_owner_switched_it_on() -> 
     on = researcher_spec({"researchRules": {"webSearch": True, "researcherMaxTokens": 16000}})
     assert set(WEB_TOOLS) <= set(on.tools) and "fetch_allowlisted_docs" in on.tools
     assert WEB_RULE in on.instructions and on.prompt_version.endswith("+length+web") and on.max_tokens == 16000
+
+
+def test_the_researcher_is_told_the_source_minimum_it_must_pass() -> None:
+    # As the web app's requiredSources: news at least one, its own minimum else the article one; evergreen: none unless set.
+    assert source_minimum({"collection": "news", "researchRules": {"minSources": 1, "minSourcesNews": 2}}) == 2
+    assert source_minimum({"collection": "news", "researchRules": {"minSources": 3, "minSourcesNews": None}}) == 3
+    assert source_minimum({"collection": "news", "researchRules": {}}) == 1
+    assert source_minimum({"collection": "blog", "researchRules": {"minSources": None, "minSourcesNews": 2}}) == 0
+    assert source_minimum({"collection": "blog", "researchRules": {"minSources": True}}) == 0
+    assert minimum_rule(0) == ""
+    spec = researcher_spec({"collection": "news", "researchRules": {"minSources": 1, "minSourcesNews": 2, "webSearch": True}})
+    assert minimum_rule(2) in spec.instructions and "more_source_urls" in spec.instructions
+    assert spec.prompt_version.endswith("+length+min+web")
+    assert "Source minimum" not in researcher_spec({"collection": "blog", "researchRules": {}}).instructions

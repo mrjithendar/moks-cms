@@ -141,6 +141,33 @@ WEB_RULE = (
 )
 
 
+def source_minimum(brief: dict[str, Any]) -> int:
+    """The owner's source minimum for this item, as the web app's gate applies it (requiredSources in
+    src/lib/editorial/research-briefs.ts): time-sensitive news at least one, its own minimum else the article one."""
+    rules = brief.get("researchRules") or {}
+
+    def positive(v: Any) -> int | None:
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+    base, news = positive(rules.get("minSources")), positive(rules.get("minSourcesNews"))
+    if str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive")):
+        return max(1, news or base or 1)
+    return base or 0
+
+
+def minimum_rule(n: int) -> str:
+    """D-193: the researcher is told the gate it must pass, so it cites every source a fact rests on."""
+    if n <= 0:
+        return ""
+    return (
+        f"Source minimum: this brief is stored as complete only when its verified facts rest on at least {n} different "
+        "sites (hosts; this site's own articles count as one). For every fact, list every source you read that supports "
+        "it: the first in source_url, the others in more_source_urls (e.g. the official documentation page and the "
+        "vendor's announcement or release notes on another host). Read more than one source for the key facts. Do not "
+        "cite a source for a fact it does not support."
+    )
+
+
 def web_search_on(brief: dict[str, Any]) -> bool:
     """The owner's switch (D-191: Research checks → Search the web), sent in the calendar brief's researchRules."""
     return (brief.get("researchRules") or {}).get("webSearch") is True
@@ -152,6 +179,8 @@ def researcher_spec(brief: dict[str, Any]) -> AgentSpec:
     spec = get_agent("researcher")
     limit = researcher_max_tokens(brief)
     spec = replace(spec, max_tokens=limit, instructions=f"{spec.instructions}\n\n{length_rule(limit)}", prompt_version=f"{spec.prompt_version}+length")
+    if rule := minimum_rule(source_minimum(brief)):
+        spec = replace(spec, instructions=f"{spec.instructions}\n\n{rule}", prompt_version=f"{spec.prompt_version}+min")
     if web_search_on(brief):
         spec = replace(spec, tools=(*spec.tools, *(t for t in WEB_TOOLS if t not in spec.tools)), instructions=f"{spec.instructions}\n\n{WEB_RULE}", prompt_version=f"{spec.prompt_version}+web")
     return spec

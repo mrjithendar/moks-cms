@@ -8,7 +8,7 @@ import { docsHosts } from "../seo-agent/docs-hosts";
 import { siteOrigin } from "../seo-intel/urls";
 import { isTimeSensitive } from "./pipeline";
 import { getResearchSettings, type ResearchSettings } from "./research";
-import { countsAsIndependent, hostOf, runWebFindings, siteOf } from "./web-research";
+import { countsAsIndependent, hostOf, runWebFindings } from "./web-research";
 
 /**
  * Research briefs (D-179): what content_research_agent_flow found for a calendar item, stored per run in
@@ -20,7 +20,8 @@ import { countsAsIndependent, hostOf, runWebFindings, siteOf } from "./web-resea
  * - a claim or finding may only point at sources of the same brief; a claim left with no source is not verified;
  * - an internal link must be a published article;
  * - "complete" needs the owner's source minimum (Research checks, D-152): distinct sites behind the verified claims
- *   (a site's subdomains are one site; this site's own pages, by path or full URL, are one). When the run searched the
+ *   (hosts, as since D-152: an official documentation page and the vendor's announcement on another host are two;
+ *   this site's own pages, by path or full URL, are one). When the run searched the
  *   web (D-191), a page found that way counts only when it is official (web-research.ts countsAsIndependent).
  *   Short of it, the brief is stored as "insufficient" and nothing is written from it.
  */
@@ -145,7 +146,8 @@ export function requiredSources(rules: Pick<ResearchSettings, "minSources" | "mi
 }
 
 /**
- * Distinct sites behind the verified claims (this site's own articles count as one; a site's subdomains are one site).
+ * Distinct sites (hosts) behind the verified claims; this site's own articles count as one. D-191 briefly counted a
+ * site's subdomains as one, which left vendor-only news (docs.aws.amazon.com + aws.amazon.com) one source short (D-193).
  * `counts` leaves out external sources that may not count (D-191: a non-official page found through web search).
  */
 export function independentSources(claims: ResearchClaim[], sources: ResearchSource[], counts: (url: string) => boolean = () => true): number {
@@ -157,7 +159,7 @@ export function independentSources(claims: ResearchClaim[], sources: ResearchSou
       const s = byId.get(id);
       if (!s) continue;
       if (s.url.startsWith("/")) sites.add("(this site)");
-      else if (counts(s.url)) sites.add(siteOf(host(s.url) ?? s.url));
+      else if (counts(s.url)) sites.add(host(s.url) ?? s.url);
     }
   }
   return sites.size;

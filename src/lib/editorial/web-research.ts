@@ -14,11 +14,14 @@ import { getResearchSettings } from "./research";
  * against the DataForSEO monthly budget), read any search result through the guarded fetcher, and count only official
  * sources towards the research minimum.
  *
- * - `web_search` (POST /editorial/research/web-search): one live Google search (organic results). The hosts of its
- *   results may be fetched by this run (fetchDocs with the run id), nothing else is opened.
+ * - `web_search` (POST /editorial/research/web-search): one live Google search (organic results). Since 2026-12
+ *   DataForSEO can return Google's redirect links (`google.com/goto?url=…`) instead of pages: they are followed to the
+ *   page (resolveRedirectLink), and a search left with fewer than three results also asks Bing (DataForSEO's Bing SERP).
+ *   The hosts of its results may be fetched by this run (fetchDocs with the run id), nothing else is opened.
  * - `official_site` (POST /editorial/research/official-site): the official site of a vendor or project, confirmed by
- *   Google: the first organic result for its name, skipping sites that are never anyone's official site (Wikipedia,
- *   social media, code hosting, Q&A). The confirmed site (registrable domain, e.g. openai.com) is recorded for the run.
+ *   Google and Bing: the first candidate in their top five for its name that both show, skipping sites that are never
+ *   anyone's official site (Wikipedia, social media, code hosting, Q&A); one engine alone when the other has nothing.
+ *   The confirmed site (registrable domain, e.g. openai.com) is recorded for the run.
  * - Each search is a `seo_sync_jobs` row (job type `dataforseo_research`, correlation id = the flow run id) holding the
  *   query, the results and the cost: the run's audit trail, its fetchable hosts, its official sites and its spend.
  *
@@ -63,17 +66,78 @@ const neverOfficial = (host: string) => NEVER_OFFICIAL.some((s) => onSite(host, 
 export type SearchResult = { position: number; url: string; domain: string; title: string; description: string };
 type OrganicItem = { type: string; rank_group?: number; domain?: string; url?: string; title?: string; description?: string };
 
-/** The organic results of a SERP, https only. */
+/** The organic results of a SERP, https only; Google's own pages (unresolved redirect links) are never a result. */
 export function organicResults(items: OrganicItem[] | null | undefined): SearchResult[] {
   return (items ?? [])
-    .filter((i) => i.type === "organic" && i.url?.startsWith("https://") && hostOf(i.url))
+    .filter((i) => i.type === "organic" && i.url?.startsWith("https://") && hostOf(i.url) && !isGoogle(hostOf(i.url)!))
     .slice(0, DEPTH)
     .map((i) => ({ position: i.rank_group ?? 0, url: i.url!, domain: hostOf(i.url!)!, title: (i.title ?? "").slice(0, 200), description: (i.description ?? "").slice(0, 400) }));
 }
 
+const isGoogle = (host: string) => /^(?:www\.)?google\.[a-z.]+$/.test(host);
+const isRedirectLink = (url: string) => {
+  try {
+    const u = new URL(url);
+    return isGoogle(u.hostname.toLowerCase()) && (u.pathname === "/goto" || u.pathname === "/url");
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Since 2026-12 DataForSEO's Google organic items can carry Google's redirect link (`https://google.com/goto?url=…`,
+ * domain google.com) instead of the page: the page is where that link redirects. Follow it (manual redirects, Google's
+ * hosts only, at most 3 hops, 5 s); a link that does not lead off Google is dropped.
+ */
+export async function resolveRedirectLink(url: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  if (!isRedirectLink(url)) return url;
+  let current = url;
+  for (let hop = 0; hop < 3; hop++) {
+    let res: Response;
+    try {
+      res = await fetchImpl(current, { redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (compatible; jithendar-research)" }, signal: AbortSignal.timeout(5_000) });
+    } catch {
+      return null;
+    }
+    const loc = res.headers.get("location");
+    if (!loc) return null;
+    const next = new URL(loc, current);
+    if (next.protocol !== "https:" && next.protocol !== "http:") return null;
+    if (!isGoogle(next.hostname.toLowerCase())) return next.protocol === "https:" ? next.href : null;
+    current = next.href;
+  }
+  return null;
+}
+
+/** Organic items with Google's redirect links replaced by the pages they lead to (in parallel; unresolved ones dropped). */
+async function resolvedItems(items: OrganicItem[] | null | undefined, fetchImpl?: typeof fetch): Promise<OrganicItem[]> {
+  const organic = (items ?? []).filter((i) => i.type === "organic" && i.url).slice(0, DEPTH);
+  const urls = await Promise.all(organic.map((i) => resolveRedirectLink(i.url!, fetchImpl)));
+  return organic.flatMap((i, k) => (urls[k] ? [{ ...i, url: urls[k]!, domain: hostOf(urls[k]!) ?? i.domain }] : []));
+}
+
+/** Fewer usable Google results than this and the search also asks Bing (DataForSEO's Bing SERP, same cost). */
+const MIN_RESULTS = 3;
+
 /** The official site among a name's results: the first result whose site can be anyone's official site. */
 export function officialFrom(results: SearchResult[]): SearchResult | null {
   return results.find((r) => !neverOfficial(r.domain)) ?? null;
+}
+
+/** How many of each engine's top results are compared when confirming an official site. */
+const OFFICIAL_TOP = 5;
+
+/**
+ * A vendor's official site from two engines: the first candidate (in either engine's top results, skipping sites that
+ * are never official) whose site both engines show. When only one engine has usable results, its first candidate.
+ */
+export function officialFromBoth(google: SearchResult[], bing: SearchResult[]): SearchResult | null {
+  const top = (rs: SearchResult[]) => rs.filter((r) => !neverOfficial(r.domain)).slice(0, OFFICIAL_TOP);
+  const g = top(google);
+  const b = top(bing);
+  if (!g.length || !b.length) return g[0] ?? b[0] ?? null;
+  const gSites = new Set(g.map((r) => siteOf(r.domain)));
+  return b.find((r) => gSites.has(siteOf(r.domain))) ?? null;
 }
 
 type JobDetail = { kind?: string; query?: string; results?: { url: string; domain: string }[]; officialSite?: string | null; costUsd?: number };
@@ -107,10 +171,11 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return p.data;
 }
 
-export type WebResearchDeps = { db?: Db; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; now?: Date };
+/** `fetchImpl` reaches DataForSEO; `redirectFetch` follows Google's redirect links (tests stub both). */
+export type WebResearchDeps = { db?: Db; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; redirectFetch?: typeof fetch; now?: Date };
 
-/** One live Google search for a run, recorded as its job row; refused with the reason a person can fix. */
-async function search(runId: string, query: string, kind: "search" | "official", deps: WebResearchDeps): Promise<{ results: SearchResult[]; costUsd: number; db: Db; record: (extra: Record<string, unknown>) => Promise<void> }> {
+/** One live search for a run (Google, and Bing when needed), recorded as its job row; refused with the reason a person can fix. */
+async function search(runId: string, query: string, kind: "search" | "official", deps: WebResearchDeps): Promise<{ results: SearchResult[]; google: SearchResult[]; bing: SearchResult[]; costUsd: number; db: Db; record: (extra: Record<string, unknown>) => Promise<void> }> {
   const rules = await getResearchSettings();
   if (!rules.webSearch) throw new CallbackError("Web search is off (Editorial calendar → Settings → Research checks → Search the web).", 409, "disabled");
   const s = (await getSeoSettings()).dataforseo;
@@ -134,16 +199,28 @@ async function search(runId: string, query: string, kind: "search" | "official",
       )
       .then(() => undefined)
       .catch((err) => log.warn("web research job row not written", { operation: RESEARCH_JOB_TYPE, err }));
+  let engine = "google";
+  let google: SearchResult[] = [];
+  let bing: SearchResult[] = [];
   try {
-    const result = await c.post<{ items?: OrganicItem[] | null }>("serp/google/organic/live/regular", { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: DEPTH }, EST.serpPage);
-    results = organicResults(result?.items);
+    const payload = { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: DEPTH };
+    const result = await c.post<{ items?: OrganicItem[] | null }>("serp/google/organic/live/regular", payload, EST.serpPage);
+    google = organicResults(await resolvedItems(result?.items, deps.redirectFetch));
+    results = google;
+    // An official site needs a second opinion (Google's order was unreliable in 2026-12); a thin search, more results.
+    if (kind === "official" || google.length < MIN_RESULTS) {
+      bing = organicResults((await c.post<{ items?: OrganicItem[] | null }>("serp/bing/organic/live/regular", payload, EST.serpPage))?.items);
+      const seen = new Set(google.map((r) => r.url));
+      results = [...google, ...bing.filter((r) => !seen.has(r.url))].slice(0, DEPTH);
+      engine = "google+bing";
+    }
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     await write(e instanceof DataForSeoError && e.code === "budget" ? "skipped" : "failed", msg, {});
     if (e instanceof DataForSeoError) throw new CallbackError(msg, e.code === "budget" ? 429 : 502, e.code);
     throw e;
   }
-  return { results, costUsd: c.spent, db, record: (extra) => write("succeeded", null, extra) };
+  return { results, google, bing, costUsd: c.spent, db, record: (extra) => write("succeeded", null, { engine, ...extra }) };
 }
 
 /** POST /editorial/research/web-search — the researcher's web_search tool. */
@@ -155,16 +232,16 @@ export async function webSearchCallback(body: unknown, deps: WebResearchDeps = {
   return { query: b.query, results: r.results };
 }
 
-/** POST /editorial/research/official-site — the researcher's official_site tool: a vendor's site, confirmed by Google. */
+/** POST /editorial/research/official-site — the researcher's official_site tool: a vendor's site, confirmed by Google and Bing. */
 export async function officialSiteCallback(body: unknown, deps: WebResearchDeps = {}) {
   const b = parse(officialBody, body);
   const r = await search(b.runId, b.name, "official", deps);
-  const top = officialFrom(r.results);
+  const top = officialFromBoth(r.google, r.bing);
   const site = top ? siteOf(top.domain) : null;
   await r.record({ officialSite: site, name: b.name });
   return site
     ? { name: b.name, site, url: top!.url, title: top!.title, note: `Pages on ${site} and its subdomains count as official sources for ${b.name}.` }
-    : { name: b.name, site: null, note: `Google showed no result for “${b.name}” that can be an official site; search for the vendor's own name.` };
+    : { name: b.name, site: null, note: `Google and Bing agreed on no official site for “${b.name}”; try the vendor's own name.` };
 }
 
 /**
