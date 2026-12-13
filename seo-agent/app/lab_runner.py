@@ -14,10 +14,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
-from app.execution.lab import LabValidationError, redact_terminal_output, validate_k3s_ro_command
+from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
+from app.execution.lab_tools import Catalogue, LabTool, commands_in, fetch_from_cache, load
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 
@@ -28,14 +30,103 @@ MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 SCRATCH_ROOT = "/tmp"  # noqa: S108 - the pod's emptyDir
 
 
-def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT) -> tuple[int, str, str]:
+def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, tools_dir: str = "") -> tuple[int, str, str]:
     if mode == "k3s-ro":
         argv = validate_k3s_ro_command(command)
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     else:
+        # The image's PATH (the Python base set first, D-224), with the tools this run installed in front (D-225). A
+        # login shell may reset PATH from /etc/profile, so the command line restores it before the command runs.
+        lab_path = os.pathsep.join(p for p in (tools_dir, os.environ.get("PATH", "")) if p)
+        env = {**os.environ, "PATH": lab_path, "LAB_PATH": lab_path}
         with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work:
-            proc = subprocess.run(["/bin/bash", "-lc", command], cwd=work, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
+            proc = subprocess.run(["/bin/bash", "-lc", 'PATH="$LAB_PATH"; ' + command], cwd=work, env=env, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
+class Installer:
+    """Installs the cache tools a command needs into this run's tools folder (D-225, KAN-93). Each tool is tried
+    `attempts` times; if it still fails, its drop-in fallbacks are tried in order and run under the tool's name. What
+    happened is reported back, so a fallback is never silent."""
+
+    def __init__(self, cat: Catalogue, cache_url: str, arch: str, dest: Path, attempts: int = 1, wait_s: float = 0.0, fetch=fetch_from_cache):
+        self.cat, self.cache_url, self.arch, self.dest = cat, cache_url, arch, dest
+        self.attempts, self.wait_s, self.fetch = max(1, attempts), max(0.0, wait_s), fetch
+        self.installed: list[str] = []
+        self.fallbacks: list[str] = []
+        self.errors: list[str] = []
+        self._done: set[str] = set()
+
+    def _fetch(self, tool: LabTool) -> bool:
+        if tool.install == "image":
+            return shutil.which(tool.name) is not None
+        last = ""
+        for n in range(self.attempts):
+            try:
+                self.fetch(tool, self.arch, self.cache_url, self.dest)
+                self.installed.append(f"{tool.name} {tool.version}")
+                return True
+            except Exception as e:
+                last = str(e)[:200]
+                if n + 1 < self.attempts and self.wait_s:
+                    time.sleep(self.wait_s)
+        self.errors.append(f"{tool.name} {tool.version}: {last}")
+        return False
+
+    def need(self, names: list[str]) -> list[str]:
+        """Install every cache tool in `names` not yet handled. Returns the names now ready."""
+        ready: list[str] = []
+        for name in names:
+            tool = self.cat.tool(name)
+            if tool is None or tool.install != "cache" or name in self._done:
+                continue
+            self._done.add(name)
+            if self._fetch(tool):
+                ready.append(name)
+                continue
+            for fb_name in tool.fallbacks:
+                fb = self.cat.tool(fb_name)
+                if fb is None or not self._fetch(fb):
+                    continue
+                target = self.dest / fb.name if fb.install == "cache" else Path(shutil.which(fb.name) or "")
+                link = self.dest / tool.name
+                self.dest.mkdir(parents=True, exist_ok=True)
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                self.fallbacks.append(f"{tool.name} → {fb.name} {fb.version}")
+                ready.append(name)
+                break
+        return ready
+
+    def report(self) -> dict[str, list[str]]:
+        return {"installed": self.installed, "fallbacks": self.fallbacks, "install_errors": self.errors}
+
+
+def _arch() -> str:
+    machine = os.uname().machine
+    return "arm64" if machine in ("aarch64", "arm64") else "amd64"
+
+
+def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None) -> tuple[int, str, str, dict[str, list[str]]]:
+    """Install what the command needs from the tool cache, run it, and when bash still says a listed cache tool is
+    missing (exit 127: the scan missed it), install that and run once more."""
+    if not cache_url:
+        rc, out, err = _run_command("sandbox", command, timeout_s, scratch_root)
+        return rc, out, err, {}
+    dest = Path(scratch_root) / "tools"
+    inst = installer or Installer(
+        load(), cache_url, _arch(), dest,
+        attempts=int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1), wait_s=float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0),
+    )
+    started = time.monotonic()
+    inst.need(commands_in(command))
+    left = max(5, int(timeout_s - (time.monotonic() - started)))
+    rc, out, err = _run_command("sandbox", command, left, scratch_root, str(dest))
+    missing = missing_commands(rc, err)
+    if missing and inst.need(missing):
+        left = max(5, int(timeout_s - (time.monotonic() - started)))
+        rc, out, err = _run_command("sandbox", command, left, scratch_root, str(dest))
+    return rc, out, err, inst.report()
 
 
 def _render_png(command: str, output: str, workdir: Path) -> bytes | None:
@@ -107,7 +198,11 @@ def main() -> int:
 
     payload: dict[str, object] = {"exit_code": 1, "stdout": "", "stderr": "", "media_mime": None, "media_b64": None}
     try:
-        rc, stdout, stderr = _run_command(mode, command, timeout_s)
+        if mode == "sandbox":
+            rc, stdout, stderr, installs = run_sandbox(command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip())
+            payload.update({k: v for k, v in installs.items() if v})
+        else:
+            rc, stdout, stderr = _run_command(mode, command, timeout_s)
         red_out = redact_terminal_output(stdout)[:12_000]
         red_err = redact_terminal_output(stderr)[:4_000]
         payload.update({"exit_code": rc, "stdout": red_out, "stderr": red_err})

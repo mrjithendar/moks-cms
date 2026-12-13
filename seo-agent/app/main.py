@@ -523,6 +523,9 @@ async def _start_execution(c: Container) -> None:
                 timeout_s=s.lab_job_timeout_s,
                 ttl_s=s.lab_job_ttl_s,
                 build=VERSION,
+                tool_cache_url=s.lab_tool_cache_url,
+                install_attempts=s.lab_install_attempts,
+                install_wait_s=s.lab_install_wait_s,
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:

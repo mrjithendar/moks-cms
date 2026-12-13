@@ -604,3 +604,19 @@ async def test_no_answer_from_the_lab_is_unavailable(web: FakeWebApp, monkeypatc
     blk = extract_verifiable_blocks(TWO_COMMANDS, max_commands=5, max_gifs=2)[0]
     with pytest.raises(LabUnavailable, match="no answer from the seo-agent: ConnectError"):
         await flow._call_lab_manager(blk)
+
+
+async def test_a_fallback_or_a_failed_install_is_named_in_the_flags(web: FakeWebApp) -> None:
+    """D-225 (KAN-93): a drop-in fallback that ran is a warning naming it; a tool the cache could not install says why."""
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command.startswith("sshd"):
+            return {"exit_code": 0, "stdout": "ok", "stderr": "", "media_mime": None, "media_b64": None, "installed": ["alttool 2.0.0"], "fallbacks": ["sshd → alttool 2.0.0"]}
+        return {"exit_code": 127, "stdout": "", "stderr": "/bin/bash: line 1: ssh-keygen: command not found\n", "media_mime": None, "media_b64": None, "install_errors": ["ssh-keygen 1.0: cache answered 502"]}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify()
+    assert [(f["claim"], f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
+        ("sshd -t", "Verified with a fallback, not the tool the article names: sshd → alttool 2.0.0", "warning"),
+        ("ssh-keygen -l -f key.pub", "Not verified: the lab has no ssh-keygen (could not install: ssh-keygen 1.0: cache answered 502) (its tools are listed in seo-agent/app/data/lab_tools.toml)", "warning"),
+    ]

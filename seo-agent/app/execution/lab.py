@@ -245,6 +245,9 @@ def build_lab_job(
     deadline_s: int,
     ttl_s: int,
     build: str = "latest",
+    tool_cache_url: str = "",
+    install_attempts: int = 1,
+    install_wait_s: float = 0.0,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification."""
     job = copy.deepcopy(template)
@@ -279,6 +282,14 @@ def build_lab_job(
                 "LAB_TIMEOUT_SECONDS": {"name": "LAB_TIMEOUT_SECONDS", "value": str(max(5, deadline_s - 10))},
             }
         )
+        if mode == "sandbox" and tool_cache_url:  # D-225: only sandbox runs install tools
+            env_map.update(
+                {
+                    "LAB_TOOL_CACHE_URL": {"name": "LAB_TOOL_CACHE_URL", "value": tool_cache_url},
+                    "LAB_INSTALL_ATTEMPTS": {"name": "LAB_INSTALL_ATTEMPTS", "value": str(install_attempts)},
+                    "LAB_INSTALL_WAIT_SECONDS": {"name": "LAB_INSTALL_WAIT_SECONDS", "value": str(install_wait_s)},
+                }
+            )
         c["env"] = list(env_map.values())
     return job
 
@@ -303,6 +314,9 @@ class LabManager:
         timeout_s: int = 45,
         ttl_s: int = 60,
         build: str = "latest",
+        tool_cache_url: str = "",
+        install_attempts: int = 1,
+        install_wait_s: float = 0.0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -312,6 +326,9 @@ class LabManager:
         self.timeout_s = timeout_s
         self.ttl_s = ttl_s
         self.build = build
+        self.tool_cache_url = tool_cache_url
+        self.install_attempts = install_attempts
+        self.install_wait_s = install_wait_s
         self._pending: dict[str, _PendingLab] = {}
 
     def submit_callback(self, job_id: str, token: str, payload: dict[str, Any]) -> bool:
@@ -353,6 +370,9 @@ class LabManager:
             deadline_s=self.timeout_s + 15,
             ttl_s=self.ttl_s,
             build=self.build,
+            tool_cache_url=self.tool_cache_url,
+            install_attempts=self.install_attempts,
+            install_wait_s=self.install_wait_s,
         )
         try:
             await self.kube.create_job(self.namespace, job)

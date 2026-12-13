@@ -9,6 +9,7 @@ refuses, lacks the tool for, cannot write for (D-195) or does not answer in time
 from __future__ import annotations
 
 import logging
+import os
 import re
 from types import SimpleNamespace
 from typing import Any
@@ -30,9 +31,14 @@ SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|she
 LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 
 
+def tool_cache_on() -> bool:
+    """Whether lab runs can install `install = "cache"` tools (D-225): SEO_LAB_TOOL_CACHE_URL is set."""
+    return bool(os.environ.get("SEO_LAB_TOOL_CACHE_URL", "").strip())
+
+
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
-    return f"self-contained commands using {lab_tools().describe()}; or read-only kubectl, without internet access"
+    return f"self-contained commands using {lab_tools().describe(tool_cache_on())}; or read-only kubectl, without internet access"
 
 
 def lab_tag_note() -> str:
@@ -40,7 +46,7 @@ def lab_tag_note() -> str:
     only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have."""
     return (
         "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
-        f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe()}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
+        f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe(tool_cache_on())}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
         'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
@@ -92,6 +98,8 @@ class LabVerification:
             return
         verified, failed, captures, refused, unverified = 0, 0, 0, 0, 0
         missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
+        installed: dict[str, None] = {}  # tools runs installed from the tool cache (D-225), and fallbacks used
+        used_fallbacks: dict[str, None] = {}
         unavailable = ""
         flags = list(doc.get("fact_check_flags") or [])
         updated_body = str(doc.get("body_mdx") or "")
@@ -106,9 +114,14 @@ class LabVerification:
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
             rc = int(res.get("exit_code", 1))
+            installed.update(dict.fromkeys(map(str, res.get("installed") or [])))
+            used_fallbacks.update(dict.fromkeys(map(str, res.get("fallbacks") or [])))
             if not res.get("timed_out"):
                 # D-202: what the lab printed is a recording the article's output blocks may copy.
                 doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
+            if res.get("fallbacks"):
+                # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
+                flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
             if rc == 0:
                 verified += 1
                 media_b64 = res.get("media_b64")
@@ -135,7 +148,8 @@ class LabVerification:
                 # lab image had no terraform, which says nothing about the article (D-158).
                 unverified += 1
                 missing.update(dict.fromkeys(tools))
-                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+                why = f" (could not install: {'; '.join(map(str, res['install_errors']))[:200]})" if res.get("install_errors") else ""
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)}{why} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
             elif read_only_failure(rc, str(res.get("stderr") or "")):
                 # "Vendor-Neutral AI Coding Harness" (2026-12-13, KAN-35) failed validation on "mkdir: Read-only file
                 # system": the lab could not write, which says nothing about the article (D-195).
@@ -157,7 +171,9 @@ class LabVerification:
         rec.detail.update(
             {
                 "enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures,
-                **({"missing_tools": list(missing)} if missing else {}), **({"unavailable": unavailable} if unavailable else {}),
+                **({"missing_tools": list(missing)} if missing else {}),
+                **({"installed_tools": list(installed)} if installed else {}),
+                **({"fallbacks": list(used_fallbacks)} if used_fallbacks else {}), **({"unavailable": unavailable} if unavailable else {}),
             }
         )
         if unavailable:

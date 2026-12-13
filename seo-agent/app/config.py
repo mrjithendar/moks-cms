@@ -249,6 +249,12 @@ class Settings:
     lab_max_commands: int = 5
     lab_max_gifs: int = 2
     lab_callback_base_url: str = ""
+    # D-225 (KAN-93): the in-cluster tool cache lab runs install `install = "cache"` tools from. Empty = off: those
+    # tools are not offered to the writer, and a command that needs one is "not verified", as before.
+    lab_tool_cache_url: str = ""
+    # Tries per tool before its fallbacks, and seconds between tries. 1 and 0 = one try, no wait.
+    lab_install_attempts: int = 1
+    lab_install_wait_s: float = 0.0
     require_grounding_sources: bool = False
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
@@ -463,6 +469,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_max_commands=max(1, min(15, _int("SEO_LAB_MAX_COMMANDS", Settings.lab_max_commands, env))),
         lab_max_gifs=max(0, min(5, _int("SEO_LAB_MAX_GIFS", Settings.lab_max_gifs, env))),
         lab_callback_base_url=env.get("SEO_LAB_CALLBACK_BASE_URL", "").strip().rstrip("/"),
+        lab_tool_cache_url=env.get("SEO_LAB_TOOL_CACHE_URL", "").strip().rstrip("/"),
+        lab_install_attempts=max(1, _int("SEO_LAB_INSTALL_ATTEMPTS", Settings.lab_install_attempts, env)),
+        lab_install_wait_s=max(0.0, _float("SEO_LAB_INSTALL_WAIT_SECONDS", Settings.lab_install_wait_s, env)),
         require_grounding_sources=_bool("SEO_REQUIRE_GROUNDING_SOURCES", False, env),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),
