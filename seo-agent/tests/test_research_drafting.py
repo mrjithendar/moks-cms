@@ -299,6 +299,16 @@ def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> No
     assert doc["topic"]["improved"]["outline"] == ["Why rotate", "How cert-manager renews", "Verify"] and doc["fact_check_flags"][0]["severity"] == "warning"
 
 
+def test_a_source_that_is_one_of_the_site_s_own_articles_becomes_a_full_url() -> None:
+    # A brief cites the site's own articles by path; the CMS accepts only http(s) source URLs ("sources.0.url: Invalid URL").
+    research = stored_brief()
+    research["sources"] = [{"id": "s0", "url": "/blog/cert-manager-lets-encrypt", "title": "cert-manager and Let's Encrypt", "publisher": "This site"}, *research["sources"]]
+    out = writer_output(source_references=[a.SourceReference(url="/blog/cert-manager-lets-encrypt", title="cert-manager and Let's Encrypt"), a.SourceReference(url=DOC)])
+    doc, problems = check_document(out, {"collection": "blog"}, research, site_url=SITE + "/", research_id=None)
+    assert problems == []
+    assert [r["url"] for r in doc["source_references"]] == [f"{SITE}/blog/cert-manager-lets-encrypt", DOC]
+
+
 def test_a_bad_draft_lists_every_problem_and_derives_what_it_can() -> None:
     out = writer_output(title="Short", meta_description="Too short.", slug="Not A Slug!", content_type="news", focus_keyword="vault rotation", excerpt="x", source_references=[])
     doc, problems = check_document(out, {"collection": "blog"}, stored_brief(), site_url=SITE, research_id=None)
