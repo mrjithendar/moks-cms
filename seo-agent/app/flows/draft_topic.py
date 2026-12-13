@@ -173,7 +173,12 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         problems.append(f"content_type: “{out.content_type}” is not one of {', '.join(allowed)}")
     # References only to the brief's own sources (the agent was given only those; this also catches an edited brief).
     known = {str(x.get("url")).rstrip("/") for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
-    refs = [{"title": one_line(r.title, 300) or r.url, "url": r.url, "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+    # The site's own articles reach the brief as paths ("/blog/x"); an article's sources must be full http(s) URLs, or
+    # the CMS refuses the whole draft ("sources.0.url: Invalid URL"), so a path becomes this site's URL.
+    def absolute(url: str) -> str:
+        return f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
+
+    refs = [{"title": one_line(r.title, 300) or r.url, "url": absolute(r.url), "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
     if content_type in NEEDS_SOURCES and not refs:
         problems.append(f"source_references: a {content_type} article needs at least one source from the research")
     og_title = one_line(out.og_title) or seo_title
