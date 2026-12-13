@@ -15,6 +15,12 @@ sandbox lab run, instead of starting in each run's pod (the light ones are per-r
     prometheus      Prometheus (remote write + OTLP in)       lab-pool-prometheus:9090
     otel-collector  OpenTelemetry Collector (debug exporter)  lab-pool-otel:4317 (gRPC) / :4318 (HTTP)
 
+Fallbacks (D-251): when redpanda or opensearch does not become Ready within the wake time (SEO_LAB_POOL_WAKE_SECONDS),
+the run uses its fallback instead, with the same env and its own space, deleted the same way:
+
+    redpanda   → kafka          Apache Kafka in KRaft mode        lab-pool-kafka:9092 (topics lab-<run>-…)
+    opensearch → elasticsearch  Elasticsearch, security off       lab-pool-elasticsearch:9200 (indices lab-<run>-…)
+
 Off until the owner lists the emulators to use in SEO_LAB_POOL_EMULATORS (and scales their Deployments up in
 jithendar.com kubernetes/seo-agent-55-lab-pool.yaml): pool memory, the AWS default (moto sidecar or LocalStack) and
 which emulators are worth running are the owner's decisions (plan, step 7).
@@ -171,6 +177,20 @@ POOL: dict[str, PoolEmulator] = {
 }
 
 
+# D-251: used only when the primary did not become Ready within the wake time. Same env keys as the primary, so the
+# command does not change; `LAB_POOL` names the fallback, so the run's result (and its flag) says which one ran.
+FALLBACKS: dict[str, PoolEmulator] = {
+    "redpanda": PoolEmulator(
+        "kafka", "lab-pool-kafka",
+        env={"KAFKA_BOOTSTRAP_SERVERS": "{host}:9092", "RPK_BROKERS": "{host}:9092", "LAB_TOPIC_PREFIX": "lab-{run}-"},
+    ),
+    "opensearch": PoolEmulator(
+        "elasticsearch", "lab-pool-elasticsearch",
+        env={"OPENSEARCH_URL": "http://{host}:9200", "ELASTICSEARCH_URL": "http://{host}:9200", "LAB_INDEX_PREFIX": "lab-{run}-"},
+    ),
+}
+
+
 def pool_for(command: str, enabled: tuple[str, ...] | list[str]) -> list[str]:
     """The enabled pool emulators this command needs, in POOL order."""
     if not enabled:
@@ -196,14 +216,15 @@ def run_key(run_id: str) -> str:
     return re.sub(r"[^a-z0-9]", "", run_id.lower())[:16] or "run"
 
 
-def pool_env(names: list[str], run_id: str, namespace: str) -> dict[str, str]:
-    """The env a run's lab container gets for its pool emulators (never secrets: emulator test credentials only)."""
+def pool_env(names: list[str], run_id: str, namespace: str, fallbacks: frozenset[str] | set[str] = frozenset()) -> dict[str, str]:
+    """The env a run's lab container gets for its pool emulators (never secrets: emulator test credentials only).
+    `fallbacks`: names whose FALLBACKS entry serves this run instead (D-251)."""
     if not names:
         return {}
     run = run_key(run_id)
-    env: dict[str, str] = {"LAB_POOL": ",".join(names), "LAB_RUN_ID": run}
-    for name in names:
-        e = POOL[name]
+    used = [FALLBACKS[n] if n in fallbacks and n in FALLBACKS else POOL[n] for n in names]
+    env: dict[str, str] = {"LAB_POOL": ",".join(e.name for e in used), "LAB_RUN_ID": run}
+    for e in used:
         host = f"{e.service}.{namespace}.svc.cluster.local"
         for k, v in e.env.items():
             env.setdefault(k, v.format(host=host, run=run, account=account_for(run)))
@@ -247,25 +268,78 @@ def _clean_localstack(env: dict[str, str]) -> None:
         _http("POST", base + "/", urllib.parse.urlencode({"Action": "DeleteQueue", "Version": "2012-11-05", "QueueUrl": q}).encode(), form)
 
 
-def _kafka_delete_topics(bootstrap: str, topics: list[str], timeout: float = 10) -> None:
-    """Kafka DeleteTopics v0 (API key 20): the one request this needs, so no Kafka client in the image."""
+def _s16(s: str) -> bytes:
+    b = s.encode()
+    return struct.pack(">h", len(b)) + b
+
+
+def _kafka_call(bootstrap: str, api_key: int, version: int, body: bytes, timeout: float = 10) -> bytes:
+    """One Kafka request (non-flexible header v1) and its response body (after the correlation id)."""
     host, port = bootstrap.rsplit(":", 1)
-
-    def s16(s: str) -> bytes:
-        b = s.encode()
-        return struct.pack(">h", len(b)) + b
-
-    body = struct.pack(">i", len(topics)) + b"".join(s16(t) for t in topics) + struct.pack(">i", int(timeout * 1000))
-    msg = struct.pack(">hhi", 20, 0, 1) + s16("lab-pool") + body
+    msg = struct.pack(">hhi", api_key, version, 1) + _s16("lab-pool") + body
     with socket.create_connection((host, int(port)), timeout=timeout) as sock:
         sock.sendall(struct.pack(">i", len(msg)) + msg)
-        size = struct.unpack(">i", sock.recv(4))[0]
-        left = size
+        head = b""
+        while len(head) < 4:
+            chunk = sock.recv(4 - len(head))
+            if not chunk:
+                raise RuntimeError("kafka: connection closed")
+            head += chunk
+        left, out = struct.unpack(">i", head)[0], b""
         while left > 0:
             chunk = sock.recv(min(65536, left))
             if not chunk:
                 break
+            out += chunk
             left -= len(chunk)
+    return out[4:]
+
+
+def _kafka_delete_topics(bootstrap: str, topics: list[str], timeout: float = 10, version: int = 0) -> None:
+    """Kafka DeleteTopics (API key 20): the one request this needs, so no Kafka client in the image. v0 and v1 have the
+    same request; Kafka 4 dropped v0 (KIP-896), so the kafka fallback asks for v1."""
+    body = struct.pack(">i", len(topics)) + b"".join(_s16(t) for t in topics) + struct.pack(">i", int(timeout * 1000))
+    _kafka_call(bootstrap, 20, version, body, timeout)
+
+
+def _kafka_topics(bootstrap: str, timeout: float = 10) -> list[str]:
+    """Every topic name, from a Kafka Metadata v4 request (API key 3; Kafka 4 dropped v0-v3, KIP-896)."""
+    data = _kafka_call(bootstrap, 3, 4, struct.pack(">ib", -1, 0), timeout)  # all topics, never create one
+    i = 4  # throttle_time_ms
+
+    def i16() -> int:
+        nonlocal i
+        i += 2
+        return int(struct.unpack(">h", data[i - 2 : i])[0])
+
+    def i32() -> int:
+        nonlocal i
+        i += 4
+        return int(struct.unpack(">i", data[i - 4 : i])[0])
+
+    def string() -> str:
+        nonlocal i
+        n = i16()
+        if n < 0:
+            return ""
+        i += n
+        return data[i - n : i].decode(errors="replace")
+
+    for _ in range(i32()):  # brokers: node_id, host, port, rack
+        i32(), string(), i32(), string()
+    string()  # cluster_id
+    i32()  # controller_id
+    names = []
+    for _ in range(i32()):
+        i16()  # error_code
+        names.append(string())
+        i += 1  # is_internal
+        for _ in range(i32()):  # partitions: error_code, index, leader, replicas[], isr[]
+            i16(), i32(), i32()
+            for _ in range(2):  # replica and ISR node ids
+                n = i32()
+                i += 4 * n
+    return names
 
 
 def _clean_redpanda(env: dict[str, str]) -> None:
@@ -279,6 +353,29 @@ def _clean_redpanda(env: dict[str, str]) -> None:
 
 def _clean_opensearch(env: dict[str, str]) -> None:
     _http("DELETE", f"{env['OPENSEARCH_URL'].rstrip('/')}/{env['LAB_INDEX_PREFIX']}*?expand_wildcards=all")
+
+
+def _clean_kafka(env: dict[str, str]) -> None:
+    """D-251: Kafka has no HTTP proxy (Redpanda's :8082), so the topics are listed over the Kafka API too."""
+    prefix = env["LAB_TOPIC_PREFIX"]
+    topics = [t for t in _kafka_topics(env["KAFKA_BOOTSTRAP_SERVERS"]) if t.startswith(prefix)]
+    if topics:
+        _kafka_delete_topics(env["KAFKA_BOOTSTRAP_SERVERS"], topics, version=1)
+
+
+def _clean_elasticsearch(env: dict[str, str]) -> None:
+    """D-251: the run's indices by name (Elasticsearch refuses wildcard deletes unless told otherwise)."""
+    base, prefix = env["ELASTICSEARCH_URL"].rstrip("/"), env["LAB_INDEX_PREFIX"]
+    status, body = _http("GET", f"{base}/_cat/indices/{urllib.parse.quote(prefix)}*?h=index&format=json&expand_wildcards=all")
+    if status == 404:
+        return
+    if status != 200:
+        raise RuntimeError(f"elasticsearch list indices: HTTP {status} {body[:120]!r}")
+    names = [str(x.get("index")) for x in json.loads(body or b"[]") if str(x.get("index") or "").startswith(prefix)]
+    if names:
+        status, body = _http("DELETE", f"{base}/{urllib.parse.quote(','.join(names), safe=',')}?expand_wildcards=all")
+        if status not in (200, 404):
+            raise RuntimeError(f"elasticsearch delete indices: HTTP {status} {body[:120]!r}")
 
 
 def _keycloak_token(env: dict[str, str]) -> str:
@@ -515,6 +612,7 @@ CLEANUP: dict[str, Callable[[dict[str, str]], None]] = {
     "localstack": _clean_localstack, "redpanda": _clean_redpanda, "opensearch": _clean_opensearch,
     "keycloak": _clean_keycloak, "gcp-pubsub": _clean_pubsub, "gcp-firestore": _clean_firestore,
     "rabbitmq": _clean_rabbitmq, "clickhouse": _clean_clickhouse, "openldap": _clean_openldap, "prometheus": _clean_prometheus,
+    "kafka": _clean_kafka, "elasticsearch": _clean_elasticsearch,  # D-251 fallbacks
 }
 
 

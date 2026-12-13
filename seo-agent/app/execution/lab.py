@@ -17,6 +17,7 @@ import copy
 import functools
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -34,7 +35,7 @@ from .lab_emulators import enabled_names as enabled_emulator_names
 from .lab_emulators import lab_env as emulator_lab_env
 from .lab_emulators import select as select_emulators
 from .lab_emulators import sidecar as emulator_sidecar
-from .lab_pool import POOL, pool_env, pool_for
+from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
 
 if TYPE_CHECKING:
     from .kube import Kube
@@ -350,6 +351,16 @@ def build_lab_job(
             env_map["LAB_EMULATOR_WAIT_SECONDS"] = {"name": "LAB_EMULATOR_WAIT_SECONDS", "value": str(max(5, emulator_wait_s or 60))}
         for k, v in (extra_env or {}).items():  # D-238 pool emulators: never replaces what is already set
             env_map.setdefault(k, {"name": k, "value": v})
+        # D-251: the pool values a sidecar's env hid, per sidecar. If that sidecar does not start, the runner puts them
+        # back, so the pool emulator for the same service (woken by the agent, since the command needs it) takes over.
+        pool_vals = extra_env or {}
+        shadow = {
+            e.name: taken
+            for e in emulators
+            if (taken := {k: pool_vals[k] for k, v in e.lab_env.items() if k in pool_vals and env_map[k].get("value") == v and v != pool_vals[k]})
+        }
+        if shadow:
+            env_map["LAB_POOL_FALLBACK"] = {"name": "LAB_POOL_FALLBACK", "value": json.dumps(shadow, sort_keys=True)}
         c["env"] = list(env_map.values())
     # D-239: rootless BuildKit only for a sandbox run that builds an image, and only once the owner set it up.
     if mode == "sandbox" and build_sidecar and build_sidecar.enabled and needs_build(command):
@@ -446,7 +457,7 @@ class LabManager:
         self._http_get = http_get or _http_get
         self._wake_poll_s = wake_poll_s
         # One key per pool Deployment too (lab-pool-opensearch…), so KEDA wakes only the ones a run needs (D-245).
-        self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0, **{e.service: 0 for e in POOL.values()}}
+        self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0, **{e.service: 0 for e in (*POOL.values(), *FALLBACKS.values())}}
         # D-232: the research mode. research_tools(run_id, on_source) builds the run's ToolContext (app/tools).
         self.research_template = load_template_lab(research_template_path) if research_template_path else None
         self.research_tools = research_tools
@@ -644,14 +655,29 @@ class LabManager:
                 log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
             if pool_woke and not all(w["ready"] for w in pool_woke.values()):
                 log.warning(f"lab pool not ready after {self.pool_wake_s}s: {[s for s, w in pool_woke.items() if not w['ready']]}")
-            result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
+            # D-251: a primary that did not wake in time hands its run to its fallback, if that one wakes.
+            fallbacks: frozenset[str] = frozenset()
+            fallen = [n for n in pool if n in FALLBACKS and pool_woke and not pool_woke[POOL[n].service]["ready"]]
+            if fallen:
+                fb_services = [FALLBACKS[n].service for n in fallen]
+                for k in fb_services:
+                    self._demand[k] = self._demand.get(k, 0) + 1
+                held += fb_services
+                log.info(f"lab pool: waking fallbacks {fb_services} for {fallen}")
+                fb_woke = await self._wake_pool(fb_services)
+                pool_woke = {**(pool_woke or {}), **fb_woke}
+                fallbacks = frozenset(n for n in fallen if fb_woke[FALLBACKS[n].service]["ready"])
+            result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_fallbacks=fallbacks)
             if wake is not None:
                 result["tool_cache_wake"] = wake
                 if not wake["ready"]:  # in words, for the fact-check flag (KAN-105)
                     result["wake_errors"] = [f"the lab tool cache did not start within {self.tool_cache_wake_s} s (SEO_LAB_TOOL_CACHE_WAKE_SECONDS)"]
             if pool_woke is not None:
                 result["pool_wake"] = pool_woke
-                cold = [f"{s} did not start within {self.pool_wake_s} s (SEO_LAB_POOL_WAKE_SECONDS)" for s, w in pool_woke.items() if not w["ready"]]
+                covered = {POOL[n].service for n in fallbacks}  # its fallback ran the command: not an error
+                cold = [f"{s} did not start within {self.pool_wake_s} s (SEO_LAB_POOL_WAKE_SECONDS)" for s, w in pool_woke.items() if not w["ready"] and s not in covered]
+                if fallbacks:
+                    result["pool_fallbacks"] = [f"{n} → {FALLBACKS[n].name} ({POOL[n].service} did not start within {self.pool_wake_s} s)" for n in pool if n in fallbacks]
                 if cold:  # the emulator flag ("Not verified: the emulator it needs is not available") names them
                     result["emulator_errors"] = [*(result.get("emulator_errors") or []), *cold]
             return result
@@ -659,8 +685,11 @@ class LabManager:
             for k in held:
                 self._demand[k] -= 1
 
-    async def _run_with_failover(self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator]) -> dict[str, Any]:
-        result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen)
+    async def _run_with_failover(
+        self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator],
+        *, pool_fallbacks: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
+        result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen, pool_fallbacks=pool_fallbacks)
         # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
         # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
         avoid_nodes: list[str] = []
@@ -691,7 +720,7 @@ class LabManager:
                 image = self._good_image
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
             log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
-            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen)
+            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen, pool_fallbacks=pool_fallbacks)
             tried.append(f"{label}: {'started' if not result.get('not_started') else 'did not start'}")
             if not result.get("not_started"):
                 result["failover"] = [label]
@@ -702,6 +731,7 @@ class LabManager:
     async def _attempt(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str,
         *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "", chosen: list[Emulator] | None = None,
+        pool_fallbacks: frozenset[str] = frozenset(),
     ) -> tuple[dict[str, Any], PodStart]:
         chosen = chosen or []
         job_id = secrets.token_hex(6)
@@ -733,7 +763,7 @@ class LabManager:
             avoid_arch=avoid_arch,
             image=image,
             build_sidecar=self.build_sidecar,
-            extra_env=pool_env(pool_for(command, self.pool_emulators), job_id, self.namespace) if mode == "sandbox" else None,
+            extra_env=pool_env(pool_for(command, self.pool_emulators), job_id, self.namespace, pool_fallbacks) if mode == "sandbox" else None,
             emulators=chosen,
             emulator_cpu=self.emulator_cpu,
             emulator_memory=self.emulator_memory,

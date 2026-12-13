@@ -17,6 +17,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import MutableMapping
 from pathlib import Path
 
 from app.execution import lab_pool
@@ -331,6 +332,22 @@ def wait_for_emulators(spec: str, wait_s: float, connect=None) -> tuple[list[str
     return ready, errors
 
 
+def pool_takes_over(spec: str, ready: list[str], errors: list[str], shadow_json: str, environ: MutableMapping[str, str]) -> tuple[list[str], list[str]]:
+    """D-251: a sidecar that did not answer hands its service to the pool emulator its env hid (LAB_POOL_FALLBACK,
+    {sidecar: {env: pool value}}): those values go back into `environ`, and its error is dropped because the command
+    now runs on the pool. Returns (errors left, "moto → the shared pool" lines)."""
+    try:
+        shadow = json.loads(shadow_json) if shadow_json.strip() else {}
+    except ValueError:
+        return errors, []
+    names = [x.strip().partition(":")[0] for x in spec.split(",") if x.strip()]
+    took = [n for n in names if n not in ready and isinstance(shadow.get(n), dict) and shadow[n]]
+    for n in took:
+        environ.update({str(k): str(v) for k, v in shadow[n].items()})
+    left = [e for e in errors if e.split(" ", 1)[0] not in took]
+    return left, [f"{n} → the shared pool ({', '.join(sorted(shadow[n]))})" for n in took]
+
+
 def main() -> int:
     mode = os.environ.get("LAB_MODE", "sandbox").strip()
     command = os.environ.get("LAB_COMMAND", "").strip()
@@ -350,7 +367,8 @@ def main() -> int:
     try:
         if mode == "sandbox" and os.environ.get("LAB_EMULATORS", "").strip():
             ready, emu_errors = wait_for_emulators(os.environ["LAB_EMULATORS"], float(os.environ.get("LAB_EMULATOR_WAIT_SECONDS") or 60))
-            payload.update({k: v for k, v in (("emulators", ready), ("emulator_errors", emu_errors)) if v})
+            emu_errors, took = pool_takes_over(os.environ["LAB_EMULATORS"], ready, emu_errors, os.environ.get("LAB_POOL_FALLBACK", ""), os.environ)
+            payload.update({k: v for k, v in (("emulators", ready), ("emulator_errors", emu_errors), ("emulator_fallbacks", took)) if v})
         if mode == "sandbox":
             # D-238: the shared emulator pool. This run's own space is made before the command and deleted after it,
             # whatever the command did; a failure is reported, never hidden and never fatal.
@@ -361,10 +379,10 @@ def main() -> int:
             finally:
                 pool_errors += lab_pool.cleanup(pool, dict(os.environ)) if pool else []
             payload.update({k: v for k, v in installs.items() if v})
-            if pool:
-                payload["emulators"] = pool
+            if pool:  # beside the sidecars that answered, not in their place
+                payload["emulators"] = list(dict.fromkeys([*(payload.get("emulators") or []), *pool]))  # type: ignore[misc]
             if pool_errors:
-                payload["emulator_errors"] = pool_errors
+                payload["emulator_errors"] = [*(payload.get("emulator_errors") or []), *pool_errors]  # type: ignore[misc]
         else:
             rc, stdout, stderr = _run_command(mode, command, timeout_s)
         red_out = redact_terminal_output(stdout)[:12_000]
