@@ -278,7 +278,9 @@ def agent_def(spec: AgentSpec, settings: Any, alias: str) -> AgentDef:
 def _input_payload(spec: AgentSpec, inp: BaseModel) -> dict[str, Any]:
     if spec.mode == "vision":  # the images go to the model as images, not as base64 text
         return inp.model_dump(mode="json", exclude={"assets": {"__all__": {"data"}}})
-    return inp.model_dump(mode="json")
+    # D-203: an agent with the style_guide tool reads the style guide there (ToolContext(style=...)), not twice.
+    exclude = {"style_guide"} if "style_guide" in spec.tools and "style_guide" in type(inp).model_fields else None
+    return inp.model_dump(mode="json", exclude=exclude)
 
 
 def task_text(spec: AgentSpec, inp: BaseModel) -> str:

@@ -81,9 +81,20 @@ def slugify(title: str) -> str:
     return out
 
 
-def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list[str], *, lab: bool = False, feedback: str | None = None, current_draft: str = "") -> a.WriterInput:
+def writer_input(
+    brief: dict[str, Any],
+    research: dict[str, Any],
+    problems: list[str],
+    *,
+    lab: bool = False,
+    feedback: str | None = None,
+    current_draft: str = "",
+    style_guide: str = "",
+    official_docs: tuple[str, ...] | list[str] = (),
+) -> a.WriterInput:
     """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources;
-    for a revision (D-197) the person's feedback and the current draft."""
+    for a revision (D-197) the person's feedback and the current draft; the site's style guide and the documentation
+    sites that count as official (D-203)."""
     sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
     by_id = {str(x.get("id")): x for x in sources}
     facts: list[a.ResearchFact] = []
@@ -130,7 +141,29 @@ def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list
         categories=[str(brief["category"])] if brief.get("category") else [],
         current_draft=current_draft[:CURRENT_DRAFT_CHARS] if feedback else "",
         feedback=str(feedback or "").strip()[:2000],
+        style_guide=style_guide,
+        official_docs=list(dict.fromkeys(str(h).strip().lower() for h in official_docs if str(h).strip())),
     )
+
+
+# D-203: what the editor reads for each kind of item the writer could not settle.
+FACT_CHECK_REASONS = {
+    "unsupported": "Not among the research brief's verified facts: check it against an official source, or remove it.",
+    "not_run": "Not run in the lab: run it and copy the recorded output, or keep the article's note that it was not run.",
+    "author_confirm": "Only the author can confirm this (first-hand experience or opinion): confirm it, or remove it.",
+    "editor_note": "A note from the writer for the editor.",
+}
+FACT_CHECK_FLAGS_MAX = 20
+
+
+def fact_check_flags(items: list[a.FactCheckItem]) -> list[dict[str, str]]:
+    """The writer's needs_fact_check items as draft flags, each with the reason its kind gives (D-203)."""
+    out = []
+    for it in items:
+        claim = one_line(it.claim, 300)
+        if claim:
+            out.append({"claim": claim, "kind": it.kind, "reason": FACT_CHECK_REASONS.get(it.kind, FACT_CHECK_REASONS["unsupported"]), "severity": "warning"})
+    return out[:FACT_CHECK_FLAGS_MAX]
 
 
 def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[str, Any], *, site_url: str, research_id: str | None) -> tuple[dict[str, Any], list[str]]:
@@ -207,7 +240,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         "tags": out.tags,
         "source_references": refs,
         "sources": refs,  # the web app's validator: an external link not among these is flagged
-        "fact_check_flags": [{"claim": one_line(c, 300), "reason": "The writer could not support this from the research brief.", "severity": "warning"} for c in out.needs_fact_check if one_line(c)][:20],
+        "fact_check_flags": fact_check_flags(out.needs_fact_check),
         "topic": {
             "original": original,
             "improved": {
@@ -237,6 +270,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             await self.retry(lambda: web.set_draft_status(s.draft_id, "generating", None))
             b = await self.retry(lambda: web.calendar_brief(s.calendar_id))
             s.brief = {k: v for k, v in b.items() if k not in ("examples", "currentDraft", "styleGuide")}
+            s.style_guide = str(b.get("styleGuide") or "")  # D-203: the writer's style_guide tool serves it
             s.article_id = b.get("postId") or s.article_id
             # A revision (Improve, Regenerate): the writer revises the post as the editor left it. Without feedback the
             # article is written from the research brief, whatever the post holds.
@@ -261,7 +295,16 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         async with self.step("write") as rec:
             s, d = self.state, self.deps
             s.attempts += 1
-            inp = writer_input(s.brief, s.research, s.problems, lab=d.settings.lab_verification_enabled, feedback=s.feedback, current_draft=s.current_draft)
+            inp = writer_input(
+                s.brief,
+                s.research,
+                s.problems,
+                lab=d.settings.lab_verification_enabled,
+                feedback=s.feedback,
+                current_draft=s.current_draft,
+                style_guide=s.style_guide,
+                official_docs=d.settings.docs_allowlist,
+            )
             runner = d.extra.get("run_agent") or run_agent
             what = "revises the current draft with the person's feedback" if s.current_draft else "writes the article and its metadata" + (" with the person's feedback" if s.feedback else "")
             log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer {what}" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})

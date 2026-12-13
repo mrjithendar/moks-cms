@@ -20,11 +20,12 @@ import pytest
 
 from app.agents import AgentBudgetExceeded, AgentDeps, AgentError, AgentResult, ExecutionMetadata, run_agent
 from app.agents import schemas as a
-from app.agents.catalogue import AgentSpec
+from app.agents.catalogue import AGENTS, AgentSpec
+from app.agents.runner import task_text
 from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
 from app.flows.content_research import BRIEF_LIMITS, brief_body, researcher_input, researcher_max_tokens, researcher_spec
 from app.flows.draft_images import outcome_of
-from app.flows.draft_topic import check_document, slugify, writer_input
+from app.flows.draft_topic import FACT_CHECK_REASONS, check_document, fact_check_flags, slugify, writer_input
 from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
 from app.main import memory_container
@@ -287,6 +288,42 @@ def test_the_writer_gets_only_verified_claims_and_the_brief_s_sources() -> None:
     assert w.outline == ["Why rotate", "How cert-manager renews", "Verify"] and w.internal_links[0].target_path == "/blog/cert-manager-lets-encrypt"
 
 
+def test_the_writer_gets_the_style_guide_through_its_tool_and_the_official_docs_sites() -> None:
+    # D-203: the style guide was stripped from the brief and never reached the writer, so style_guide returned "".
+    w = writer_input({"title": "Rotating certs"}, stored_brief(), [], style_guide="Write plainly.", official_docs=("Kubernetes.io", "kubernetes.io", " developer.hashicorp.com "))
+    assert w.style_guide == "Write plainly." and w.official_docs == ["kubernetes.io", "developer.hashicorp.com"]
+    text = task_text(AGENTS["writer"], w)
+    assert "Write plainly." not in text and "developer.hashicorp.com" in text  # the tool serves the guide, not the input block
+    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v5"
+
+
+def test_fact_check_items_keep_their_kind_and_get_its_reason() -> None:
+    out = writer_output(
+        needs_fact_check=[
+            "A plain string from an older answer",
+            {"claim": "use_lockfile defaults to false", "kind": "unsupported"},
+            {"claim": "The S3 example was not run", "kind": "NOT_RUN"},
+            {"claim": "'I name it tfplan'", "kind": "author_confirm"},
+            {"claim": "No keyword data was given", "kind": "editor_note"},
+            {"claim": "Odd kind", "kind": "whatever"},
+            {"claim": "   ", "kind": "editor_note"},
+        ]
+    )
+    flags = fact_check_flags(out.needs_fact_check)
+    assert [(f["claim"], f["kind"]) for f in flags] == [
+        ("A plain string from an older answer", "unsupported"),
+        ("use_lockfile defaults to false", "unsupported"),
+        ("The S3 example was not run", "not_run"),
+        ("'I name it tfplan'", "author_confirm"),
+        ("No keyword data was given", "editor_note"),
+        ("Odd kind", "unsupported"),
+    ]
+    assert [f["reason"] for f in flags] == [FACT_CHECK_REASONS[k] for k in ("unsupported", "unsupported", "not_run", "author_confirm", "editor_note", "unsupported")]
+    assert len({f["reason"] for f in flags}) == 4 and all(f["severity"] == "warning" for f in flags)
+    assert len(fact_check_flags([a.FactCheckItem(claim=f"c{i}") for i in range(30)])) == 20
+    assert len(fact_check_flags([a.FactCheckItem(claim="x " * 400)])[0]["claim"]) == 300
+
+
 def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> None:
     brief = {"title": "Rotating cert-manager certificates", "angle": "What renewal does", "targetKeyword": "cert-manager renew", "collection": "blog", "outline": ["Why rotate", "How", "Verify"]}
     doc, problems = check_document(writer_output(og_title="", og_description=""), brief, stored_brief(), site_url=SITE, research_id="66666666-6666-4666-8666-666666666666")
@@ -360,6 +397,9 @@ async def test_research_then_draft_then_images_each_started_by_the_one_before() 
     assert (r_agent, r_tags) == ("researcher", ("task:research", "task:fact-check")) and w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image")
     assert {g.url for g in r_inp.given_sources} >= {NEWS, "/blog/cert-manager-lets-encrypt"} and "Readers search" in r_inp.search_data
     assert [f.claim for f in w_inp.facts] == ["cert-manager renews at two thirds of the duration by default", "Version 1.16 changed renewal logging"]
+    # D-203: the brief's style guide reaches the writer (its style_guide tool), with the official documentation sites.
+    assert w_inp.style_guide == "STYLE" and "developer.hashicorp.com" in w_inp.official_docs
+    assert saved["fact_check_flags"][0]["kind"] == "unsupported" and "verified facts" in saved["fact_check_flags"][0]["reason"]
     # Images: planned once, followed until nothing was pending; nothing published or scheduled anywhere in the chain.
     names = [n for n, _ in web.calls]
     assert names.count("plan_images") == 1 and names.count("settle_images") == 2 and "publish" not in names

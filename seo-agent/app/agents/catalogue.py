@@ -287,7 +287,13 @@ _AGENTS: tuple[AgentSpec, ...] = (
         instructions=(
             "Write the article described in the input block as MDX in body_mdx. Read the style guide first (style_guide). "
             "Use only the facts in the input's facts list for technical claims; read a related site article with read_article "
-            "when you link to it. Anything you need but cannot support goes in needs_fact_check. sources_used lists the "
+            "when you link to it. Anything you need but cannot support goes in needs_fact_check, one item each: claim (the "
+            "claim or line itself, in a sentence) and kind: unsupported (a technical claim not in the facts), not_run (a "
+            "command or example the lab did not run), author_confirm (first-hand experience or opinion in the author's "
+            "voice that the input does not give), editor_note (anything else the editor should know, such as missing "
+            "keyword data). official_docs lists the documentation sites whose pages count as official sources: link to a "
+            "page there only when it is among the input's sources; a page you know but were not given is an unsupported "
+            "item, never a link. sources_used lists the "
             "source URLs you relied on, copied from the facts. When the input lists sources, also return the article's "
             "metadata: title (the H1, 10-110 characters), seo_title (at most 60 characters where possible, never over 110), "
             "meta_description (50-160 characters, says what the reader gets), slug (lower-case words joined by hyphens), "
@@ -312,7 +318,7 @@ _AGENTS: tuple[AgentSpec, ...] = (
         ),
         long_output=True,
         postprocess=_writer,
-        prompt_version="agents-v4",  # D-179: the article's metadata; D-197: current_draft and feedback; D-202: recorded output
+        prompt_version="agents-v5",  # D-179: metadata; D-197: current_draft, feedback; D-202: recorded output; D-203: fact-check kinds
     ),
     AgentSpec(
         key="seo_strategist",

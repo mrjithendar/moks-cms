@@ -282,6 +282,25 @@ class WriterInput(_In):
     # revises it instead of starting over.
     current_draft: str = ""
     feedback: str = ""
+    # D-203: the documentation sites whose pages count as official sources (the docs allowlist).
+    official_docs: list[str] = Field(default_factory=list)
+
+
+FACT_CHECK_KINDS = ("unsupported", "not_run", "author_confirm", "editor_note")
+
+
+class FactCheckItem(_Out):
+    """One thing the writer could not settle (D-203): what it is and why the editor must look. `kind` decides the
+    reason the editor reads: unsupported (a claim not in the facts), not_run (a command or example the lab did not run),
+    author_confirm (first-hand or opinion text only the author can confirm), editor_note (anything else for the editor)."""
+
+    claim: str = ""
+    kind: str = "unsupported"
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind(cls, v: Any) -> str:
+        return _one_of(v, FACT_CHECK_KINDS, "unsupported")
 
 
 class WriterOutput(_Out):
@@ -289,7 +308,7 @@ class WriterOutput(_Out):
     body_mdx: str = ""
     summary: str = ""
     sources_used: list[str] = Field(default_factory=list)
-    needs_fact_check: list[str] = Field(default_factory=list)
+    needs_fact_check: list[FactCheckItem] = Field(default_factory=list)  # D-203: a kind per item
     # D-179: the article's search and sharing metadata, checked by draft_topic_flow before anything is saved.
     seo_title: str = ""
     meta_description: str = ""
@@ -303,6 +322,12 @@ class WriterOutput(_Out):
     category: str = ""
     tags: list[str] = Field(default_factory=list)
     source_references: list[SourceReference] = Field(default_factory=list)
+
+    @field_validator("needs_fact_check", mode="before")
+    @classmethod
+    def _fact_checks(cls, v: Any) -> list[Any]:
+        """A plain string (the format before D-203) is an unsupported claim."""
+        return [{"claim": x} if isinstance(x, str) else x for x in v or []] if isinstance(v, list) else []
 
 
 # --- SEO Strategist ---------------------------------------------------------------------------------------------------
