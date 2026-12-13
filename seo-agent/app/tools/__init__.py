@@ -16,10 +16,12 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output"})
+ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions"})
 # Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
 # has switched web search on (Research checks); the web app refuses them otherwise.
 WEB_TOOLS = ("web_search", "official_site")
+# release_versions (D-214): the registries whose own APIs it reads, through the web app (src/lib/editorial/release-versions.ts).
+RELEASE_ECOSYSTEMS = ("terraform-provider", "hashicorp", "pypi", "npm")
 # News Desk Crew (app/news/crew.py): read-only too. They are implemented by NewsToolContext (app/news/tools.py); a context
 # without them refuses the name, so an SEO crew can never be handed a news tool by mistake.
 NEWS_TOOLS = frozenset({"read_news_item", "fetch_allowlisted", "vector_search_site", "fact_sheet", "writing_profile", "image_profile"})
@@ -37,6 +39,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only, plus the pages your web_search results point to when you have that tool); returns its main text, at most 12,000 characters. Input: the URL. If a host is refused, the response lists allowed_hosts so you can pick an allowlisted domain instead of guessing. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
     "web_search": "Search Google (live, organic results: url, title, description). Input: a short query, e.g. the product and 'release notes' or 'announcement'. You may then read any result with fetch_allowlisted_docs. Each search costs money: search for what you need, not variations of it.",
     "capture_output": 'Run one command in the ephemeral lab and record its real output (read-only kubectl against the site\'s cluster, or a self-contained command in an empty sandbox folder with no internet). Input: the command only, e.g. kubectl -n runners get autoscalingrunnerset. Returns an evidence id and the output: to show output in the article, copy its lines exactly into a fence that names it, ```output evidence="ev_..."```. You may leave lines out (write ... where you do), never add or change one.',
+    "release_versions": "Look up releases in an official registry: whether a version exists, when it was published, the latest and the recent versions. Input: the ecosystem, the name and optionally a version, separated by spaces: terraform-provider hashicorp/aws 6.69.1, hashicorp terraform 1.16.6 (a HashiCorp product), pypi crewai, npm next 15.1.0. Returns source_url, the registry's page for that version: cite it as the fact's source.",
     "official_site": "Confirm the official site of a vendor or project with Google. Input: the vendor's or project's own name only (e.g. OpenAI, Kubernetes), not a product version or headline. Returns its site (e.g. openai.com): pages there count as official sources; blogs and news sites you found do not.",
 }
 
@@ -220,6 +223,7 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
         "web_search": ctx.web_search,
         "official_site": ctx.official_site,
         "capture_output": ctx.capture_output,
+        "release_versions": ctx.release_versions,
     }
     registry = {n: ToolSpec(n, TOOL_DESCRIPTIONS[n], fn) for n, fn in impl.items()}
     return [registry[n] for n in names]
@@ -262,6 +266,7 @@ class ToolContext:
         self.failed_docs: list[str] = []  # documentation pages that still failed (timeout, 429, 5xx) after a retry
         self._article_cache: dict[str, str] = {}
         self._docs_cache: dict[str, str] = {}
+        self._release_cache: dict[str, str] = {}
         self._gsc_topic_cache: dict[str, str] = {}
         # D-202: the drafting flow's recordings and lab, when this run has a lab (app/execution/evidence.py).
         from ..execution.evidence import EVIDENCE_SINK, LAB_CAPTURE
@@ -382,6 +387,38 @@ class ToolContext:
         if site := str(r.get("site") or ""):
             self.search_hosts.add(site)
         return data_block("official_site", {k: r.get(k) for k in ("name", "site", "url", "title", "note")})
+
+    async def release_versions(self, query: str) -> str:
+        """D-214: a version's existence and date from the registry's own API. The answer's source_url counts as read (the
+        researcher may cite it), so a version claim can reach the brief with an official source."""
+        parts = " ".join((query or "").replace("`", " ").split()).split(" ")
+        self.calls.append(("release_versions", " ".join(parts)[:200]))
+        if len(parts) < 2 or parts[0].lower() not in RELEASE_ECOSYSTEMS:
+            return data_block("release_versions_refused", {"input": (query or "")[:200], "reason": f"give the ecosystem ({', '.join(RELEASE_ECOSYSTEMS)}), the name and optionally a version, e.g. terraform-provider hashicorp/aws 6.69.1"})
+        ecosystem, name, version = parts[0].lower(), parts[1], (parts[2] if len(parts) > 2 else None)
+        key = f"{ecosystem} {name.lower()} {version or ''}"
+        if key in self._release_cache:
+            return self._release_cache[key]
+        r: dict[str, Any] = {}
+        for _ in range(2):  # a timeout, 429 or 5xx is tried once more, as for documentation pages (KAN-57)
+            try:
+                r = await self.web.release_versions(ecosystem, name, version)
+            except Exception as e:  # an invalid name: the web app says why
+                return data_block("release_versions_refused", {"input": key.strip(), "reason": str(getattr(e, "message", e))[:300]})
+            if not r.get("error") or not _transient_fetch(int(r.get("status") or 0), str(r.get("error"))):
+                break
+        if r.get("error"):
+            out = data_block("release_versions_failed", {"input": key.strip(), "status": r.get("status"), "reason": str(r["error"])[:300]})
+            if not _transient_fetch(int(r.get("status") or 0), str(r["error"])):
+                self._release_cache[key] = out
+            return out
+        source = str(r.get("sourceUrl") or "")
+        if source and self.on_source:
+            self.on_source(source, f"{name} on the {ecosystem} registry")
+        answer = {"ecosystem": ecosystem, "name": r.get("name") or name, "source_url": source, "latest": r.get("latest"), "recent": r.get("recent") or [], **({"requested": r["requested"]} if r.get("requested") else {}), **({"note": r["note"]} if r.get("note") else {})}
+        out = data_block("release_versions", answer)
+        self._release_cache[key] = out
+        return out
 
     async def fetch_allowlisted_docs(self, url: str) -> str:
         raw = url.strip()

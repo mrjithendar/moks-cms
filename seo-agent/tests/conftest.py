@@ -92,6 +92,7 @@ class FakeWebApp:
     # D-191 web research: organic results by query, official sites by vendor name, and a refusal for every search.
     web_results: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     official_sites: dict[str, str] = field(default_factory=dict)
+    releases: dict[str, dict[str, Any]] = field(default_factory=dict)  # "ecosystem name version" -> answer (D-214)
     web_search_error: str | None = None
     planned_images: list[dict[str, Any]] = field(default_factory=list)
     image_settles: list[dict[str, Any]] = field(default_factory=list)
@@ -259,6 +260,13 @@ class FakeWebApp:
 
             raise WebAppError(409, self.web_search_error, "disabled")
         return {"query": query, "results": self.web_results.get(query, [])}
+
+    async def release_versions(self, ecosystem: str, name: str, version: str | None = None) -> dict[str, Any]:
+        self.calls.append(("release_versions", ecosystem, name, version))
+        key = f"{ecosystem} {name} {version or ''}".strip()
+        if key in self.releases:
+            return self.releases[key]
+        return {"ecosystem": ecosystem, "name": name, "status": 404, "error": f"{name} is not in the {ecosystem} registry."}
 
     async def official_site(self, run_id: str, name: str) -> dict[str, Any]:
         self.calls.append(("official_site", run_id, name))

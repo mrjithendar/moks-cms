@@ -21,7 +21,8 @@ GAP_QUESTIONS_MAX = 10  # = researcher_input's questions; the rest stay flagged
 GAP_NOTES = (
     "Gap check (D-205): the article is already planned and researched. The writer needs the claims under questions and "
     "could not support them from the research brief. For each one, read the official documentation for it "
-    "(fetch_allowlisted_docs; web_search and official_site only when you have them) and return it as a fact with the "
+    "(fetch_allowlisted_docs; release_versions for a version number or release date; web_search and official_site "
+    "only when you have them) and return it as a fact with the "
     "source you read, worded as the source says it: corrected when the source says otherwise. A claim no official "
     "source confirms goes under open_questions, never under facts. Do not research anything else; summary, scope, "
     "outline and internal_links may stay empty."
