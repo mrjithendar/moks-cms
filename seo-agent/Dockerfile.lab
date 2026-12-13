@@ -60,6 +60,7 @@ COPY lab/python-sets.toml lab/sets/*.txt /opt/lab-python/sets/
 # change to the list re-runs only this step.
 COPY app/data/lab_tools.toml /srv/app/data/lab_tools.toml
 COPY app/execution/lab_tools.py /srv/app/execution/lab_tools.py
+COPY app/execution/lab_pool.py /srv/app/execution/lab_pool.py
 RUN set -eu; \
     python3 /srv/app/execution/lab_tools.py install --arch "${TARGETARCH:-$(dpkg --print-architecture)}" --dest /usr/local/bin
 

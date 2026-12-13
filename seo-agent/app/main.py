@@ -531,6 +531,7 @@ async def _start_execution(c: Container) -> None:
                 install_wait_s=s.lab_install_wait_s,
                 tool_cache_wake_s=s.lab_tool_cache_wake_s,
                 build_sidecar=BuildSidecar(image=s.lab_build_image, memory_limit=s.lab_build_memory_limit, state_size=s.lab_build_state_size, cpu_limit=s.lab_build_cpu_limit),
+                pool_emulators=s.lab_pool_emulators,
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:

@@ -18,6 +18,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
 from app.execution.lab_tools import CacheSkipped, Catalogue, LabTool, commands_in, fetch_from_cache, load
 from app.lab_packages import Packages, imports_in, mirror_env, missing_modules
@@ -224,8 +225,19 @@ def main() -> int:
     payload.update({"node": os.environ.get("LAB_NODE_NAME", "").strip()[:100], "arch": _arch()})
     try:
         if mode == "sandbox":
-            rc, stdout, stderr, installs = run_sandbox(command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip())
+            # D-238: the shared emulator pool. This run's own space is made before the command and deleted after it,
+            # whatever the command did; a failure is reported, never hidden and never fatal.
+            pool = [n for n in os.environ.get("LAB_POOL", "").split(",") if n]
+            pool_errors = lab_pool.setup(pool, dict(os.environ)) if pool else []
+            try:
+                rc, stdout, stderr, installs = run_sandbox(command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip())
+            finally:
+                pool_errors += lab_pool.cleanup(pool, dict(os.environ)) if pool else []
             payload.update({k: v for k, v in installs.items() if v})
+            if pool:
+                payload["emulators"] = pool
+            if pool_errors:
+                payload["emulator_errors"] = pool_errors
         else:
             rc, stdout, stderr = _run_command(mode, command, timeout_s)
         red_out = redact_terminal_output(stdout)[:12_000]
