@@ -30,6 +30,7 @@ from ..execution.lab import (
     strip_verify_fence_attrs,
 )
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
+from ..execution.lab_pool import pool_for
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..narrate import count
@@ -41,6 +42,13 @@ LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 def tool_cache_on() -> bool:
     """Whether lab runs can install `install = "cache"` tools (D-225): SEO_LAB_TOOL_CACHE_URL is set."""
     return bool(os.environ.get("SEO_LAB_TOOL_CACHE_URL", "").strip())
+
+
+def pool_on() -> tuple[str, ...]:
+    """The shared emulator pool's emulators sandbox runs may use (D-238): SEO_LAB_POOL_EMULATORS, known names only."""
+    from ..execution.lab_pool import POOL
+
+    return tuple(n for n in (x.strip() for x in os.environ.get("SEO_LAB_POOL_EMULATORS", "").split(",")) if n in POOL)
 
 
 def lab_can_run() -> str:
@@ -115,7 +123,9 @@ class LabVerification:
         flags = list(doc.get("fact_check_flags") or [])
         updated_body = str(doc.get("body_mdx") or "")
         for blk in blocks:
-            if need := needs_outside(blk.command, blk.mode):
+            # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
+            on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
+            if not on_pool and (need := needs_outside(blk.command, blk.mode)):
                 outside += 1
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
                 continue

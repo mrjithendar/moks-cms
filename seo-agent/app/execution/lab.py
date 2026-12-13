@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from ..metrics import LAB_SERVICE_WAKE
 from ..tools import redact
 from .lab_build import BuildSidecar, add_build_sidecar, needs_build
+from .lab_pool import pool_env, pool_for
 
 if TYPE_CHECKING:
     from .kube import Kube
@@ -255,6 +256,7 @@ def build_lab_job(
     avoid_arch: str = "",
     image: str = "",
     build_sidecar: BuildSidecar | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
@@ -315,6 +317,8 @@ def build_lab_job(
             )
         # The runner reports its node and CPU type, so the manager learns which node has which (D-233).
         env_map["LAB_NODE_NAME"] = {"name": "LAB_NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}}
+        for k, v in (extra_env or {}).items():  # D-238 pool emulators: never replaces what is already set
+            env_map.setdefault(k, {"name": k, "value": v})
         c["env"] = list(env_map.values())
     # D-239: rootless BuildKit only for a sandbox run that builds an image, and only once the owner set it up.
     if mode == "sandbox" and build_sidecar and build_sidecar.enabled and needs_build(command):
@@ -351,6 +355,7 @@ class LabManager:
         http_get: Any = None,
         wake_poll_s: float = 1.0,
         build_sidecar: BuildSidecar | None = None,
+        pool_emulators: tuple[str, ...] = (),
     ):
         self.kube = kube
         self.namespace = namespace
@@ -366,6 +371,7 @@ class LabManager:
         self.install_wait_s = install_wait_s
         self.failover = tuple(f for f in failover if f in FAILOVER_LAYERS)
         self.build_sidecar = build_sidecar
+        self.pool_emulators = pool_emulators  # D-238: empty = the shared emulator pool is off
         self._pending: dict[str, _PendingLab] = {}
         self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
         self._good_image = ""  # the image digest of the last run that started
@@ -524,6 +530,7 @@ class LabManager:
             avoid_arch=avoid_arch,
             image=image,
             build_sidecar=self.build_sidecar,
+            extra_env=pool_env(pool_for(command, self.pool_emulators), job_id, self.namespace) if mode == "sandbox" else None,
         )
         start = PodStart("unknown")
         try:
