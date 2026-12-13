@@ -76,8 +76,11 @@ describe("automation overview and pipeline board (D-155)", () => {
     await seed();
     const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
     const html = renderToStaticMarkup(await Pipeline({ searchParams: Promise.resolve({ days: "30" }) }));
-    expect(html).toContain("Automation overview");
+    // D-212: the overview moved to the Calendar; Pipeline links to it (keeping the chosen window) and keeps its groups.
+    expect(html).toContain('href="/admin/calendar?days=30#overview-h"');
+    expect(html).not.toContain(">Automation overview<");
     expect(html).toContain("Needs attention");
+    expect(html).toContain('id="attention"');
     expect(html).toContain("Retry images");
     expect(html).toContain("images: 1 added, 1 failed");
     const Topics = (await import("@/app/admin/(growth)/calendar/topics/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;

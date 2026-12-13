@@ -1,0 +1,132 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { EditorialSettings } from "@/lib/editorial/policy";
+import type { StuckItem } from "@/lib/editorial/stuck-alerts";
+import { PauseAutomationButton } from "./PauseAutomationButton";
+
+export type AttentionInput = {
+  settings: EditorialSettings;
+  /** Items at a failed pipeline step now. */
+  failed: number;
+  /** D-192: items stuck past the owner's threshold (null threshold = off). */
+  stuck: StuckItem[];
+  stuckAfterHours: number | null;
+  /** Dated items whose date has passed while their post is not scheduled, and where they are listed. */
+  pastDue: number;
+  pastDueHref: string;
+  /** Drafts the checks passed that wait for a person (pipeline state ready_for_review). */
+  readyToReview: number;
+  policyHref: string;
+  stuckHref: string;
+};
+
+type Row = { id: string; tone: "danger" | "warning" | "info"; text: ReactNode; action: ReactNode; detail?: ReactNode };
+
+/** What needs a person, one row per kind (D-212). Pure, so the rows are tested without rendering. */
+export function attentionRows(a: AttentionInput): Row[] {
+  const rows: Row[] = [];
+  const s = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  if (a.settings.paused)
+    rows.push({
+      id: "paused",
+      tone: "danger",
+      text: (
+        <>
+          <strong className="font-semibold">Automatic publishing is paused</strong>
+          {a.settings.pauseReason ? `: ${a.settings.pauseReason}` : "."} Posts the automation scheduled wait; posts a person scheduled still go out.
+          {a.settings.pauseStopsWork ? " Automatic writing and images wait too." : ""}
+        </>
+      ),
+      action: <PauseAutomationButton paused />,
+    });
+  if (a.settings.policy === null)
+    rows.push({
+      id: "policy",
+      tone: "warning",
+      text: <>No publishing policy is chosen, so nothing is scheduled or published automatically.</>,
+      action: <Link className="font-medium underline" href={a.policyHref}>Choose one</Link>,
+    });
+  if (a.failed > 0)
+    rows.push({
+      id: "failed",
+      tone: "danger",
+      text: <>{a.failed} {s(a.failed, "item is", "items are")} at a failed step.</>,
+      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#attention">Show {s(a.failed, "it", "them")}</Link>,
+    });
+  if (a.stuckAfterHours !== null && a.stuck.length > 0) {
+    const shown = a.stuck.slice(0, 10);
+    rows.push({
+      id: "stuck",
+      tone: "warning",
+      text: (
+        <>
+          {a.stuck.length} {s(a.stuck.length, "item has", "items have")} been stuck for more than {a.stuckAfterHours} hour{a.stuckAfterHours === 1 ? "" : "s"}.{" "}
+          <Link className="underline" href={a.stuckHref}>Threshold</Link>
+        </>
+      ),
+      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#attention">Open Pipeline</Link>,
+      detail: (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Which</summary>
+          <ul className="mt-1 space-y-1 text-xs">
+            {shown.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">
+                <Link className="font-medium underline" href={i.href}>{i.title}</Link> · {i.kind === "failed" ? "failed: " : ""}
+                {i.step} for {i.hours} h{i.reason ? ` · ${i.reason.slice(0, 240)}` : ""}
+              </li>
+            ))}
+            {a.stuck.length > shown.length && <li>…and {a.stuck.length - shown.length} more on the Pipeline.</li>}
+          </ul>
+        </details>
+      ),
+    });
+  }
+  if (a.pastDue > 0)
+    rows.push({
+      id: "past",
+      tone: "warning",
+      text: <>{a.pastDue} {s(a.pastDue, "item is", "items are")} past {s(a.pastDue, "its", "their")} date and not scheduled: choose a new date, finish the draft or delete the idea.</>,
+      action: <Link className="font-medium underline" href={a.pastDueHref}>Show {s(a.pastDue, "it", "them")}</Link>,
+    });
+  if (a.readyToReview > 0)
+    rows.push({
+      id: "review",
+      tone: "info",
+      text: <>{a.readyToReview} {s(a.readyToReview, "draft is", "drafts are")} ready for your review.</>,
+      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#review">Review {s(a.readyToReview, "it", "them")}</Link>,
+    });
+  return rows;
+}
+
+const TONE: Record<Row["tone"], string> = {
+  danger: "border-l-danger",
+  warning: "border-l-warning",
+  info: "border-l-accent",
+};
+
+/**
+ * Needs attention (D-212): one card instead of the automation, stuck-items and past-date banners, one row per kind with
+ * its count and one action. Nothing is drawn when nothing needs a person.
+ */
+export function NeedsAttention(props: AttentionInput) {
+  const rows = attentionRows(props);
+  if (!rows.length) return null;
+  return (
+    <section aria-labelledby="attention-h" role="status" className="mb-4 rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-5">
+      <h2 id="attention-h" className="text-base font-semibold text-fg">
+        Needs attention
+      </h2>
+      <ul className="mt-2 space-y-2">
+        {rows.map((r) => (
+          <li key={r.id} data-attention={r.id} className={`rounded-md border-l-4 bg-surface-muted px-3 py-2 text-sm text-fg ${TONE[r.tone]}`}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="min-w-0 flex-1">{r.text}</p>
+              <span className="shrink-0">{r.action}</span>
+            </div>
+            {r.detail}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
