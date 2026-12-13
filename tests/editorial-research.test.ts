@@ -93,6 +93,9 @@ describe("research checks (D-152)", () => {
     expect(messages[0]).toBe(`${claim}: Not among the research brief's verified facts.`); // 166 characters: no longer cut at 160
     expect(messages[1]).toMatch(/^(word ){50,}word…: r$/);
     expect(messages[1]!.split(":")[0]!.length).toBeLessThanOrEqual(callbacks.FACT_CHECK_CLAIM_MAX);
+    // KAN-59: the agent sends up to 1,000 characters, so the cut at 300 is always here, at a word ("sensitive v" was the agent's).
+    const sent = `The previous draft's HashiCorp-documentation claims were removed: ${"plan modes and sensitive values ".repeat(40)}`.trim().slice(0, 1000);
+    expect(callbacks.clipAtWord(sent, callbacks.FACT_CHECK_CLAIM_MAX)).toMatch(/(plan|modes|and|sensitive|values)…$/);
     expect(callbacks.clipAtWord("abc ".repeat(10), 12)).toBe("abc abc…");
     expect(callbacks.clipAtWord("x".repeat(20), 10)).toBe(`${"x".repeat(9)}…`); // one long word: cut inside it
   });

@@ -208,11 +208,21 @@ def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
     return "\n".join(lines)[:6000]
 
 
+def docs_unread(model: dict[str, Any]) -> list[str]:
+    """The documentation pages the researcher could not read, when it read none at all (KAN-57); else nothing."""
+    failed = [str(u) for u in model.get("docs_failed") or []]
+    return failed if failed and not int(model.get("docs_read") or 0) else []
+
+
 def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, error: str | None, model: dict[str, Any], given: list[a.GivenSource]) -> dict[str, Any]:
     """The research brief the web app stores (POST /editorial/research), from the researcher's output.
 
     Sources get ids (s1, s2, …); a fact's source that the agent did not list under sources is added with what the fact
-    or the given source says about it. A fact is a verified claim only when it has a source."""
+    or the given source says about it. A fact is a verified claim only when it has a source.
+
+    KAN-57: when the researcher tried official documentation and not one page could be read (each failed with a
+    timeout, 429 or 5xx after the tool's own retry), the brief is insufficient, not complete: its facts then rest on the
+    site's own articles alone, and the writer drops every claim the docs would have backed."""
     b = state.brief
     by_url: dict[str, dict[str, Any]] = {}
     given_by_url = {g.url: g for g in given}
@@ -263,6 +273,13 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
         status = "failed"
     elif verified == 0:
         status, error = "insufficient", f"{RESEARCH_FAILED_PREFIX} no claim in the research has a source."
+    elif (failed := docs_unread(model)):
+        status = "insufficient"
+        error = (
+            f"{RESEARCH_FAILED_PREFIX} no official documentation could be read: {', '.join(failed[:3])}"
+            + (f" and {len(failed) - 3} more" if len(failed) > 3 else "")
+            + " failed (timeout or server error) even after a retry. Regenerate the draft to research it again."
+        )
     else:
         status = "complete"
     search = state.gathered.get("search") or {}
@@ -377,7 +394,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 return
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
-            s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or [])}
+            s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or []), "docs_read": int(getattr(m, "docs_read", 0) or 0), "docs_failed": list(getattr(m, "docs_failed", []) or [])}
             o = r.output
             if not r.ok or not isinstance(o, a.ResearcherOutput):
                 code = r.error.code if r.error else "internal"

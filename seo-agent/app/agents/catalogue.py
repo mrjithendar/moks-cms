@@ -291,7 +291,10 @@ _AGENTS: tuple[AgentSpec, ...] = (
             "claim or line itself, in a sentence) and kind: unsupported (a technical claim not in the facts), not_run (a "
             "command or example the lab did not run), author_confirm (first-hand experience or opinion in the author's "
             "voice that the input does not give), editor_note (anything else the editor should know, such as missing "
-            "keyword data). official_docs lists the documentation sites whose pages count as official sources: link to a "
+            "keyword data). A claim you leave out or remove because no fact supports it (for example a claim of current_draft "
+            "that the facts do not cover) is an unsupported item of its own, written as the claim itself: never fold "
+            "several into one editor_note. The gap check looks for a source for each unsupported item and, when it finds "
+            "one, you get it as a fact and can put the claim back. official_docs lists the documentation sites whose pages count as official sources: link to a "
             "page there only when it is among the input's sources; a page you know but were not given is an unsupported "
             "item, never a link. sources_used lists the "
             "source URLs you relied on, copied from the facts. When the input lists sources, also return the article's "
@@ -318,7 +321,7 @@ _AGENTS: tuple[AgentSpec, ...] = (
         ),
         long_output=True,
         postprocess=_writer,
-        prompt_version="agents-v5",  # D-179: metadata; D-197: current_draft, feedback; D-202: recorded output; D-203: fact-check kinds
+        prompt_version="agents-v6",  # D-179: metadata; D-197: current_draft, feedback; D-202: recorded output; D-203: fact-check kinds; KAN-58: removed claims are unsupported items
     ),
     AgentSpec(
         key="seo_strategist",

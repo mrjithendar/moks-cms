@@ -57,13 +57,30 @@ async def test_docs_fetch_keeps_no_temporary_failure_and_counts_a_refusal_by_the
     for _ in range(2):
         for url in answers:
             await ctx.fetch_allowlisted_docs(url)
-    assert (calls.count(slow), calls.count(gone), calls.count(moved)) == (2, 1, 1)  # a timeout is tried again
+    # A timeout is tried once more by the tool itself (KAN-57) and again on the agent's next call: never cached.
+    assert (calls.count(slow), calls.count(gone), calls.count(moved)) == (4, 1, 1)
     assert "temporary" in await ctx.fetch_allowlisted_docs(slow)
     assert ctx.refused_urls == [moved]  # a redirect off the allowlist is a refusal the reviewer hears about
+    assert set(ctx.failed_docs) == {slow}  # a 404 is not a temporary failure
 
     await ctx.fetch_allowlisted_docs("http://kubernetes.io/docs/")  # the agent's own mistake: refused, not counted
     await ctx.fetch_allowlisted_docs("https://docs.vllm.ai/en/stable/")
     assert ctx.refused_urls == [moved, "https://docs.vllm.ai/en/stable/"]
+
+
+async def test_a_docs_page_that_times_out_once_is_read_on_the_tool_s_own_retry(web: FakeWebApp) -> None:
+    url = "https://developer.hashicorp.com/terraform/language/state"
+    answers = [{"status": 0, "error": "Request timed out."}, {"status": 200, "title": "State", "body": "<main><p>Terraform stores state.</p></main>", "finalUrl": url}]
+    read: list[str] = []
+
+    async def fetch_docs(u: str) -> dict[str, Any]:
+        return answers.pop(0)
+
+    web.fetch_docs = fetch_docs  # type: ignore[method-assign]
+    ctx = ToolContext(web, MemoryRetriever(hits()), DEFAULT_DOCS_ALLOWLIST, on_source=lambda u, _t: read.append(u))
+    out = await ctx.fetch_allowlisted_docs(url)
+    assert "Terraform stores state." in out and "fetch_failed" not in out
+    assert read == [url] and ctx.failed_docs == [] and answers == []
 
 
 async def test_tool_context_caches_fetches_and_returns_allowed_hosts_on_refusal(web: FakeWebApp) -> None:

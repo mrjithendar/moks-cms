@@ -164,11 +164,16 @@ FACT_CHECK_REASONS = {
 FACT_CHECK_FLAGS_MAX = 20
 
 
+FACT_CHECK_CLAIM_SENT = 1000  # what the document keeps of a claim; the review shows 300 of it (callbacks.ts)
+
+
 def fact_check_flags(items: list[a.FactCheckItem]) -> list[dict[str, str]]:
     """The writer's needs_fact_check items as draft flags, each with the reason its kind gives (D-203)."""
     out = []
     for it in items:
-        claim = one_line(it.claim, 300)
+        # The web app cuts the claim it shows at FACT_CHECK_CLAIM_MAX (300) characters at a word, with "…" (KAN-59):
+        # cut here at 300 too, a long claim reached it already cut mid-word ("sensitive v") with nothing left to mark.
+        claim = one_line(it.claim, FACT_CHECK_CLAIM_SENT)
         if claim:
             out.append({"claim": claim, "kind": it.kind, "reason": FACT_CHECK_REASONS.get(it.kind, FACT_CHECK_REASONS["unsupported"]), "severity": "warning"})
     return out[:FACT_CHECK_FLAGS_MAX]
