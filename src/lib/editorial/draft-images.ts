@@ -141,8 +141,9 @@ export function bodyImages(body: string): { src: string; mediaId: string; sectio
  * body's own images and the new diagrams and illustrations in the order of their sections. Never two new images in
  * one section (chooseSections), and none in a section that already has one.
  */
-export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null, opts: { onlyWhenNone?: boolean } = {}): PlannedImage[] {
-  const plan: PlannedImage[] = [{ assetType: "featured_image", placement: "featured", position: 0, section: null, ...(coverSrc ? { src: coverSrc } : {}) }];
+export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null, opts: { onlyWhenNone?: boolean; newCover?: boolean } = {}): PlannedImage[] {
+  // D-226: `newCover` (a Git article) always gets a generated cover, even when its file names one.
+  const plan: PlannedImage[] = [{ assetType: "featured_image", placement: "featured", position: 0, section: null, ...(coverSrc && !opts.newCover ? { src: coverSrc } : {}) }];
   // D-226: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
   // cover when it has none); one with no images gets them as every other article does.
   const own = bodyImages(body);
@@ -261,7 +262,7 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
   // D-184 pause with "also stop writing and images": nothing is planned now; the editorial tick plans after Resume.
   if (opts.start === false) return { draftId: item.draft_id, planned: false, held: true, images: [] as DraftImage[] };
   const settings = await getImagesSettings(db);
-  const plan = planImages(item.body, settings, item.featured_image?.src ?? null, { onlyWhenNone: item.draft_kind === GIT_DRAFT_KIND });
+  const plan = planImages(item.body, settings, item.featured_image?.src ?? null, { onlyWhenNone: item.draft_kind === GIT_DRAFT_KIND, newCover: item.draft_kind === GIT_DRAFT_KIND });
   // Rows first, under a lock on the item: a second planner at the same moment finds them and starts nothing.
   const inserted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`draft-images:${item.draft_id}`}))`);
@@ -340,7 +341,7 @@ export async function retryDraftImages(calendarId: string, opts: { draftId?: str
   let requested = 0;
   for (const img of await listDraftImages(calendarId, item.draft_id, db)) {
     if (img.status !== "failed" || img.assetType === "inline_image") continue;
-    if (img.assetType === "featured_image" && item.featured_image) continue;
+    if (img.assetType === "featured_image" && item.featured_image && item.draft_kind !== GIT_DRAFT_KIND) continue;
     if (img.assetType !== "featured_image" && !img.section) continue;
     if ((await requestImage(db, item, img.id, img.assetType, img.section, actor)) !== "failed") requested++;
   }
@@ -378,12 +379,12 @@ async function insertImage(db: Db, postId: string, target: SectionTarget, alt: s
 }
 
 /** Make a stored image the cover of a post (a draft) that has none: false when the post has one or is not a draft. */
-async function setCover(db: Db, postId: string, mediaId: string, actor: Actor): Promise<boolean> {
+async function setCover(db: Db, postId: string, mediaId: string, actor: Actor, opts: { replace?: boolean } = {}): Promise<boolean> {
   const { mediaSrc } = await import("../media");
   const { updatePost } = await import("../posts");
   const [m] = rowsOf<{ id: string; filename: string; alt: string; width: number | null; height: number | null }>(await db.execute(sql`select id, filename, alt, width, height from media where id = ${mediaId}`));
   const [post] = rowsOf<{ version: number; status: string; featured_image: unknown }>(await db.execute(sql`select version, status, featured_image from post where id = ${postId} and deleted_at is null`));
-  if (!m || !post || post.featured_image || !["draft", "review"].includes(post.status) || !m.width || !m.height) return false;
+  if (!m || !post || (post.featured_image && !opts.replace) || !["draft", "review"].includes(post.status) || !m.width || !m.height) return false;
   await updatePost(actor, postId, { featuredImage: { src: mediaSrc(m), alt: m.alt, width: m.width, height: m.height } }, { baseVersion: Number(post.version), reason: "ai-image", incompleteDrafts: true, notifySearchEngines: false });
   return true;
 }
@@ -399,6 +400,8 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
   const start = opts.start ?? true;
   const item = await itemFor(db, calendarId, opts.draftId ?? null);
   const keywords = keywordsOf(item.document);
+  // D-226: a Git article's generated cover replaces the one its file names.
+  const git = item.draft_kind === GIT_DRAFT_KIND;
   let actorCache: Actor | null = null;
   const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.author_id]));
   for (const img of await listDraftImages(calendarId, item.draft_id, db)) {
@@ -411,8 +414,10 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
       if (img.status === "generated" && img.mediaId && img.src) {
         // Made and stored, but not yet in place (the post was being edited): place it now.
         if (img.assetType === "featured_image") {
-          const [p] = rowsOf<{ featured_image: unknown }>(await db.execute(sql`select featured_image from post where id = ${item.post_id}`));
-          if (p?.featured_image || (await setCover(db, item.post_id, img.mediaId, await actor()))) await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
+          const [p] = rowsOf<{ featured_image: { src?: string } | null }>(await db.execute(sql`select featured_image from post where id = ${item.post_id}`));
+          const current = obj(p?.featured_image)?.src as string | undefined;
+          const placed = git ? mediaIdOf(current) === img.mediaId || (await setCover(db, item.post_id, img.mediaId, await actor(), { replace: true })) : Boolean(current) || (await setCover(db, item.post_id, img.mediaId, await actor()));
+          if (placed) await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
           continue;
         }
         if (await insertImage(db, item.post_id, img.section!, img.alt ?? "", img.src, await actor())) await db.execute(sql`update seo_draft_images set status = 'inserted', note = null, updated_at = now() where id = ${img.id}`);
@@ -421,7 +426,7 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
       }
       if (!img.jobId) {
         // Waiting for the owner's limit on generations at once, or never requested: ask again, once per pause.
-        if (img.assetType === "featured_image" && item.featured_image?.src) {
+        if (img.assetType === "featured_image" && item.featured_image?.src && !git) {
           const mediaId = mediaIdOf(item.featured_image.src);
           if (!mediaId || !(await record(db, img.id, mediaId, { status: "inserted", note: "The post got a cover before this one was made." }, keywords))) await db.execute(sql`update seo_draft_images set status = 'inserted', note = ${"The post got a cover before this one was made."}, updated_at = now() where id = ${img.id}`);
           continue;
@@ -481,8 +486,8 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
         const cover = obj(p?.featured_image)?.src as string | undefined;
         const ours = mediaIdOf(cover) === m.id;
         // The job sets the cover itself on a post without one; if it did not (the post was saved at that moment), set it here.
-        const placed = cover ? true : await setCover(db, item.post_id, m.id, await actor());
-        await record(db, img.id, m.id, { status: placed ? "inserted" : "generated", jobId: img.jobId, note: cover && !ours ? "The post already had another cover when this one finished; this image stays in the media library." : null }, keywords);
+        const placed = ours || (cover && !git) ? true : await setCover(db, item.post_id, m.id, await actor(), { replace: git });
+        await record(db, img.id, m.id, { status: placed ? "inserted" : "generated", jobId: img.jobId, note: cover && !ours && !git ? "The post already had another cover when this one finished; this image stays in the media library." : null }, keywords);
         if (placed) recordEditorialImage("article", "inserted");
         continue;
       }
