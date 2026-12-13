@@ -281,7 +281,7 @@ export async function ArticleView({
                         <a href={s.url} className="link" rel="noopener">
                           {s.title}
                         </a>
-                        <span className="text-fg-subtle"> — {s.publisher}</span>
+                        {s.publisher && <span className="text-fg-subtle"> — {s.publisher}</span>}
                       </span>
                     </li>
                   ))}

@@ -37,7 +37,7 @@ featuredImage:                      # optional; alt is required
 sources:                            # required (>= 1) for news and curated
   - title: Source title
     url: https://example.com/source
-    publisher: Example
+    publisher: Example              # optional (D-188): left out or empty when the source names none
 corrections:                        # optional, shown on the page
   - date: "2026-10-28T09:00:00+05:30"
     note: What was corrected.

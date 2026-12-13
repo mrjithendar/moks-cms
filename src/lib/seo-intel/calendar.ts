@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { site } from "@/config/site";
+import { syncCalendarStatus } from "../editorial/calendar-status";
 import { validTimeZone, zonedParts } from "../editorial/zoned";
 import { createPost, type Actor } from "../posts";
 import { loadArticles } from "./data";
@@ -20,6 +21,7 @@ import { addDays, isDay } from "./sqlutil";
  * writes), improving that draft, and scheduling it. "published" is never set by hand: it follows the linked post.
  * Deleting an item hides it (status "dropped") and keeps its fingerprint, so the suggestion engine does not add it
  * again. The stored `status` column keeps its old values for this reason and for history; the UI reads `phase`.
+ * Since D-188 that status never contradicts the item's pipeline state (lib/editorial/calendar-status.ts).
  * Scheduling the post itself is calendar-schedule.ts (a person's action) or the editorial pipeline under the admin's
  * publishing policy (lib/editorial/pipeline.ts, D-148), which also keeps each item's pipeline state and history.
  */
@@ -278,6 +280,8 @@ export async function reconcileCalendar(itemId?: string) {
     ) m
     where c.id = m.item_id`);
   await syncPublished(itemId);
+  // D-188: a status that contradicts the pipeline state (a writer that set it without moving the state) follows it.
+  await syncCalendarStatus(db, itemId ? sql`c.id = ${itemId}` : undefined);
 }
 
 const SELECT_ITEM_SQL = sql`

@@ -7,6 +7,7 @@ import { log } from "../log";
 import { recordEditorialTransition } from "../metrics";
 import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
+import { syncCalendarStatus } from "./calendar-status";
 import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
 import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
 import { IMAGES_HELD_NOTE, workHalted } from "./policy";
@@ -107,9 +108,14 @@ export const publishBackoffMs = (attempts: number) => BACKOFF_BASE_MS * 2 ** Mat
 
 type MoveOpts = { note?: string | null; actor: string; detail?: Record<string, unknown>; from?: readonly PipelineState[]; db?: Db };
 
+/** The stored status follows the pipeline state (D-188, calendar-status.ts); never fails the move. */
+const followStatus = (db: Db, id: string) =>
+  syncCalendarStatus(db, sql`c.id = ${id}`).catch((err) => log.warn("editorial status not updated", { operation: "editorial_status", err }));
+
 /**
  * Move an item to `state` and record the change in its history. With `from`, only when the item is in one of those
  * states (returns false otherwise). Moving to the state it is already in only updates the note (no history row).
+ * Either way the stored `status` is corrected when it contradicts the state (D-188).
  */
 export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): Promise<boolean> {
   const db = opts.db ?? (await getDb());
@@ -119,6 +125,7 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
   const note = opts.note === undefined ? null : opts.note;
   if (cur.pipeline_state === state) {
     if ((cur.pipeline_note ?? null) !== note) await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${note} where id = ${id} and pipeline_state = ${state}`);
+    await followStatus(db, id);
     return true;
   }
   const moved = rowsOf<{ id: string }>(
@@ -130,6 +137,7 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
   await db.execute(sql`
     insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
     values (${id}, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb)`);
+  await followStatus(db, id);
   log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
   recordEditorialTransition(state);
   // The five lifecycle fields follow (D-181, lifecycle.ts); never fails the move.

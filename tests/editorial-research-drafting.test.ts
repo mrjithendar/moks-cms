@@ -339,6 +339,35 @@ describe("a failed lab check keeps a research draft from being scheduled", () =>
     expect(st!.pipeline_note).toContain("The draft has 1 fact-check error(s).");
     expect(rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${postId}`))[0]!.status).toBe("draft");
   });
+
+  // D-188: live drafts failed on `sources.0.publisher: Too small` (a web source that names no publisher), not on facts.
+  const NO_PUBLISHER = [
+    { title: "Certificate resource", url: DOC, publisher: "" },
+    { title: "Renewal notes", url: "https://example.org/renewal", publisher: "  " },
+  ];
+  async function validating(flags: unknown[]) {
+    const { id, postId, draftId } = await drafted();
+    await db.execute(sql`update seo_drafts set flags = ${JSON.stringify(flags)}::jsonb where id = ${draftId}`);
+    const [m] = await db.insert(schema.media).values({ filename: "cover.png", contentType: "image/png", storageKey: "test/cover.png", storageBackend: "r2", sizeBytes: 1000, width: 1536, height: 1024, alt: "A certificate timeline" }).returning();
+    await db.execute(sql`update post set featured_image = ${JSON.stringify({ src: `/media/${m!.id}/cover.png`, alt: "A certificate timeline", width: 1536, height: 1024 })}::jsonb, sources = ${JSON.stringify(NO_PUBLISHER)}::jsonb where id = ${postId}`);
+    await db.execute(sql`update seo_editorial_calendar set pipeline_state = 'images_generated', status = 'in_review' where id = ${id}`);
+    await pipeline.editorialTick(NOW);
+    return rowsOf<{ pipeline_state: string; pipeline_note: string | null; status: string }>(await db.execute(sql`select pipeline_state, pipeline_note, status from seo_editorial_calendar where id = ${id}`))[0]!;
+  }
+
+  it("validates a draft whose sources name no publisher (an empty publisher is valid data)", async () => {
+    const st = await validating([]);
+    expect(st.pipeline_note ?? "").not.toMatch(/publisher/);
+    expect(st).toMatchObject({ pipeline_state: "content_validated", status: "in_review" });
+  });
+
+  it("still stops at validation_failed on a real fact-check error when the sources name no publisher", async () => {
+    const st = await validating([{ code: "needs_fact_check", severity: "error", message: "cert-manager renews at 90 days: contradicted by the docs" }]);
+    expect(st.pipeline_state).toBe("validation_failed");
+    expect(st.pipeline_note).toContain("The draft has 1 fact-check error(s).");
+    expect(st.pipeline_note).not.toMatch(/publisher/);
+    expect(st.status).toBe("drafting"); // D-188: not "in_review" while validation failed
+  });
 });
 
 describe("alt text and the image plan (pure)", () => {
