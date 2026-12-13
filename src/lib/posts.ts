@@ -624,13 +624,14 @@ export async function publishDuePosts(now = new Date()): Promise<string[]> {
   return published;
 }
 
-/** Move to the trash: hidden from readers and lists, restorable. */
+/** Move to the trash: hidden from readers and lists, restorable. Its calendar item and topic go with it (D-220). */
 export async function trashPost(actor: Actor, id: string): Promise<void> {
   const row = await getPostRow(actor, id);
   if (row.deletedAt) return;
   const db = await getDb();
   const [after] = await db.update(schema.post).set({ deletedAt: new Date(), version: row.version + 1 }).where(eq(schema.post.id, id)).returning();
   await audit(actor, "post.trash", id, { slug: row.slug });
+  await (await import("./editorial/trash")).afterPostTrashed(id, actor);
   await afterChange(row, after ?? null);
 }
 
@@ -640,6 +641,7 @@ export async function restorePost(actor: Actor, id: string): Promise<void> {
   const db = await getDb();
   const [after] = await db.update(schema.post).set({ deletedAt: null, version: row.version + 1 }).where(eq(schema.post.id, id)).returning();
   await audit(actor, "post.restore", id, { slug: row.slug });
+  await (await import("./editorial/trash")).afterPostRestored(id, actor); // its calendar item and topic come back (D-220)
   await afterChange(null, after ?? null);
 }
 
@@ -648,6 +650,7 @@ export async function deletePostPermanently(actor: Actor, id: string): Promise<v
   const row = await getPostRow(actor, id);
   if (!row.deletedAt) throw new PostError("Move the post to the trash first.", 409);
   const db = await getDb();
+  await (await import("./editorial/trash")).beforePostDeletedForever(id, actor); // its calendar item and topic are deleted too (D-220)
   await db.delete(schema.post).where(eq(schema.post.id, id));
   // Other posts must not keep naming it: every later edit of theirs would be refused.
   const ref = `${row.collection}/${row.slug}`;

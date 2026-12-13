@@ -14,14 +14,14 @@ const APPLIES: Record<"validate" | "reject" | "delete" | "schedule", (t: TopicRo
   // Not valid yet, or invalid (a rejected invalid topic is restored first, like Edit → Save and validate again).
   validate: (t) => (t.status === "new" && t.validationStatus !== "valid") || (t.status === "rejected" && t.validationStatus === "invalid"),
   reject: (t) => t.status === "new",
-  delete: (t) => t.stage !== "published" && t.stage !== "archived",
+  delete: (t) => t.stage !== "trashed", // D-220: to the trash, published ones too
   schedule: (t) => t.status === "new" && t.validationStatus === "valid" && !t.calendarId,
 };
 
 /**
  * POST /api/admin/editorial/topics/bulk { action, ids } — Topics → bulk actions (D-213, KAN-63) on up to 100 selected
- * topics: `validate` (validate_calendar_topic_flow, 20 per run), `reject`, `delete` (as Topics → Delete: never a
- * published topic) and `schedule` (schedule_topic_flow ranks the valid ones and gives them dates, 20 per run). Each
+ * topics: `validate` (validate_calendar_topic_flow, 20 per run), `reject`, `delete` (as Topics → Delete: to the
+ * trash with its calendar item and article, D-220) and `schedule` (schedule_topic_flow ranks the valid ones and gives them dates, 20 per run). Each
  * topic's own change is audited where it happens; this records the batch.
  */
 export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx) => {

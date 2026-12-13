@@ -5,6 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { decideTopic } from "@/lib/editorial/ranking";
 import { archiveTopic, deleteTopic } from "@/lib/editorial/topic-lifecycle";
 import { editTopic, vouchForTopic } from "@/lib/editorial/topic-flows";
+import { deleteTopicForever, restoreTopic } from "@/lib/editorial/trash";
 import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 
@@ -21,15 +22,16 @@ export const dynamic = "force-dynamic";
  *   `override`, so it is scheduled and drafted now) or `save` (only the words).
  * `check` and `select` are the old names of `validate` and `schedule`.
  * D-213 (KAN-63, Topics lists every topic): `edit` also takes `keyword` (the target keyword), `category` and `angle`;
- * `delete` hides the topic for good and takes its calendar item with it as the calendar's Delete does (never a
- * published one); `archive` / `unarchive` put a published topic away from the lists or back. Date changes and
+ * `delete` (D-220, KAN-106) moves the topic to the trash with its calendar item and its article, draft or published;
+ * `untrash` brings all three back and `delete_forever` deletes all three for good (lib/editorial/trash.ts);
+ * `archive` / `unarchive` put a published topic away from the lists or back. Date changes and
  * regenerating a draft go through the calendar item's own routes (/api/admin/seo/calendar/{calendarId}/…).
  */
 export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, rate: { max: 60, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Topic not found.", 404, "not_found");
   const b = parse(
     z.object({
-      action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit", "delete", "archive", "unarchive"]),
+      action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit", "delete", "untrash", "delete_forever", "archive", "unarchive"]),
       reason: z.string().trim().max(300).default(""),
       title: z.string().trim().min(5).max(200).optional(),
       description: z.string().trim().max(2000).default(""),
@@ -44,6 +46,16 @@ export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, r
     const r = await deleteTopic(id, ctx.actor);
     await ctx.audit("topic.delete", id, r);
     return json(r);
+  }
+  if (b.action === "untrash") {
+    await restoreTopic(id, ctx.actor);
+    await ctx.audit("topic.untrash", id, {});
+    return json({ ok: true });
+  }
+  if (b.action === "delete_forever") {
+    await deleteTopicForever(id, ctx.actor);
+    await ctx.audit("topic.delete_forever", id, {});
+    return json({ ok: true });
   }
   if (b.action === "archive" || b.action === "unarchive") {
     await archiveTopic(id, b.action === "archive", ctx.actor);

@@ -138,34 +138,39 @@ describe("the list", () => {
 });
 
 describe("delete and archive", () => {
-  it("deletes a topic on the calendar with its item (drafts closed, never-live post trashed); discovery never brings it back", async () => {
+  it("deletes a topic on the calendar into the trash with its item and its post (D-220); discovery never brings it back", async () => {
     const [id] = await seed(1);
     const { itemId, postId } = await onCalendar(id!, TITLES[0]!, "article_drafted", { post: true });
     const r = await life.deleteTopic(id!, admin);
-    expect(r).toMatchObject({ deleted: true, calendarId: itemId, trashedPostId: postId, unscheduled: false });
-    expect(await topicStatus(id!)).toBe("deleted");
-    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from seo_editorial_calendar where id = ${itemId}`))[0]!.status).toBe("dropped");
+    expect(r).toMatchObject({ deleted: true, trashed: true, calendarId: itemId, postId, unscheduled: false });
+    expect(await topicStatus(id!)).toBe("trashed");
+    const [c] = rowsOf<{ status: string; trashed: boolean }>(await db.execute(sql`select status, trashed_at is not null as trashed from seo_editorial_calendar where id = ${itemId}`));
+    expect(c).toMatchObject({ status: "dropped", trashed: true });
     expect((await db.select().from(schema.post).where(eq(schema.post.id, postId!)))[0]!.deletedAt).toEqual(expect.any(Date));
-    expect((await life.listTopics()).total).toBe(0);
-    // Found again by the next discovery run: it stays deleted.
+    expect((await life.listTopics()).total).toBe(0); // All leaves the trash out
+    expect((await life.listTopics({ status: "trash" })).rows.map((x) => x.id)).toEqual([id]);
+    // Found again by the next discovery run: it stays in the trash.
     const again = await discovery.saveCandidates({ runId: "disc-2", candidates: [{ title: TITLES[0]!, summary: "Again", keywords: [], timeSensitive: false, sources: [{ kind: "news", ref: "c0-again", url: "https://example.org/again" }], signals: {} }] });
     expect(again.createdIds).toEqual([]);
-    expect(await topicStatus(id!)).toBe("deleted");
+    expect(await topicStatus(id!)).toBe("trashed");
     const [a] = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where target = ${id!} order by created_at desc limit 1`));
-    expect(a?.action).toBe("editorial.topic.delete");
+    expect(a?.action).toBe("editorial.trash");
+    await expect(life.deleteTopic(id!, admin)).rejects.toMatchObject({ status: 409 }); // already in the trash
   });
 
-  it("deletes a topic not on the calendar; refuses a published one, which can be archived and unarchived", async () => {
+  it("deletes a topic not on the calendar, and a published one with its article; archive still works", async () => {
     const [plain, published] = await seed(2);
-    expect(await life.deleteTopic(plain!, admin)).toEqual({ deleted: true, calendarId: null });
-    await onCalendar(published!, TITLES[1]!, "published", { post: true });
-    await expect(life.deleteTopic(published!, admin)).rejects.toMatchObject({ status: 409 });
+    expect(await life.deleteTopic(plain!, admin)).toMatchObject({ deleted: true, trashed: true, calendarId: null, postId: null });
+    expect(await topicStatus(plain!)).toBe("trashed");
+    const { postId } = await onCalendar(published!, TITLES[1]!, "published", { post: true });
     await life.archiveTopic(published!, true, admin);
     expect((await life.listTopics({ status: "archived" })).rows.map((r) => r.id)).toEqual([published]);
-    await expect(life.deleteTopic(published!, admin)).rejects.toMatchObject({ status: 409 });
     await life.archiveTopic(published!, false, admin);
     expect((await life.listTopics({ status: "published" })).rows.map((r) => r.id)).toEqual([published]);
-    await expect(life.archiveTopic(plain!, true, admin)).rejects.toMatchObject({ status: 404 }); // deleted: gone
+    expect(await life.deleteTopic(published!, admin)).toMatchObject({ deleted: true, postId });
+    expect(await topicStatus(published!)).toBe("trashed");
+    expect((await db.select().from(schema.post).where(eq(schema.post.id, postId!)))[0]!.deletedAt).toEqual(expect.any(Date));
+    await expect(life.archiveTopic(plain!, true, admin)).rejects.toMatchObject({ status: 409 }); // in the trash: not published
   });
 });
 
@@ -188,7 +193,7 @@ describe("routes", () => {
     expect(t).toMatchObject({ category: "kubernetes", angle: "A checklist", title: "Kubernetes 1.36 volume plugin migration guide" });
     expect((await life.readTopics({ ids: [id!] })).rows[0]!.keywords).toEqual(["kubernetes csi migration", "kubernetes"]);
     expect((await post(ONE, { action: "delete" }, { id: id! })).body).toMatchObject({ deleted: true });
-    expect(await topicStatus(id!)).toBe("deleted");
+    expect(await topicStatus(id!)).toBe("trashed");
   });
 
   it("bulk: validates (restoring invalid ones), schedules only valid ones, rejects and deletes, skipping what does not apply", async () => {
@@ -205,12 +210,13 @@ describe("routes", () => {
     const s = await post(BULK, { action: "schedule", ids });
     expect(s.body).toMatchObject({ done: 1, skipped: 4 });
     expect(kickoff).toHaveBeenLastCalledWith("schedule_topic_flow", expect.objectContaining({ candidate_ids: [ids[2]] }));
-    const d = await post(BULK, { action: "delete", ids: [ids[3]!, ids[4]!] });
-    expect(d.body).toMatchObject({ done: 1, skipped: 1 }); // the published one is skipped
-    expect(await topicStatus(ids[4]!)).toBe("deleted");
-    expect(await topicStatus(ids[3]!)).toBe("scheduled");
     const none = await post(BULK, { action: "schedule", ids: [ids[3]!] });
     expect(none.status).toBe(409);
+    const d = await post(BULK, { action: "delete", ids: [ids[3]!, ids[4]!] });
+    expect(d.body).toMatchObject({ done: 2, skipped: 0 }); // a published topic goes to the trash with its article (D-220)
+    expect([await topicStatus(ids[3]!), await topicStatus(ids[4]!)]).toEqual(["trashed", "trashed"]);
+    const twice = await post(BULK, { action: "delete", ids: [ids[4]!] });
+    expect(twice.body).toMatchObject({ done: 0, skipped: 1 }); // already in the trash: skipped
   });
 });
 

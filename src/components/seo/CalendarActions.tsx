@@ -112,7 +112,7 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
           </span>
         )}
         <span className="flex-1" />
-        <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={item.postId ? "Delete this item from the calendar? Its draft post goes to the trash in Posts (you can restore it there) and its open drafts are closed. A published post is kept." : "Delete this item from the calendar?"} />
+        <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={item.postId ? "Move this item to the trash? Its topic and its article go too; a published article leaves the site until restored (Topics → More → Trash, or Posts → Trash)." : "Move this item and its topic to the trash? Restore from Topics → More → Trash."} />
       </div>
 
       {improving && (
