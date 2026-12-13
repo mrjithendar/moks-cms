@@ -184,3 +184,92 @@ describe("the same article pushed again", () => {
     expect((await posts.listPosts(ADMIN, { status: "draft" })).map((x) => x.id)).toContain(created.id);
   });
 });
+
+describe("the lab check of an article pushed from Git (D-201)", () => {
+  const MARKED = `${BODY}\n## Check it\n\n\`\`\`bash verify="sandbox"\nkubectl get certificate -A\n\`\`\`\n`;
+  const CLEAN = MARKED.replace(' verify="sandbox"', "");
+  const draftRow = async (id: string) => rowsOf<{ flags: { code: string; severity: string; message: string; source?: string }[]; document: { lab: import("@/lib/editorial/git-import").GitLab } }>(await db.execute(sql`select flags, document from seo_drafts where id = ${id}`))[0]!;
+  const report = (draftId: string, runId: string, flags: { claim: string; reason: string; severity: string }[], body = CLEAN) => ({ draftId, runId, body, flags, detail: { verified: 0, failed: flags.length } });
+  const issues = async (postId: string, calendarId: string) => (await import("@/lib/editorial/eligibility")).contentIssues(db, postId, calendarId);
+
+  it("hands the body to the first run that asks, once; any other draft gets nothing", async () => {
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    expect((await draftRow(draftId)).document.lab).toMatchObject({ status: "pending" });
+    expect(await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" })).toMatchObject({ lab: true, body: MARKED });
+    expect(await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-2" })).toEqual({ lab: false });
+    expect(await git.gitLabSourceCallback(calendarId, { draftId: crypto.randomUUID(), runId: "run-1" })).toEqual({ lab: false });
+    await git.gitLabReportCallback(calendarId, report(draftId, "run-1", []));
+    expect(await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" })).toEqual({ lab: false });
+  });
+
+  it("keeps a failed command as an error that stops validation, and saves the body without the lab's attributes", async () => {
+    const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    // A report from a run that did not take the check changes nothing.
+    expect(await git.gitLabReportCallback(calendarId, report(draftId, "run-x", [{ claim: "x", reason: "y", severity: "error" }]))).toMatchObject({ ignored: true });
+    const r = await git.gitLabReportCallback(calendarId, report(draftId, "run-1", [{ claim: "kubectl get certificate -A", reason: "exit 1: no matches for kind Certificate", severity: "error" }]));
+    expect(r).toMatchObject({ ok: true, bodyUpdated: true, errors: 1 });
+    const d = await draftRow(draftId);
+    expect(d.document.lab).toMatchObject({ status: "done", runId: "run-1", detail: { failed: 1 } });
+    expect(d.flags).toEqual([{ code: "needs_fact_check", severity: "error", message: "kubectl get certificate -A: exit 1: no matches for kind Certificate", source: "lab" }]);
+    expect(rowsOf<{ body: string }>(await db.execute(sql`select body from post where id = ${postId}`))[0]!.body).toBe(CLEAN);
+    expect((await issues(postId, calendarId)).join(" ")).toMatch(/fact-check|error/i);
+  });
+
+  it("leaves the body as it is when the post was edited while the commands ran", async () => {
+    const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    await db.execute(sql`update post set version = version + 1 where id = ${postId}`);
+    expect(await git.gitLabReportCallback(calendarId, report(draftId, "run-1", []))).toMatchObject({ bodyUpdated: false });
+    expect((await draftRow(draftId)).document.lab.status).toBe("done");
+  });
+
+  it("holds the images while the check runs; a run that ended without it leaves a warning and the item goes on", async () => {
+    const { calendarId, draftId } = await pushed();
+    const runId = crypto.randomUUID();
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, inputs, started_at, triggered_by)
+      values (${runId}::uuid, 'add_images_to_draft_flow', ${calendarId}, 'running', ${JSON.stringify({ calendar_id: calendarId, draft_id: draftId })}::jsonb, now(), 'manual')`);
+    expect(await git.gitLabWait(db, draftId, 60_000)).toMatch(/lab check/);
+    await db.execute(sql`update seo_flow_runs set status = 'failed' where run_id = ${runId}::uuid`);
+    expect(await git.gitLabWait(db, draftId, 60_000)).toBeNull();
+    const d = await draftRow(draftId);
+    expect(d.document.lab).toMatchObject({ status: "not_run", note: expect.stringMatching(/ended \(failed\)/) });
+    expect(d.flags).toEqual([expect.objectContaining({ code: "lab_not_run", severity: "warning", source: "lab" })]);
+    // With no run at all it waits out the grace period, then goes on the same way.
+    const other = await pushed("another-article", mdx("another-article"));
+    expect(await git.gitLabWait(db, other.draftId, 60_000)).toMatch(/lab check/);
+    expect(await git.gitLabWait(db, other.draftId, 0)).toBeNull();
+    expect((await draftRow(other.draftId)).document.lab.status).toBe("not_run");
+  });
+
+  it("the editorial tick waits for it before placing the images", async () => {
+    const { calendarId, draftId } = await pushed();
+    await pipeline.editorialTick();
+    expect((await item(calendarId)).pipeline_state).toBe("article_drafted");
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_draft_images where draft_id = ${draftId}`))[0]!.n).toBe(0);
+    const [n] = rowsOf<{ note: string | null }>(await db.execute(sql`select pipeline_note as note from seo_editorial_calendar where id = ${calendarId}`));
+    expect(n!.note).toMatch(/lab check/);
+  });
+
+  it("runs again when the article is pushed again: the last check's flags go and its images flow starts again", async () => {
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    await git.gitLabReportCallback(calendarId, report(draftId, "run-1", [{ claim: "kubectl get certificate -A", reason: "exit 1", severity: "error" }]));
+    await pipeline.moveTo(calendarId, "validation_failed", { actor: "test", db });
+    kickoffs = [];
+    await pushPostFile(AUTH, "blog", "cert-manager-rotation", mdx("cert-manager-rotation", MARKED.replace("fails quietly", "fails without a sound")));
+    const d = await draftRow(draftId);
+    expect(d.flags).toEqual([]);
+    expect(d.document.lab).toMatchObject({ status: "pending" });
+    expect(d.document.lab.runId).toBeUndefined();
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/add_images_to_draft_flow/kickoff"]);
+    expect(await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-2" })).toMatchObject({ lab: true });
+  });
+});
+
+describe("the lab callbacks refuse bad requests", () => {
+  it("answers 400 for a bad calendar id and 404 for a report on a draft that is not a Git article's", async () => {
+    await expect(git.gitLabSourceCallback("nope", {})).rejects.toMatchObject({ status: 400 });
+    await expect(git.gitLabReportCallback(crypto.randomUUID(), { draftId: crypto.randomUUID(), body: "x" })).rejects.toMatchObject({ status: 404 });
+  });
+});

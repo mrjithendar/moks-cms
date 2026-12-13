@@ -28,6 +28,5 @@
 - **Not changed.** A draft pushed before this release has no calendar item and stays a plain draft. No migration: the
   calendar already had a source (`brief.source`). If the calendar item cannot be made, the post is saved as a plain
   draft and the answer carries a warning.
-- **Follow-ups.** The lab check of marked commands (`lab_verify`) runs inside draft_topic_flow, so a Git article's
-  marked commands are not run yet (KAN-45 follow-up, agent change). jithendar.com's `push-content.py` prints the
-  calendar state.
+- **Follow-ups.** The lab check of a Git article's marked commands: done in D-201. jithendar.com's `push-content.py`
+  prints the calendar state.

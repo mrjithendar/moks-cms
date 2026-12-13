@@ -257,7 +257,7 @@ export type CrewNote = Note & { resolved?: Resolved };
  */
 export async function crewNotesForPost(postId: string): Promise<{ flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null } | null> {
   const db = await getDb();
-  const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind = 'new_article' and calendar_id is not null order by created_at desc limit 1`));
+  const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind in ('new_article', 'git_import') and calendar_id is not null order by created_at desc limit 1`));
   if (!d) return null;
   const flags = ((typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (CrewNote & { code?: string })[] | null) ?? [];
   const doc = asObj(d.document) ?? {};

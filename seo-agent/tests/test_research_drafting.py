@@ -521,6 +521,38 @@ async def test_a_failed_cover_is_reported_and_the_run_still_ends() -> None:
     assert outcome_of([{"assetType": "featured_image", "status": "inserted"}, {"assetType": "supporting_illustration", "status": "failed"}]) == "images_partial"
 
 
+async def test_an_article_pushed_from_git_has_its_marked_commands_run_before_its_images() -> None:
+    """D-201 (KAN-45): the author wrote it, so no draft_topic_flow ran its lab check; the images flow runs it first."""
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}])
+    web.git_lab_body = '## Check\n\n```bash verify="sandbox"\nsshd -t\n```\n\n```bash verify="sandbox"\nsshd --bad\n```\n'
+
+    async def fake_lab(blk: Any) -> dict[str, Any]:
+        if "--bad" in blk.command:
+            return {"exit_code": 2, "stdout": "", "stderr": "unknown flag --bad"}
+        return {"exit_code": 0, "stdout": "ok", "stderr": ""}
+
+    c = container(web, Agents(), lab_verification_enabled=True)
+    c.deps.extra["lab_run"] = fake_lab
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_ready"
+    names = [n for n, _ in web.calls if n in ("git_lab_source", "git_lab_report", "plan_images")]
+    assert names == ["git_lab_source", "git_lab_report", "plan_images"]  # the lab first, then the images
+    [report] = web.git_lab_reports
+    assert report["draftId"] == DRAFT and 'verify="' not in report["body"]
+    assert [f["severity"] for f in report["flags"]] == ["error"] and "unknown flag --bad" in report["flags"][0]["reason"]
+    assert report["detail"]["verified"] == 1 and report["detail"]["failed"] == 1
+
+
+async def test_a_draft_that_is_not_from_git_has_no_lab_step_in_the_images_flow() -> None:
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}])
+    c = container(web, Agents())
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["outputs"]["outcome"] == "images_ready" and not web.git_lab_reports
+    assert [n for n, _ in web.calls if n.startswith("git_lab")] == ["git_lab_source"]
+
+
 async def test_paused_with_images_stopped_plans_nothing_and_ends_held() -> None:
     web = BriefWeb(images_held=True)
     c = container(web, Agents())

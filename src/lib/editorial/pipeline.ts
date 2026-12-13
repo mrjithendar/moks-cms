@@ -274,7 +274,7 @@ const readySelect = () => sql`
     exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating') as generating,
     exists (select 1 from seo_quality_runs q where q.calendar_id = c.id and q.post_id = c.post_id and q.approved_at is not null) as quality_approved,
     coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
-      where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
+      where d.id = (select id from seo_drafts where calendar_id = c.id and kind in ('new_article', 'git_import') order by created_at desc limit 1)
         and ${blockingFlag}), 0) as agent_errors
   from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null`;
 
@@ -350,6 +350,9 @@ export const IMAGES_FLOW_GRACE_MS = 10 * 60_000;
 async function checkDraftImages(db: Db, item: Pick<ReadyRow, "id" | "post_id">, draft: { id: string; fresh: boolean }, opts: { start?: boolean } = {}): Promise<void> {
   const start = opts.start ?? true;
   const { draftImagesNote, listDraftImages, planDraftImages, settleDraftImages } = await import("./draft-images");
+  // An article pushed from Git: its marked commands run in the lab before its images are placed (D-201).
+  const lab = await (await import("./git-import")).gitLabWait(db, draft.id, IMAGES_FLOW_GRACE_MS);
+  if (lab) return noteOn(db, item.id, lab);
   if (!(await listDraftImages(item.id, draft.id, db)).length) {
     const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
     if (!start && !cover?.featured) return noteOn(db, item.id, IMAGES_HELD_NOTE);
