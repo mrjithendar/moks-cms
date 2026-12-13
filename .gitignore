@@ -1,5 +1,5 @@
 # Dependencies, build output and local state
-node_modules/
+node_modules
 .next/
 out/
 coverage/
