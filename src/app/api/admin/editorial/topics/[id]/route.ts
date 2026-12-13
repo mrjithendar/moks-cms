@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { decideTopic } from "@/lib/editorial/ranking";
+import { archiveTopic, deleteTopic } from "@/lib/editorial/topic-lifecycle";
 import { editTopic, vouchForTopic } from "@/lib/editorial/topic-flows";
 import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
@@ -19,22 +20,39 @@ export const dynamic = "force-dynamic";
  *   `validate` (back to new and validated now; valid → scheduled and drafted at once), `valid` (Mark valid: as
  *   `override`, so it is scheduled and drafted now) or `save` (only the words).
  * `check` and `select` are the old names of `validate` and `schedule`.
+ * D-213 (KAN-63, Topics lists every topic): `edit` also takes `keyword` (the target keyword), `category` and `angle`;
+ * `delete` hides the topic for good and takes its calendar item with it as the calendar's Delete does (never a
+ * published one); `archive` / `unarchive` put a published topic away from the lists or back. Date changes and
+ * regenerating a draft go through the calendar item's own routes (/api/admin/seo/calendar/{calendarId}/…).
  */
 export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, rate: { max: 60, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Topic not found.", 404, "not_found");
   const b = parse(
     z.object({
-      action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit"]),
+      action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit", "delete", "archive", "unarchive"]),
       reason: z.string().trim().max(300).default(""),
       title: z.string().trim().min(5).max(200).optional(),
       description: z.string().trim().max(2000).default(""),
       then: z.enum(["validate", "valid", "save"]).default("validate"),
+      keyword: z.string().trim().max(120).optional(),
+      category: z.union([z.string().trim().max(60), z.null()]).optional(),
+      angle: z.string().trim().max(300).optional(),
     }),
     ctx.body ?? {},
   );
+  if (b.action === "delete") {
+    const r = await deleteTopic(id, ctx.actor);
+    await ctx.audit("topic.delete", id, r);
+    return json(r);
+  }
+  if (b.action === "archive" || b.action === "unarchive") {
+    await archiveTopic(id, b.action === "archive", ctx.actor);
+    await ctx.audit(`topic.${b.action}`, id, {});
+    return json({ ok: true });
+  }
   if (b.action === "edit") {
     if (!b.title) throw new SeoApiError("A title of at least 5 characters is needed.", 400, "invalid");
-    await editTopic(id, { title: b.title, description: b.description }, { id: ctx.actor.id, label: ctx.actor.label }, { revalidate: b.then === "validate" });
+    await editTopic(id, { title: b.title, description: b.description, keyword: b.keyword, category: b.category, angle: b.angle }, { id: ctx.actor.id, label: ctx.actor.label }, { revalidate: b.then === "validate" });
     if (b.then === "save") return json({ ok: true });
   }
   const action = b.action === "edit" ? (b.then === "valid" ? "override" : "validate") : b.action === "check" ? "validate" : b.action === "select" ? "schedule" : b.action;

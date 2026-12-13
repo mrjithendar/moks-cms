@@ -685,6 +685,9 @@ export type TopicCandidate = {
   title: string;
   summary: string;
   status: string;
+  /** Search queries the topic is about; the first is its target keyword once a person set one (KAN-63). */
+  keywords: string[];
+  category: string | null;
   timeSensitive: boolean;
   sources: z.output<typeof sourceSchema>[];
   signals: Record<string, unknown>;
@@ -726,11 +729,18 @@ export async function listCandidates(opts: { status?: string; validationStatus?:
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`select * from seo_topic_candidates ${where.length ? sql`where ${sql.join(where, sql` and `)}` : sql``} order by last_seen_at desc limit ${opts.limit ?? 200}`),
   );
-  return rows.map((r) => ({
+  return rows.map(candidateOf);
+}
+
+/** One seo_topic_candidates row as a TopicCandidate (also used by Topics, lib/editorial/topic-lifecycle.ts). */
+export function candidateOf(r: Record<string, unknown>): TopicCandidate {
+  return {
     id: String(r.id),
     title: String(r.title),
     summary: String(r.summary ?? ""),
     status: String(r.status),
+    keywords: Array.isArray(r.keywords) ? (r.keywords as string[]) : typeof r.keywords === "string" ? r.keywords.replace(/^\{|\}$/g, "").split(",").map((k) => k.replace(/^"|"$/g, "")).filter(Boolean) : [],
+    category: (r.category as string | null) ?? null,
     timeSensitive: Boolean(r.time_sensitive),
     sources: (Array.isArray(r.sources) ? r.sources : []) as z.output<typeof sourceSchema>[],
     signals: (r.signals ?? {}) as Record<string, unknown>,
@@ -752,5 +762,5 @@ export async function listCandidates(opts: { status?: string; validationStatus?:
     validationError: (r.validation_error as string | null) ?? null,
     validationEvidence: (Array.isArray(r.validation_evidence) ? r.validation_evidence : []) as TopicCandidate["validationEvidence"],
     scheduledFor: r.scheduled_for ? new Date(String(r.scheduled_for)).toISOString() : null,
-  }));
+  };
 }

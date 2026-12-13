@@ -510,7 +510,7 @@ export async function addManualTopic(
  * with `revalidate`, sends it back to be validated (new, attempts reset). The words found first are kept once in
  * signals.edited.original; the validator's improved title and description are cleared so the person's words show.
  */
-export async function editTopic(id: string, input: { title: string; description: string }, actor: { id: string | null; label: string }, opts: { revalidate?: boolean } = {}, now = new Date()): Promise<void> {
+export async function editTopic(id: string, input: { title: string; description: string; keyword?: string; category?: string | null; angle?: string }, actor: { id: string | null; label: string }, opts: { revalidate?: boolean } = {}, now = new Date()): Promise<void> {
   const db = await getDb();
   const lease = new Date(now.getTime() - VALIDATION_LEASE_MINUTES * 60_000).toISOString();
   const [t] = rowsOf<{ title: string; summary: string; signals: Record<string, unknown> | null; status: string; validation_claimed_by: string | null; validation_claimed_at: string | null }>(
@@ -521,15 +521,20 @@ export async function editTopic(id: string, input: { title: string; description:
   if (t.validation_claimed_by && t.validation_claimed_at && new Date(t.validation_claimed_at).toISOString() >= lease) throw new CallbackError("A validation run is looking at this topic now: try again when it has finished.", 409, "conflict");
   const prev = (t.signals?.edited ?? null) as { original?: { title: string; summary: string } } | null;
   const edited = { by: actor.label, at: now.toISOString(), original: prev?.original ?? { title: t.title, summary: t.summary } };
+  // D-213 (KAN-63): the target keyword goes first in keywords (the rest are kept); category and angle when given.
+  const keyword = input.keyword?.trim().toLowerCase() || null;
   const done = rowsOf<{ id: string }>(
     await db.execute(sql`
       update seo_topic_candidates set title = ${input.title}, summary = ${input.description}, improved_title = null, improved_description = null,
+        ${keyword ? sql`keywords = array_prepend(${keyword}::text, array_remove(coalesce(keywords, '{}'::text[]), ${keyword}::text)),` : sql``}
+        ${input.category !== undefined ? sql`category = ${input.category || null},` : sql``}
+        ${input.angle !== undefined ? sql`angle = ${input.angle.trim() || null},` : sql``}
         signals = jsonb_set(coalesce(signals, '{}'::jsonb), '{edited}', ${JSON.stringify(edited)}::jsonb), updated_at = now()
         ${opts.revalidate ? sql`, status = 'new', validation_status = 'new', validation_attempts = 0, validation_error = null, decided_at = null, validation_claimed_by = null, validation_claimed_at = null` : sql``}
       where id = ${id} and status in ('new', 'rejected', 'routed') returning id`),
   );
   if (!done.length) throw new CallbackError("This topic changed meanwhile: reload and try again.", 409, "conflict");
-  await audit({ id: actor.id, label: actor.label }, "editorial.topic.edit", id, { title: input.title, revalidate: Boolean(opts.revalidate) });
+  await audit({ id: actor.id, label: actor.label }, "editorial.topic.edit", id, { title: input.title, keyword, category: input.category ?? undefined, angle: input.angle ?? undefined, revalidate: Boolean(opts.revalidate) });
 }
 
 // --- Scheduling -----------------------------------------------------------------------------------------------------

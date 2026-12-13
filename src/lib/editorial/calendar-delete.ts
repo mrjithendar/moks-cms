@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { pushItemSoon } from "../calendars/sync";
 import { deleteItem } from "../seo-intel/calendar";
+import { holdScheduledPost } from "../seo-intel/calendar-schedule";
 import { trashPost, type Actor } from "../posts";
 
 /**
@@ -16,6 +18,7 @@ import { trashPost, type Actor } from "../posts";
  *   caller (holdScheduledPost); its publish time is still in the future, so it counts as never published.
  *
  * This module is the only editorial code that trashes a post, and only through trashPost (tests/seo-intel-cms.test.ts).
+ * removeFromCalendar is what a person's delete does (Calendar → Delete, and Topics → Delete since D-213, KAN-63).
  */
 
 export const CLOSED_REASON = "The calendar item was deleted.";
@@ -64,4 +67,16 @@ export async function deleteCalendarItem(id: string, actor: Actor, now = new Dat
   await trashPost(actor, postId);
   result.trashedPostId = postId;
   return result;
+}
+
+/**
+ * A person deletes a calendar item (the calendar's Delete, and Topics → Delete for a topic on the calendar, D-213): a
+ * post the calendar scheduled goes back to draft first, then deleteCalendarItem, then its event leaves the connected
+ * calendar. `why` is the note on the unscheduled post.
+ */
+export async function removeFromCalendar(id: string, actor: Actor, why: string): Promise<CalendarDeleteResult & { unscheduled: boolean }> {
+  const unscheduled = await holdScheduledPost(id, actor, why);
+  const removed = await deleteCalendarItem(id, actor);
+  pushItemSoon(id); // removes its event from the connected calendar
+  return { unscheduled, ...removed };
 }

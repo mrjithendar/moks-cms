@@ -27,7 +27,7 @@ export const POST = seoRoute("calendar-create", { mutating: true }, async (_req,
     throw new SeoApiError("Pick today or a future date (IST).", 400, "invalid");
   }
   const added = await addManualTopic(input, { id: ctx.actor.id, label: ctx.actor.label });
-  const topicsHref = `/admin/calendar/topics?status=${added.validationStatus === "invalid" ? "invalid" : "new"}`;
+  const topicsHref = `/admin/calendar/topics?status=${added.validationStatus === "invalid" ? "invalid" : "not_validated"}`;
   if (added.validationStatus === "invalid") return json({ ...added, href: topicsHref, message: `Not valid: ${added.reason} It is under Topics → Invalid, where you can edit it.` }, 201);
   try {
     const r = await kickoff("validate_calendar_topic_flow", { candidate_ids: [added.candidateId], actor: ctx.actor.label }, { actor: ctx.actor.label });
