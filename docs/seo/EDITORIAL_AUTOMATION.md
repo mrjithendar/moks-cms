@@ -355,6 +355,20 @@ had is dropped; a claim without a source is never verified; fewer independent so
 makes the brief `insufficient`, and the item stops with "Research insufficient: …". Every brief is kept;
 `GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history.
 
+**Web search (D-191).** Research checks → **Search the web** (`editorial_research.webSearch`, off by default) gives the
+Editorial Researcher in this flow two more tools: `web_search` (one live Google search through DataForSEO's SERP API,
+organic results, `POST /editorial/research/web-search`) and `official_site` (a vendor's or project's official site:
+the first organic result for its name that is not Wikipedia, social media, code hosting or a Q&A site, recorded as its
+registrable domain, `POST /editorial/research/official-site`). The hosts of the run's results, and its official sites,
+may then be read with `fetch_allowlisted_docs` for that run only (`POST /fetch-docs` with `runId`; still https, every
+hop checked, private addresses refused). Each search is a `seo_sync_jobs` row (`dataforseo_research`, correlation id =
+run id) with the query, results and cost, and counts against the DataForSEO monthly budget. **Web searches per
+research** (`webSearchMaxPerRun`) caps one research; empty = no cap beyond that budget. The gate: when the run searched
+the web, a page found that way counts towards the minimum only when it is official (a documentation site the crews may
+always read, or a confirmed vendor site); the topic's own sources and pages the run did not find through search count as
+before. A site's subdomains count once (developers.openai.com and openai.com are one site), and this site's own full
+URL counts as its path ("this site"), not as another site. The new_article_flow Editorial crew does not search.
+
 **Researcher output limit (D-189).** Research checks → Researcher output limit (`editorial_research.researcherMaxTokens`,
 256–64,000, default 8,192: the limit the agent always had) is the Editorial Researcher's max_tokens in this flow; the
 calendar brief carries it as `researchRules.researcherMaxTokens`. The researcher's task gets a length rule with that

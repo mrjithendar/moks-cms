@@ -328,6 +328,7 @@ async def _crew_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, metere
         on_source=lambda url, _t: fetched.append(url),
         article_id=(getattr(inp, "article_id", "") or None),
         style=getattr(inp, "style_guide", "") or "",
+        run_id=CURRENT_RUN_ID.get(),  # web_search records its searches for this flow run (D-191)
     )
     st = replace(deps.settings, crew_timeout_s=limit_s)  # this attempt's wall clock (run_crew) and per-agent time limit
     d = agent_def(spec, deps.settings, alias)

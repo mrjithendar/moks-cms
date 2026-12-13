@@ -89,6 +89,10 @@ class FakeWebApp:
     # draft images: what POST …/images/plan returns, and queued POST …/images/settle answers (then everything placed).
     research_rows: dict[str, dict[str, Any]] = field(default_factory=dict)
     research_min_sources: int = 1
+    # D-191 web research: organic results by query, official sites by vendor name, and a refusal for every search.
+    web_results: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    official_sites: dict[str, str] = field(default_factory=dict)
+    web_search_error: str | None = None
     planned_images: list[dict[str, Any]] = field(default_factory=list)
     image_settles: list[dict[str, Any]] = field(default_factory=list)
     images_held: bool = False  # the editorial calendar paused with "also stop writing and images" (D-184)
@@ -225,8 +229,8 @@ class FakeWebApp:
         self.calls.append(("gsc", topic or article_id))
         return [{"query": "kubernetes ingress tls", "impressions": 900, "clicks": 30, "position": 6.2}, {"query": "email me at bob@example.com", "impressions": 3, "clicks": 0, "position": 40}]
 
-    async def fetch_docs(self, url: str) -> dict[str, Any]:
-        self.calls.append(("fetch_docs", url))
+    async def fetch_docs(self, url: str, run_id: str | None = None) -> dict[str, Any]:
+        self.calls.append(("fetch_docs", url) if run_id is None else ("fetch_docs", url, run_id))
         if url in self.docs:
             return {"status": 200, "finalUrl": url, "title": "Docs", "body": self.docs[url]}
         return {"status": 404, "error": "not found"}
@@ -242,6 +246,21 @@ class FakeWebApp:
 
     async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
         return {"postId": ARTICLE, "title": "Rotating cert-manager certificates", "gap": "Asked on site 12 times", "outline": ["Why rotate", "How", "Verify"], "styleGuide": "STYLE", "supportingQueries": ["cert-manager renew"]}
+
+    # --- D-191 web research (src/lib/editorial/web-research.ts) -----------------------------------------------------
+
+    async def web_search(self, run_id: str, query: str) -> dict[str, Any]:
+        self.calls.append(("web_search", run_id, query))
+        if self.web_search_error:
+            from app.webapp import WebAppError
+
+            raise WebAppError(409, self.web_search_error, "disabled")
+        return {"query": query, "results": self.web_results.get(query, [])}
+
+    async def official_site(self, run_id: str, name: str) -> dict[str, Any]:
+        self.calls.append(("official_site", run_id, name))
+        site = self.official_sites.get(name)
+        return {"name": name, "site": site, "url": f"https://{site}/" if site else None, "title": name, "note": ""}
 
     # --- D-179 research briefs and draft images (src/lib/editorial/research-briefs.ts, draft-images.ts) -------------
 

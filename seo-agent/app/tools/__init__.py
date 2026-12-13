@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs"})
+ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site"})
+# Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
+# has switched web search on (Research checks); the web app refuses them otherwise.
+WEB_TOOLS = ("web_search", "official_site")
 # News Desk Crew (app/news/crew.py): read-only too. They are implemented by NewsToolContext (app/news/tools.py); a context
 # without them refuses the name, so an SEO crew can never be handed a news tool by mistake.
 NEWS_TOOLS = frozenset({"read_news_item", "fetch_allowlisted", "vector_search_site", "fact_sheet", "writing_profile", "image_profile"})
@@ -30,7 +33,9 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "gsc_queries_for_topic": "Search Console queries (28 days, aggregated) that contain the topic words. Input: a topic.",
     "gsc_queries_for_page": "Search Console queries (28 days, aggregated: clicks, impressions, CTR, position) the article being optimised ranks for. Input: anything (the article is fixed).",
     "style_guide": "The site's writing style guide. Input: anything.",
-    "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only); returns its main text, at most 12,000 characters. Input: the URL. If a host is refused, the response lists allowed_hosts so you can pick an allowlisted domain instead of guessing. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
+    "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only, plus the pages your web_search results point to when you have that tool); returns its main text, at most 12,000 characters. Input: the URL. If a host is refused, the response lists allowed_hosts so you can pick an allowlisted domain instead of guessing. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
+    "web_search": "Search Google (live, organic results: url, title, description). Input: a short query, e.g. the product and 'release notes' or 'announcement'. You may then read any result with fetch_allowlisted_docs. Each search costs money: search for what you need, not variations of it.",
+    "official_site": "Confirm the official site of a vendor or project with Google. Input: the vendor's or project's own name only (e.g. OpenAI, Kubernetes), not a product version or headline. Returns its site (e.g. openai.com): pages there count as official sources; blogs and news sites you found do not.",
 }
 
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
@@ -210,6 +215,8 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
         "gsc_queries_for_page": ctx.gsc_queries_for_page,
         "style_guide": ctx.style_guide,
         "fetch_allowlisted_docs": ctx.fetch_allowlisted_docs,
+        "web_search": ctx.web_search,
+        "official_site": ctx.official_site,
     }
     registry = {n: ToolSpec(n, TOOL_DESCRIPTIONS[n], fn) for n, fn in impl.items()}
     return [registry[n] for n in names]
@@ -232,8 +239,11 @@ class ToolContext:
     `article_id` fixes gsc_queries_for_page to the article being optimised (an agent cannot ask about another page);
     `style` is the style guide text the web app sent with the article context or brief."""
 
-    def __init__(self, web: Any, retriever: Any, docs_allowlist: tuple[str, ...], on_source: Callable[[str, str], None] | None = None, *, article_id: str | None = None, style: str = ""):
+    def __init__(self, web: Any, retriever: Any, docs_allowlist: tuple[str, ...], on_source: Callable[[str, str], None] | None = None, *, article_id: str | None = None, style: str = "", run_id: str | None = None):
         self.article_id = article_id
+        # D-191: the flow run the web searches are recorded for, and the hosts its searches opened to fetch_allowlisted_docs.
+        self.run_id = run_id
+        self.search_hosts: set[str] = set()
         self.style = style
         self.web = web
         self.retriever = retriever
@@ -293,25 +303,56 @@ class ToolContext:
         self.calls.append(("style_guide", ""))
         return data_block("style_guide", self.style[:12_000])
 
+    async def web_search(self, query: str) -> str:
+        q = " ".join(query.split())[:200]
+        self.calls.append(("web_search", q))
+        if not self.run_id:
+            return data_block("web_search_refused", {"reason": "web search needs a flow run"})
+        try:
+            r = await self.web.web_search(self.run_id, q)
+        except Exception as e:  # off, budget, limit or DataForSEO down: say why, the research goes on without it
+            return data_block("web_search_refused", {"query": q, "reason": str(getattr(e, "message", e))[:300]})
+        results = [x for x in r.get("results") or [] if isinstance(x, dict) and str(x.get("url") or "").startswith("https://")]
+        for x in results:
+            if h := (urlsplit(str(x["url"])).hostname or "").lower().removeprefix("www."):
+                self.search_hosts.add(h)
+        return data_block("web_search_results", {"query": q, "results": [{k: x.get(k) for k in ("position", "url", "title", "description")} for x in results]})
+
+    async def official_site(self, name: str) -> str:
+        n = " ".join(name.split())[:100]
+        self.calls.append(("official_site", n))
+        if not self.run_id:
+            return data_block("official_site_refused", {"reason": "web search needs a flow run"})
+        try:
+            r = await self.web.official_site(self.run_id, n)
+        except Exception as e:
+            return data_block("official_site_refused", {"name": n, "reason": str(getattr(e, "message", e))[:300]})
+        if site := str(r.get("site") or ""):
+            self.search_hosts.add(site)
+        return data_block("official_site", {k: r.get(k) for k in ("name", "site", "url", "title", "note")})
+
     async def fetch_allowlisted_docs(self, url: str) -> str:
         raw = url.strip()
         self.calls.append(("fetch_allowlisted_docs", raw))
         if raw in self._docs_cache:
             return self._docs_cache[raw]
+        allowed = self.docs_allowlist + tuple(sorted(self.search_hosts))
         try:
-            clean = check_docs_url(raw, self.docs_allowlist)
+            clean = check_docs_url(raw, allowed)
         except ToolError as e:
             if "allowlist" in str(e):  # what an admin can fix; an http:// URL or an IP literal is the agent's own mistake
                 self.refused_urls.append(raw[:300])
-            out = data_block("fetch_refused", {"url": raw[:300], "reason": str(e), "allowed_hosts": sorted(self.docs_allowlist)})
-            self._docs_cache[raw] = out
+            out = data_block("fetch_refused", {"url": raw[:300], "reason": str(e), "allowed_hosts": sorted(allowed)})
+            if not self.run_id:  # with web search a later search may open the host: the refusal is not kept for the run
+                self._docs_cache[raw] = out
             return out
         page, _, section = clean.partition("#")  # the fragment is never sent: it picks the section to read
-        r = await self.web.fetch_docs(page)
+        # A host opened by this run's web search is allowed by the web app only for this run (D-191).
+        r = await (self.web.fetch_docs(page, run_id=self.run_id) if self.search_hosts and self.run_id else self.web.fetch_docs(page))
         status, error = int(r.get("status") or 0), str(r.get("error") or "")
         if "outside the allowlist" in error:  # the web app checks every hop: a redirect left the allowlist
             self.refused_urls.append(raw[:300])
-            out = data_block("fetch_refused", {"url": raw[:300], "reason": error[:300], "allowed_hosts": sorted(self.docs_allowlist)})
+            out = data_block("fetch_refused", {"url": raw[:300], "reason": error[:300], "allowed_hosts": sorted(allowed)})
             self._docs_cache[raw] = out
             return out
         if error or status != 200:

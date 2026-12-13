@@ -18,9 +18,14 @@ import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSetting
  * app/agents/catalogue.py); the range is the one crewconfig allows an agent (seo-agent app/crews/config.py). The
  * researcher is told the limit and asked for a brief that fits; an answer cut off at it still fails the research.
  */
+/*
+ * `webSearch` (D-191, off by default) lets the Editorial Researcher in content_research_agent_flow search Google through
+ * DataForSEO and read the results (web-research.ts); only official sources found that way count towards the minimums.
+ * `webSearchMaxPerRun` caps the searches of one research; empty = no cap beyond the DataForSEO monthly budget.
+ */
 export const RESEARCH_SETTINGS_KEY = "editorial_research";
 
-export { DEFAULT_RESEARCH_SETTINGS, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, researchSettingsSchema, type ResearchSettings } from "./research-policy";
+export { DEFAULT_RESEARCH_SETTINGS, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, researchSettingsSchema, WEB_SEARCHES_MAX, type ResearchSettings } from "./research-policy";
 
 export async function getResearchSettings(): Promise<ResearchSettings> {
   const db = await getDb();

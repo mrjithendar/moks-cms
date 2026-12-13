@@ -89,6 +89,9 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // add_images_to_draft_flow plans and follows the draft's images. Never publishes or schedules.
   ["POST", /^\/editorial\/research$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSaveCallback(b)],
   ["POST", /^\/editorial\/research\/search$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSearchCallback(b)],
+  // Web research (D-191): live Google searches through DataForSEO for the researcher, recorded per run.
+  ["POST", /^\/editorial\/research\/web-search$/, async (_m, b) => (await import("../editorial/web-research")).webSearchCallback(b)],
+  ["POST", /^\/editorial\/research\/official-site$/, async (_m, b) => (await import("../editorial/web-research")).officialSiteCallback(b)],
   ["GET", /^\/editorial\/research\/([^/]+)\/latest$/, async (m, _b, q) => (await import("../editorial/research-briefs")).researchLatestCallback(m[1]!, q)],
   ["POST", /^\/editorial\/calendar\/([^/]+)\/images\/plan$/, async (m, b) => (await import("../editorial/draft-images")).draftImagesPlanCallback(m[1]!, b)],
   ["POST", /^\/editorial\/calendar\/([^/]+)\/images\/settle$/, async (m, b) => (await import("../editorial/draft-images")).draftImagesSettleCallback(m[1]!, b)],

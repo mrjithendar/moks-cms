@@ -8,7 +8,8 @@ The web app starts it for a calendar draft when the owner switched research-firs
 Settings → Research checks → Research first); draft_topic_flow follows a complete brief (app/workflows/catalogue.py). The researcher is the Phase 3
 Editorial Researcher (app/agents, model tier cms-primary) with the content-research and fact-checking skills (run tags
 task:research, task:fact-check). It reads the site's own articles (vector_search, read_article), official documentation
-(fetch_allowlisted_docs), Search Console (gsc_queries_for_topic), and what this flow gathered first: the topic's own
+(fetch_allowlisted_docs), Search Console (gsc_queries_for_topic), with web search on (D-191) Google's results
+(web_search, official_site: only official pages found that way count), and what this flow gathered first: the topic's own
 sources, the shared knowledge base (moks-rag: seo_intel and the site's articles) and the search data the DataForSEO jobs
 already bought (no live paid request).
 
@@ -43,6 +44,7 @@ from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import ContentResearchState
+from ..tools import WEB_TOOLS
 from .base import SeoFlow
 
 log = logging.getLogger("seo_agent.flows.content_research")
@@ -129,11 +131,30 @@ def length_rule(max_tokens: int) -> str:
     )
 
 
+WEB_RULE = (
+    "Web search is on: when the given sources and the documentation sites do not cover the topic (a new release, an "
+    "announcement, a vendor's own pricing or limits), use web_search to find the primary source and read it with "
+    "fetch_allowlisted_docs. Call official_site with the vendor's or project's own name (e.g. OpenAI) to confirm its "
+    "official site: only official sources (the documentation sites and confirmed vendor sites) count towards the source "
+    "minimum. Blogs and news sites you find may give context, but a fact that rests only on them is reported, not "
+    "confirmed. Search for what you need; every search costs money."
+)
+
+
+def web_search_on(brief: dict[str, Any]) -> bool:
+    """The owner's switch (D-191: Research checks → Search the web), sent in the calendar brief's researchRules."""
+    return (brief.get("researchRules") or {}).get("webSearch") is True
+
+
 def researcher_spec(brief: dict[str, Any]) -> AgentSpec:
-    """The Editorial Researcher with the owner's output limit and the length instruction that goes with it."""
+    """The Editorial Researcher with the owner's output limit and the length instruction that goes with it, and with
+    web_search and official_site when the owner switched web search on (D-191)."""
     spec = get_agent("researcher")
     limit = researcher_max_tokens(brief)
-    return replace(spec, max_tokens=limit, instructions=f"{spec.instructions}\n\n{length_rule(limit)}", prompt_version=f"{spec.prompt_version}+length")
+    spec = replace(spec, max_tokens=limit, instructions=f"{spec.instructions}\n\n{length_rule(limit)}", prompt_version=f"{spec.prompt_version}+length")
+    if web_search_on(brief):
+        spec = replace(spec, tools=(*spec.tools, *(t for t in WEB_TOOLS if t not in spec.tools)), instructions=f"{spec.instructions}\n\n{WEB_RULE}", prompt_version=f"{spec.prompt_version}+web")
+    return spec
 
 
 def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
@@ -374,7 +395,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 # Like new_article_flow's research gate: the item shows "research failed" and nothing is written.
                 reason = why if why.startswith(RESEARCH_FAILED_PREFIX) else f"{RESEARCH_FAILED_PREFIX} {why}"
                 s.outcome = "research_insufficient"
-                hint = "Add sources (or documentation sites) and generate it again"
+                hint = "Add sources (or documentation sites, or switch on web search in Research checks) and generate it again"
             else:  # the researcher did not finish (time-out, model error): a failed run, generated again like any other
                 reason = f"The research did not finish: {why}"
                 s.outcome = "generation_failed"
