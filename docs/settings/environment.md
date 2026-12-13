@@ -105,7 +105,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | BUNNY_STREAM_LIBRARY_ID | Bunny library | — | RS | src/lib/video-destinations.ts:133 | not set | restart (admin: live) |
 | BUNNY_STREAM_API_KEY | Bunny library key | — | RS (sealed) | src/lib/video-destinations.ts:135 | not set | restart (admin: live) |
 
-## Email (4)
+## Email (14)
 
 | Name | What | Default | Admin override | Read by | Set in jithendar.com | Live/restart |
 |---|---|---|---|---|---|---|
@@ -113,6 +113,16 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | MAIL_FROM | From header for the SMTP fallback (both required) | none | Store (Admin → Email) | src/lib/mail.ts:182 | Secret env (create-secrets.sh:39, only with SMTP_URL) | restart (admin: live) |
 | AWS_ACCESS_KEY_ID | AWS SDK default chain (SES "server's AWS credentials", Bedrock providers) | none | Store (Admin → Email picks SES mode) | implicit, AWS SDK (no direct read in src/) | not set | restart |
 | AWS_SECRET_ACCESS_KEY | as above | none | as above | implicit, AWS SDK | not set | restart |
+| MAILCHIMP_API_KEY | Mailchimp Marketing API key (its suffix is the data centre) | none: newsletter off | RS (sealed; Admin → Integrations → Mailchimp) | src/lib/follow/config.ts (mailchimpConfig) | not set (Secret jithendar-com-env when used) | live |
+| MAILCHIMP_AUDIENCE_ID | The audience (list) readers join and campaigns go to | none | RS | src/lib/follow/config.ts | not set | live |
+| NEWSLETTER_SIGNUP_ENABLED | Show the newsletter signup after every article and on the homepage | off | RS (Email & notifications → Newsletter) | src/lib/follow/config.ts (newsletterSettings) | not set | live (pages within 5 min) |
+| NEWSLETTER_CAMPAIGNS | A new post's campaign: draft, send or off | draft | RS | src/lib/follow/config.ts | not set | live |
+| NEWSLETTER_FROM_NAME | Campaign sender name | the site's name | RS | src/lib/follow/config.ts | not set | live |
+| NEWSLETTER_REPLY_TO | Campaign reply-to (required for campaigns; a domain verified in Mailchimp) | none | RS | src/lib/follow/config.ts | not set | live |
+| WEB_PUSH_ENABLED | Offer browser notifications and send them for new posts | off | RS (Email & notifications → Browser notifications) | src/lib/follow/config.ts (webPushSettings) | not set | live (pages within 5 min) |
+| WEB_PUSH_SUBJECT | VAPID contact (mailto: or https:) | mailto: the newsletter reply-to, else admin@<host> | RS | src/lib/follow/announce.ts | not set | live |
+| VAPID_PUBLIC_KEY | VAPID public key (base64url, 65-byte point) | the site's own pair, stored sealed in `setting` `web-push-vapid` | None (deployment only; a password field outside Integrations is not allowed) | src/lib/web-push/service.ts (vapidKeys) | not set | live |
+| VAPID_PRIVATE_KEY | VAPID private key (base64url) | as above | None (deployment only) | src/lib/web-push/service.ts | not set | live |
 
 ## Auth & users (12)
 
