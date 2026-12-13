@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { actorOf } from "@/lib/admin";
 import { getCategories } from "@/lib/categories";
+import { outputBlocksForPost } from "@/lib/editorial/output-actions";
 import { generationOptions } from "@/lib/media-gen/options";
 import { rowToForm } from "@/lib/post-form";
 import { getPostRow, PostError } from "@/lib/posts";
@@ -12,6 +13,7 @@ import { crewNotesForPost, handOffForPost } from "@/lib/seo-intel/handoff";
 import { requireRole } from "@/lib/session";
 import { PostEditor } from "../PostEditor";
 import { CrewNotes } from "./CrewNotes";
+import { OutputBlocks } from "./OutputBlocks";
 
 export const metadata = { title: "Edit post" };
 
@@ -27,12 +29,14 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
   });
   if (row.deletedAt) notFound();
   const db = await getDb();
-  const [categories, imageGeneration, autosave, [author], notes] = await Promise.all([
+  const [categories, imageGeneration, autosave, [author], notes, outputs] = await Promise.all([
     getCategories(),
     generationOptions(),
     getAutosave(actor, "post", id),
     db.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, row.authorId)),
     row.status === "published" ? null : crewNotesForPost(id),
+    // D-206: command output blocks of an AI draft and their lab recordings; acting on them is for admins.
+    row.status === "published" || user.role !== "admin" ? null : outputBlocksForPost(actor, id),
   ]);
   return (
     <>
@@ -42,6 +46,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
         </p>
       )}
       {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
+      {outputs && <OutputBlocks postId={row.id} version={row.version} blocks={outputs} />}
       <PostEditor
         id={row.id}
         initial={rowToForm(row)}
