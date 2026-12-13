@@ -24,7 +24,7 @@ const TABS = [
   { id: "scheduled", label: "On the calendar", status: "scheduled" },
   { id: "rejected", label: "Rejected", status: "rejected" },
 ] as const satisfies readonly { id: string; label: string; status?: string; validationStatus?: string }[];
-const SOURCE_LABEL: Record<string, string> = { manual: "Added by hand", x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
+const SOURCE_LABEL: Record<string, string> = { manual: "Added by hand", calendar: "From the calendar", x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
 /** Why a source gave nothing in a run (D-174), by source. */
 const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas", dataforseo: "DataForSEO" };
 
