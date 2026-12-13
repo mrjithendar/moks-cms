@@ -302,7 +302,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
   let sc: Awaited<ReturnType<typeof loadSearchConsole>> | null = null;
   let articles: Map<string, ArticleRef> | null = null;
   const out: { candidateId: string; stored: boolean; outcome: string; status: string | null; recommendationId: string | null; reason: string }[] = [];
-  /** Valid topics a person added or edited: scheduled (and drafted) at once, D-195. */
+  /** Valid topics a person added or edited: scheduled (and drafted) at once, D-196. */
   const mine: string[] = [];
   for (const b of results) {
     const [t] = rowsOf<TopicRow & { validation_claimed_by: string | null }>(await db.execute(sql`select * from seo_topic_candidates where id = ${b.candidateId}`));
@@ -397,7 +397,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
 }
 
 /**
- * D-195: a topic a person added or edited is scheduled as soon as it is valid: schedule_topic_flow for just those topics
+ * D-196: a topic a person added or edited is scheduled as soon as it is valid: schedule_topic_flow for just those topics
  * (it gives them a calendar entry and starts the draft). When the agent cannot start it, the topics stay valid and the
  * next scheduling run takes them; nothing is lost.
  */
@@ -431,7 +431,7 @@ export async function vouchForTopic(id: string, reason: string, actor: { id: str
   await audit({ id: actor.id, label: actor.label }, "editorial.topic.override", id, { reason: reason || null });
 }
 
-// --- Topics a person adds or edits (D-195) ---------------------------------------------------------------------------
+// --- Topics a person adds or edits (D-196) ---------------------------------------------------------------------------
 
 /**
  * What a person asked for when adding a topic by hand (Editorial calendar → Add an item): kept on the topic as
@@ -459,7 +459,7 @@ export function chosenByPerson(t: { signals: Record<string, unknown> | null; val
 }
 
 /**
- * D-195: Add an item no longer writes the calendar directly. The topic is stored in seo_topic_candidates (source
+ * D-196: Add an item no longer writes the calendar directly. The topic is stored in seo_topic_candidates (source
  * manual) and validated like a discovered one: valid → a calendar entry on the chosen date (or the next free slot) and
  * its draft; invalid → Topics → Invalid, where a person can edit it and validate it again or mark it valid. A title
  * that repeats an open calendar entry or a recent article is invalid at once (no model call). A title already among the
@@ -505,7 +505,7 @@ export async function addManualTopic(
 }
 
 /**
- * Topics → Edit (D-195): a person rewrites a topic that is not on the calendar (any status but scheduled or expired) and,
+ * Topics → Edit (D-196): a person rewrites a topic that is not on the calendar (any status but scheduled or expired) and,
  * with `revalidate`, sends it back to be validated (new, attempts reset). The words found first are kept once in
  * signals.edited.original; the validator's improved title and description are cleared so the person's words show.
  */
@@ -572,7 +572,7 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
         originalTitle: t.title,
         keywords,
         category,
-        // A person's own topic is never refused for its category (D-195).
+        // A person's own topic is never refused for its category (D-196).
         allowed: chosenByPerson(t) || !settings.categories.allowed.length || (category !== null && settings.categories.allowed.includes(category)),
         timeSensitive: t.time_sensitive,
         signals,
@@ -684,7 +684,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
   const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
   const noSlot: { candidateId: string; reason: string }[] = [];
-  /** Calendar entries of topics a person added or edited: drafted now whatever Research first says (D-195). */
+  /** Calendar entries of topics a person added or edited: drafted now whatever Research first says (D-196). */
   const persons = new Set<string>();
   const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
   for (const id of want.filter((x) => claimed.has(x))) {
@@ -699,7 +699,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         const category = manual?.category ?? categoryOf({ category: t.category, title: t.title, keywords, signals: withoutHistory(t.signals) }, await newsTopicCategories(tx as unknown as Db));
         // Evergreen topics leave time to prepare when a preparation lead is set; news takes the earliest slot.
         const lead = !t.time_sensitive && editorial.preparation.leadHours !== null ? editorial.preparation.leadHours * 3_600_000 : pipeline.MIN_LEAD_MS;
-        // D-195: a topic added by hand keeps the date (and time) the person chose: with a time, that moment; with a date
+        // D-196: a topic added by hand keeps the date (and time) the person chose: with a time, that moment; with a date
         // only, the first free publishing slot from that day on. Without a date it is placed like any other topic.
         const planned = manual?.targetDate ? pipeline.earliestFor({ target_date: manual.targetDate, target_time: manual.targetTime ?? null }, editorial, now) : null;
         // Dated calendar entries count as taken too, so the topics of one run (and earlier runs) never share a slot.
@@ -777,7 +777,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
 async function draftScheduled(db: Db, all: string[], persons: Set<string> = new Set()): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
   if (!all.length) return [];
   const { getResearchSettings } = await import("./research");
-  // D-195: a topic a person added or edited is drafted as soon as it has its date, as Add an item always did.
+  // D-196: a topic a person added or edited is drafted as soon as it has its date, as Add an item always did.
   const calendarIds = (await getResearchSettings()).researchFlows ? all : all.filter((id) => persons.has(id));
   if (!calendarIds.length) return [];
   const [{ draftIfScheduled }, { automationActor }] = await Promise.all([import("../seo-agent/orchestrate"), import("./pipeline")]);

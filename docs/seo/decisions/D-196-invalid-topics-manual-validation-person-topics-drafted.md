@@ -1,4 +1,4 @@
-## D-195 Topics added by hand are validated; every invalid topic is kept; a person's valid topic is drafted at once (KAN-34, 2026-12-13)
+## D-196 Topics added by hand are validated; every invalid topic is kept; a person's valid topic is drafted at once (KAN-34, 2026-12-13)
 
 - **Asked.** The owner (Jira KAN-34): a topic added by hand is validated, and an invalid one goes to an invalid
   category; the hourly topic finder keeps every invalid topic there for tracking; an admin can review and edit an

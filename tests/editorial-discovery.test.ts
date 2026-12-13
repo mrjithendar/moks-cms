@@ -496,7 +496,7 @@ describe("idempotent ingestion and duplicate prevention", () => {
     expect(rows[0]).toMatchObject({ title: "Kubernetes 1.36 deprecates in-tree storage", seen_count: 2, signals: { news_source_count: 5 } });
   });
 
-  it("drops a topic that repeats a published article or a calendar entry, or that the site already covers, and keeps it under Invalid (D-195)", async () => {
+  it("drops a topic that repeats a published article or a calendar entry, or that the site already covers, and keeps it under Invalid (D-196)", async () => {
     await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('Terraform state locking with DynamoDB explained', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
     const r = await discovery.saveCandidates({
       runId: "run-1",
@@ -508,7 +508,7 @@ describe("idempotent ingestion and duplicate prevention", () => {
     });
     expect(r).toMatchObject({ created: 1, dropped: { published: 1, covered: 1, known: 0 } });
     expect(r.drops.map((d: { reason: string }) => d.reason)).toEqual([expect.stringContaining("repeats “Terraform state locking with DynamoDB explained”"), expect.stringContaining("/blog/istio-ambient")]);
-    // Both drops are kept as rejected / invalid with the reason, never sent to validation (D-195).
+    // Both drops are kept as rejected / invalid with the reason, never sent to validation (D-196).
     expect(r.invalidIds).toHaveLength(2);
     const kept = rowsOf<{ title: string; status: string; validation_status: string; validation_explanation: string; validation: { checks: { key: string }[] } }>(
       await db.execute(sql`select title, status, validation_status, validation_explanation, validation from seo_topic_candidates where id = any(${`{${r.invalidIds.join(",")}}`}::uuid[]) order by title`),

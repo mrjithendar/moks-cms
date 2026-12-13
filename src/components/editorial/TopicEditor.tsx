@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/form";
 
 /**
- * Topics → Edit (D-195): a person rewrites a topic that is not on the calendar (an invalid one, typically), then
+ * Topics → Edit (D-196): a person rewrites a topic that is not on the calendar (an invalid one, typically), then
  * validates it again (the Editorial Strategist looks at the new words; valid → scheduled and drafted at once) or marks
  * it valid (scheduled and drafted now, with the reason kept). Save only keeps the words.
  */

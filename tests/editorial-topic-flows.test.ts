@@ -197,7 +197,7 @@ describe("validation results", () => {
   });
 });
 
-describe("topics a person adds or edits (D-195)", () => {
+describe("topics a person adds or edits (D-196)", () => {
   const admin = { id: "admin", label: "admin@example.com" };
 
   it("validates a topic added by hand; once valid it is scheduled at once on the chosen date with its own title, keyword and notes, and drafted", async () => {

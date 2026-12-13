@@ -1,4 +1,4 @@
-## Invalid topics and manual topic validation (D-195, KAN-34, 2026-12-13)
+## Invalid topics and manual topic validation (D-196, KAN-34, 2026-12-13)
 
 - `lib/editorial/topic-flows.ts`: `addManualTopic`, `editTopic`, `manualOf` / `personsTopic` / `chosenByPerson`;
   validation results start `schedule_topic_flow` for a person's valid topics; scheduling keeps their date, title,

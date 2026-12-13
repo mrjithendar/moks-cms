@@ -442,7 +442,7 @@ type Dropped = { published: number; covered: number; known: number };
  *   article published or scheduled in the last year, or the site already covers it (not time-sensitive): those are
  *   dropped (counted, their items recorded so they are not looked at again).
  * A rejected or expired topic seen again stays as it was decided; only its last_seen moves.
- * D-195: a dropped topic (repeat or covered) is kept too, as rejected / invalid with the reason (Topics → Invalid).
+ * D-196: a dropped topic (repeat or covered) is kept too, as rejected / invalid with the reason (Topics → Invalid).
  */
 export async function saveCandidates(raw: unknown) {
   const r = candidatesBody.safeParse(raw ?? {});
@@ -457,7 +457,7 @@ export async function saveCandidates(raw: unknown) {
   let repeated = 0;
   const dropped: Dropped = { published: 0, covered: 0, known: 0 };
   const createdIds: string[] = [];
-  /** Topics dropped before validation and kept as invalid (D-195). */
+  /** Topics dropped before validation and kept as invalid (D-196). */
   const invalidIds: string[] = [];
   const drops: { title: string; reason: string }[] = [];
   const recordItems = async (sources: Source[], candidateId: string | null) => {
@@ -523,7 +523,7 @@ export async function saveCandidates(raw: unknown) {
       else dropped.covered++;
       const reason = dup ? `repeats “${dup}” (on the calendar or published)` : `the site already covers it (${c.siteMatch?.path ?? "an article"})`;
       drops.push({ title: c.title, reason });
-      // D-195: kept under Topics → Invalid for tracking (rejected, invalid, with the reason), not validated by a model.
+      // D-196: kept under Topics → Invalid for tracking (rejected, invalid, with the reason), not validated by a model.
       // A person can edit it there and validate it again, or mark it valid. Seen again, it is this topic again.
       const explanation = `Not sent to validation: ${reason}.`;
       const validation = { outcome: "invalid", reason: explanation, reasons: [explanation], checks: [{ key: dup ? "duplicate" : "site_covered", result: "fail", detail: reason }], runId, by: "discovery" };

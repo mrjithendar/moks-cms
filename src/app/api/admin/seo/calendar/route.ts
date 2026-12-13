@@ -15,7 +15,7 @@ export const GET = seoRoute("calendar", {}, async (_req, ctx) => {
 
 /**
  * POST /api/admin/seo/calendar — add a topic by hand { title, category?, targetDate?, targetTime?, notes?, primaryKeyword? }
- * (primaryKeyword: the search query it should rank for, D-164). D-195: the topic is validated first, like a discovered
+ * (primaryKeyword: the search query it should rank for, D-164). D-196: the topic is validated first, like a discovered
  * one (validate_calendar_topic_flow, started now): valid → its calendar entry on the chosen date (or the next free
  * slot) and its draft; invalid → Editorial calendar → Topics → Invalid with the reason, where it can be edited and
  * validated again or marked valid. A title that repeats the calendar or a recent article is invalid at once. When the

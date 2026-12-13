@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * - `schedule`: schedule_topic_flow ranks it and gives it a calendar date (a valid topic only);
  * - `override` (Add anyway, with an optional reason): it counts as valid, then as `schedule`;
  * - `reject` (with an optional reason) / `restore` (back to new, validated again);
- * - `edit` (D-195, Topics → Edit: `title`, `description`, `then`): a person rewrites a topic not on the calendar, then
+ * - `edit` (D-196, Topics → Edit: `title`, `description`, `then`): a person rewrites a topic not on the calendar, then
  *   `validate` (back to new and validated now; valid → scheduled and drafted at once), `valid` (Mark valid: as
  *   `override`, so it is scheduled and drafted now) or `save` (only the words).
  * `check` and `select` are the old names of `validate` and `schedule`.
