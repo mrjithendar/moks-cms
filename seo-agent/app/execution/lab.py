@@ -248,6 +248,7 @@ def build_lab_job(
     tool_cache_url: str = "",
     install_attempts: int = 1,
     install_wait_s: float = 0.0,
+    runner_timeout_s: int | None = None,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification."""
     job = copy.deepcopy(template)
@@ -279,7 +280,7 @@ def build_lab_job(
                 "LAB_CAPTURE": {"name": "LAB_CAPTURE", "value": capture},
                 "LAB_CALLBACK_URL": {"name": "LAB_CALLBACK_URL", "value": callback_url},
                 "LAB_CALLBACK_TOKEN": {"name": "LAB_CALLBACK_TOKEN", "value": callback_token},
-                "LAB_TIMEOUT_SECONDS": {"name": "LAB_TIMEOUT_SECONDS", "value": str(max(5, deadline_s - 10))},
+                "LAB_TIMEOUT_SECONDS": {"name": "LAB_TIMEOUT_SECONDS", "value": str(max(5, runner_timeout_s if runner_timeout_s is not None else deadline_s - 10))},
             }
         )
         if mode == "sandbox" and tool_cache_url:  # D-225: only sandbox runs install tools
@@ -317,6 +318,7 @@ class LabManager:
         tool_cache_url: str = "",
         install_attempts: int = 1,
         install_wait_s: float = 0.0,
+        start_timeout_s: int = 0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -326,10 +328,25 @@ class LabManager:
         self.timeout_s = timeout_s
         self.ttl_s = ttl_s
         self.build = build
+        self.start_timeout_s = start_timeout_s or timeout_s  # 0 = the same as the command's time
         self.tool_cache_url = tool_cache_url
         self.install_attempts = install_attempts
         self.install_wait_s = install_wait_s
         self._pending: dict[str, _PendingLab] = {}
+
+    async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> bool:
+        """Wait until the lab container starts (or the answer already came), at most start_timeout_s."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + self.start_timeout_s
+        while not fut.done():
+            started = await _container_started(self.kube, self.namespace, job_name)
+            if started is None or started:
+                return True
+            left = end - loop.time()
+            if left <= 0:
+                return False
+            await asyncio.wait({fut}, timeout=min(poll_s, left))
+        return True
 
     def submit_callback(self, job_id: str, token: str, payload: dict[str, Any]) -> bool:
         pending = self._pending.get(job_id)
@@ -367,7 +384,8 @@ class LabManager:
             capture=capture,
             callback_url=f"{self.callback_base_url}/internal/lab/callback/{job_id}",
             callback_token=token,
-            deadline_s=self.timeout_s + 15,
+            deadline_s=self.start_timeout_s + self.timeout_s + 15,  # the Job's own clock includes the image pull
+            runner_timeout_s=self.timeout_s + 5,
             ttl_s=self.ttl_s,
             build=self.build,
             tool_cache_url=self.tool_cache_url,
@@ -376,6 +394,13 @@ class LabManager:
         )
         try:
             await self.kube.create_job(self.namespace, job)
+            # The command's time starts when the lab container does, not while the node pulls a new lab image (a
+            # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
+            if not await self._wait_started(name, fut):
+                return {
+                    "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
+                    "stderr": f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image?)",
+                }
             result = await asyncio.wait_for(fut, timeout=self.timeout_s)
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
@@ -390,6 +415,24 @@ class LabManager:
                 await self.kube.delete_job(self.namespace, name)
             except Exception as e:  # best effort; ttlSecondsAfterFinished also cleans up
                 log.warning(f"could not delete ephemeral lab job {name}: {e}")
+
+
+async def _container_started(kube: Any, namespace: str, job_name: str) -> bool | None:
+    """Whether the Job's lab container is running or has run. None when the pods cannot be read (then the command's
+    time starts at once, as before)."""
+    list_pods = getattr(kube, "list_pods", None)
+    if list_pods is None:
+        return None
+    try:
+        pods = await list_pods(namespace, f"{LAB_JOB_LABEL}={job_name}")
+    except Exception:
+        return None
+    for pod in pods:
+        for cs in (pod.get("status") or {}).get("containerStatuses") or []:
+            state = cs.get("state") or {}
+            if cs.get("name") == LAB_CONTAINER and ("running" in state or "terminated" in state):
+                return True
+    return False
 
 
 def load_template_lab(path: str) -> dict[str, Any]:
