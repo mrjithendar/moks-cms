@@ -197,11 +197,29 @@ def catalogue() -> Catalogue:
 # --- Installing (Dockerfile.lab) ---------------------------------------------------------------------------------
 
 
+CHUNK = 1 << 20  # downloads, hashes and copies go 1 MiB at a time: a tool is never held whole in memory
+
+
 def _download(url: str, attempts: int = 3) -> bytes:
+    """The whole download in memory: only for callers that want bytes. Everything on the install path streams."""
+    buf = io.BytesIO()
+    _download_to(url, buf, attempts)
+    return buf.getvalue()
+
+
+def _download_to(url: str, out: IO[bytes], attempts: int = 3) -> str:
+    """Stream `url` into `out` (a file), 1 MiB at a time, and return its sha256. A failed try starts the file again."""
     for n in range(1, attempts + 1):
+        out.seek(0)
+        out.truncate()
+        h = hashlib.sha256()
         try:
             with urllib.request.urlopen(url, timeout=120) as r:  # noqa: S310 - https:// only (load checks it)
-                return r.read()
+                while chunk := r.read(CHUNK):
+                    h.update(chunk)
+                    out.write(chunk)
+            out.flush()
+            return h.hexdigest()
         except OSError as e:
             if n == attempts:
                 raise RuntimeError(f"could not download {url} after {attempts} attempts: {e}") from e
@@ -209,22 +227,30 @@ def _download(url: str, attempts: int = 3) -> bytes:
     raise AssertionError("unreachable")
 
 
-def _binary(data: bytes, url: str, member: str) -> bytes:
-    """The binary itself: the download, or the named member of a .tar.gz/.tar.xz/.zip (only that member is read)."""
-    return _binary_from(io.BytesIO(data), url, member)
+def download_file(url: str, path: Path, download: Callable[[str], bytes] | None = None) -> str:
+    """Put `url` in `path` and return its sha256: streamed by default, or from a `download` that returns bytes (tests)."""
+    with open(path, "wb") as f:
+        if download is None:
+            return _download_to(url, f)
+        data = download(url)
+        f.write(data)
+        return hashlib.sha256(data).hexdigest()
 
 
-def _binary_from(src: IO[bytes], url: str, member: str) -> bytes:
+def _copy_binary(src: IO[bytes], url: str, member: str, out: IO[bytes]) -> None:
+    """Copy the binary (the download, or the named member of a .tar.gz/.tar.xz/.zip) into `out`, in pieces."""
     if url.endswith(".zip"):
-        with zipfile.ZipFile(src) as z:
-            return z.read(member)
+        with zipfile.ZipFile(src) as z, z.open(member) as f:
+            shutil.copyfileobj(f, out, CHUNK)
+        return
     if url.endswith(_ARCHIVES):
         with tarfile.open(fileobj=src, mode="r:*") as tf:
-            f = tf.extractfile(member)
-            if f is None:
+            m = tf.extractfile(member)
+            if m is None:
                 raise RuntimeError(f"{member} in {url} is not a regular file")
-            return f.read()
-    return src.read()
+            shutil.copyfileobj(m, out, CHUNK)
+        return
+    shutil.copyfileobj(src, out, CHUNK)
 
 
 def _unpack(src: Path, url: str, root: Path) -> None:
@@ -263,29 +289,29 @@ def _place(tool: LabTool, arch: str, src: Path, dest: Path) -> Path:
             link.symlink_to(target)
         return dest / tool.name
     target = dest / tool.name
-    with open(src, "rb") as f:
-        target.write_bytes(_binary_from(f, url, tool.member_for(arch)))
+    with open(src, "rb") as f, open(target, "wb") as out:
+        _copy_binary(f, url, tool.member_for(arch), out)
     target.chmod(0o755)
     return target
 
 
-def install_tool(tool: LabTool, arch: str, dest: Path, download: Callable[[str], bytes] = _download) -> Path:
+def install_tool(tool: LabTool, arch: str, dest: Path, download: Callable[[str], bytes] | None = None) -> Path:
+    """Download (streamed to a file, never whole in memory), check the sha256, then put the tool on dest's PATH."""
     url = tool.url_for(arch)
-    data = download(url)
-    got = hashlib.sha256(data).hexdigest()
     want = tool.sha256[arch]
-    if got != want:
-        raise RuntimeError(f"{tool.name} {tool.version} ({arch}): the download's sha256 is {got}, the list says {want}; refusing {url}")
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=dest, prefix=f".{tool.name}-", delete=False) as tmp:
-        tmp.write(data)
+    fd, name = tempfile.mkstemp(dir=dest, prefix=f".{tool.name}-")
+    os.close(fd)
     try:
-        return _place(tool, arch, Path(tmp.name), dest)
+        got = download_file(url, Path(name), download)
+        if got != want:
+            raise RuntimeError(f"{tool.name} {tool.version} ({arch}): the download's sha256 is {got}, the list says {want}; refusing {url}")
+        return _place(tool, arch, Path(name), dest)
     finally:
-        os.unlink(tmp.name)
+        os.unlink(name)
 
 
-def install(cat: Catalogue, arch: str, dest: Path, download: Callable[[str], bytes] = _download) -> list[Path]:
+def install(cat: Catalogue, arch: str, dest: Path, download: Callable[[str], bytes] | None = None) -> list[Path]:
     if arch not in ARCHES:
         raise ValueError(f"architecture {arch!r} is not one of {', '.join(ARCHES)}")
     dest.mkdir(parents=True, exist_ok=True)
@@ -394,7 +420,7 @@ def check(cat: Catalogue) -> list[str]:
     return problems
 
 
-def check_cache_tools(cat: Catalogue, arch: str, download: Callable[[str], bytes] = _download) -> list[str]:
+def check_cache_tools(cat: Catalogue, arch: str, download: Callable[[str], bytes] | None = None) -> list[str]:
     """CI (D-229): download every cache tool for this architecture straight from its URL, check its sha256 the way the
     cache does, and run its check. A cache tool is never in the image, so this is the only place it is run before a
     lab run needs it. Returns the problems."""

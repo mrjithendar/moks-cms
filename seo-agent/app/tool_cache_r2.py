@@ -19,10 +19,13 @@ import datetime as dt
 import hashlib
 import hmac
 import os
+import shutil
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
+from typing import IO
 
 PREFIX = "lab-tool-cache/"
 MANIFEST_KEY = PREFIX + "manifest.json"
@@ -42,12 +45,14 @@ class R2Copy:
         self.bucket, self.key_id, self.secret, self.region = bucket, key_id, secret, region
         self.now = now or (lambda: dt.datetime.now(dt.UTC))
 
-    def _request(self, method: str, key: str, body: bytes = b"", content_type: str = "") -> tuple[int, bytes]:
+    def _request(self, method: str, key: str, body: bytes = b"", content_type: str = "", file: Path | None = None, file_sha256: str = "", out: IO[bytes] | None = None) -> tuple[int, bytes]:
+        """One signed S3 call. `file` (with its known sha256) is sent from disk; with `out` a 200 body is written there
+        in pieces instead of returned: a tool is never held whole in memory."""
         url = f"{self.endpoint}/{self.bucket}/{urllib.parse.quote(key)}"
         parts = urllib.parse.urlsplit(url)
         t = self.now()
         amz_date, day = t.strftime("%Y%m%dT%H%M%SZ"), t.strftime("%Y%m%d")
-        payload = hashlib.sha256(body).hexdigest()
+        payload = file_sha256 if file is not None else hashlib.sha256(body).hexdigest()
         headers = {"host": parts.netloc, "x-amz-content-sha256": payload, "x-amz-date": amz_date}
         if content_type:
             headers["content-type"] = content_type
@@ -58,14 +63,25 @@ class R2Copy:
         k = _sign(_sign(_sign(_sign(f"AWS4{self.secret}".encode(), day), self.region), "s3"), "aws4_request")
         sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
         headers["Authorization"] = f"AWS4-HMAC-SHA256 Credential={self.key_id}/{scope}, SignedHeaders={signed}, Signature={sig}"
-        req = urllib.request.Request(url, data=body if method == "PUT" else None, method=method, headers={k: v for k, v in headers.items() if k != "host"})  # noqa: S310 - https endpoint from config
+        send = {k: v for k, v in headers.items() if k != "host"}
+        f = open(file, "rb") if file is not None else None  # closed below
         try:
+            data: object = f if f is not None else (body if method == "PUT" else None)
+            if f is not None:
+                send["Content-Length"] = str(file.stat().st_size)  # type: ignore[union-attr]
+            req = urllib.request.Request(url, data=data, method=method, headers=send)  # type: ignore[arg-type]  # noqa: S310 - https endpoint from config
             with urllib.request.urlopen(req, timeout=300) as r:  # noqa: S310
+                if out is not None and r.status == 200:
+                    shutil.copyfileobj(r, out, 1 << 20)
+                    return r.status, b""
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return 404, b""
             raise
+        finally:
+            if f is not None:
+                f.close()
 
     def get(self, sha256: str) -> bytes | None:
         status, data = self._request("GET", sha_key(sha256))
@@ -76,6 +92,14 @@ class R2Copy:
 
     def put(self, sha256: str, data: bytes) -> None:
         self._request("PUT", sha_key(sha256), data, "application/octet-stream")
+
+    def get_to(self, sha256: str, out: IO[bytes]) -> bool:
+        """Write the copy into `out` in pieces. False when R2 does not have it."""
+        return self._request("GET", sha_key(sha256), out=out)[0] == 200
+
+    def put_file(self, sha256: str, path: Path) -> None:
+        """Send the file from disk; its sha256 (the key) is the signed payload hash, so it is never read whole."""
+        self._request("PUT", sha_key(sha256), content_type="application/octet-stream", file=path, file_sha256=sha256)
 
     def put_manifest(self, data: bytes) -> None:
         self._request("PUT", MANIFEST_KEY, data, "application/json")

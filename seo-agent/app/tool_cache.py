@@ -35,7 +35,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from app.execution.lab_tools import ARCHES, Catalogue, LabTool, _download, load
+from app.execution.lab_tools import ARCHES, Catalogue, LabTool, download_file, load
 from app.tool_cache_r2 import MANIFEST_KEY, R2Copy, from_env, sha_key
 from app.tool_mirrors import Mirrors, enabled_from_env
 
@@ -61,7 +61,7 @@ class Skipped(RuntimeError):
 class ToolCache:
     """Find, fetch and keep the files the list names. Thread-safe: one download per file at a time."""
 
-    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] = _download, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic, r2: R2Copy | None = None):
+    def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] | None = None, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic, r2: R2Copy | None = None):
         self.cat = cat
         self.r2 = r2  # the second copy (D-236): volume → R2 → original site
         self._in_r2: set[str] = set()  # sha256s known to be in R2
@@ -103,44 +103,49 @@ class ToolCache:
                 if _sha256_file(path) == want:
                     return path, "cache"
                 path.unlink()  # a damaged copy is never served; fetch it again
+            path.parent.mkdir(parents=True, exist_ok=True)
             if self.r2 is not None:
+                tmp = self._tmp(path)
                 try:
-                    data_r2 = self.r2.get(want)
+                    with open(tmp, "wb") as f:
+                        found = self.r2.get_to(want, f)
+                    if found and _sha256_file(tmp) == want:
+                        self._in_r2.add(want)
+                        os.replace(tmp, path)
+                        return path, "r2"
                 except Exception as e:  # R2 down: the original site is the next option
-                    data_r2 = None
                     _log("tool_cache_r2_failed", tool=tool.name, version=tool.version, arch=arch, op="get", error=str(e)[:300])
-                if data_r2 is not None and hashlib.sha256(data_r2).hexdigest() == want:
-                    self._in_r2.add(want)
-                    self._keep(path, data_r2)
-                    return path, "r2"
+                finally:
+                    tmp.unlink(missing_ok=True)
             key = f"{tool.name}/{tool.version}/{arch}"
             failed = self._failed.get(key)
             if failed and self.skip_s and self.clock() - failed[0] < self.skip_s:
                 left = int(self.skip_s - (self.clock() - failed[0])) + 1
                 raise Skipped(f"{tool.name} {tool.version} ({arch}) is skipped for {left}s more: {failed[1]}")
             url = tool.url_for(arch)
+            tmp = self._tmp(path)
             try:
-                data = self.download(url)
-                got = hashlib.sha256(data).hexdigest()
+                got = download_file(url, tmp, self.download)  # streamed to disk while hashing (never whole in memory)
                 if got != want:
                     raise RuntimeError(f"{tool.name} {tool.version} ({arch}): {url} has sha256 {got}, the list says {want}")
+                os.replace(tmp, path)
             except Exception as e:
                 self._failed[key] = (self.clock(), str(e)[:200])
                 raise
+            finally:
+                tmp.unlink(missing_ok=True)
             if self._failed.pop(key, None):
                 _log("tool_cache_recovered", tool=tool.name, version=tool.version, arch=arch)
-            self._keep(path, data)
-            self.copy_to_r2(tool, arch, data)
+            self.copy_to_r2(tool, arch, path)
             return path, "download"
 
     @staticmethod
-    def _keep(path: Path, data: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-            tmp.write(data)
-        os.replace(tmp.name, path)
+    def _tmp(path: Path) -> Path:
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=".part-")
+        os.close(fd)
+        return Path(name)
 
-    def copy_to_r2(self, tool: LabTool, arch: str, data: bytes) -> bool:
+    def copy_to_r2(self, tool: LabTool, arch: str, path: Path) -> bool:
         """Write the file's second copy once (never overwritten: the key is its sha256). Best effort: logged on failure."""
         sha = tool.sha256[arch]
         if self.r2 is None:
@@ -149,8 +154,8 @@ class ToolCache:
             return True
         try:
             if not self.r2.has(sha):
-                self.r2.put(sha, data)
-                _log("tool_cache_r2_copied", tool=tool.name, version=tool.version, arch=arch, bytes=len(data))
+                self.r2.put_file(sha, path)
+                _log("tool_cache_r2_copied", tool=tool.name, version=tool.version, arch=arch, bytes=path.stat().st_size)
             self._in_r2.add(sha)
             return True
         except Exception as e:
@@ -191,7 +196,7 @@ class ToolCache:
                 try:
                     path, source = self.get_path(tool, arch)
                     if source != "download" and self.r2 is not None and tool.sha256[arch] not in self._in_r2:
-                        self.copy_to_r2(tool, arch, path.read_bytes())  # files kept from before the R2 copy existed
+                        self.copy_to_r2(tool, arch, path)  # files kept from before the R2 copy existed
                     out[key] = source
                     _log("tool_cache_prefetched", tool=tool.name, version=tool.version, arch=arch, source=source, ms=int((time.monotonic() - started) * 1000))
                 except Exception as e:  # a later request tries again
