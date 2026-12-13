@@ -683,6 +683,39 @@ jobs:
           docker push --quiet "$ref"
           echo "- \`$ref\`: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
 
+  # D-240: the cache tools' check (download, sha256, version) on the lab image just released. PRs here are merged
+  # before their own CI finishes, so the PR-only step in `image-lab` can be skipped; this is the run that always
+  # happens. A separate job so a broken tool shows as a red job without holding up publish and rollout (the image is
+  # already pushed, and a bad cache tool only fails the lab runs that need it).
+  check-cache-tools:
+    needs: [release-lab]
+    if: ${{ !cancelled() && needs.release-lab.result == 'success' }}
+    name: check cache tools (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
+      PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
+    steps:
+      - name: Log in to GitHub's container registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Check the tool cache's tools on the released lab image (download, sha256, version)
+        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" python3 /srv/app/execution/lab_tools.py check --cache-tools "$ARCH"
+
   publish:
     needs: [scope, release-website, release-crews, release-lab]
     if: >-

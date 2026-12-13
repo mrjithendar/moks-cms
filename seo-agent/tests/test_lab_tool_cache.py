@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from app.execution.lab import build_lab_job
-from app.execution.lab_tools import Catalogue, catalogue, commands_in, fetch_from_cache, install, load
+from app.execution.lab_tools import Catalogue, catalogue, commands_in, fetch_from_cache, install, install_tool, load
 from app.lab_runner import Installer, run_sandbox
 from app.tool_cache import Skipped, ToolCache, make_handler
 
@@ -420,3 +420,50 @@ def test_a_wrong_folder_runtime_is_refused(tmp_path: Path, change: str, message:
                  f'sha256 = {{ amd64 = "{SHA}", arm64 = "{SHA}" }}\n{install}', encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load(p)
+
+
+# --- Streaming: a tool is never held whole in memory ---------------------------------------------------------------
+
+
+class _Chunky(io.RawIOBase):
+    """A fake HTTP response of `size` bytes that refuses any read bigger than 1 MiB (or an unbounded read())."""
+
+    def __init__(self, size: int):
+        self.left, self.status, self.biggest = size, 200, 0
+
+    def read(self, n: int = -1) -> bytes:  # type: ignore[override]
+        assert 0 < n <= (1 << 20), f"read({n}) would load the file whole"
+        self.biggest = max(self.biggest, n)
+        k = min(n, self.left)
+        self.left -= k
+        return b"x" * k
+
+    def __enter__(self):  # type: ignore[no-untyped-def]
+        return self
+
+    def __exit__(self, *a: object) -> None:
+        return None
+
+
+def test_downloads_are_streamed_to_disk_in_pieces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.execution.lab_tools as lt
+
+    size = 5 * (1 << 20) + 7
+    body = b"x" * size
+    sha = hashlib.sha256(body).hexdigest()
+    del body
+    cat = _cat(tmp_path, extra=f'\n[tools.bigtool]\nversion = "1.0.0"\ncheck = "bigtool --version"\nurl = "https://example.test/bigtool_{{version}}_{{arch}}"\nsha256 = {{ amd64 = "{sha}", arm64 = "{sha}" }}\ninstall = "cache"\n')
+    responses: list[_Chunky] = []
+
+    def fake_urlopen(url, timeout=0):  # type: ignore[no-untyped-def]
+        responses.append(_Chunky(size))
+        return responses[-1]
+
+    monkeypatch.setattr(lt.urllib.request, "urlopen", fake_urlopen)
+    tool = cat.tool("bigtool")
+    assert tool is not None
+    assert install_tool(tool, "amd64", tmp_path / "bin").stat().st_size == size  # the CI check's path
+    cache = ToolCache(cat, tmp_path / "store")  # no `download`: the cache streams too
+    path, source = cache.get_path(tool, "arm64")
+    assert (source, path.stat().st_size) == ("download", size)
+    assert len(responses) == 2 and all(r.biggest == 1 << 20 for r in responses)

@@ -158,7 +158,7 @@ def test_the_lab_image_and_ci_take_their_tools_from_the_list() -> None:
         assert f"/{tool.name}" not in dockerfile.replace("/srv/app/execution/lab_tools.py", "")
     ci = (ROOT / ".github" / "workflows" / "ci-moks-cms.yml").read_text(encoding="utf-8")
     assert ci.count("python3 /srv/app/execution/lab_tools.py check &&") == 2  # the PR build and the release build
-    assert ci.count('lab_tools.py check --cache-tools "$ARCH"') == 1  # D-229: the cache tools, on the PR build
+    assert ci.count('lab_tools.py check --cache-tools "$ARCH"') == 2  # D-229 PR build + D-240 after every lab release
 
 
 def test_the_linux_basics_and_python_base_set_are_on_the_list() -> None:
