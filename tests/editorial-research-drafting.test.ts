@@ -51,6 +51,7 @@ const NOW = new Date("2027-06-15T04:30:00Z");
 let db: Db;
 let kickoffs: { path: string; body: Record<string, unknown> }[] = [];
 const env = { ...process.env };
+const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
   db = await freshDb();
@@ -66,6 +67,7 @@ beforeEach(async () => {
   await db.insert(schema.post).values({ collection: "blog", slug: "cert-manager-lets-encrypt", title: "cert-manager and Let's Encrypt", description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "## Section\n\nSome text.", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "published", publishedAt: new Date("2026-10-29T00:00:00Z"), authorId: "admin" });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const u = new URL(String(url));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return realFetch(url, init); // next/og's own wasm (data: URL)
     if (u.hostname === "litellm.test" && u.pathname.endsWith("/model/info")) {
       return Response.json({ data: [{ model_name: "moks-cms-image", model_info: { mode: "image_generation", supported_endpoints: ["/v1/images/generations"], media_controls: { sizes: ["1024x1024", "1536x1024"], max_n: 1 } }, litellm_params: { model: "gemini/gemini-3.1-flash-image" } }] });
     }
@@ -528,6 +530,118 @@ describe("images of a draft written from research", () => {
     await pipeline.editorialTick(NOW);
     expect((await draftImages.listDraftImages(id, draftId))[1]!.jobId).toBeTruthy();
     expect(await note()).toBe("Waiting for 1 image.");
+  });
+});
+
+// --- draw.io diagrams (D-209, KAN-44) -----------------------------------------------------------------------------------
+
+/** The crew's file for the "Why rotate" section: every label is the section's own words. */
+const DIAGRAM_XML = `<mxfile><diagram id="p" name="Why rotate"><mxGraphModel><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="Short-lived certificates" style="rounded=1;whiteSpace=wrap;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="b" value="Renewal at 60 days" style="rhombus;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="80" as="geometry"/></mxCell>
+<mxCell id="c" value="on-call engineer" style="ellipse;" vertex="1" parent="1"><mxGeometry x="480" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" value="3 failed renewals" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>`;
+
+describe("technical diagrams as draw.io files (D-209)", () => {
+  const mediaCallbacks = () => import("@/lib/media-gen/callbacks");
+  /** The run the job was handed to (the agent stub's kickoff answer): only it may complete the job. */
+  const runOf = async (jobId: string) => rowsOf<{ run_id: string }>(await db.execute(sql`select run_id from media_generation_job where id = ${jobId}`))[0]!.run_id;
+
+  /** A draft with one technical diagram planned (no other images), and its job's id. */
+  async function planned() {
+    await images.saveImagesSettings({ articleImages: null, infographics: 1 }, "admin");
+    const d = await drafted();
+    const plan = await draftImages.planDraftImages(d.id, { draftId: d.draftId, runId: "run-images-d" });
+    const diagram = plan.images.find((i) => i.assetType === "technical_diagram")!;
+    return { ...d, diagram };
+  }
+
+  async function inserted() {
+    const p = await planned();
+    const done = await (await mediaCallbacks()).mediaComplete(p.diagram.jobId!, { runId: await runOf(p.diagram.jobId!), drawio: { xml: DIAGRAM_XML, title: "Why rotate" } });
+    expect(done).toMatchObject({ accepted: true, status: "completed", format: "drawio" });
+    const settled = await draftImages.settleDraftImages(p.id, { draftId: p.draftId });
+    return { ...p, row: settled.images.find((i) => i.assetType === "technical_diagram")! };
+  }
+
+  it("asks the Visual crew for a draw.io file, checks it, stores it next to the image drawn from it, and puts the image in the draft", async () => {
+    const { id, postId, draftId, diagram } = await planned();
+    // The job asks for draw.io, with the subset the site draws (and the infographic rules for the fallback).
+    const forAgent = (await (await mediaCallbacks()).agentJob(diagram.jobId!, null)) as { infographic: { format?: string; drawioRules?: string[]; rules: string[]; article: { content: string } } };
+    expect(forAgent.infographic.format).toBe("drawio");
+    expect(forAgent.infographic.drawioRules!.join("\n")).toMatch(/swimlane/);
+    expect(forAgent.infographic.article.content).toContain("Short lived certificates"); // the article as plain text
+    // A label the article does not contain, or an unsafe file: refused, the job stays open for the fallback.
+    const cb = await mediaCallbacks();
+    const runId = await runOf(diagram.jobId!);
+    expect(await cb.mediaComplete(diagram.jobId!, { runId, drawio: { xml: DIAGRAM_XML.replace("on-call engineer", "Vault PKI") } })).toEqual({ accepted: false, status: "refused", format: "drawio", problems: ['The label "Vault PKI" uses words the article does not contain.'] });
+    const unsafe = (await cb.mediaComplete(diagram.jobId!, { runId, drawio: { xml: DIAGRAM_XML.replace('value="on-call engineer"', 'value="&lt;img src=x onerror=alert(1)&gt;" style="html=1;"').replace('style="ellipse;" ', "") } })) as { accepted: boolean; problems: string[] };
+    expect(unsafe.accepted).toBe(false);
+    expect(unsafe.problems).toEqual(["Cell c: a <img> element in a label is not allowed."]);
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from media_generation_job where id = ${diagram.jobId}`))[0]!.status).not.toBe("completed");
+
+    await cb.mediaComplete(diagram.jobId!, { runId, drawio: { xml: DIAGRAM_XML, title: "Why rotate" } });
+    const settled = await draftImages.settleDraftImages(id, { draftId });
+    const row = settled.images.find((i) => i.assetType === "technical_diagram")!;
+    expect(row).toMatchObject({ status: "inserted", note: null, mime: "image/png" });
+    expect(row.alt).toBe("Diagram of Why rotate showing Short-lived certificates, Renewal at 60 days, on-call engineer");
+    expect(row.credit).toMatch(/^Drawn by the site from the Visual crew's draw.io file/);
+    const source = row.diagramSource as { format: string; title: string; labels: string[]; drawio: { mediaId: string; src: string; filename: string; bytes: number; sha256: string } };
+    expect(source).toMatchObject({ format: "drawio", title: "Why rotate", labels: ["Short-lived certificates", "Renewal at 60 days", "on-call engineer", "3 failed renewals"] });
+    expect(source.drawio.filename).toBe("why-rotate.drawio");
+    // The .drawio is a private document of the media library; the PNG is tagged as a diagram drawn from it.
+    const [file] = rowsOf<{ kind: string; visibility: string; content_type: string; size_bytes: number; context: string }>(await db.execute(sql`select kind, visibility, content_type, size_bytes, context from media where id = ${source.drawio.mediaId}`));
+    expect(file).toMatchObject({ kind: "documents", visibility: "private", content_type: "application/vnd.jgraph.mxfile", size_bytes: source.drawio.bytes });
+    const [png] = rowsOf<{ tags: string[]; description: string; context: string }>(await db.execute(sql`select tags, description, context from media where id = ${row.mediaId}`));
+    expect(png!.tags).toEqual(["infographic", "diagram", "drawio"]);
+    expect(png!.description).toContain("- Renewal at 60 days → on-call engineer: 3 failed renewals");
+    expect(file!.context).toBe(png!.context);
+    // The stored file is the canonical one, and reads back to the diagram the image was drawn from.
+    const { readDrawioFile } = await import("@/lib/diagrams/service");
+    const { readDrawio } = await import("@/lib/diagrams/drawio");
+    const stored = await readDrawioFile(source.drawio.mediaId);
+    const back = readDrawio(stored.xml);
+    expect(back.ok && back.model.cells.map((c) => c.label)).toEqual(["Short-lived certificates", "Renewal at 60 days", "on-call engineer", "", "3 failed renewals"]);
+    expect(String((await postRow(postId)).body)).toContain(`](${row.src})`);
+  });
+
+  it("falls back to the infographic spec when the file was refused, and says so in a note and a flag", async () => {
+    const { id, draftId, diagram } = await planned();
+    const refused = ['The label "Vault PKI" uses words the article does not contain.'];
+    await (await mediaCallbacks()).mediaComplete(diagram.jobId!, { runId: await runOf(diagram.jobId!), infographic: { layout: "checklist", title: "Why rotate", items: [{ label: "Short-lived certificates limit the damage", value: "", detail: "" }, { label: "Renewal at 60 days", value: "", detail: "" }] }, drawioRefused: refused });
+    await draftImages.settleDraftImages(id, { draftId });
+    const again = await draftImages.settleDraftImages(id, { draftId });
+    const row = again.images.find((i) => i.assetType === "technical_diagram")!;
+    expect(row.status).toBe("inserted");
+    expect(row.diagramSource).toMatchObject({ format: "infographic-spec", drawioRefused: refused });
+    expect(row.note).toBe(`The Visual crew's draw.io file failed the checks (The label "Vault PKI" uses words the article does not contain), so the diagram was drawn from its infographic spec instead and has no .drawio file.`);
+    const [d] = rowsOf<{ flags: { code: string; severity: string; message: string }[] }>(await db.execute(sql`select flags from seo_drafts where id = ${draftId}`));
+    const flags = d!.flags.filter((f) => f.code === "diagram_drawio_refused");
+    expect(flags).toEqual([{ code: "diagram_drawio_refused", severity: "warning", message: `Diagram for "Why rotate": ${row.note}` }]);
+  });
+
+  it("an edited .drawio replaces the diagram in the draft, drawn again from it, with the same alt text", async () => {
+    const { postId, row } = await inserted();
+    const edited = DIAGRAM_XML.replace('value="on-call engineer"', 'value="pager rota"').replace("Why rotate", "Why rotate (edited)");
+    const { image, warnings } = await draftImages.replaceDiagramFromDrawio(ADMIN, row.id, edited);
+    expect(warnings).toEqual(['The label "pager rota" uses words the section does not contain.']);
+    expect(image.src).not.toBe(row.src);
+    expect(image.alt).toBe(row.alt);
+    expect(image.note).toBe("Replaced from an edited .drawio file by admin@example.com.");
+    expect(image.diagramSource).toMatchObject({ format: "drawio", title: "Why rotate (edited)", editedBy: "admin@example.com", previous: { mediaId: row.mediaId, format: "drawio" } });
+    const body = String((await postRow(postId)).body);
+    expect(body).toContain(`](${image.src})`);
+    expect(body).not.toContain(`](${row.src})`);
+    // Unsafe or outside the subset: refused with the reasons, nothing changes.
+    await expect(draftImages.replaceDiagramFromDrawio(ADMIN, row.id, `<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><mxfile/>`)).rejects.toMatchObject({ status: 400, issues: ["The file is not valid XML: DOCTYPE and entity declarations are not allowed."] });
+    await expect(draftImages.replaceDiagramFromDrawio(ADMIN, row.id, DIAGRAM_XML.replace('style="rhombus;"', 'style="shape=hexagon;"'))).rejects.toMatchObject({ status: 400 });
+    expect((await draftImages.listDraftImages(row.calendarId, row.draftId)).find((i) => i.id === row.id)!.src).toBe(image.src);
+    // A published post is changed in the editor, not here.
+    await db.execute(sql`update post set status = 'published', published_at = now() where id = ${postId}`);
+    await expect(draftImages.replaceDiagramFromDrawio(ADMIN, row.id, DIAGRAM_XML)).rejects.toMatchObject({ status: 409 });
   });
 });
 

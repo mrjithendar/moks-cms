@@ -131,6 +131,15 @@ def test_registered_as_internal_flows_locked_per_check_run() -> None:
 # --- visual_auditor_flow ----------------------------------------------------------------------------------------------
 
 
+def test_a_diagram_drawn_from_a_drawio_file_is_audited_against_the_file_in_words() -> None:
+    """D-209: the web app marks a diagram it drew from a draw.io file (drawio, diagramText); the auditor gets a "diagram"
+    requirement with every part and arrow, so a missing one counts against diagram accuracy."""
+    text = "Certificate renewal\n\nParts:\n- cert-manager\n- Secret\n\nArrows:\n- cert-manager → Secret"
+    [req] = q.drawio_requirements({"drawio": True, "diagramText": text})
+    assert req.startswith("diagram: this diagram was drawn by the site from a draw.io file") and req.endswith(text)
+    assert q.drawio_requirements({"infographic": True}) == [] and q.drawio_requirements({"drawio": False, "diagramText": text}) == []
+
+
 async def test_each_image_file_is_audited_with_its_section_and_the_diagram_requirements(monkeypatch: Any, llm: Any) -> None:
     web = QualityWeb()
     fake = FakeRunAgent({"featured": ok(audit("featured")), "body:1": ok(audit("body:1", "fail", issues=["The arrow points from Service to Gateway."], missing_requirements=["diagram: matches the article"]))})

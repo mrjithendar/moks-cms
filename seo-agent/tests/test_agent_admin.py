@@ -68,7 +68,7 @@ async def test_every_agent_execution_is_recorded_completed_or_not() -> None:
     assert [r["status"] for r in rows] == ["completed", "failed"]
     done, failed = rows
     assert done["execution_id"] == ok.metadata.execution_id and done["agent_ref"] == VA and done["crew"] == "visual_quality"
-    assert done["error_code"] is None and done["error_message"] is None and done["skills"] == ["image-seo@1.0.0", "technical-diagram-review@1.0.0"]
+    assert done["error_code"] is None and done["error_message"] is None and done["skills"] == ["image-seo@1.0.0", "technical-diagram-review@1.1.0"]
     assert done["llm_calls"] == 1 and done["total_tokens"] > 0 and done["started_at"] and done["finished_at"] and done["run_id"]
     assert failed["error_code"] == bad.error.code == "timeout" and failed["attempts"] == 2 and failed["error_message"] and len(failed["error_message"]) <= executions.MAX_MESSAGE
 

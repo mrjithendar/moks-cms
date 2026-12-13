@@ -16,6 +16,14 @@ An infographic job (kind `infographic`, D-142: the editor's "Draft from the text
             → store (POST complete with the draft: the web app keeps only items whose figures the article contains,
                      and the editor's dialog shows the draft for the author to check; the site draws it)
 
+A draft's technical diagram (the same kind, with `infographic.format = "drawio"`, D-209) first asks the diagram writer:
+
+    prepare → drawio (Visual crew: the diagram writer writes one draw.io file from the section; parse_drawio checks it)
+            → store  (POST complete with the file: the web app checks it again and keeps it on the job, or refuses it
+                      with its problems)
+            → draft + store as above, only when the file was refused here or by the web app: the infographic spec is
+              the fallback, sent with `drawioRefused` so the draft says why it has no .drawio file.
+
 No image model, review or metadata: nothing is drawn or stored in the media library by this run.
 
 The web app owns the job, the files and the media library; this flow never sees a storage or media-model key. Every
@@ -243,10 +251,40 @@ class _MediaFlow(SeoFlow[MediaState]):
             rec.detail.update(kept=len(media))
             log.info(f"Saved {count(len(media), 'file')} to the media library" + (f": {', '.join(str(m.get('src')) for m in media)}" if media else ""), extra={"event": "media_stored", "job_id": s.job_id})
 
+    async def _drawio(self, crew: VisualCrew, cfg: Any) -> list[str] | None:
+        """A technical diagram as a draw.io file (D-209). None: the web app accepted it and the job is done. Otherwise
+        the problems (here or the web app's), and the caller falls back to the infographic spec."""
+        s = self.state
+        async with self.step("drawio") as rec:
+            await self._progress(step="drawio", progress=30, message="The Visual crew is drawing the diagram as a draw.io file")
+            r = await crew.drawio(self._job, cfg)
+            s.add_cost(r.cost_usd, r.tokens)
+            rec.detail.update(accepted_here=r.xml is not None, problems=len(r.problems))
+            if r.xml is None:
+                log.warning(f"The diagram writer's draw.io file was refused: {'; '.join(r.problems)[:300]}", extra={"event": "media_drawio_refused", "where": "agent", "problems": len(r.problems)})
+                return r.problems or ["the diagram writer wrote no usable draw.io file"]
+            await self._progress(step="drawio", progress=80, message="Checking the draw.io file against the article")
+            done = await self._web(self.deps.web.media_complete, s.job_id, {"runId": s.id, "drawio": {"xml": r.xml, "title": r.title}})
+            if not done.get("accepted", False):
+                problems = [str(p) for p in done.get("problems") or []] or ["the web app refused the draw.io file"]
+                log.warning(f"The web app refused the draw.io file: {'; '.join(problems)[:300]}", extra={"event": "media_drawio_refused", "where": "web", "problems": len(problems)})
+                return problems
+            s.result = {"job_id": s.job_id, "format": "drawio", "cells": int(done.get("cells") or 0), "labels": int(done.get("labels") or 0)}
+            s.outcome = "done"
+            rec.detail.update(cells=s.result["cells"])
+            log.info(f"draw.io diagram kept for the draft: {count(s.result['cells'], 'cell')}, “{r.title[:80]}”", extra={"event": "media_drawio_stored", "job_id": s.job_id, "cells": s.result["cells"]})
+            return None
+
     async def _infographic(self, crew: VisualCrew, cfg: Any) -> None:
         """The words of an infographic (D-142): the crew drafts, the web app checks the figures and keeps the draft on the
-        job for the editor's dialog. A draft with no usable words fails the job and says why."""
+        job for the editor's dialog. A draft with no usable words fails the job and says why. A draw.io job (D-209) tries
+        the diagram writer first; the spec is drafted only when its file is refused, and is sent with the reasons."""
         s = self.state
+        refused: list[str] | None = None
+        if (self._job.get("infographic") or {}).get("format") == "drawio":
+            refused = await self._drawio(crew, cfg)
+            if refused is None:
+                return
         async with self.step("draft") as rec:
             await self._progress(step="draft", progress=30, message="The Visual crew is drafting the infographic")
             r = await crew.infographic(self._job, cfg)
@@ -257,9 +295,12 @@ class _MediaFlow(SeoFlow[MediaState]):
             log.info(f"Infographic drafted: {r.draft.layout or 'no'} layout, {count(len(r.draft.items), 'item')}, “{r.draft.title[:80]}”", extra={"event": "media_infographic_drafted", "items": len(r.draft.items)})
         async with self.step("store") as rec:
             await self._progress(step="store", progress=90, message="Checking every figure against the article")
-            done = await self._web(self.deps.web.media_complete, s.job_id, {"runId": s.id, "infographic": r.draft.model_dump()})
+            body: dict[str, Any] = {"runId": s.id, "infographic": r.draft.model_dump()}
+            if refused:
+                body["drawioRefused"] = refused[:20]
+            done = await self._web(self.deps.web.media_complete, s.job_id, body)
             kept, dropped = int(done.get("items") or 0), int(done.get("dropped") or 0)
-            s.result = {"job_id": s.job_id, "layout": done.get("layout") or r.draft.layout, "items": kept, "dropped": dropped}
+            s.result = {"job_id": s.job_id, "layout": done.get("layout") or r.draft.layout, "items": kept, "dropped": dropped, **({"drawio_refused": refused[:20]} if refused else {})}
             s.outcome = "done"
             rec.detail.update(items=kept, dropped=dropped)
             log.info(

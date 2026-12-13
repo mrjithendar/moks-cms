@@ -10,7 +10,8 @@ visual_auditor_flow
               fails it without a model call.)
       → audit   the Visual Auditor (cms-vision, skills image-seo and technical-diagram-review), one image per call:
                 relevance, accuracy, alt text, caption, sharpness, crop, shape, legibility and, for infographics and
-                diagrams, whether they say what their section says
+                diagrams, whether they say what their section says (a diagram drawn from a draw.io file, D-209, also
+                gets the file in words to check the picture against)
       → report  POST /editorial/quality/runs/{id}/visual. An image the auditor could not judge (the vision model failed,
                 timed out, was refused by the budget, or is not configured) is reported as unreadable: unverified on
                 the web side, never passed.
@@ -97,6 +98,19 @@ def _superseded(e: Exception) -> bool:
 def purpose_of(img: dict[str, Any]) -> str:
     p = str(img.get("purpose") or "inline")
     return p if p in ("featured", "diagram", "inline", "infographic") else "inline"
+
+
+def drawio_requirements(img: dict[str, Any]) -> list[str]:
+    """A diagram the site drew from a draw.io file (D-209): the auditor is told so, and gets the file in words (every
+    box and arrow) to check the picture against, as technical-diagram-review says."""
+    if not img.get("drawio"):
+        return []
+    text = str(img.get("diagramText") or "").strip()[:4000]
+    return [
+        "diagram: this diagram was drawn by the site from a draw.io file. Check that the picture shows every part and arrow of "
+        "the file legibly (no label cut off, overlapping or hidden) and that each matches the section; anything the picture "
+        "shows that the file does not list is an error." + (f" The file in words:\n{text}" if text else "")
+    ]
 
 
 def summary_for(article: dict[str, Any], img: dict[str, Any]) -> str:
@@ -197,7 +211,7 @@ class VisualAuditorFlow(SeoFlow[QualityState]):
                     assets=[s.VisualAsset(name=key, media_type=media, data=data, purpose=purpose_of(img), alt_text=str(img.get("alt") or "")[:500], caption=str(img.get("caption") or "")[:500])],
                     article_title=str(self._article.get("title") or ""),
                     article_summary=summary_for(self._article, img),
-                    requirements=[*self._requirements, *(self._diagram_requirements if infographic else [])],
+                    requirements=[*self._requirements, *(self._diagram_requirements if infographic else []), *drawio_requirements(img)],
                 )
                 try:
                     res = await run_agent("visual_auditor", payload, deps, tags=VISUAL_TAGS)

@@ -12,6 +12,11 @@ Five agents, each editable in the console (Crews → Visual crew), used only whe
 - **infographic_writer** (task `infographic`, D-142): drafts the words of an infographic (layout, title, items) from the
   article being edited. No image model is called: the web app draws the infographic from these words, drops any item
   whose figures the article does not contain (checkFigures) and the author edits every word before it is kept.
+- **diagram_writer** (task `drawio`, D-209): writes a draft's technical diagram as one draw.io file (mxfile XML) from
+  its section's own words, in the subset the web app draws (the rules come with the job: moks-cms
+  src/lib/diagrams/drawio.ts DRAWIO_RULES). `parse_drawio` checks the answer's structure here; the web app checks it
+  again (safety, the subset, every label in the article), keeps it as a .drawio file and draws the image from it. A file
+  either refuses falls back to the infographic writer's spec, and the draft says so.
 
 The reviewer and the librarian are single vision calls through the same LLM (LiteLLM), not CrewAI tasks: CrewAI's LLM
 adapter carries text only, and they must look at the actual pixels. Their role, goal, backstory, instructions and
@@ -32,8 +37,9 @@ import base64
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,7 +55,7 @@ from .promotion import parse_output
 
 log = logging.getLogger("seo_agent.crews.visual")
 
-PROMPT_VERSION = "visual-crew-v5"
+PROMPT_VERSION = "visual-crew-v6"  # v6: diagram_writer and its drawio task (D-209)
 
 AGENTS = [
     AgentDef(
@@ -93,6 +99,15 @@ AGENTS = [
         # 2026-12-03: the web app's single call stopped at 1,200 output tokens mid-JSON (Sonnet, a long article) and the
         # draft was lost. The answer is a few hundred tokens when it keeps to the limits; this leaves room when it does not.
         4000,
+    ),
+    AgentDef(
+        "diagram_writer",
+        "Diagram writing agent",
+        "Turn one section of an article into one clear technical diagram, written as a draw.io file the site can draw and a person can edit in diagrams.net.",
+        "You draw architecture and flow diagrams for an engineering publication. You show only the components, steps and connections the section describes, named exactly as it names them, with arrows that point the way requests or data flow. You keep diagrams small and readable, and you write draw.io XML by hand, using only the shapes and styles you are given.",
+        [],
+        # A dozen boxes and arrows in mxfile XML is a few thousand tokens; this leaves room without cutting the file.
+        8000,
     ),
 ]
 ROLES = {a.key: {"role": a.role, "tools": a.tools} for a in AGENTS}
@@ -143,6 +158,19 @@ INFOGRAPHIC_TASK = (
 # src/lib/infographics/draft.ts INFOGRAPHIC_RULES): the site draws what they describe, so they are not editable here.
 INFOGRAPHIC_CONTRACT = 'Return one JSON object: {"layout": "...", "title": "...", "subtitle": "...", "headers": ["", ""], "items": [{"label": "...", "value": "...", "detail": "..."}], "source": "..."} and nothing else.'
 
+DRAWIO_TASK = (
+    "Draw one technical diagram of the part of the article in the focus block (the whole article block when there is none).\n"
+    "- Show the components, steps and connections that part describes, and nothing it does not: no extra services, clouds, users or icons.\n"
+    "- Every label uses the article's own words for that thing, spelled and capitalised as it writes them. Arrows point the way requests or data flow; label an arrow only when the article names what passes along it.\n"
+    "- One idea per diagram; group parts in a container only when the article puts them together (a cluster, a namespace, a network, an account)."
+)
+# The subset the site draws and its limits come from the web app with the job (moks-cms src/lib/diagrams/drawio.ts
+# DRAWIO_RULES), so they are not editable here; this contract is the answer's form.
+DRAWIO_CONTRACT = "Answer with the draw.io file only: <mxfile>…</mxfile>, uncompressed, no markdown fence, nothing before or after it."
+# Code-checked before the web app sees it (it checks again, and more): the same caps as drawio.ts DRAWIO_LIMITS.
+DRAWIO_MAX_BYTES = 300_000
+DRAWIO_MAX_CELLS = 400
+
 # A look with labels (code, not editable: after each task's own text). The words must be the article's, never invented.
 LABELS_BRIEF_CONTRACT = 'Return one JSON object: {"subject": "...", "audience": "...", "style": "...", "composition": "...", "lighting": "...", "palette": "...", "labels": ["..."], "must_include": ["..."], "avoid": ["..."]} and nothing else.'
 LABELS_BRIEF = (
@@ -178,7 +206,7 @@ LABELLED_AVOID = ["any words other than the quoted labels", "misspelled or inven
 CREW = CrewDef(
     crew="visual",
     label="Visual crew",
-    description="Plans images and videos, writes the prompt for the LiteLLM image or video model, reviews the results and writes their library details; drafts the words of infographics, which the site draws. Run by the Image generation and Video generation flows (Media → Generate and the editors).",
+    description="Plans images and videos, writes the prompt for the LiteLLM image or video model, reviews the results and writes their library details; drafts the words of infographics and writes technical diagrams as draw.io files, which the site draws. Run by the Image generation and Video generation flows (Media → Generate, the editors and the images of calendar drafts).",
     prompt_version=PROMPT_VERSION,
     agents=tuple(AGENTS),
     tasks=(
@@ -187,6 +215,7 @@ CREW = CrewDef(
         TaskDef("review", "reviewer", "Review", REVIEW_TASK, "ImageReview JSON.", contract="Then the image itself, the brief and the review JSON contract.", output_editable=False),
         TaskDef("metadata", "librarian", "Metadata", METADATA_TASK, "ImageMeta JSON.", contract="Then the image itself, the article and purpose and the metadata JSON contract.", output_editable=False),
         TaskDef("infographic", "infographic_writer", "Infographic", INFOGRAPHIC_TASK, "One JSON object with the infographic's layout, title, subtitle, headers, items and source.", contract="Then the web app's layouts, item fields and length limits, the layout to use (or: choose one), the infographic JSON contract, and the focus and article blocks.", output_editable=False),
+        TaskDef("drawio", "diagram_writer", "draw.io diagram", DRAWIO_TASK, "One draw.io file: <mxfile>…</mxfile>.", contract="Then the web app's draw.io rules (the shapes, styles and limits it draws), the answer's form, and the focus and article blocks.", output_editable=False),
     ),
     replay=(),
     default_models="draft",
@@ -264,6 +293,113 @@ class InfographicResult:
     reason: str | None
     tokens: int
     cost_usd: float
+
+
+@dataclass
+class DrawioParse:
+    """The diagram writer's answer, checked here: the file (None when refused), its page name and the problems."""
+
+    xml: str | None
+    title: str = ""
+    cells: int = 0
+    problems: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DrawioResult:
+    xml: str | None
+    title: str
+    problems: list[str]
+    status: str  # completed | incomplete
+    reason: str | None
+    tokens: int
+    cost_usd: float
+
+
+_MXFILE = re.compile(r"<mxfile\b[\s\S]*</mxfile\s*>", re.I)
+
+
+def parse_drawio(raw: str) -> DrawioParse:
+    """The diagram writer's answer as a draw.io file: the first <mxfile>…</mxfile> in it (a markdown fence around it is
+    tolerated), refused without parsing when it declares a DTD or entities or carries a script, then checked for the
+    structure the web app reads (mxfile > one diagram > mxGraphModel > root with cells 0 and 1; vertex and edge cells
+    with geometry; known parents, sources and targets). The web app checks it again, with the shapes and labels."""
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)", raw or "", re.I):
+        return DrawioParse(None, problems=["DOCTYPE, entity declarations and CDATA are not allowed"])
+    m = _MXFILE.search(raw or "")
+    if not m:
+        return DrawioParse(None, problems=["the answer has no <mxfile>…</mxfile>"])
+    xml = m.group(0).strip()
+    if len(xml.encode("utf-8")) > DRAWIO_MAX_BYTES:
+        return DrawioParse(None, problems=[f"the file is larger than {DRAWIO_MAX_BYTES:,} bytes"])
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)|<!\[CDATA\[", xml, re.I):
+        return DrawioParse(None, problems=["DOCTYPE, entity declarations and CDATA are not allowed"])
+    if re.search(r"<\s*script\b|(?:javascript|vbscript)\s*:", xml, re.I):
+        return DrawioParse(None, problems=["the file contains a script"])
+    try:
+        # No DTD or entity can be in it (refused above), so the standard parser expands nothing.
+        root = ElementTree.fromstring(xml)  # noqa: S314
+    except ElementTree.ParseError as e:
+        return DrawioParse(None, problems=[f"the file is not valid XML ({e})"])
+    if root.tag != "mxfile":
+        return DrawioParse(None, problems=["the file must start with <mxfile>"])
+    pages = root.findall("diagram")
+    if len(pages) != 1:
+        return DrawioParse(None, problems=[f"the file must have one <diagram> page (it has {len(pages)})"])
+    page = pages[0]
+    model = page.find("mxGraphModel")
+    cells_root = model.find("root") if model is not None else None
+    if cells_root is None:
+        return DrawioParse(None, problems=["the page must hold <mxGraphModel><root>…</root></mxGraphModel>, uncompressed"])
+    cells = list(cells_root)
+    problems: list[str] = []
+    if len(cells) > DRAWIO_MAX_CELLS:
+        problems.append(f"the diagram has {len(cells)} cells; at most {DRAWIO_MAX_CELLS}")
+    ids = [c.get("id") for c in cells]
+    known = {i for i in ids if i}
+    if len(known) != len(ids):
+        problems.append("every cell needs its own id")
+    by_id = {c.get("id"): c for c in cells}
+    if "0" not in by_id or by_id["0"].get("parent") is not None:
+        problems.append('the root must start with <mxCell id="0"/>')
+    if "1" not in by_id or by_id["1"].get("parent") != "0":
+        problems.append('the root must have <mxCell id="1" parent="0"/>')
+    boxes = 0
+    for c in cells:
+        cid = c.get("id") or "?"
+        if c.tag != "mxCell":
+            problems.append(f"<root> may only hold <mxCell> (found <{c.tag}>)")
+            continue
+        if cid in ("0", "1"):
+            continue
+        vertex, edge = c.get("vertex") == "1", c.get("edge") == "1"
+        if not (vertex or edge):
+            if c.get("parent") != "0":
+                problems.append(f"cell {cid} is neither a vertex nor an edge")
+            continue
+        if c.get("parent") not in known or c.get("parent") == "0":
+            problems.append(f"cell {cid}: its parent {c.get('parent')!r} is not in the file")
+        geo = c.find("mxGeometry")
+        if geo is None or geo.get("as") != "geometry":
+            problems.append(f'cell {cid} needs <mxGeometry as="geometry">')
+            continue
+        if vertex:
+            boxes += 1
+            try:
+                if float(geo.get("width") or 0) <= 0 or float(geo.get("height") or 0) <= 0:
+                    problems.append(f"cell {cid} needs a width and a height above 0")
+            except ValueError:
+                problems.append(f"cell {cid}: its width and height must be numbers")
+        for end in ("source", "target"):
+            ref = c.get(end)
+            if edge and ref is not None and (ref not in by_id or by_id[ref].get("vertex") != "1"):
+                problems.append(f"cell {cid}: its {end} {ref!r} is not a vertex in the file")
+    if not boxes:
+        problems.append("the diagram has no boxes")
+    title = " ".join(str(page.get("name") or "").split())[:120]
+    if problems:
+        return DrawioParse(None, title, len(cells), list(dict.fromkeys(problems))[:20])
+    return DrawioParse(xml, title, len(cells))
 
 
 @dataclass
@@ -533,6 +669,34 @@ class VisualCrew:
         if layout:
             draft.layout = layout
         return InfographicResult(draft, o.status, o.reason, o.tokens, o.cost_usd)
+
+    async def drawio(self, job: dict[str, Any], cfg: Effective) -> DrawioResult:
+        """A draft's technical diagram as a draw.io file (D-209): one task for the diagram writer, with the web app's
+        draw.io rules after its editable instructions, run as a `diagram` task (so the skill registry gives it
+        technical-diagram-review). The answer is checked here (parse_drawio); the web app checks it again."""
+        from crewai import Task
+
+        ig = job.get("infographic") or {}
+        rules = "\n".join(str(r) for r in ig.get("drawioRules") or [])
+        focus = " ".join(str(ig.get("focus") or "").split())[:600]
+        blocks = "\n\n".join([*([data_block("focus", focus)] if focus else []), data_block("article", ig.get("article") or {})])
+        ctx = ToolContext(self.web, self.retriever, self.settings.docs_allowlist)
+
+        def build(loop: Any, run: CrewRun) -> tuple[Any, list[Any]]:
+            agents = build_agents(cfg.agents(("diagram_writer",)), self.settings, self.llm, loop, run, ctx, draft_id=None, purpose="crew", prompt_version=cfg.prompt_version, crew="visual", default_model=default_alias(self.settings))
+            task = Task(
+                description=f"{cfg.instructions('drawio')}\n{rules}\n{DRAWIO_CONTRACT}\n\n{blocks}",
+                expected_output=cfg.expected_output("drawio"),
+                agent=agents["diagram_writer"],
+            )
+            return make_crew(agents, [task], self.settings), [task]
+
+        o = await run_crew("visual", build, self.settings, ctx, tags=("task:diagram",))
+        raw = str(getattr(o.output, "raw", "") or "") if o.output is not None else ""
+        parsed = parse_drawio(raw)
+        if parsed.xml is None and not raw:
+            return DrawioResult(None, "", [o.reason or "the diagram writer gave no answer"], "incomplete", o.reason, o.tokens, o.cost_usd)
+        return DrawioResult(parsed.xml, parsed.title, parsed.problems, o.status, o.reason, o.tokens, o.cost_usd)
 
     async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool, labels: list[str] | None = None) -> tuple[PromptPlan, float, int]:
         """A prompt too long, asking for text in a look without words, or quoting a label checked_labels dropped goes

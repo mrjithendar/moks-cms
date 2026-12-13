@@ -5,6 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { AgentRunStatus } from "@/components/seo/AgentRunStatus";
 import { DiffReview, type SubmissionRow } from "@/components/seo/DiffReview";
 import { NewArticleReview, type NewArticleDoc } from "@/components/seo/NewArticleReview";
+import { DraftDiagrams, type DraftDiagram } from "@/components/editorial/DraftDiagrams";
 import { NewsReview } from "@/components/news/NewsReview";
 import { newsArticleForDraft } from "@/lib/news/service";
 import { markdownToHtml } from "@/lib/mdx/html";
@@ -57,10 +58,20 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
         </>
       );
     }
+    // D-209: the draft's technical diagrams, with their draw.io files to download, open and replace.
+    const diagrams: DraftDiagram[] = d.calendar_id
+      ? (await (await import("@/lib/editorial/draft-images")).listDraftImages(String(d.calendar_id), d.id, db))
+          .filter((i) => i.assetType === "technical_diagram")
+          .map((i) => {
+            const s = (i.diagramSource ?? {}) as { format?: string; title?: string; drawio?: { filename?: string }; editedBy?: string; spec?: { title?: string } };
+            return { id: i.id, section: i.section?.heading ?? null, status: i.status, src: i.src, alt: i.alt, note: i.note, format: s.format ?? null, title: s.title ?? s.spec?.title ?? null, filename: s.drawio?.filename ?? null, editedBy: s.editedBy ?? null };
+          })
+      : [];
     return (
       <>
         {runStrip}
         <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} />
+        {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} />}
       </>
     );
   }

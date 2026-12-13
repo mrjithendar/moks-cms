@@ -52,6 +52,7 @@ D-96 matches skills). The agents are Phase 3's (D-175, `app/agents/`):
 | Visual Auditor | `visual_quality.visual_auditor` | image-seo, technical-diagram-review |
 | Content Performance Analyst | `performance_intelligence.performance_analyst` | content-performance-analysis, seo-performance-analysis |
 | Editorial Quality Reviewer | `editorial_intelligence.quality_reviewer` | fact-checking, content-quality-review, seo-content-optimization |
+| Diagram Writer (D-209) | `visual.diagram_writer` | image-seo, technical-diagram-review |
 
 Dependencies: internal-linking requires seo-content-optimization; technical-diagram-review requires image-seo;
 content-quality-review requires fact-checking. The older crews (editorial, optimization, news, report, promotion) get
@@ -102,6 +103,7 @@ kinds load which skills:
 | Visual Auditor | image-seo: as above; technical-diagram-review: `diagram` `visual-audit` |
 | Content Performance Analyst | content-performance-analysis: `performance-analysis` `reporting` `planning`; seo-performance-analysis: as above |
 | Editorial Quality Reviewer | fact-checking, seo-content-optimization: as above; content-quality-review: `quality-review` `revision` |
+| Diagram Writer | technical-diagram-review (and image-seo, which it requires): its runs are tagged `task:diagram` |
 
 A skill that requires another brings it along (internal-linking → seo-content-optimization, technical-diagram-review
 → image-seo, content-quality-review → fact-checking).
