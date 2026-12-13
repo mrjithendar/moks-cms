@@ -140,7 +140,7 @@ like posts (shown under the page title and used as the share image).
   "Image of" / "Picture of" / "Photo of" (screenshot, diagram, chart and illustration stay), no names. Names cannot be
   detected reliably: the prompt forbids them, the suggestion is flagged when people are visible or it looks like a name
   (a title such as "Dr." or two capitalised words with people in the picture), and the person reviewing it is the guard.
-- **Model**: the LiteLLM alias in Settings → Editorial calendar → AI alt text (`MEDIA_ALT_TEXT_MODEL`; empty: `LITELLM_MODEL`),
+- **Model**: the LiteLLM alias in Editorial → Settings → Images & media → AI alt text (`MEDIA_ALT_TEXT_MODEL`; empty: `LITELLM_MODEL`),
   through the web app's LLM client with `LITELLM_API_KEY`. It is used only when LiteLLM's `GET /model/info` says
   `supports_vision: true` for it (the reader image generation uses); otherwise the feature says so and sends nothing.
 - **Cost**: each call is a LiteLLM call on this site's key, so its budget applies; the key's and team's budget is checked

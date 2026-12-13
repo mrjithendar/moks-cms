@@ -3,7 +3,7 @@ import Link from "next/link";
 export type FilterOption = { label: string; href: string; active: boolean; count?: number };
 
 /**
- * A compact bar of filter chips above a list (Editorial calendar → SEO, D-168): one line per filter, its name then its
+ * A compact bar of filter chips above a list (Editorial → SEO, D-168): one line per filter, its name then its
  * values as links; the chosen value is marked. Filters, not navigation: they narrow the list on the same page, so they
  * are never drawn as another row of tabs.
  */

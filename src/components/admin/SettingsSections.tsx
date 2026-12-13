@@ -130,6 +130,33 @@ export function UnsavedChangesBoundary({ current, children }: { current: string;
 }
 
 /**
+ * A part of a settings page that wants to know whether its own forms have unsaved changes (Editorial → Settings
+ * panels, D-211): its forms still report to the page's UnsavedChangesBoundary (leaving the page asks first), and
+ * `onDirty` hears about this part alone.
+ */
+export function UnsavedChangesScope({ onDirty, children }: { onDirty: (dirty: boolean) => void; children: ReactNode }) {
+  const parent = useContext(UnsavedContext);
+  const dirtyForms = useRef(new Set<symbol>());
+  const notify = useRef(onDirty);
+  useEffect(() => {
+    notify.current = onDirty;
+  }, [onDirty]);
+  const scope = useMemo<Unsaved>(
+    () => ({
+      report: (id, isDirty) => {
+        if (isDirty) dirtyForms.current.add(id);
+        else dirtyForms.current.delete(id);
+        parent?.report(id, isDirty);
+        notify.current(dirtyForms.current.size > 0);
+      },
+      dirty: () => parent?.dirty() ?? dirtyForms.current.size > 0,
+    }),
+    [parent],
+  );
+  return <UnsavedContext.Provider value={scope}>{children}</UnsavedContext.Provider>;
+}
+
+/**
  * The open section as browser state, in step with `?section=` both ways: a menu link to another section of the same
  * page changes the address without loading the page again, so the section follows the address when it changes; and
  * choosing a section writes it to the address for bookmarks.

@@ -2,14 +2,15 @@ import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
-import { ContentSettingsWorkspace } from "@/components/editorial/ContentSettingsWorkspace";
+import { SettingsAreaFrame } from "@/components/editorial/SettingsAreaFrame";
+import { contentSettingsGroup, LIBRARY_PAGES } from "@/lib/content-settings";
 import { TopicsEditor } from "@/components/news/TopicsEditor";
 import { listTopics } from "@/lib/news/service";
 import { settingsHref } from "@/lib/settings-areas";
 
-export const metadata = { title: "Content topics" };
+export const metadata = { title: "Topic categories" };
 
-/** Editorial calendar → Settings → Content topics: the content topics every crew job classifies items into, each mapped to one of the site's categories. */
+/** Editorial → Settings → Library → Topic categories: the content topics every crew job classifies items into, each mapped to one of the site's categories. */
 export default async function ContentTopicsPage() {
   const db = await getDb();
   const topics = await listTopics();
@@ -17,13 +18,14 @@ export default async function ContentTopicsPage() {
   const [m] = rowsOf<{ version: string; metrics: unknown; n_samples: number }>(await db.execute(sql`select version, metrics, n_samples from news_models where kind = 'classifier' and active`));
   const metrics = (typeof m?.metrics === "string" ? JSON.parse(m.metrics) : m?.metrics ?? {}) as { per_topic?: Record<string, never>; macro_f1?: number | null };
   return (
-    <ContentSettingsWorkspace
-      current="topics"
+    <SettingsAreaFrame
+      area={contentSettingsGroup("library")!}
+      page={LIBRARY_PAGES.find((p) => p.id === "topics")!.label}
       description={
         <>
           Topics map to the site&apos;s own categories (Posts → Categories; no duplicates) and are shared by every content flow. Bootstrap labels with Claude and your category corrections become training labels; Retrain now trains the classifier (add a schedule for News topic training under Flows → Schedules to retrain on a timer). The editorial calendar&apos;s own suggestion topics are a different list:{" "}
           <Link className="link" href={settingsHref("topics")}>
-            Editorial planning → Topics &amp; keyword opportunities
+            Validation &amp; planning → Topics &amp; keyword opportunities
           </Link>
           .
         </>
@@ -35,6 +37,6 @@ export default async function ContentTopicsPage() {
         accuracy={metrics.per_topic ?? {}}
         model={m ? { version: m.version, macro_f1: metrics.macro_f1 ?? null, n: Number(m.n_samples) } : null}
       />
-    </ContentSettingsWorkspace>
+    </SettingsAreaFrame>
   );
 }

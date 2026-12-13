@@ -399,7 +399,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             if not r.ok or not isinstance(o, a.ResearcherOutput):
                 code = r.error.code if r.error else "internal"
                 # A truncated brief is a failure, never stored in part; the reason says where its limit is set.
-                hint = f" (the researcher output limit is {spec.max_tokens:,} tokens: raise it in Editorial calendar → Settings → Research checks)" if code == "truncated" else ""
+                hint = f" (the researcher output limit is {spec.max_tokens:,} tokens: raise it in Editorial → Settings → Research & writing → Research checks)" if code == "truncated" else ""
                 s.errors.append(f"researcher {code}: {r.error.message if r.error else 'no result'}{hint}"[:500])
                 rec.detail.update({"status": "failed", "code": code})
                 log.warning(f"The researcher did not finish ({code}): {s.errors[-1]}", extra={"event": "research_agent_failed"})

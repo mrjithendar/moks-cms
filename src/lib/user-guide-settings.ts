@@ -255,7 +255,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Cloudflare Turnstile", "Status; without it email sign-in and forms are unavailable."),
       r("Email", "Status; without it password resets are not sent."),
       r("Social sign-in", "Which providers are enabled."),
-      r("Image generation (LiteLLM)", "Status; set up in Editorial calendar → Settings → Image & video generation."),
+      r("Image generation (LiteLLM)", "Status; set up in Editorial → Settings → Images & media → Image & video generation."),
     ],
   },
   {
@@ -413,7 +413,7 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Minimum Search Console impressions (28 days)", "Your site's impressions for the topic's queries. A topic passes when it meets either minimum you set.", "empty (not checked)"),
       r("Minimum monthly search volume", "From the keyword lookups (Topic ranking → Look up search volume).", "empty (not checked)"),
       r("When a topic has no demand data", "Only when a minimum is set: let it through, or reject it.", "let it through"),
-      r("Add anyway", "Editorial calendar → Topics, on an invalid, held, failed, rejected or routed topic: counts it as valid (recorded with your name and reason) and schedules it."),
+      r("Add anyway", "Editorial → Topics, on an invalid, held, failed, rejected or routed topic: counts it as valid (recorded with your name and reason) and schedules it."),
     ],
   },
   {

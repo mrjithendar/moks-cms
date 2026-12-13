@@ -6,7 +6,7 @@
                       `draft_topic_flow` → `add_images_to_draft_flow`, D-197).
     news_ingest_flow  manual "fetch now" / test sources outside a content flow.
     news_train_flow   retrains the topic classifier that ingest uses (and the ranker, given enough review decisions);
-                      a new model serves only when it scores better. Content topics → Retrain now / Bootstrap labels.
+                      a new model serves only when it scores better. Editorial → Settings → Library → Topic categories → Retrain now / Bootstrap labels.
 
 Legacy per-story news flows (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_style_review_flow`,
 `news_playground_flow`) have been removed: all drafting runs through the Editorial Calendar's research-first flows

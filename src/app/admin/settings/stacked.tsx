@@ -8,7 +8,7 @@ import { SECTION_RENDERS } from "./sections";
 
 /**
  * How a settings workspace draws a group: all of its sections one after the other, each loading its own data and
- * saving on its own (app/admin/settings/sections). Shared by Editorial calendar → Settings (D-166) and Admin settings
+ * saving on its own (app/admin/settings/sections). Shared by Editorial → Settings (D-166) and Admin settings
  * (D-169), so a section looks the same in both and a saved form's message lands in the section it came from.
  */
 

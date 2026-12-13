@@ -7,7 +7,7 @@ import { getQualitySettings } from "./settings";
 import { recentRuns, runAudits, runChecks } from "./store";
 import { CHECK_CATEGORIES, type QualityGate, type QualityRun, type StoredCheck, type VisualAuditRow } from "./types";
 
-/** The quality report of one calendar item (Editorial calendar → Pipeline → the item): what the reviewer reads. */
+/** The quality report of one calendar item (Editorial → Pipeline → the item): what the reviewer reads. */
 
 export type QualityReport = {
   item: { id: string; title: string; pipelineState: string; status: string; postId: string | null; postTitle: string | null; postPath: string | null; postStatus: string | null };

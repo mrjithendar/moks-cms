@@ -35,23 +35,22 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   ]);
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
-  // (Editorial calendar or Admin settings, its group, order and short name) is in lib/admin-menu.ts; `section` is only
+  // (Editorial or Admin settings, its group, order and short name) is in lib/admin-menu.ts; `section` is only
   // the group of a page that file does not know yet.
   const items: NavItem[] = [
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
-    // Editorial calendar (D-164): planning, writing and measuring content. The calendar's views, review and promotion,
-    // and every content setting (Content settings; Content sources, Content topics and Profiles & playground are its
-    // tabs, lib/admin-menu.ts MENU_HOMES).
+    // Editorial (D-164, D-211): planning, writing and measuring content. The calendar, its topics, pipeline and
+    // results, review and promotion, and Settings, which the menu opens to its areas (lib/content-settings.ts; the
+    // connected calendar and the Library's record pages are in them, lib/admin-menu.ts MENU_CHILDREN / MENU_HOMES).
     ...(isAdmin
       ? [
-          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial calendar" },
-          { href: "/admin/calendar/connect", label: "Connected calendar", section: "Editorial calendar" },
-          { href: "/admin/calendar/pipeline", label: "Calendar pipeline", section: "Editorial calendar" },
-          { href: "/admin/calendar/topics", label: "Calendar topics", section: "Editorial calendar" },
-          { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial calendar" },
-          { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial calendar" },
-          { href: "/admin/promotion", label: "Promotion", section: "Editorial calendar" },
-          { href: "/admin/calendar/settings", label: "Content settings", section: "Editorial calendar" },
+          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
+          { href: "/admin/calendar/topics", label: "Calendar topics", section: "Editorial" },
+          { href: "/admin/calendar/pipeline", label: "Calendar pipeline", section: "Editorial" },
+          { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
+          { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial" },
+          { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
+          { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
         ]
       : []),
     { href: "/admin/posts", label: "Posts", section: "Content" },

@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSettings } from "./research-policy";
 
 /**
- * Research checks (D-152; Editorial calendar → Settings → Research checks): how many independent sources an item's
+ * Research checks (D-152; Editorial → Settings → Research & writing → Research checks): how many independent sources an item's
  * research brief must rest on before it is written. Sent to the agent in the calendar brief (`researchRules`); the
  * gate is the web app's (research-briefs.ts). Both start empty: no minimum for evergreen articles, and at least one
  * source for time-sensitive news, which is never written from nothing.

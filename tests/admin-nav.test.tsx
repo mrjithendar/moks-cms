@@ -26,9 +26,10 @@ const ITEMS: NavItem[] = [
   { href: "/admin/posts/new", label: "New post", section: "Content" },
   { href: "/admin/media", label: "Media", section: "Content" },
   { href: "/admin/categories", label: "Categories", section: "Content" },
-  { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial calendar" },
-  { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial calendar" },
-  { href: "/admin/calendar/settings", label: "Content settings", section: "Editorial calendar" },
+  { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
+  { href: "/admin/calendar/topics", label: "Topics", section: "Editorial" },
+  { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial" },
+  { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
   { href: "/admin/keywords", label: "Keywords", section: "SEO" },
   { href: "/admin/keywords?view=gaps", label: "Content gaps", section: "SEO" },
   { href: "/admin/backlinks", label: "Backlinks", section: "Insights" },
@@ -90,12 +91,26 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["calendar", "posts", "keywords", "media", "comments", "seo", "dashboard", "appearance", "ai", "settings", "more-operations"]);
     // Two parts (D-164): content planning and SEO together, the running of the site apart.
     expect(sections.map((s) => [s.id, s.label, s.open, s.groups.map((g) => g.id)])).toEqual([
-      ["editorial", "Editorial calendar", true, ["calendar", "posts", "keywords", "media", "comments", "seo"]],
+      ["editorial", "Editorial", true, ["calendar", "posts", "keywords", "media", "comments", "seo"]],
       ["admin", "Admin settings", false, ["dashboard", "appearance", "ai", "settings", "more-operations"]],
     ]);
     expect(sections.map((s) => s.badge)).toEqual([9, 0]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
-    expect(by.calendar!.items.map((i) => [i.title, i.heading])).toEqual([["Calendar", undefined], ["Review queue", "Review & promote"], ["Content settings", "Settings"]]);
+    expect(by.calendar!.items.map((i) => [i.title, i.heading])).toEqual([["Calendar", undefined], ["Topics", undefined], ["Review queue", undefined], ["Settings", undefined]]);
+    // Settings expands to its ten areas (D-211, KAN-60): a third level of the menu.
+    const settings = by.calendar!.items.at(-1)!;
+    expect(settings.children?.map((c) => [c.title, c.href])).toEqual([
+      ["Calendar & connections", "/admin/calendar/settings?group=calendar"],
+      ["Topic discovery", "/admin/calendar/settings?group=discovery"],
+      ["Validation & planning", "/admin/calendar/settings?group=planning"],
+      ["Research & writing", "/admin/calendar/settings?group=writing"],
+      ["Images & media", "/admin/calendar/settings?group=media"],
+      ["Publishing & approval", "/admin/calendar/settings?group=publishing"],
+      ["Promotion", "/admin/calendar/settings?group=promotion"],
+      ["Reports & history", "/admin/calendar/settings?group=reports"],
+      ["Content defaults", "/admin/calendar/settings?group=content"],
+      ["Library", "/admin/calendar/settings?group=library"],
+    ]);
     expect(by.posts!.items.map((i) => i.title)).toEqual(["All posts", "Add new post", "Categories"]);
     expect(by.posts!.items.map((i) => i.label)).toEqual(["Posts", "New post", "Categories"]);
     expect(by.keywords!.items.map((i) => i.title)).toEqual(["Keyword opportunities", "Content gaps"]);
@@ -168,13 +183,22 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=theme"))?.label).toBe("Typography & colours");
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=footer"))?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/appearance")?.label).toBe("Appearance");
+    // Editorial → Settings: the area in the address is current, whichever way the address names it (D-211).
+    const entries = arrangeMenu(ITEMS).groups.flatMap((g) => g.items);
+    const at = (p: string, q = "") => currentOf(entries, p, new URLSearchParams(q))?.href;
+    expect(at("/admin/calendar/settings", "group=writing")).toBe("/admin/calendar/settings?group=writing");
+    expect(at("/admin/calendar/settings", "group=generation")).toBe("/admin/calendar/settings?group=writing");
+    expect(at("/admin/calendar/settings", "section=comments")).toBe("/admin/calendar/settings?group=content");
+    expect(at("/admin/calendar/settings")).toBe("/admin/calendar/settings?group=calendar");
+    expect(at("/admin/content/topics")).toBe("/admin/calendar/settings?group=library");
+    expect(at("/admin/content/sources/abc")).toBe("/admin/calendar/settings?group=library");
     expect(currentOf(ITEMS, "/admin/nowhere")).toBeUndefined();
     // The views of Keywords that the menu names (?view=), and the others under Keywords itself.
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=gaps&days=90"))?.label).toBe("Content gaps");
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=lost"))?.label).toBe("Keywords");
     expect(currentOf(ITEMS, "/admin/keywords/tracked")?.label).toBe("Keywords");
-    expect(currentOf(ITEMS, "/admin/calendar/settings", new URLSearchParams("section=comments"))?.label).toBe("Content settings");
-    // A page that is a tab of another (MENU_HOMES: content sources, topics and profiles under Content settings) marks that page.
+    expect(currentOf(ITEMS, "/admin/calendar/settings", new URLSearchParams("section=comments"))?.label).toBe("Editorial settings");
+    // A page that is a tab of another (MENU_HOMES: content sources, topics and profiles under Settings → Library) marks that area (D-211).
     expect(currentOf(ITEMS, "/admin/content/sources")?.href).toBe("/admin/calendar/settings");
     expect(currentOf(ITEMS, "/admin/content/profiles/new")?.href).toBe("/admin/calendar/settings");
     expect(currentOf(ITEMS, "/admin/content/sourcesx")).toBeUndefined();
@@ -192,7 +216,14 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(found("zzz")).toEqual([]);
     expect(filterMenu(menu, "back")[0]!.group).toBe("SEO tools");
     expect(found("gaps")).toEqual(["Content gaps"]);
-    expect(found("settings editorial")).toEqual(["Content settings"]); // found by its name and its part of the menu
+    // Settings by its name and its part of the menu, and each of its areas.
+    expect(found("settings editorial")[0]).toBe("Editorial settings");
+    expect(found("settings editorial")).toHaveLength(11);
+    expect(found("validation")).toEqual(["Settings: Validation & planning"]);
+    expect(filterMenu(menu, "validation")[0]!.group).toMatch(/ → Settings$/);
+    for (const area of ["Calendar & connections", "Topic discovery", "Research & writing", "Images & media", "Publishing & approval", "Reports & history", "Content defaults", "Library"]) {
+      expect(found(area), area).toContain(`Settings: ${area}`);
+    }
     expect(found("admin skills")).toEqual(["Skills"]);
   });
 
@@ -203,21 +234,95 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     const messy = encodeURIComponent(JSON.stringify({ rail: "yes", pins: ["/admin/posts", "/admin/posts", "https://evil.example/admin", "/account", 7, "/admin/<script>", ...Array.from({ length: 20 }, (_, i) => `/admin/p${i}`)], sections: { admin: true, editorial: "no", other: true } }));
     expect(readNavPrefs(messy)).toEqual({ rail: false, pins: ["/admin/posts", ...Array.from({ length: 7 }, (_, i) => `/admin/p${i}`)], sections: { admin: true } });
     expect(readNavPrefs(encodeURIComponent(JSON.stringify({ sections: [true] }))).sections).toEqual({});
+    // The open group and the open items with children (D-211): only known ones are kept.
+    const kept = readNavPrefs(writeNavPrefs({ rail: false, pins: [], group: "editorial", open: ["/admin/calendar/settings"] }));
+    expect([kept.group, kept.open]).toEqual(["editorial", ["/admin/calendar/settings"]]);
+    const odd = readNavPrefs(encodeURIComponent(JSON.stringify({ group: "<x>", open: ["/admin/posts", "/admin/calendar/settings", 3] })));
+    expect([odd.group, odd.open]).toEqual([undefined, ["/admin/calendar/settings"]]);
   });
 });
 
 describe("admin sidebar", () => {
-  it("uses one inline expansion level and keeps all destinations available", () => {
+  it("opens one group at a time, keeps all destinations available and remembers the open group in the cookie", () => {
     render();
     expect(currentLink()?.getAttribute("href")).toBe("/admin/backlinks");
     expect(header("insights").getAttribute("aria-expanded")).toBe("true");
     act(() => header("editorial").click());
     expect(list("editorial").hidden).toBe(false);
     expect(list("insights").hidden).toBe(true);
+    expect(cookie().group).toBe("editorial");
     expect(list("editorial").querySelector('a[href="/admin/review"]')).toBeTruthy();
-    expect(list("editorial").querySelector("button[aria-expanded]")).toBeNull();
     expect(container.querySelectorAll("nav").length).toBe(1);
     expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
+  });
+
+  it("expands Settings to its ten areas, a third level, and remembers it in the cookie (D-211)", () => {
+    render();
+    act(() => header("editorial").click());
+    const settings = list("editorial").querySelector<HTMLButtonElement>("button[data-nav-item]")!;
+    expect(settings.textContent).toContain("Settings");
+    expect(settings.getAttribute("aria-expanded")).toBe("false");
+    const children = container.querySelector<HTMLUListElement>(`#${settings.getAttribute("aria-controls")}`)!;
+    expect(children.hidden).toBe(true);
+    act(() => settings.click());
+    expect(settings.getAttribute("aria-expanded")).toBe("true");
+    expect(children.hidden).toBe(false);
+    expect(children.querySelectorAll("a").length).toBe(10);
+    expect(children.querySelector('a[href="/admin/calendar/settings?group=library"]')?.textContent).toContain("Library");
+    expect(cookie().open).toEqual(["/admin/calendar/settings"]);
+    act(() => settings.click());
+    expect(children.hidden).toBe(true);
+    expect(cookie().open ?? []).toEqual([]);
+  });
+
+  it("opens the branch that holds the current page by itself", () => {
+    pathname = "/admin/calendar/settings";
+    search = "group=media";
+    render({ rail: false, pins: [], sections: {}, group: "insights" });
+    expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
+    const settings = list("editorial").querySelector<HTMLButtonElement>("button[data-nav-item]")!;
+    expect(settings.getAttribute("aria-expanded")).toBe("true");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar/settings?group=media");
+    pathname = "/admin/content/profiles";
+    search = "";
+    render();
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar/settings?group=library");
+  });
+
+  it("restores the open group and Settings from the cookie on a page outside them", () => {
+    pathname = "/admin/somewhere-unknown";
+    render({ rail: false, pins: [], sections: {}, group: "editorial", open: ["/admin/calendar/settings"] });
+    expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
+    expect(list("editorial").querySelector("button[data-nav-item]")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("carries the open group kept in this browser's storage before D-211 over to the cookie, once", () => {
+    pathname = "/admin/somewhere-unknown";
+    localStorage.setItem("admin-nav-open-v3", "content");
+    render();
+    expect(localStorage.getItem("admin-nav-open-v3")).toBeNull();
+    expect(cookie().group).toBe("content");
+    expect(header("content").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("moves between rows with the arrow keys and opens or closes with right and left", () => {
+    render();
+    act(() => header("editorial").click());
+    const key = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+    const settings = list("editorial").querySelector<HTMLButtonElement>("button[data-nav-item]")!;
+    settings.focus();
+    key(settings, "ArrowRight");
+    expect(settings.getAttribute("aria-expanded")).toBe("true");
+    key(settings, "ArrowDown");
+    expect(document.activeElement?.getAttribute("href")).toBe("/admin/calendar/settings?group=calendar");
+    key(document.activeElement!, "ArrowLeft");
+    expect(document.activeElement).toBe(settings);
+    key(settings, "ArrowLeft");
+    expect(settings.getAttribute("aria-expanded")).toBe("false");
+    key(settings, "ArrowUp");
+    expect(document.activeElement?.getAttribute("href")).toBe("/admin/review");
+    key(header("editorial"), "ArrowLeft");
+    expect(header("editorial").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("opens the active group and closes the mobile drawer on navigation", () => {

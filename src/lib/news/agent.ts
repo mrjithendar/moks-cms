@@ -28,7 +28,7 @@ export const runJob = (jobId: string, actor: string, opts: { dryRun?: boolean; l
   start("news_job_flow", { job_id: jobId, dry_run: Boolean(opts.dryRun), llm: opts.llm ?? true, trigger: opts.dryRun ? "dry_run" : "manual", actor }, actor, deps);
 export const retryRun = (jobId: string, runId: string, actor: string, deps?: AgentDeps) => start("news_job_flow", { job_id: jobId, retry_of: runId, trigger: "retry", actor }, actor, deps);
 export const testSources = (sourceIds: string[], actor: string, deps?: AgentDeps) => start("news_ingest_flow", { source_ids: sourceIds, force: true, actor }, actor, deps);
-/** Content topics → Retrain now / Bootstrap labels with Claude: retrains the topic classifier (bootstrap labels first). */
+/** Editorial → Settings → Library → Topic categories → Retrain now / Bootstrap labels with Claude: retrains the topic classifier (bootstrap labels first). */
 export const train = (bootstrap: boolean, actor: string, deps?: AgentDeps) => start("news_train_flow", { bootstrap, actor }, actor, deps);
 
 /** Featured image regeneration now uses the unified `image_generation_flow`. */

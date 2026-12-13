@@ -8,7 +8,7 @@ export type Tab = { id: string; label: string; href: string; count?: number };
 const STYLE = {
   // The editorial calendar's own tabs.
   primary: { row: "gap-1 border-b border-line", tab: "min-h-11 gap-2 border-b-2 px-3 text-sm font-medium", on: "border-accent text-fg", off: "border-transparent text-fg-muted hover:text-fg" },
-  // A tab's tabs (Settings → Content settings, Keywords…; Content settings → Topic discovery…).
+  // A tab's tabs (SEO → Keywords…).
   secondary: { row: "gap-0.5 border-b border-line", tab: "min-h-10 gap-1.5 border-b-2 px-2 text-sm", on: "border-accent font-medium text-fg", off: "border-transparent text-fg-muted hover:text-fg" },
   // The sections of one settings group: small segmented tabs.
   pill: { row: "gap-1.5 pb-1", tab: "min-h-8 rounded-md px-2.5 text-xs font-medium", on: "bg-accent-soft text-accent-text", off: "text-fg-muted hover:bg-surface-sunken hover:text-fg" },

@@ -2,14 +2,15 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { Card } from "@/components/admin/ui";
-import { ContentSettingsWorkspace } from "@/components/editorial/ContentSettingsWorkspace";
+import { SettingsAreaFrame } from "@/components/editorial/SettingsAreaFrame";
+import { contentSettingsGroup, LIBRARY_PAGES } from "@/lib/content-settings";
 import { ProfileStudio } from "@/components/news/ProfileStudio";
 import { listJobs, listProfiles } from "@/lib/news/service";
 
-export const metadata = { title: "Content profiles & playground" };
+export const metadata = { title: "Writing & image profiles" };
 
 /**
- * Editorial calendar → Settings → Profiles & playground: the writing profiles (with the A/B playground), then the image
+ * Editorial → Settings → Library → Writing & image profiles: the writing profiles (with the A/B playground), then the image
  * profiles, each with the content flows that write with them (D-166: one after the other instead of two tabs).
  */
 export default async function ContentProfilesPage() {
@@ -22,7 +23,7 @@ export default async function ContentProfilesPage() {
   const usedBy = (key: string, kind: "writing" | "image") => jobs.filter((j) => (kind === "writing" ? j.writing_profile_key : j.image_profile_key) === key);
   const keys = (rows: Record<string, unknown>[]) => [...new Set(rows.map((r) => String(r.key)))];
   return (
-    <ContentSettingsWorkspace current="profiles" description="Versioned writing and image profiles that content flows write with. A new version is only used once you activate it.">
+    <SettingsAreaFrame area={contentSettingsGroup("library")!} page={LIBRARY_PAGES.find((p) => p.id === "profiles")!.label} description="Versioned writing and image profiles that content flows write with. A new version is only used once you activate it.">
       <div className="space-y-8">
         {(["writing", "image"] as const).map((kind, i) => (
           <section key={kind} aria-labelledby={`${kind}-profiles-h`} className={`space-y-4 ${i > 0 ? "border-t border-line pt-8" : ""}`}>
@@ -57,6 +58,6 @@ export default async function ContentProfilesPage() {
           </section>
         ))}
       </div>
-    </ContentSettingsWorkspace>
+    </SettingsAreaFrame>
   );
 }

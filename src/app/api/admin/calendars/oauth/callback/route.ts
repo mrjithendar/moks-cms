@@ -5,7 +5,7 @@ import { seoRoute } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
-const back = (q: Record<string, string>) => new Response(null, { status: 302, headers: { Location: absoluteUrl(`/admin/calendar/connect?${new URLSearchParams(q).toString()}`), "Cache-Control": "no-store" } });
+const back = (q: Record<string, string>) => new Response(null, { status: 302, headers: { Location: absoluteUrl(`/admin/calendar/settings?${new URLSearchParams({ group: "calendar", ...q }).toString()}`), "Cache-Control": "no-store" } });
 
 /**
  * GET /api/admin/calendars/oauth/callback — Google or Microsoft sends the admin back here. The code is exchanged for

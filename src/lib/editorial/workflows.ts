@@ -30,7 +30,7 @@ export const EDITORIAL_WORKFLOWS: readonly EditorialWorkflow[] = [
   W("draft_topic_flow", "Draft", "Research and drafting", "The Writer drafts the article from the research brief.", "Starts from a calendar item once its research is complete."),
   W("add_images_to_draft_flow", "Add images", "Research and drafting", "Plans, generates and places the draft's images with their alt text and captions."),
   W("visual_auditor_flow", "Visual audit", "Quality", "The Visual Auditor checks every image and diagram of a draft against the article."),
-  W("publish_flow", "Publish", "Publication", "Publishes an approved calendar item, verifies it live and records the published URL.", "Starts only from an approval (Editorial calendar → Pipeline → the item → Approve)."),
+  W("publish_flow", "Publish", "Publication", "Publishes an approved calendar item, verifies it live and records the published URL.", "Starts only from an approval (Editorial → Pipeline → the item → Approve)."),
   W("seo_strategist_flow", "SEO strategy", "Performance", "The SEO Strategist reads Search Console and the keyword data and writes opportunities and recommendations."),
   W("content_performance_audit_flow", "Content performance audit", "Performance", "The Performance Analyst finds decaying, underperforming and refresh-worthy articles."),
 ];

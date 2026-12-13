@@ -5,7 +5,7 @@ import { z } from "zod";
  *
  * schedule_topic_flow ranks valid topics with deterministic Python (seo-agent app/topic_ranking.py) and these fixed
  * weights, which come from the Phase 5 brief: they are not a setting. TOPIC_WEIGHTS mirrors the Python constant (a
- * test in the agent's suite compares them). What the owner still sets (Editorial calendar → Settings → Topic ranking,
+ * test in the agent's suite compares them). What the owner still sets (Editorial → Settings → Validation & planning → Topic ranking,
  * `setting` key "editorial_ranking"): which categories may be scheduled and their priority (the editorial priority
  * factor), a lower cap than five per run or "all valid topics" (D-189), spreading categories over days, and buying
  * keyword metrics for open topics.

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/form";
 import { ChecklistView, type ChecklistData, type RequestData } from "./ReadinessChecklist";
 
 /**
- * Editorial calendar → Pipeline: one item's publication (D-181). Loaded when opened: the five lifecycle fields, each
+ * Editorial → Pipeline: one item's publication (D-181). Loaded when opened: the five lifecycle fields, each
  * publication requirement that is not met (in words), the publication attempts with their live checks, the lifecycle
  * history, and the person actions (approve, reject with a reason, mark the topic validated with a reason, retry,
  * cancel, check the live page again). The server decides every action again; a refused one shows why.

@@ -63,7 +63,7 @@ function GateSummary({ report }: { report: QualityReport }) {
   return (
     <Alert tone={tone}>
       <p className="font-medium">{text}</p>
-      {!enabled && <p className="mt-1 text-sm">The quality gate is off (Editorial calendar → Settings → Quality review): these checks are for information and do not hold the item.</p>}
+      {!enabled && <p className="mt-1 text-sm">The quality gate is off (Editorial → Settings → Research & writing → Quality review): these checks are for information and do not hold the item.</p>}
       {gate.status !== "running" && gate.failures.length > 0 && (
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
           {gate.failures.map((f) => (

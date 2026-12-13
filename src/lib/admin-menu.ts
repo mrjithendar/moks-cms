@@ -10,6 +10,7 @@
  * lib/settings-areas.ts's categories (also pure).
  */
 
+import { areaOfQuery, CONTENT_SETTINGS_GROUPS, contentSettingsGroupHref, libraryPageOf } from "./content-settings";
 import { CALENDAR_SETTINGS_PATH, SETTINGS_CATEGORIES, settingsCategoryHref, settingsGroupMeta, settingsKeptInCalendar } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
@@ -35,7 +36,7 @@ export type MenuIconName =
   | "pin"
   | "plug"
   | "more"
-  // Editorial calendar → Settings groups (lib/content-settings.ts).
+  // Editorial → Settings groups (lib/content-settings.ts).
   | "search"
   | "send"
   | "megaphone"
@@ -62,7 +63,7 @@ type SectionDef = {
  * closes its groups; the part holding the current page is opened when a person goes there.
  */
 export const MENU_SECTIONS: SectionDef[] = [
-  { id: "editorial", label: "Editorial calendar", open: true },
+  { id: "editorial", label: "Editorial", open: true },
   { id: "admin", label: "Admin settings", open: false },
 ];
 
@@ -108,17 +109,16 @@ type Place = { group: string; /** Name inside the group, when the page's own lab
 
 /** Every known page: its group, and (by position here) its order within the group. */
 export const MENU_PLACES: [href: string, place: Place][] = [
-  // Editorial calendar → Calendar: its views (the calendar page's tabs), the review queue, promotion and the content
-  // settings (Settings → Editorial calendar and Content & publishing until 2026-12-04, D-164).
+  // Editorial → the calendar's pages, flat (D-211, KAN-60): the calendar, its topics, pipeline and results, the review
+  // queue and promotion, then Settings, which opens in the menu to its ten areas (MENU_CHILDREN). The connected calendar
+  // is an area of Settings since D-211 (it was a page of its own here, D-186).
   ["/admin/calendar", { group: "calendar", title: "Calendar" }],
-  // D-186: the calendar the dates live in (Google, Microsoft 365 / Teams, iCal) and the import between calendars.
-  ["/admin/calendar/connect", { group: "calendar", title: "Connected calendar" }],
-  ["/admin/calendar/pipeline", { group: "calendar", title: "Pipeline" }],
   ["/admin/calendar/topics", { group: "calendar", title: "Topics" }],
+  ["/admin/calendar/pipeline", { group: "calendar", title: "Pipeline" }],
   ["/admin/calendar/results", { group: "calendar", title: "Results" }],
-  ["/admin/review", { group: "calendar", heading: "Review & promote" }],
-  ["/admin/promotion", { group: "calendar" }],
-  [CALENDAR_SETTINGS_PATH, { group: "calendar", title: "Content settings", heading: "Settings" }],
+  ["/admin/review", { group: "calendar", title: "Review queue" }],
+  ["/admin/promotion", { group: "calendar", title: "Promotion" }],
+  [CALENDAR_SETTINGS_PATH, { group: "calendar", title: "Settings" }],
 
   // Posts, as in WordPress.
   ["/admin/posts", { group: "posts", title: "All posts" }],
@@ -199,7 +199,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/article-index", { group: "ai" }],
 
   // Settings: every category of Admin settings (lib/settings-areas.ts), under the headings of its navigation, except
-  // the content settings, which are the calendar's (Calendar → Content settings, D-164). No overview since D-169:
+  // the content settings, which are the calendar's (Editorial → Settings, D-164, D-211). No overview since D-169:
   // /admin/settings opens General.
   ...SETTINGS_CATEGORIES.filter((c) => !settingsKeptInCalendar(c.id)).map((c, i, list): [string, Place] => {
     const firstInGroup = i === 0 || list[i - 1]!.group !== c.group;
@@ -209,11 +209,20 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/practice", { group: "practice" }],
 ];
 
+/**
+ * Menu items that open in the menu to pages of their own (D-211, KAN-60): Editorial → Settings lists its ten areas
+ * (lib/content-settings.ts), so the settings page needs no navigation of its own. A child is shown to whoever may see
+ * its parent.
+ */
+export const MENU_CHILDREN: Record<string, { href: string; title: string }[]> = {
+  [CALENDAR_SETTINGS_PATH]: CONTENT_SETTINGS_GROUPS.map((g) => ({ href: contentSettingsGroupHref(g), title: g.label })),
+};
+
 /** The manual is help, not a place to work: it is drawn at the foot of the menu, outside the groups. */
 export const HELP_HREF = "/admin/user-manual";
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
-export type MenuEntry = NavItem & { title: string; heading?: string };
+export type MenuEntry = NavItem & { title: string; heading?: string; /** Pages it opens to in the menu (MENU_CHILDREN). */ children?: MenuEntry[] };
 export type MenuGroup = { id: string; label: string; icon: MenuIconName; items: MenuEntry[]; badge: number; section: MenuSectionId };
 /** A part of the menu with the groups this person may see; `open` is whether it starts open (SectionDef.open). */
 export type MenuSection = { id: MenuSectionId; label: string; groups: MenuGroup[]; badge: number; open: boolean };
@@ -250,7 +259,8 @@ export function arrangeMenu(items: NavItem[]): Menu {
     const p = place.get(item.href);
     if (p) {
       const list = byGroup.get(p.group) ?? [];
-      list.push({ ...item, title: p.title ?? item.label });
+      const kids = MENU_CHILDREN[item.href];
+      list.push({ ...item, title: p.title ?? item.label, ...(kids ? { children: kids.map((k) => ({ href: k.href, label: `${p.title ?? item.label}: ${k.title}`, title: k.title, section: item.section })) } : {}) });
       byGroup.set(p.group, list);
     } else {
       const id = `more-${slug(item.section) || "pages"}`;
@@ -307,29 +317,45 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 }
 
 /**
- * Pages that are tabs of another page instead of menu entries: while one is open, the menu marks its home as current.
- * Content sources, content topics and profiles are tabs of Calendar → Content settings (owner, 2026-12-04, D-159).
+ * Pages that belong to another page instead of being menu entries: while one is open, the menu marks its home as
+ * current. The Library's record pages (Content sources, Topic categories, Writing & image profiles) are Settings →
+ * Library (D-211). (The old Connected calendar address redirects to Settings → Calendar & connections.)
  */
 export const MENU_HOMES: [path: string, home: string][] = [
-  ["/admin/content/sources", CALENDAR_SETTINGS_PATH],
-  ["/admin/content/topics", CALENDAR_SETTINGS_PATH],
-  ["/admin/content/profiles", CALENDAR_SETTINGS_PATH],
+  ...["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, `${CALENDAR_SETTINGS_PATH}?group=library`]),
 ];
 
-/** The one current page among `items`, or undefined when the address is none of them (nor a tab of one: MENU_HOMES). */
-export function currentOf<T extends NavItem>(items: T[], pathname: string, query?: Query): T | undefined {
+/**
+ * The address as the menu reads it: on Editorial → Settings, `?group=` is the area it shows even when the address
+ * names only a section (`?section=`), an old group id or nothing (lib/content-settings.ts areaOfQuery), so the area's
+ * menu entry is current.
+ */
+function menuQuery(pathname: string, query: Query): Query {
+  if (pathname !== CALENDAR_SETTINGS_PATH) return query;
+  const area = areaOfQuery((k) => query?.get(k)).id;
+  return { get: (k: string) => (k === "group" ? area : (query?.get(k) ?? null)) };
+}
+
+/**
+ * The one current page among `items` (and their children), or undefined when the address is none of them (nor a page
+ * that belongs to one: MENU_HOMES). A child that fits beats its parent.
+ */
+export function currentOf<T extends NavItem & { children?: T[] }>(items: T[], pathname: string, query?: Query): T | undefined {
+  const all = items.flatMap((i) => [i, ...(i.children ?? [])]);
+  const q = menuQuery(pathname, query);
   let best: T | undefined;
   let bestFit = -1;
-  for (const item of items) {
-    const f = fit(item, pathname, query);
+  for (const item of all) {
+    const f = fit(item, pathname, q);
     if (f > bestFit) {
       best = item;
       bestFit = f;
     }
   }
   if (best) return best;
-  const home = MENU_HOMES.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1];
-  return home ? items.find((i) => i.href === home) : undefined;
+  const home = MENU_HOMES.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1] ?? (libraryPageOf(pathname) ? `${CALENDAR_SETTINGS_PATH}?group=library` : undefined);
+  if (!home) return undefined;
+  return all.find((i) => i.href === home) ?? all.find((i) => i.href === home.split("?")[0]);
 }
 
 // --- Filter ---------------------------------------------------------------------------------------------------------
@@ -350,6 +376,10 @@ export function filterMenu(menu: Menu, text: string): MenuMatch[] {
       heading = entry.heading ?? heading;
       const hay = fold(`${entry.label} ${entry.title} ${g.label} ${heading} ${part.get(g.section) ?? ""}`);
       if (words.every((w) => hay.includes(w))) out.push({ entry, group: g.label });
+      for (const child of entry.children ?? []) {
+        const childHay = fold(`${child.title} ${entry.title} ${entry.label} ${g.label} ${part.get(g.section) ?? ""}`);
+        if (words.every((w) => childHay.includes(w))) out.push({ entry: child, group: `${g.label} → ${entry.title}` });
+      }
     }
   }
   if (menu.help && words.every((w) => fold(`${menu.help?.label ?? ""} help`).includes(w))) out.push({ entry: menu.help, group: "Help" });
@@ -361,27 +391,43 @@ export function filterMenu(menu: Menu, text: string): MenuMatch[] {
 /** Kept in one small cookie (path /admin), so the server draws the menu as it was left: no jump after the page loads. */
 export const NAV_PREFS_COOKIE = "admin_nav";
 export const MAX_PINS = 8;
-/** `sections`: the parts of the menu a person opened (true) or closed (false); a part not in it is as MENU_SECTIONS says. */
-export type NavPrefs = { rail: boolean; pins: string[]; sections?: Partial<Record<MenuSectionId, boolean>> };
+/**
+ * `sections`: the parts of the menu a person opened (true) or closed (false); a part not in it is as MENU_SECTIONS says.
+ * `group`: the sidebar group (components/admin/AdminNav.tsx) a person left open, or null when they closed it; the
+ * group holding the current page opens anyway. `open`: the items with children (MENU_CHILDREN) a person opened (D-211).
+ */
+export type NavPrefs = { rail: boolean; pins: string[]; sections?: Partial<Record<MenuSectionId, boolean>>; group?: string | null; open?: string[] };
 
 const PIN = /^\/admin(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]+)?$/;
 const SECTION_IDS = new Set<string>(MENU_SECTIONS.map((s) => s.id));
+const GROUP_ID = /^[a-z][a-z0-9-]{0,40}$/;
 
 /** Read the cookie's value. Anything unexpected (it is sent by the browser, so it can be anything) is dropped. */
 export function readNavPrefs(value: string | null | undefined): NavPrefs {
   const none: NavPrefs = { rail: false, pins: [], sections: {} };
   if (!value || value.length > 2000) return none;
   try {
-    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; sections?: unknown } | null;
-    if (typeof v !== "object" || v === null) return none;
+    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; sections?: unknown; group?: unknown; open?: unknown } | null;
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return none;
     const pins = Array.isArray(v.pins) ? [...new Set(v.pins.filter((p): p is string => typeof p === "string" && p.length <= 100 && PIN.test(p)))].slice(0, MAX_PINS) : [];
     const raw = typeof v.sections === "object" && v.sections !== null && !Array.isArray(v.sections) ? (v.sections as Record<string, unknown>) : {};
     const sections = Object.fromEntries(Object.entries(raw).filter(([k, open]) => SECTION_IDS.has(k) && typeof open === "boolean")) as NavPrefs["sections"];
-    return { rail: v.rail === true, pins, sections };
+    const group = v.group === null ? null : typeof v.group === "string" && GROUP_ID.test(v.group) ? v.group : undefined;
+    const open = Array.isArray(v.open) ? [...new Set(v.open.filter((h): h is string => typeof h === "string" && h in MENU_CHILDREN))] : [];
+    return { rail: v.rail === true, pins, sections, ...(group !== undefined ? { group } : {}), ...(open.length ? { open } : {}) };
   } catch {
     return none;
   }
 }
 
 /** The cookie's value for `prefs`. */
-export const writeNavPrefs = (prefs: NavPrefs): string => encodeURIComponent(JSON.stringify({ rail: prefs.rail, pins: prefs.pins.slice(0, MAX_PINS), ...(prefs.sections && Object.keys(prefs.sections).length > 0 ? { sections: prefs.sections } : {}) }));
+export const writeNavPrefs = (prefs: NavPrefs): string =>
+  encodeURIComponent(
+    JSON.stringify({
+      rail: prefs.rail,
+      pins: prefs.pins.slice(0, MAX_PINS),
+      ...(prefs.sections && Object.keys(prefs.sections).length > 0 ? { sections: prefs.sections } : {}),
+      ...(prefs.group !== undefined ? { group: prefs.group } : {}),
+      ...(prefs.open?.length ? { open: prefs.open } : {}),
+    }),
+  );

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Stuck-item alerts (D-192), with no server dependencies so the settings form can use them. Editorial calendar →
- * Settings → Stuck items (`setting` key "editorial_stuck_alerts"):
+ * Stuck-item alerts (D-192), with no server dependencies so the settings form can use them. Editorial →
+ * Settings → Publishing & approval → Stuck items (`setting` key "editorial_stuck_alerts"):
  *
  * - `afterHours`: an item that has sat in a failed step, or in a waiting step (researching and writing, images, checks,
  *   waiting for review or for the policy, a pending publish request, a due post still unpublished), for longer than this

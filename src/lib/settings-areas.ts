@@ -300,14 +300,14 @@ export function calendarSettingsTarget(id: SettingsCategoryId, query: Record<str
 /**
  * Content settings live in the Editorial calendar only (owner, 2026-12-04, D-164: "all content-related settings live
  * exclusively inside an Editorial Calendar section; Admin Settings must be a completely separate area"). Editorial
- * calendar and Content & publishing are tabs of Calendar → Content settings (`/admin/calendar/settings`, D-159): the
+ * calendar and Content & publishing are areas of Editorial → Settings (`/admin/calendar/settings`, D-159, D-211): the
  * Settings area does not list them, and their old addresses (`/admin/settings/editorial|content`) open the calendar.
  */
 export const CALENDAR_SETTINGS_PATH = "/admin/calendar/settings";
 export const CALENDAR_SETTINGS_CATEGORIES: readonly SettingsCategoryId[] = ["editorial", "content"];
 export const settingsKeptInCalendar = (id: SettingsCategoryId) => CALENDAR_SETTINGS_CATEGORIES.includes(id);
 
-/** A category's page: `/admin/settings/<id>`, or its tab of Calendar → Content settings for the content categories. */
+/** A category's page: `/admin/settings/<id>`, or its tab of Editorial → Settings for the content categories. */
 export const settingsCategoryHref = (id: SettingsCategoryId) =>
   settingsKeptInCalendar(id) ? (id === "editorial" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}?group=${id}`) : `${SETTINGS_PATH}/${id}`;
 

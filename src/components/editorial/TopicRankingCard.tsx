@@ -14,7 +14,7 @@ const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial calendar → Settings → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
+ * Editorial → Settings → Validation & planning → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
  * weights (shown, not editable); the owner sets which categories may be scheduled and their priority (the editorial
  * priority factor), a lower cap than five per run or all valid topics (D-189), spreading categories, and keyword
  * lookups. Schedule gives one valid
@@ -61,7 +61,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
         <Card>
           <h3 className="text-base font-semibold text-fg">How topics are ranked</h3>
           <p className="mt-1 text-sm text-fg-muted">
-            The flow Schedule topics ranks every valid topic with these fixed weights, then lowers the score of a topic that repeats a calendar entry, a recent article or a better-ranked topic. The best ones (at most five a run, or all of them when you choose so below) get calendar dates under your publishing settings; the rest stay valid for the next run. Each topic&apos;s factors and the reason for its rank show on Editorial calendar → Topics.
+            The flow Schedule topics ranks every valid topic with these fixed weights, then lowers the score of a topic that repeats a calendar entry, a recent article or a better-ranked topic. The best ones (at most five a run, or all of them when you choose so below) get calendar dates under your publishing settings; the rest stay valid for the next run. Each topic&apos;s factors and the reason for its rank show on Editorial → Topics.
           </p>
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
             {TOPIC_FACTORS.map((f) => (
@@ -76,7 +76,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
           {model && (
             <p className="mt-3 text-xs text-fg-subtle">
               Topic model v{model.version}, trained on {model.nSamples} published calendar articles
-              {typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}: reported on Editorial calendar → Results, not used to rank.
+              {typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}: reported on Editorial → Results, not used to rank.
             </p>
           )}
         </Card>

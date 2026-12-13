@@ -11,7 +11,7 @@ import { UUID } from "@/lib/seo-intel/http";
 export const metadata = { title: "Quality review" };
 export const dynamic = "force-dynamic";
 
-/** Editorial calendar → Pipeline → one item (D-180): its quality report, the visual audit, and Approve / Check again. */
+/** Editorial → Pipeline → one item (D-180): its quality report, the visual audit, and Approve / Check again. */
 export default async function QualityReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();

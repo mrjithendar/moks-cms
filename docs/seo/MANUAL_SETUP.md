@@ -60,7 +60,7 @@ Admin → SEO intelligence → Settings (which then win).
   daily limit. Check the provider's pricing first; nothing is enabled by default.
 - **URL Inspection**: Settings → Google → URL inspection enabled + daily limit (≤ 2,000/day per property; Full permission).
 - **PageSpeed**: Settings → Google → PageSpeed enabled (needs `PAGESPEED_API_KEY`).
-- **Report emails**: Admin → Settings → Email must be configured; then Settings → Editorial calendar → Reports: enable and add recipients.
+- **Report emails**: Admin → Settings → Email must be configured; then Editorial → Settings → Reports & history → Reports: enable and add recipients.
 - **Alerts**: copy `docs/seo/prometheus-alerts.yml` into the miniKube repo (OPERATIONS.md#alerts).
 - **Dashboard**: sync the `grafana` Argo CD app after merge.
 

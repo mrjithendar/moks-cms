@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * Addresses: `/admin/settings/<category>` opens a category; `?section=<id>` (what settingsHref() and every form's
  * redirect use) scrolls to that section (Integrations: opens it under its row) and shows a saved form's message
  * (`?ok=` / `?error=`) there. A section asked under another category is sent to its own address; an old category
- * address (CATEGORY_ALIASES) to its new one; the content categories to Editorial calendar → Settings (D-164); any
+ * address (CATEGORY_ALIASES) to its new one; the content categories to Editorial → Settings (D-164); any
  * other category to General. `?q=` fills the navigation's search.
  *
  * The SEO agent's sections are listed only while the agent is set up (lib/modules.ts); a group says how many of its
@@ -52,7 +52,7 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
     // other unknown name opens General (D-169).
     redirect(aliasedCategoryHref(id, raw) ?? settingsCategoryHref(DEFAULT_SETTINGS_CATEGORY));
   }
-  // Editorial calendar and Content & publishing are the calendar's (D-164): Editorial calendar → Settings.
+  // Editorial calendar and Content & publishing are the calendar's (D-164): Editorial → Settings.
   const inCalendar = calendarSettingsTarget(category.id, raw);
   if (inCalendar) redirect(inCalendar);
   const query: Record<string, string | undefined> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));

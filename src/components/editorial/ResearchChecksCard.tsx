@@ -9,7 +9,7 @@ import { RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MA
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial calendar → Settings → Research checks (D-152): how many independent sources an article's research brief
+ * Editorial → Settings → Research & writing → Research checks (D-152): how many independent sources an article's research brief
  * must rest on before it is written. When research falls short nothing is written and the calendar item
  * shows "Research failed" with what was missing. The researcher's output limit (D-189) bounds the research brief; web
  * search (D-191) lets the researcher find sources on Google, where only official ones count.
