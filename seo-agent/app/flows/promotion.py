@@ -14,7 +14,7 @@ content_ideas_flow: collect_signals → ideate → save
     ideate           Promotion Crew strategist: ideas that cite evidence copied from those signals.
     save             the web app verifies every piece of evidence against its own data, drops what it cannot verify
                      or what repeats existing content, and stores the rest as ideas for the owner (who may send one to
-                     the editorial calendar, where the existing new_article_flow takes over).
+                     the editorial calendar, where research-first drafting takes over).
 
 Both end `paused_budget` when the monthly budget refuses a call; what was drafted before that is still saved.
 """

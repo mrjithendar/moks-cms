@@ -73,13 +73,6 @@ class LinkingInput(_In):
     article_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
-class NewArticleInput(_In):
-    draft_id: str = Field(pattern=UUID)
-    calendar_id: str = Field(pattern=UUID)
-    article_id: str | None = Field(default=None, pattern=UUID)
-    feedback: str | None = Field(default=None, max_length=2000)
-
-
 class ResearchDraftInput(_In):
     """content_research_agent_flow and add_images_to_draft_flow (D-179): a calendar item, its reserved draft, its post."""
 
@@ -88,8 +81,17 @@ class ResearchDraftInput(_In):
     article_id: str | None = Field(default=None, pattern=UUID)
 
 
-class DraftTopicInput(ResearchDraftInput):
-    """draft_topic_flow (D-179): the brief to write from (empty: the item's latest)."""
+class ContentResearchInput(ResearchDraftInput):
+    """content_research_agent_flow (D-179). `feedback` (D-197): a person's request for this run (Improve in the
+    calendar, Regenerate in the review queue). It is researched, then passed on to draft_topic_flow, which then revises
+    the item's current draft instead of writing a new one."""
+
+    feedback: str | None = Field(default=None, max_length=2000)
+
+
+class DraftTopicInput(ContentResearchInput):
+    """draft_topic_flow (D-179): the brief to write from (empty: the item's latest), and the feedback of the run that
+    researched it (D-197)."""
 
     research_id: str | None = Field(default=None, pattern=UUID)
 
@@ -217,6 +219,7 @@ class ContentResearchState(RunState):
     calendar_id: str = ""
     draft_id: str = ""
     article_id: str | None = None
+    feedback: str | None = None  # D-197: a person's request (Improve, Regenerate); passed on to draft_topic_flow
     brief: dict[str, Any] = Field(default_factory=dict)
     gathered: dict[str, Any] = Field(default_factory=dict)  # moks-rag passages, stored search data, published paths
     research: dict[str, Any] = Field(default_factory=dict)  # the researcher's output
@@ -231,6 +234,8 @@ class DraftTopicState(RunState):
     draft_id: str = ""
     article_id: str | None = None
     research_id: str | None = None
+    feedback: str | None = None  # D-197: a person's request; with it the writer revises current_draft
+    current_draft: str = ""  # D-197: the item's post body as the editor left it, when the run has feedback
     brief: dict[str, Any] = Field(default_factory=dict)
     research: dict[str, Any] = Field(default_factory=dict)
     document: dict[str, Any] | None = None
@@ -239,6 +244,7 @@ class DraftTopicState(RunState):
     attempts: int = 0
     agent: dict[str, Any] = Field(default_factory=dict)
     result: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)  # D-202: the writer's capture_output recordings, all attempts
 
 
 class DraftImagesState(RunState):
@@ -251,22 +257,6 @@ class DraftImagesState(RunState):
     held: bool = False  # paused with "also stop writing and images" (D-184): the editorial tick finishes after Resume
     images: list[dict[str, Any]] = Field(default_factory=list)
     result: dict[str, Any] = Field(default_factory=dict)
-
-
-class NewArticleState(RunState):
-    draft_id: str = ""
-    calendar_id: str = ""
-    article_id: str | None = None
-    feedback: str | None = None  # the reviewer's (regenerate) feedback; kept for every attempt of this run
-    validator_feedback: str | None = None  # the validator's errors on the previous attempt (the automatic retry)
-    brief: dict[str, Any] = Field(default_factory=dict)
-    document: dict[str, Any] | None = None
-    crew: dict[str, Any] = Field(default_factory=dict)
-    changes: list[dict[str, Any]] = Field(default_factory=list)
-    validation_report: dict[str, Any] = Field(default_factory=dict)
-    attempts: int = 0
-    # moks-rag context (app/site_context.py): cannibalization report, seo_intel and site passages, link candidates.
-    rag: dict[str, Any] = Field(default_factory=dict)
 
 
 class PublishState(RunState):

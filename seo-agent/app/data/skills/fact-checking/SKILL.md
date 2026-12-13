@@ -4,7 +4,7 @@ description: Check every technical claim in research notes or a draft against pr
 license: Proprietary
 compatibility: crewai>=1.15 (MOKS CMS skill registry)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   owner: editorial
   task-kinds: fact-check research quality-review
 ---
@@ -32,6 +32,8 @@ the reader time and costs the site trust; a flagged claim costs one more look.
    that supports it, for the version the article targets.
 3. For commands, prefer lab evidence: exit code 0 and output that matches what the text says. A "command not found"
    in the lab means the tool is missing there: a warning, not proof the command is wrong.
+   An output block must copy a lab recording (`evidence="ev_…"`) or quote a source (`source="https://…"`); one that
+   does neither was written from memory: an error, whatever it shows.
 4. Classify each claim:
    - verified: a primary source or the lab confirms it (give the URL or lab step);
    - contradicted: a source says otherwise (quote it, give the correction);

@@ -77,6 +77,8 @@ class WebApp(Protocol):
     async def latest_research(self, calendar_id: str, research_id: str | None = None) -> dict[str, Any]: ...
     async def plan_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
     async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def git_lab_source(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+    async def git_lab_report(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
     async def run_job(self, job_type: str, slot: str | None, trigger: str) -> dict[str, Any]: ...
     async def queue_next(self, kind: str) -> dict[str, Any]: ...
     async def draft_summary(self, draft_id: str) -> dict[str, Any]: ...
@@ -296,6 +298,13 @@ class HttpWebApp:
     async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return await self._req("POST", f"/editorial/calendar/{calendar_id}/images/settle", json=body, timeout=120)
 
+    # A Git article's lab check (D-201, KAN-45): its marked commands, run before its images are planned.
+    async def git_lab_source(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("POST", f"/editorial/calendar/{calendar_id}/git-lab/source", json=body)
+
+    async def git_lab_report(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._req("POST", f"/editorial/calendar/{calendar_id}/git-lab/report", json=body, timeout=120)
+
     # --- v4 ---------------------------------------------------------------------------------------------------
 
     async def run_job(self, job_type: str, slot: str | None, trigger: str) -> dict[str, Any]:
@@ -407,7 +416,7 @@ class HttpWebApp:
         return await self._req("POST", "/news/drafts", json=body, timeout=120)
 
     async def news_schedule_calendar(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Add a discovered news topic to the Editorial Calendar with a schedule and trigger new_article_flow."""
+        """Add a discovered news topic to the Editorial Calendar with a schedule; the calendar drafts it research-first (D-197)."""
         return await self._req("POST", "/news/schedule-calendar", json=body, timeout=120)
 
     async def jobs_draft_ideas(self, body: dict[str, Any]) -> dict[str, Any]:

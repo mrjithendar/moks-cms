@@ -1,6 +1,6 @@
 """Settings group "Shared knowledge base": the moks-rag service (app/moks_rag.py, app/site_context.py).
 
-- RAG_CANNIBALIZATION_MIN_SIMILARITY is read on every check (new_article_flow's ground step, POST
+- RAG_CANNIBALIZATION_MIN_SIMILARITY is read on every check (validate_calendar_topic_flow's overlap check, POST
   /site-context/cannibalization): live. Empty by default, so only the keyword checks flag until the owner sets it.
 - The two timeouts are copied into the client when it is built at start-up: restart.
 

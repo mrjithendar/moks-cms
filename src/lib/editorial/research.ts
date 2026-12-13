@@ -3,15 +3,15 @@ import { getDb, schema } from "@/db";
 import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSettings } from "./research-policy";
 
 /**
- * Research checks (D-152; Editorial calendar → Settings → Research checks): how many independent sources the
- * Editorial crew's research must have read before it writes. Sent to the agent in the calendar brief
- * (`researchRules`); the gate is seo-agent app/crews/research_gate.py. Both start empty: no minimum for evergreen
- * articles (as before), and at least one source for time-sensitive news, which is never written from nothing.
+ * Research checks (D-152; Editorial calendar → Settings → Research checks): how many independent sources an item's
+ * research brief must rest on before it is written. Sent to the agent in the calendar brief (`researchRules`); the
+ * gate is the web app's (research-briefs.ts). Both start empty: no minimum for evergreen articles, and at least one
+ * source for time-sensitive news, which is never written from nothing.
  *
- * `researchFlows` (D-179) picks how calendar articles are drafted. Off (the default): new_article_flow and the
- * Editorial crew, as before. On: content_research_agent_flow stores a research brief, draft_topic_flow has the Content
- * Writer write from it, and add_images_to_draft_flow makes and records the images. The same minimums apply to the
- * brief. Switching it off again is the rollback: the next draft goes the old way.
+ * Every calendar article is drafted research first (D-179; the only path since D-197): content_research_agent_flow
+ * stores a research brief, draft_topic_flow has the Content Writer write from it, and add_images_to_draft_flow makes
+ * and records the images. The `researchFlows` switch that chose between this and new_article_flow is gone; an old
+ * stored value is ignored.
  *
  * `researcherMaxTokens` (D-189) is the Editorial Researcher's output limit in content_research_agent_flow: the most
  * tokens its research brief may take. It starts at 8,192, the limit the agent always had (seo-agent
@@ -58,5 +58,5 @@ export async function saveResearchSettings(raw: unknown, actorId: string | null)
   return { before, after: parsed.data };
 }
 
-/** The reason the agent sends when the research gate stopped the crew (seo-agent new_article.py research_failed). */
+/** The reason the agent sends when the research was not enough to write from (seo-agent content_research.py stopped). */
 export const RESEARCH_FAILED_PREFIX = "Research insufficient:";

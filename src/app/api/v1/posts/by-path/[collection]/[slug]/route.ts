@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
  * The body is the post's MDX file, frontmatter included, as it is in the site's repository.
  * - A new slug is created as a draft. A post that is a draft or in review is updated from the file.
  * - `mode=create` never changes an existing post (`action: "exists"`).
- * - A published, scheduled or archived post is skipped. With `live=1` and a posts:write key its content is updated;
- *   its status and publication date never change.
+ * - A published, scheduled or archived post is skipped. With `live=1` and a posts:write key its content is updated
+ *   (refused, 400, while the file still has an owner blank such as `[YOUR NUMBER]`, D-200);
+ *   its status and publication date never change. A file without `featuredImage` keeps the post's cover.
  * Answers `{ action: created | updated | unchanged | exists | skipped, id, status, url, admin, reason? }`.
  */
 export function PUT(request: Request, { params }: { params: Promise<{ collection: string; slug: string }> }) {

@@ -62,7 +62,7 @@ describe("publication slots (pure)", () => {
   });
 });
 
-describe("Improve feedback stays within new_article_flow's limit", () => {
+describe("Improve feedback stays within content_research_agent_flow's limit", () => {
   it("keeps the instruction and the new request, and fits earlier comments newest first", () => {
     const long = "x".repeat(1700);
     const out = orch.improveFeedback("Add a troubleshooting section", [long, "Keep the intro short", "Use kubectl examples"]);
@@ -310,15 +310,15 @@ describe("editorial pipeline", () => {
     const id = (await cal.createItemWithMeta({ title: "Rotating Kubernetes service account tokens", targetDate: "2027-06-20", targetTime: "10:00" }, { source: "manual" }))!;
     expect(await orch.draftIfScheduled(id, ADMIN)).toBeNull();
     await pipeline.editorialTick(NOW);
-    expect(agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff"))).toHaveLength(0);
+    expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(0);
     await pipeline.editorialTick(at("2027-06-19T04:30:00Z")); // 10:00 IST the day before
-    expect(agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff"))).toHaveLength(1);
+    expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(1);
     expect((await state(id)).pipeline_state).toBe("article_research");
   });
 
   it("paused with \"also stop writing and images\", holds back automatic drafts and images until Resume (D-184)", async () => {
     await setPolicy({ paused: true, pauseStopsWork: true });
-    const kickoffs = () => agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff")).length;
+    const kickoffs = () => agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff")).length;
     // A date picked for an item and a news topic: put on the calendar, not written.
     const picked = (await cal.createItemWithMeta({ title: "Rotating Kubernetes service account tokens", targetDate: "2027-06-20", targetTime: "10:00" }, { source: "manual" }))!;
     expect(await orch.draftIfScheduled(picked, ADMIN)).toBeNull();
@@ -353,7 +353,7 @@ describe("editorial pipeline", () => {
     await setPolicy({ paused: true });
     const id = (await cal.createItemWithMeta({ title: "Tuning the Linux OOM killer for Kubernetes nodes", targetDate: "2027-06-20", targetTime: "10:00" }, { source: "manual" }))!;
     expect(await orch.draftIfScheduled(id, ADMIN)).not.toBeNull();
-    expect(agentCalls.filter((c) => c.path.endsWith("/new_article_flow/kickoff"))).toHaveLength(1);
+    expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(1);
   });
 
   it("news topics get a proposed slot under the limits instead of a fixed delay", async () => {

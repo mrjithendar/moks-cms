@@ -11,6 +11,7 @@ import { getAutosave } from "@/lib/revisions";
 import { crewNotesForPost, handOffForPost } from "@/lib/seo-intel/handoff";
 import { requireRole } from "@/lib/session";
 import { PostEditor } from "../PostEditor";
+import { CrewNotes } from "./CrewNotes";
 
 export const metadata = { title: "Edit post" };
 
@@ -40,15 +41,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
           <Link className="underline" href={`/admin/posts/${row.id}/insights`}>Search insights and AI proposals</Link>
         </p>
       )}
-      {notes && (notes.incomplete || notes.flags.length > 0) && (
-        <details open className="mb-4 rounded-lg border border-amber-600/30 bg-warning-soft p-3 text-sm text-warning-strong">
-          <summary className="cursor-pointer font-medium">AI draft notes: check these before publishing ({notes.flags.length + (notes.incomplete ? 1 : 0)})</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            {notes.incomplete && <li><strong>Incomplete:</strong> {notes.incomplete}. Check it and finish what is missing here.</li>}
-            {notes.flags.map((f, i) => <li key={i}>{f.severity === "error" ? <strong>Must fix: </strong> : null}{f.message}</li>)}
-          </ul>
-        </details>
-      )}
+      {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
       <PostEditor
         id={row.id}
         initial={rowToForm(row)}

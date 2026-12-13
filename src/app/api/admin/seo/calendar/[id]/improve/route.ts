@@ -5,8 +5,8 @@ import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/admin/seo/calendar/{id}/improve { comments? | instructions? } — the Editorial Crew reads the item's current
- * draft and comments, persists the comments on the calendar item brief, and regenerates an improved draft. If the item
+ * POST /api/admin/seo/calendar/{id}/improve { comments? | instructions? } — persists the comments on the calendar
+ * item brief, researches the item again with them and has the writer revise its current draft (D-197). If the item
  * has a scheduled target date, handoff automatically schedules the post once the regenerated draft is ready.
  */
 export const POST = seoRoute<{ id: string }>("calendar-improve", { mutating: true, rate: { max: 10, windowSeconds: 600 } }, async (_req, ctx, { id }) => {

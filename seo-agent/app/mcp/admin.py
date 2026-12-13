@@ -53,7 +53,7 @@ ADMIN_TOOLS = (
     *NEWS_ADMIN_TOOLS,
     *CALENDAR_ADMIN_TOOLS,
 )
-KickoffName = Literal["optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"]
+KickoffName = Literal["optimize_article_flow", "content_research_agent_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"]
 Period = Literal["7d", "28d", "90d", "16m"]
 
 
@@ -211,7 +211,8 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
     @mcp.tool(name="kickoff_flow", title="Start a flow", annotations=KICKOFF)
     @guarded(guard, "kickoff_flow", scope="seo:flows")
     async def kickoff_flow(flow_name: KickoffName, inputs: Annotated[dict[str, Any] | None, Field(description="Flow inputs, e.g. {\"article_id\": …, \"draft_id\": …}. Validated strictly.")] = None) -> dict[str, Any]:
-        """Start one of: optimize_article_flow, new_article_flow, internal_linking_flow, tech_audit_flow, report_flow,
+        """Start one of: optimize_article_flow, content_research_agent_flow (a calendar draft: research, then the
+        draft; optional feedback), internal_linking_flow, tech_audit_flow, report_flow,
         gsc_sync_flow, ga4_sync_flow. Drafting flows end at a draft awaiting review; nothing is published. Respects the
         one-run-per-target locks (LiteLLM's budgets pause a run that reaches one). Limited to a few starts per hour."""
         if flow_name not in MCP_KICKOFF_ALLOWLIST:  # Literal already refuses; this is the second line
@@ -219,7 +220,7 @@ def build_admin(c: Any, guard: Guard, security: TransportSecuritySettings, verif
         if flow_name in getattr(c.settings, "mcp_kickoffs_off", ()):  # the admin's setting: it can only narrow the allowlist
             raise ContentError(f"{flow_name} cannot be started from MCP: switched off by the site's admin")
         # Drafting flows: only a new draft or one whose generation failed (never a draft awaiting review). Feedback given
-        # here reaches the crew as untrusted data (triggered_by="mcp"), not as instructions.
+        # here reaches the agents inside their input data block, never as instructions.
         await review.check_mcp_draft(web, flow_name, inputs or {})
         key, _subject, _ = caller()
         try:

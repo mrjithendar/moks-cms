@@ -183,20 +183,22 @@ describe("research briefs: persistence", () => {
 
 // --- drafting switch -----------------------------------------------------------------------------------------------------
 
-describe("the drafting switch (D-179)", () => {
-  it("is off by default, survives saving the source minimums, and starts research only for calendar drafts", async () => {
-    expect(await orchestrate.draftingFlow("calendar")).toBe("new_article_flow");
-    await research.saveResearchSettings({ researchFlows: true }, "admin");
-    await research.saveResearchSettings({ minSources: 2, minSourcesNews: null }, "admin"); // an older form without the switch
-    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researchFlows: true, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null });
-    expect(await orchestrate.draftingFlow("calendar")).toBe("content_research_agent_flow");
-    expect(await orchestrate.draftingFlow("improve")).toBe("new_article_flow"); // the rollback path stays for Improve
+describe("research first is the only drafting path (D-197)", () => {
+  it("ignores a stored researchFlows switch, drops it on the next save, and always starts research", async () => {
+    // A site that switched Research first off before D-197: the old value is read past and gone after a save.
+    await db.execute(sql`insert into setting (key, value) values ('editorial_research', ${JSON.stringify({ researchFlows: false, minSources: 2 })}::jsonb)`);
+    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null });
+    await research.saveResearchSettings({ minSources: 2, minSourcesNews: null, researchFlows: true }, "admin"); // an older form still sending the switch
+    const [stored] = rowsOf<{ value: Record<string, unknown> }>(await db.execute(sql`select value from setting where key = 'editorial_research'`));
+    expect(stored!.value).not.toHaveProperty("researchFlows");
+    expect(orchestrate.DRAFTING_FLOW).toBe("content_research_agent_flow");
     const id = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates", category: "kubernetes" }, { source: "manual" }))!;
     const r = await orchestrate.draftNewArticle(id, ADMIN);
     expect(r).toMatchObject({ orchestrator: "crewai", flow: "content_research_agent_flow" });
-    const k = kickoffs.find((x) => x.path.endsWith("/content_research_agent_flow/kickoff"))!;
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/content_research_agent_flow/kickoff"]);
+    const k = kickoffs[0]!;
     expect(k.body.inputs).toEqual({ calendar_id: id, draft_id: "draftId" in r ? r.draftId : undefined, article_id: r.postId });
-    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false }); // the switch is not the agent's business
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false });
   });
 });
 
@@ -265,14 +267,7 @@ describe("drafting after scheduling (the owner's note: when schedule_topic finis
   }
   const commit = (flows: typeof import("@/lib/editorial/topic-flows"), id: string) => flows.scheduleCommitCallback({ runId: `s-${id}`, method: "weights-v1", ranked: [{ candidateId: id, score: 0.9, factors: {}, contributions: {}, penalties: [], explanation: "Rank 1" }], selected: [id] }, NOW);
 
-  it("starts research for each scheduled topic when Research first is on, and nothing when it is off", async () => {
-    const off = await validTopic("cert-manager renewal windows explained");
-    const r0 = await commit(off.flows, off.id);
-    expect(r0.scheduled).toHaveLength(1);
-    expect(r0.drafting).toEqual([]); // off: as D-178 left it
-    expect(kickoffs).toEqual([]);
-
-    await research.saveResearchSettings({ researchFlows: true }, "admin");
+  it("starts research for each scheduled topic", async () => {
     const on = await validTopic("cert-manager certificate rotation in practice");
     const r1 = await commit(on.flows, on.id);
     const calendarId = r1.scheduled[0]!.calendarId;

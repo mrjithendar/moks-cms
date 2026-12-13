@@ -23,7 +23,7 @@ import type { Actor } from "../posts";
  */
 
 export const CREWS = {
-  editorial: "Editorial crew (new articles and Improve)",
+  editorial: "Editorial crew (retired in D-197: no run uses these agents)",
   optimization: "Optimization crew (existing articles)",
   promotion: "Promotion crew (posts and article ideas)",
   report: "Report crew (weekly and monthly briefing)",

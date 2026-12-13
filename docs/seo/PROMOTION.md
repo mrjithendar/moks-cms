@@ -7,7 +7,7 @@ Admin → **Promotion** (`/admin/promotion`, admins only). Two jobs:
    as posted.
 2. **New articles.** Content ideas chosen because people are already searching for or discussing the subject and the
    site has no article on it. Every idea lists its evidence. One click sends an idea to the editorial calendar, where
-   the existing flow takes over (schedule → draft post → Editorial Crew → your review).
+   the existing flow takes over (schedule → draft post → research and writer agents → your review).
 
 **Nothing is ever posted automatically.** There is no code path that posts to a channel: the Reddit client only reads,
 the crew's agents have no tools, and "Mark as posted" only records what you did. AI output is text waiting for a person

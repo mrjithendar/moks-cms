@@ -15,7 +15,7 @@ let currentUser: SessionUser | null = null;
 vi.mock("@/lib/session", () => ({ getSessionUser: async () => currentUser, requireRole: async () => currentUser, requireUser: async () => currentUser }));
 
 const runs = await import("@/lib/crewai/runs");
-const { rerunBlocked, flowInfo } = await import("@/lib/crewai/flows");
+const { rerunBlocked, flowInfo, FLOWS } = await import("@/lib/crewai/flows");
 const { formatDuration } = await import("@/lib/crewai/format");
 const { handleCallback } = await import("@/lib/seo-agent/internal-server");
 const { clearAgentCache } = await import("@/lib/seo-agent/endpoint");
@@ -161,7 +161,7 @@ describe("log API", () => {
     const text = await logsRoute.GET(req(`/api/admin/crewai/runs/${id}/logs?format=text`), params(id));
     expect(text.headers.get("content-disposition")).toMatch(/attachment; filename="new_article_flow-1\.log"/);
     const body = await text.text();
-    expect(body).toContain("# New article #1 (new_article_flow)");
+    expect(body).toContain("# New article (retired) #1 (new_article_flow)"); // D-197: old runs keep a readable name
     expect(body).toMatch(/ERROR\s+\[draft\] flow run failed\nTraceback: CrewAborted/);
   });
 
@@ -280,7 +280,7 @@ describe("pages", () => {
     expect(list).not.toContain("Report <span");
 
     const page = renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id }) }));
-    expect(page).toContain("New article <span");
+    expect(page).toContain("New article (retired) <span"); // D-197: a retired flow's run still opens
     expect(page).toContain("CrewAborted: invalid model answer");
     expect(page).toContain("load_brief");
     expect(page).toContain("Started by");
@@ -349,7 +349,11 @@ describe("flow catalogue and formatting", () => {
 
 
   it("names known flows, keeps unknown ones visible, and formats durations", () => {
-    expect(flowInfo("new_article_flow")).toMatchObject({ label: "New article", group: "Content", rerun: "review" });
+    expect(flowInfo("optimize_article_flow")).toMatchObject({ label: "Optimize article", group: "Content", rerun: "review" });
+    // D-197: a retired flow keeps its name for its old runs and is never started again.
+    expect(flowInfo("new_article_flow")).toMatchObject({ label: "New article (retired)", group: "Content", rerun: "no" });
+    expect(rerunBlocked("new_article_flow")).toMatch(/retired \(D-197\)/);
+    expect(FLOWS.map((f) => f.name)).not.toContain("new_article_flow");
     expect(flowInfo("future_magic_flow")).toMatchObject({ label: "future magic", group: "Other", rerun: "no" });
     expect(rerunBlocked("report_flow")).toBeNull();
     expect([formatDuration(860), formatDuration(12_300), formatDuration(252_000), formatDuration(3_780_000), formatDuration(null)]).toEqual(["0.9s", "12s", "4m 12s", "1h 3m", "—"]);

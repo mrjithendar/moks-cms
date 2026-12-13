@@ -36,6 +36,7 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
   discovery: "Topic discovery",
   editorial: "Editorial idea",
   manual: "Added by hand",
+  git: "Pushed from Git",
 };
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
 type Sort = keyof typeof SORTS;
@@ -362,7 +363,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     <>
       <AdminHeader
         title="Editorial calendar"
-        description="Plan blog and news items. The SEO agent writes each draft (new_article_flow) and its cover (image_generation_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
+        description="Plan blog and news items. The SEO agent researches each draft (content_research_agent_flow), writes it from that research (draft_topic_flow) and adds its images (add_images_to_draft_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
         actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
       <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={calendarSettingsHref("editorial-publishing")} />

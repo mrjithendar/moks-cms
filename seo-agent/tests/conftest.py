@@ -96,6 +96,9 @@ class FakeWebApp:
     planned_images: list[dict[str, Any]] = field(default_factory=list)
     image_settles: list[dict[str, Any]] = field(default_factory=list)
     images_held: bool = False  # the editorial calendar paused with "also stop writing and images" (D-184)
+    # A Git article's lab check (D-201): the body the web app hands over (None: not a Git article), then the reports.
+    git_lab_body: str | None = None
+    git_lab_reports: list[dict[str, Any]] = field(default_factory=list)
     # D-181 calendar publications: attempt id -> {"status", "eligible", "attempt", "calendarId", "run"}. The web app checks
     # eligibility at the claim and grants it only while the post is eligible; a published attempt replays its result.
     publications: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -297,6 +300,16 @@ class FakeWebApp:
         if not self.planned_images:
             self.planned_images = [{"id": "img-0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested", "section": None, "altIssues": []}]
         return {"draftId": body.get("draftId"), "planned": True, "images": [dict(i) for i in self.planned_images]}
+
+    async def git_lab_source(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("git_lab_source", (calendar_id, body)))
+        return {"lab": self.git_lab_body is not None, "body": self.git_lab_body or ""}
+
+    async def git_lab_report(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("git_lab_report", (calendar_id, body)))
+        self.git_lab_reports.append(body)
+        self.git_lab_body = None
+        return {"bodyUpdated": True, "flags": len(body.get("flags") or [])}
 
     async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("settle_images", (calendar_id, body)))

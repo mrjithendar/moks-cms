@@ -1,6 +1,6 @@
 """The shared moks-rag service: the client (app/moks_rag.py), seo_intel ingestion (app/seo_intel.py and
-seo_intel_sync_flow), internal links, the cannibalization check and grounding (app/site_context.py), new_article_flow's
-ground step and the API. rag-api is a fake that behaves like moks-rag/app/src/rag_api/main.py for these calls."""
+seo_intel_sync_flow), internal links, the cannibalization check and grounding (app/site_context.py),
+content_research_agent_flow's gather step and the API. rag-api is a fake that behaves like moks-rag/app/src/rag_api/main.py for these calls."""
 
 from __future__ import annotations
 
@@ -431,43 +431,25 @@ async def test_seo_intel_sync_flow_logs_what_it_reads_builds_and_sends_where(llm
     assert "Nothing to send or delete: moks-rag http://rag-api.rag.svc.cluster.local:8000, collection seo_intel is up to date" in again
 
 
-def _editorial(seen: list[dict[str, Any]]) -> Any:
-    from app.crews.editorial import CrewResult
-    from app.schemas import FactCheckFlag, NewArticleDraft
+async def test_content_research_grounds_on_moks_rag_and_keeps_the_style_guide_current(llm: Any, web: Any, rag: RagClient, fake: FakeRag) -> None:
+    """The research flow (D-179) reads seo_intel and the site's articles, and since D-197 (new_article_flow removed) also
+    keeps the site's style guide current in seo_intel. The researcher here fails: what was gathered is still recorded."""
+    from app.agents import AgentError, AgentResult, ExecutionMetadata
 
-    class Ed:
-        async def run(self, brief: dict[str, Any], **kw: Any) -> CrewResult:
-            seen.append(kw)
-            d = NewArticleDraft(title="Rotate cert-manager certificates", slug_suggestion="rotate", meta_description="m" * 130, outline=["a"], body_mdx="## a\n\nb", fact_check_flags=[FactCheckFlag(claim="c", reason="r")])
-            return CrewResult(d, "completed", 9000, 0.05, [], [])
-
-    return Ed()
-
-
-async def test_new_article_flow_grounds_the_crew_and_flags_cannibalization(llm: Any, web: Any, rag: RagClient, fake: FakeRag) -> None:
     site(fake)
-    seen: list[dict[str, Any]] = []
-    c = memory_container(settings(), llm=llm, web=web, editorial_crew=lambda: _editorial(seen))
-    c.deps.extra["rag"] = rag
-    r = await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
-    assert r["outputs"]["outcome"] == "draft_ready"
-    ctx = seen[0]["rag_context"]
-    assert ctx["keyword"] == "cert-manager renew" and ctx["site_articles"] and ctx["internal_links"][0]["path"] == "/blog/renew-cert-manager"
-    flags = web.drafts[DRAFT]["document"]["fact_check_flags"]
-    assert flags[0]["claim"] == "c" and any("renew-cert-manager" in f["reason"] and f["severity"] == "warning" for f in flags[1:])
+    seen: list[Any] = []
+
+    async def researcher(spec: Any, inp: Any, deps: Any, **_kw: Any) -> Any:
+        seen.append(inp)
+        return AgentResult(None, "failed", ExecutionMetadata(execution_id="e", crew="editorial_intelligence", agent="researcher", agent_ref="editorial_intelligence.researcher", model_alias="cms-primary"), AgentError(code="internal", message="stop here"))
+
+    c = memory_container(settings(), llm=llm, web=web)
+    c.deps.extra.update({"rag": rag, "run_agent": researcher})
+    r = await run(c, "content_research_agent_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
+    assert r["outputs"]["outcome"] == "generation_failed"
+    assert any(g.url == "/blog/renew-cert-manager" or "renew-cert-manager" in g.url for g in seen[0].given_sources)
     assert fake.docs["seo_intel"]["style_guide:site"]["metadata"]["type"] == "style_guide"  # the brief's guide, kept current
     assert fake.llm_calls == 0
-
-
-async def test_new_article_flow_drafts_without_rag_when_it_fails_or_is_off(llm: Any, web: Any, rag: RagClient, fake: FakeRag) -> None:
-    seen: list[dict[str, Any]] = []
-    c = memory_container(settings(), llm=llm, web=web, editorial_crew=lambda: _editorial(seen))
-    assert (await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR}))["outputs"]["outcome"] == "draft_ready"
-    assert "rag_context" not in seen[0]
-    c.deps.extra["rag"] = rag
-    fake.fail = [httpx.ConnectError("refused")] * 3
-    r = await run(c, "new_article_flow", {"draft_id": DRAFT, "calendar_id": CALENDAR})
-    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "draft_ready" and "rag_context" not in seen[1]
 
 
 # --- API -----------------------------------------------------------------------------------------------------------

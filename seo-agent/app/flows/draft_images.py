@@ -1,6 +1,7 @@
 """add_images_to_draft_flow (D-179): make the images of a draft written by draft_topic_flow.
 
-    plan (web app: seo_draft_images rows + image jobs) → follow (settle until nothing is being made) → finish
+    lab (an article pushed from Git only, D-201: its marked commands) → plan (web app: seo_draft_images rows + image
+    jobs) → follow (settle until nothing is being made) → finish
 
 Follows a saved draft_topic_flow draft (app/workflows/catalogue.py). The web app does the work with the image
 generation the site already has (src/lib/editorial/draft-images.ts): the cover through image_generation_flow (the
@@ -28,7 +29,9 @@ from crewai.flow import listen, persist, start
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import DraftImagesState
+from ..webapp import WebAppError
 from .base import SeoFlow
+from .lab_verify import LabVerification
 
 log = logging.getLogger("seo_agent.flows.draft_images")
 
@@ -65,10 +68,38 @@ def outcome_of(images: list[dict[str, Any]], held: bool = False) -> str:
 
 
 @persist(INSTANCE_ONLY)
-class DraftImagesFlow(SeoFlow[DraftImagesState]):
+class DraftImagesFlow(LabVerification, SeoFlow[DraftImagesState]):
     FLOW: ClassVar[str] = "add_images_to_draft_flow"
 
     @start()
+    async def lab(self) -> None:
+        """An article pushed from Git (D-199/D-201, KAN-45) was written by its author, not by draft_topic_flow, so its
+        marked commands have not been run: they run in the lab here, before its images are planned. The web app keeps
+        the results as the draft's fact-check flags (a failed command is an error: the item stops at validation) and
+        the body without the lab's fence attributes, with any terminal capture. Nothing happens for other drafts."""
+        s = self.state
+        try:
+            src = await self.retry(lambda: self.deps.web.git_lab_source(s.calendar_id, {"draftId": s.draft_id, "runId": s.id}))
+        except WebAppError as e:
+            if e.status != 404:
+                raise
+            return  # a web app from before D-201
+        if not src.get("lab"):
+            return
+        async with self.step("lab") as rec:
+            doc: dict[str, Any] = {"body_mdx": str(src.get("body") or ""), "fact_check_flags": []}
+            await self._verify_in_lab(doc, rec, log)
+            flags = list(doc.get("fact_check_flags") or [])
+            r = await self.retry(lambda: self.deps.web.git_lab_report(s.calendar_id, {"draftId": s.draft_id, "runId": s.id, "body": doc["body_mdx"], "flags": flags, "detail": dict(rec.detail)}))
+            errors = sum(1 for f in flags if f.get("severity") == "error")
+            log.info(
+                f"Lab check of the article pushed from Git: {count(errors, 'failed command')}"
+                + (", so the editorial pipeline stops it at validation until the author fixes it" if errors else "")
+                + ("" if r.get("bodyUpdated", True) else "; the post was edited meanwhile, so its text was left as it is"),
+                extra={"event": "git_lab_reported", "errors": errors},
+            )
+
+    @listen(lab)
     async def plan(self) -> None:
         async with self.step("plan") as rec:
             s = self.state

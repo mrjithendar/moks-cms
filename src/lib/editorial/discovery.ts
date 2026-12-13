@@ -442,6 +442,7 @@ type Dropped = { published: number; covered: number; known: number };
  *   article published or scheduled in the last year, or the site already covers it (not time-sensitive): those are
  *   dropped (counted, their items recorded so they are not looked at again).
  * A rejected or expired topic seen again stays as it was decided; only its last_seen moves.
+ * D-196: a dropped topic (repeat or covered) is kept too, as rejected / invalid with the reason (Topics → Invalid).
  */
 export async function saveCandidates(raw: unknown) {
   const r = candidatesBody.safeParse(raw ?? {});
@@ -456,6 +457,8 @@ export async function saveCandidates(raw: unknown) {
   let repeated = 0;
   const dropped: Dropped = { published: 0, covered: 0, known: 0 };
   const createdIds: string[] = [];
+  /** Topics dropped before validation and kept as invalid (D-196). */
+  const invalidIds: string[] = [];
   const drops: { title: string; reason: string }[] = [];
   const recordItems = async (sources: Source[], candidateId: string | null) => {
     for (const s of sources) {
@@ -518,8 +521,23 @@ export async function saveCandidates(raw: unknown) {
     if (dup || covered) {
       if (dup) dropped.published++;
       else dropped.covered++;
-      drops.push({ title: c.title, reason: dup ? `repeats “${dup}” (on the calendar or published)` : `the site already covers it (${c.siteMatch?.path ?? "an article"})` });
-      await recordItems(c.sources, null);
+      const reason = dup ? `repeats “${dup}” (on the calendar or published)` : `the site already covers it (${c.siteMatch?.path ?? "an article"})`;
+      drops.push({ title: c.title, reason });
+      // D-196: kept under Topics → Invalid for tracking (rejected, invalid, with the reason), not validated by a model.
+      // A person can edit it there and validate it again, or mark it valid. Seen again, it is this topic again.
+      const explanation = `Not sent to validation: ${reason}.`;
+      const validation = { outcome: "invalid", reason: explanation, reasons: [explanation], checks: [{ key: dup ? "duplicate" : "site_covered", result: "fail", detail: reason }], runId, by: "discovery" };
+      const kept = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          insert into seo_topic_candidates (fingerprint, title, summary, keywords, category, time_sensitive, sources, signals, site_match, first_run_id, last_run_id, status, validation_status,
+            validation_explanation, validation, validated_at, decided_at)
+          values (${fp}, ${c.title}, ${c.summary}, ${textArray(c.keywords)}::text[], ${c.category ?? null}, ${c.timeSensitive},
+            ${JSON.stringify(c.sources)}::jsonb, ${JSON.stringify({ ...c.signals, runId })}::jsonb, ${c.siteMatch ? JSON.stringify(c.siteMatch) : null}::jsonb, ${runId}, ${runId}, 'rejected', 'invalid',
+            ${explanation}, ${JSON.stringify(validation)}::jsonb, now(), now())
+          on conflict (fingerprint) do nothing returning id`),
+      );
+      if (kept.length) invalidIds.push(kept[0]!.id);
+      await recordItems(c.sources, kept[0]?.id ?? null);
       continue;
     }
     const inserted = rowsOf<{ id: string }>(
@@ -536,7 +554,7 @@ export async function saveCandidates(raw: unknown) {
       await recordItems(c.sources, inserted[0]!.id);
     } else repeated++;
   }
-  return { created, updated, repeated, dropped, drops: drops.slice(0, 20), createdIds };
+  return { created, updated, repeated, dropped, drops: drops.slice(0, 20), createdIds, invalidIds };
 }
 
 const sourceOutcome = z.object({

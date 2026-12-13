@@ -259,14 +259,14 @@ async function loadDraft(db: Db, calendarId: string | null, postId: string): Pro
   const [d] = rowsOf<{ id: string; calendar_id: string | null; flags: unknown; document: unknown }>(
     await db.execute(sql`
       select id, calendar_id, flags, document from seo_drafts
-      where kind = 'new_article' and (${calendarId}::uuid is not null and calendar_id = ${calendarId}::uuid or article_id = ${postId}::uuid)
+      where kind in ('new_article', 'git_import') and (${calendarId}::uuid is not null and calendar_id = ${calendarId}::uuid or article_id = ${postId}::uuid)
       order by created_at desc limit 1`),
   );
   if (!d) return null;
-  const flags = (json<unknown[]>(d.flags) ?? []).filter((x): x is { code: string; severity: string; message: string } => !!x && typeof x === "object");
+  const flags = (json<unknown[]>(d.flags) ?? []).filter((x): x is { code: string; severity: string; message: string; resolved?: unknown } => !!x && typeof x === "object");
   const doc = json<{ sources?: unknown } | null>(d.document) ?? {};
   const sources = Array.isArray(doc.sources) ? (doc.sources as { url?: unknown }[]).map((s) => String(s?.url ?? "")).filter(Boolean) : [];
-  return { id: String(d.id), calendarId: d.calendar_id ? String(d.calendar_id) : null, flags: flags.map((x) => ({ code: String(x.code ?? ""), severity: String(x.severity ?? ""), message: String(x.message ?? "") })), sources };
+  return { id: String(d.id), calendarId: d.calendar_id ? String(d.calendar_id) : null, flags: flags.map((x) => ({ code: String(x.code ?? ""), severity: String(x.severity ?? ""), message: String(x.message ?? ""), resolved: !!x.resolved })), sources };
 }
 
 async function loadInternalLinks(db: Db, body: string): Promise<QualityFacts["internalLinks"]> {

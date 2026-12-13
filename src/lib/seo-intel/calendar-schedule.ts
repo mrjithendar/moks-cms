@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { blockingFlag } from "../editorial/draft-flags";
 import { PostError, publishPost, updatePost, type Actor } from "../posts";
 import { CalendarError, isOutline } from "./calendar";
 import { isDay } from "./sqlutil";
@@ -46,8 +47,8 @@ async function itemRow(id: string): Promise<ItemRow> {
       select c.id, c.status, c.target_date::text as target_date, c.target_time::text as target_time,
         c.post_id, p.status as post_status, p.body as post_body,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
-          where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
-            and f->>'severity' = 'error'), 0) as agent_errors
+          where d.id = (select id from seo_drafts where calendar_id = c.id and kind in ('new_article', 'git_import') order by created_at desc limit 1)
+            and ${blockingFlag}), 0) as agent_errors
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null
       where c.id = ${id} and c.status <> 'dropped'`),
   );
@@ -88,7 +89,7 @@ export async function scheduleItem(id: string, actor: Actor, date: string, time:
   if (!item.post_id || !item.post_status) return wait("No draft yet. Generate the draft, review it, then press Schedule again.", false);
   if (isOutline(item.post_body)) return wait("The draft is not written yet. When it is ready, review it, then press Schedule again.", false);
   if (!["draft", "review", "scheduled"].includes(item.post_status)) return wait(`The post is ${item.post_status}; it was not scheduled.`);
-  if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor, then press Schedule again.`);
+  if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor and mark each one fixed there, then press Schedule again.`);
   try {
     // The publication requirements (D-181) apply: posts.ts updatePost checks them; an admin's Schedule is their approval.
     const saved = await publishPost(actor, item.post_id, { publishedAt: publishAt }, { approvalSource: "schedule" }, now);

@@ -214,7 +214,8 @@ def test_flow_catalogue_and_input_validation(web: FakeWebApp, llm: FakeLlm) -> N
         assert items["report_flow"]["schedulable"] and items["report_flow"]["crews"] == ["report"]
         assert items["report_flow"]["inputs_schema"]["properties"]["period"]["enum"] == ["weekly", "monthly"]
         assert items["publish_flow"]["approval_only"] and not items["publish_flow"]["schedulable"]
-        assert items["new_article_flow"]["crews"] == ["editorial"] and items["content_ideas_flow"]["crews"] == ["promotion"]
+        assert items["optimize_article_flow"]["crews"] == ["optimization"] and items["content_ideas_flow"]["crews"] == ["promotion"]
+        assert "new_article_flow" not in items  # removed in D-197: its old runs stay as history only
         ok = client.post("/flows/report_flow/validate", json={"inputs": {"period": "monthly"}}, headers=AUTH)
         assert ok.status_code == 200 and ok.json() == {"inputs": {"period": "monthly"}}
         bad = client.post("/flows/report_flow/validate", json={"inputs": {"period": "daily"}}, headers=AUTH)
@@ -243,14 +244,14 @@ def test_every_crew_has_a_definition_that_matches_its_code() -> None:
 def test_overlay_validation_names_every_problem() -> None:
     with pytest.raises(crew_config.OverlayError) as e:
         crew_config.validate(
-            crew_config.registry()["editorial"],
+            crew_config.registry()["optimization"],
             {
-                "agents": {"writer": {"tools": ["read_article", "gsc_queries_for_page"], "model": "moks-cms-quality"}, "ghost": {"role": "x"}},
-                "tasks": {"review": {"expected_output": "anything"}, "write": {"instructions": "Write about {topic} for {kind}."}, "nope": {"instructions": "x"}},
+                "agents": {"editor": {"tools": ["read_article", "gsc_queries_for_topic"], "model": "moks-cms-quality"}, "ghost": {"role": "x"}},
+                "tasks": {"review": {"expected_output": "anything"}, "analyse": {"instructions": "Write about {topic} for {kind}."}, "nope": {"instructions": "x"}},
             },
         )
     text = "\n".join(e.value.issues)
-    for part in ("agents.writer.tools: not allowed for this crew: gsc_queries_for_page", "agents.ghost:", "tasks.review.expected_output: fixed by the code", "tasks.write.instructions: unknown placeholder {kind}, {topic}", "tasks.nope:"):
+    for part in ("agents.editor.tools: not allowed for this crew: gsc_queries_for_topic", "agents.ghost:", "tasks.review.expected_output: fixed by the code", "tasks.analyse.instructions: unknown placeholder {kind}, {topic}", "tasks.nope:"):
         assert part in text, part
     with pytest.raises(crew_config.OverlayError) as e2:
         crew_config.validate(report(), {"agents": {"analyst": {"max_tokens": 10, "surprise": 1}}})
@@ -285,8 +286,9 @@ def test_effective_applies_agents_tasks_and_placeholders() -> None:
     assert eff.expected_output("write") == "Text." and eff.prompt_version == "seo-report-crew-v1+v3"
     assert crew_config.Effective(c, {}, "test", 4).prompt_version == "seo-report-crew-v1+test-v4"
     assert crew_config.Effective(c).prompt_version == "seo-report-crew-v1"
-    fixed = crew_config.Effective(crew_config.registry()["editorial"], {"tasks": {"review": {"expected_output": "ignored"}}})
-    assert "fact_check_flags" in fixed.expected_output("review")
+    opt = crew_config.registry()["optimization"]
+    fixed = crew_config.Effective(opt, {"tasks": {"review": {"expected_output": "ignored"}}})
+    assert fixed.expected_output("review") == opt.task("review").expected_output
 
 
 async def test_a_crew_runs_its_active_version_and_falls_back_to_the_code(llm: FakeLlm, web: FakeWebWithConfigs) -> None:
@@ -306,7 +308,7 @@ async def test_a_crew_runs_its_active_version_and_falls_back_to_the_code(llm: Fa
 
 async def test_the_crews_objective_is_one_line_in_every_agents_system_prompt(llm: FakeLlm, web: FakeWebWithConfigs) -> None:
     # A crew without an active version still gets its objective (the row has version and config null).
-    web.crew_rows = [{"crew": "report", "version": None, "config": None, "objective": "  Weekly numbers\nthe owner acts on.  "}, {"crew": "editorial", "version": None, "config": None, "objective": "Not this crew's."}]
+    web.crew_rows = [{"crew": "report", "version": None, "config": None, "objective": "  Weekly numbers\nthe owner acts on.  "}, {"crew": "optimization", "version": None, "config": None, "objective": "Not this crew's."}]
     llm.queue("report", ANSWER)
     await ReportCrew(settings(), llm, web, MemoryRetriever()).run(sample_report(), facts(sample_report()))
     system = "\n".join(llm.calls[-1].cached_system)
@@ -335,11 +337,11 @@ def test_crew_endpoints(web: FakeWebApp, llm: FakeLlm) -> None:
     c = memory_container(settings(), llm=llm, web=web)
     with TestClient(create_app(c)) as client:
         items = {x["crew"]: x for x in client.get("/crews", headers=AUTH).json()["items"]}
-        assert set(items) == set(crew_config.CREW_IDS)
-        ed = items["editorial"]
-        assert [t["key"] for t in ed["tasks"]] == ["research", "write", "revise", "review", "seo"]
-        assert (ed["replay_flows"] == ["new_article_flow"] and "fetch_allowlisted_docs" in ed["tools"] and {"cms-claude-sonnet-latest", "ops-claude-haiku-latest"} <= set(ed["models"]) and not [m for m in ed["models"] if m.startswith("claude-")])
-        assert next(t for t in ed["tasks"] if t["key"] == "review")["output_editable"] is False
+        assert set(items) == set(crew_config.CREW_IDS) and "editorial" not in items  # removed in D-197
+        op = items["optimization"]
+        assert [t["key"] for t in op["tasks"]] == ["analyse", "edit", "review"]
+        assert (op["replay_flows"] == ["optimize_article_flow"] and "fetch_allowlisted_docs" in op["tools"] and {"cms-claude-sonnet-latest", "ops-claude-haiku-latest"} <= set(op["models"]) and not [m for m in op["models"] if m.startswith("claude-")])
+        assert next(t for t in op["tasks"] if t["key"] == "review")["output_editable"] is False
         ok = client.post("/crews/report/validate", json={"config": {"agents": {"analyst": {"backstory": "Short."}}}}, headers=AUTH)
         assert ok.status_code == 200 and ok.json()["config"] == {"agents": {"analyst": {"backstory": "Short."}}} and ok.json()["default_hash"] == items["report"]["default_hash"]
         bad = client.post("/crews/report/validate", json={"config": {"tasks": {"write": {"instructions": "{x}"}}}}, headers=AUTH)
@@ -392,9 +394,12 @@ async def test_a_test_run_refuses_a_bad_config_a_wrong_source_and_other_triggers
     with pytest.raises(RunError) as e:
         await c.runner.kickoff("crew_test_flow", {"crew": "report", "source_run_id": src}, triggered_by="mcp")
     assert e.value.status == 403
-    r = await c.runner.kickoff("crew_test_flow", {"crew": "editorial", "source_run_id": src}, triggered_by="manual")
+    r = await c.runner.kickoff("crew_test_flow", {"crew": "optimization", "source_run_id": src}, triggered_by="manual")
     run = await c.runner.wait(r["run_id"], 30)
-    assert run["status"] == "failed" and "cannot be replayed by the editorial crew" in run["error"]
+    assert run["status"] == "failed" and "cannot be replayed by the optimization crew" in run["error"]
+    with pytest.raises(RunError) as e:  # the removed Editorial crew (D-197) is no longer a crew to test
+        await c.runner.kickoff("crew_test_flow", {"crew": "editorial", "source_run_id": src}, triggered_by="manual")
+    assert e.value.status == 422
     r = await c.runner.kickoff("crew_test_flow", {"crew": "report", "source_run_id": str(uuid.uuid4())}, triggered_by="manual")
     run = await c.runner.wait(r["run_id"], 30)
     assert run["status"] == "failed" and "not found" in run["error"]

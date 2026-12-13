@@ -110,7 +110,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
               <span>
                 <span className="block font-medium text-fg">All valid topics</span>
                 <span className="block text-fg-muted">
-                  No per-run cap: every valid topic in an allowed category is scheduled, best first. Your publishing settings still apply (publishing times, per day, per week, minimum gap, preparation lead), so “all” means all that fit a slot in the next 90 days; the rest stay valid for a later run. With Research first on, each scheduled topic is researched and drafted straight away.
+                  No per-run cap: every valid topic in an allowed category is scheduled, best first. Your publishing settings still apply (publishing times, per day, per week, minimum gap, preparation lead), so “all” means all that fit a slot in the next 90 days; the rest stay valid for a later run. Each scheduled topic is researched and drafted straight away (or at its preparation time).
                 </span>
               </span>
             </label>

@@ -1,7 +1,8 @@
 """Agent tools: read-only, allowlisted.
 
 ALLOWED_TOOLS is the complete list an agent or crew member can ever hold. There is no shell, no arbitrary HTTP, no
-code execution and no database write among them: the one write in the system ("create/update draft") is done by flow
+code execution on this pod and no database write among them (capture_output, D-202, runs one command in the ephemeral
+lab, the same sandbox and read-only kubectl that check a draft's marked commands): the one write in the system ("create/update draft") is done by flow
 steps through the web app's draft API, never by an agent. `build_tools` refuses any name outside the allowlist, and a test asserts the
 crew's agents hold exactly these.
 """
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site"})
+ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output"})
 # Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
 # has switched web search on (Research checks); the web app refuses them otherwise.
 WEB_TOOLS = ("web_search", "official_site")
@@ -35,6 +36,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "style_guide": "The site's writing style guide. Input: anything.",
     "fetch_allowlisted_docs": "Fetch an official documentation page (https, allowlisted domains only, plus the pages your web_search results point to when you have that tool); returns its main text, at most 12,000 characters. Input: the URL. If a host is refused, the response lists allowed_hosts so you can pick an allowlisted domain instead of guessing. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
     "web_search": "Search Google (live, organic results: url, title, description). Input: a short query, e.g. the product and 'release notes' or 'announcement'. You may then read any result with fetch_allowlisted_docs. Each search costs money: search for what you need, not variations of it.",
+    "capture_output": 'Run one command in the ephemeral lab and record its real output (read-only kubectl against the site\'s cluster, or a self-contained command in an empty sandbox folder with no internet). Input: the command only, e.g. kubectl -n runners get autoscalingrunnerset. Returns an evidence id and the output: to show output in the article, copy its lines exactly into a fence that names it, ```output evidence="ev_..."```. You may leave lines out (write ... where you do), never add or change one.',
     "official_site": "Confirm the official site of a vendor or project with Google. Input: the vendor's or project's own name only (e.g. OpenAI, Kubernetes), not a product version or headline. Returns its site (e.g. openai.com): pages there count as official sources; blogs and news sites you found do not.",
 }
 
@@ -217,6 +219,7 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
         "fetch_allowlisted_docs": ctx.fetch_allowlisted_docs,
         "web_search": ctx.web_search,
         "official_site": ctx.official_site,
+        "capture_output": ctx.capture_output,
     }
     registry = {n: ToolSpec(n, TOOL_DESCRIPTIONS[n], fn) for n, fn in impl.items()}
     return [registry[n] for n in names]
@@ -254,6 +257,12 @@ class ToolContext:
         self._article_cache: dict[str, str] = {}
         self._docs_cache: dict[str, str] = {}
         self._gsc_topic_cache: dict[str, str] = {}
+        # D-202: the drafting flow's recordings and lab, when this run has a lab (app/execution/evidence.py).
+        from ..execution.evidence import EVIDENCE_SINK, LAB_CAPTURE
+
+        self.evidence = EVIDENCE_SINK.get()
+        self.lab_capture = LAB_CAPTURE.get()
+        self._captures: dict[str, str] = {}
 
     async def read_article(self, ref: str) -> str:
         key = ref.strip()[:300]
@@ -317,6 +326,43 @@ class ToolContext:
             if h := (urlsplit(str(x["url"])).hostname or "").lower().removeprefix("www."):
                 self.search_hosts.add(h)
         return data_block("web_search_results", {"query": q, "results": [{k: x.get(k) for k in ("position", "url", "title", "description")} for x in results]})
+
+    async def capture_output(self, command: str) -> str:
+        """Run one command in the lab and record its output as evidence (D-202). kubectl runs read-only against the
+        cluster (k3s-ro); anything else runs in an empty sandbox folder. The same command twice returns the same record."""
+        from ..execution.evidence import evidence_entry
+        from ..execution.lab import LabCommandRefused, LabUnavailable, LabValidationError, validate_k3s_ro_command
+
+        cmd = (command or "").strip().strip("`").strip()
+        if cmd.startswith("$ "):
+            cmd = cmd[2:].strip()
+        self.calls.append(("capture_output", cmd[:200]))
+        if self.evidence is None or self.lab_capture is None:
+            return data_block("capture_refused", {"reason": "this run has no lab, so no output can be recorded: describe the expected result in prose and show only the command"})
+        if not cmd or len(cmd) > 2000:
+            return data_block("capture_refused", {"reason": "give one command of 1-2,000 characters"})
+        if cmd in self._captures:
+            return self._captures[cmd]
+        mode = "sandbox"
+        if cmd.split(maxsplit=1)[0] == "kubectl":
+            try:
+                validate_k3s_ro_command(cmd)
+            except LabValidationError as e:
+                return data_block("capture_refused", {"command": cmd[:300], "reason": f"only read-only kubectl runs against the cluster: {e}"})
+            mode = "k3s-ro"
+        try:
+            res = await self.lab_capture(mode, cmd)
+        except (LabCommandRefused, LabValidationError) as e:
+            return data_block("capture_refused", {"command": cmd[:300], "reason": f"the lab will not run it: {str(e)[:300]}"})
+        except LabUnavailable as e:
+            return data_block("capture_refused", {"command": cmd[:300], "reason": f"the lab did not run it ({str(e)[:200]}): describe the expected result in prose"})
+        if res.get("timed_out"):
+            return data_block("capture_refused", {"command": cmd[:300], "reason": "the lab did not answer in time: describe the expected result in prose"})
+        entry = evidence_entry(via="capture_output", mode=mode, command=cmd, result=res, run_id=self.run_id)
+        self.evidence.append(entry)
+        out = data_block("captured_output", {"evidence": entry["id"], "mode": mode, "command": cmd[:500], "exit_code": entry["exit_code"], "output": entry["stdout"], **({"stderr": entry["stderr"]} if entry["stderr"] else {}), "use": f'```output evidence="{entry["id"]}"'})
+        self._captures[cmd] = out
+        return out
 
     async def official_site(self, name: str) -> str:
         n = " ".join(name.split())[:100]

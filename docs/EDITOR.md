@@ -213,10 +213,10 @@ curl -X PUT -H "Authorization: Bearer $KEY" --data-binary @content/blog/my-post.
 | `action` | When |
 |---|---|
 | `created` | The slug was new: a **draft**, whatever the file's `status` and `publishedAt` say; the byline is the key's owner |
-| `updated` | The post was a draft or in review and the file differs; the earlier version stays in Revisions |
+| `updated` | The post was a draft or in review (or live, with `?live=1`) and the file differs; the earlier version stays in Revisions. A file without `featuredImage` keeps the post's cover (D-200) |
 | `unchanged` | The post already holds what the file says: nothing is written, so sending a file twice is harmless |
 | `exists` | `?mode=create` was given and the post exists: never changed |
-| `skipped` | The post is published, scheduled, archived or in the trash (`reason` says which). `?live=1` with a `posts:write` key updates the content of a live post; its status and publication date never change |
+| `skipped` | The post is published, scheduled, archived or in the trash (`reason` says which). `?live=1` with a `posts:write` key updates the content of a live post; its status and publication date never change. A live update is refused (400) while the file still has an owner blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]` (D-200) |
 
 - The rules are those of `push-post`, and the checks are the editor's: the frontmatter schema, the slug equal to the
   file name, images that exist (push them first: [SITE_IMAGES.md](SITE_IMAGES.md)), related posts that exist. A file

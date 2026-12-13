@@ -93,6 +93,8 @@ K3S_FORBIDDEN_FLAGS = frozenset(
     }
 )
 SHELL_META_RE = re.compile(r"[|;&`$<>\n\r]")
+# Flags that may come before the verb: the namespace only (`-n x`, `--namespace x`, `-A`).
+_NS_FLAGS_BEFORE_VERB = frozenset({"-n", "--namespace", "-a", "--all-namespaces"})
 
 # Redact private RFC1918/link-local IPs and bearer/JWT tokens in terminal outputs before storing or rendering images.
 _PRIVATE_IP_RE = re.compile(
@@ -127,6 +129,16 @@ def missing_commands(exit_code: int, stderr: str) -> list[str]:
     return list(dict.fromkeys(m.group("cmd") for m in _NOT_FOUND_RE.finditer(stderr or "")))
 
 
+# The kernel's words (EROFS) when a command writes where the lab pod cannot: its root filesystem is read-only.
+_READ_ONLY_RE = re.compile(r"read-only file system", re.I)
+
+
+def read_only_failure(exit_code: int, stderr: str) -> bool:
+    """A failed run that tried to write outside the lab's writable folders (D-195). Not a fact about the article: the
+    command may be right on a reader's machine (`/etc/...`, `/usr/local/...`); the lab only cannot check it."""
+    return exit_code != 0 and bool(_READ_ONLY_RE.search(stderr or ""))
+
+
 def redact_terminal_output(text: str) -> str:
     """Redact emails, secrets, JWTs, bearer tokens and private IPs before persisting text or rendering PNG/GIF."""
     s = redact(text or "")
@@ -149,10 +161,19 @@ def validate_k3s_ro_command(command: str) -> list[str]:
         raise LabValidationError(f"invalid command quoting: {e}") from e
     if len(argv) < 2 or argv[0] != "kubectl":
         raise LabValidationError("k3s-ro mode only permits `kubectl <verb> ...` commands")
-    verb = argv[1].lower()
+    # The namespace may come before the verb, as articles write it (`kubectl -n runners get ...`, D-202); every token
+    # is still checked below.
+    i = 1
+    while i < len(argv) and argv[i].lower() in _NS_FLAGS_BEFORE_VERB:
+        i += 1 if argv[i].lower() in ("-a", "--all-namespaces") else 2
+    while i < len(argv) and re.fullmatch(r"(?:-n|--namespace)=[a-z0-9-]+", argv[i].lower()):
+        i += 1
+    if i >= len(argv):
+        raise LabValidationError("k3s-ro mode only permits `kubectl <verb> ...` commands")
+    verb = argv[i].lower()
     if verb not in K3S_RO_VERBS:
         raise LabValidationError(f"kubectl verb {verb!r} is not allowed in k3s-ro mode (allowed: {', '.join(sorted(K3S_RO_VERBS))})")
-    for tok in argv[2:]:
+    for tok in argv[1:]:
         low = tok.lower()
         flag_name = low.split("=", 1)[0]
         if flag_name in K3S_FORBIDDEN_FLAGS:

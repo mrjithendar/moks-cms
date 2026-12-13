@@ -67,7 +67,7 @@ afterEach(() => {
 describe("migration 0041", () => {
   it("lists every code crew and flow of the agent, with categories, and no runner flows", async () => {
     const crews = await catalog.allItems("crew", db);
-    expect(crews.map((c) => c.key).sort()).toEqual(["editorial", "news", "optimization", "promotion", "report"]);
+    expect(crews.map((c) => c.key).sort()).toEqual(["news", "optimization", "promotion", "report"]); // the Editorial crew was retired (D-197, migration 0087)
     expect(crews.every((c) => c.definition === "code" && c.enabled && c.categories.length > 0)).toBe(true);
     const flows = await catalog.allItems("flow", db);
     expect(flows.find((f) => f.key === "gsc_sync_flow")).toMatchObject({ label: "Search Console sync", definition: "code", flowName: "gsc_sync_flow", categories: ["seo", "automation"], start: "manual" });
@@ -148,7 +148,7 @@ describe("one lifecycle for every crew and flow", () => {
     await catalog.createItem("flow", admin, { key: "explain_topic", label: "Explain a topic", spec: FLOW });
     await expect(catalog.setEnabled("crew", admin, "explainer", false)).rejects.toMatchObject({ status: 409 });
     await expect(catalog.deleteItem("crew", admin, "explainer")).rejects.toMatchObject({ status: 409 });
-    await expect(catalog.setEnabled("crew", admin, "editorial", false)).rejects.toMatchObject({ status: 409 }); // new_article_flow runs it
+    await expect(catalog.setEnabled("crew", admin, "optimization", false)).rejects.toMatchObject({ status: 409 }); // optimize_article_flow runs it
     await catalog.setEnabled("flow", admin, "explain_topic", false);
     await catalog.setEnabled("crew", admin, "explainer", false);
     await expect(catalog.setEnabled("flow", admin, "explain_topic", true)).rejects.toMatchObject({ status: 409 });
@@ -169,15 +169,15 @@ describe("one lifecycle for every crew and flow", () => {
   });
 
   it("duplicates any crew or flow as one defined by a spec, switched off", async () => {
-    const { item, notes } = await catalog.duplicateItem("crew", admin, "editorial", { key: "my_editorial", label: "My editorial" });
-    expect(item).toMatchObject({ key: "my_editorial", definition: "spec", enabled: false, categories: ["content"] });
+    const { item, notes } = await catalog.duplicateItem("crew", admin, "optimization", { key: "my_optimization", label: "My optimization" });
+    expect(item).toMatchObject({ key: "my_optimization", definition: "spec", enabled: false, categories: ["content", "seo"] });
     expect(notes[0]).toContain("gsc_queries_for_page");
-    expect(calls.find((c) => c.path === "/crews/editorial/as-spec")?.body).toMatchObject({ key: "my_editorial", config: null });
+    expect(calls.find((c) => c.path === "/crews/optimization/as-spec")?.body).toMatchObject({ key: "my_optimization", config: null });
     const f = await catalog.duplicateItem("flow", admin, "gsc_sync_flow");
     expect(f.item).toMatchObject({ key: "gsc_sync_copy", label: "Search Console sync (copy)", definition: "spec", flowName: "custom_flow" });
     expect(f.item.spec?.steps).toEqual([{ kind: "flow", flow: "gsc_sync_flow", inputs: {}, save_as: "result", label: "Search Console sync" }]);
-    const again = await catalog.duplicateItem("crew", admin, "my_editorial", { key: "my_editorial_2" });
-    expect(again.item.spec).toMatchObject({ key: "my_editorial_2", label: "My editorial (copy)" });
+    const again = await catalog.duplicateItem("crew", admin, "my_optimization", { key: "my_optimization_2" });
+    expect(again.item.spec).toMatchObject({ key: "my_optimization_2", label: "My optimization (copy)" });
   });
 });
 
@@ -201,14 +201,14 @@ describe("filters", () => {
     const byRuns = await catalog.listCatalog("flow", { sort: "runs" });
     expect(byRuns.items[0]?.key).toBe("gsc_sync_flow");
     const page2 = await catalog.listCatalog("flow", { pageSize: 10, page: 2 });
-    expect(page2.total).toBe(16);
-    expect(page2.items).toHaveLength(6);
+    expect(page2.total).toBe(15);
+    expect(page2.items).toHaveLength(5);
     expect((await catalog.listCatalog("crew", {})).items.find((i) => i.key === "explainer")?.runs.total).toBe(1); // via the flow that runs it
     const facets = (await catalog.listCatalog("flow", { categories: ["content"] })).facets;
     expect(facets.categories.find((c) => c.value === "seo")?.n).toBeGreaterThan(0); // facets ignore the selected categories
     await catalog.setEnabled("flow", admin, "explain_topic", false);
     expect((await catalog.listCatalog("flow", { status: "disabled" })).items.map((i) => i.key)).toEqual(["explain_topic"]);
-    expect((await catalog.listCatalog("crew", { recent: "created_7d" })).total).toBe(6);
+    expect((await catalog.listCatalog("crew", { recent: "created_7d" })).total).toBe(5); // four code crews (the Editorial crew is retired, D-197) and the explainer
   });
 
   it("reads and writes the same query string", () => {

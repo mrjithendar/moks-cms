@@ -4,7 +4,7 @@ description: Write or revise a technical article in MDX in the site's voice, fro
 license: Proprietary
 compatibility: crewai>=1.15 (MOKS CMS skill registry)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   owner: editorial
   task-kinds: writing revision
 ---
@@ -26,7 +26,11 @@ Produce an article an experienced engineer learns from: specific, correct, in th
 ## Execution instructions
 1. Open with the reader's problem and what they will have or understand by the end. No throat-clearing.
 2. Follow the outline; each section answers one question. Give the reason before the steps.
-3. Use real commands and configuration from the research, then the output or state to expect.
+3. Use real commands and configuration from the research, then the result to expect. Show what a command prints only
+   as the lab recorded it: run it with `capture_output` and copy its lines exactly into
+   ```` ```output evidence="ev_…" ````, leaving lines out with `...` if you must, never adding or changing one. Output
+   quoted from a source page names it: ```` ```output source="https://…" ````. Without a recording, describe the
+   expected state in prose and show only the command.
 4. Write in the first person where the author did the work (from the author's notes only); otherwise address the
    reader directly. Never describe the article as written by an assistant or a model.
 5. Include trade-offs, limits and the failure the reader is most likely to hit, with the fix.
@@ -36,7 +40,8 @@ Produce an article an experienced engineer learns from: specific, correct, in th
 
 ## Constraints
 - Use only facts from the research or the author's notes. Mark anything else for fact-checking instead of guessing.
-- Never invent commands, flags, versions, numbers, quotes, people or URLs.
+- Never invent commands, flags, versions, numbers, quotes, people, URLs or command output. An output block that names no
+  recording (or a source) stops the draft at validation.
 - MDX only: no front matter, no H1 (the title is set separately), fenced code blocks with a language.
 - Short paragraphs, plain words, active voice. No filler phrases, no hype, no emoji.
 - The task's own rules and output format come before this skill.

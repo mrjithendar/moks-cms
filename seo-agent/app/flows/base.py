@@ -50,7 +50,6 @@ class Deps:
     store: Any = None  # RunStore
     runner: Any = None  # FlowRunner (child runs)
     optimization_crew: Callable[[], Any] | None = None
-    editorial_crew: Callable[[], Any] | None = None
     report_crew: Callable[[], Any] | None = None
     promotion_crew: Callable[[], Any] | None = None
     reindex: Callable[..., Awaitable[dict[str, int]]] | None = None  # (article_ids, full, force=False)

@@ -22,8 +22,7 @@ export type FlowInfo = { name: string; label: string; group: FlowGroup; descript
 const F = (name: string, label: string, group: FlowGroup, rerun: Rerun, description: string): FlowInfo => ({ name, label, group, rerun, description });
 
 export const FLOWS: FlowInfo[] = [
-  F("new_article_flow", "New article", "Content", "review", "The Editorial crew researches, writes, reviews and edits a new article from a calendar item; the draft waits for review."),
-  F("content_research_agent_flow", "Content research", "Content", "review", "The Editorial Researcher researches a calendar topic before it is written, through the site's own articles, the Hybrid RAG service, stored search data and reliable external sources, and stores a research brief: verified findings, claims with their sources, conflicts, gaps, a suggested outline and internal links. It writes no article. On when Editorial calendar → Settings → Research checks → Research first is on; Draft topic follows it."),
+  F("content_research_agent_flow", "Content research", "Content", "review", "The Editorial Researcher researches a calendar topic before it is written, through the site's own articles, the Hybrid RAG service, stored search data and reliable external sources, and stores a research brief: verified findings, claims with their sources, conflicts, gaps, a suggested outline and internal links. It writes no article. Every calendar draft, Improve and Regenerate starts here; Draft topic follows it."),
   F("draft_topic_flow", "Draft topic", "Content", "review", "The Content Writer writes a calendar article from its research brief only: title, SEO title, meta description, slug, keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before it is saved into the item's draft post (a command that fails keeps the item from being scheduled). It never publishes or approves. Add images to draft follows it."),
   F("add_images_to_draft_flow", "Add images to draft", "Content", "review", "Plans and makes a drafted article's images with the site's image generation (cover, technical diagrams drawn from the article's text, section illustrations) and records each one's alt text, caption, credit, size and how it was made. It never publishes or schedules."),
   F("image_generation_flow", "Image generation", "Content", "yes", "The Visual crew plans an image, writes the model prompt, generates it through LiteLLM, reviews it, writes its title, alt text and tags, and saves it to the media library (Media → Generate)."),
@@ -63,7 +62,7 @@ export const FLOWS: FlowInfo[] = [
   F("promotion_flow", "Promotion", "Promotion", "yes", "The Promotion crew scores where to share new articles and drafts the posts."),
   F("content_ideas_flow", "Content ideas", "Promotion", "yes", "Turns community and search signals into article ideas for the calendar."),
   F("custom_flow", "Custom flow", "Custom", "yes", "Runs a flow you made from crews (Flows → Custom flows): its custom crews, conditions and drafts for review. It never publishes."),
-  F("news_job_flow", "News discovery flow", "Content flows", "yes", "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."),
+  F("news_job_flow", "News discovery flow", "Content flows", "yes", "Finds trending news topics from configured sources and adds them to the Editorial Calendar with a schedule, where they are researched and written (Content research, Draft topic, Add images to draft)."),
   F("news_ingest_flow", "Content ingest", "Content flows", "yes", "Fetches and stores items from the content sources."),
   F("news_train_flow", "News topic training", "Content flows", "yes", "Retrains the topic classifier news ingest uses to file stories under the content topics (and the ranker once there are enough review decisions). A new model serves only when it scores better. Editorial calendar → Settings → Content topics → Retrain now starts it; Bootstrap labels with Claude first labels up to 1,000 items."),
   F("reindex_flow", "Reindex", "Maintenance", "yes", "Rebuilds the article search index the agents and Ask the Blog use."),
@@ -93,9 +92,21 @@ export const FLOWS: FlowInfo[] = [
  * (migration 0054), but its runs are still in seo_flow_runs: the name stays so they keep out of the totals. */
 export const BACKGROUND_FLOWS: readonly string[] = ["news_dispatch_flow"];
 
+/**
+ * Flows the SEO agent no longer has, whose runs are still in seo_flow_runs: their runs keep a readable name and open
+ * as history, and can never be started again (D-197: new_article_flow and the Editorial crew were retired; research
+ * first is the only drafting path).
+ */
+export const RETIRED_FLOWS: Readonly<Record<string, { label: string; description: string; retired: string }>> = {
+  new_article_flow: {
+    label: "New article (retired)",
+    description: "Retired in D-197. The Editorial crew researched, wrote, reviewed and edited a new article from a calendar item. Calendar drafts, Improve and Regenerate now run Content research, then Draft topic.",
+    retired: "D-197",
+  },
+};
+
 /** The crew a flow runs, for "Replay with edited prompts" (moks-seo-agent crews' CrewDef.replay). */
 export const CREW_OF_FLOW: Record<string, string> = {
-  new_article_flow: "editorial",
   optimize_article_flow: "optimization",
   report_flow: "report",
   promotion_flow: "promotion",
@@ -152,6 +163,8 @@ export const SCHEDULABLE_FLOWS: readonly string[] = [
 const BY_NAME = new Map(FLOWS.map((f) => [f.name, f]));
 
 export function flowInfo(name: string): FlowInfo {
+  const retired = RETIRED_FLOWS[name];
+  if (retired) return { name, label: retired.label, group: "Content", rerun: "no", description: retired.description };
   return BY_NAME.get(name) ?? { name, label: name.replace(/_flow$/, "").replace(/_/g, " "), group: "Other", rerun: "no", description: "" };
 }
 
@@ -165,6 +178,7 @@ export const TEST_FLOWS: Readonly<Record<string, string>> = {
 
 /** Why a run of this flow cannot be started from the console (null: it can). */
 export function rerunBlocked(name: string): string | null {
+  if (RETIRED_FLOWS[name]) return `This flow was retired (${RETIRED_FLOWS[name]!.retired}); its runs are kept as history. Improve or regenerate the draft from the editorial calendar or the review queue instead.`;
   switch (flowInfo(name).rerun) {
     case "yes":
       return null;

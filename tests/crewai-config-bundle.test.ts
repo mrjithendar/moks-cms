@@ -193,28 +193,28 @@ describe("export", () => {
     expect(c).not.toHaveProperty("providers"); // D-110: providers are LiteLLM's, never in a bundle
     expect(rt.report.complete).toBe(true);
     // A code crew's task carries its read-only contract; its agents the code's limits.
-    const write = c.tasks.find((t) => t.crew === "editorial" && t.key === "write")!;
+    const write = c.tasks.find((t) => t.crew === "news" && t.key === "write")!;
     expect(write.contract).toBeTruthy();
-    expect(c.crews.find((x) => x.key === "editorial")!.code!.allowed_tools).toContain("fetch_allowlisted_docs");
+    expect(c.crews.find((x) => x.key === "news")!.code!.allowed_tools).toContain("fetch_allowlisted");
   });
 
   it("writes the layout, a manifest with inventory and checksums, schemas and a README; files read back to the same configuration", async () => {
     const { rt, files: f } = await exportFiles();
     // Format 3: a crew is one file with its agents and tasks; code flows in one file; collections at the root.
-    expect(f["crews/editorial.yaml"]).toMatch(/^# Crew .*defined in code/);
-    expect(f["crews/editorial.yaml"]).toMatch(/\nagents:\n {2}- key: researcher\n/);
-    expect(f["crews/editorial.yaml"]).toMatch(/\n {4}backstory: \|-?\n {6}\S/);
-    expect(f["crews/editorial.yaml"]).toMatch(/\ntasks:\n {2}- key: research\n/);
-    expect(f["crews/editorial.yaml"]).toMatch(/\n {4}instructions: \|-?\n {6}\S/);
+    expect(f["crews/news.yaml"]).toMatch(/^# Crew .*defined in code/);
+    expect(f["crews/news.yaml"]).toMatch(/\nagents:\n {2}- key: researcher\n/);
+    expect(f["crews/news.yaml"]).toMatch(/\n {4}backstory: \|-?\n {6}\S/);
+    expect(f["crews/news.yaml"]).toMatch(/\ntasks:\n {2}- key: research\n/);
+    expect(f["crews/news.yaml"]).toMatch(/\n {4}instructions: \|-?\n {6}\S/);
     expect(f["skills/technical-research.md"]).toMatch(/^---\nname: technical-research\ndescription: /);
-    expect(f["builtin-flows.yaml"]).toMatch(/\n {2}- key: new_article_flow\n/);
+    expect(f["builtin-flows.yaml"]).toMatch(/\n {2}- key: optimize_article_flow\n/);
     expect(f["reference.yaml"]).toMatch(/\ntools:\n/);
     for (const p of ["categories.yaml", "schedules.yaml"]) expect(f[p], p).toBeTruthy();
     expect(Object.keys(f).filter((p) => /^(agents|tasks|tools|prompts|categories|schedules)\//.test(p) || /SKILL\.md$/.test(p))).toEqual([]);
     expect(Object.keys(f).filter((p) => p.startsWith("flows/"))).toEqual([]); // no spec or content flows here: code flows are in builtin-flows.yaml
     expect(Object.keys(f).filter((p) => p.startsWith("schemas/")).sort()).toEqual(["builtin-flows", "categories", "crew", "flow", "manifest", "reference", "schedules", "skill", "sources"].map((n) => `schemas/${n}.schema.json`));
     // Values equal to their default are left out.
-    expect(f["crews/editorial.yaml"]).not.toMatch(/\n\s*(model|max_iter|objective|tags|disabled_reason): (null|''|\[\])\n/);
+    expect(f["crews/news.yaml"]).not.toMatch(/\n\s*(model|max_iter|objective|tags|disabled_reason): (null|''|\[\])\n/);
     expect(f["builtin-flows.yaml"]).not.toMatch(/enabled: true|disabled_reason: null|tags: \[\]/);
     expect(f["schedules.yaml"]).not.toMatch(/timezone: Etc\/UTC|enabled: true|inputs: \{\}/);
     // A slim manifest: no inventory, dependencies or file checksums (drift is the database's baseline).
@@ -372,14 +372,14 @@ describe("import", () => {
 
   it("refuses broken files, unknown references and a structure change of a code crew", async () => {
     const { files: f0 } = await exportFiles();
-    const bad = { ...f0, "flows/odd.yaml": "key: odd\nlabel: Odd flow\ndefinition: spec\nflow_name: custom_flow\nspec:\n  steps: [{kind: crew, crew: nobody}]\n", ...editCrew(f0, "editorial", (d) => void (d.agents = d.agents.filter((a) => a.key !== "seo_editor"))), "skills/x.md": "no front matter" };
+    const bad = { ...f0, "flows/odd.yaml": "key: odd\nlabel: Odd flow\ndefinition: spec\nflow_name: custom_flow\nspec:\n  steps: [{kind: crew, crew: nobody}]\n", ...editCrew(f0, "news", (d) => void (d.agents = d.agents.filter((a) => a.key !== "seo_editor"))), "skills/x.md": "no front matter" };
     const plan = (await importFiles(bad, { dryRun: true })).plan;
     expect(plan.ok).toBe(false);
     const msgs = plan.issues.map((i) => `${i.path}: ${i.message}`).join("\n");
     expect(msgs).toMatch(/skills\/x.md: Cannot read it/);
     expect(msgs).toMatch(/step crew nobody is neither in the bundle nor on this site/);
-    expect(msgs).toMatch(/crews\/editorial.yaml: defined in code: its agents are/);
-    expect(msgs).toMatch(/crews\/editorial.yaml: agent seo_editor is not one of the crew's agents/);
+    expect(msgs).toMatch(/crews\/news.yaml: defined in code: its agents are/);
+    expect(msgs).toMatch(/crews\/news.yaml: agent seo_editor is not one of the crew's agents/);
     // Unsafe paths and a newer format are refused outright.
     expect(files.fromFiles({ "../etc/passwd": "x" }).issues[0]!.message).toMatch(/safe relative path/);
     const newer = { ...f0, "manifest.json": f0["manifest.json"]!.replace('"format": 3', '"format": 4') };
@@ -461,7 +461,7 @@ describe("import", () => {
     expect(pruned.items.find((i) => i.ref === "skills:technical-research")).toMatchObject({ action: "keep", changes: [expect.stringMatching(/shipped with the CMS/)] });
     await importFiles(without, { policy: "overwrite", prune: true });
     expect((await catalog.getItem("crew", "digest"))!.deletedAt).not.toBeNull();
-    expect((await catalog.getItem("crew", "editorial"))!.deletedAt).toBeNull();
+    expect((await catalog.getItem("crew", "news"))!.deletedAt).toBeNull();
   });
 
   it("rolls an import back to what was there before", async () => {
@@ -633,7 +633,7 @@ describe("the site repository", () => {
 
     const w = await repo.writeRuntimeToRepo(ACTOR, AUTHOR);
     expect(w.unchanged).toBe(false);
-    expect(gh.folder(gh.head())["crews/editorial.yaml"]).toMatch(/definition: code/);
+    expect(gh.folder(gh.head())["crews/news.yaml"]).toMatch(/definition: code/);
     expect(gh.commits.get(gh.head())!.author).toBe("Admin");
     expect((await repo.writeRuntimeToRepo(ACTOR, AUTHOR)).unchanged).toBe(true); // nothing new: no empty commit
     const cmp = await repo.repoCompare();

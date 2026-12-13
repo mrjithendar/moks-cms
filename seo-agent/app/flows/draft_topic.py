@@ -17,6 +17,10 @@ and slug, schema.org type from the content type, Open Graph text from the SEO ti
 app to validate the article as it validates every new article (MDX, no H1, internal links to published articles, no
 duplicate title). Errors get one more attempt with the errors in the writer's notes; then the draft fails.
 
+Revision (D-197): Improve in the calendar and the review queue's Regenerate start content_research_agent_flow with the
+person's `feedback`, which comes on to this flow. With feedback, the writer also gets the item's current draft (the
+post body as the editor left it, at most CURRENT_DRAFT_CHARS) and revises it instead of starting over.
+
 The topic as planned (`topic.original`) and as written (`topic.improved`) are both kept in the draft's document. The
 draft goes into the item's CMS draft post (src/lib/seo-intel/handoff.ts); nothing is approved, scheduled or published
 here: the owner's publishing policy decides that later.
@@ -33,18 +37,19 @@ from crewai.flow import listen, or_, persist, router, start
 
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
-from ..crews.editorial import lab_tag_note
+from ..execution.evidence import EVIDENCE_SINK, LAB_CAPTURE, output_provenance
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
 from .base import SeoFlow, log_validation
-from .lab_verify import LabVerification
+from .lab_verify import LabVerification, lab_tag_note
 
 log = logging.getLogger("seo_agent.flows.draft_topic")
 
 WRITER_TAGS = ("task:writing", "task:seo", "task:internal-linking", "task:image")
+CURRENT_DRAFT_CHARS = 60_000  # = CURRENT_DRAFT_CHARS in moks-cms src/lib/seo-agent/callbacks.ts (what the brief sends)
 MAX_ATTEMPTS = 2
 # = src/config/taxonomy.ts allowedTypes and typesRequiringSources; schema.org types as src/lib/seo/jsonld.ts derives them.
 ALLOWED_TYPES = {"blog": ("analysis", "tutorial", "opinion", "curated"), "news": ("news", "analysis")}
@@ -76,8 +81,9 @@ def slugify(title: str) -> str:
     return out
 
 
-def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list[str], *, lab: bool = False) -> a.WriterInput:
-    """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources."""
+def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list[str], *, lab: bool = False, feedback: str | None = None, current_draft: str = "") -> a.WriterInput:
+    """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources;
+    for a revision (D-197) the person's feedback and the current draft."""
     sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
     by_id = {str(x.get("id")): x for x in sources}
     facts: list[a.ResearchFact] = []
@@ -122,6 +128,8 @@ def writer_input(brief: dict[str, Any], research: dict[str, Any], problems: list
         collection=collection,
         content_types=list(ALLOWED_TYPES.get(collection, ALLOWED_TYPES["blog"])),
         categories=[str(brief["category"])] if brief.get("category") else [],
+        current_draft=current_draft[:CURRENT_DRAFT_CHARS] if feedback else "",
+        feedback=str(feedback or "").strip()[:2000],
     )
 
 
@@ -166,7 +174,12 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         problems.append(f"content_type: “{out.content_type}” is not one of {', '.join(allowed)}")
     # References only to the brief's own sources (the agent was given only those; this also catches an edited brief).
     known = {str(x.get("url")).rstrip("/") for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
-    refs = [{"title": one_line(r.title, 300) or r.url, "url": r.url, "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+    # The site's own articles reach the brief as paths ("/blog/x"); an article's sources must be full http(s) URLs, or
+    # the CMS refuses the whole draft ("sources.0.url: Invalid URL"), so a path becomes this site's URL.
+    def absolute(url: str) -> str:
+        return f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
+
+    refs = [{"title": one_line(r.title, 300) or r.url, "url": absolute(r.url), "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
     if content_type in NEEDS_SOURCES and not refs:
         problems.append(f"source_references: a {content_type} article needs at least one source from the research")
     og_title = one_line(out.og_title) or seo_title
@@ -225,6 +238,9 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             b = await self.retry(lambda: web.calendar_brief(s.calendar_id))
             s.brief = {k: v for k, v in b.items() if k not in ("examples", "currentDraft", "styleGuide")}
             s.article_id = b.get("postId") or s.article_id
+            # A revision (Improve, Regenerate): the writer revises the post as the editor left it. Without feedback the
+            # article is written from the research brief, whatever the post holds.
+            s.current_draft = str(b.get("currentDraft") or "")[:CURRENT_DRAFT_CHARS] if s.feedback else ""
             try:
                 r = await self.retry(lambda: web.latest_research(s.calendar_id, s.research_id))
             except WebAppError as e:
@@ -233,7 +249,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 r = {}  # no brief for this item (or not the one asked for): nothing is written
             s.research, s.research_id = r, str(r.get("id") or "") or None
             verified = sum(1 for c in r.get("claims") or [] if isinstance(c, dict) and c.get("verified"))
-            rec.detail.update({"research_id": s.research_id, "research_status": r.get("status"), "verified_claims": verified, "sources": len(r.get("sources") or [])})
+            rec.detail.update({"research_id": s.research_id, "research_status": r.get("status"), "verified_claims": verified, "sources": len(r.get("sources") or []), "revision": bool(s.feedback), "current_draft_chars": len(s.current_draft)})
             log.info(f"Writing “{one_line(b.get('title'), 200)}” from research brief {s.research_id} ({r.get('status')}): {count(verified, 'verified claim')}, {count(len(r.get('sources') or []), 'source')}", extra={"event": "draft_topic_loaded", "research_id": s.research_id})
 
     @router(load)
@@ -245,9 +261,13 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         async with self.step("write") as rec:
             s, d = self.state, self.deps
             s.attempts += 1
-            inp = writer_input(s.brief, s.research, s.problems, lab=d.settings.lab_verification_enabled)
+            inp = writer_input(s.brief, s.research, s.problems, lab=d.settings.lab_verification_enabled, feedback=s.feedback, current_draft=s.current_draft)
             runner = d.extra.get("run_agent") or run_agent
-            log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer writes the article and its metadata" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})
+            what = "revises the current draft with the person's feedback" if s.current_draft else "writes the article and its metadata" + (" with the person's feedback" if s.feedback else "")
+            log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer {what}" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})
+            # D-202: the writer records real output with capture_output; its recordings are kept across attempts.
+            sink = list(s.evidence)
+            t_sink, t_lab = EVIDENCE_SINK.set(sink), LAB_CAPTURE.set(self._lab_capture if self._lab_ready() else None)
             try:
                 r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=WRITER_TAGS)
             except AgentBudgetExceeded as e:
@@ -256,6 +276,12 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 s.errors.append(f"budget: {e.detail}")
                 log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "draft_topic_budget"})
                 return
+            finally:
+                EVIDENCE_SINK.reset(t_sink)
+                LAB_CAPTURE.reset(t_lab)
+                if len(sink) > len(s.evidence):
+                    log.info(f"The writer recorded {count(len(sink) - len(s.evidence), 'command output')} in the lab", extra={"event": "draft_topic_captured", "captures": len(sink) - len(s.evidence)})
+                s.evidence = sink
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "skills": list(getattr(m, "skills", []) or [])}
@@ -268,6 +294,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
                 return
             s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            s.document["lab_evidence"] = list(s.evidence)
             rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
 
     @router(write)
@@ -285,8 +312,30 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         """The owner's fact check in the lab (content.txt, D-179): a marked command that fails is an error flag on the
         draft, so the editorial pipeline stops the item at validation and it is not scheduled."""
         async with self.step("verify") as rec:
-            if self.state.document is not None:
-                await self._verify_in_lab(self.state.document, rec, log)
+            doc = self.state.document
+            if doc is not None:
+                await self._verify_in_lab(doc, rec, log)
+                self._check_output_provenance(doc, rec)
+
+    def _check_output_provenance(self, doc: dict[str, Any], rec: Any) -> None:
+        """D-202 (KAN-47): every output block must copy a recording of this run (or quote a source page). One that does
+        not is an error flag, so the item stops at validation before the fact-check model reads it."""
+        s = self.state
+        sources = [str(x.get("url") or "") for x in doc.get("source_references") or [] if isinstance(x, dict)]
+        flags, counts = output_provenance(str(doc.get("body_mdx") or ""), doc.get("lab_evidence") or [], sources, exempt=s.current_draft)
+        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + flags
+        rec.detail["output_provenance"] = {**counts, "recordings": len(doc.get("lab_evidence") or [])}
+        if not counts["output_blocks"]:
+            return
+        bad = counts["unrecorded"] + counts["differs"]
+        log.log(
+            logging.WARNING if bad else logging.INFO,
+            f"Output blocks: {counts['output_blocks']} in the draft, {counts['recorded']} copied from a lab recording"
+            + (f", {counts['quoted']} quoted from a source" if counts["quoted"] else "")
+            + (f", {counts['exempt']} kept from the person's version" if counts["exempt"] else "")
+            + (f"; {count(bad, 'block')} not backed by a recording, so the item stops at validation" if bad else ""),
+            extra={"event": "output_provenance", **counts},
+        )
 
     @listen(verify)
     async def validate_draft(self) -> None:

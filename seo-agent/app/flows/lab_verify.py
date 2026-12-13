@@ -1,18 +1,28 @@
-"""Lab verification of a draft's marked commands (D-158), shared by new_article_flow and draft_topic_flow (D-179).
+"""Lab verification of a draft's marked commands (D-158), used by draft_topic_flow (D-179).
 
 The writer marks up to `lab_max_commands` safe, self-contained commands with `verify="sandbox"` or `verify="k3s-ro"`;
 each runs in the ephemeral lab. A command that fails is a fact-check flag of severity error on the draft, so the
 editorial pipeline stops the item at validation (it is not scheduled) until a person fixes it; a command the lab
-refuses, lacks the tool for, or does not answer in time is a warning. Verified commands may add a terminal capture.
+refuses, lacks the tool for, cannot write for (D-195) or does not answer in time is a warning. Verified commands may add a terminal capture.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from types import SimpleNamespace
 from typing import Any
 
-from ..execution.lab import LabCommandRefused, LabUnavailable, extract_verifiable_blocks, lab_run_token, missing_commands, strip_verify_fence_attrs
+from ..execution.evidence import evidence_entry
+from ..execution.lab import (
+    LabCommandRefused,
+    LabUnavailable,
+    extract_verifiable_blocks,
+    lab_run_token,
+    missing_commands,
+    read_only_failure,
+    strip_verify_fence_attrs,
+)
 from ..execution.lab_tools import catalogue as lab_tools
 from ..narrate import count
 
@@ -23,6 +33,18 @@ LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
     return f"self-contained commands using {lab_tools().describe()}, or read-only kubectl, without internet access"
+
+
+def lab_tag_note() -> str:
+    """The writer's lab instructions. The sandbox's commands come from the lab's tool list (D-158), so the writer marks
+    only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have."""
+    return (
+        "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
+        f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe()}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
+        'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
+        "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
+        'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
+    )
 
 
 def shell_blocks(body: str) -> int:
@@ -84,6 +106,9 @@ class LabVerification:
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
             rc = int(res.get("exit_code", 1))
+            if not res.get("timed_out"):
+                # D-202: what the lab printed is a recording the article's output blocks may copy.
+                doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
             if rc == 0:
                 verified += 1
                 media_b64 = res.get("media_b64")
@@ -111,6 +136,11 @@ class LabVerification:
                 unverified += 1
                 missing.update(dict.fromkeys(tools))
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+            elif read_only_failure(rc, str(res.get("stderr") or "")):
+                # "Vendor-Neutral AI Coding Harness" (2026-12-13, KAN-35) failed validation on "mkdir: Read-only file
+                # system": the lab could not write, which says nothing about the article (D-195).
+                unverified += 1
+                flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
             elif res.get("timed_out"):
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
@@ -144,6 +174,17 @@ class LabVerification:
             + (f". The lab has no {', '.join(missing)}: add {'it' if len(missing) == 1 else 'them'} to {LAB_TOOLS_FILE} to check such commands" if missing else ""),
             extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures, "missing_tools": list(missing)},
         )
+
+    def _lab_ready(self) -> bool:
+        """The lab can run a command for this flow: verification is on and there is a lab to ask."""
+        st = self.deps.settings
+        return bool(st.lab_verification_enabled and (self.deps.extra.get("lab_run") is not None or st.lab_manager_url))
+
+    async def _lab_capture(self, mode: str, command: str) -> dict[str, Any]:
+        """One command for the writer's capture_output tool (D-202), through the same lab as the marked commands."""
+        blk = SimpleNamespace(index=0, mode=mode, command=command, capture="none", full_match="")
+        lab_fn = self.deps.extra.get("lab_run")
+        return dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
 
     async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
         """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run

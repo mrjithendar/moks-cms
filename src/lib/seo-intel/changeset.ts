@@ -24,7 +24,7 @@ export type ChangeType = (typeof CHANGE_TYPES)[number];
 export const MODEL_CHANGE_TYPES = ["title", "meta_description", "heading", "paragraph_edit", "paragraph_add", "code_block", "alt_text"] as const;
 
 export type FlagSeverity = "error" | "warning";
-export type Flag = { code: string; severity: FlagSeverity; message: string; changeId?: string };
+export type Flag = { code: string; severity: FlagSeverity; message: string; changeId?: string; /** A person marked it fixed (D-198). */ resolved?: { by: string | null; label: string; at: string } };
 
 export type Change = {
   id: string;

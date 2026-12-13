@@ -319,10 +319,10 @@ Off unless both the URL and the token are set; every feature below then says so 
   exclude?}` returns up to 5 existing articles with their URL, anchor suggestions and the draft heading each fits
   under. `POST /site-context/cannibalization` `{keyword, topic?, exclude?}` flags a published article whose title has
   every word of a keyword of two or more words, or which targets the same keyword, or (only when the owner set the
-  floor) which is at least that similar. **`new_article_flow`'s `ground` step** runs all three for the brief (target
-  keyword: `targetKeyword`, else the first supporting query, else the title). The Editorial crew gets seo_intel, the
-  site's articles and the link candidates as data. Each article that may compete becomes a warning on the draft. When
-  moks-rag fails, the step records why and the crew drafts without it.
+  floor) which is at least that similar. `validate_calendar_topic_flow` runs the cannibalization check on each topic;
+  `content_research_agent_flow`'s `gather` step reads seo_intel, the site's articles and the link candidates for the
+  researcher, and keeps the site's style guide current in seo_intel. When moks-rag fails, the step records why and the
+  researcher works without it. (new_article_flow's `ground` step did this until D-197 removed the flow.)
 - **What cms_content must carry** (moks-cms writes it): per chunk `url` or `canonical_url` on the site's host (or
   `path`, or `slug` + `collection`) and `title`; optionally `heading`, `target_keyword` and `status` (when present,
   only `published` counts). A chunk without a location, or on another host, is never suggested.

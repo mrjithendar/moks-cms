@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 from app.crews.common import _turns
-from app.crews.editorial import split_review
 from app.crews.report import check_numbers
 from app.llm import CallSpec, FakeLlm, MemorySpendStore, UsageLedger
 from app.llm_gateway import Gateway, GatewayLlm
@@ -19,25 +18,24 @@ from app.main import memory_container
 from app.runs import RunError
 from app.services import review
 from app.tools import data_block, redact
-from tests.conftest import FakeWebApp, settings
-from tests.test_crews import BRIEF, DOC_URL, crew_with, final_json, scripted
+from tests.conftest import ARTICLE, FakeWebApp, settings
+from tests.test_crews import opt_script, run_opt
 
 DRAFT = "22222222-2222-4222-8222-222222222222"
 
 
 async def test_a_tool_agent_cannot_write_its_own_tool_result(llm: FakeLlm, web: FakeWebApp) -> None:
-    web.docs[DOC_URL] = "<p>cert-manager renews certificates before they expire.</p>"
-    invented = f'Thought: I need the docs.\nAction: fetch_allowlisted_docs\nAction Input: {{"input": "{DOC_URL}"}}\nObservation: the page could not be fetched\nThought: I now know the final answer\nFinal Answer: nothing could be fetched'
-    llm.queue("crew", invented, *scripted(final_json([DOC_URL])))
-    r = await crew_with(llm, web).run(BRIEF)
-    assert r.status == "completed" and ("fetch_docs", DOC_URL) in web.calls and r.fetched_sources == [DOC_URL]
+    invented = 'Thought: I need the queries.\nAction: gsc_queries_for_page\nAction Input: {"input": "this page"}\nObservation: INVENTED-NO-DATA\nThought: I now know the final answer\nFinal Answer: nothing to read'
+    llm.queue("draft", invented, *opt_script(with_tool=False))
+    r = await run_opt(llm, web)
+    assert r.status == "completed" and ("gsc", ARTICLE) in web.calls  # the real tool ran
     first, second = llm.calls[0], llm.calls[1]
     assert first.stop == ["\nObservation:"] and first.turns == []
     roles = [role for role, _ in second.turns]
     assert roles == ["user", "assistant", "user"]
-    assert "could not be fetched" not in second.turns[1][1]  # the invented part is gone
-    assert second.turns[2][1].startswith("Observation:") and "renews certificates" in second.turns[2][1]
-    assert "renews certificates" in second.user  # the flattened text the run history records
+    assert "INVENTED-NO-DATA" not in second.turns[1][1]  # the invented part is gone
+    assert second.turns[2][1].startswith("Observation:") and "INVENTED-NO-DATA" not in second.turns[2][1]
+    assert "INVENTED-NO-DATA" not in second.user  # the flattened text the run history records holds the real result
 
 
 def test_turns_alternate_and_end_on_the_user() -> None:
@@ -86,9 +84,8 @@ async def test_a_tool_agents_conversation_is_cached_up_to_its_last_turn() -> Non
 
 
 async def test_tool_agents_ask_for_the_conversation_cache(llm: FakeLlm, web: FakeWebApp) -> None:
-    web.docs[DOC_URL] = "<p>cert-manager renews certificates before they expire.</p>"
-    llm.queue("crew", *scripted(final_json([DOC_URL])))
-    await crew_with(llm, web).run(BRIEF)
+    llm.queue("draft", *opt_script(with_tool=True))
+    await run_opt(llm, web)
     assert llm.calls and all(c.cache_conversation == bool(c.stop) for c in llm.calls)
     assert any(c.cache_conversation for c in llm.calls)
 
@@ -106,15 +103,6 @@ def test_redaction_still_removes_addresses_without_joining_lines() -> None:
     assert redact("Contact bob@corp.io: today") == "Contact [email]: today"
     block = data_block("b", {"yaml": "acme:\n  email: ops@corp.io\n  server: https://acme.invalid"})
     assert "email: [email]\\n  server:" in block
-
-
-ARTICLE_WITH_EXAMPLE = "Intro.\n\n## Pull request template\n\nPut this in the repository:\n\n```markdown\n## What changed\n```\n\n## Verify\n\nOpen a pull request."
-
-
-def test_a_markdown_example_is_not_the_reviewers_wrapper() -> None:
-    body, _ = split_review(ARTICLE_WITH_EXAMPLE + "\n\nneeds_fact_check: none")
-    assert body == ARTICLE_WITH_EXAMPLE
-    assert split_review("Here is the corrected article:\n\n```mdx\n## A\n\nText.\n```")[0] == "## A\n\nText."
 
 
 @pytest.mark.parametrize("kind,ok", [("new_article", True), ("optimize", False)])

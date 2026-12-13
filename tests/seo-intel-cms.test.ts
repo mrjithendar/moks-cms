@@ -275,7 +275,7 @@ describe("editorial calendar", () => {
     expect(await draftIfScheduled(s!.id, admin, legacy)).not.toBeNull();
   });
 
-  it("Improve sends the current draft to the Editorial Crew, unscheduling a scheduled post first", async () => {
+  it("Improve sends the current draft through research and drafting (D-197), unscheduling a scheduled post first", async () => {
     const { improveCalendarDraft, draftNewArticle } = await import("@/lib/seo-agent/orchestrate");
     const { calendarBrief } = await import("@/lib/seo-agent/callbacks");
     const sched = await import("@/lib/seo-intel/calendar-schedule");
@@ -291,7 +291,7 @@ describe("editorial calendar", () => {
     await expect(improveCalendarDraft(id, admin, null, legacy)).rejects.toMatchObject({ status: 409 });
     await expect(improveCalendarDraft(id, admin, null, crewai)).rejects.toMatchObject({ status: 409 }); // nothing to improve yet
     const g = await draftNewArticle(id, admin, crewai);
-    expect(kicked[0]).toMatchObject({ path: "/flows/new_article_flow/kickoff", body: { inputs: { calendar_id: id, article_id: g.postId } } });
+    expect(kicked[0]).toMatchObject({ path: "/flows/content_research_agent_flow/kickoff", body: { inputs: { calendar_id: id, article_id: g.postId } } });
     expect(kicked[0]!.body.inputs.feedback).toBeUndefined();
     expect(await item(id)).toMatchObject({ draft: "writing" });
     expect((await calendarBrief(id)).currentDraft).toBeNull(); // a new article: no draft to revise
@@ -307,15 +307,17 @@ describe("editorial calendar", () => {
     expect(r).toMatchObject({ orchestrator: "crewai", unscheduled: true });
     expect((await post(g.postId)).status).toBe("draft");
     expect(await item(id)).toMatchObject({ draft: "writing", scheduleNote: expect.stringMatching(/Unscheduled while the draft is improved/) });
+    // D-197: Improve researches again with the request, then draft_topic_flow revises the current draft.
+    expect(kicked[1]).toMatchObject({ path: "/flows/content_research_agent_flow/kickoff", body: { inputs: { calendar_id: id, article_id: g.postId, draft_id: r.draftId } } });
     const feedback = String(kicked[1]!.body.inputs.feedback);
     expect(feedback).toContain("Improve the current draft");
     expect(feedback).toContain("Add a troubleshooting section.");
-    // The crew reads the current draft, and the new run snapshots exactly that text (the handoff writes only over it).
+    // The writer reads the current draft, and the new run snapshots exactly that text (the handoff writes only over it).
     expect((await calendarBrief(id)).currentDraft).toBe(written);
     const [d] = rowsOf<{ base_snapshot: { body: string }; status: string }>(await db.execute(sql`select base_snapshot, status from seo_drafts where id = ${r.draftId}`));
     expect(d).toMatchObject({ status: "generating", base_snapshot: { body: written } });
 
-    // A draft longer than the crew can read is refused: the revision would replace the whole post and lose the rest.
+    // A draft longer than the writer can read is refused: the revision would replace the whole post and lose the rest.
     await db.execute(sql`update seo_drafts set status = 'superseded' where calendar_id = ${id}`);
     await db.execute(sql`update post set body = ${"A long paragraph. ".repeat(4000)} where id = ${g.postId}`);
     await expect(improveCalendarDraft(id, admin, null, crewai)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("longer than the 60,000 characters") });

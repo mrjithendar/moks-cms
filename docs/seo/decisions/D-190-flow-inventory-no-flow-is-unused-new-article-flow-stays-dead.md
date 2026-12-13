@@ -28,7 +28,8 @@
   | crew_test_flow, skill_test_flow, custom_flow | console test pages, custom flows | kept |
 
 - **No flow removed, so no migration.** Number 0087 was not taken. Nothing changes for a run, a schedule or a button.
-- **new_article_flow stays.** Calendar drafting already goes research-first (researchFlows on), but four live paths
+- **new_article_flow stays.** *Superseded by [D-197](D-197-new-article-flow-retired-research-first-is-the-only-drafting-path.md)
+  (KAN-28): the four proposed steps below are built and `new_article_flow` is removed.* Calendar drafting already goes research-first (researchFlows on), but four live paths
   still start `new_article_flow`: Improve (`orchestrate.ts` `improveCalendarDraft`, trigger `improve`), the review
   queue's Regenerate of a new-article draft (also one written by `draft_topic_flow`), the admin MCP `kickoff_flow`
   allowlist, and the researchFlows=false fallback. Removing it would break the first two. **Proposed** (not built):
@@ -50,4 +51,4 @@
   logs and items are no longer pruned by age); `retention_flow` does not cover the news tables. (b) The agent's
   `draft_story` / `make_cover` chain in `app/news/desk.py` (the body of `news_draft_flow`) is only reached by tests and
   the News crew's test replay. (c) The Content profiles page still shows the style-review button, whose route answers
-  410. Each needs an owner decision.
+  410. Each needs an owner decision. (a) and (c) were done in D-194.

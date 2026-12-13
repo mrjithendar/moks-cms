@@ -179,7 +179,8 @@ def test_every_flow_is_a_workflow_with_a_version_schemas_and_how_it_starts() -> 
     assert {n for n, w in described.items() if w["retry"]["retryable"]} == {"find_content_topics_flow", "schedule_topic_flow"}
     # Flows that only call the web app's own jobs get neither the model's key nor moks-rag's.
     assert described["gsc_sync_flow"]["credentials"] == [] and described["backup_flow"]["credentials"] == [] and described["search_submission_flow"]["credentials"] == []
-    assert described["new_article_flow"]["credentials"] is None  # everything the template mounts
+    assert described["optimize_article_flow"]["credentials"] is None  # everything the template mounts
+    assert "new_article_flow" not in described  # removed in D-197
 
 
 def test_get_workflows_lists_the_registry(llm, web) -> None:

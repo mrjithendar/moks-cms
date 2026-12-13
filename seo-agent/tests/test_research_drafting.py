@@ -168,10 +168,12 @@ async def settle_all(c: Any, n: int) -> dict[str, dict[str, Any]]:
 # --- registration -----------------------------------------------------------------------------------------------------
 
 
-def test_registered_chained_and_never_scheduled_or_from_mcp() -> None:
+def test_registered_chained_never_scheduled_and_only_research_from_mcp() -> None:
     names = ("content_research_agent_flow", "draft_topic_flow", "add_images_to_draft_flow")
+    # D-197: the MCP kickoff_flow starts a calendar draft with research (it replaced new_article_flow there).
+    assert "content_research_agent_flow" in MCP_KICKOFF_ALLOWLIST and not {"draft_topic_flow", "add_images_to_draft_flow"} & MCP_KICKOFF_ALLOWLIST
     for n in names:
-        assert n in SPECS and n in FLOW_INFO and n not in CRON_FLOWS and n not in MCP_KICKOFF_ALLOWLIST
+        assert n in SPECS and n in FLOW_INFO and n not in CRON_FLOWS
         check_kickoff(n, "manual")
         check_kickoff(n, "event")
         with pytest.raises(RunError):
@@ -189,6 +191,12 @@ def test_registered_chained_and_never_scheduled_or_from_mcp() -> None:
     rid = "66666666-6666-4666-8666-666666666666"
     assert to_draft.inputs({"inputs": INPUTS, "outputs": {"outcome": "research_complete", "result": {"research_id": rid}}}) == {**INPUTS, "research_id": rid}
     assert to_draft.inputs({"inputs": INPUTS, "outputs": {"outcome": "research_insufficient"}}) is None
+    # D-197: a revision's feedback goes on to the writer.
+    fb = {**INPUTS, "feedback": "Add a troubleshooting section."}
+    assert to_draft.inputs({"inputs": fb, "outputs": {"outcome": "research_complete", "result": {"research_id": rid}}}) == {**fb, "research_id": rid}
+    assert SPECS["content_research_agent_flow"].input_model.model_validate(fb).feedback == "Add a troubleshooting section."
+    with pytest.raises(ValueError):
+        SPECS["content_research_agent_flow"].input_model.model_validate({**INPUTS, "feedback": "x" * 2001})
     assert to_images.inputs({"inputs": INPUTS, "outputs": {"outcome": "draft_ready"}}) == INPUTS
     assert to_images.inputs({"inputs": INPUTS, "outputs": {"outcome": "generation_failed"}}) is None
 
@@ -243,7 +251,7 @@ async def test_the_researcher_s_structured_output_on_real_crewai_drops_sources_i
     llm.queue("crew", f"Thought: I now know the final answer\nFinal Answer: {json.dumps(answer)}")
     inp = researcher_input({"title": "Rotating certs", "sources": [{"url": NEWS}]}, {"internal_links": [{"path": "/blog/cert-manager-lets-encrypt"}]})
     r = await run_agent("researcher", inp, AgentDeps(settings(), llm, FakeWebApp(), MemoryRetriever()), tags=("task:research", "task:fact-check"))
-    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v2"
+    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v3"
     o = r.output
     assert [s.url for s in o.sources] == [NEWS] and (o.sources[0].reliability, o.sources[0].kind) == ("high", "other")
     assert (o.facts[1].source_url, o.facts[1].more_source_urls) == ("", [NEWS]) and o.findings[0].source_urls == [NEWS]
@@ -289,6 +297,16 @@ def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> No
     assert doc["secondary_keywords"] == ["certificate rotation"]  # the focus keyword is not repeated
     assert doc["topic"]["original"]["title"] == "Rotating cert-manager certificates" and doc["topic"]["improved"]["title"] == "How cert-manager renews certificates"
     assert doc["topic"]["improved"]["outline"] == ["Why rotate", "How cert-manager renews", "Verify"] and doc["fact_check_flags"][0]["severity"] == "warning"
+
+
+def test_a_source_that_is_one_of_the_site_s_own_articles_becomes_a_full_url() -> None:
+    # A brief cites the site's own articles by path; the CMS accepts only http(s) source URLs ("sources.0.url: Invalid URL").
+    research = stored_brief()
+    research["sources"] = [{"id": "s0", "url": "/blog/cert-manager-lets-encrypt", "title": "cert-manager and Let's Encrypt", "publisher": "This site"}, *research["sources"]]
+    out = writer_output(source_references=[a.SourceReference(url="/blog/cert-manager-lets-encrypt", title="cert-manager and Let's Encrypt"), a.SourceReference(url=DOC)])
+    doc, problems = check_document(out, {"collection": "blog"}, research, site_url=SITE + "/", research_id=None)
+    assert problems == []
+    assert [r["url"] for r in doc["source_references"]] == [f"{SITE}/blog/cert-manager-lets-encrypt", DOC]
 
 
 def test_a_bad_draft_lists_every_problem_and_derives_what_it_can() -> None:
@@ -346,6 +364,52 @@ async def test_research_then_draft_then_images_each_started_by_the_one_before() 
     names = [n for n, _ in web.calls]
     assert names.count("plan_images") == 1 and names.count("settle_images") == 2 and "publish" not in names
     assert images["outputs"]["result"]["inserted"] == 2
+
+
+class RevisionWeb(BriefWeb):
+    """An item whose post already holds a written draft (Improve, Regenerate): the brief carries it as currentDraft."""
+
+    async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
+        return {**(await super().calendar_brief(calendar_id)), "currentDraft": "## Why rotate\n\nCURRENT-DRAFT-MARKER"}
+
+
+async def test_improve_and_regenerate_research_again_and_revise_the_current_draft() -> None:
+    """D-197: Improve (the web app) and Regenerate (the review queue) start content_research_agent_flow with feedback. The
+    researcher gets the feedback; draft_topic_flow gets it with the current draft, which the writer revises."""
+    web = RevisionWeb()
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag())
+    await c.runner.kickoff("content_research_agent_flow", {**INPUTS, "feedback": "Add a troubleshooting section."}, triggered_by="manual")
+    runs = await settle_all(c, 3)
+    assert runs["draft_topic_flow"]["inputs"]["feedback"] == "Add a troubleshooting section." and runs["draft_topic_flow"]["outputs"]["outcome"] == "draft_ready"
+    (_r, r_inp, _), (_w, w_inp, _) = agents.calls
+    assert r_inp.feedback == "Add a troubleshooting section."
+    assert w_inp.feedback == "Add a troubleshooting section." and "CURRENT-DRAFT-MARKER" in w_inp.current_draft
+    assert web.drafts[DRAFT]["kind"] == "new_article" and "publish" not in [n for n, _ in web.calls]
+
+
+async def test_without_feedback_the_writer_gets_no_current_draft() -> None:
+    web = RevisionWeb()
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag())
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    await settle_all(c, 3)
+    (_r, r_inp, _), (_w, w_inp, _) = agents.calls
+    assert r_inp.feedback == "" and w_inp.feedback == "" and w_inp.current_draft == ""
+
+
+async def test_the_review_queue_regenerates_a_new_article_draft_through_research() -> None:
+    from app.services import review
+
+    web = RevisionWeb()
+    web.draft_kind = "new_article"
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag())
+    web.drafts[DRAFT] = {"status": "ready_for_review", "kind": "new_article", "calendarId": CAL, "articleId": POST}
+    r = await review.decide(c.runner, web, DRAFT, "regenerate", feedback="Shorter intro.", actor="admin")
+    runs = await settle_all(c, 3)
+    assert runs["content_research_agent_flow"]["run_id"] == r["run_id"] and runs["content_research_agent_flow"]["inputs"]["feedback"] == "Shorter intro."
+    assert agents.calls[1][1].feedback == "Shorter intro." and "CURRENT-DRAFT-MARKER" in agents.calls[1][1].current_draft
 
 
 async def test_insufficient_research_stops_the_item_and_nothing_is_written() -> None:
@@ -465,6 +529,38 @@ async def test_a_failed_cover_is_reported_and_the_run_still_ends() -> None:
     run = (await settle_all(c, 1))["add_images_to_draft_flow"]
     assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_failed" and run["outputs"]["result"]["failed"] == 1
     assert outcome_of([{"assetType": "featured_image", "status": "inserted"}, {"assetType": "supporting_illustration", "status": "failed"}]) == "images_partial"
+
+
+async def test_an_article_pushed_from_git_has_its_marked_commands_run_before_its_images() -> None:
+    """D-201 (KAN-45): the author wrote it, so no draft_topic_flow ran its lab check; the images flow runs it first."""
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}])
+    web.git_lab_body = '## Check\n\n```bash verify="sandbox"\nsshd -t\n```\n\n```bash verify="sandbox"\nsshd --bad\n```\n'
+
+    async def fake_lab(blk: Any) -> dict[str, Any]:
+        if "--bad" in blk.command:
+            return {"exit_code": 2, "stdout": "", "stderr": "unknown flag --bad"}
+        return {"exit_code": 0, "stdout": "ok", "stderr": ""}
+
+    c = container(web, Agents(), lab_verification_enabled=True)
+    c.deps.extra["lab_run"] = fake_lab
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_ready"
+    names = [n for n, _ in web.calls if n in ("git_lab_source", "git_lab_report", "plan_images")]
+    assert names == ["git_lab_source", "git_lab_report", "plan_images"]  # the lab first, then the images
+    [report] = web.git_lab_reports
+    assert report["draftId"] == DRAFT and 'verify="' not in report["body"]
+    assert [f["severity"] for f in report["flags"]] == ["error"] and "unknown flag --bad" in report["flags"][0]["reason"]
+    assert report["detail"]["verified"] == 1 and report["detail"]["failed"] == 1
+
+
+async def test_a_draft_that_is_not_from_git_has_no_lab_step_in_the_images_flow() -> None:
+    web = BriefWeb(planned_images=[{"id": "i0", "position": 0, "assetType": "featured_image", "placement": "featured", "status": "requested"}])
+    c = container(web, Agents())
+    await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["add_images_to_draft_flow"]
+    assert run["outputs"]["outcome"] == "images_ready" and not web.git_lab_reports
+    assert [n for n, _ in web.calls if n.startswith("git_lab")] == ["git_lab_source"]
 
 
 async def test_paused_with_images_stopped_plans_nothing_and_ends_held() -> None:

@@ -165,7 +165,7 @@ export async function newsSaveDraft(body: unknown) {
 /**
  * POST /internal/seo-agent/news/schedule-calendar — unified news pipeline: `news_job_flow` discovers a news topic,
  * adds it to the Editorial Calendar with a proposed publication time (the earliest slot the admin's limits allow, in the
- * site's time zone) and immediately kicks off `new_article_flow`. What happens once the draft and its cover pass their
+ * site's time zone) and immediately starts its research (`content_research_agent_flow`). What happens once the draft and its cover pass their
  * checks is the admin's publishing policy (lib/editorial/pipeline.ts, D-148): nothing publishes by itself unless the
  * admin chose "Fully automated publishing". `publishDelayMinutes` from older agents is accepted and ignored.
  */

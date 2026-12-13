@@ -11,9 +11,8 @@ from typing import Any
 import pytest
 
 from app.crews import skills as sk
-from app.crews.editorial import AGENTS as ED_AGENTS
-from app.crews.editorial import EditorialCrew
 from app.crews.optimization import AGENTS as OPT_AGENTS
+from app.crews.optimization import OptimizationCrew
 from app.crews.promotion import AGENTS as PROMO_AGENTS
 from app.crews.report import AGENTS as REPORT_AGENTS
 from app.index import MemoryRetriever
@@ -21,10 +20,10 @@ from app.llm import FakeLlm, MemorySpendStore, UsageLedger
 from app.news.crew import AGENTS as NEWS_AGENTS
 from app.news.crew import NewsDeskCrew
 from app.webapp import WebAppError
-from tests.conftest import FakeWebApp, hits, settings
+from tests.conftest import ARTICLE, FakeWebApp, hits, settings
 from tests.moks_cms import www
 from tests.news_fixtures import NewsWeb, good_draft
-from tests.test_crews import BRIEF, final_json, scripted
+from tests.test_crews import opt_script
 from tests.test_news_crew import ITEM, PRIMARY, script
 
 SKILLS_TS = "src/lib/seo-agent/skills.ts"
@@ -39,49 +38,56 @@ def system_of(call: Any) -> str:
 
 
 SKILLS = [
-    row("writer-always", ["editorial.writer"]),
-    row("writer-troubleshooting", ["editorial.writer"], ["intent:troubleshooting"]),
-    row("writer-comparison", ["editorial.writer"], ["intent:comparison"]),
-    row("cluster-coverage", ["editorial.writer", "editorial.seo_editor"], ["source:ml"]),
-    row("whole-crew", ["editorial.*"], version=3),
+    row("editor-always", ["optimization.editor"]),
+    row("editor-low-ctr", ["optimization.editor"], ["category:low_ctr"]),
+    row("editor-decay", ["optimization.editor"], ["category:content_decay"]),
+    row("analyst-and-reviewer", ["optimization.analyst", "optimization.reviewer"], ["category:low_ctr"]),
+    row("whole-crew", ["optimization.*"], version=3),
     row("news-only", ["news.writer"]),
+    # The removed Editorial crew's agents (D-197): such a skill stays valid but reaches no run.
+    row("retired-editorial", ["editorial.writer", "editorial.*"]),
 ]
+
+
+async def run_opt(llm: FakeLlm, web: FakeWebApp) -> Any:
+    ctx = await web.article_context(ARTICLE, {})
+    return await OptimizationCrew(settings(), llm, web, MemoryRetriever(hits())).run(ctx, article_id=ARTICLE)
 
 
 async def test_each_agent_gets_only_its_skills_in_its_system_prompt(llm: FakeLlm, caplog: pytest.LogCaptureFixture) -> None:
     web = FakeWebApp(skills=SKILLS)
-    llm.queue("crew", *scripted(final_json([])))
+    llm.queue("draft", *opt_script(with_tool=False))
     with caplog.at_level(logging.INFO, logger="seo_agent.crews"):
-        r = await EditorialCrew(settings(), llm, web, MemoryRetriever(hits())).run({**BRIEF, "intent": "troubleshooting", "source": "ml"})
+        r = await run_opt(llm, web)
     assert r.status == "completed"
-    research, write, review, seo = (system_of(c) for c in llm.calls)
-    for name in ("writer-always", "writer-troubleshooting", "cluster-coverage", "whole-crew"):
-        assert f'<skill name="{name}">' in write and f"{name.upper()}-INSTRUCTIONS" in write
-    assert '<skill name="writer-comparison">' not in write  # its tag is not this run's
-    assert '<skill name="whole-crew">' in research and '<skill name="writer-always">' not in research
-    assert '<skill name="cluster-coverage">' in seo and '<skill name="whole-crew">' in review
-    assert all("news-only" not in s for s in (research, write, review, seo))
-    assert "the task wins" in write  # the rule that the task's own rules come first
+    analyse, edit, review = (system_of(c) for c in llm.calls)
+    for name in ("editor-always", "editor-low-ctr", "whole-crew"):
+        assert f'<skill name="{name}">' in edit and f"{name.upper()}-INSTRUCTIONS" in edit
+    assert '<skill name="editor-decay">' not in edit  # its tag is not this run's
+    assert '<skill name="whole-crew">' in analyse and '<skill name="editor-always">' not in analyse
+    assert '<skill name="analyst-and-reviewer">' in analyse and '<skill name="analyst-and-reviewer">' in review
+    assert all("news-only" not in s and "retired-editorial" not in s for s in (analyse, edit, review))
+    assert "the task wins" in edit  # the rule that the task's own rules come first
     # Skills are rendered in full: CrewAI's load_skill tool is never offered (it would bypass the tool allowlist).
     assert not any("load_skill" in system_of(c) or "load_skill" in c.user for c in llm.calls)
     # The skills sit in the cached system block, so they are not paid for on every ReAct step.
     assert all('<skill name="' not in c.user for c in llm.calls)
     done = [rec for rec in caplog.records if getattr(rec, "event", None) == "crew_finished"]
-    assert done and done[-1].skills["writer"] == ["writer-always@v1", "writer-troubleshooting@v1", "cluster-coverage@v1", "whole-crew@v3"]
-    assert "intent:troubleshooting" in done[-1].skill_tags and "source:ml" in done[-1].skill_tags
+    assert done and done[-1].skills["editor"] == ["editor-always@v1", "editor-low-ctr@v1", "whole-crew@v3"]
+    assert "category:low_ctr" in done[-1].skill_tags
 
 
 async def test_no_skills_leaves_the_prompts_as_they_were(llm: FakeLlm, web: FakeWebApp) -> None:
-    llm.queue("crew", *scripted(final_json([])))
-    await EditorialCrew(settings(), llm, web, MemoryRetriever(hits())).run(BRIEF)
+    llm.queue("draft", *opt_script(with_tool=False))
+    await run_opt(llm, web)
     assert all("<skill" not in system_of(c) and "the task wins" not in system_of(c) for c in llm.calls)
 
 
 async def test_an_unreachable_web_app_runs_the_crew_without_skills(llm: FakeLlm, caplog: pytest.LogCaptureFixture) -> None:
     web = FakeWebApp(skills=SKILLS, skills_error=WebAppError(0, "ConnectError", "unreachable"))
-    llm.queue("crew", *scripted(final_json([])))
+    llm.queue("draft", *opt_script(with_tool=False))
     with caplog.at_level(logging.WARNING, logger="seo_agent.crews"):
-        r = await EditorialCrew(settings(), llm, web, MemoryRetriever(hits())).run(BRIEF)
+        r = await run_opt(llm, web)
     assert r.status == "completed"
     assert all("<skill" not in system_of(c) for c in llm.calls)
     assert any(getattr(rec, "event", None) == "crew_skills_unavailable" for rec in caplog.records)
@@ -105,12 +111,8 @@ async def test_news_crew_skills_follow_the_story(monkeypatch: pytest.MonkeyPatch
 
 
 def test_run_tags_come_from_the_ml_and_search_console_signals() -> None:
-    assert sk.editorial_tags({"intent": "troubleshooting", "source": "ml", "supportingQueries": ["a", "b", "c"], "currentDraft": "## Old"}) == {"intent:troubleshooting", "source:ml", "queries:many", "revise"}
+    assert not hasattr(sk, "editorial_tags")  # removed with the Editorial crew (D-197)
     # The ML intent model's "informational" is split by the main query: what/why → explainer, otherwise how-to.
-    assert sk.editorial_tags({"intent": "informational", "supportingQueries": ["what is a pod disruption budget"]}) == {"intent:informational", "intent:explainer"}
-    assert sk.editorial_tags({"intent": "informational", "title": "Install Argo CD on k3s"}) == {"intent:informational", "intent:how-to"}
-    assert sk.editorial_tags({"intent": "How to", "supportingQueries": ["a", " "]}) == {"intent:how-to"}
-    assert sk.editorial_tags({}) == set()
     assert sk.optimization_tags([{"category": "low_ctr", "categories": ["striking_distance"]}, {"category": "content_decay"}]) == {"category:low_ctr", "category:striking_distance", "category:content_decay"}
     assert sk.news_tags({"mode": "digest", "topics": ["security", "Kubernetes"], "title": "This week"}, [{"title": "Patch for CVE-2026-12345 in runc"}]) == {"mode:digest", "topic:security", "topic:kubernetes", "cve"}
     assert sk.news_tags({"title": "Istio 1.28 is generally available"}) == {"mode:single", "release"}
@@ -162,8 +164,10 @@ def test_the_web_apps_agent_list_matches_the_crews() -> None:
     src = www(SKILLS_TS).read_text()
     block = src[src.index("export const CREW_AGENTS") : src.index("];", src.index("export const CREW_AGENTS"))]
     ts_agents = set(_ts_list(block, "key"))
-    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
-    assert ts_agents == {f"{crew}.{a.key}" for crew, agents in crews.items() for a in agents}
+    crews = {"optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
+    retired = {f"{crew}.{a}" for crew, agents in sk.RETIRED_AGENTS.items() for a in agents}
+    # The removed Editorial crew's agents stay listed so stored skills that name them stay valid (D-197).
+    assert ts_agents == {f"{crew}.{a.key}" for crew, agents in crews.items() for a in agents} | retired
 
 
 def test_every_default_skill_targets_real_agents_and_tags_a_run_can_have() -> None:
@@ -173,9 +177,10 @@ def test_every_default_skill_targets_real_agents_and_tags_a_run_can_have() -> No
     agents = {a for line in re.findall(r"agents: \[([^\]]*)\]", body) for a in re.findall(r'"([^"]+)"', line)}
     tags = {t for line in re.findall(r"tags: \[([^\]]*)\]", body) for t in re.findall(r'"([^"]+)"', line)}
     assert len(names) == len(set(names)) >= 20 and all(sk.NAME_RE.match(n) for n in names)
-    crews = {"editorial": ED_AGENTS, "optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
+    crews = {"optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
     real = {f"{crew}.{a.key}" for crew, agents_ in crews.items() for a in agents_}
-    assert agents <= real
+    retired = {f"{crew}.{a}" for crew, agents_ in sk.RETIRED_AGENTS.items() for a in agents_}
+    assert agents <= real | retired  # D-197: defaults for the removed Editorial crew reach no run (an owner decision)
     assert real <= agents, "every crew agent has at least one default skill"
     producible = re.compile(r"^(intent:(how-to|explainer|comparison|troubleshooting|reference|commercial|informational|navigational)|source:(ml|analytics|ask|promotion|manual)|queries:many|revise|category:(low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality)|topic:[a-z0-9-]+|mode:(single|digest)|cve|release|report:(weekly|monthly))$")
     assert all(producible.match(t) for t in tags), sorted(t for t in tags if not producible.match(t))

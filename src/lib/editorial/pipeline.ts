@@ -8,6 +8,8 @@ import { recordEditorialTransition } from "../metrics";
 import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { syncCalendarStatus } from "./calendar-status";
+import { GIT_DRAFT_KIND, isGitItem } from "./git-import";
+import { blockingFlag } from "./draft-flags";
 import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
 import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
 import { IMAGES_HELD_NOTE, workHalted } from "./policy";
@@ -23,7 +25,7 @@ import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
  *   with the quality gate on (D-180, quality/): images_generated → ready_for_review → (a person approves) → content_validated
  *   failures: research_failed, generation_failed, image_generation_failed, validation_failed, publish_failed, cancelled
  *
- * Writing and images run in the SEO agent's flow pods (new_article_flow, image_generation_flow); this module only
+ * Writing and images run in the SEO agent's flow pods (content_research_agent_flow, draft_topic_flow, add_images_to_draft_flow, image_generation_flow); this module only
  * moves items between states, short database work the web app's worker tick can do. What happens after
  * `content_validated` is the admin's publishing policy (settings.ts): nothing schedules itself unless the admin chose
  * "Fully automated publishing", and the emergency pause stops that too.
@@ -272,8 +274,8 @@ const readySelect = () => sql`
     exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating') as generating,
     exists (select 1 from seo_quality_runs q where q.calendar_id = c.id and q.post_id = c.post_id and q.approved_at is not null) as quality_approved,
     coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
-      where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
-        and f->>'severity' = 'error'), 0) as agent_errors
+      where d.id = (select id from seo_drafts where calendar_id = c.id and kind in ('new_article', 'git_import') order by created_at desc limit 1)
+        and ${blockingFlag}), 0) as agent_errors
   from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null`;
 
 /**
@@ -286,8 +288,10 @@ const readySelect = () => sql`
  */
 async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, opts: { start: boolean } = { start: true }): Promise<void> {
   const [topic] = rowsOf<{ id: string; fresh: boolean }>(
-    await db.execute(sql`select id, updated_at > now() - make_interval(secs => ${IMAGES_FLOW_GRACE_MS / 1000}) as fresh from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' and research_id is not null
-      and id = (select id from seo_drafts where calendar_id = ${item.id} and kind = 'new_article' order by created_at desc limit 1)`),
+    // A draft written from research (D-179), or the row a Git article's images are recorded against (D-199).
+    await db.execute(sql`select id, updated_at > now() - make_interval(secs => ${IMAGES_FLOW_GRACE_MS / 1000}) as fresh from seo_drafts
+      where calendar_id = ${item.id} and ((kind = 'new_article' and research_id is not null) or kind = ${GIT_DRAFT_KIND})
+      and id = (select id from seo_drafts where calendar_id = ${item.id} and kind in ('new_article', ${GIT_DRAFT_KIND}) order by created_at desc limit 1)`),
   );
   if (topic) return checkDraftImages(db, item, topic, { start: opts.start });
   const { requestPipelineImages, settlePipelineImages, imagesNote } = await import("./images");
@@ -339,13 +343,16 @@ export const IMAGES_FLOW_GRACE_MS = 10 * 60_000;
  * Images of a draft written by draft_topic_flow (D-179): add_images_to_draft_flow plans them (seo_draft_images) and
  * the tick follows them here. When that flow ended without planning (failed, timed out, cancelled) or never started
  * within IMAGES_FLOW_GRACE_MS, the tick plans them itself, so a draft never waits for ever. Done when nothing is still
- * being made and the post has its cover; only the cover is required, as on the Editorial Crew's path.
+ * being made and the post has its cover; only the cover is required.
  * `start: false` (D-184 pause with "also stop writing and images"): nothing is planned or started; finished images are
  * still placed, and the item moves on once nothing is being made and it has a cover (one a person added, say).
  */
 async function checkDraftImages(db: Db, item: Pick<ReadyRow, "id" | "post_id">, draft: { id: string; fresh: boolean }, opts: { start?: boolean } = {}): Promise<void> {
   const start = opts.start ?? true;
   const { draftImagesNote, listDraftImages, planDraftImages, settleDraftImages } = await import("./draft-images");
+  // An article pushed from Git: its marked commands run in the lab before its images are placed (D-201).
+  const lab = await (await import("./git-import")).gitLabWait(db, draft.id, IMAGES_FLOW_GRACE_MS);
+  if (lab) return noteOn(db, item.id, lab);
   if (!(await listDraftImages(item.id, draft.id, db)).length) {
     const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
     if (!start && !cover?.featured) return noteOn(db, item.id, IMAGES_HELD_NOTE);
@@ -623,18 +630,21 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
     seen.add(key);
     let actorCache: Actor | null = null;
     const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.post_author]));
+    // D-199: an article pushed from Git is always checked (fact check, rules, image audit) and approved by a person,
+    // even while the quality gate is off for the calendar's own drafts.
+    const quality = qualityOn || isGitItem(item.brief);
     try {
       if (item.pipeline_state === "article_drafted" || item.pipeline_state === "image_generation_failed") {
         await checkImages(db, item, actor, { start: !halted });
       } else if (item.pipeline_state === "images_generated" || item.pipeline_state === "validation_failed") {
-        if (qualityOn) await qualityStep(db, item);
+        if (quality) await qualityStep(db, item);
         else await validate(db, item);
       } else if (item.pipeline_state === "ready_for_review") {
-        await awaitReview(db, item, qualityOn);
+        await awaitReview(db, item, quality);
       } else if (item.pipeline_state === "content_validated") {
         // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
         // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
-        if (qualityOn && (!item.quality_approved || item.changed)) {
+        if (quality && (!item.quality_approved || item.changed)) {
           const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";
           await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["content_validated"], note });
         } else if ((await actOnPolicy(db, item, settings, now, actor)) === "scheduled") scheduled++;

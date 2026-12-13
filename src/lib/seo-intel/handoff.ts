@@ -8,7 +8,7 @@ import { DESCRIPTION_LENGTH, FOCUS_KEYPHRASE_MAX, SEO_TITLE_MAX } from "../seo/f
 import { allowedTypes, typesRequiringSources, type Collection, type ContentType } from "@/config/taxonomy";
 
 /**
- * Editorial calendar → CMS, with no separate review step: when the Editorial Crew finishes a calendar article (blog or
+ * Editorial calendar → CMS, with no separate review step: when the SEO agent finishes a calendar article (blog or
  * news), its title, meta description and body (and its SEO title, when the post has none) are written straight into
  * the item's CMS draft post. The owner edits
  * and publishes it in the normal post editor, or the publishing policy schedules it (lib/editorial/pipeline.ts).
@@ -18,7 +18,7 @@ import { allowedTypes, typesRequiringSources, type Collection, type ContentType 
  */
 
 /** Whether the text before a ```mdx fence is the reviewer's preamble, so the fence wraps the whole article. Otherwise
- * the fence is a code example inside it. Same rule as _is_wrapper in seo-agent/app/crews/editorial.py. */
+ * the fence is a code example inside it. Same rule as _is_wrapper in the retired Editorial crew (D-197). */
 function isWrapper(before: string): boolean {
   const lead = before.trim();
   if (!lead) return true;
@@ -44,7 +44,7 @@ export function cleanCrewBody(raw: string): string {
 }
 
 /**
- * The Editorial Crew's search-result title (NewArticleDraft.seo_title), or null when it has none the post would
+ * The draft's search-result title (seo_title), or null when it has none the post would
  * take (the content schema's 10–110 characters). Applied only to a post without an SEO title (handOffToCms and the
  * approval in publish.ts), so it never replaces one an editor set.
  */
@@ -72,7 +72,7 @@ export type TopicPostFields = { collection: string; seoTitle: string | null; foc
 const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** Whether a draft was written by draft_topic_flow from a research brief (D-179), not by new_article_flow. */
+/** Whether a draft was written by draft_topic_flow from a research brief (D-179), not by the retired new_article_flow (D-197). */
 export const isTopicDraft = (doc: Record<string, unknown>, researchId?: string | null) => doc.flow === "draft_topic_flow" || Boolean(researchId);
 
 /**
@@ -203,7 +203,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
 
   const { moveTo } = await import("../editorial/pipeline");
   const note = imagesHeld ? IMAGES_HELD_NOTE : topic ? "Images: add_images_to_draft_flow." : imageJobId ? "Cover image requested." : null;
-  await moveTo(r.calendar_id, "article_drafted", { actor: topic ? "draft_topic_flow" : "new_article_flow", db, note, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}), ...(topic ? { researchId: r.research_id, fields: Object.keys(patch) } : {}) } });
+  await moveTo(r.calendar_id, "article_drafted", { actor: topic ? "draft_topic_flow" : "seo-agent", db, note, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}), ...(topic ? { researchId: r.research_id, fields: Object.keys(patch) } : {}) } });
 
   log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
   return { handedOff: true, version: row.version, imageJobId };
@@ -248,12 +248,25 @@ export function uniqueNotes<T extends Note>(notes: T[]): T[] {
   return out.map((o) => o.note);
 }
 
-/** The crew's notes for a post's latest calendar draft (shown in the CMS editor). */
-export async function crewNotesForPost(postId: string): Promise<{ flags: Note[]; incomplete: string | null } | null> {
+type Resolved = { by: string | null; label: string; at: string };
+export type CrewNote = Note & { resolved?: Resolved };
+
+/**
+ * The crew's notes for a post's latest calendar draft (shown in the CMS editor). `resolved`: a person marked the error
+ * fixed (D-198, draft-flags.ts); `incompleteBlocks`: the "crew stopped early" error is still open.
+ */
+export async function crewNotesForPost(postId: string): Promise<{ flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null } | null> {
   const db = await getDb();
-  const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind = 'new_article' and calendar_id is not null order by created_at desc limit 1`));
+  const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind in ('new_article', 'git_import') and calendar_id is not null order by created_at desc limit 1`));
   if (!d) return null;
-  const flags = (typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (Note & { code?: string })[] | null;
+  const flags = ((typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (CrewNote & { code?: string })[] | null) ?? [];
   const doc = asObj(d.document) ?? {};
-  return { flags: uniqueNotes((flags ?? []).filter((f) => f.code !== "incomplete")), incomplete: doc.incomplete ? String(doc.incomplete_reason ?? "the crew stopped early") : null };
+  const incompleteFlags = flags.filter((f) => f.code === "incomplete" && f.severity === "error");
+  const reason = doc.incomplete ? String(doc.incomplete_reason ?? "the crew stopped early") : (incompleteFlags[0]?.message ?? null);
+  return {
+    flags: uniqueNotes(flags.filter((f) => f.code !== "incomplete")),
+    incomplete: reason,
+    incompleteBlocks: incompleteFlags.some((f) => !f.resolved),
+    incompleteFixedBy: incompleteFlags.find((f) => f.resolved)?.resolved?.label ?? null,
+  };
 }

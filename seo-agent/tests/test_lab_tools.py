@@ -143,7 +143,7 @@ def test_bash_naming_a_missing_command_is_told_apart_from_a_failure() -> None:
 
 
 def test_the_writer_is_told_exactly_what_the_sandbox_has() -> None:
-    from app.crews.editorial import lab_tag_note
+    from app.flows.lab_verify import lab_tag_note
 
     note = lab_tag_note()
     assert f"the sandbox has only these commands: {catalogue().describe()}" in note

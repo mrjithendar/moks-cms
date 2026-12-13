@@ -245,7 +245,9 @@ export async function saveDraft(draftId: string, body: unknown) {
 /** POST /drafts/{id}/media — store a redacted PNG/GIF terminal capture for a draft in R2. */
 export async function storeDraftMedia(draftId: string, body: unknown) {
   const d = await ownedDraft(draftId);
-  if (!WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
+  // A Git article's row (D-201) is `superseded` from the start; its lab check stores terminal captures here too.
+  const gitLab = d.kind === "git_import";
+  if (!gitLab && !WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
   const b = parse(
     z.object({
       filename: z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/),
@@ -281,9 +283,9 @@ export async function setDraftStatus(draftId: string, body: unknown) {
   if (calendarId && b.status !== "superseded") {
     const { moveTo } = await import("../editorial/pipeline");
     const { RESEARCH_FAILED_PREFIX } = await import("../editorial/research");
-    if (b.status === "generation_failed" && b.reason?.startsWith(RESEARCH_FAILED_PREFIX)) await moveTo(calendarId, "research_failed", { actor: "new_article_flow", db, note: b.reason, detail: { draftId } });
-    else if (b.status === "generation_failed") await moveTo(calendarId, "generation_failed", { actor: "new_article_flow", db, note: b.reason ?? "The SEO agent could not write the draft.", detail: { draftId } });
-    else await moveTo(calendarId, "article_research", { actor: "new_article_flow", db, note: null, detail: { draftId } });
+    if (b.status === "generation_failed" && b.reason?.startsWith(RESEARCH_FAILED_PREFIX)) await moveTo(calendarId, "research_failed", { actor: "content_research_agent_flow", db, note: b.reason, detail: { draftId } });
+    else if (b.status === "generation_failed") await moveTo(calendarId, "generation_failed", { actor: "seo-agent", db, note: b.reason ?? "The SEO agent could not write the draft.", detail: { draftId } });
+    else await moveTo(calendarId, "article_research", { actor: "content_research_agent_flow", db, note: null, detail: { draftId } });
   }
   return { ok: true };
 }
@@ -481,7 +483,7 @@ export const CURRENT_DRAFT_CHARS = 60_000;
 /**
  * GET /calendar/{id}/brief — the content-gap idea the crew writes up (and its CMS draft post). When that post already
  * holds a written draft (not the generated outline), `currentDraft` is its body: the run is an Improve, and the crew
- * revises it instead of starting over (crews/editorial.py).
+ * revises it instead of starting over when the run has feedback (draft_topic_flow, D-197).
  */
 export async function calendarBrief(calendarId: string) {
   uuid(calendarId, "calendar id");

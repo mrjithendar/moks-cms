@@ -17,8 +17,8 @@ import { addDays, isDay } from "./sqlutil";
  *
  *   unscheduled → scheduled (has a date) → published (its post is published)
  *
- * There is no approval step: an item is worked on by generating its draft (a CMS draft post the Editorial Crew
- * writes), improving that draft, and scheduling it. "published" is never set by hand: it follows the linked post.
+ * There is no approval step: an item is worked on by generating its draft (a CMS draft post the SEO agent
+ * researches and writes), improving that draft, and scheduling it. "published" is never set by hand: it follows the linked post.
  * Deleting an item hides it (status "dropped") and keeps its fingerprint, so the suggestion engine does not add it
  * again. The stored `status` column keeps its old values for this reason and for history; the UI reads `phase`.
  * Since D-188 that status never contradicts the item's pipeline state (lib/editorial/calendar-status.ts).
@@ -34,7 +34,7 @@ export type Phase = (typeof PHASES)[number];
  * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, the AI
  * (reader questions on Ask the Blog, the Promotion crew's ideas), the editorial engine, or a person.
  */
-export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual";
+export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual" | "git";
 
 /**
  * The state of an item's draft:
@@ -134,6 +134,7 @@ const sourceOf = (r: Row): Source => {
   if (source === "discovery") return "discovery";
   if (source === "ask" || source === "promotion") return "ai";
   if (source === "manual") return "manual";
+  if (source === "git") return "git";
   return String(r.kind) === "measured" ? "measured" : "editorial";
 };
 
@@ -404,7 +405,7 @@ export async function createItem(input: z.output<typeof createSchema>) {
   return id!;
 }
 
-/** Lightweight status check for items currently being written by the Editorial Crew (no table-wide reconcile). */
+/** Lightweight status check for items currently being written by the SEO agent (no table-wide reconcile). */
 export async function getWritingStatuses(ids: string[]) {
   if (!ids.length) return [];
   const db = await getDb();
@@ -523,7 +524,7 @@ export async function deleteItem(id: string, actorLabel = "manual") {
 }
 
 /**
- * The item's CMS draft post: an outline from the brief (the Editorial Crew then writes it, see orchestrate.ts). Never
+ * The item's CMS draft post: an outline from the brief (the SEO agent then researches and writes it, see orchestrate.ts). Never
  * publishes. An item whose post still holds only the outline reuses that post; one with a real draft is refused.
  */
 export async function createDraftFromItem(id: string, actor: Actor, now = new Date()) {

@@ -11,7 +11,7 @@ import { getNewsSettings, NewsError } from "./service";
  * Admin actions that start news flows in the seo-agent: discovery (`news_job_flow`, `news_ingest_flow`) and the topic
  * classifier's training (`news_train_flow`, which ingest's classify step serves). Legacy per-story news flows
  * (`news_dispatch_flow`, `news_draft_flow`, `news_image_flow`, `news_style_review_flow`, `news_playground_flow`) were
- * removed in favour of the unified Editorial Calendar pipeline (`new_article_flow` + `image_generation_flow`).
+ * removed in favour of the unified Editorial Calendar pipeline (research, then `draft_topic_flow` and `add_images_to_draft_flow`).
  */
 async function start(flow: NewsFlowName, inputs: Record<string, unknown>, actor: string, deps?: AgentDeps) {
   const state = newsDeskState(await getNewsSettings().catch(() => null), deps?.env);
@@ -56,7 +56,7 @@ export async function regenerateImage(articleId: string, actor: string, opts: { 
   return { run_id: job.runId ?? job.id, job_id: job.id, status: job.status };
 }
 
-const REMOVED_MSG = "This legacy news flow was removed. News topics now run through the Editorial Calendar (`new_article_flow` + `image_generation_flow`).";
+const REMOVED_MSG = "This legacy news flow was removed. News topics now run through the Editorial Calendar, where they are researched and written.";
 
 export const styleReview = async (...args: [string | null, string, AgentDeps?]) => {
   void args;
