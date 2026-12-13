@@ -231,7 +231,7 @@ def test_only_sandbox_jobs_get_the_cache(tmp_path: Path) -> None:
     template = {"spec": {"template": {"spec": {"containers": [{"name": "lab", "image": "lab:{build}"}]}}}}
     kw = {"job_name": "seo-lab-x", "namespace": "jithendar", "command": "kustomize version", "capture": "none", "callback_url": "http://cb", "callback_token": "t", "deadline_s": 60, "ttl_s": 60}
     sandbox = build_lab_job(template, mode="sandbox", tool_cache_url="http://lab-tool-cache:8080", install_attempts=2, install_wait_s=1.5, **kw)
-    env = {e["name"]: e["value"] for e in sandbox["spec"]["template"]["spec"]["containers"][0]["env"]}
+    env = {e["name"]: e.get("value") for e in sandbox["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert (env["LAB_TOOL_CACHE_URL"], env["LAB_INSTALL_ATTEMPTS"], env["LAB_INSTALL_WAIT_SECONDS"]) == ("http://lab-tool-cache:8080", "2", "1.5")
     ro = build_lab_job(template, mode="k3s-ro", tool_cache_url="http://lab-tool-cache:8080", **kw)
     assert "LAB_TOOL_CACHE_URL" not in {e["name"] for e in ro["spec"]["template"]["spec"]["containers"][0]["env"]}

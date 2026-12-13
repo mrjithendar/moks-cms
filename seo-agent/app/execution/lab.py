@@ -249,8 +249,14 @@ def build_lab_job(
     install_attempts: int = 1,
     install_wait_s: float = 0.0,
     runner_timeout_s: int | None = None,
+    avoid_nodes: tuple[str, ...] = (),
+    avoid_arch: str = "",
+    image: str = "",
 ) -> dict[str, Any]:
-    """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification."""
+    """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
+
+    Failover (D-233): `avoid_nodes` keeps the pod off nodes where a run did not start, `avoid_arch` off nodes of that
+    CPU type, and `image` replaces the lab image (the previous good digest)."""
     job = copy.deepcopy(template)
     labels = {MANAGED_BY: MANAGER, LAB_ROLE_LABEL: mode, LAB_JOB_LABEL: job_name}
     job["apiVersion"], job["kind"] = "batch/v1", "Job"
@@ -264,13 +270,26 @@ def build_lab_job(
     pod_meta["labels"] = {**(pod_meta.get("labels") or {}), **labels}
     pod_spec = pod["spec"]
     pod_spec["restartPolicy"] = "Never"
+    terms = []
+    if avoid_nodes:
+        terms.append({"key": "kubernetes.io/hostname", "operator": "NotIn", "values": sorted(set(avoid_nodes))})
+    if avoid_arch:
+        terms.append({"key": "kubernetes.io/arch", "operator": "NotIn", "values": [avoid_arch]})
+    if terms:
+        required = pod_spec.setdefault("affinity", {}).setdefault("nodeAffinity", {}).setdefault("requiredDuringSchedulingIgnoredDuringExecution", {})
+        selectors = required.setdefault("nodeSelectorTerms", []) or [{}]
+        for term in selectors:  # ANDed into every existing term
+            term.setdefault("matchExpressions", []).extend(copy.deepcopy(terms))
+        required["nodeSelectorTerms"] = selectors
     # Sandbox pods NEVER get a Kubernetes API token. k3s-ro pods mount the read-only SA token from the template.
     if mode == "sandbox":
         pod_spec["automountServiceAccountToken"] = False
     for c in pod_spec.get("containers") or []:
         if c.get("name") != LAB_CONTAINER:
             continue
-        if "image" in c:
+        if image:
+            c["image"] = image
+        elif "image" in c:
             c["image"] = str(c["image"]).replace("{build}", build)
         env_map = {e["name"]: e for e in (c.get("env") or []) if isinstance(e, dict) and "name" in e}
         env_map.update(
@@ -291,6 +310,8 @@ def build_lab_job(
                     "LAB_INSTALL_WAIT_SECONDS": {"name": "LAB_INSTALL_WAIT_SECONDS", "value": str(install_wait_s)},
                 }
             )
+        # The runner reports its node and CPU type, so the manager learns which node has which (D-233).
+        env_map["LAB_NODE_NAME"] = {"name": "LAB_NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}}
         c["env"] = list(env_map.values())
     return job
 
@@ -319,6 +340,7 @@ class LabManager:
         install_attempts: int = 1,
         install_wait_s: float = 0.0,
         start_timeout_s: int = 0,
+        failover: tuple[str, ...] = (),
     ):
         self.kube = kube
         self.namespace = namespace
@@ -332,21 +354,26 @@ class LabManager:
         self.tool_cache_url = tool_cache_url
         self.install_attempts = install_attempts
         self.install_wait_s = install_wait_s
+        self.failover = tuple(f for f in failover if f in FAILOVER_LAYERS)
         self._pending: dict[str, _PendingLab] = {}
+        self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
+        self._good_image = ""  # the image digest of the last run that started
 
-    async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> bool:
-        """Wait until the lab container starts (or the answer already came), at most start_timeout_s."""
+    async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> PodStart:
+        """Wait until the lab container starts (or the answer already came), at most start_timeout_s. Stops early when
+        the pod cannot be scheduled or its image cannot be pulled."""
         loop = asyncio.get_running_loop()
         end = loop.time() + self.start_timeout_s
+        last = PodStart("waiting")
         while not fut.done():
-            started = await _container_started(self.kube, self.namespace, job_name)
-            if started is None or started:
-                return True
+            last = await _pod_start(self.kube, self.namespace, job_name)
+            if last.state in ("started", "unknown", "unschedulable", "pull_failed"):
+                return last
             left = end - loop.time()
             if left <= 0:
-                return False
+                return last
             await asyncio.wait({fut}, timeout=min(poll_s, left))
-        return True
+        return PodStart("started", last.node, last.image_id)
 
     def submit_callback(self, job_id: str, token: str, payload: dict[str, Any]) -> bool:
         pending = self._pending.get(job_id)
@@ -367,6 +394,49 @@ class LabManager:
         if not self.namespace or not self.callback_base_url:
             raise LabValidationError("lab namespace or callback URL is not configured")
 
+        result, start = await self._attempt(template, mode, command, capture, run_hint)
+        # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
+        # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
+        avoid_nodes: list[str] = []
+        avoid_arch = ""
+        tried: list[str] = []
+        for layer in self.failover:
+            if not result.get("not_started"):
+                break
+            if start.node and start.node not in avoid_nodes:
+                avoid_nodes.append(start.node)
+            image = ""
+            if layer == "node":
+                if not avoid_nodes:
+                    tried.append("another node: skipped (the pod was never placed on a node)")
+                    continue
+                label = f"another node (not {', '.join(avoid_nodes)})"
+            elif layer == "arch":
+                failed_arch = self._node_arch.get(start.node or "", "")
+                if not failed_arch:
+                    tried.append("the other CPU type: skipped (the failed node's CPU type is not known yet)")
+                    continue
+                avoid_arch = failed_arch
+                label = f"the other CPU type (not {failed_arch})"
+            else:  # digest
+                if not self._good_image or self._good_image == start.image_id:
+                    tried.append("the previous good lab image: skipped (none recorded yet)" if not self._good_image else "the previous good lab image: skipped (it is the one that failed)")
+                    continue
+                image = self._good_image
+                label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
+            log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
+            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image)
+            tried.append(f"{label}: {'started' if not result.get('not_started') else 'did not start'}")
+            if not result.get("not_started"):
+                result["failover"] = [label]
+        if tried:
+            result["failover_tried"] = tried
+        return result
+
+    async def _attempt(
+        self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str,
+        *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "",
+    ) -> tuple[dict[str, Any], PodStart]:
         job_id = secrets.token_hex(6)
         hint = re.sub(r"[^a-z0-9-]", "", run_hint.lower())[:18].strip("-")
         name = f"seo-lab-{hint + '-' if hint else ''}{job_id}"[:57]
@@ -391,24 +461,35 @@ class LabManager:
             tool_cache_url=self.tool_cache_url,
             install_attempts=self.install_attempts,
             install_wait_s=self.install_wait_s,
+            avoid_nodes=avoid_nodes,
+            avoid_arch=avoid_arch,
+            image=image,
         )
+        start = PodStart("unknown")
         try:
             await self.kube.create_job(self.namespace, job)
             # The command's time starts when the lab container does, not while the node pulls a new lab image (a
             # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
-            if not await self._wait_started(name, fut):
-                return {
-                    "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
-                    "stderr": f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image?)",
-                }
+            start = await self._wait_started(name, fut)
+            if start.state not in ("started", "unknown"):
+                why = {
+                    "unschedulable": f"no node can take the lab pod ({start.detail})",
+                    "pull_failed": f"the node{' ' + start.node if start.node else ''} could not pull the lab image ({start.detail})",
+                }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image?)")
+                return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why}, start
             result = await asyncio.wait_for(fut, timeout=self.timeout_s)
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
-            return result
+            node, arch = str(result.pop("node", "") or start.node), str(result.pop("arch", "") or "")
+            if node and arch in ("amd64", "arm64"):
+                self._node_arch[node] = arch
+            if start.image_id and "@sha256:" in start.image_id:
+                self._good_image = start.image_id
+            return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
-            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {self.timeout_s}s", "media_mime": None, "media_b64": None, "timed_out": True}
+            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {self.timeout_s}s", "media_mime": None, "media_b64": None, "timed_out": True}, start
         finally:
             self._pending.pop(job_id, None)
             try:
@@ -417,22 +498,46 @@ class LabManager:
                 log.warning(f"could not delete ephemeral lab job {name}: {e}")
 
 
-async def _container_started(kube: Any, namespace: str, job_name: str) -> bool | None:
-    """Whether the Job's lab container is running or has run. None when the pods cannot be read (then the command's
-    time starts at once, as before)."""
+FAILOVER_LAYERS = ("node", "arch", "digest")
+_PULL_FAILED = ("ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull")
+
+
+@dataclass
+class PodStart:
+    """Where a lab pod got to: started, waiting, unschedulable, pull_failed, or unknown (pods cannot be read)."""
+
+    state: str
+    node: str = ""
+    image_id: str = ""
+    detail: str = ""
+
+
+async def _pod_start(kube: Any, namespace: str, job_name: str) -> PodStart:
     list_pods = getattr(kube, "list_pods", None)
     if list_pods is None:
-        return None
+        return PodStart("unknown")
     try:
         pods = await list_pods(namespace, f"{LAB_JOB_LABEL}={job_name}")
     except Exception:
-        return None
+        return PodStart("unknown")
+    out = PodStart("waiting")
     for pod in pods:
-        for cs in (pod.get("status") or {}).get("containerStatuses") or []:
+        node = str((pod.get("spec") or {}).get("nodeName") or "")
+        status = pod.get("status") or {}
+        out = PodStart("waiting", node)
+        for cs in status.get("containerStatuses") or []:
+            if cs.get("name") != LAB_CONTAINER:
+                continue
             state = cs.get("state") or {}
-            if cs.get("name") == LAB_CONTAINER and ("running" in state or "terminated" in state):
-                return True
-    return False
+            if "running" in state or "terminated" in state:
+                return PodStart("started", node, str(cs.get("imageID") or ""))
+            reason = str((state.get("waiting") or {}).get("reason") or "")
+            if reason in _PULL_FAILED:
+                return PodStart("pull_failed", node, str(cs.get("imageID") or ""), f"{reason}: {str((state.get('waiting') or {}).get('message') or '')[:150]}")
+        for cond in status.get("conditions") or []:
+            if cond.get("type") == "PodScheduled" and cond.get("status") == "False" and cond.get("reason") == "Unschedulable":
+                return PodStart("unschedulable", node, "", str(cond.get("message") or "")[:150])
+    return out
 
 
 def load_template_lab(path: str) -> dict[str, Any]:

@@ -387,7 +387,7 @@ def test_the_job_fixes_what_matters_whatever_the_template_says(tmp_path: Path) -
     pod = job["spec"]["template"]["spec"]
     assert pod["restartPolicy"] == "Never" and pod["automountServiceAccountToken"] is False and job["spec"]["backoffLimit"] == 0
     assert job["spec"]["parallelism"] == job["spec"]["completions"] == 1 and job["spec"]["ttlSecondsAfterFinished"] == 90
-    env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
     assert env == {"LOG_LEVEL": "DEBUG", "SITE_URL": "https://example.test", "RUN_ID": "0" * 36, "RUN_FLOW": "custom_flow"}
     assert job["spec"]["template"]["metadata"]["labels"]["app"] == "flow-run" and job["metadata"]["namespace"] == "runs"
     assert loose["spec"]["backoffLimit"] == 6  # the template itself is not changed
