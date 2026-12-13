@@ -32,7 +32,7 @@ LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
-    return f"self-contained commands using {lab_tools().describe()}, or read-only kubectl, without internet access"
+    return f"self-contained commands using {lab_tools().describe()}; or read-only kubectl, without internet access"
 
 
 def lab_tag_note() -> str:

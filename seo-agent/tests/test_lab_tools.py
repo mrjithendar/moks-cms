@@ -158,3 +158,36 @@ def test_the_lab_image_and_ci_take_their_tools_from_the_list() -> None:
         assert f"/{tool.name}" not in dockerfile.replace("/srv/app/execution/lab_tools.py", "")
     ci = (ROOT / ".github" / "workflows" / "ci-moks-cms.yml").read_text(encoding="utf-8")
     assert ci.count("python3 /srv/app/execution/lab_tools.py check") == 2  # the PR build and the release build
+
+
+def test_the_linux_basics_and_python_base_set_are_on_the_list() -> None:
+    """KAN-92: the tools articles use most are built into the image, and the writer is told about them."""
+    cat = catalogue()
+    for cmd in ("git", "make", "gcc", "g++", "rg", "yq", "dig", "nc", "strace", "node", "npm", "go", "shellcheck", "pytest", "ruff"):
+        assert cmd in cat.base_commands, cmd
+    assert cat.python_modules == ("requests", "httpx", "pydantic", "yaml", "pytest", "rich")
+    assert cat.describe().endswith("; python3 can import requests, httpx, pydantic, yaml, pytest, rich")
+
+
+def test_python_modules_must_be_module_names(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="python_modules must be a list of importable module names"):
+        load(_toml(tmp_path, 'python_modules = ["not a module"]\n' + GOOD))
+    assert load(_toml(tmp_path, 'python_modules = ["yaml", "os.path"]\n' + GOOD)).python_modules == ("yaml", "os.path")
+
+
+def test_check_wants_every_python_module_to_import(tmp_path: Path) -> None:
+    cat = load(_toml(tmp_path, 'python_modules = ["json", "no_such_module_kan92"]\nbase_commands = []\n'))
+    problems = check(cat)
+    assert len(problems) == 1 and problems[0].startswith("python module no_such_module_kan92: does not import")
+
+
+def test_the_python_base_set_installs_only_with_hashes() -> None:
+    dockerfile = (ROOT / "seo-agent" / "Dockerfile.lab").read_text(encoding="utf-8")
+    assert "--require-hashes" in dockerfile and "COPY lab/python-base.txt" in dockerfile
+    lock = (ROOT / "seo-agent" / "lab" / "python-base.txt").read_text(encoding="utf-8")
+    pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
+    assert pins and all("==" in ln for ln in pins)
+    blocks = lock.split("\n\n") if "\n\n" in lock else [lock]
+    assert all("--hash=sha256:" in b for b in blocks if "==" in b)
+    ci = (ROOT / ".github" / "workflows" / "ci-moks-cms.yml").read_text(encoding="utf-8")
+    assert ci.count("seo-agent/scripts/lab-image-size.sh") == 2  # the PR build and the release build

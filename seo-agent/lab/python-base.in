@@ -1,0 +1,7 @@
+requests
+httpx
+pydantic
+pyyaml
+pytest
+ruff
+rich
