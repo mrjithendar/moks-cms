@@ -24,7 +24,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from ..metrics import LAB_SERVICE_WAKE
 from ..tools import redact
 from .lab_build import BuildSidecar, add_build_sidecar, needs_build
 from .lab_emulators import Emulator
@@ -444,6 +443,9 @@ class LabManager:
 
     async def _wake(self, service: str, health_url: str) -> dict[str, Any]:
         """Wait until health_url answers 200, at most tool_cache_wake_s. The caller holds the service's demand."""
+        # Imported here: this module is also in the lab image (lab_runner imports it), which has no prometheus_client.
+        from ..metrics import LAB_SERVICE_WAKE
+
         loop = asyncio.get_running_loop()
         started = loop.time()
         end = started + self.tool_cache_wake_s
