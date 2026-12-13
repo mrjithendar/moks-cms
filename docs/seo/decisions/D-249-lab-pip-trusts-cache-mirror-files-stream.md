@@ -1,4 +1,4 @@
-## D-248 pip trusts the tool cache; mirror files stream to disk (2026-12-14)
+## D-249 pip trusts the tool cache; mirror files stream to disk (2026-12-14)
 
 - **Why.** The first live lab runs through the package mirrors (KAN-93, KAN-94) found two gaps.
   1. Every Python set failed: `aws --version` gave "use HTTPS instead … --trusted-host lab-tool-cache…" and "No
