@@ -23,7 +23,7 @@ import { validTimeZone, zonedParts, zonedToUtc } from "./zoned";
  *   with the quality gate on (D-180, quality/): images_generated → ready_for_review → (a person approves) → content_validated
  *   failures: research_failed, generation_failed, image_generation_failed, validation_failed, publish_failed, cancelled
  *
- * Writing and images run in the SEO agent's flow pods (new_article_flow, image_generation_flow); this module only
+ * Writing and images run in the SEO agent's flow pods (content_research_agent_flow, draft_topic_flow, add_images_to_draft_flow, image_generation_flow); this module only
  * moves items between states, short database work the web app's worker tick can do. What happens after
  * `content_validated` is the admin's publishing policy (settings.ts): nothing schedules itself unless the admin chose
  * "Fully automated publishing", and the emergency pause stops that too.
@@ -339,7 +339,7 @@ export const IMAGES_FLOW_GRACE_MS = 10 * 60_000;
  * Images of a draft written by draft_topic_flow (D-179): add_images_to_draft_flow plans them (seo_draft_images) and
  * the tick follows them here. When that flow ended without planning (failed, timed out, cancelled) or never started
  * within IMAGES_FLOW_GRACE_MS, the tick plans them itself, so a draft never waits for ever. Done when nothing is still
- * being made and the post has its cover; only the cover is required, as on the Editorial Crew's path.
+ * being made and the post has its cover; only the cover is required.
  * `start: false` (D-184 pause with "also stop writing and images"): nothing is planned or started; finished images are
  * still placed, and the item moves on once nothing is being made and it has a cover (one a person added, say).
  */

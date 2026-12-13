@@ -20,12 +20,12 @@ from .. import metrics
 from ..runs import FlowSpec, RunError
 from ..state import (
     BackupInput,
+    ContentResearchInput,
     DraftTopicInput,
     JobInput,
     LinkingInput,
     MediaInput,
     MlInput,
-    NewArticleInput,
     NoInput,
     OptimizeInput,
     PromotionInput,
@@ -51,7 +51,6 @@ from .jobs import JOB_FLOW_CLASSES, Ga4SyncFlow, GscSyncFlow, TechAuditFlow
 from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
 from .media import ImageGenerationFlow, VideoGenerationFlow
 from .ml import SeoMlFlow
-from .new_article import NewArticleFlow
 from .news import (
     NEWS_INPUTS,
     NewsIngestFlow,
@@ -122,9 +121,8 @@ SPECS: dict[str, FlowSpec] = {
     "weekly_recommendations_flow": FlowSpec("weekly_recommendations_flow", WeeklyRecommendationsFlow.create, WeeklyInput, _site),
     "optimize_article_flow": FlowSpec("optimize_article_flow", OptimizeArticleFlow.create, OptimizeInput, _draft, _draft_of),
     "internal_linking_flow": FlowSpec("internal_linking_flow", InternalLinkingFlow.create, LinkingInput, _site),
-    "new_article_flow": FlowSpec("new_article_flow", NewArticleFlow.create, NewArticleInput, _draft, _draft_of),
     # Research-first drafting (D-179): research → draft → images for one calendar draft, one run of each per draft.
-    "content_research_agent_flow": FlowSpec("content_research_agent_flow", ContentResearchFlow.create, ResearchDraftInput, _draft, _draft_of),
+    "content_research_agent_flow": FlowSpec("content_research_agent_flow", ContentResearchFlow.create, ContentResearchInput, _draft, _draft_of),
     "draft_topic_flow": FlowSpec("draft_topic_flow", DraftTopicFlow.create, DraftTopicInput, _draft, _draft_of),
     "add_images_to_draft_flow": FlowSpec("add_images_to_draft_flow", DraftImagesFlow.create, ResearchDraftInput, _draft, _draft_of),
     "publish_flow": FlowSpec("publish_flow", PublishFlow.create, PublishInput, _publish_target, _draft_of, _publish_admits),
@@ -163,7 +161,7 @@ SPECS: dict[str, FlowSpec] = {
     # Performance intelligence (D-182): recommendation-only. One strategy run at a time; one audit run per window.
     "seo_strategist_flow": FlowSpec("seo_strategist_flow", SeoStrategistFlow.create, SeoStrategyInput, _site),
     "content_performance_audit_flow": FlowSpec("content_performance_audit_flow", ContentPerformanceAuditFlow.create, PerformanceAuditInput, lambda i: f"window:{i['window_days']}"),
-    # News discovery (unified with Editorial Calendar): finds news topics and schedules them for new_article_flow + image_generation_flow.
+    # News discovery (unified with Editorial Calendar): finds news topics and schedules them; the calendar drafts them research-first (D-197).
     "news_job_flow": FlowSpec("news_job_flow", NewsJobFlow.create, NEWS_INPUTS["news_job_flow"], lambda i: f"job:{i['job_id']}"),
     "news_ingest_flow": FlowSpec("news_ingest_flow", NewsIngestFlow.create, NEWS_INPUTS["news_ingest_flow"], _site),
     "news_train_flow": FlowSpec("news_train_flow", NewsTrainFlow.create, NEWS_INPUTS["news_train_flow"], _site),
@@ -179,10 +177,12 @@ NEWS_FLOWS = frozenset(n for n in SPECS if n.startswith("news_"))
 metrics.FLOWS.update(SPECS)
 
 APPROVAL_ONLY = frozenset({"publish_flow"})
-# Runs that write a draft: a review decision cancels them (app/services/review.py). D-179's research and drafting
-# flows write the same calendar draft new_article_flow would.
-DRAFTING_FLOWS = ("optimize_article_flow", "new_article_flow", "content_research_agent_flow", "draft_topic_flow")
-MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "new_article_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
+# Runs that write a draft: a review decision cancels them (app/services/review.py). Since D-197 a calendar draft is
+# written only by D-179's research and drafting flows (new_article_flow is gone).
+DRAFTING_FLOWS = ("optimize_article_flow", "content_research_agent_flow", "draft_topic_flow")
+# The flows that drafted before and no longer exist (D-197). Their old runs stay in the run history; they cannot start.
+RETIRED_FLOWS = frozenset({"new_article_flow"})
+MCP_KICKOFF_ALLOWLIST = frozenset({"news_job_flow", "optimize_article_flow", "content_research_agent_flow", "internal_linking_flow", "tech_audit_flow", "report_flow", "gsc_sync_flow", "ga4_sync_flow"})
 CRON_FLOWS = frozenset({"search_submission_flow", "rag_sync_flow", "report_data_flow", "report_email_flow", "alt_text_flow", "content_export_flow", "seo_backfill_flow", "gsc_sync_flow", "ga4_sync_flow", "tech_audit_flow", "recommendations_flow", "keywords_refresh_flow", "outcomes_flow", "retention_flow", "drafts_digest_flow", "auto_links_flow", "link_check_flow", "dataforseo_keywords_flow", "serp_ranks_flow", "backlinks_flow", "ai_visibility_flow", "weekly_recommendations_flow", "internal_linking_flow", "reindex_flow", "ask_gaps_flow", "report_flow", "seo_ml_flow", "seo_intel_sync_flow", "rag_reindex_flow", "x_topic_spikes_flow", "backup_flow", "promotion_flow", "content_ideas_flow", "find_content_topics_flow", "validate_calendar_topic_flow", "schedule_topic_flow", "editorial_feedback_flow", "seo_strategist_flow", "content_performance_audit_flow", "news_train_flow", "image_generation_flow", "video_generation_flow", "custom_flow"})
 
 
@@ -190,6 +190,8 @@ MANUAL_ONLY = frozenset({"crew_test_flow", "skill_test_flow"})  # started by a p
 
 
 def check_kickoff(name: str, triggered_by: str) -> None:
+    if name in RETIRED_FLOWS:
+        raise RunError(410, f"{name} was removed (D-197): calendar drafts, Improve and Regenerate run content_research_agent_flow")
     if name not in SPECS:
         raise RunError(404, f"unknown flow {name}")
     # publish_flow: a human approval in the review UI, or (D-181) the web app's publication tick for a calendar post
@@ -252,9 +254,8 @@ def catalogue() -> list[dict[str, Any]]:
 
 
 FLOW_INFO: dict[str, dict[str, Any]] = {
-    "new_article_flow": {"label": "New article", "categories": ["content"], "start": "review", "description": "The Editorial crew researches, writes, reviews and edits a new article from a calendar item; the draft waits for review."},
-    "content_research_agent_flow": {"label": "Content research", "categories": ["content", "research"], "start": "review", "description": "The Editorial Researcher researches a calendar topic before it is written: the site's own articles, the shared knowledge base (moks-rag), the search data the DataForSEO jobs already bought, the topic's sources and official documentation. It stores a research brief (verified findings, claims with their sources, conflicts, gaps, a suggested outline and internal links) and writes no article. Runs when Editorial calendar → Settings → Research checks → Research first is on; Draft topic follows a complete brief."},
-    "draft_topic_flow": {"label": "Draft topic", "categories": ["content"], "start": "review", "description": "The Content Writer writes a calendar article from its research brief only: H1, SEO title, meta description, slug, focus and secondary keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before the draft is saved into the item's post (a command that fails keeps the item from being scheduled). Never publishes or approves. Add images to draft follows it."},
+    "content_research_agent_flow": {"label": "Content research", "categories": ["content", "research"], "start": "review", "description": "The Editorial Researcher researches a calendar topic before it is written: the site's own articles, the shared knowledge base (moks-rag), the search data the DataForSEO jobs already bought, the topic's sources and official documentation. It stores a research brief (verified findings, claims with their sources, conflicts, gaps, a suggested outline and internal links) and writes no article. Every calendar draft starts here, and so do Improve and Regenerate (with the person's feedback, D-197); Draft topic follows a complete brief."},
+    "draft_topic_flow": {"label": "Draft topic", "categories": ["content"], "start": "review", "description": "The Content Writer writes a calendar article from its research brief only: H1, SEO title, meta description, slug, focus and secondary keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before the draft is saved into the item's post (a command that fails keeps the item from being scheduled). With feedback (Improve, Regenerate) it revises the item's current draft instead. Never publishes or approves. Add images to draft follows it."},
     "add_images_to_draft_flow": {"label": "Add images to draft", "categories": ["content", "ai"], "start": "review", "description": "Plans and makes a drafted article's images with the site's image generation (cover, technical diagrams the site draws from the article's text, section illustrations) and records each image's alt text, caption, credit, size and how it was made. Never publishes or schedules."},
     "optimize_article_flow": {"label": "Optimize article", "categories": ["content", "seo"], "start": "review", "description": "The Optimization crew turns recommendations into a change set for a published article; the draft waits for review."},
     "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it; and publishes a due calendar post the web app found eligible (validated, checked, approved by a person), then checks it live. Starts only from an approval or the publication tick."},
@@ -298,7 +299,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "content_performance_audit_flow": {"label": "Content performance audit", "categories": ["seo", "content"], "start": "manual", "description": "Measures every published article over 7, 30, 60 or 90 days against the period before: traffic, impressions, clicks, CTR, rankings and engagement. The Content Performance Analyst labels each article on the fast model and analyses the ones that need a closer look on the primary model (decay, low CTR, outdated references, intent mismatch). Its recommendations wait for a person in Recommendations. Nothing on the site is changed."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},
     "custom_flow": {"label": "Step flow runner", "categories": ["automation"], "start": "internal", "description": "Runs a flow made of steps (crews, other flows, conditions, drafts). Each such flow is listed under its own name."},
-    "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and triggers new_article_flow + image_generation_flow."},
+    "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and starts drafting them (content_research_agent_flow, then draft_topic_flow and add_images_to_draft_flow)."},
     "news_ingest_flow": {"label": "Content ingest", "categories": ["content", "automation"], "start": "manual", "description": "Fetches and stores items from the content sources."},
     "news_train_flow": {"label": "News topic training", "categories": ["ai", "content"], "start": "manual", "description": "Retrains the topic classifier news ingest uses to file stories under the content topics, from labelled items (Claude bootstrap labels and editors' category corrections), and the ranker once there are enough review decisions. A new model serves only when it scores better on the same hold-out. Model calls only when Bootstrap labels is asked for. Content topics → Retrain now starts it."},
     "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Rebuilds the article search index the agents and Ask the Blog use."},
@@ -314,7 +315,6 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
 }
 
 CREW_CATEGORIES: dict[str, list[str]] = {
-    "editorial": ["content"],
     "optimization": ["content", "seo"],
     "report": ["seo"],
     "promotion": ["content"],

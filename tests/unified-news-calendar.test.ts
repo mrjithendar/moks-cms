@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publishing follows the policy, D-148)", () => {
-  it("schedules a discovered news topic onto the Editorial Calendar and kicks off new_article_flow", async () => {
+  it("schedules a discovered news topic onto the Editorial Calendar and kicks off its research (content_research_agent_flow)", async () => {
     const now = new Date("2027-06-15T04:30:00Z"); // 10:00 IST; no limits set → proposed for 10:02 IST (the 2-minute lead)
     const res = await newsCb.newsScheduleToCalendar(
       {
@@ -114,7 +114,7 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
       await db.execute(sql`select collection, status from post where id = ${item!.postId}`),
     );
     expect(post).toEqual({ collection: "news", status: "draft" });
-    expect(agentCalls.some((c) => c.path === "/flows/new_article_flow/kickoff")).toBe(true);
+    expect(agentCalls.some((c) => c.path === "/flows/content_research_agent_flow/kickoff")).toBe(true);
   });
 
   it("hands off a news calendar draft and triggers image_generation_flow; scheduling is left to the publishing policy", async () => {
@@ -268,7 +268,7 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
     expect(after!.featured_image!.src).toMatch(/^\/media\//);
   });
 
-  it("persists regeneration comments on the calendar brief and passes accumulated comments to new_article_flow", async () => {
+  it("persists regeneration comments on the calendar brief and passes accumulated comments to content_research_agent_flow (D-197)", async () => {
     const calId = await cal.createItem({
       title: "Debugging Kubernetes DNS timeouts in EKS",
       category: "kubernetes",
@@ -282,7 +282,7 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
     const r1 = await orch.improveCalendarDraft(calId, ADMIN, "Add a CoreDNS ndots:5 troubleshooting section");
     expect(r1.runId).toBeTruthy();
 
-    const firstKickoff = agentCalls.find((c) => c.path === "/flows/new_article_flow/kickoff");
+    const firstKickoff = agentCalls.find((c) => c.path === "/flows/content_research_agent_flow/kickoff");
     expect((firstKickoff!.body.inputs as { feedback?: string }).feedback).toContain("Add a CoreDNS ndots:5 troubleshooting section");
 
     // Mark the first draft as failed to verify regeneration also works from failed drafts with accumulated comments.
@@ -291,7 +291,7 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
     const r2 = await orch.improveCalendarDraft(calId, ADMIN, "Include kubectl get svc -n kube-system verification");
     expect(r2.runId).toBeTruthy();
 
-    const secondKickoff = agentCalls.filter((c) => c.path === "/flows/new_article_flow/kickoff").at(-1);
+    const secondKickoff = agentCalls.filter((c) => c.path === "/flows/content_research_agent_flow/kickoff").at(-1);
     const feedback = (secondKickoff!.body.inputs as { feedback?: string }).feedback ?? "";
     expect(feedback).toContain("Add a CoreDNS ndots:5 troubleshooting section");
     expect(feedback).toContain("Include kubectl get svc -n kube-system verification");

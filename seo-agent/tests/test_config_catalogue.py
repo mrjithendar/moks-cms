@@ -78,7 +78,7 @@ def test_a_crews_full_definition_validates_as_no_change() -> None:
 
 
 def test_a_fixed_expected_output_still_cannot_change() -> None:
-    crew = crew_config.registry()["editorial"]
+    crew = crew_config.registry()["optimization"]
     fixed = next(t for t in crew.tasks if not t.output_editable)
     try:
         crew_config.validate(crew, {"tasks": {fixed.key: {"expected_output": "Something else."}}})

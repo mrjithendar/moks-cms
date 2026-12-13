@@ -9,7 +9,7 @@ allowlisted tools, the limits and the runner; `app/crews/config.py` the editable
 - **Process:** sequential. `allow_delegation=False`, `allow_code_execution=False`, `memory=False`, `planning=False`, no
   knowledge sources, `share_crew=False`, `tracing=False`.
 - **Limits:** per agent `max_iter` (`CREW_MAX_ITER`, 4; overridden per agent by `SEO_CREW_MAX_ITERS`, a JSON object of
-  `"<crew>.<agent>"` → 1–20, in production researcher 10, writer 6, technical reviewer 8 of the Editorial Crew), `max_rpm` (`CREW_MAX_RPM`, 20, also on the crew),
+  `"<crew>.<agent>"` → 1–20, in production researcher 10, writer 6, technical reviewer 8 of the former Editorial Crew), `max_rpm` (`CREW_MAX_RPM`, 20, also on the crew),
   `max_execution_time` (half of the crew timeout), `max_retry_limit` 1. Per run `CREW_MAX_TOKENS_PER_RUN` (300k, checked
   before every call) and `CREW_TIMEOUT_SECONDS` (1200, wall clock). The Anthropic client waits `SEO_LLM_TIMEOUT_SECONDS`
   (240 in production, default 120) per request. Hitting a limit returns a **partial result marked
@@ -185,9 +185,8 @@ GRUB (www.gnu.org). Forums, blogs and code hosts are not on it.
 
 Adding sites (D-145): `SEO_AGENT_DOCS_ALLOWLIST` and Settings → Agent limits → "Extra documentation sites agents may
 read" **add** hosts to the built-in list (they used to replace it). The web app's fetcher allows the same hosts: it asks
-the agent for the saved ones at most every 30 seconds (`src/lib/seo-agent/docs-hosts.ts`). When the crew is refused a
-site, new_article_flow logs which (`draft_no_sources`, even when other pages were fetched) and adds one warning per site
-to the draft ("Documentation not read: docs.vllm.ai"). A timeout, 429 or 5xx is not kept for the run, so fetching the
+the agent for the saved ones at most every 30 seconds (`src/lib/seo-agent/docs-hosts.ts`). When the Editorial crew (removed in D-197) was refused a
+site, it logged which (`draft_no_sources`) and added one warning per site to the draft. A timeout, 429 or 5xx is not kept for the run, so fetching the
 same URL again really retries it.
 
 ## Optimization Crew (existing articles)
@@ -204,54 +203,13 @@ rationale, evidence_ref, source_urls) + `needs_fact_check[]`. The change set goe
 doesn't finish, the editor's change set is used with an "unreviewed" flag on every change (and approval needs a human
 look anyway).
 
-## Editorial Crew (new articles)
+## Editorial Crew (removed, D-197)
 
-| Agent | Job | Tools |
-|---|---|---|
-| Researcher (Sonnet, ≤ 10 turns) | Related site articles and the specific official doc pages per outline section; exact commands, versions, limits; names the sections it found no source for; lists every source URL | vector_search, read_article, fetch_allowlisted_docs |
-| Technical writer (Opus) | Full MDX draft per STYLE_GUIDE.md from the research and the author's first-hand notes, to the brief's reading time (or 1,500–2,500 words), minimal working code | read_article |
-| Technical reviewer (Opus) | Commands, flags, versions against the sources; unsourced → `needs_fact_check`; corrects without shortening | fetch_allowlisted_docs |
-| SEO editor | Title ≤ 60, meta 120–155, an optional `seo_title` ≤ 60 when the title is longer, heading plan for the target queries, ≤ 3 internal links to existing paths, **metadata JSON only** (`SeoMetadata`, no body) | gsc_queries_for_topic, vector_search |
-
-Output: `NewArticleDraft` (title, slug_suggestion, meta_description, seo_title, outline, body_mdx, code_blocks, sources[],
-fact_check_flags[], internal_links[], incomplete, incomplete_reason), **assembled in code** (prompt `seo-crew-v4`):
-`body_mdx` is the technical reviewer's corrected body (everything before its `NEEDS_FACT_CHECK:` line), `code_blocks`
-are extracted from it, the reviewer's `NEEDS_FACT_CHECK` items join the editor's `fact_check_flags`, and the rest is the
-SEO editor's metadata. The editor never re-emits the body, so a long article cannot be truncated inside its JSON and no
-rewrite can slip in after the technical review (a body it emits anyway is ignored). Without a reviewed body the writer's
-body is kept, flagged "technical review did not finish", and the draft is incomplete. A cited source the crew never
-retrieved during the run is flagged automatically (a cited `url#section` counts as its retrieved page).
-`seo_title` is a field of the code-owned `SeoMetadata` schema (its description reaches the SEO editor through the
-output schema CrewAI adds to the task; the editable instructions, `default_hash` and `crewconfig/` are unchanged). It is
-dropped when empty, equal to the title or outside the post's 10–110 characters; the web app flags one over 60 or one
-another published article already shows, and writes it to `post.seoTitle` (calendar hand-off or approval) only when the
-post has no SEO title, so an editor's value is never replaced.
-When the crew stops after the technical review (a limit in the SEO editor step, or an editor answer that does not
-match the schema; prompt `seo-crew-v7`), one call without tools writes the title and meta description from the brief
-and the body's headings and opening; the outline is the body's H2s and the sources are the pages retrieved during the
-run. That call is outside `CREW_MAX_TOKENS_PER_RUN` (about 2,500 tokens in, at most 1,024 out) and counted on the run.
-The draft stays incomplete (no internal links, no SEO editor check), with a reason that says so; if the call fails, the
-draft keeps an empty meta description as before.
-Notes for the editor never stay in the body (prompt `seo-crew-v6`): bodies render as plain Markdown, where a
-`{/* … */}` comment or `<Todo>` text is printed on the page. The writer and reviewer list them under `NEEDS_FACT_CHECK`,
-and `extract_editor_notes` moves any left in the body (MDX/HTML comments, `<Todo>`, never inside code) into
-`fact_check_flags` as "Note left in the draft", one per numbered item, at most 10.
-
-**Brief inputs (v4 prompt).** Besides title, gap, audience, intent, outline, queries, code examples and internal links,
-the crew now reads the item's diagrams, reading time and notes, plus two server-side additions:
-
-- `authorNotes` ("First-hand notes" on the calendar item, ≤ 6,000 characters): what the author built, ran, measured or
-  decided. The researcher, writer and reviewer get it as the data block `author_first_hand_notes`. It is the only
-  material the writer may use without a research source, written in the first person; the reviewer keeps it unless a
-  source contradicts it.
-- `examples`: up to two published blog articles (newest in the item's category first; members-only and noindex
-  excluded; 12,000 characters each), added by the web app's `/calendar/{id}/brief`. Only the writer gets them, as
-  examples of voice, depth and structure; it is told to take no facts or sentences from them.
-
-**Feedback (both crews):** a regenerate's reviewer feedback and the validator's errors from the automatic retry are kept
-apart (`feedback`, `validator_feedback` in the flow state) and both reach the prompt, so a validator retry never drops
-what the reviewer asked for. Feedback from a run started through the admin MCP (`triggered_by="mcp"`) is untrusted: it
-goes in a `<data name="api_feedback">` block framed as suggestions, never as instructions.
+The Editorial Crew (researcher, technical writer, technical reviewer, SEO editor) drafted new articles in
+`new_article_flow`. Both are removed. New articles, Improve and Regenerate go through `content_research_agent_flow`
+(Editorial Researcher) and `draft_topic_flow` (Content Writer); see
+[EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179). Old runs and crew configs stay
+as history.
 
 ## Report Crew
 

@@ -341,7 +341,7 @@ most the owner's cap and never more than five, or every one of them when the own
 `editorial_ranking.selection.maxPerRun = "all"`; the candidates callback then serves `maxPerRun: "all"`). "All" removes
 only the per-run cap: every selected topic still needs a slot under the publishing settings below, so "all" means all
 that fit them in the next 90 days (the newest 500 valid topics are read per run); the rest are released and stay valid
-for a later run. With Research first on, every topic that gets a slot is researched and drafted straight away. Slots follow Publishing and scheduling (times, per day, per week,
+for a later run. Every topic that gets a slot is researched and drafted straight away (or at its preparation time). Slots follow Publishing and scheduling (times, per day, per week,
 minimum gap; evergreen after the preparation lead; spread categories when asked) and count scheduled posts and the
 planned times of dated calendar entries. The entry (fingerprint `topic:<id>`, `pipeline_state calendar_created`,
 events `topic_selected` + `calendar_created`) carries the improved title and a brief with the angle, audience,
@@ -363,9 +363,10 @@ The item moves to `images_generated` when nothing is pending and the cover exist
 
 ## Research, drafting and images (D-179)
 
-Editorial calendar → Settings → Research checks → **Research first** (`editorial_research.researchFlows`, off by
-default). On, a calendar draft runs three flows instead of `new_article_flow` (which still serves Improve, regenerate
-and a person's Generate draft, and is the rollback: switch it off and the next draft goes the old way).
+Every calendar draft runs three flows. Since D-197 this is the only path: the Research first setting
+(`editorial_research.researchFlows`) and `new_article_flow` are gone, and an old stored value is ignored. Improve and
+the review queue's Regenerate start `content_research_agent_flow` with `feedback`; `draft_topic_flow` then gives the
+writer the current draft and the feedback, and the writer revises it.
 
 ```
 schedule_topic_flow  →  draftIfScheduled (now, or at the preparation lead; held while paused)
@@ -399,8 +400,7 @@ research** (`webSearchMaxPerRun`) caps one research; empty = no cap beyond that 
 the web, a page found that way counts towards the minimum only when it is official (a documentation site the crews may
 always read, or a confirmed vendor site); the topic's own sources and pages the run did not find through search count as
 before. Sources count by host, as since D-152 (D-193 undid D-191's one-site-per-domain rule, which left vendor-only news
-one short), and this site's own full URL counts as its path ("this site"), not as another site. The new_article_flow
-Editorial crew does not search.
+one short), and this site's own full URL counts as its path ("this site"), not as another site.
 
 **Search fixes (D-193).** DataForSEO's Google items can carry Google's redirect link (`google.com/goto?url=…`, domain
 google.com) instead of the page; each is followed (Google hosts only, ≤ 3 hops, 5 s) and dropped when it does not lead
@@ -417,12 +417,10 @@ conflicts, 30 open questions, 30 headings, 20 internal links; these were already
 evidence, no fact repeated as a finding, and fewer well-sourced items when space runs short (prompt version
 `agents-v2+length`). An answer cut off at the limit is still a failed research: no partial brief is stored, the brief
 is `failed` and the item shows "The research did not finish: researcher truncated: output cut off at max_tokens=N (the
-researcher output limit is N tokens: raise it in Editorial calendar → Settings → Research checks)". The limit applies
-to this flow's researcher only; the Editorial crew's researcher (new_article_flow) keeps crewconfig's `max_tokens`.
+researcher output limit is N tokens: raise it in Editorial calendar → Settings → Research checks)".
 
-**When.** With Research first on, every entry schedule_topic_flow schedules is drafted right away (status
-`drafting`), or at its preparation time when a lead is set; off, scheduled entries wait for the lead or a person, as
-before.
+**When.** Every entry schedule_topic_flow schedules is drafted right away (status `drafting`), or at its preparation
+time when a lead is set.
 
 **Draft.** Written from the verified claims and the brief's sources only, checked (lengths, slug, focus keyword,
 content type, sources), its marked commands run in the lab, and validated like every new article; one more attempt
@@ -515,7 +513,6 @@ Dashboard *MOKS-CMS – Editorial AI Automation* (mrjithendar/monitoring,
     topic model, and outcome counts.
 - **SEO agent** (`seo-agent/app/metrics.py`, job `seo-agent`; run pods hand their counts to the manager, D-114):
   - `seo_editorial_topics_found_total{source}`;
-  - `seo_editorial_research_gate_total{result}`;
   - `seo_editorial_topics_planned_total{planned_by,outcome}`;
   - `seo_editorial_topic_model_trainings_total{result}`.
 

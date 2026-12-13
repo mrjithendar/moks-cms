@@ -643,7 +643,7 @@ function briefOf(t: TopicRow, explanation: string, score: number, method: string
     sources,
     format: v.format ?? null,
     topic: { candidateId: t.id, originalTitle: t.title, originalSummary: t.summary, description: t.improved_description ?? "", score, method, explanation, runId, validation: { outcome: t.validation_status, reason: t.validation_explanation ?? "", score: t.validation_score, scores: v.scores ?? null } },
-    assignedFlow: "new_article_flow",
+    assignedFlow: "content_research_agent_flow",
   };
 }
 
@@ -684,8 +684,6 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
   const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
   const noSlot: { candidateId: string; reason: string }[] = [];
-  /** Calendar entries of topics a person added or edited: drafted now whatever Research first says (D-196). */
-  const persons = new Set<string>();
   const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
   for (const id of want.filter((x) => claimed.has(x))) {
     const x = ranked.find((y) => y.candidateId === id);
@@ -745,7 +743,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
           update seo_topic_candidates set status = 'scheduled', calendar_id = ${calendarId}, scheduled_for = ${slot.toISOString()}::timestamptz, planned_at = now(), decided_at = now(),
             selected_by = 'schedule_topic_flow', schedule_claimed_by = null, schedule_claimed_at = null, updated_at = now()
           where id = ${id}`);
-        return { slot, calendarId, targetDate, targetTime, persons: chosenByPerson(t) } as const;
+        return { slot, calendarId, targetDate, targetTime } as const;
       });
       if (!done) skipped.push({ candidateId: id, reason: "This run's claim was taken over." });
       else if (!done.slot) {
@@ -753,7 +751,6 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         noSlot.push({ candidateId: id, reason: "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run." });
       } else {
         scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
-        if (done.persons) persons.add(done.calendarId);
       }
     } catch (err) {
       await release(id).catch(() => {});
@@ -762,23 +759,19 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
     }
   }
   log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });
-  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId), persons);
+  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId));
   return { ranked: ranked.length, scheduled, skipped, noSlot, drafting };
 }
 
 /**
- * D-179 (the owner's note: when schedule_topic finishes, draft the scheduled topic): with Research first on
- * (Editorial calendar → Settings → Research checks), each entry just scheduled is drafted at once, as picking a date
- * does (draftIfScheduled: research → draft_topic_flow → add_images_to_draft_flow), or at its preparation time when a
- * lead is set, and held back while paused with "also stop writing and images". Off: as D-178 left it (the preparation
- * lead or a person), so switching it off is still the whole rollback. A draft that does not start never undoes the
+ * D-179 (the owner's note: when schedule_topic finishes, draft the scheduled topic): each entry just scheduled is
+ * drafted at once, as picking a date does (draftIfScheduled: research → draft_topic_flow → add_images_to_draft_flow),
+ * or at its preparation time when a lead is set, and held back while paused with "also stop writing and images". Since
+ * D-197 there is no switch (D-196's person-added topics no longer need their own rule): research first is the only
+ * drafting path. A draft that does not start never undoes the
  * scheduling.
  */
-async function draftScheduled(db: Db, all: string[], persons: Set<string> = new Set()): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
-  if (!all.length) return [];
-  const { getResearchSettings } = await import("./research");
-  // D-196: a topic a person added or edited is drafted as soon as it has its date, as Add an item always did.
-  const calendarIds = (await getResearchSettings()).researchFlows ? all : all.filter((id) => persons.has(id));
+async function draftScheduled(db: Db, calendarIds: string[]): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
   if (!calendarIds.length) return [];
   const [{ draftIfScheduled }, { automationActor }] = await Promise.all([import("../seo-agent/orchestrate"), import("./pipeline")]);
   const out: { calendarId: string; started: boolean; error?: string }[] = [];

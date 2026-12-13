@@ -94,9 +94,8 @@ flowchart LR
 | `weekly_recommendations_flow` | CronJob Mon 07:00; "Run now" | prepare (freshness → rules → scoring → top N without an open draft → reserve drafts) → fan_out (≤ 2 `optimize_article_flow` at once) | done |
 | `optimize_article_flow` | weekly flow; "Draft/Fix with Claude"; keyword actions; regenerate; MCP | fetch_context → analyze → draft (**Optimization Crew**) → validate_draft → router: ok → save_draft · retry once → draft · fail → failed | **draft awaiting review** |
 | `internal_linking_flow` | CronJob Mon 09:00; MCP | candidates (pgvector + shared queries) → plan_and_merge (v2 planner, every limit in code) | drafts updated |
-| `new_article_flow` | Editorial calendar → Improve (always); review queue → Regenerate of a new-article draft; a calendar draft when Research first is off; MCP `kickoff_flow` (D-190: kept) | load_brief → draft (**Editorial Crew**) → validate_draft → router: ok → save_draft · retry once · fail | **draft awaiting review** |
-| `content_research_agent_flow` (D-179) | a calendar draft when Editorial calendar → Settings → Research checks → Research first is on (in place of `new_article_flow`), including each entry `schedule_topic_flow` just scheduled; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary, max_tokens = Research checks → Researcher output limit, D-189) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
-| `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
+| `content_research_agent_flow` (D-179) | every calendar draft, including each entry `schedule_topic_flow` just scheduled; Improve and the review queue's Regenerate, with `feedback` (D-197); MCP `kickoff_flow`; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary, max_tokens = Research checks → Researcher output limit, D-189) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
+| `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research; with feedback, the current draft too) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
 | `add_images_to_draft_flow` (D-179) | event trigger after `draft_topic_flow` with `draft_ready`; Run | plan (web: rows + image jobs) → follow (settle every 15 s) → finish | `images_ready` / `images_partial` / `images_failed` / `images_held`; never publishes or schedules |
 | `publish_flow` | **only a human approval** (`POST /review/{id}/decision`), or (calendar mode, D-181) the web app's publication tick (`POST /editorial/publications/{id}/start`, trigger `publication`) | review: apply_changes → cms_publish → verify_live → router: passed → submit_search → reindex → schedule_measure · failed → offer_rollback. Calendar: claim → publish → verify_live (each a web callback that checks eligibility again) | done |
 | `reindex_flow` | CronJob Sun 03:17; after each publish (inside publish_flow) | chunk_and_embed (incremental by content hash) | done |
@@ -124,18 +123,18 @@ Every flow in `seo-agent/app/flows/__init__.py` `SPECS` and what starts it, from
 migrations, `schedule_topic_flow`-style event triggers in `seo-agent/app/workflows/catalogue.py`, web call sites of
 `kickoff`, admin buttons, the admin MCP server). Rows an admin made in CrewAI console → Schedules are not in the code:
 "console only" means nothing in the code starts the flow, an admin's schedule or Run with parameters does. **No flow was
-removed**: every one has a live starter. The full reasoning, and why `new_article_flow` stays, is in
-[D-190](decisions/D-190-flow-inventory-no-flow-is-unused-new-article-flow-stays-dead.md).
+removed** then: every one had a live starter. The full reasoning is in
+[D-190](decisions/D-190-flow-inventory-no-flow-is-unused-new-article-flow-stays-dead.md). Since
+[D-197](decisions/D-197-new-article-flow-retired-research-first-is-the-only-drafting-path.md) `new_article_flow` is removed.
 
 | Flow | Started by | Status |
 |---|---|---|
 | `find_content_topics_flow` | schedule `find-content-topics` (0075, hourly 0082); Topics → Run discovery | used |
 | `validate_calendar_topic_flow` | event after `find_content_topics_flow`; Topics → Run validation / Validate | used |
 | `schedule_topic_flow` | event after `validate_calendar_topic_flow`; schedule row renamed in 0075; Topics → Run scheduling | used |
-| `content_research_agent_flow` | every calendar draft while `researchFlows` is on (`orchestrate.ts` `draftingFlow`) | used |
+| `content_research_agent_flow` | every calendar draft, Improve, review-queue Regenerate (`orchestrate.ts` `startDrafting`, `services/review.py`); MCP | used |
 | `draft_topic_flow` | event after `content_research_agent_flow` | used |
 | `add_images_to_draft_flow` | event after `draft_topic_flow` | used |
-| `new_article_flow` | Improve; review-queue Regenerate; calendar drafts while `researchFlows` is off; MCP | **kept** (D-190) |
 | `visual_auditor_flow`, `editorial_quality_flow` | the quality check run (`lib/editorial/quality/service.ts`) | used |
 | `publish_flow` | a person's approval; the publication tick | used |
 | `optimize_article_flow` | `weekly_recommendations_flow`; Draft/Fix with Claude (`api/admin/seo/drafts`); Regenerate; MCP | used |
@@ -163,7 +162,8 @@ removed**: every one has a live starter. The full reasoning, and why `new_articl
 | `custom_flow` | custom flows made in the admin (their schedules, Test) | used |
 
 Names of flows removed earlier stay where old run history needs them, on purpose: `BACKGROUND_FLOWS`
-(`news_dispatch_flow`, D-184: its runs stay out of the console's totals), the run-log step words of
+(`news_dispatch_flow`, D-184: its runs stay out of the console's totals), `RETIRED_FLOWS` (`new_article_flow`, D-197: old
+runs show as "New article (retired)" with no rerun), the run-log step words of
 `app/news/runlog.py`, the 410 answers of the removed news actions (`lib/news/agent.ts`), the catalogue fixture and the
 tests that check they stay removed.
 
@@ -194,27 +194,13 @@ flowchart TD
 invented URLs, lengths…) and adds the planner's internal links. The technical reviewer's `needs_fact_check` items become
 flags the reviewer sees. `save_draft` is the only write: the change set on the draft, every change `pending`.
 
-### new_article_flow
+### Research-first drafting (D-179, D-197)
 
-```mermaid
-flowchart TD
-  S([start]) --> LB[load_brief] --> DR["draft (Editorial Crew)"]
-  DR -->|budget| PB([paused_budget])
-  DR --> VA[validate_draft]
-  VA -->|errors, first try| DR
-  VA -->|errors after retry| GF([generation_failed])
-  VA -->|ok, or crew result incomplete| SD[save_draft] --> RR([draft_ready])
-```
-
-An incomplete crew result is still saved (marked incomplete, approval blocked by its error flags): a partial draft is
-more useful to the reviewer than nothing.
-
-### Research-first drafting (D-179)
-
-When the owner switches Research first on, a calendar draft runs three flows, each started by the one before
+A calendar draft runs three flows, each started by the one before
 (workflow event triggers). Every calendar draft goes this way: Generate draft, a date picked for an item without a
 draft, the editorial tick, the news and content-ideas intake (`orchestrate.ts` `draftingFlow`, trigger `calendar`).
-Improve, the review queue's Regenerate and MCP still run `new_article_flow`, which stays the rollback path (D-190). Details: [EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179).
+Improve and the review queue's Regenerate run the same chain with `feedback`: the writer revises the current draft
+(D-197). Details: [EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179).
 
 ```mermaid
 flowchart TD
@@ -295,7 +281,7 @@ scheduler can never both run it.
 
 ```mermaid
 sequenceDiagram
-  participant F as optimize/new_article_flow
+  participant F as optimize_article_flow / draft_topic_flow
   participant W as Web review UI (admin)
   participant A as seo-agent /review/{id}/decision
   participant P as publish_flow

@@ -2,8 +2,8 @@
 #   1. Dockerfile.lab installs every [tools.<name>] below (app/execution/lab_tools.py install). It downloads the file
 #      for the image's architecture, refuses it unless its sha256 matches, and puts the binary on PATH as <name>.
 #   2. CI's smoke test runs every tool's `check` in the built image and expects the listed version in its output.
-#   3. The article writer is told exactly which commands the sandbox has (crews/editorial.py).
-#   4. new_article_flow's run log says the same when the writer marked nothing.
+#   3. The article writer is told exactly which commands the sandbox has (flows/lab_verify.py lab_tag_note).
+#   4. draft_topic_flow's run log says the same when the writer marked nothing.
 #
 # To add a tool: one [tools.<name>] table, named after its command, with the version, the download URL (`{version}` and
 # `{arch}` are filled in; `arch` is amd64 or arm64), `member` (the binary's path inside a .tar.gz or .zip download; leave

@@ -30,7 +30,7 @@ GROUP = Group(
         Field("ADMIN_MCP_KICKOFFS_PER_HOUR", "admin_kickoffs_per_hour", "Admin: flow starts per hour", "The most flows that may be started over MCP in an hour.", "integer", apply="restart", unit="starts per hour", min=1, max=1000),
         Field("MCP_PUBLIC_TOOLS_OFF", "mcp_public_tools_off", "Public tools switched off", "Tool names, one per line (e.g. ask_blog). A tool named here is refused at once and leaves the tool list at the next restart. A name that is not a tool does nothing.", "list", pattern=NAME, item_max=64),
         Field("MCP_ADMIN_TOOLS_OFF", "mcp_admin_tools_off", "Admin tools switched off", "Tool names, one per line (e.g. kickoff_flow, reject_draft). Refused at once; out of the tool list at the next restart.", "list", pattern=NAME, item_max=64),
-        Field("MCP_KICKOFFS_OFF", "mcp_kickoffs_off", "Flows that may not be started over MCP", "Flow names, one per line (e.g. new_article_flow). This can only remove flows from the ones the agent allows; it cannot add one.", "list", pattern=NAME, item_max=64),
+        Field("MCP_KICKOFFS_OFF", "mcp_kickoffs_off", "Flows that may not be started over MCP", "Flow names, one per line (e.g. content_research_agent_flow). This can only remove flows from the ones the agent allows; it cannot add one.", "list", pattern=NAME, item_max=64),
         Field("MCP_ALLOWED_HOSTS", "mcp_allowed_hosts", "Host names the servers answer to", "A request for any other host name is refused. One per line.", "list", apply="restart", pattern=HOST, item_max=260),
     ),
 )

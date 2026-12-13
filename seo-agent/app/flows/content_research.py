@@ -4,8 +4,10 @@
                                                                                    └─ store ─┬─ complete → done
                                                                                              └─ insufficient / failed → stopped
 
-The web app starts it for a calendar draft when the owner switched research-first drafting on (Editorial calendar →
-Settings → Research checks → Research first); draft_topic_flow follows a complete brief (app/workflows/catalogue.py). The researcher is the Phase 3
+The web app starts it for every calendar draft (research first is the only path since D-197), for Improve in the
+calendar and the review queue's Regenerate of a new-article draft; draft_topic_flow follows a complete brief
+(app/workflows/catalogue.py). Improve and Regenerate pass the person's `feedback`: the researcher gets it (what to check
+or add) and draft_topic_flow gets it with the item's current draft, which it then revises. The researcher is the Phase 3
 Editorial Researcher (app/agents, model tier cms-primary) with the content-research and fact-checking skills (run tags
 task:research, task:fact-check). It reads the site's own articles (vector_search, read_article), official documentation
 (fetch_allowlisted_docs), Search Console (gsc_queries_for_topic), with web search on (D-191) Google's results
@@ -16,8 +18,7 @@ already bought (no live paid request).
 No fact or source is made up: the agent's post-processing drops every source it never had (app/agents/catalogue.py),
 and the web app keeps only http(s) URLs and published site paths, marks a claim with no source unverified, and stores
 the brief as insufficient when the owner's source minimum is not met (src/lib/editorial/research-briefs.ts). An
-insufficient or failed brief stops the item with "Research insufficient: …", like new_article_flow's research gate. No
-article is written here.
+insufficient or failed brief stops the item with "Research insufficient: …". No article is written here.
 
 The researcher's output limit is the owner's (D-189: Research checks → Researcher output limit, `researchRules.
 researcherMaxTokens` in the calendar brief; 8,192, the catalogue's, until changed). The researcher is told that limit and
@@ -36,7 +37,7 @@ from urllib.parse import urlsplit
 
 from crewai.flow import listen, persist, router, start
 
-from .. import site_context
+from .. import seo_intel, site_context
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
 from ..agents.catalogue import AgentSpec, get_agent
@@ -71,8 +72,8 @@ def _host(u: str) -> str:
     return (urlsplit(u).hostname or "").lower().removeprefix("www.")
 
 
-def researcher_input(brief: dict[str, Any], gathered: dict[str, Any]) -> a.ResearcherInput:
-    """The Editorial Researcher's input from the calendar brief and what gather found."""
+def researcher_input(brief: dict[str, Any], gathered: dict[str, Any], feedback: str | None = None) -> a.ResearcherInput:
+    """The Editorial Researcher's input from the calendar brief and what gather found, with a person's feedback (D-197)."""
     sources: list[a.GivenSource] = []
     seen: set[str] = set()
 
@@ -106,6 +107,7 @@ def researcher_input(brief: dict[str, Any], gathered: dict[str, Any]) -> a.Resea
         search_data=search_text(gathered.get("search") or {}, gathered.get("seo_intel") or []),
         existing_paths=list(dict.fromkeys(links + [s.url for s in sources if s.url.startswith("/")]))[:30],
         time_sensitive=str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive")),
+        feedback=str(feedback or "").strip()[:2000],
     )
 
 
@@ -308,7 +310,10 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             b = await self.retry(lambda: web.calendar_brief(s.calendar_id))
             s.brief = {k: v for k, v in b.items() if k not in ("examples", "currentDraft", "styleGuide")}
             s.article_id = b.get("postId") or s.article_id
-            rec.detail.update({"title": _str(b.get("title"), 120), "sources": len(b.get("sources") or []), "outline": len(b.get("outline") or [])})
+            s.gathered["style_guide"] = str(b.get("styleGuide") or "")  # sent to seo_intel in gather, then dropped
+            rec.detail.update({"title": _str(b.get("title"), 120), "sources": len(b.get("sources") or []), "outline": len(b.get("outline") or []), "feedback": bool(s.feedback)})
+            if s.feedback:
+                log.info(f"A revision: the person's feedback ({len(s.feedback):,} characters) is researched and passed on to draft_topic_flow, which revises the current draft", extra={"event": "research_feedback", RUN_ONLY: {"feedback": s.feedback[:2000]}})
             log.info(f"Researching “{_str(b.get('title'), 200)}”: {count(len(b.get('sources') or []), 'source')} from the topic, {count(len(b.get('outline') or []), 'planned heading')}", extra={"event": "research_brief_loaded", "calendar_id": s.calendar_id})
 
     @listen(load)
@@ -330,6 +335,15 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 except Exception as e:  # moks-rag down or refused: research without it
                     s.gathered["rag_status"] = f"failed: {type(e).__name__}: {str(e)[:200]}"
                     log.warning(f"moks-rag failed ({s.gathered['rag_status']}): the researcher works without the knowledge base", extra={"event": "research_rag_failed"})
+            style = s.gathered.pop("style_guide", "")
+            if rag is not None and style.strip() and extra.get("rag_docs") is not None:
+                # The site's style guide stays current in seo_intel (new_article_flow did this until D-197). Best effort.
+                try:
+                    rec.detail["style_guide_sent"] = sent = await seo_intel.put_if_changed(rag, extra["rag_docs"], seo_intel.site_style_guide_doc(style, st.site_url))
+                    log.info("Site style guide sent to seo_intel (it changed)" if sent else "Site style guide unchanged in seo_intel", extra={"event": "style_guide"})
+                except Exception as e:
+                    rec.detail["style_guide_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+                    log.warning(f"Site style guide not sent to seo_intel: {rec.detail['style_guide_error']}", extra={"event": "style_guide_failed"})
             try:
                 queries = [str(q) for q in (b.get("secondaryKeywords") or b.get("supportingQueries") or []) if isinstance(q, str)][:20]
                 s.gathered["search"] = await self.retry(lambda: web.research_search({"calendarId": s.calendar_id, "keyword": keyword, "queries": queries}))
@@ -348,7 +362,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
     async def research(self) -> None:
         async with self.step("research") as rec:
             s, d = self.state, self.deps
-            inp = researcher_input(s.brief, s.gathered)
+            inp = researcher_input(s.brief, s.gathered, s.feedback)
             s.gathered["given"] = [g.model_dump() for g in inp.given_sources]
             runner = d.extra.get("run_agent") or run_agent
             spec = researcher_spec(s.brief)
@@ -421,7 +435,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             s = self.state
             why = str(s.result.get("error") or (s.errors[-1] if s.errors else "the research found nothing to write from"))
             if s.result.get("status") == "insufficient":
-                # Like new_article_flow's research gate: the item shows "research failed" and nothing is written.
+                # The item shows "research failed" and nothing is written.
                 reason = why if why.startswith(RESEARCH_FAILED_PREFIX) else f"{RESEARCH_FAILED_PREFIX} {why}"
                 s.outcome = "research_insufficient"
                 hint = "Add sources (or documentation sites, or switch on web search in Research checks) and generate it again"

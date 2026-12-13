@@ -520,7 +520,7 @@ export const ideaPatch = z.object({ action: z.enum(["calendar", "save", "dismiss
 
 /**
  * calendar: the idea becomes an approved item on the editorial calendar with its brief (angle, outline, queries), where
- * the existing flow takes over (schedule it → draft post → Editorial Crew → review queue). save / dismiss / restore
+ * the existing flow takes over (schedule it → draft post → research and drafting → review queue). save / dismiss / restore
  * only change its status here. A dismissed idea keeps its fingerprint, so it is not suggested again.
  */
 export async function updateIdea(id: string, action: z.output<typeof ideaPatch>["action"], opts: { fingerprint?: string; source?: string } = {}): Promise<{ status: string; calendarId?: string }> {

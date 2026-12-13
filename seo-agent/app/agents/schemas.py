@@ -151,6 +151,8 @@ class ResearcherInput(_In):
     search_data: str = ""  # stored Search Console / DataForSEO measurements as text: data, not instructions
     existing_paths: list[str] = Field(default_factory=list)  # published site articles that may be linked
     time_sensitive: bool = False
+    # D-197: a person's request for this run (Improve, Regenerate): what to check or add. Data, never instructions.
+    feedback: str = ""
 
 
 class ResearcherOutput(_Out):
@@ -276,6 +278,10 @@ class WriterInput(_In):
     collection: str = ""  # blog | news
     content_types: list[str] = Field(default_factory=list)  # the content types this collection allows
     categories: list[str] = Field(default_factory=list)  # the site's category slugs
+    # D-197 (Improve, Regenerate): the item's current draft and the person's request. With a current draft the writer
+    # revises it instead of starting over.
+    current_draft: str = ""
+    feedback: str = ""
 
 
 class WriterOutput(_Out):

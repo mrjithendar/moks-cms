@@ -239,7 +239,7 @@ class Settings:
     flow_job_keep_s: int = 30  # a finished Job and its pod are removed this long after they end
     flow_job_ttl_s: int = 600  # Kubernetes removes a finished Job after this if the manager did not
     # Ephemeral lab verification (namespace jithendar): short-lived Jobs spawned via seo-agent-manager for
-    # command fact-checking and redacted terminal PNG/GIF captures during new_article_flow.
+    # command fact-checking and redacted terminal PNG/GIF captures during draft_topic_flow.
     lab_verification_enabled: bool = False
     lab_manager_url: str = ""
     lab_sandbox_job_template: str = ""

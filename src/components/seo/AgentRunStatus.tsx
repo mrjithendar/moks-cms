@@ -6,7 +6,7 @@ import { Badge, type Tone } from "./badges";
 
 export type RunSummary = { status: string; outcome: string | null; currentNode: string | null; error: string | null; costUsd: number };
 
-// Flow steps (seo-agent app/flows): optimize_article_flow, new_article_flow, publish_flow.
+// Flow steps (seo-agent app/flows): optimize_article_flow, publish_flow (and the retired new_article_flow, D-197).
 const NODE: Record<string, string> = {
   fetch_context: "reading the article and its Search Console / GA4 data",
   analyze: "choosing what to change",
