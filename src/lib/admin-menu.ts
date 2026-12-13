@@ -111,6 +111,8 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   // Editorial calendar → Calendar: its views (the calendar page's tabs), the review queue, promotion and the content
   // settings (Settings → Editorial calendar and Content & publishing until 2026-12-04, D-164).
   ["/admin/calendar", { group: "calendar", title: "Calendar" }],
+  // D-186: the calendar the dates live in (Google, Microsoft 365 / Teams, iCal) and the import between calendars.
+  ["/admin/calendar/connect", { group: "calendar", title: "Connected calendar" }],
   ["/admin/calendar/pipeline", { group: "calendar", title: "Pipeline" }],
   ["/admin/calendar/topics", { group: "calendar", title: "Topics" }],
   ["/admin/calendar/results", { group: "calendar", title: "Results" }],

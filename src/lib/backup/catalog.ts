@@ -38,6 +38,11 @@ export const POLICIES: Record<string, Policy> = {
   verification: { mode: "exclude", reason: "email verification and password reset tokens (credentials)" },
   api_key: { mode: "exclude", reason: "API key hashes (credentials): issue new keys after a restore on a new deployment" },
   preview: { mode: "exclude", reason: "draft preview links (bearer tokens that expire)" },
+  // D-186: connected calendars hold sealed OAuth tokens or CalDAV app passwords; links and imports point at events of
+  // those accounts. After a restore the admin connects the calendar again and the next sync relinks its events.
+  calendar_connection: { mode: "exclude", reason: "connected calendars (sealed credentials): connect the calendar again after a restore" },
+  calendar_event_link: { mode: "exclude", reason: "links to events in a connected calendar (rebuilt by the next sync)" },
+  calendar_import: { mode: "exclude", reason: "record of calendar imports for connections that are not restored" },
   seo_mcp_codes: { mode: "exclude", reason: "MCP sign-in codes (credentials)" },
   seo_mcp_tokens: { mode: "exclude", reason: "MCP access and refresh tokens (credentials): MCP clients sign in again" },
   // State of the running deployment, rebuilt on its own.
