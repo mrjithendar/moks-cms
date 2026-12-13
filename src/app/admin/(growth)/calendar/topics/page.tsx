@@ -64,7 +64,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
           <span className="flex flex-wrap gap-2">
             <ApiButton url="/api/admin/editorial/discovery/run" label="Run discovery" followHref />
             <ApiButton url="/api/admin/editorial/validation/run" label="Run validation" confirm="Have the Editorial Strategist validate the new topics now?" followHref />
-            <ApiButton url="/api/admin/editorial/selection/run" label="Run scheduling" confirm="Rank the valid topics and give the best (at most five) calendar dates now?" followHref />
+            <ApiButton url="/api/admin/editorial/selection/run" label="Run scheduling" confirm="Rank the valid topics and give the best (as many as Topic ranking → At most per run allows) calendar dates now?" followHref />
           </span>
         </div>
         {runs.length === 0 ? (

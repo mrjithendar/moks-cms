@@ -22,7 +22,7 @@ def valid(i: int, title: str, **kw: Any) -> dict[str, Any]:
 @dataclass
 class ScheduleWeb(FakeWebApp):
     topics: list[dict[str, Any]] = field(default_factory=list)
-    max_per_run: int = 5
+    max_per_run: int | str = 5
     taken_by_other_run: set[str] = field(default_factory=set)
     commits: list[dict[str, Any]] = field(default_factory=list)
 
@@ -31,6 +31,7 @@ class ScheduleWeb(FakeWebApp):
 
     async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
         self.commits.append(body)
+        assert len(body["selected"]) <= 5  # the web app's cap per commit request
         got = [i for i in body["selected"] if i not in self.taken_by_other_run]
         return {
             "ranked": len(body["ranked"]),
@@ -73,6 +74,20 @@ async def test_the_owner_can_lower_the_cap_and_disallowed_categories_wait(llm: A
     body = web.commits[0]
     assert len(body["selected"]) == 1 and body["selected"][0] != topics[0]["id"]
     assert len(body["ranked"]) == 3  # every topic still gets its score and explanation
+
+
+async def test_all_valid_topics_selects_every_allowed_one_and_commits_five_at_a_time(llm: Any) -> None:
+    # D-189: Topic ranking → At most per run → All valid topics. The publishing settings (the web app) still decide slots.
+    topics = [valid(i, f"Distinct subject {i} alpha beta", scores={"audience_relevance": i / 20}) for i in range(1, 13)]
+    topics[0]["allowed"] = False
+    web = ScheduleWeb(topics=topics, max_per_run="all")
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert [len(b["selected"]) for b in web.commits] == [5, 5, 1]
+    assert len(web.commits[0]["ranked"]) == 12 and web.commits[1]["ranked"] == [] == web.commits[2]["ranked"]
+    best_first = [t["id"] for t in sorted(topics[1:], key=lambda t: -t["scores"]["audience_relevance"])]
+    assert [i for b in web.commits for i in b["selected"]] == best_first
+    assert r["outputs"]["result"] == {"ranked": 12, "selected": 11, "scheduled": 11, "no_slot": 0, "skipped": 0}
+    assert len(r["outputs"]["calendar_ids"]) == 11
 
 
 async def test_a_topic_another_run_holds_is_skipped_not_scheduled_twice(llm: Any) -> None:

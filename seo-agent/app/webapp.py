@@ -511,7 +511,7 @@ class HttpWebApp:
         return dict(await self._req("POST", "/editorial/topics/schedule/candidates", json=body, timeout=60.0))
 
     async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Store the ranking; claim at most five and give them calendar dates (D-178)."""
+        """Store the ranking; claim at most five (a request) and give them calendar dates (D-178)."""
         return dict(await self._req("POST", "/editorial/topics/schedule/commit", json=body, timeout=90.0))
 
     async def quality_images(self, quality_run_id: str) -> dict[str, Any]:

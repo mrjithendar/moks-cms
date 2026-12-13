@@ -45,12 +45,23 @@ async function itemWithDraft(brief: Record<string, unknown> = {}) {
 
 describe("research checks (D-152)", () => {
   it("start empty, refuse invalid minimums, and travel to the agent in the calendar brief", async () => {
-    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null, researchFlows: false });
+    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null, researchFlows: false, researcherMaxTokens: 8192 });
     await expect(research.saveResearchSettings({ minSources: 0, minSourcesNews: null }, "admin")).rejects.toMatchObject({ status: 400 });
     await research.saveResearchSettings({ minSources: 2, minSourcesNews: 3 }, "admin");
     const { id } = await itemWithDraft();
     const brief = await callbacks.calendarBrief(id);
-    expect(brief.researchRules).toEqual({ minSources: 2, minSourcesNews: 3 });
+    expect(brief.researchRules).toEqual({ minSources: 2, minSourcesNews: 3, researcherMaxTokens: 8192 });
+  });
+
+  it("keep the researcher's output limit (D-189) at 8,192 until changed, within the range an agent may have", async () => {
+    // An install saved before D-189 (no limit stored) keeps its minimums and gets the limit it always had.
+    await research.saveResearchSettings({ minSources: 1, minSourcesNews: 2, researchFlows: true }, "admin");
+    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researchFlows: true, researcherMaxTokens: 8192 });
+    for (const bad of [255, 64_001, 1.5, "16000", null]) await expect(research.saveResearchSettings({ researcherMaxTokens: bad }, "admin")).rejects.toMatchObject({ status: 400 });
+    await research.saveResearchSettings({ researcherMaxTokens: 16_000 }, "admin");
+    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researchFlows: true, researcherMaxTokens: 16_000 });
+    const { id } = await itemWithDraft();
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 16_000 });
   });
 
   it("shows a research failure as Research failed on the calendar, with what was missing", async () => {

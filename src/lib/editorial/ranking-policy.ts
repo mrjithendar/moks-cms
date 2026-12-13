@@ -7,7 +7,8 @@ import { z } from "zod";
  * weights, which come from the Phase 5 brief: they are not a setting. TOPIC_WEIGHTS mirrors the Python constant (a
  * test in the agent's suite compares them). What the owner still sets (Editorial calendar → Settings → Topic ranking,
  * `setting` key "editorial_ranking"): which categories may be scheduled and their priority (the editorial priority
- * factor), a lower cap than five per run, spreading categories over days, and buying keyword metrics for open topics.
+ * factor), a lower cap than five per run or "all valid topics" (D-189), spreading categories over days, and buying
+ * keyword metrics for open topics.
  */
 export const TOPIC_FACTORS = ["seo_opportunity", "trending_potential", "audience_relevance", "freshness", "search_intent", "editorial_priority"] as const;
 export type TopicFactor = (typeof TOPIC_FACTORS)[number];
@@ -30,6 +31,9 @@ export const TOPIC_FACTOR_INFO: Record<TopicFactor, { label: string; help: strin
   editorial_priority: { label: "Editorial priority", help: "Your priority for the topic's category (0–100), below. 0 when none is set." },
 };
 
+/** Topic ranking → At most per run → All valid topics (D-189); = ALL in seo-agent app/topic_ranking.py. */
+export const ALL_VALID_TOPICS = "all";
+
 export const rankingSettingsSchema = z.object({
   categories: z.object({
     /** Only topics in these categories are scheduled. Empty: any category. */
@@ -38,8 +42,12 @@ export const rankingSettingsSchema = z.object({
     priorities: z.record(z.string().regex(/^[a-z0-9-]{1,60}$/), z.number().min(0).max(100)),
   }),
   selection: z.object({
-    /** At most this many topics scheduled per run, never more than five. Empty: five. */
-    maxPerRun: z.union([z.number().int().min(1).max(100), z.null()]),
+    /**
+     * At most this many topics scheduled per run, never more than five. Empty: five. "all" (D-189): every valid topic in
+     * an allowed category, with no per-run cap; the publishing settings (times, per day, per week, minimum gap) still
+     * decide which get a slot, and the rest stay valid for a later run.
+     */
+    maxPerRun: z.union([z.number().int().min(1).max(100), z.literal(ALL_VALID_TOPICS), z.null()]),
   }),
   /** Buy DataForSEO volume and difficulty for open topics' keywords (within DataForSEO's monthly budget). */
   lookupKeywords: z.boolean(),

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Alert, Button, Field, Input } from "@/components/ui/form";
-import { TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "@/lib/editorial/ranking-policy";
+import { ALL_VALID_TOPICS, TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "@/lib/editorial/ranking-policy";
 
 export type RankedRow = { id: string; title: string; status: string; validationStatus: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
 
@@ -16,14 +16,16 @@ const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 /**
  * Editorial calendar → Settings → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
  * weights (shown, not editable); the owner sets which categories may be scheduled and their priority (the editorial
- * priority factor), a lower cap than five per run, spreading categories, and keyword lookups. Schedule gives one valid
+ * priority factor), a lower cap than five per run or all valid topics (D-189), spreading categories, and keyword
+ * lookups. Schedule gives one valid
  * topic a calendar date now; Reject keeps it out.
  */
 export function TopicRankingCard({ initial, categories, model, ranked }: { initial: RankingSettings; categories: { slug: string; label: string }[]; model: { version: number; metrics: Record<string, number>; nSamples: number } | null; ranked: RankedRow[] }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [priorities, setPriorities] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial.categories.priorities).map(([k, v]) => [k, String(v)])));
-  const [maxPerRun, setMaxPerRun] = useState(initial.selection.maxPerRun?.toString() ?? "");
+  const [maxPerRun, setMaxPerRun] = useState(typeof initial.selection.maxPerRun === "number" ? String(initial.selection.maxPerRun) : "");
+  const [allValid, setAllValid] = useState(initial.selection.maxPerRun === ALL_VALID_TOPICS);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -34,7 +36,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
     const body: RankingSettings = {
       ...s,
       categories: { ...s.categories, priorities: Object.fromEntries(Object.entries(priorities).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)])) },
-      selection: { maxPerRun: numOrNull(maxPerRun) },
+      selection: { maxPerRun: allValid ? ALL_VALID_TOPICS : numOrNull(maxPerRun) },
     };
     try {
       const res = await fetch("/api/admin/editorial/ranking/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -59,7 +61,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
         <Card>
           <h3 className="text-base font-semibold text-fg">How topics are ranked</h3>
           <p className="mt-1 text-sm text-fg-muted">
-            The flow Schedule topics ranks every valid topic with these fixed weights, then lowers the score of a topic that repeats a calendar entry, a recent article or a better-ranked topic. The best ones (at most five a run) get calendar dates under your publishing settings; the rest stay valid for the next run. Each topic&apos;s factors and the reason for its rank show on Editorial calendar → Topics.
+            The flow Schedule topics ranks every valid topic with these fixed weights, then lowers the score of a topic that repeats a calendar entry, a recent article or a better-ranked topic. The best ones (at most five a run, or all of them when you choose so below) get calendar dates under your publishing settings; the rest stay valid for the next run. Each topic&apos;s factors and the reason for its rank show on Editorial calendar → Topics.
           </p>
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
             {TOPIC_FACTORS.map((f) => (
@@ -101,8 +103,17 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-fg">Scheduling</legend>
             <Field label="At most per run" htmlFor="max-run" optional hint="Never more than five. Empty: five.">
-              <Input id="max-run" type="number" min={1} max={5} value={maxPerRun} onChange={(e) => setMaxPerRun(e.target.value)} />
+              <Input id="max-run" type="number" min={1} max={5} value={maxPerRun} disabled={allValid} onChange={(e) => setMaxPerRun(e.target.value)} />
             </Field>
+            <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" className="mt-1" checked={allValid} onChange={(e) => setAllValid(e.target.checked)} />
+              <span>
+                <span className="block font-medium text-fg">All valid topics</span>
+                <span className="block text-fg-muted">
+                  No per-run cap: every valid topic in an allowed category is scheduled, best first. Your publishing settings still apply (publishing times, per day, per week, minimum gap, preparation lead), so “all” means all that fit a slot in the next 90 days; the rest stay valid for a later run. With Research first on, each scheduled topic is researched and drafted straight away.
+                </span>
+              </span>
+            </label>
             {(
               [
                 ["lookupKeywords", "Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job (its monthly budget and per-run limit apply), so SEO opportunity has data."],
@@ -141,7 +152,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-semibold text-fg">Topics</h3>
           <div className="flex flex-wrap gap-2">
-            <ApiButton url="/api/admin/editorial/selection/run" label="Run scheduling" confirm="Rank the valid topics and give the best (at most five) calendar dates now?" followHref />
+            <ApiButton url="/api/admin/editorial/selection/run" label="Run scheduling" confirm="Rank the valid topics and give the best (as many as Topic ranking → At most per run allows) calendar dates now?" followHref />
           </div>
         </div>
         {ranked.length === 0 ? (

@@ -222,6 +222,18 @@ describe("schedule candidates and commit", () => {
     expect(t).toMatchObject({ title: `${TITLES[0]}: improved`, originalTitle: TITLES[0], validationScore: 0.8, scores: { audience_relevance: 0.9 }, timeSensitive: true });
   });
 
+  it("serves maxPerRun \"all\" when the owner chose all valid topics (D-189), and keeps a saved number as it is", async () => {
+    await validTopics(2);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    expect((await flows.scheduleCandidatesCallback({ runId: "s" }, NOW)).maxPerRun).toBe(1);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: "all" }, lookupKeywords: false, spreadCategories: false }, "admin");
+    expect((await ranking.getRankingSettings()).selection.maxPerRun).toBe("all");
+    expect((await flows.scheduleCandidatesCallback({ runId: "s" }, NOW)).maxPerRun).toBe("all");
+    await expect(ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: "every" }, lookupKeywords: false, spreadCategories: false }, "admin")).rejects.toMatchObject({ status: 400 });
+    expect(flows.perRunCap(null)).toBe(5);
+    expect(flows.perRunCap(9)).toBe(5);
+  });
+
   it("refuses more than five selected topics", async () => {
     const ids = await validTopics(6);
     await expect(commit("s", ids, ids)).rejects.toMatchObject({ status: 400 });
