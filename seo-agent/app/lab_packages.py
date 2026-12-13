@@ -8,6 +8,9 @@ npm and Terraform/OpenTofu talk only to the cache.
   is fetched from the cache into a filesystem mirror (TF_CLI_CONFIG_FILE) and the command runs once more. Version
   constraints in the configuration are not read: an article pinning an older provider gets the newest.
 - npm: NPM_CONFIG_REGISTRY points at the cache.
+- Command-line tools (D-244): a command that runs a set's `commands` entry (`aws`, `az`, `ansible-lint`…) gets that set
+  installed first; a command that runs an npm tool's command (`wrangler`, `cdk`, `gemini`…, lab/npm/npm-tools.toml) gets
+  `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
 """
 
 from __future__ import annotations
@@ -15,12 +18,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 import urllib.request
 from pathlib import Path
 
 SETS_DIR = Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets")
+NPM_TOOLS_DIR = Path(os.environ.get("LAB_NPM_TOOLS_DIR") or "/opt/lab-npm")
 _IMPORT_RE = re.compile(r"(?:^|[\s;(\"'])(?:import\s+([A-Za-z_][\w.]*)|from\s+([A-Za-z_][\w.]*)\s+import)")
 _NO_MODULE_RE = re.compile(r"No module named '([A-Za-z_][\w.]*)'")
 _PROVIDER_RE = re.compile(r"provider (?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+)")
@@ -33,6 +38,24 @@ def load_sets(sets_dir: Path = SETS_DIR) -> dict[str, tuple[str, ...]]:
         return {}
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     return {name: tuple(s.get("modules") or ()) for name, s in (raw.get("sets") or {}).items() if (sets_dir / f"{name}.txt").is_file()}
+
+
+def load_set_commands(sets_dir: Path = SETS_DIR) -> dict[str, str]:
+    """Command name → the Python set that provides it (sets with a lock file only)."""
+    path = sets_dir / "python-sets.toml"
+    if not path.is_file():
+        return {}
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {c: name for name, s in (raw.get("sets") or {}).items() if (sets_dir / f"{name}.txt").is_file() for c in s.get("commands") or ()}
+
+
+def load_npm_tools(tools_dir: Path = NPM_TOOLS_DIR) -> dict[str, str]:
+    """Command name → the npm tool folder that provides it (folders with a package-lock.json only)."""
+    path = tools_dir / "npm-tools.toml"
+    if not path.is_file():
+        return {}
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {c: name for name, t in (raw.get("tools") or {}).items() if (tools_dir / name / "package-lock.json").is_file() for c in t.get("commands") or ()}
 
 
 def set_for(module: str, sets: dict[str, tuple[str, ...]]) -> str | None:
@@ -70,9 +93,13 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
 class Packages:
     """Installs Python sets and providers for one run, and says what it did."""
 
-    def __init__(self, cache_url: str, arch: str, scratch: Path, sets_dir: Path = SETS_DIR, python: str = "python3"):
+    def __init__(self, cache_url: str, arch: str, scratch: Path, sets_dir: Path = SETS_DIR, python: str = "python3", npm_dir: Path = NPM_TOOLS_DIR, npm: str = "npm"):
         self.cache, self.arch, self.scratch, self.sets_dir, self.python = cache_url.rstrip("/"), arch, scratch, sets_dir, python
+        self.npm_dir, self.npm = npm_dir, npm
         self.sets = load_sets(sets_dir)
+        self.set_commands = load_set_commands(sets_dir)
+        self.npm_tools = load_npm_tools(npm_dir)
+        self.npm_bins: list[str] = []
         self.installed: list[str] = []
         self.errors: list[str] = []
         self._done: set[str] = set()
@@ -81,12 +108,41 @@ class Packages:
     def python_paths(self) -> list[str]:
         return [str(self.scratch / "venvs" / s) for s in sorted(self._done) if s in self.sets and f"python set {s}" in self.installed]
 
+    def need_commands(self, commands: list[str]) -> bool:
+        """Install the Python sets and npm tools that provide these commands (D-244). True when something new was installed."""
+        new = self._install_sets([self.set_commands[c] for c in commands if c in self.set_commands])
+        for c in commands:
+            tool = self.npm_tools.get(c)
+            if tool and f"npm:{tool}" not in self._done:
+                self._done.add(f"npm:{tool}")
+                new = self._npm_ci(tool) or new
+        return new
+
+    def _npm_ci(self, tool: str) -> bool:
+        target = self.scratch / "npm" / tool
+        target.mkdir(parents=True, exist_ok=True)
+        for f in ("package.json", "package-lock.json"):
+            shutil.copyfile(self.npm_dir / tool / f, target / f)
+        env = {**os.environ, **mirror_env(self.cache, self.scratch), "HOME": str(self.scratch)}
+        p = subprocess.run(  # noqa: S603
+            [self.npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"],
+            cwd=target, env=env, capture_output=True, text=True, timeout=int(os.environ.get("LAB_NPM_TOOL_TIMEOUT_SECONDS") or 600), check=False,
+        )
+        if p.returncode == 0:
+            self.installed.append(f"npm tool {tool}")
+            self.npm_bins.append(str(target / "node_modules" / ".bin"))
+            return True
+        self.errors.append(f"npm tool {tool}: {(p.stderr or p.stdout).strip()[-300:]}")
+        return False
+
     def need_modules(self, modules: list[str]) -> bool:
         """Install the sets holding these modules. True when something new was installed."""
+        return self._install_sets([n for n in (set_for(m, self.sets) for m in modules) if n])
+
+    def _install_sets(self, names: list[str]) -> bool:
         new = False
-        for module in modules:
-            name = set_for(module, self.sets)
-            if not name or name in self._done:
+        for name in names:
+            if name in self._done:
                 continue
             self._done.add(name)
             target = self.scratch / "venvs" / name

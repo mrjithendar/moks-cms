@@ -128,13 +128,14 @@ def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str 
     pkgs = packages or Packages(cache_url, _arch(), Path(scratch_root))
     inst.need(commands_in(command))
     pkgs.need_modules(imports_in(command))
+    pkgs.need_commands(commands_in(command))
 
     def run() -> tuple[int, str, str]:
         left = max(5, int(timeout_s - (time.monotonic() - started)))
         env = mirror_env(cache_url, Path(scratch_root))
         if pkgs.python_paths:
             env["PYTHONPATH"] = os.pathsep.join(pkgs.python_paths)
-        bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths)])
+        bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths), *pkgs.npm_bins])
         return _run_command("sandbox", command, left, scratch_root, bins, env)
 
     rc, out, err = run()
@@ -142,6 +143,7 @@ def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str 
     # Terraform/OpenTofu provider `init` could not get (D-235).
     missing = missing_commands(rc, err)
     again = bool(missing and inst.need(missing))
+    again = bool(missing and pkgs.need_commands(missing)) or again
     if rc != 0:
         again = pkgs.need_modules(missing_modules(err)) or again
         again = pkgs.need_providers(command, err) or again

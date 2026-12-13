@@ -8,7 +8,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from app.lab_packages import Packages, imports_in, mirror_env, missing_modules, set_for
+from app.lab_packages import Packages, imports_in, load_npm_tools, load_set_commands, mirror_env, missing_modules, set_for
 from app.tool_mirrors import Mirrors, lock_names
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -147,3 +147,44 @@ def test_init_that_cannot_get_a_provider_fetches_the_newest_one(tmp_path: Path) 
         assert p.installed == ["provider registry.terraform.io/hashicorp/null 3.10.0"]
     finally:
         srv.shutdown()
+
+
+def test_command_line_tools_come_from_locked_sets_and_npm_folders(tmp_path: Path) -> None:
+    (tmp_path / "python-sets.toml").write_bytes((ROOT / "lab" / "python-sets.toml").read_bytes())  # laid out as in the image
+    for lock in SETS.glob("*.txt"):
+        (tmp_path / lock.name).write_bytes(lock.read_bytes())
+    cmds = load_set_commands(tmp_path)
+    assert {cmds[c] for c in ("aws", "sam", "az", "oci", "linode-cli", "pre-commit", "llm", "hf", "aider", "ansible", "ansible-lint")} == {
+        "aws", "sam", "azure", "oci", "linode", "precommit", "llm", "hf", "aider", "devops"}
+    npm_dir = ROOT / "lab" / "npm"
+    tools = load_npm_tools(npm_dir)
+    assert {c: tools[c] for c in ("cdk", "wrangler", "vercel", "netlify", "heroku", "neonctl", "gemini", "codex", "mcp-inspector")} == {
+        "cdk": "cdk", "wrangler": "wrangler", "vercel": "vercel", "netlify": "netlify", "heroku": "heroku", "neonctl": "neonctl",
+        "gemini": "gemini", "codex": "codex", "mcp-inspector": "mcp-inspector"}
+    for tool in set(tools.values()):
+        lock = json.loads((npm_dir / tool / "package-lock.json").read_text(encoding="utf-8"))
+        for path, pkg in lock["packages"].items():
+            assert not path or pkg.get("link") or pkg.get("inBundle") or pkg.get("integrity", "").startswith("sha512-"), (tool, path)
+
+
+def test_a_command_installs_its_set_or_npm_tool_once(tmp_path: Path) -> None:
+    sets = tmp_path / "sets"
+    sets.mkdir()
+    (sets / "python-sets.toml").write_text('[sets.aws]\nmodules = []\ncommands = ["aws"]\n[sets.nolock]\nmodules = []\ncommands = ["x"]\n', encoding="utf-8")
+    (sets / "aws.txt").write_text("awscli==1\n", encoding="utf-8")
+    npm_dir = tmp_path / "npm"
+    (npm_dir / "cdk").mkdir(parents=True)
+    (npm_dir / "npm-tools.toml").write_text('[tools.cdk]\ncommands = ["cdk"]\n', encoding="utf-8")
+    (npm_dir / "cdk" / "package.json").write_text("{}", encoding="utf-8")
+    (npm_dir / "cdk" / "package-lock.json").write_text("{}", encoding="utf-8")
+    log = tmp_path / "argv"
+    fake = tmp_path / "fake"
+    fake.write_text(f'#!/bin/sh\necho "$PWD $NPM_CONFIG_REGISTRY $@" >> {log}\n', encoding="utf-8")
+    fake.chmod(0o755)
+    p = Packages("http://cache:8080", "amd64", tmp_path / "scratch", sets_dir=sets, python=str(fake), npm_dir=npm_dir, npm=str(fake))
+    assert p.set_commands == {"aws": "aws"} and p.npm_tools == {"cdk": "cdk"}
+    assert p.need_commands(["aws", "cdk", "ls"]) is True and p.need_commands(["aws", "cdk"]) is False
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and "--require-hashes" in lines[0]
+    assert lines[1].startswith(f"{tmp_path / 'scratch' / 'npm' / 'cdk'} http://cache:8080/npm/ ci --ignore-scripts")
+    assert p.installed == ["python set aws", "npm tool cdk"] and p.npm_bins == [str(tmp_path / "scratch" / "npm" / "cdk" / "node_modules" / ".bin")]

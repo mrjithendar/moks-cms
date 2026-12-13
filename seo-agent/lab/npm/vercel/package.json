@@ -1,0 +1,7 @@
+{
+  "name": "lab-vercel",
+  "private": true,
+  "dependencies": {
+    "vercel": "69.1.0"
+  }
+}

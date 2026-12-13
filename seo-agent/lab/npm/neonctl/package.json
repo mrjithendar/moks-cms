@@ -1,0 +1,7 @@
+{
+  "name": "lab-neonctl",
+  "private": true,
+  "dependencies": {
+    "neonctl": "9.15.5"
+  }
+}
