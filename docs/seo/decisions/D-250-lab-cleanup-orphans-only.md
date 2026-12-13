@@ -20,7 +20,7 @@
   allows `get, list` on pods in namespace jithendar.
 - **Limit.** Callbacks go through the `seo-agent` Service. While both pods are Ready, an old pod's run may still call
   back to the new pod, which answers 401 (D-247: logged, not retried). Keeping the Job alive helps only when the
-  callback reaches the pod that started it.
+  callback reaches the pod that started it. Fixed by D-252: callbacks go to the starter pod's IP.
 - **Tests.** `test_lab_restart.py`: a running starter pod keeps its Jobs; a gone or stopped starter pod's Jobs are
   deleted; an unlabelled old Job is deleted and a recent one kept; pod-check, delete and list errors are survived;
   the cleanup repeats every start time; Jobs carry the starter label; the starter defaults to `HOSTNAME`.

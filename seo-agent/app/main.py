@@ -558,7 +558,7 @@ async def _start_execution(c: Container) -> None:
                 research_max_turns=s.lab_research_max_turns,
                 research_timeout_s=s.lab_research_timeout_s,
             )
-            log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
+            log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace, "callback_base": c.lab.callback_base_url})
             c.bg.append(asyncio.create_task(c.lab.delete_leftovers_forever()))  # D-247, D-249: Jobs nobody waits for any more
         except Exception as e:
             log.warning(f"ephemeral lab verification unavailable: {e}", extra={"event": "lab_unavailable"})
