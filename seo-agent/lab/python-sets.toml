@@ -12,6 +12,7 @@ modules = ["boto3", "botocore", "google.cloud.storage", "google.cloud.compute_v1
 
 [sets.devops]
 modules = ["ansible", "molecule", "testinfra", "pulumi", "hvac"]
+commands = ["ansible", "ansible-playbook", "ansible-galaxy", "ansible-inventory", "ansible-doc", "ansible-vault", "ansible-config", "ansible-lint", "molecule"]
 
 [sets.data]
 modules = ["pandas", "numpy", "polars", "pyarrow", "duckdb", "sqlalchemy", "psycopg", "redis", "matplotlib"]
@@ -24,3 +25,41 @@ modules = ["scrapy", "trafilatura", "newspaper", "feedparser", "bs4", "lxml"]
 
 [sets.security]
 modules = ["cryptography", "jwt", "jose"]
+
+# --- Command-line tools as Python sets (D-244). One set per tool: their pinned dependencies conflict. -----------------
+
+[sets.aws]  # AWS CLI v1 from PyPI: the v2 installer publishes a PGP signature, no sha256 (D-244)
+modules = []
+commands = ["aws"]
+
+[sets.sam]
+modules = []
+commands = ["sam"]
+
+[sets.azure]
+modules = []
+commands = ["az"]
+
+[sets.oci]
+modules = []
+commands = ["oci"]
+
+[sets.linode]
+modules = []
+commands = ["linode-cli", "lin"]
+
+[sets.precommit]
+modules = []
+commands = ["pre-commit"]
+
+[sets.llm]
+modules = []
+commands = ["llm"]
+
+[sets.hf]
+modules = []
+commands = ["hf", "huggingface-cli"]
+
+[sets.aider]
+modules = []
+commands = ["aider"]

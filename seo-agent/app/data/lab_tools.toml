@@ -586,3 +586,38 @@ bin = ["pwsh"]
 arch_names = { amd64 = "x64", arm64 = "arm64" }
 sha256 = { amd64 = "a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb", arm64 = "e406d329edfec0a7c14b97acfce69c58365a4c709c8b682f1b4f71c0988d8ea1" }
 install = "cache"
+
+# D-244: tools that publish a checksum now (re-checked 2026-12-14).
+[tools.k3d]
+version = "v5.9.0"
+check = "k3d version"
+url = "https://github.com/k3d-io/k3d/releases/download/{version}/k3d-linux-{arch}"
+sha256 = { amd64 = "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0", arm64 = "03cde5cf23e6e8e67de5a039ecf26e5b85aca82fba3e5d13dadf904cd218a250" }
+install = "cache"
+
+[tools.supabase]
+version = "3.6.0"
+check = "supabase --version"
+url = "https://github.com/supabase/cli/releases/download/v{version}/supabase_{version}_linux_{arch}.tar.gz"
+member = "supabase"
+sha256 = { amd64 = "cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327", arm64 = "94741f3afa5c9329941173cf8f83861939a10b95712050dd50370118f05a54fd" }
+install = "cache"
+
+# Redpanda client for the Kafka/Redpanda emulator (KAN-96).
+[tools.rpk]
+version = "26.2.2"
+check = "rpk version"
+url = "https://github.com/redpanda-data/redpanda/releases/download/v{version}/rpk-linux-{arch}.zip"
+member = "rpk"
+sha256 = { amd64 = "e4d5fa4b4a3ce8f773226ab8e87de1f71394a702aa955e2b2093012fe13f761e", arm64 = "111be6e5005d106cb760615d0fa8df0d5963303ac13195daca52cce7c711fcf1" }
+install = "cache"
+
+# Folder runtime: pulumi finds its language hosts next to its own binary.
+[tools.pulumi]
+version = "3.280.0"
+check = "pulumi version"
+url = "https://github.com/pulumi/pulumi/releases/download/v{version}/pulumi-v{version}-linux-{arch}.tar.gz"
+bin = ["pulumi/pulumi"]
+arch_names = { amd64 = "x64", arm64 = "arm64" }
+sha256 = { amd64 = "f964ca7f939b6a991ed69708f8635b873bcebdef5b0e4d01f7fcf50a87d89642", arm64 = "8fb82055a68840ff14fa65360817a5b68985bec4c3b0019c1a2cacd0963141d9" }
+install = "cache"

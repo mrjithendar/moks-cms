@@ -55,6 +55,8 @@ RUN set -eu; \
 ENV PATH=/opt/lab-python/bin:$PATH
 # The Python sets (D-235): lock files a lab run installs from the tool cache's PyPI mirror when a command imports one.
 COPY lab/python-sets.toml lab/sets/*.txt /opt/lab-python/sets/
+# npm command-line tools' locks (D-244): installed per run with `npm ci --ignore-scripts` through the cache's npm mirror.
+COPY lab/npm/ /opt/lab-npm/
 
 # Every tool on the lab's list, each download refused unless its sha256 matches the list. After freeze and agg, so a
 # change to the list re-runs only this step.

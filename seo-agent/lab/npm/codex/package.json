@@ -1,0 +1,7 @@
+{
+  "name": "lab-codex",
+  "private": true,
+  "dependencies": {
+    "@openai/codex": "0.177.4"
+  }
+}

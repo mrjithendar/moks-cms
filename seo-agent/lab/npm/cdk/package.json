@@ -1,0 +1,7 @@
+{
+  "name": "lab-cdk",
+  "private": true,
+  "dependencies": {
+    "aws-cdk": "2.1150.0"
+  }
+}

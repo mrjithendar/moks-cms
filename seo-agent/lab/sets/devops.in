@@ -4,3 +4,4 @@ molecule
 pytest-testinfra
 pulumi
 hvac
+ansible-lint

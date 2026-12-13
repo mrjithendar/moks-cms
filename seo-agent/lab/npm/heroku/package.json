@@ -1,0 +1,7 @@
+{
+  "name": "lab-heroku",
+  "private": true,
+  "dependencies": {
+    "heroku": "11.15.0"
+  }
+}

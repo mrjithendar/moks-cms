@@ -1,0 +1,7 @@
+{
+  "name": "lab-netlify",
+  "private": true,
+  "dependencies": {
+    "netlify-cli": "27.29.0"
+  }
+}

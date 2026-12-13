@@ -1,0 +1,32 @@
+# npm command-line tools a lab run installs when a command uses them (D-244). Each is a folder lab/npm/<tool>/ with a
+# package.json naming one exact version and its package-lock.json, which holds npm's published integrity hash
+# (sha512) for every package. The runner copies both into the run's scratch folder and runs `npm ci --ignore-scripts`
+# through the tool cache's npm mirror: npm refuses any tarball whose hash is not the lock's, and no install script runs.
+# To refresh one: change the version in package.json, then `npm install --package-lock-only --ignore-scripts` there.
+
+[tools.cdk]
+commands = ["cdk"]
+
+[tools.wrangler]
+commands = ["wrangler"]
+
+[tools.vercel]
+commands = ["vercel", "vc"]
+
+[tools.netlify]
+commands = ["netlify", "ntl"]
+
+[tools.heroku]
+commands = ["heroku"]
+
+[tools.neonctl]
+commands = ["neonctl", "neon"]
+
+[tools.gemini]
+commands = ["gemini"]
+
+[tools.codex]
+commands = ["codex"]
+
+[tools.mcp-inspector]
+commands = ["mcp-inspector", "mcpdo"]
