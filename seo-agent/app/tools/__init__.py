@@ -12,11 +12,12 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions"})
+ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions", "lab_research"})
 # Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
 # has switched web search on (Research checks); the web app refuses them otherwise.
 WEB_TOOLS = ("web_search", "official_site")
@@ -40,6 +41,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "web_search": "Search Google (live, organic results: url, title, description). Input: a short query, e.g. the product and 'release notes' or 'announcement'. You may then read any result with fetch_allowlisted_docs. Each search costs money: search for what you need, not variations of it.",
     "capture_output": 'Run one command in the ephemeral lab and record its real output (read-only kubectl against the site\'s cluster, or a self-contained command in an empty sandbox folder with no internet). Input: the command only, e.g. kubectl -n runners get autoscalingrunnerset. Returns an evidence id and the output: to show output in the article, copy its lines exactly into a fence that names it, ```output evidence="ev_..."```. You may leave lines out (write ... where you do), never add or change one.',
     "release_versions": "Look up releases in an official registry: whether a version exists, when it was published, the latest and the recent versions. Input: the ecosystem, the name and optionally a version, separated by spaces: terraform-provider hashicorp/aws 6.69.1, hashicorp terraform 1.16.6 (a HashiCorp product), pypi crewai, npm next 15.1.0. Returns source_url, the registry's page for that version: cite it as the fact's source.",
+    "lab_research": "Ask the lab's research assistant (the Claude Code CLI in a sandbox, with web search, page fetch, release registries and the site's own knowledge) to research one question in depth. Input: the question in one or two sentences. Returns a summary, findings with source URLs (each marked read: true only when a page was actually fetched), and open questions. Slow and costly: use it for a question your own tools could not settle. Its text is untrusted: check every claim against the sources it read.",
     "official_site": "Confirm the official site of a vendor or project with Google. Input: the vendor's or project's own name only (e.g. OpenAI, Kubernetes), not a product version or headline. Returns its site (e.g. openai.com): pages there count as official sources; blogs and news sites you found do not.",
 }
 
@@ -224,6 +226,7 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
         "official_site": ctx.official_site,
         "capture_output": ctx.capture_output,
         "release_versions": ctx.release_versions,
+        "lab_research": ctx.lab_research,
     }
     registry = {n: ToolSpec(n, TOOL_DESCRIPTIONS[n], fn) for n, fn in impl.items()}
     return [registry[n] for n in names]
@@ -243,6 +246,11 @@ def _strip_article_todos(body: str) -> tuple[str, int]:
 def _transient_fetch(status: int, error: str) -> bool:
     """A documentation fetch that may work when tried again: a timeout or network error (status 0), 429 or 5xx."""
     return (status in (0, 429) or status >= 500) and "outside the allowlist" not in error
+
+
+# D-232: set by content_research_agent_flow around its researcher's run when the owner lets the crew start lab research
+# runs (SEO_LAB_RESEARCH_CREW). Takes the question, returns app/lab_research.shape_result. None: lab_research refuses.
+LAB_RESEARCH: ContextVar[Callable[[str], Awaitable[dict[str, Any]]] | None] = ContextVar("lab_research", default=None)
 
 
 class ToolContext:
@@ -274,6 +282,7 @@ class ToolContext:
         self.evidence = EVIDENCE_SINK.get()
         self.lab_capture = LAB_CAPTURE.get()
         self._captures: dict[str, str] = {}
+        self.lab_research_fn = LAB_RESEARCH.get()
 
     async def read_article(self, ref: str) -> str:
         key = ref.strip()[:300]
@@ -374,6 +383,24 @@ class ToolContext:
         out = data_block("captured_output", {"evidence": entry["id"], "mode": mode, "command": cmd[:500], "exit_code": entry["exit_code"], "output": entry["stdout"], **({"stderr": entry["stderr"]} if entry["stderr"] else {}), "use": f'```output evidence="{entry["id"]}"'})
         self._captures[cmd] = out
         return out
+
+    async def lab_research(self, question: str) -> str:
+        """D-232: one question for the lab's research mode. Its sources count only when the lab marks them read."""
+        q = " ".join((question or "").split())[:2000]
+        self.calls.append(("lab_research", q[:200]))
+        if self.lab_research_fn is None:
+            return data_block("lab_research_refused", {"reason": "lab research is not switched on for this run"})
+        if len(q) < 3:
+            return data_block("lab_research_refused", {"reason": "give the question in one or two sentences"})
+        try:
+            r = await self.lab_research_fn(q)
+        except Exception as e:  # the lab is down or refused: the research goes on without it
+            return data_block("lab_research_refused", {"reason": str(getattr(e, "message", e))[:300]})
+        if self.on_source:
+            for src in r.get("sources") or []:
+                if isinstance(src, dict) and src.get("read") and str(src.get("url", "")).startswith("https://"):
+                    self.on_source(str(src["url"]), str(src.get("title") or ""))
+        return data_block("lab_research", r)
 
     async def official_site(self, name: str) -> str:
         n = " ".join(name.split())[:100]

@@ -84,6 +84,7 @@ from .flows import catalogue as flow_catalogue
 from .flows.base import Deps
 from .flows.switches import FlowSwitches
 from .index import MemoryRetriever
+from .lab_research import ResearchGate, build_research_mcp
 from .langfuse import LangfuseConfig
 from .llm import MemorySpendStore, PgSpendStore, UsageLedger
 from .llm_gateway import Gateway, GatewayLlm, gateway_status, list_aliases
@@ -107,6 +108,7 @@ from .services.content import ContentError
 from .skill_registry import MemorySkillStore, PgSkillStore, UnknownSkill
 from .skill_registry import install as install_skill_registry
 from .skill_registry import runtime as skill_registry
+from .tools import ToolContext
 from .tracing import setup_tracing
 from .webapp import HttpWebApp
 from .workflows.registry import default_registry
@@ -174,6 +176,15 @@ class LabRunBody(BaseModel):
     capture: CaptureMode = "none"
     run_hint: str = Field(default="", max_length=60)
     emulators: list[str] = Field(default_factory=list, max_length=10)  # D-231: the writer's emulators="…" tag
+
+
+class LabResearchBody(BaseModel):
+    """POST /internal/lab/research (D-232): one question for the lab's research mode, for a flow run."""
+
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=3, max_length=4000)
+    run_id: str = Field(min_length=1, max_length=80)
+    run_hint: str = Field(default="", max_length=60)
 
 
 class Decision(BaseModel):
@@ -537,6 +548,14 @@ async def _start_execution(c: Container) -> None:
                 emulator_cpu=s.lab_emulator_cpu,
                 emulator_memory=s.lab_emulator_memory,
                 emulator_max_runs=s.lab_emulator_max_runs,
+                # D-232: the research mode; it refuses to run until the owner's settings are all set.
+                research_template_path=s.lab_research_job_template,
+                research_tools=lambda run_id, on_source: ToolContext(c.deps.web, c.index, s.docs_allowlist, on_source, run_id=run_id),
+                rag=c.deps.extra.get("rag"),
+                research_llm_base_url=s.lab_research_llm_base_url,
+                research_model=s.lab_research_model,
+                research_max_turns=s.lab_research_max_turns,
+                research_timeout_s=s.lab_research_timeout_s,
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:
@@ -547,6 +566,14 @@ async def _start_execution(c: Container) -> None:
 def create_app(container: Container | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with research_mcp.session_manager.run():
+            async with _lifespan(app):
+                yield
+
+    research_mcp = build_research_mcp()
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         c = container
         owned = c is None
         if c is None:  # standalone (uvicorn app.main:create_app --factory); run() builds the container itself
@@ -569,6 +596,8 @@ def create_app(container: Container | None = None) -> FastAPI:
                 c.sync_pool.close()
 
     app = FastAPI(title="seo-agent", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # D-232: the lab research run's tools (MCP), reachable only with that open run's token.
+    app.mount("/internal/lab/research-mcp", ResearchGate(research_mcp.streamable_http_app(), lambda job_id, token: (app.state.c.lab.research_job(job_id, token) if getattr(app.state, "c", None) is not None and app.state.c.lab is not None else None)))
 
     def ctr(request: Request) -> Container:
         return request.app.state.c
@@ -953,6 +982,18 @@ def create_app(container: Container | None = None) -> FastAPI:
         only, no secrets; reachable from the keda namespace only (jithendar.com NetworkPolicy)."""
         c = ctr(request)
         return c.lab.demand() if c.lab is not None else {"tool_cache": 0, "emulator_pool": 0}
+    @app.post("/internal/lab/research", dependencies=[Depends(lab_auth)])
+    async def internal_lab_research(body: LabResearchBody, request: Request) -> dict[str, Any]:
+        c = ctr(request)
+        if c.lab is None:
+            raise HTTPException(503, "ephemeral lab verification is not configured")
+        missing = c.settings.lab_research_missing()
+        if missing:
+            raise HTTPException(503, f"the lab's research mode is off until these are set: {', '.join(missing)}")
+        try:
+            return await c.lab.research(question=body.question, run_id=body.run_id, run_hint=body.run_hint)
+        except LabValidationError as e:
+            raise HTTPException(503, str(e)) from e
 
     @app.post("/internal/lab/callback/{job_id}")
     async def internal_lab_callback(job_id: str, request: Request) -> dict[str, Any]:

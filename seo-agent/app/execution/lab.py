@@ -20,6 +20,7 @@ import logging
 import re
 import secrets
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -42,6 +43,9 @@ MANAGER = "seo-agent-manager"
 log = logging.getLogger("seo_agent.lab")
 
 LabMode = Literal["sandbox", "k3s-ro"]
+# A Job's mode: the two command modes, and `research` (D-232: the Claude Code CLI researches one question; never a
+# command from a draft, so it is not a LabMode and /internal/lab/run cannot ask for it).
+LabJobMode = Literal["sandbox", "k3s-ro", "research"]
 CaptureMode = Literal["none", "png", "gif"]
 
 LAB_CONTAINER = "lab"
@@ -249,7 +253,7 @@ def build_lab_job(
     *,
     job_name: str,
     namespace: str,
-    mode: LabMode,
+    mode: LabJobMode,
     command: str,
     capture: CaptureMode,
     callback_url: str,
@@ -301,8 +305,8 @@ def build_lab_job(
         for term in selectors:  # ANDed into every existing term
             term.setdefault("matchExpressions", []).extend(copy.deepcopy(terms))
         required["nodeSelectorTerms"] = selectors
-    # Sandbox pods NEVER get a Kubernetes API token. k3s-ro pods mount the read-only SA token from the template.
-    if mode == "sandbox":
+    # Sandbox and research pods NEVER get a Kubernetes API token. k3s-ro pods mount the read-only SA token from the template.
+    if mode in ("sandbox", "research"):
         pod_spec["automountServiceAccountToken"] = False
     for c in pod_spec.get("containers") or []:
         if c.get("name") != LAB_CONTAINER:
@@ -385,6 +389,13 @@ class LabManager:
         emulator_cpu: str = "",
         emulator_memory: str = "",
         emulator_max_runs: int = 0,
+        research_template_path: str = "",
+        research_tools: Callable[[str, Callable[[str, str], None]], Any] | None = None,
+        rag: Any = None,
+        research_llm_base_url: str = "",
+        research_model: str = "",
+        research_max_turns: int = 0,
+        research_timeout_s: int = 0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -417,6 +428,15 @@ class LabManager:
         self._http_get = http_get or _http_get
         self._wake_poll_s = wake_poll_s
         self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0}
+        # D-232: the research mode. research_tools(run_id, on_source) builds the run's ToolContext (app/tools).
+        self.research_template = load_template_lab(research_template_path) if research_template_path else None
+        self.research_tools = research_tools
+        self.rag = rag
+        self.research_llm_base_url = research_llm_base_url.rstrip("/")
+        self.research_model = research_model
+        self.research_max_turns = research_max_turns
+        self.research_timeout_s = research_timeout_s
+        self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
 
     def demand(self) -> dict[str, int]:
         """Lab runs that need each scale-to-zero service right now (KEDA's metrics-api scaler reads this)."""
@@ -626,6 +646,82 @@ class LabManager:
                 await self.kube.delete_job(self.namespace, name)
             except Exception as e:  # best effort; ttlSecondsAfterFinished also cleans up
                 log.warning(f"could not delete ephemeral lab job {name}: {e}")
+
+
+    def research_job(self, job_id: str, token: str) -> Any:
+        """The open research run with this id, if the token is its own (the MCP gate's lookup)."""
+        job = self._research.get(job_id)
+        if job is None or not token or not hmac.compare_digest(job.token, token):
+            return None
+        return job
+
+    async def research(self, *, question: str, run_id: str, run_hint: str = "") -> dict[str, Any]:
+        """Research one question with the Claude Code CLI in a lab pod (D-232). Raises LabValidationError while the mode
+        is not set up. Returns app.lab_research.shape_result."""
+        from ..lab_research import ResearchJob, research_prompt, shape_result
+
+        if self.research_template is None or self.research_tools is None:
+            raise LabValidationError("the lab's research mode is not configured (SEO_LAB_RESEARCH_JOB_TEMPLATE)")
+        missing = [n for n, v in (("SEO_LAB_RESEARCH_LLM_BASE_URL", self.research_llm_base_url), ("SEO_LAB_RESEARCH_MODEL", self.research_model), ("SEO_LAB_RESEARCH_MAX_TURNS", self.research_max_turns), ("SEO_LAB_RESEARCH_TIMEOUT_SECONDS", self.research_timeout_s)) if not v]
+        if missing:
+            raise LabValidationError(f"the lab's research mode is off until these are set: {', '.join(missing)}")
+        if not run_id:
+            raise LabValidationError("a research run belongs to a flow run (its web searches are recorded for it)")
+        if not self.namespace or not self.callback_base_url:
+            raise LabValidationError("lab namespace or callback URL is not configured")
+        job_id = secrets.token_hex(6)
+        hint = re.sub(r"[^a-z0-9-]", "", run_hint.lower())[:14].strip("-")
+        name = f"seo-lab-research-{hint + '-' if hint else ''}{job_id}"[:57]
+        token = secrets.token_urlsafe(32)
+        read: dict[str, str] = {}
+
+        def on_source(url: str, title: str) -> None:
+            read[url.split("#")[0]] = title
+
+        job_state = ResearchJob(job_id=job_id, token=token, ctx=self.research_tools(run_id, on_source), rag=self.rag, read=read)
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._pending[job_id] = _PendingLab(token=token, future=fut)
+        self._research[job_id] = job_state
+        timeout = self.research_timeout_s
+        job = build_lab_job(
+            self.research_template,
+            job_name=name,
+            namespace=self.namespace,
+            mode="research",
+            command=research_prompt(question),
+            capture="none",
+            callback_url=f"{self.callback_base_url}/internal/lab/callback/{job_id}",
+            callback_token=token,
+            deadline_s=self.start_timeout_s + timeout + 30,
+            runner_timeout_s=timeout,
+            ttl_s=self.ttl_s,
+            build=self.build,
+            extra_env={
+                "LAB_RESEARCH_MCP_URL": f"{self.callback_base_url}/internal/lab/research-mcp/{job_id}",
+                "LAB_RESEARCH_MAX_TURNS": str(self.research_max_turns),
+                "ANTHROPIC_BASE_URL": self.research_llm_base_url,
+                "ANTHROPIC_MODEL": self.research_model,
+            },
+        )
+        try:
+            await self.kube.create_job(self.namespace, job)
+            if (await self._wait_started(name, fut)).state not in ("started", "unknown"):
+                payload: dict[str, Any] = {"exit_code": 124, "timed_out": True, "stderr": f"the research pod did not start within {self.start_timeout_s}s"}
+            else:
+                try:
+                    payload = await asyncio.wait_for(fut, timeout=timeout + 20)
+                except TimeoutError:
+                    payload = {"exit_code": 124, "timed_out": True, "stderr": f"the research run did not answer within {timeout}s"}
+            return shape_result(payload, job_state)
+        finally:
+            self._pending.pop(job_id, None)
+            self._research.pop(job_id, None)
+            try:
+                await self.kube.delete_job(self.namespace, name)
+            except Exception as e:  # best effort; ttlSecondsAfterFinished also cleans up
+                log.warning(f"could not delete lab research job {name}: {e}")
+
 
 
 FAILOVER_LAYERS = ("node", "arch", "digest")
