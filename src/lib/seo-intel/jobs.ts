@@ -321,7 +321,11 @@ async function runRetention(ctx: RunContext): Promise<RunOutcome> {
   // The agent callbacks' idempotency keys (D-184): kept as long as the run history's log lines.
   const { purgeCallbackKeys } = await import("../seo-agent/idempotency");
   const callbackKeys = await purgeCallbackKeys(ctx.db, new Date(ctx.now.getTime() - ctx.settings.runHistory.logRetentionDays * 86_400_000)).catch(() => 0);
-  return { status: "succeeded", rows, detail: { cutoff, runHistory, callbackKeys } };
+  // Content flow run logs and unused source items, per the news settings (not pruned since 0054 removed
+  // news_dispatch_flow's housekeeping).
+  const [{ getNewsSettings }, { pruneNews }] = await Promise.all([import("../news/service"), import("../news/retention")]);
+  const news = await pruneNews(ctx.db, await getNewsSettings(ctx.db), ctx.now);
+  return { status: "succeeded", rows, detail: { cutoff, runHistory, callbackKeys, news } };
 }
 
 // --- Queue + schedules -----------------------------------------------------------------------------------------
