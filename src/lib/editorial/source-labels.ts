@@ -1,0 +1,40 @@
+import type { Source } from "@/lib/seo-intel/calendar";
+
+/**
+ * The labels for where content came from, in one place for Calendar, Topics and Results (KAN-102).
+ *
+ * Two kinds of source exist:
+ * - a calendar item's source (`Source`, from the brief's `source`, see sourceOf in seo-intel/calendar.ts);
+ * - a topic's source kinds (`editorial_topic_sources.kind`): where topic discovery found it, or that a person or the
+ *   calendar added it. A calendar item made from a topic has the source `discovery`; its topic keeps the kinds.
+ */
+export const CALENDAR_SOURCE_LABEL: Record<Source, string> = {
+  measured: "Search Console",
+  ml: "ML query clusters",
+  analytics: "Google Analytics",
+  x: "X topic spikes",
+  ai: "AI (reader questions, Promotion)",
+  news: "News desk",
+  discovery: "Topic discovery",
+  editorial: "Editorial idea",
+  manual: "Added by hand",
+  git: "Pushed from Git",
+};
+
+export const TOPIC_SOURCE_LABEL: Record<string, string> = {
+  manual: "Added by hand",
+  calendar: "From the calendar",
+  x_trend: "X trend",
+  x_search: "X search",
+  news: "News",
+  gsc_gap: "Search Console gap",
+  content_idea: "Content idea",
+  dataforseo: "DataForSEO keyword",
+};
+
+/**
+ * A label for any source key, as Results shows them: a topic's kinds when it has a topic, otherwise the calendar
+ * item's source. Topic kinds win where a key is in both (`news`, `manual`); an unknown key is shown as it is.
+ */
+export const sourceLabel = (k: string): string =>
+  TOPIC_SOURCE_LABEL[k] ?? (CALENDAR_SOURCE_LABEL as Record<string, string>)[k] ?? (k === "unknown" ? "Unknown" : k);

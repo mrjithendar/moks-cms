@@ -24,12 +24,11 @@ import {
   type WindowKey,
 } from "@/lib/editorial/feedback";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
+import { sourceLabel } from "@/lib/editorial/source-labels";
 
 export const metadata = { title: "Editorial results" };
 export const dynamic = "force-dynamic";
 
-const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword", discovery: "Discovery", manual: "Added by a person", calendar: "From the calendar", git: "Pushed from Git", unknown: "Unknown" };
-const sourceLabel = (k: string) => SOURCE_LABEL[k] ?? k;
 const categoryLabel = (k: string) => (k === "none" ? "No category" : k);
 const AGREEMENT_WORDS = { good: "Good", weak: "Weak", none: "None" } as const;
 
