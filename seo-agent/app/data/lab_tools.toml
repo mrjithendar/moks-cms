@@ -15,7 +15,21 @@
 # `terraform fmt` or `helm template` of a local chart work, `terraform init`/`plan` against real providers do not.
 
 # Commands from the image's Ubuntu packages (the apt-get line in Dockerfile.lab). bash and coreutils are always there.
-base_commands = ["curl", "jq", "openssl", "ssh", "ssh-keygen", "sshd", "python3"]
+# KAN-92 added the Linux basics articles use most: shell and text, archives, data, network, debugging and build tools.
+base_commands = [
+  "curl", "jq", "openssl", "ssh", "ssh-keygen", "sshd", "python3",
+  "zsh", "less", "file", "tree", "rsync", "zip", "unzip", "xz", "zstd", "bzip2",
+  "yq", "xmlstarlet", "sqlite3", "rg", "fdfind",
+  "wget", "dig", "ip", "ss", "ping", "traceroute", "mtr", "nc", "socat", "nmap", "tcpdump",
+  "htop", "lsof", "strace", "ltrace", "gdb", "iostat", "ps",
+  "git", "make", "gcc", "g++", "clang", "cmake", "node", "npm", "go",
+  "shellcheck", "shfmt", "iptables", "nft",
+  "pip", "pytest", "ruff",
+]
+
+# Python modules `python3` can import (the base set, seo-agent/lab/python-base.txt, installed with hashes). CI checks
+# each imports in the built image, and the writer is told about them.
+python_modules = ["requests", "httpx", "pydantic", "yaml", "pytest", "rich"]
 
 [tools.kubectl]
 version = "v1.32.3"

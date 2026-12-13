@@ -233,6 +233,10 @@ jobs:
           --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
         run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+      - name: Lab image size (fails only over the LAB_IMAGE_MAX_MB repository variable, if set)
+        env:
+          LAB_IMAGE_MAX_MB: ${{ vars.LAB_IMAGE_MAX_MB }}
+        run: seo-agent/scripts/lab-image-size.sh moks-cms-lab:ci
 
   # The web app's test suite split over 4 shards so tests finish alongside `check` and `seo-agent` (~2 min instead of ~4 min).
   # Keep the shard count in step with TEST_SHARDS in `scope`.
@@ -659,6 +663,10 @@ jobs:
           -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
       - name: Smoke-test the lab image
         run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner'"
+      - name: Lab image size (fails only over the LAB_IMAGE_MAX_MB repository variable, if set)
+        env:
+          LAB_IMAGE_MAX_MB: ${{ vars.LAB_IMAGE_MAX_MB }}
+        run: seo-agent/scripts/lab-image-size.sh "$LAB_IMAGE:$PR_TAG-$ARCH"
       - name: Push lab build
         run: |
           set -euo pipefail

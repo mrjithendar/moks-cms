@@ -30,7 +30,8 @@ from pathlib import Path
 
 CATALOGUE = Path(__file__).resolve().parent.parent / "data" / "lab_tools.toml"
 ARCHES = ("amd64", "arm64")
-_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._+-]*$")  # + for g++
+_MODULE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -54,6 +55,7 @@ class LabTool:
 class Catalogue:
     base_commands: tuple[str, ...]
     tools: tuple[LabTool, ...]
+    python_modules: tuple[str, ...] = ()
 
     def commands(self) -> list[str]:
         """Every command the sandbox has besides bash and coreutils, in the list's order."""
@@ -61,7 +63,10 @@ class Catalogue:
 
     def describe(self) -> str:
         """For the writer and the run log: "bash, coreutils, curl, …, kubectl v1.32.3, terraform 1.17.3"."""
-        return ", ".join(["bash", "coreutils", *self.base_commands, *(f"{t.name} {t.version}" for t in self.tools)])
+        commands = ", ".join(["bash", "coreutils", *self.base_commands, *(f"{t.name} {t.version}" for t in self.tools)])
+        if not self.python_modules:
+            return commands
+        return f"{commands}; python3 can import {', '.join(self.python_modules)}"
 
 
 def load(path: Path = CATALOGUE) -> Catalogue:
@@ -71,6 +76,9 @@ def load(path: Path = CATALOGUE) -> Catalogue:
     base = raw.get("base_commands") or []
     if not isinstance(base, list) or not all(isinstance(c, str) and _NAME_RE.match(c) for c in base):
         raise ValueError(f"{path.name}: base_commands must be a list of command names")
+    modules = raw.get("python_modules") or []
+    if not isinstance(modules, list) or not all(isinstance(m, str) and _MODULE_RE.match(m) for m in modules):
+        raise ValueError(f"{path.name}: python_modules must be a list of importable module names")
     tools: list[LabTool] = []
     for name, t in (raw.get("tools") or {}).items():
         where = f"{path.name} [tools.{name}]"
@@ -95,7 +103,7 @@ def load(path: Path = CATALOGUE) -> Catalogue:
         if archive != bool(member):
             raise ValueError(f"{where}: member is needed for a .tar.gz or .zip download, and only then")
         tools.append(LabTool(name=name, version=t["version"], check=t["check"], url=t["url"], sha256=dict(sha), member=member))
-    return Catalogue(base_commands=tuple(base), tools=tuple(tools))
+    return Catalogue(base_commands=tuple(base), tools=tuple(tools), python_modules=tuple(modules))
 
 
 @cache
@@ -157,8 +165,13 @@ def install(cat: Catalogue, arch: str, dest: Path, download: Callable[[str], byt
 
 
 def check(cat: Catalogue) -> list[str]:
-    """Every base command is on PATH and every tool's check prints its listed version. Returns the problems."""
+    """Every base command is on PATH, every Python module imports with the `python3` on PATH, and every tool's check
+    prints its listed version. Returns the problems."""
     problems = [f"{c}: not on PATH" for c in ["bash", *cat.base_commands] if shutil.which(c) is None]
+    for m in cat.python_modules:
+        p = subprocess.run(["python3", "-c", f"import {m}"], capture_output=True, text=True, timeout=60, check=False)  # noqa: S603, S607
+        if p.returncode != 0:
+            problems.append(f"python module {m}: does not import: {(p.stderr or '').strip()[-200:]}")
     for t in cat.tools:
         try:
             p = subprocess.run(shlex.split(t.check), capture_output=True, text=True, timeout=30, check=False)  # noqa: S603

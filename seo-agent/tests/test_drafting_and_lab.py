@@ -21,6 +21,7 @@ from app.execution.lab import (
     strip_verify_fence_attrs,
     validate_k3s_ro_command,
 )
+from app.execution.lab_tools import catalogue as lab_tools_catalogue
 from app.flows.draft_topic import DraftTopicFlow
 from app.index import MemoryRetriever
 from app.moks_rag import RagChunk
@@ -413,8 +414,7 @@ async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: p
     messages = [r.getMessage() for r in caplog.records if getattr(r, "event", None) == "lab_nothing_marked"]
     assert messages == [
         "Lab verification ran nothing: the writer marked no command for the lab (2 shell blocks in the draft, none marked). "
-        "It marks only safe commands the lab can run: self-contained commands using bash, coreutils, curl, jq, openssl, ssh, ssh-keygen, sshd, "
-        "python3, kubectl v1.32.3, helm v3.17.2, terraform 1.17.3, tofu 1.13.11, or read-only kubectl, without internet access"
+        f"It marks only safe commands the lab can run: self-contained commands using {lab_tools_catalogue().describe()}; or read-only kubectl, without internet access"
     ]
     assert flow.state.document["fact_check_flags"] == []
 

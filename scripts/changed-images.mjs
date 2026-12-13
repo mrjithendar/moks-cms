@@ -30,7 +30,7 @@ const NEITHER = [
   /^scripts\/(build-alerts\.py|check-conflict-copies\.sh|rollout-update\.py)$/,
   /^scripts\/tests\//,
 ];
-const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/];
+const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/, /^seo-agent\/lab\//];
 const LAB_SHARED = [
   /^seo-agent\/app\/lab_runner\.py$/,
   /^seo-agent\/app\/execution\/(lab|lab_tools|jobs|kube)\.py$/,
