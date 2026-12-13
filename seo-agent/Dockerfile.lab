@@ -67,6 +67,10 @@ RUN groupadd --gid 10001 lab && useradd --uid 10001 --gid lab --no-create-home -
 WORKDIR /srv
 COPY app/lab_runner.py /srv/app/lab_runner.py
 COPY app/execution/lab.py /srv/app/execution/lab.py
+# The container-build sidecar's docker/podman shim (D-239): on PATH only in runs that have the sidecar.
+COPY app/execution/lab_build.py /srv/app/execution/lab_build.py
+COPY lab/docker-build /opt/lab-build/bin/docker
+RUN ln -s docker /opt/lab-build/bin/podman
 COPY app/execution/jobs.py /srv/app/execution/jobs.py
 COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py
