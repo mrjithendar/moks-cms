@@ -50,6 +50,7 @@ check = "terraform version"
 url = "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_{arch}.zip"
 member = "terraform"
 sha256 = { amd64 = "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510", arm64 = "f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db" }
+fallbacks = ["tofu"]  # same command line (D-225); only used if terraform is ever served from the cache
 
 [tools.tofu]
 version = "1.13.11"
@@ -57,3 +58,24 @@ check = "tofu version"
 url = "https://github.com/opentofu/opentofu/releases/download/v{version}/tofu_{version}_linux_{arch}.tar.gz"
 member = "tofu"
 sha256 = { amd64 = "a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44", arm64 = "f161e2190a1b1c743748bc73acb2a0d9f139e01334d10fbf5213ced0cf7484aa" }
+
+# --- Installed when a command needs them (D-225, KAN-93) -----------------------------------------------------------
+# `install = "cache"`: not in the image. A lab run whose command uses the tool fetches it from the in-cluster tool cache
+# (app/tool_cache.py, SEO_LAB_TOOL_CACHE_URL), which downloads only this URL and checks the sha256; the run checks it
+# again. With the cache off, the writer is not offered these tools. `fallbacks` (drop-in only) run in the tool's place
+# when it cannot be installed, and the draft gets a warning naming the fallback.
+
+[tools.kustomize]
+version = "v5.8.3"
+check = "kustomize version"
+url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F{version}/kustomize_{version}_linux_{arch}.tar.gz"
+member = "kustomize"
+sha256 = { amd64 = "cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61", arm64 = "9867b76482cfc6d25b546abc1d2b5a32bd137505aba640649b4b378f64f6d68f" }
+install = "cache"
+
+[tools.sops]
+version = "3.13.3"
+check = "sops --version"
+url = "https://github.com/getsops/sops/releases/download/v{version}/sops-v{version}.linux.{arch}"
+sha256 = { amd64 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b", arm64 = "53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77" }
+install = "cache"

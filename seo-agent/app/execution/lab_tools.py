@@ -5,6 +5,10 @@ Standard library only, and no imports from the rest of the app: the lab image ru
 
     python3 app/execution/lab_tools.py install --arch amd64 --dest /usr/local/bin   # Dockerfile.lab
     python3 app/execution/lab_tools.py check                                        # CI's lab image smoke test
+
+A tool with `install = "cache"` is not built into the image (D-225, KAN-93): a lab run that needs it fetches it from the
+in-cluster tool cache (app/tool_cache.py), which downloads only the URLs on this list and checks every sha256. The lab
+runner checks the sha256 again before it runs anything.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import os
 import re
 import shlex
 import shutil
@@ -33,6 +38,9 @@ ARCHES = ("amd64", "arm64")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._+-]*$")  # + for g++
 _MODULE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+INSTALLS = ("image", "cache")
+# How safe it is to run a fallback in a tool's place: drop-in (same command line, e.g. tofu for terraform) or none.
+COMPATS = ("drop-in", "none")
 
 
 @dataclass(frozen=True)
@@ -43,6 +51,9 @@ class LabTool:
     url: str
     sha256: dict[str, str]
     member: str = ""
+    install: str = "image"
+    fallbacks: tuple[str, ...] = ()
+    compat: str = "none"
 
     def url_for(self, arch: str) -> str:
         return self.url.format(version=self.version, arch=arch)
@@ -57,13 +68,25 @@ class Catalogue:
     tools: tuple[LabTool, ...]
     python_modules: tuple[str, ...] = ()
 
-    def commands(self) -> list[str]:
-        """Every command the sandbox has besides bash and coreutils, in the list's order."""
-        return [*self.base_commands, *(t.name for t in self.tools)]
+    def image_tools(self) -> tuple[LabTool, ...]:
+        return tuple(t for t in self.tools if t.install == "image")
 
-    def describe(self) -> str:
-        """For the writer and the run log: "bash, coreutils, curl, …, kubectl v1.32.3, terraform 1.17.3"."""
-        commands = ", ".join(["bash", "coreutils", *self.base_commands, *(f"{t.name} {t.version}" for t in self.tools)])
+    def cache_tools(self) -> tuple[LabTool, ...]:
+        return tuple(t for t in self.tools if t.install == "cache")
+
+    def tool(self, name: str) -> LabTool | None:
+        return next((t for t in self.tools if t.name == name), None)
+
+    def commands(self) -> list[str]:
+        """Every command the sandbox has besides bash and coreutils, in the list's order (image tools only)."""
+        return [*self.base_commands, *(t.name for t in self.image_tools())]
+
+    def describe(self, cache_on: bool = False) -> str:
+        """For the writer and the run log: "bash, coreutils, curl, …, kubectl v1.32.3, terraform 1.17.3". With the tool
+        cache on, also the tools a run installs when a command needs them."""
+        commands = ", ".join(["bash", "coreutils", *self.base_commands, *(f"{t.name} {t.version}" for t in self.image_tools())])
+        if cache_on and self.cache_tools():
+            commands += "; installed when a command needs them: " + ", ".join(f"{t.name} {t.version}" for t in self.cache_tools())
         if not self.python_modules:
             return commands
         return f"{commands}; python3 can import {', '.join(self.python_modules)}"
@@ -102,7 +125,28 @@ def load(path: Path = CATALOGUE) -> Catalogue:
         archive = t["url"].endswith((".tar.gz", ".tgz", ".zip"))
         if archive != bool(member):
             raise ValueError(f"{where}: member is needed for a .tar.gz or .zip download, and only then")
-        tools.append(LabTool(name=name, version=t["version"], check=t["check"], url=t["url"], sha256=dict(sha), member=member))
+        install = t.get("install", "image")
+        if install not in INSTALLS:
+            raise ValueError(f"{where}: install must be one of {', '.join(INSTALLS)}")
+        fallbacks = t.get("fallbacks", [])
+        if not isinstance(fallbacks, list) or not all(isinstance(f, str) and f != name for f in fallbacks):
+            raise ValueError(f"{where}: fallbacks must be a list of other tools on this list")
+        compat = t.get("compat", "drop-in" if fallbacks else "none")
+        if compat not in COMPATS:
+            raise ValueError(f"{where}: compat must be one of {', '.join(COMPATS)}")
+        if fallbacks and compat != "drop-in":
+            raise ValueError(f"{where}: fallbacks are run in the tool's place, so compat must be drop-in")
+        tools.append(
+            LabTool(
+                name=name, version=t["version"], check=t["check"], url=t["url"], sha256=dict(sha), member=member,
+                install=install, fallbacks=tuple(fallbacks), compat=compat,
+            )
+        )
+    names = {t.name for t in tools}
+    for t in tools:
+        unknown = [f for f in t.fallbacks if f not in names]
+        if unknown:
+            raise ValueError(f"{path.name} [tools.{t.name}]: fallbacks {', '.join(unknown)} are not on the list")
     return Catalogue(base_commands=tuple(base), tools=tuple(tools), python_modules=tuple(modules))
 
 
@@ -157,8 +201,58 @@ def install(cat: Catalogue, arch: str, dest: Path, download: Callable[[str], byt
     if arch not in ARCHES:
         raise ValueError(f"architecture {arch!r} is not one of {', '.join(ARCHES)}")
     dest.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(max_workers=max(1, len(cat.tools))) as ex:
-        return list(ex.map(lambda t: install_tool(t, arch, dest, download), cat.tools))
+    tools = cat.image_tools()  # cache tools are fetched by the lab run that needs them (D-225)
+    with ThreadPoolExecutor(max_workers=max(1, len(tools))) as ex:
+        return list(ex.map(lambda t: install_tool(t, arch, dest, download), tools))
+
+
+# --- Installing at run time from the tool cache (lab_runner, D-225) ----------------------------------------------
+
+# Words that start a command in a shell line: after a pipe, `&&`, `||`, `;`, a newline or `(`, `$(` or a backtick.
+_SPLIT_RE = re.compile(r"\|\||&&|[|;&\n(]|\$\(|`")
+_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_PREFIX_WORDS = frozenset({"sudo", "time", "env", "exec", "command", "nohup", "xargs", "watch", "timeout", "then", "do", "else", "!", "{"})
+
+
+def commands_in(command: str) -> list[str]:
+    """The command names a shell line runs, in order and without repeats: `aws s3 ls | jq .` → ["aws", "jq"]. A
+    best-effort scan; a command it misses still gets one more try after bash reports it missing (exit 127)."""
+    found: dict[str, None] = {}
+    for part in _SPLIT_RE.split(command or ""):
+        try:
+            words = shlex.split(part, comments=True)
+        except ValueError:
+            words = part.split()
+        for w in words:
+            if _ASSIGN_RE.match(w) or w in _PREFIX_WORDS or w.startswith("-") or w.isdigit():
+                continue
+            name = w.rsplit("/", 1)[-1]
+            if _NAME_RE.match(name):
+                found[name] = None
+            break
+    return list(found)
+
+
+def cache_url_for(cache: str, tool: LabTool, arch: str) -> str:
+    return f"{cache.rstrip('/')}/tools/{tool.name}/{tool.version}/{arch}"
+
+
+def _download_from(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=int(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 60)) as r:  # noqa: S310 - the cache's in-cluster URL
+        return r.read()
+
+
+def fetch_from_cache(tool: LabTool, arch: str, cache: str, dest: Path, download: Callable[[str], bytes] = _download_from) -> Path:
+    """Fetch one cache tool for this run into `dest`. Refuses a file whose sha256 is not the list's, wherever it came from."""
+    data = download(cache_url_for(cache, tool, arch))
+    got = hashlib.sha256(data).hexdigest()
+    if got != tool.sha256[arch]:
+        raise RuntimeError(f"{tool.name} {tool.version} ({arch}) from the tool cache has sha256 {got}, the list says {tool.sha256[arch]}")
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / tool.name
+    target.write_bytes(_binary(data, tool.url_for(arch), tool.member_for(arch)))
+    target.chmod(0o755)
+    return target
 
 
 # --- Checking the built image (CI) ---------------------------------------------------------------------------------
@@ -172,7 +266,7 @@ def check(cat: Catalogue) -> list[str]:
         p = subprocess.run(["python3", "-c", f"import {m}"], capture_output=True, text=True, timeout=60, check=False)  # noqa: S603, S607
         if p.returncode != 0:
             problems.append(f"python module {m}: does not import: {(p.stderr or '').strip()[-200:]}")
-    for t in cat.tools:
+    for t in cat.image_tools():
         try:
             p = subprocess.run(shlex.split(t.check), capture_output=True, text=True, timeout=30, check=False)  # noqa: S603
         except (OSError, subprocess.TimeoutExpired) as e:
