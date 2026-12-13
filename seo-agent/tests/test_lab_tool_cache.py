@@ -455,11 +455,11 @@ def test_downloads_are_streamed_to_disk_in_pieces(tmp_path: Path, monkeypatch: p
     cat = _cat(tmp_path, extra=f'\n[tools.bigtool]\nversion = "1.0.0"\ncheck = "bigtool --version"\nurl = "https://example.test/bigtool_{{version}}_{{arch}}"\nsha256 = {{ amd64 = "{sha}", arm64 = "{sha}" }}\ninstall = "cache"\n')
     responses: list[_Chunky] = []
 
-    def fake_urlopen(url, timeout=0):  # type: ignore[no-untyped-def]
+    def fake_open(url, attempt):  # type: ignore[no-untyped-def]
         responses.append(_Chunky(size))
         return responses[-1]
 
-    monkeypatch.setattr(lt.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(lt, "_open", fake_open)
     tool = cat.tool("bigtool")
     assert tool is not None
     assert install_tool(tool, "amd64", tmp_path / "bin").stat().st_size == size  # the CI check's path
@@ -485,3 +485,45 @@ def test_the_cache_counts_what_it_serves_for_prometheus(cache_server) -> None:
     assert 'lab_tool_cache_events_total{event="tool_cache_served",tool="faketool",source="cache"}' in text
     assert 'lab_tool_cache_events_total{event="tool_cache_refused",tool="",source=""}' in text
     assert "made-up-tool" not in text and "lab_tool_cache_skipped_files 0" in text
+
+
+def test_each_download_try_goes_to_the_next_address_with_a_short_handshake_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    import app.execution.lab_tools as lt
+
+    addrs = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ("192.0.2.1", "192.0.2.2", "192.0.2.1")]
+    tries: list[tuple[str, float]] = []
+
+    def fake_connect(address, timeout=None):  # type: ignore[no-untyped-def]
+        tries.append((address[0], timeout))
+        raise TimeoutError("handshake stalled")
+
+    monkeypatch.setattr(lt.socket, "getaddrinfo", lambda *a, **k: addrs)
+    monkeypatch.setattr(lt.socket, "create_connection", fake_connect)
+    monkeypatch.setattr(lt.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lt, "CONNECT_TIMEOUT_S", 15.0)
+    with pytest.raises(RuntimeError, match="after 3 attempts"):
+        lt._download_to("https://cdn.example.test/tool.tgz", io.BytesIO(), attempts=3)
+    assert [ip for ip, _ in tries] == ["192.0.2.1", "192.0.2.2", "192.0.2.1"]  # duplicates dropped, then round robin
+    assert all(t == 15.0 for _, t in tries)
+
+
+def test_a_download_retries_up_to_the_attempts_setting_with_a_short_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.execution.lab_tools as lt
+
+    seen: list[int] = []
+    pauses: list[float] = []
+
+    def fake_open(url, attempt):  # type: ignore[no-untyped-def]
+        seen.append(attempt)
+        if attempt < 4:
+            raise TimeoutError("handshake stalled")
+        return io.BytesIO(b"tool")
+
+    monkeypatch.setattr(lt, "_open", fake_open)
+    monkeypatch.setattr(lt.time, "sleep", pauses.append)
+    monkeypatch.setattr(lt, "ATTEMPTS", 6)
+    out = io.BytesIO()
+    assert lt._download_to("https://cdn.example.test/tool", out) == hashlib.sha256(b"tool").hexdigest()
+    assert (seen, out.getvalue(), pauses) == ([0, 1, 2, 3, 4], b"tool", [1, 2, 3, 4])
