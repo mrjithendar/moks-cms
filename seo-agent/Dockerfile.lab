@@ -72,6 +72,9 @@ COPY app/execution/lab.py /srv/app/execution/lab.py
 COPY app/execution/lab_build.py /srv/app/execution/lab_build.py
 COPY lab/docker-build /opt/lab-build/bin/docker
 RUN ln -s docker /opt/lab-build/bin/podman
+# lab.py builds the emulator sidecars from this list (D-231); the runner only reads LAB_EMULATORS.
+COPY app/execution/lab_emulators.py /srv/app/execution/lab_emulators.py
+COPY app/data/lab_emulators.toml /srv/app/data/lab_emulators.toml
 COPY app/execution/jobs.py /srv/app/execution/jobs.py
 COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py

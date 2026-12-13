@@ -212,6 +212,34 @@ def _post_callback(url: str, token: str, payload: dict[str, object]) -> None:
         resp.read()
 
 
+def wait_for_emulators(spec: str, wait_s: float, connect=None) -> tuple[list[str], list[str]]:
+    """Wait until each emulator in LAB_EMULATORS ("moto:5000,postgres:5432", D-231) accepts a connection on
+    127.0.0.1, at most `wait_s` in all. Returns (ready, errors). Emulators are native sidecars in this pod."""
+    import socket
+
+    def _try(port: int) -> bool:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return True
+        except OSError:
+            return False
+
+    connect = connect or _try
+    end = time.monotonic() + max(0.0, wait_s)
+    ready: list[str] = []
+    errors: list[str] = []
+    for item in [x for x in (spec or "").split(",") if x.strip()]:
+        name, _, port = item.strip().partition(":")
+        while not connect(int(port)):
+            if time.monotonic() >= end:
+                errors.append(f"{name} did not answer on port {port} within {int(wait_s)}s")
+                break
+            time.sleep(0.5)
+        else:
+            ready.append(name)
+    return ready, errors
+
+
 def main() -> int:
     mode = os.environ.get("LAB_MODE", "sandbox").strip()
     command = os.environ.get("LAB_COMMAND", "").strip()
@@ -224,6 +252,9 @@ def main() -> int:
     # Where it ran, so the manager learns each node's CPU type for its failover (D-233).
     payload.update({"node": os.environ.get("LAB_NODE_NAME", "").strip()[:100], "arch": _arch()})
     try:
+        if mode == "sandbox" and os.environ.get("LAB_EMULATORS", "").strip():
+            ready, emu_errors = wait_for_emulators(os.environ["LAB_EMULATORS"], float(os.environ.get("LAB_EMULATOR_WAIT_SECONDS") or 60))
+            payload.update({k: v for k, v in (("emulators", ready), ("emulator_errors", emu_errors)) if v})
         if mode == "sandbox":
             # D-238: the shared emulator pool. This run's own space is made before the command and deleted after it,
             # whatever the command did; a failure is reported, never hidden and never fatal.

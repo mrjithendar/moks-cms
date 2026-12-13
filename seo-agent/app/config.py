@@ -13,6 +13,8 @@ import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 
+from .execution.lab_emulators import parse_names as parse_emulator_names
+
 # Third-party telemetry off before crewai is imported anywhere (crewai_core 1.15.30 reads these at import/first use).
 # OTEL_SDK_DISABLED is deliberately NOT set: it would also switch off this service's own OpenTelemetry tracing.
 # CREWAI_STORAGE_DIR points CrewAI's local storage at an emptyDir: nothing may write SQLite there (the flows use the
@@ -273,6 +275,13 @@ class Settings:
     lab_build_memory_limit: str = ""
     lab_build_state_size: str = ""
     lab_build_cpu_limit: str = ""
+    # D-231 (KAN-96): emulators a sandbox run may get as sidecars in its pod ("moto,postgres"; app/data/lab_emulators.toml).
+    # Empty = none: no emulator ever starts. CPU/memory per emulator (requests = limits; empty = not set) and how many
+    # runs may have emulators at once (0 = no limit of its own) are the owner's to set.
+    lab_emulators: tuple[str, ...] = ()
+    lab_emulator_cpu: str = ""
+    lab_emulator_memory: str = ""
+    lab_emulator_max_runs: int = 0
     require_grounding_sources: bool = False
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
@@ -508,6 +517,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_build_memory_limit=env.get("SEO_LAB_BUILD_MEMORY_LIMIT", "").strip(),
         lab_build_state_size=env.get("SEO_LAB_BUILD_STATE_SIZE", "").strip(),
         lab_build_cpu_limit=env.get("SEO_LAB_BUILD_CPU_LIMIT", "").strip(),
+        lab_emulators=tuple(parse_emulator_names(env.get("SEO_LAB_EMULATORS", ""))),
+        lab_emulator_cpu=env.get("SEO_LAB_EMULATOR_CPU", "").strip(),
+        lab_emulator_memory=env.get("SEO_LAB_EMULATOR_MEMORY", "").strip(),
+        lab_emulator_max_runs=max(0, _int("SEO_LAB_EMULATOR_MAX_RUNS", Settings.lab_emulator_max_runs, env)),
         require_grounding_sources=_bool("SEO_REQUIRE_GROUNDING_SOURCES", False, env),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),

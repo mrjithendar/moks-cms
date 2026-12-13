@@ -173,6 +173,7 @@ class LabRunBody(BaseModel):
     command: str = Field(min_length=1, max_length=2000)
     capture: CaptureMode = "none"
     run_hint: str = Field(default="", max_length=60)
+    emulators: list[str] = Field(default_factory=list, max_length=10)  # D-231: the writer's emulators="…" tag
 
 
 class Decision(BaseModel):
@@ -532,6 +533,10 @@ async def _start_execution(c: Container) -> None:
                 tool_cache_wake_s=s.lab_tool_cache_wake_s,
                 build_sidecar=BuildSidecar(image=s.lab_build_image, memory_limit=s.lab_build_memory_limit, state_size=s.lab_build_state_size, cpu_limit=s.lab_build_cpu_limit),
                 pool_emulators=s.lab_pool_emulators,
+                emulators_enabled=s.lab_emulators,
+                emulator_cpu=s.lab_emulator_cpu,
+                emulator_memory=s.lab_emulator_memory,
+                emulator_max_runs=s.lab_emulator_max_runs,
             )
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace})
         except Exception as e:
@@ -938,7 +943,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         if c.lab is None:
             raise HTTPException(503, "ephemeral lab verification is not configured")
         try:
-            return await c.lab.run(mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint)
+            return await c.lab.run(mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint, emulators=body.emulators)
         except LabValidationError as e:
             raise HTTPException(422, str(e)) from e
 
