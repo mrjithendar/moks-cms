@@ -406,7 +406,9 @@ def cache_url_for(cache: str, tool: LabTool, arch: str) -> str:
 
 class CacheSkipped(RuntimeError):
     """The tool cache is skipping this tool for now: its last upstream download failed (D-229). Trying again in this
-    run would only fail the same way, so the runner goes straight to the tool's fallbacks."""
+    run would only fail the same way, so the runner goes straight to the tool's fallbacks. Only a 503 that carries the
+    cache's `X-Lab-Tool-Cache: skipped` header counts: a 503 from the mesh (the cache pod being replaced, "no healthy
+    upstream") is an ordinary failure that gets the normal retries (D-246)."""
 
 
 
@@ -420,7 +422,7 @@ def _stream_from(url: str, out: IO[bytes]) -> str:
                 h.update(chunk)
                 out.write(chunk)
     except urllib.error.HTTPError as e:
-        if e.code == 503:
+        if e.code == 503 and (e.headers.get("X-Lab-Tool-Cache") or "").strip().lower() == "skipped":  # the cache's own skip, not a mesh 503
             raise CacheSkipped(e.read().decode(errors="replace").strip()[:200] or "the tool cache is skipping this tool") from e
         raise
     return h.hexdigest()

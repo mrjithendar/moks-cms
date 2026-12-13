@@ -325,7 +325,7 @@ def test_a_skipped_tool_goes_straight_to_its_fallback_without_retries(tmp_path: 
         assert e.value.code == 502  # the first failure is a real try
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(f"{url}/tools/faketool/1.0.0/amd64")  # noqa: S310 - a local test server
-        assert e.value.code == 503
+        assert e.value.code == 503 and e.value.headers["X-Lab-Tool-Cache"] == "skipped"  # marks the cache's own skip
         with urllib.request.urlopen(f"{url}/skipped") as r:  # noqa: S310 - a local test server
             assert "faketool/1.0.0/amd64" in r.read().decode()
         (tmp_path / "scratch").mkdir()
@@ -335,6 +335,52 @@ def test_a_skipped_tool_goes_straight_to_its_fallback_without_retries(tmp_path: 
         assert report["fallbacks"] == ["faketool → alttool 2.0.0"]
         assert report["install_errors"][0].startswith("faketool 1.0.0: skipped by the tool cache: faketool 1.0.0 (amd64) is skipped")
         assert [c for c in calls if "faketool" in c] == ["https://example.test/faketool_1.0.0_amd64.tar.gz"]  # no retries upstream
+    finally:
+        server.shutdown()
+
+
+def test_the_caches_own_503_counts_as_skipped(tmp_path: Path) -> None:
+    from app.execution.lab_tools import CacheSkipped
+
+    cat = _cat(tmp_path)
+    cache = ToolCache(cat, tmp_path / "store", download=_downloads([], fail={"faketool"}), skip_s=600)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(cache))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    tool = cat.tool("faketool")
+    try:
+        with pytest.raises(urllib.error.HTTPError):
+            fetch_from_cache(tool, "amd64", url, tmp_path / "tools")  # type: ignore[arg-type]  # the first failure: a 502
+        with pytest.raises(CacheSkipped, match="is skipped"):
+            fetch_from_cache(tool, "amd64", url, tmp_path / "tools")  # type: ignore[arg-type]
+    finally:
+        server.shutdown()
+
+
+def test_a_mesh_503_is_retried_not_counted_as_skipped(tmp_path: Path) -> None:
+    from http.server import BaseHTTPRequestHandler
+
+    hits: list[str] = []
+
+    class Mesh(BaseHTTPRequestHandler):  # the mesh while the cache pod is replaced, then the cache again
+        def log_message(self, *a: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            hits.append(self.path)
+            body = b"no healthy upstream" if len(hits) < 3 else FAKE
+            self.send_response(503 if len(hits) < 3 else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Mesh)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        inst = Installer(_cat(tmp_path), url, "amd64", tmp_path / "tools", attempts=3)
+        assert inst.need(["faketool"]) == ["faketool"]
+        assert len(hits) == 3 and inst.installed == ["faketool 1.0.0"] and inst.fallbacks == [] and inst.errors == []
     finally:
         server.shutdown()
 
