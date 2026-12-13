@@ -127,6 +127,16 @@ def missing_commands(exit_code: int, stderr: str) -> list[str]:
     return list(dict.fromkeys(m.group("cmd") for m in _NOT_FOUND_RE.finditer(stderr or "")))
 
 
+# The kernel's words (EROFS) when a command writes where the lab pod cannot: its root filesystem is read-only.
+_READ_ONLY_RE = re.compile(r"read-only file system", re.I)
+
+
+def read_only_failure(exit_code: int, stderr: str) -> bool:
+    """A failed run that tried to write outside the lab's writable folders (D-195). Not a fact about the article: the
+    command may be right on a reader's machine (`/etc/...`, `/usr/local/...`); the lab only cannot check it."""
+    return exit_code != 0 and bool(_READ_ONLY_RE.search(stderr or ""))
+
+
 def redact_terminal_output(text: str) -> str:
     """Redact emails, secrets, JWTs, bearer tokens and private IPs before persisting text or rendering PNG/GIF."""
     s = redact(text or "")

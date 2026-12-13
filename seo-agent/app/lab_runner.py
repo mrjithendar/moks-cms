@@ -22,12 +22,19 @@ from app.execution.lab import LabValidationError, redact_terminal_output, valida
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 
 
-def _run_command(mode: str, command: str, timeout_s: int) -> tuple[int, str, str]:
+# The lab pod's root filesystem is read-only; only /tmp (an emptyDir) can be written. A sandbox command starts in a
+# fresh, empty folder there, as a reader would run it: before D-195 it started in the image's WORKDIR /srv, and an
+# article's `mkdir -p skills/...` failed with "Read-only file system" (KAN-35).
+SCRATCH_ROOT = "/tmp"  # noqa: S108 - the pod's emptyDir
+
+
+def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT) -> tuple[int, str, str]:
     if mode == "k3s-ro":
         argv = validate_k3s_ro_command(command)
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     else:
-        proc = subprocess.run(["/bin/bash", "-lc", command], capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
+        with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work:
+            proc = subprocess.run(["/bin/bash", "-lc", command], cwd=work, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 

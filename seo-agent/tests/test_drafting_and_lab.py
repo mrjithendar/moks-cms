@@ -454,6 +454,38 @@ async def test_a_tool_the_lab_lacks_is_a_warning_not_a_fact_check_error(web: Fak
     assert done[0].missing_tools == ["terraform"]
 
 
+def test_a_sandbox_command_runs_in_its_own_empty_writable_folder(tmp_path) -> None:
+    """KAN-35: the lab started commands in /srv on a read-only root, so `mkdir -p skills/...` failed (D-195)."""
+    from app.lab_runner import _run_command
+
+    cmd = "mkdir -p skills/demo && echo x > skills/demo/SKILL.md && cat skills/demo/SKILL.md && ls -A . && pwd"
+    rc, out, err = _run_command("sandbox", cmd, 10, scratch_root=str(tmp_path))
+    assert (rc, err) == (0, "")
+    lines = out.splitlines()
+    assert lines[:2] == ["x", "skills"]  # the file written, and the only entry of a folder that started empty
+    assert lines[2].startswith(str(tmp_path / "work-"))
+    rc, out, _ = _run_command("sandbox", "ls -A", 10, scratch_root=str(tmp_path))
+    assert (rc, out) == (0, "")  # nothing kept from the previous command
+    assert list(tmp_path.iterdir()) == []  # every folder removed after its command
+
+
+async def test_a_command_the_lab_cannot_write_for_is_a_warning_not_a_fact_check_error(web: FakeWebApp) -> None:
+    """KAN-35: "mkdir: Read-only file system" failed "Vendor-Neutral AI Coding Harness" at validation with 1 error."""
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command.startswith("sshd"):
+            return {"exit_code": 1, "stdout": "", "stderr": "mkdir: cannot create directory '/etc/ssh/x': Read-only file system\n", "media_mime": None, "media_b64": None}
+        return {"exit_code": 1, "stdout": "", "stderr": "ssh-keygen: key.pub: No such file or directory\n", "media_mime": None, "media_b64": None}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify_and_capture()
+    assert [(f["claim"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
+        ("sshd -t", "warning"),
+        ("ssh-keygen -l -f key.pub", "error"),  # a real failure of the command is still an error
+    ]
+    assert flow.state.document["fact_check_flags"][0]["reason"].startswith("Not verified: the command writes outside the lab's writable folder")
+
+
 async def test_a_lab_pod_that_never_answers_is_a_warning(web: FakeWebApp) -> None:
     async def lab(blk: Any) -> dict[str, Any]:
         return {"exit_code": 124, "stdout": "", "stderr": "ephemeral lab job timed out after 45s", "media_mime": None, "media_b64": None, "timed_out": True}
