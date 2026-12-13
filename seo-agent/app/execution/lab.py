@@ -17,6 +17,7 @@ import copy
 import functools
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlsplit
 
 from ..tools import redact
 from .lab_build import BuildSidecar, add_build_sidecar, needs_build
@@ -60,6 +62,25 @@ LAB_STARTER_LABEL = "seo-agent/lab-starter"
 _LABEL_VALUE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")
 
 _LAB_RUN_TOKEN_CONTEXT = b"seo-agent/internal/lab/run v1"
+
+
+def starter_callback_base(service_base_url: str, pod_ip: str) -> str:
+    """The base URL a lab Job calls back to (D-252): this pod's own IP when POD_IP is set, else the Service URL.
+
+    During a rolling update both seo-agent pods are Ready, so a callback through the Service may reach the pod that
+    did not start the run; that pod does not know the run's token and answers 401. The port is the Service URL's
+    (8080 when it names none). An IPv6 address is bracketed. A POD_IP that is not an IP address is ignored."""
+    service_base_url = service_base_url.rstrip("/")
+    try:
+        ip = ipaddress.ip_address(pod_ip.strip())
+    except ValueError:
+        return service_base_url
+    try:
+        port = urlsplit(service_base_url).port or 8080
+    except ValueError:
+        port = 8080
+    host = f"[{ip}]" if ip.version == 6 else str(ip)
+    return f"http://{host}:{port}"
 
 
 class LabUnavailable(Exception):
@@ -418,6 +439,7 @@ class LabManager:
         research_max_turns: int = 0,
         research_timeout_s: int = 0,
         starter: str | None = None,
+        pod_ip: str | None = None,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -428,7 +450,11 @@ class LabManager:
         self.starter = pod if _LABEL_VALUE.match(pod) else ""
         self.sandbox_template = load_template_lab(sandbox_template_path) if sandbox_template_path else None
         self.k3s_ro_template = load_template_lab(k3s_ro_template_path) if k3s_ro_template_path else None
-        self.callback_base_url = callback_base_url.rstrip("/")
+        # D-252: callbacks and the research MCP go to this pod (POD_IP, downward API), not the Service, so a run
+        # started by the old pod in a rolling update never reaches the new pod. No POD_IP = the Service URL.
+        self.service_base_url = callback_base_url.rstrip("/")
+        ip = os.environ.get("POD_IP", "") if pod_ip is None else pod_ip
+        self.callback_base_url = starter_callback_base(self.service_base_url, ip) if self.service_base_url else ""
         self.timeout_s = timeout_s
         self.ttl_s = ttl_s
         self.build = build
