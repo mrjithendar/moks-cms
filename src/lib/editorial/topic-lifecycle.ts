@@ -7,6 +7,7 @@ import { candidateOf, type TopicCandidate } from "./discovery";
 import { removeFromCalendar, type CalendarDeleteResult } from "./calendar-delete";
 import type { Actor } from "../posts";
 import { istDateOf } from "../seo-intel/calendar";
+import { topicSourceKey } from "./source-labels";
 
 /**
  * Editorial → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
@@ -200,7 +201,7 @@ export function queryTopics(all: TopicRow[], q: TopicQuery) {
   const matching = all.filter(
     (t) =>
       (!text || [t.title, t.improvedTitle ?? "", ...t.keywords].join(" ").toLowerCase().includes(text)) &&
-      (!q.source || t.sources.some((s) => s.kind === q.source)) &&
+      (!q.source || t.sources.some((s) => topicSourceKey(s) === q.source)) &&
       (!q.category || (t.calendar?.category ?? t.category) === q.category) &&
       (!q.from || t.firstSeenDay >= q.from) &&
       (!q.to || t.firstSeenDay <= q.to),
