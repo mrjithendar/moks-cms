@@ -1,7 +1,7 @@
 name: Mirror lab emulator images
 
 # Copies every lab emulator image in .github/lab-emulator-images.txt into GHCR (owner decision 2026-12-14: emulator
-# images only in GitHub's registry; moks-cms D-242). `skopeo copy --all --preserve-digests`: every CPU type, and the
+# images only in GitHub's registry; moks-cms D-244). `skopeo copy --all --preserve-digests`: every CPU type, and the
 # copy has the same digest as its source, so a reference is ghcr.io/mrjithendar/lab-emulators:<tag>@<source digest>.
 # Then checks each copy: digest unchanged, linux/amd64 and linux/arm64 both there. Copying an image already there
 # again is cheap (the registry already has its layers).
@@ -32,27 +32,42 @@ jobs:
       - name: Copy into GHCR and check
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: Docker Hub pulls signed in (its anonymous limit is per runner IP, shared with other users).
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
           command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
           echo "$GHCR_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "$DOCKERHUB_TOKEN" | skopeo login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin || echo "::warning::Docker Hub login failed; pulling anonymously"
+          fi
           fail=0
-          while read -r tag src; do
+          while read -r tag src only; do
             case "$tag" in ''|'#'*) continue ;; esac
             want="${src##*@}"
+            # skopeo refuses a reference with both a tag and a digest: copy by digest only (tag stripped from the last
+            # path segment, so a registry host:port is kept).
+            ref="${src%@*}"; last="${ref##*/}"; case "$last" in *:*) ref="${ref%:*}" ;; esac
+            from="docker://$ref@$want"
             dst="$DEST:$tag"
             ok=""
             for try in 1 2 3; do
-              if skopeo copy --all --preserve-digests --retry-times 3 "docker://$src" "docker://$dst"; then ok=1; break; fi
-              echo "::warning::copy $tag failed (try $try)"; sleep $((try * 20))
+              if skopeo copy --all --preserve-digests --retry-times 3 "$from" "docker://$dst" 2>err.txt; then ok=1; break; fi
+              echo "::warning::copy $tag failed (try $try): $(tail -c 400 err.txt | tr '\n' ' ')"; sleep $((try * 20))
             done
-            if [ -z "$ok" ]; then echo "::error::could not copy $src"; fail=1; continue; fi
+            if [ -z "$ok" ]; then
+              echo "::error::could not copy $src: $(tail -c 400 err.txt | tr '\n' ' ')"; fail=1
+              echo "| \`$tag\` | not copied | $(tail -c 200 err.txt | tr '\n|' '  ') |" >> rows.md; continue
+            fi
             raw=$(skopeo inspect --raw "docker://$dst")
             got="sha256:$(printf '%s' "$raw" | sha256sum | cut -d' ' -f1)"
             arches=$(printf '%s' "$raw" | jq -r '[.manifests[]? | select(.platform.os=="linux") | .platform.architecture] | unique | join(",")')
             if [ "$got" != "$want" ]; then echo "::error::$tag digest $got, source $want"; fail=1; fi
             case ",$arches," in *,amd64,*) ;; *) echo "::error::$tag has no linux/amd64 ($arches)"; fail=1 ;; esac
-            case ",$arches," in *,arm64,*) ;; *) echo "::error::$tag has no linux/arm64 ($arches)"; fail=1 ;; esac
+            if [ "${only:-}" != amd64-only ]; then  # a third column `amd64-only` allows an image without arm64 (nodes are amd64)
+              case ",$arches," in *,arm64,*) ;; *) echo "::error::$tag has no linux/arm64 ($arches)"; fail=1 ;; esac
+            fi
             echo "| \`$tag\` | \`${want:7:12}\` | $arches |" >> rows.md
           done < .github/lab-emulator-images.txt
           { echo "### Lab emulator images in $DEST"; echo; echo "| tag | digest | CPU types |"; echo "|---|---|---|"; cat rows.md; } >> "$GITHUB_STEP_SUMMARY"

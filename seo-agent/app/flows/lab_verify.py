@@ -56,7 +56,7 @@ def pool_on() -> tuple[str, ...]:
 
 
 def emulators_on() -> list[str]:
-    """The emulators lab runs may get (D-231): SEO_LAB_EMULATORS, empty = none, `all` = every one (D-242)."""
+    """The emulators lab runs may get (D-231): SEO_LAB_EMULATORS, empty = none, `all` = every one (D-244)."""
     return enabled_emulator_names(parse_emulator_names(os.environ.get("SEO_LAB_EMULATORS", "")))
 
 

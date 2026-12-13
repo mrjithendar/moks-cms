@@ -413,7 +413,7 @@ class LabManager:
         self.failover = tuple(f for f in failover if f in FAILOVER_LAYERS)
         self.build_sidecar = build_sidecar
         self.pool_emulators = pool_emulators  # D-238: empty = the shared emulator pool is off
-        # D-242: > 0 = pool Deployments scale to zero (KEDA reads demand()[<service>]); wait up to this long for a run's
+        # D-244: > 0 = pool Deployments scale to zero (KEDA reads demand()[<service>]); wait up to this long for a run's
         # pool pods to be Ready before its Job. 0 = the pool is always up: no wait.
         self.pool_wake_s = pool_wake_s
         # D-231: emulators the owner switched on (SEO_LAB_EMULATORS; empty = none), their sizing, and how many runs may
@@ -430,7 +430,7 @@ class LabManager:
         self.tool_cache_wake_s = tool_cache_wake_s
         self._http_get = http_get or _http_get
         self._wake_poll_s = wake_poll_s
-        # One key per pool Deployment too (lab-pool-opensearch…), so KEDA wakes only the ones a run needs (D-242).
+        # One key per pool Deployment too (lab-pool-opensearch…), so KEDA wakes only the ones a run needs (D-244).
         self._demand: dict[str, int] = {"tool_cache": 0, "emulator_pool": 0, **{e.service: 0 for e in POOL.values()}}
         # D-232: the research mode. research_tools(run_id, on_source) builds the run's ToolContext (app/tools).
         self.research_template = load_template_lab(research_template_path) if research_template_path else None
@@ -451,7 +451,7 @@ class LabManager:
         return await self._wait_ready(service, lambda: self._http_get(health_url), self.tool_cache_wake_s, ok=200)
 
     async def _wake_pool(self, services: list[str]) -> dict[str, Any]:
-        """Wait until each pool Deployment has a Ready pod, at most pool_wake_s (D-242). Pods, not a health URL: some
+        """Wait until each pool Deployment has a Ready pod, at most pool_wake_s (D-244). Pods, not a health URL: some
         emulators speak no HTTP (LDAP, Kafka), and through the mesh a TCP connect succeeds even with no pod."""
         results = await asyncio.gather(*(self._wait_ready(svc, functools.partial(self._pool_ready, svc), self.pool_wake_s, ok=True) for svc in services))
         return {r["service"]: {"ready": r["ready"], "waited_s": r["waited_s"]} for r in results}

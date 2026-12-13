@@ -5,6 +5,8 @@
 # (shared pool, KAN-98) name only those GHCR copies. To add or update an image: change its line here, merge, let the
 # workflow copy it, then change the reference. tests/test_lab_emulator_mirror.py checks the toml against this list.
 #
+# A third column `amd64-only` allows an image without linux/arm64 (every node is amd64); none needs it today.
+#
 # tag                     source
 moto-5.2.7                docker.io/motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
 seaweedfs-4.57            docker.io/chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
