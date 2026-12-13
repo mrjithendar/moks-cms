@@ -149,7 +149,7 @@ export function CalendarItemCard({
                   <Link className={buttonClass("secondary", "sm")} href={postPath} target="_blank" rel="noopener">View</Link>
                 )}
                 {!published && (
-                  <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={postId ? "Delete this item from the calendar? Its post is kept (a scheduled post goes back to draft)." : "Delete this item from the calendar?"} />
+                  <ApiButton url={base} method="DELETE" label="Delete" variant="ghost" confirm={postId ? "Delete this item from the calendar? Its draft post goes to the trash in Posts (you can restore it there) and its open drafts are closed. A published post is kept." : "Delete this item from the calendar?"} />
                 )}
               </div>
             )}
