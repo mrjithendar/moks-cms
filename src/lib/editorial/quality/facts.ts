@@ -259,7 +259,7 @@ async function loadDraft(db: Db, calendarId: string | null, postId: string): Pro
   const [d] = rowsOf<{ id: string; calendar_id: string | null; flags: unknown; document: unknown }>(
     await db.execute(sql`
       select id, calendar_id, flags, document from seo_drafts
-      where kind = 'new_article' and (${calendarId}::uuid is not null and calendar_id = ${calendarId}::uuid or article_id = ${postId}::uuid)
+      where kind in ('new_article', 'git_import') and (${calendarId}::uuid is not null and calendar_id = ${calendarId}::uuid or article_id = ${postId}::uuid)
       order by created_at desc limit 1`),
   );
   if (!d) return null;

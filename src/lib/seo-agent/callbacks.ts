@@ -245,7 +245,9 @@ export async function saveDraft(draftId: string, body: unknown) {
 /** POST /drafts/{id}/media — store a redacted PNG/GIF terminal capture for a draft in R2. */
 export async function storeDraftMedia(draftId: string, body: unknown) {
   const d = await ownedDraft(draftId);
-  if (!WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
+  // A Git article's row (D-201) is `superseded` from the start; its lab check stores terminal captures here too.
+  const gitLab = d.kind === "git_import";
+  if (!gitLab && !WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
   const b = parse(
     z.object({
       filename: z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/),

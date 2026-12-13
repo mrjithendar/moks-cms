@@ -47,7 +47,7 @@ async function itemRow(id: string): Promise<ItemRow> {
       select c.id, c.status, c.target_date::text as target_date, c.target_time::text as target_time,
         c.post_id, p.status as post_status, p.body as post_body,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
-          where d.id = (select id from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1)
+          where d.id = (select id from seo_drafts where calendar_id = c.id and kind in ('new_article', 'git_import') order by created_at desc limit 1)
             and ${blockingFlag}), 0) as agent_errors
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null
       where c.id = ${id} and c.status <> 'dropped'`),

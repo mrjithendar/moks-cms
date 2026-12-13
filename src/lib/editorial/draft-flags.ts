@@ -46,7 +46,7 @@ export class DraftFlagError extends Error {
 /** The draft whose notes the editor shows for a post (handoff.ts crewNotesForPost): its latest calendar new_article draft. */
 async function latestDraft(db: Db, postId: string) {
   const [d] = rowsOf<{ id: string; calendar_id: string | null; flags: unknown }>(
-    await db.execute(sql`select id, calendar_id, flags from seo_drafts where article_id = ${postId} and kind = 'new_article' and calendar_id is not null order by created_at desc limit 1`),
+    await db.execute(sql`select id, calendar_id, flags from seo_drafts where article_id = ${postId} and kind in ('new_article', 'git_import') and calendar_id is not null order by created_at desc limit 1`),
   );
   return d ?? null;
 }

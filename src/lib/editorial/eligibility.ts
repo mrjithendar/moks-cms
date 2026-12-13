@@ -117,7 +117,7 @@ export async function contentIssues(db: Db, postId: string, calendarId: string |
     await db.execute(sql`
       select (ltrim(p.body) like ${`${OUTLINE_MARKER}%`}) as outline, (p.featured_image is not null) as featured,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
-          where d.id = (select id from seo_drafts where calendar_id = ${calendarId} and kind = 'new_article' order by created_at desc limit 1)
+          where d.id = (select id from seo_drafts where calendar_id = ${calendarId} and kind in ('new_article', 'git_import') order by created_at desc limit 1)
             and ${blockingFlag}), 0) as agent_errors,
         exists (select 1 from seo_drafts d where d.calendar_id = ${calendarId} and d.status = 'generating') as generating
       from post p where p.id = ${postId} and p.deleted_at is null`),
