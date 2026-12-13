@@ -4,6 +4,11 @@ The writer marks up to `lab_max_commands` safe, self-contained commands with `ve
 each runs in the ephemeral lab. A command that fails is a fact-check flag of severity error on the draft, so the
 editorial pipeline stops the item at validation (it is not scheduled) until a person fixes it; a command the lab
 refuses, lacks the tool for, cannot write for (D-195) or does not answer in time is a warning. Verified commands may add a terminal capture.
+
+D-230 (KAN-95): a command that needs what the lab does not have (a container daemon, cloud credentials, a live cluster,
+remote hosts, systemd) is not run: "can't verify in the lab", a warning. A pass on an emulator or a fallback, or with a
+tool version other than the one the article names, is a warning that says so; only a clean run of the listed tool counts
+as verified. A tool on no list gets a proposed addition to the tool list.
 """
 
 from __future__ import annotations
@@ -24,7 +29,9 @@ from ..execution.lab import (
     read_only_failure,
     strip_verify_fence_attrs,
 )
+from ..execution.lab_limits import named_versions, needs_outside, version_differs
 from ..execution.lab_tools import catalogue as lab_tools
+from ..execution.lab_tools import commands_in
 from ..narrate import count
 
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
@@ -49,6 +56,7 @@ def lab_tag_note() -> str:
         f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe(tool_cache_on())}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
         'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
+        "It also has no container daemon, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run/build, aws/gcloud/az calls, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
     )
 
@@ -96,7 +104,10 @@ class LabVerification:
                 extra={"event": "lab_unavailable", "verified": 0, "failed": 0, "refused": 0},
             )
             return
-        verified, failed, captures, refused, unverified = 0, 0, 0, 0, 0
+        verified, failed, captures, refused, unverified, outside = 0, 0, 0, 0, 0, 0
+        proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
+        version_flagged: set[str] = set()
+        cat = lab_tools()
         missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
         installed: dict[str, None] = {}  # tools runs installed from the tool cache (D-225), and fallbacks used
         used_fallbacks: dict[str, None] = {}
@@ -104,6 +115,10 @@ class LabVerification:
         flags = list(doc.get("fact_check_flags") or [])
         updated_body = str(doc.get("body_mdx") or "")
         for blk in blocks:
+            if need := needs_outside(blk.command, blk.mode):
+                outside += 1
+                flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
+                continue
             try:
                 res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
             except LabCommandRefused as e:
@@ -122,6 +137,18 @@ class LabVerification:
             if res.get("fallbacks"):
                 # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
+            if rc == 0 and res.get("emulators"):
+                flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(map(str, res['emulators']))[:200]}", "severity": "warning"})
+            if rc == 0:
+                fell_back = {str(f).split(" → ", 1)[0] for f in res.get("fallbacks") or []}
+                for name in commands_in(blk.command):
+                    tool = cat.tool(name)
+                    if tool is None or name in fell_back or name in version_flagged:
+                        continue
+                    named = [v for v in named_versions(body, name) if version_differs(v, tool.version)]
+                    if named:
+                        version_flagged.add(name)
+                        flags.append({"claim": blk.command[:200], "reason": f"Verified with {name} {tool.version}, but the article names {name} {', '.join(named)}: its output may differ", "severity": "warning"})
             if rc == 0:
                 verified += 1
                 media_b64 = res.get("media_b64")
@@ -149,7 +176,13 @@ class LabVerification:
                 unverified += 1
                 missing.update(dict.fromkeys(tools))
                 why = f" (could not install: {'; '.join(map(str, res['install_errors']))[:200]})" if res.get("install_errors") else ""
-                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)}{why} (its tools are listed in {LAB_TOOLS_FILE})", "severity": "warning"})
+                unknown = [t for t in tools if cat.tool(t) is None and t not in cat.base_commands]
+                proposed.update(dict.fromkeys(unknown))
+                propose = (
+                    f". Proposed addition: [tools.{unknown[0]}] in {LAB_TOOLS_FILE} (version, download URL, sha256 from the project's published checksums)" if len(unknown) == 1
+                    else f". Proposed additions: {', '.join(f'[tools.{t}]' for t in unknown)} in {LAB_TOOLS_FILE}" if unknown else ""
+                )
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab has no {', '.join(tools)}{why} (its tools are listed in {LAB_TOOLS_FILE}){propose}", "severity": "warning"})
             elif read_only_failure(rc, str(res.get("stderr") or "")):
                 # "Vendor-Neutral AI Coding Harness" (2026-12-13, KAN-35) failed validation on "mkdir: Read-only file
                 # system": the lab could not write, which says nothing about the article (D-195).
@@ -167,13 +200,14 @@ class LabVerification:
                 flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
-            unchecked = len(blocks) - verified - failed - refused - unverified
+            unchecked = len(blocks) - verified - failed - refused - unverified - outside
             flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
         doc["body_mdx"] = updated_body
         doc["fact_check_flags"] = flags
         rec.detail.update(
             {
                 "enabled": True, "blocks": len(blocks), "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures,
+                **({"cant_verify": outside} if outside else {}), **({"proposed_tools": list(proposed)} if proposed else {}),
                 **({"missing_tools": list(missing)} if missing else {}),
                 **({"installed_tools": list(installed)} if installed else {}),
                 **({"fallbacks": list(used_fallbacks)} if used_fallbacks else {}), **({"unavailable": unavailable} if unavailable else {}),
@@ -181,7 +215,7 @@ class LabVerification:
         )
         if unavailable:
             logger.warning(
-                f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused - unverified, 'command')} not checked",
+                f"Lab verification did not run ({unavailable}): {verified} verified, {failed} failed, {count(len(blocks) - verified - failed - refused - unverified - outside, 'command')} not checked",
                 extra={"event": "lab_unavailable", "verified": verified, "failed": failed, "refused": refused},
             )
             return
@@ -189,9 +223,15 @@ class LabVerification:
             f"Lab verification: {verified} verified, {failed} failed"
             + (f", {refused} refused by the lab" if refused else "")
             + (f", {unverified} not verified" if unverified else "")
+            + (f", {outside} the lab can't verify (they need a daemon, cloud keys, a cluster, hosts or systemd)" if outside else "")
             + f", {captures} terminal capture(s) uploaded"
+            + (f". Installed for these runs: {', '.join(installed)}" if installed else "")
+            + (f". Fallbacks used: {', '.join(used_fallbacks)}" if used_fallbacks else "")
             + (f". The lab has no {', '.join(missing)}: add {'it' if len(missing) == 1 else 'them'} to {LAB_TOOLS_FILE} to check such commands" if missing else ""),
-            extra={"event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "captures": captures, "missing_tools": list(missing)},
+            extra={
+                "event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "cant_verify": outside, "captures": captures,
+                "missing_tools": list(missing), "installed_tools": list(installed), "fallbacks": list(used_fallbacks), "proposed_tools": list(proposed),
+            },
         )
 
     def _lab_ready(self) -> bool:
