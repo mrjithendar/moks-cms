@@ -62,12 +62,16 @@ WORKDIR /srv
 COPY pyproject.toml uv.lock ./
 # Exactly the locked versions, production dependencies only (uv download cache persists via BuildKit cache mount).
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project --python "$PYTHON_VERSION"
-# The Chroma server parts of chromadb, which crewai pins and this service only imports: the same removal, for the same
-# advisories, as the moks-cms image (../Dockerfile, docs/seo/DECISIONS.md D-53).
+# The Chroma server parts of chromadb, for the advisories in docs/seo/DECISIONS.md D-53. crewai 1.15.44 (#359) no longer
+# installs chromadb at all, so this only trims it if a future lock brings it back; either way crewai must import and the
+# Chroma server must not.
 RUN sp="$(echo /srv/.venv/lib/python3.*/site-packages)" \
- && rm -rf "$sp/chromadb_rust_bindings" "$sp/chromadb/server" "$sp/chromadb/cli" "$sp/chromadb/app.py" \
-           "$sp/chromadb/auth/basic_authn" "$sp/chromadb/auth/simple_rbac_authz" /srv/.venv/bin/chroma \
- && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import crewai, chromadb.config" \
+ && if [ -d "$sp/chromadb" ]; then \
+      rm -rf "$sp/chromadb_rust_bindings" "$sp/chromadb/server" "$sp/chromadb/cli" "$sp/chromadb/app.py" \
+             "$sp/chromadb/auth/basic_authn" "$sp/chromadb/auth/simple_rbac_authz" /srv/.venv/bin/chroma \
+      && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import chromadb.config"; \
+    fi \
+ && CREWAI_TRACING_ENABLED=false /srv/.venv/bin/python -c "import crewai" \
  && ! /srv/.venv/bin/python -c "import chromadb.server" 2>/dev/null
 
 # --- The image --------------------------------------------------------------------------------------------------------
