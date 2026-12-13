@@ -20,6 +20,9 @@ server had no calendar tools. Three tools now cover it.
 - Tests: `tests/mcp-calendar-callbacks.test.ts` (new, 6), `seo-agent/tests/test_mcp.py` (2 new, read-only list
   updated), `seo-agent/tests/test_contract.py` (3 calls). **Nothing was run** in the session (no node_modules, and
   the agent's test packages are not installed here); `ruff check` passes on the agent files.
+- Fix (2026-12-13, master red after #361/#362): `handleCallback` answered 405 at the first path match, so
+  `POST /mcp-calendar` hit the `GET` route; it now tries every route for the path and answers 405 only when no method
+  matches. `ConnectedAccounts.tsx` sign-in-again links use `<Link>` (lint).
 - Not done: setting dates over MCP behind an explicit flag and a daily limit; a "suggested by an assistant" inbox;
   keyword evidence and a cannibalization warning on each item.
 
