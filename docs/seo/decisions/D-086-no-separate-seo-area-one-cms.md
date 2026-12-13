@@ -1,0 +1,7 @@
+## D-86 No separate SEO area: one CMS (owner request 2026-11-11)
+
+"Do not make separation like SEO dashboard / CMS, merge everything." D-85 put the SEO pages in the main sidebar; this removes the SEO area itself.
+
+- **No /admin/seo.** The pages live in the route group `app/admin/(growth)` (no URL prefix): `/admin/calendar`, `/admin/review`, `/admin/search`, `/admin/analytics`, `/admin/page-insights`, `/admin/keywords`, `/admin/recommendations`, `/admin/content-audit`, `/admin/links`, `/admin/technical`, `/admin/reports`, `/admin/sync`, `/admin/models`, `/admin/automation` (+ `/mcp`). The group layout keeps the admin-only guard, the budget banner and the ⌘K palette; the stylesheet loads in the admin layout (every admin page). Old `/admin/seo/*` links (bookmarks, emails already sent) redirect (`lib/seo-intel/old-urls.ts`). API routes stay under `/api/admin/seo`.
+- **Merged pages.** The SEO overview is the "Search & traffic" part of the admin Dashboard (admins). Search Console / GA4 is a section of Admin → Integrations. The per-article SEO panel is `/admin/posts/{id}/insights`, linked from the post editor.
+- **Sidebar by job, no "SEO" group.** Content: Posts, Editorial calendar, Review queue, …; Insights: search, analytics, keywords, recommendations, content audit, linking, technical health, reports; Site: Integrations, Automation & AI, MCP access; Operations: Data sync, ML models.

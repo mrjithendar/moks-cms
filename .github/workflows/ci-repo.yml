@@ -4,6 +4,7 @@ name: repository checks
 # - no cloud-sync conflict copies are tracked ("README 2.md", "ScrollSpy (1).tsx"): scripts/check-conflict-copies.sh
 # - shellcheck of the image and release scripts
 # - the alerts handoff file (scripts/build-alerts.py)
+# - numbering: decision files, progress files and migrations never share a number (scripts/check-doc-ids.mjs)
 # The cluster scripts (kube-context guard, rollout, deploy and config scripts) and their tests moved with the site to
 # moks-tech/jithendar.com on 2026-11-16.
 
@@ -30,6 +31,9 @@ jobs:
           persist-credentials: false
       - name: No cloud-sync conflict copies
         run: scripts/check-conflict-copies.sh
+      - name: Decision, progress and migration numbers are unique
+        # Plain Node (the runner's own), no packages: one file per decision/progress entry, no shared number.
+        run: node scripts/check-doc-ids.mjs
       - name: shellcheck
         # Needs shellcheck on the runner (the GitHub-hosted Ubuntu images ship it).
         # verify-practice-sandbox.sh is excluded: it builds eval'd check strings on purpose.

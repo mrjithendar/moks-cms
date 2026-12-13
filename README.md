@@ -92,6 +92,19 @@ constants both sides keep equal. No CI job runs them across the two repositories
 choice). Before merging a change to one of those files, run the agent's tests with this checkout next to it
 (`cd ../moks-seo-agent && uv run pytest -q`).
 
+## Decisions, progress log and numbering
+
+Every decision and every progress entry is its own file, so parallel pull requests never edit the same file:
+[docs/seo/decisions/](docs/seo/decisions/README.md) (`D-NNN-<slug>.md`) and [docs/progress/](docs/progress/README.md)
+(`YYYY-MM-DD-NN-<slug>.md`). `docs/seo/DECISIONS.md` and `docs/PROGRESS.md` are short indexes that list no entries;
+`npm run docs:index` prints the entries in order.
+
+Decision numbers (D-NNN) and migration numbers (`src/db/migrations/NNNN_*.sql`) are serial. The rule: re-fetch
+master (`git fetch origin`) and take the next free number right before pushing, and again before merging if master
+moved. The "repository checks" hygiene job (`scripts/check-doc-ids.mjs`, also `npm run docs:check`) catches the
+races it cannot prevent: it fails when two decision files claim the same number, a decision's file name and heading
+disagree, an entry is added to one of the old single files, or two migrations share a number.
+
 ## A new site
 
 1. Create a repository from [`sites/_template/`](sites/README.md): `site.json`, `config/`, `content/`, `public/images/`.

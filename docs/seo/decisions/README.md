@@ -1,0 +1,47 @@
+# SEO intelligence platform: decisions and deviations
+
+Each entry: what the brief asked, what the repository actually has, what was done and why.
+
+One decision per file, so two pull requests never edit the same file. This folder replaces the single
+`docs/seo/DECISIONS.md` (split on 2026-12-13 by `scripts/split-docs.mjs`, text unchanged).
+
+## Layout and naming
+
+- `D-NNN-<slug>.md`: one decision. `NNN` is the decision number padded to three digits (D-21 is
+  `D-021-….md`) so `ls` lists them in order; `<slug>` is the title in lowercase words joined by `-` (60 characters
+  at most). The number is the id used everywhere else (code comments, migrations, commit messages: "D-21").
+- The file starts with the heading `## D-NN Title (context, YYYY-MM-DD)`, written as before (no padding in the
+  heading), then the text.
+- A reference such as "docs/seo/DECISIONS.md D-21" in older code and docs means the file `D-021-*.md` here.
+
+## Adding a decision
+
+1. `git fetch origin` and take the next free number: one more than the highest in
+   `git ls-tree --name-only origin/master docs/seo/decisions/` (or in `npm run docs:index -- decisions`).
+   Numbers taken by open pull requests are not visible there; if two pull requests pick the same number, the one
+   merged second must renumber.
+2. Add `docs/seo/decisions/D-NNN-<slug>.md` starting with `## D-NNN Title (…, YYYY-MM-DD)`. Do not edit
+   `docs/seo/DECISIONS.md`: it is only an index and lists no entries.
+3. Re-fetch master right before pushing and renumber if the number was taken meanwhile. CI (the "repository checks"
+   hygiene job, `scripts/check-doc-ids.mjs`) fails when two files claim the same number, when a file name and its
+   heading disagree, or when an entry is added to the old single file.
+
+To change a decision later, edit its file (or add a new decision that supersedes it and say so in both).
+
+## Viewing them in order
+
+- `ls docs/seo/decisions` (number order), or
+- `npm run docs:index -- decisions`: a table of number, date and title printed to stdout (nothing is written).
+
+## Version blocks of the old single file
+
+The old file grouped the first decisions under version headings; they are kept here, with the first decision of each:
+
+- D-01 onward: v1 (the first brief).
+- D-21 onward: v2 (branch `feature/seo-v2-drafts-review-ui`, from `feature/ai-seo-intelligence-platform` @ `ee8ab6c`)
+- D-41 onward: v3 (branch `feature/seo-v3-orchestration`, from master `b08d54a`)
+- D-54 onward: v4 (branch `feature/seo-v4-crewai-mcp`, from master `7ac533f`)
+- D-66 onward: v5 (branch `feature/seo-v5-ml-rag`)
+
+The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
+Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).

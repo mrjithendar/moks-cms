@@ -287,7 +287,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 
 | Name | Where it is set or named | Status |
 |---|---|---|
-| METRICS_TOKEN | Secret env (create-secrets.sh:35); moks-cms docs/DEPLOYMENT.md:38 | Never read (docs/PROGRESS.md:1426: "in the Secret and DEPLOYMENT.md but unused") |
+| METRICS_TOKEN | Secret env (create-secrets.sh:35); moks-cms docs/DEPLOYMENT.md:38 | Never read (docs/progress/2026-11-04-02-observability-review-draft-article.md: "in the Secret and DEPLOYMENT.md but unused") |
 | SEO_LLM_MONTHLY_BUDGET_USD | seo-agent-config `"15"` (seo-agent-40-seo-agent.yaml:30, comment :29 "keep equal to the site's…") | Not read by the web (.env.example:204 "no longer read"), and seo-agent/app/llm.py:6 says "There is no SEO_LLM_MONTHLY_BUDGET_USD any more" |
 | DATABASE_URL (copy in jithendar-com-env) | Secret env (yaml:153-154 comment: "stale DATABASE_URL still in jithendar-com-env") | Read name, but this copy is always shadowed by yaml:155 |
 
@@ -350,7 +350,7 @@ SEO-agent link (SEO_AGENT_URL / _TOKEN / _CALLBACK_*), Turnstile, Cal.com and cr
 ### 3. Set by jithendar.com but never read by the code
 
 - METRICS_TOKEN: create-secrets.sh:35 generates it into jithendar-com-env; no code reads it (moks-cms
-  docs/PROGRESS.md:1426, and moks-cms docs/DEPLOYMENT.md:38 still lists it). /metrics relies on the NetworkPolicy only.
+  docs/progress/2026-11-04-02-observability-review-draft-article.md, and moks-cms docs/DEPLOYMENT.md:38 still lists it). /metrics relies on the NetworkPolicy only.
 - The stale DATABASE_URL copy inside jithendar-com-env (30-jithendar-com.yaml:153-154) is never effective (yaml:155
   wins). Admin → Database tells admins the opposite: "The connection string comes from the DATABASE_URL key of Secret
   jithendar-com-env. Change it there and redeploy" (src/app/admin/database/page.tsx:61) — changing it there does nothing.
