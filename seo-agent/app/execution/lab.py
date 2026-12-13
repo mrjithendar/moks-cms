@@ -23,6 +23,7 @@ import secrets
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..tools import redact
@@ -400,6 +401,8 @@ class LabManager:
     ):
         self.kube = kube
         self.namespace = namespace
+        # Whole seconds, like a Job's creationTimestamp: a Job this process makes is never older than this (D-247).
+        self.started_at = datetime.now(UTC).replace(microsecond=0)
         self.sandbox_template = load_template_lab(sandbox_template_path) if sandbox_template_path else None
         self.k3s_ro_template = load_template_lab(k3s_ro_template_path) if k3s_ro_template_path else None
         self.callback_base_url = callback_base_url.rstrip("/")
@@ -441,6 +444,35 @@ class LabManager:
         self.research_max_turns = research_max_turns
         self.research_timeout_s = research_timeout_s
         self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
+
+    async def delete_leftovers(self) -> list[str]:
+        """Delete lab Jobs a previous seo-agent process started (D-247). Their callback tokens died with that process,
+        so their results can never be delivered. Only Jobs older than this process are touched; flow-run Jobs share the
+        managed-by label but have no lab-job label, so they are never listed. Emulators are sidecars in the Job's pod
+        and go with it."""
+        try:
+            jobs = await self.kube.list_jobs(self.namespace, f"{MANAGED_BY}={MANAGER},{LAB_JOB_LABEL}")
+        except Exception as e:
+            log.warning(f"could not list leftover lab jobs: {e}", extra={"event": "lab_leftovers_failed"})
+            return []
+        deleted: list[str] = []
+        for job in jobs:
+            meta = job.get("metadata") or {}
+            name = str(meta.get("name") or "")
+            try:
+                created = datetime.fromisoformat(str(meta.get("creationTimestamp") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if not name or created >= self.started_at:
+                continue
+            try:
+                await self.kube.delete_job(self.namespace, name)
+                deleted.append(name)
+            except Exception as e:
+                log.warning(f"could not delete leftover lab job {name}: {e}", extra={"event": "lab_leftovers_failed"})
+        if deleted:
+            log.info(f"deleted {len(deleted)} lab jobs from before this restart", extra={"event": "lab_leftovers_deleted", "jobs": deleted})
+        return deleted
 
     def demand(self) -> dict[str, int]:
         """Lab runs that need each scale-to-zero service right now (KEDA's metrics-api scaler reads this)."""

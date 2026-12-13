@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -264,18 +265,42 @@ def _render_gif(command: str, output: str, workdir: Path) -> bytes | None:
     return None
 
 
-def _post_callback(url: str, token: str, payload: dict[str, object]) -> None:
+# The run's callback token lives only in the memory of the seo-agent that started it. After seo-agent restarts (every
+# release rolls it), the new process answers 401/403/404 and nobody waits for this result any more (D-247).
+_CALLBACK_GONE = (401, 403, 404)
+
+
+def _post_callback(
+    url: str, token: str, payload: dict[str, object], *, attempts: int = 4, pause_s: float = 3.0, opener=None, sleep=time.sleep
+) -> bool:
+    """POST the result. True = delivered; False = seo-agent restarted and nobody is waiting (one JSON line logged).
+    5xx answers and connection errors are retried (seo-agent may be mid-rollout); anything else is raised."""
     data = json.dumps(payload).encode("utf-8")
     if not url.startswith(("http://", "https://")):
         raise ValueError(f"Unsupported callback scheme: {url}")
-    req = urllib.request.Request(  # noqa: S310
-        url,
-        data=data,
-        method="POST",
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
-        resp.read()
+    opener = opener or urllib.request.urlopen
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(  # noqa: S310
+            url,
+            data=data,
+            method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+        )
+        try:
+            with opener(req, timeout=15) as resp:
+                resp.read()
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code in _CALLBACK_GONE:
+                print(json.dumps({"event": "lab_callback_unclaimed", "status": e.code, "message": "seo-agent restarted during this run; nobody is waiting for this result"}), flush=True)
+                return False
+            if e.code < 500 or attempt == attempts:
+                raise
+        except (urllib.error.URLError, OSError):
+            if attempt == attempts:
+                raise
+        sleep(pause_s)
+    return False
 
 
 def wait_for_emulators(spec: str, wait_s: float, connect=None) -> tuple[list[str], list[str]]:
@@ -363,8 +388,8 @@ def main() -> int:
         payload["stderr"] = redact_terminal_output(str(e))[:2000]
         payload["exit_code"] = 124 if isinstance(e, subprocess.TimeoutExpired) else 2
 
-    if callback_url and callback_token:
-        _post_callback(callback_url, callback_token, payload)
+    if callback_url and callback_token and _post_callback(callback_url, callback_token, payload) is False:
+        return int(payload["exit_code"])  # type: ignore[call-overload]
     return 0
 
 
