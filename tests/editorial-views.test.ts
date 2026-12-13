@@ -88,6 +88,9 @@ describe("automation overview and pipeline board (D-155)", () => {
     expect(t).toContain("Terraform state locking");
     expect(t).not.toContain("Kubernetes 1.36 released");
     expect(t).toContain("Restore");
+    // KAN-103: the status filter is one dropdown in the filter form, the current status selected, no chips.
+    expect(t).toMatch(/<select name="status"[^>]*>[\s\S]*<optgroup label="More">[\s\S]*<option value="rejected" selected="">Rejected \(\d+\)<\/option>/);
+    expect(t).not.toContain('aria-label="Topic stages"');
   });
 
   it("asks for a failed item's images again and sends it back to drafted, or says why not", async () => {

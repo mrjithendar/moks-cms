@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
 import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
+import { TopicStatusSelect } from "@/components/editorial/TopicStatusSelect";
 import { listTopics, STAGE_LABELS, TOPIC_FILTERS, TOPIC_SORTS, topicFilter, type TopicFilterId, type TopicRow, type TopicSort } from "@/lib/editorial/topic-lifecycle";
 import { istToday } from "@/lib/seo-intel/calendar";
 import { isDay } from "@/lib/seo-intel/sqlutil";
@@ -57,15 +58,6 @@ function hrefWith(p: Params, over: Partial<Params>) {
 function StagePill({ t }: { t: TopicRow }) {
   const s = STAGE_LABELS[t.stage];
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[s.tone]}`}>{s.label}</span>;
-}
-
-function Chip({ href, label, count, current }: { href: string; label: string; count: number; current: boolean }) {
-  return (
-    <Link href={href} aria-current={current ? "page" : undefined} className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm ${current ? "border-accent bg-accent-soft font-semibold text-fg" : "border-line bg-surface text-fg-muted hover:text-fg"}`}>
-      {label}
-      <span className="tabular-nums text-xs text-fg-subtle">{count}</span>
-    </Link>
-  );
 }
 
 /** One topic: a compact line (title, stage, the facts that matter) with its actions; the rest opens under Details. */
@@ -149,7 +141,7 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
           {(t.status === "routed" || t.status === "rejected" || (t.status === "new" && (t.validationStatus === "held" || t.validationStatus === "failed"))) && (
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "override" }} label="Add anyway" variant="ghost" confirm="Count this topic as valid and give it a calendar date now?" followHref />
           )}
-          {t.stage === "published" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "archive" }} label="Archive" variant="ghost" confirm="Archive this topic? Its article stays live; the topic moves to More → Archived." />}
+          {t.stage === "published" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "archive" }} label="Archive" variant="ghost" confirm="Archive this topic? Its article stays live; the topic moves to Status → Archived." />}
           {t.stage === "archived" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "unarchive" }} label="Unarchive" variant="ghost" />}
           {t.stage !== "published" && t.stage !== "archived" && <TopicDelete id={t.id} onCalendar={Boolean(cal)} />}
         </div>
@@ -245,9 +237,6 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   const today = istToday();
   const [runs, list, cmsCategories] = await Promise.all([discoveryRuns(15), listTopics({ ...p, pageSize: PAGE_SIZE }), getCategories()]);
   const categories = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
-  const main = TOPIC_FILTERS.filter((f) => !f.more);
-  const more = TOPIC_FILTERS.filter((f) => f.more);
-  const inMore = more.some((f) => f.id === p.status);
   const filtered = Boolean(p.q || p.source || p.category || p.from || p.to);
   const field = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
   const label = TOPIC_FILTERS.find((f) => f.id === p.status)?.label ?? "All topics";
@@ -318,24 +307,20 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
         )}
       </details>
 
-      <nav aria-label="Topic stages" className="mb-3 flex flex-wrap items-center gap-2">
-        <Chip href={hrefWith(p, { status: "all", page: 1 })} label="All" count={list.counts.all} current={p.status === "all"} />
-        {main.map((f) => (
-          <Chip key={f.id} href={hrefWith(p, { status: f.id, page: 1 })} label={f.label} count={list.counts[f.id]} current={p.status === f.id} />
-        ))}
-        <details className="relative" open={inMore || undefined}>
-          <summary className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-sm ${inMore ? "border-accent font-semibold text-fg" : "border-line text-fg-muted"}`}>More</summary>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {more.map((f) => (
-              <Chip key={f.id} href={hrefWith(p, { status: f.id, page: 1 })} label={f.label} count={list.counts[f.id]} current={p.status === f.id} />
-            ))}
-          </div>
-        </details>
-      </nav>
 
       <Card className="mb-4 !p-4">
         <form method="get" action="/admin/calendar/topics" className="flex flex-wrap items-end gap-3" aria-label="Filter topics">
-          {p.status !== "all" && <input type="hidden" name="status" value={p.status} />}
+          <label className="grid gap-1 text-xs font-medium text-fg-muted">
+            Status
+            <TopicStatusSelect
+              value={p.status}
+              className={field}
+              options={[
+                { id: "all", label: "All", count: list.counts.all },
+                ...TOPIC_FILTERS.map((f) => ({ id: f.id, label: f.label, count: list.counts[f.id], group: f.more ? "More" : undefined })),
+              ]}
+            />
+          </label>
           <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">
             Search
             <input type="search" name="q" defaultValue={p.q} placeholder="Title or keyword" className={field} />
