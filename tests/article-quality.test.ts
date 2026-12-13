@@ -349,6 +349,31 @@ async function report(runId: string, opts: { review?: Record<string, unknown>; a
   return cb.qualityEditorialResult(runId, { flowRunId: editorialRun(runId), model: "primary-model", ...APPROVE, ...(opts.review ?? {}) });
 }
 
+describe("articles pushed from Git (D-223)", () => {
+  it("are scheduled in the next free slot once every check passes: no approval, whatever the policy", async () => {
+    const settingsLib = await import("@/lib/editorial/settings");
+    await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "approval", times: ["09:00", "18:00"] }, { id: "admin", label: "admin@example.com" });
+    const { id, postId } = await draftedItem();
+    // As git-import.ts enterCalendar leaves it: source git, topic validated by the push, no schedule of a person's.
+    await db.execute(sql`update seo_editorial_calendar set brief = jsonb_set(coalesce(brief, '{}'::jsonb), '{source}', '"git"'), target_date = null, target_time = null,
+      schedule_origin = null, validation_override_by = 'git', validation_override_at = now(), validation_override_reason = 'source: git' where id = ${id}`);
+    await pipeline.editorialTick(new Date("2027-06-15T04:30:00Z"));
+    const run = (await store.latestRun(db, { calendarId: id }))!;
+    await report(run.id);
+    await pipeline.editorialTick(new Date("2027-06-15T04:31:00Z"));
+    // Validated and scheduled in the same tick: no Ready for review, no approval.
+    expect((await state(id)).pipeline_state).toBe("scheduled");
+    const events = await pipeline.listEvents(id);
+    expect(events.map((e) => e.state)).not.toContain("ready_for_review");
+    expect(events.find((e) => e.state === "content_validated")?.note).toMatch(/Pushed from Git: no approval needed/);
+    const [row] = rowsOf<{ status: string; published_at: string | null; schedule_origin: string | null }>(
+      await db.execute(sql`select p.status, p.published_at, c.schedule_origin from post p join seo_editorial_calendar c on c.post_id = p.id where p.id = ${postId}`),
+    );
+    expect(row).toMatchObject({ status: "scheduled", schedule_origin: "automation" });
+    expect(row!.published_at).toBeTruthy();
+  });
+});
+
 describe("quality gate in the pipeline", () => {
   it("off by default: drafts validate as before (D-148) and no check run starts", async () => {
     expect(await qsettings.getQualitySettings()).toEqual(qsettings.DEFAULT_QUALITY_SETTINGS);

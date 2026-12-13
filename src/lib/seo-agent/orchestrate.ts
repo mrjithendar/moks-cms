@@ -95,7 +95,18 @@ export async function resumeScheduled(draftId: string, now = new Date(), deps: A
  * the article into that post (handoff.ts) and starts add_images_to_draft_flow (seo-agent workflow triggers). Research
  * first is the only path (D-197). Legacy mode (no SEO agent) stops at the outline post.
  */
+/**
+ * D-223: the SEO agent never writes or rewrites an article pushed from Git: its text is the author's, and a change is
+ * made in the repository and pushed again. Every drafting entry point calls this first.
+ */
+export const GIT_NO_DRAFT = "This article was pushed from Git: the crew never writes or rewrites it. Change the file in the repository and push it again.";
+async function refuseGitItem(calendarId: string) {
+  const [r] = rowsOf<{ source: string | null }>(await (await getDb()).execute(sql`select brief ->> 'source' as source from seo_editorial_calendar where id = ${calendarId}`));
+  if (r?.source === "git") throw new CalendarError(GIT_NO_DRAFT, 409);
+}
+
 export async function draftNewArticle(calendarId: string, actor: Actor, deps: AgentDeps = {}) {
+  await refuseGitItem(calendarId);
   const created = await createDraftFromItem(calendarId, actor);
   if ((await orchestrator(deps)) === "legacy") return { ...created, orchestrator: "legacy" as const };
   return { ...created, ...(await startDrafting(calendarId, created.postId, actor, { trigger: "calendar" }, deps)) };
@@ -137,6 +148,7 @@ export const IMPROVE_FEEDBACK =
  * scheduled post goes back to draft first: the person reviews the improved text and schedules it again.
  */
 export async function improveCalendarDraft(calendarId: string, actor: Actor, instructions: string | null, deps: AgentDeps = {}) {
+  await refuseGitItem(calendarId);
   if ((await orchestrator(deps)) === "legacy") throw new CalendarError("Regenerate needs the SEO agent, and it is disabled (Settings → Integrations → SEO agent).", 409);
   const item = await getItem(calendarId);
   if (!item) throw new CalendarError("Calendar item not found.", 404);
@@ -174,6 +186,7 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
  * is now (the handoff only writes over exactly that text).
  */
 async function startDrafting(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; fresh?: boolean }, deps: AgentDeps) {
+  await refuseGitItem(calendarId);
   const db = await getDb();
   const open = await openDraft(db, postId);
   if (open?.status === "generating") throw new CalendarError("The SEO agent is already writing this draft.", 409);

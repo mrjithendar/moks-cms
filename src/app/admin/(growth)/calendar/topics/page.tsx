@@ -151,7 +151,8 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
         {cal && t.stage !== "published" && t.stage !== "archived" && t.stage !== "trashed" && (
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             <TopicSchedule calendarId={cal.id} date={cal.targetDate} time={cal.targetTime} today={today} />
-            <TopicRegenerate calendarId={cal.id} hasDraft={Boolean(cal.postId) && t.stage !== "planned"} />
+            {/* D-223: the crew never writes or rewrites an article pushed from Git. */}
+            {!t.sources.some((src) => topicSourceKey(src) === "git") && <TopicRegenerate calendarId={cal.id} hasDraft={Boolean(cal.postId) && t.stage !== "planned"} />}
           </div>
         )}
         {editable && <TopicEditor id={t.id} title={title} description={t.improvedDescription || t.summary} keyword={keyword} category={t.category ?? ""} angle={t.angle ?? ""} categories={categories} />}

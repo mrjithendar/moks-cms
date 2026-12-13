@@ -20,7 +20,9 @@ import type { Actor } from "../posts";
  *
  * Owner decisions (KAN-45, 2026-12-13):
  * - the topic counts as validated (`validation_override_reason` "source: git"): the author chose it;
- * - `schedule_origin = 'person'`: automation never schedules or publishes it, whatever the publishing policy;
+ * - D-223 (owner, 2026-12-13, replaces "schedule_origin person"): once every mandatory check passes it needs no
+ *   approval (the author wrote it); the tick schedules it in the earliest free publishing slot, whatever the policy,
+ *   and it publishes at that time. The emergency pause still stops it; a person's Schedule/Unschedule still wins.
  * - images are only added, never replaced; a pushed image the audit fails is a finding for the author;
  * - a second push of the same article updates the same item and puts back the images made for it (`afterGitUpdate`).
  *
@@ -107,7 +109,8 @@ export async function enterCalendar(post: PostLike, actor: Actor, db?: Db): Prom
     calendarId = old.id;
   }
   await db.execute(sql`
-    update seo_editorial_calendar set post_id = ${post.id}, owner_id = coalesce(owner_id, ${actor.id}), status = 'in_review', schedule_origin = 'person',
+    update seo_editorial_calendar set post_id = ${post.id}, owner_id = coalesce(owner_id, ${actor.id}), status = 'in_review',
+      schedule_origin = case when scheduled_by is null then null else schedule_origin end,
       validation_override_by = ${GIT_SOURCE}, validation_override_at = coalesce(validation_override_at, now()), validation_override_reason = ${GIT_VALIDATION_REASON},
       updated_at = now()
     where id = ${calendarId}`);

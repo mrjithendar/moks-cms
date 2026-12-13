@@ -291,6 +291,7 @@ function ItemCard({
       <CalendarActions
         item={{
           id: item.id,
+          fromGit: item.source === "git",
           draft: item.draft,
           postId: item.postId,
           postPath: item.postPath,
