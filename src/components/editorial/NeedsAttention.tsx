@@ -16,6 +16,12 @@ export type AttentionInput = {
   pastDueHref: string;
   /** Drafts the checks passed that wait for a person (pipeline state ready_for_review). */
   readyToReview: number;
+  /**
+   * D-219: articles pushed from Git that have no date. Git items are never dated automatically (D-199), so they wait
+   * under Unscheduled, which the landing tab (Scheduled) does not show; this row is how they are found.
+   */
+  gitUndated?: { id: string; title: string; href: string }[];
+  gitUndatedHref?: string;
   policyHref: string;
   stuckHref: string;
 };
@@ -88,6 +94,33 @@ export function attentionRows(a: AttentionInput): Row[] {
       text: <>{a.pastDue} {s(a.pastDue, "item is", "items are")} past {s(a.pastDue, "its", "their")} date and not scheduled: choose a new date, finish the draft or delete the idea.</>,
       action: <Link className="font-medium underline" href={a.pastDueHref}>Show {s(a.pastDue, "it", "them")}</Link>,
     });
+  const git = a.gitUndated ?? [];
+  if (git.length > 0) {
+    const shown = git.slice(0, 10);
+    rows.push({
+      id: "git",
+      tone: "info",
+      text: (
+        <>
+          {git.length} {s(git.length, "article", "articles")} pushed from Git {s(git.length, "has", "have")} no date yet, so {s(git.length, "it is", "they are")} listed under Unscheduled, not here: give {s(git.length, "it", "each")} a date with Schedule.
+        </>
+      ),
+      action: <Link className="font-medium underline" href={a.gitUndatedHref ?? "?phase=unscheduled&source=git"}>Show {s(git.length, "it", "them")}</Link>,
+      detail: (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Which</summary>
+          <ul className="mt-1 space-y-1 text-xs">
+            {shown.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">
+                <Link className="font-medium underline" href={i.href}>{i.title}</Link>
+              </li>
+            ))}
+            {git.length > shown.length && <li>…and {git.length - shown.length} more under Unscheduled.</li>}
+          </ul>
+        </details>
+      ),
+    });
+  }
   if (a.readyToReview > 0)
     rows.push({
       id: "review",
