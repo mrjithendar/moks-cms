@@ -16,7 +16,9 @@ is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, 
     GET /brew/bottles/<name>/<sha256>                the formula's bottle with that sha256 (from ghcr.io), checked
 
 Files are kept under LAB_TOOL_CACHE_DIR/mirrors. Index pages and package documents are kept too, as the backup copy: if
-the site is down, the last good copy is served (X-Cache: stale). Standard library only.
+the site is down, the last good copy is served (X-Cache: stale). Package files (wheels, tarballs, provider zips, bottles)
+are streamed to disk while hashing and sent from disk in pieces, never held whole in memory (as the tool cache, D-240):
+wrangler's workerd tarball is 52 MB, and the cache's memory limit is 1 GiB with runs in parallel. Standard library only.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 MIRRORS = ("pypi", "npm", "terraform", "brew")
 TF_HOSTS = ("registry.terraform.io", "registry.opentofu.org")
@@ -46,7 +49,8 @@ _BREW_FORMULA = re.compile(r"^/brew/api/formula/(?P<name>[a-z0-9][a-z0-9@._+-]*)
 _BREW_BOTTLE = re.compile(r"^/brew/bottles/(?P<name>[a-z0-9][a-z0-9@._+-]*)/(?P<sha>[0-9a-f]{64})$")
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)==", re.M)
 
-Response = tuple[int, bytes, str, dict[str, str]]
+Response = tuple[int, bytes | Path, str, dict[str, str]]  # a Path body is a kept file, sent from disk in pieces
+CHUNK = 1 << 20
 
 
 def _normalize(name: str) -> str:
@@ -67,14 +71,39 @@ def _get(url: str, headers: dict[str, str] | None = None) -> bytes:
         return r.read()
 
 
+def _get_to(url: str, out: IO[bytes], headers: dict[str, str] | None = None) -> str:
+    """Stream `url` into `out` 1 MiB at a time and return its sha256."""
+    req = urllib.request.Request(url, headers={"User-Agent": "lab-tool-cache", **(headers or {})})  # noqa: S310 - fixed https sites
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=int(os.environ.get("LAB_TOOL_CACHE_FETCH_TIMEOUT") or 300)) as r:  # noqa: S310
+        while chunk := r.read(CHUNK):
+            h.update(chunk)
+            out.write(chunk)
+    return h.hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(CHUNK):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def enabled_from_env() -> frozenset[str]:
     raw = os.environ.get("LAB_TOOL_CACHE_MIRRORS") or ""
     return frozenset(m.strip() for m in raw.split(",") if m.strip() in MIRRORS)
 
 
 class Mirrors:
-    def __init__(self, root: Path, enabled: frozenset[str], sets_dir: Path, get: Callable[..., bytes] = _get):
+    def __init__(self, root: Path, enabled: frozenset[str], sets_dir: Path, get: Callable[..., bytes] = _get, get_to: Callable[..., str] | None = None):
         self.root, self.enabled, self.get = root / "mirrors", enabled, get
+        if get_to is None and get is not _get:  # tests hand in `get` (bytes); files are written from it
+            def get_to(url: str, out: IO[bytes], headers: dict[str, str] | None = None) -> str:
+                data = get(url, headers)
+                out.write(data)
+                return hashlib.sha256(data).hexdigest()
+        self.get_to = get_to or _get_to
         self.allowed_pypi = lock_names(sets_dir)
 
     def handles(self, path: str) -> bool:
@@ -94,16 +123,24 @@ class Mirrors:
         return path.read_bytes() if path.is_file() else None
 
     def _file(self, rel: str, url: str, sha256: str = "", headers: dict[str, str] | None = None) -> Response:
-        """An immutable file: served from disk, else downloaded (checked when the sha256 is known) and kept."""
-        data = self._kept(rel)
-        if data is not None and (not sha256 or hashlib.sha256(data).hexdigest() == sha256):
-            return 200, data, "application/octet-stream", {"X-Cache": "cache"}
-        data = self.get(url, headers)
-        got = hashlib.sha256(data).hexdigest()
+        """An immutable file: served from disk, else streamed to disk (checked when the sha256 is known) and kept. The
+        body is the file's path: the handler sends it in pieces."""
+        path = self.root / rel
+        if path.is_file() and (not sha256 or _sha256_file(path) == sha256):
+            return 200, path, "application/octet-stream", {"X-Cache": "cache"}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".part-", delete=False) as tmp:
+            try:
+                got = self.get_to(url, tmp, headers)
+            except BaseException:
+                tmp.close()
+                os.unlink(tmp.name)
+                raise
         if sha256 and got != sha256:
+            os.unlink(tmp.name)
             return 502, f"{url} has sha256 {got}, expected {sha256}\n".encode(), "text/plain", {}
-        self._keep(rel, data)
-        return 200, data, "application/octet-stream", {"X-Cache": "download", "X-Sha256": got}
+        os.replace(tmp.name, path)
+        return 200, path, "application/octet-stream", {"X-Cache": "download", "X-Sha256": got}
 
     def _document(self, rel: str, url: str, rewrite: Callable[[bytes], bytes], ctype: str, headers: dict[str, str] | None = None) -> Response:
         """A changing document (index page, package document): fetched fresh, kept as the backup copy, served stale
