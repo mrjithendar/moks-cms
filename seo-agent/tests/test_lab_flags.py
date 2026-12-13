@@ -90,3 +90,41 @@ async def test_each_kind_of_result_gets_its_own_flag(web: FakeWebApp) -> None:
 def test_the_writer_is_told_what_the_lab_cannot_verify() -> None:
     note = lab_tag_note()
     assert "no container daemon, cloud credentials, Kubernetes cluster" in note and "can't verify in the lab" in note
+
+
+async def test_each_lab_result_is_counted_for_the_dashboards(web: FakeWebApp) -> None:
+    from app.metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer
+
+    def val(c: Any, *labels: str) -> float:
+        return c.labels(*labels)._value.get()
+
+    before = {
+        "cant": val(LAB_COMMANDS, "cant_verify"), "ok": val(LAB_COMMANDS, "verified"), "missing": val(LAB_COMMANDS, "missing_tool"),
+        "fb": val(LAB_VERIFIED_WITH, "fallback"), "emu": val(LAB_VERIFIED_WITH, "emulator"), "inst": val(LAB_TOOL_INSTALLS, "kustomize", "installed"),
+        "tofu": val(LAB_FALLBACKS, "tool", "tofu"), "node": val(LAB_FALLBACKS, "failover", "node"), "side": val(LAB_FALLBACKS, "emulator", "sidecar"),
+        "zork": val(LAB_TOOL_INSTALLS, "other", "failed"),
+    }
+    body = (
+        '```bash verify="sandbox"\ndocker run --rm alpine true\n```\n\n'
+        '```bash verify="sandbox"\nkustomize version && terraform version\n```\n\n'
+        '```bash verify="sandbox"\naws --endpoint-url http://moto:5000 --version\n```\n\n'
+        '```bash verify="sandbox"\nzork --help\n```'
+    )
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command.startswith("zork"):
+            return {"exit_code": 127, "stdout": "", "stderr": "zork: command not found\n", "install_errors": ["zork 1: not listed"]}
+        if blk.command.startswith("aws"):
+            return {"exit_code": 0, "stdout": "aws-cli/2", "stderr": "", "emulators": ["moto"]}
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "installed": ["kustomize v5.8.3"], "fallbacks": ["terraform → tofu 1.13.11"], "failover": ["another node (not w2)"]}
+
+    await _lab_flow(web, body, lab_run=lab).verify()
+    assert val(LAB_COMMANDS, "cant_verify") - before["cant"] == 1
+    assert val(LAB_COMMANDS, "verified") - before["ok"] == 2
+    assert val(LAB_COMMANDS, "missing_tool") - before["missing"] == 1
+    assert val(LAB_VERIFIED_WITH, "fallback") - before["fb"] == 1 and val(LAB_VERIFIED_WITH, "emulator") - before["emu"] == 1
+    assert val(LAB_TOOL_INSTALLS, "kustomize", "installed") - before["inst"] == 1
+    assert val(LAB_TOOL_INSTALLS, "other", "failed") - before["zork"] == 1  # a name on no list never becomes a label
+    assert val(LAB_FALLBACKS, "tool", "tofu") - before["tofu"] == 1 and val(LAB_FALLBACKS, "failover", "node") - before["node"] == 1
+    assert val(LAB_FALLBACKS, "emulator", "sidecar") - before["side"] == 1
+    assert [lab_failover_layer(x) for x in ("another node (not a)", "the other CPU type (not arm64)", "the previous good lab image (sha256:1)", "?")] == ["node", "arch", "digest", "other"]

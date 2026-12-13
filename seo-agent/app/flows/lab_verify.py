@@ -35,6 +35,7 @@ from ..execution.lab_limits import named_versions, needs_outside, version_differ
 from ..execution.lab_pool import pool_for
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
+from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
 from ..narrate import count
 
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
@@ -87,6 +88,23 @@ def _emulator_note() -> str:
         'Commands that use them are found automatically (aws → moto, gsutil → fake-gcs, az storage → azurite, psql → postgres); add `emulators="name,name"` to the fence for others. '
         "A command verified on an emulator is reported as such, not as checked against the real service."
     )
+
+
+def _count_run(res: dict[str, Any], on_pool: bool) -> None:
+    """Metrics for one lab run's report: installs, and each fallback layer taken (tool, failover, emulator)."""
+    for item in res.get("installed") or []:
+        LAB_TOOL_INSTALLS.labels(lab_tool_label(str(item).split(" ", 1)[0]), "installed").inc()
+    for item in res.get("install_errors") or []:
+        LAB_TOOL_INSTALLS.labels(lab_tool_label(str(item).split(" ", 1)[0]), "failed").inc()
+    for item in res.get("fallbacks") or []:  # "terraform → tofu 1.13.11"
+        to = str(item).split(" → ", 1)[-1].split(" ", 1)[0]
+        LAB_FALLBACKS.labels("tool", lab_tool_label(to)).inc()
+    for item in res.get("failover") or []:
+        LAB_FALLBACKS.labels("failover", lab_failover_layer(str(item))).inc()
+    if res.get("emulators"):
+        LAB_FALLBACKS.labels("emulator", "sidecar").inc()
+    if on_pool:
+        LAB_FALLBACKS.labels("emulator", "pool").inc()
 
 
 def shell_blocks(body: str) -> int:
@@ -148,18 +166,21 @@ class LabVerification:
             on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
             if not on_pool and (need := needs_outside(blk.command, blk.mode)):
                 outside += 1
+                LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
                 continue
             try:
                 res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
             except LabCommandRefused as e:
                 refused += 1
+                LAB_COMMANDS.labels("refused").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab will not run this command ({str(e)[:200]})", "severity": "warning"})
                 continue
             except Exception as e:  # the lab ran nothing (token refused, down, no answer): the other commands would fail the same way
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
             rc = int(res.get("exit_code", 1))
+            _count_run(res, on_pool)
             installed.update(dict.fromkeys(map(str, res.get("installed") or [])))
             used_fallbacks.update(dict.fromkeys(map(str, res.get("fallbacks") or [])))
             if not res.get("timed_out"):
@@ -167,12 +188,17 @@ class LabVerification:
                 doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
             if any(not f.startswith("another node") for f in res.get("failover") or []):
                 # D-233: the lab pod ran on the other CPU type or an older lab image: not what a reader runs.
+                if rc == 0:
+                    LAB_VERIFIED_WITH.labels("failover").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Verified after a lab failover, on {'; '.join(map(str, res['failover']))[:200]}", "severity": "warning"})
             if res.get("fallbacks"):
                 # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
+                if rc == 0:
+                    LAB_VERIFIED_WITH.labels("fallback").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
             used_emulators.update(dict.fromkeys(map(str, res.get("emulators") or [])))
             if rc == 0 and res.get("emulators"):
+                LAB_VERIFIED_WITH.labels("emulator").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(map(str, res['emulators']))[:200]}", "severity": "warning"})
             if rc == 0:
                 fell_back = {str(f).split(" → ", 1)[0] for f in res.get("fallbacks") or []}
@@ -183,9 +209,11 @@ class LabVerification:
                     named = [v for v in named_versions(body, name) if version_differs(v, tool.version)]
                     if named:
                         version_flagged.add(name)
+                        LAB_VERIFIED_WITH.labels("version_differs").inc()
                         flags.append({"claim": blk.command[:200], "reason": f"Verified with {name} {tool.version}, but the article names {name} {', '.join(named)}: its output may differ", "severity": "warning"})
             if rc == 0:
                 verified += 1
+                LAB_COMMANDS.labels("verified").inc()
                 media_b64 = res.get("media_b64")
                 media_mime = res.get("media_mime")
                 if media_b64 and media_mime in ("image/png", "image/gif"):
@@ -209,6 +237,7 @@ class LabVerification:
                 # A Terraform calendar draft (2026-12-04) failed validation on "terraform: command not found": the
                 # lab image had no terraform, which says nothing about the article (D-158).
                 unverified += 1
+                LAB_COMMANDS.labels("missing_tool").inc()
                 missing.update(dict.fromkeys(tools))
                 why = f" (could not install: {'; '.join(map(str, res['install_errors']))[:200]})" if res.get("install_errors") else ""
                 unknown = [t for t in tools if cat.tool(t) is None and t not in cat.base_commands]
@@ -222,25 +251,31 @@ class LabVerification:
                 # "Vendor-Neutral AI Coding Harness" (2026-12-13, KAN-35) failed validation on "mkdir: Read-only file
                 # system": the lab could not write, which says nothing about the article (D-195).
                 unverified += 1
+                LAB_COMMANDS.labels("read_only").inc()
                 flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
             elif res.get("emulators_off") or res.get("emulator_errors"):
                 # D-231: the command needed an emulator that is switched off or did not start: nothing about the article.
                 unverified += 1
+                LAB_COMMANDS.labels("emulator_unavailable").inc()
                 why = "; ".join([*(f"{n} is off (SEO_LAB_EMULATORS)" for n in res.get("emulators_off") or []), *map(str, res.get("emulator_errors") or [])])
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the emulator it needs is not available ({why[:200]})", "severity": "warning"})
             elif res.get("not_started"):
                 unverified += 1
+                LAB_COMMANDS.labels("not_started").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab pod did not start in time ({str(res.get('stderr') or '')[:150]})", "severity": "warning"})
             elif res.get("timed_out"):
                 unverified += 1
+                LAB_COMMANDS.labels("timed_out").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
             else:
                 failed += 1
+                LAB_COMMANDS.labels("failed").inc()
                 err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
                 flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
             unchecked = len(blocks) - verified - failed - refused - unverified - outside
+            LAB_COMMANDS.labels("lab_unavailable").inc(unchecked)
             flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
         doc["body_mdx"] = updated_body
         doc["fact_check_flags"] = flags

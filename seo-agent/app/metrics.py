@@ -75,6 +75,20 @@ LAB_SERVICE_WAKE = Histogram(
     buckets=_BUCKETS,
     registry=REGISTRY,
 )
+# The lab's fact-check (lab_verify, D-230 and the lab plan's "Grafana" item). Fixed label sets: outcome and kind below,
+# `tool` only names a tool on app/data/lab_tools.toml (lab_tool_label), never a command a draft made up.
+LAB_COMMAND_OUTCOMES = {"verified", "failed", "cant_verify", "refused", "missing_tool", "read_only", "emulator_unavailable", "not_started", "timed_out", "lab_unavailable"}
+LAB_WARNING_KINDS = {"failover", "fallback", "emulator", "version_differs"}
+LAB_FAILOVER_LAYERS = {"node", "arch", "digest", "other"}
+LAB_COMMANDS = Counter("seo_lab_commands_total", "Shell commands the lab fact-check handled, by outcome (D-230).", ["outcome"], registry=REGISTRY)
+LAB_VERIFIED_WITH = Counter("seo_lab_verified_with_total", "Lab passes that carry a warning, by kind: failover, fallback, emulator, version_differs.", ["kind"], registry=REGISTRY)
+LAB_TOOL_INSTALLS = Counter("seo_lab_tool_installs_total", "Tools lab runs installed from the tool cache (D-225), by tool and outcome (installed, failed).", ["tool", "outcome"], registry=REGISTRY)
+LAB_FALLBACKS = Counter(
+    "seo_lab_fallbacks_total",
+    "Fallbacks lab runs took, by layer (tool: a drop-in ran for a listed tool; failover: node/arch/digest; emulator: sidecar or pool) and what ran.",
+    ["layer", "to"],
+    registry=REGISTRY,
+)
 FLOW_RUNS = Counter("seo_flow_runs_total", "Flow runs by final status.", ["flow", "status"], registry=REGISTRY)
 FLOW_DURATION = Histogram("seo_flow_duration_seconds", "Flow run wall-clock duration.", ["flow"], buckets=_BUCKETS, registry=REGISTRY)
 # D-176 workflows: attempts that ended in a retry (by the kind of failure), and the starts of workflows waiting for a run.
@@ -129,6 +143,22 @@ ASK_OUTCOMES = {"answered", "fallback", "refused", "cached", "rate_limited", "di
 
 # MCP tool names are a fixed registry (app/mcp); anything else is "other".
 MCP_TOOLS: set[str] = set()
+
+
+def lab_tool_label(name: str) -> str:
+    """A tool on the lab's tool list keeps its name; anything else is "other" (bounded label set)."""
+    try:
+        from .execution.lab_tools import catalogue
+
+        cat = catalogue()
+        return name if cat.tool(name) is not None or name in cat.base_commands else "other"
+    except Exception:
+        return "other"
+
+
+def lab_failover_layer(label: str) -> str:
+    """lab.py's failover label ("another node (not …)", "the other CPU type (…)", "the previous good lab image (…)") → layer."""
+    return "node" if label.startswith("another node") else "arch" if label.startswith("the other CPU type") else "digest" if label.startswith("the previous good lab image") else "other"
 
 
 def purpose_label(purpose: str) -> str:
