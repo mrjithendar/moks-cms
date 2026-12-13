@@ -3,8 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
-import type { OutcomeWindow } from "@/lib/editorial/feedback";
+import type { OutcomeRow, OutcomeWindow } from "@/lib/editorial/feedback";
+import type { SessionUser } from "@/lib/session";
 import { freshDb } from "./db-helpers";
+
+let currentUser: SessionUser | null = null;
+vi.mock("@/lib/session", async (orig) => ({ ...(await orig<typeof import("@/lib/session")>()), getSessionUser: async () => currentUser }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest" }), cookies: async () => ({ getAll: () => [] }) }));
@@ -104,12 +108,29 @@ describe("calendar article outcomes (D-156)", () => {
     expect(s.agreement).toEqual({ rho: null, n: 1 });
     expect(s.syncedThrough).toEqual({ gsc: "2027-03-30", ga4: null });
 
-    const Page = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as () => Promise<React.ReactElement>;
-    const html = renderToStaticMarkup(await Page());
-    expect(html).toContain("Predicted against measured");
-    expect(html).toContain("56 clicks");
-    expect(html).toContain("not yet");
-    expect(html).toContain("No topic model yet");
+    const Page = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-04-02T00:00:00Z") });
+    try {
+      const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
+      expect(html).toContain("Articles published");
+      expect(html).toContain("Predicted against measured");
+      expect(html).toContain("The chart needs two articles"); // only one article has a predicted score
+      expect(html).toContain(">56<"); // 28-day clicks in the window column (metric: clicks)
+      expect(html).toContain("Next measured on 27 Apr 2027"); // days 29–56 end 26 Apr
+      expect(html).toContain("no model trained yet");
+      expect(html).toContain(`href="/admin/calendar?phase=all#item-${a.id}"`);
+      expect(html).toContain("/api/admin/editorial/results/export");
+      // Two sources (manual and the topic's) and one category: the source breakdown is drawn, the category one is not.
+      expect(html).toContain("By source");
+      expect(html).not.toContain("By category");
+
+      const impressions = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ metric: "impressions", source: "manual" }) }));
+      expect(impressions).toContain(">1,400<");
+      expect(impressions).toContain("Article two about manual work");
+      expect(impressions).not.toContain("Article one about storage");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Spearman's rho (pure)", () => {
@@ -143,5 +164,102 @@ describe("feedback callbacks for editorial_feedback_flow", () => {
     await expect(feedback.feedbackModelCallback({ ...body, coefficients: { notAFactor: 1 }, passed: false, metrics: {}, note: "x" })).rejects.toMatchObject({ status: 400 });
     const audit = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action like 'editorial.topic_model.%' order by created_at`));
     expect(audit.map((x) => x.action)).toEqual(["editorial.topic_model.activated", "editorial.topic_model.stored"]);
+  });
+});
+
+/** A row for the pure Results helpers: `clicks28` null means no 28-day window yet. */
+function row(id: string, o: { publishedAt?: string; predicted?: number | null; clicks28?: number | null; position?: number | null; sources?: string[]; category?: string | null; collection?: string | null } = {}): OutcomeRow {
+  const w = (clicks: number): OutcomeWindow => ({ start: "2027-03-02", end: "2027-03-29", clicks, impressions: clicks * 10, ctr: 0.1, position: o.position === undefined ? 8 : o.position, sessions: null, engagedSessions: null, keyEvents: null });
+  return {
+    calendarId: id,
+    candidateId: null,
+    postId: null,
+    collection: o.collection === undefined ? "blog" : o.collection,
+    title: `Article ${id}`,
+    path: null,
+    publishedAt: o.publishedAt ?? "2027-03-01T09:00:00.000Z",
+    category: o.category === undefined ? "kubernetes" : o.category,
+    source: "discovery",
+    sourceKinds: o.sources ?? ["news"],
+    predicted: o.predicted === undefined ? 0.5 : o.predicted,
+    method: "weights",
+    d7: null,
+    d28: o.clicks28 === null || o.clicks28 === undefined ? null : w(o.clicks28),
+    d56: null,
+  };
+}
+
+describe("Results page helpers (D-216, KAN-64)", () => {
+  it("reads the address, falling back to the defaults for anything unknown", () => {
+    expect(feedback.parseResultsQuery({})).toEqual({ period: "all", source: "", category: "", collection: "", metric: "clicks", sort: "published", dir: "desc" });
+    expect(feedback.parseResultsQuery(new URLSearchParams("period=90&metric=position&sort=d28&dir=asc&source=news&category=k8s&collection=news"))).toEqual({ period: "90", source: "news", category: "k8s", collection: "news", metric: "position", sort: "d28", dir: "asc" });
+    expect(feedback.parseResultsQuery({ period: "7", metric: "ctr", sort: "drop table", dir: "sideways" })).toMatchObject({ period: "all", metric: "clicks", sort: "published", dir: "desc" });
+  });
+
+  it("filters by period, source (any place the topic was found), category and collection", () => {
+    const now = new Date("2027-04-02T00:00:00Z");
+    const rows = [row("old", { publishedAt: "2026-12-01T00:00:00Z" }), row("x", { sources: ["x_trend", "news"], category: null }), row("n", { collection: "news" })];
+    const q = feedback.parseResultsQuery({});
+    expect(feedback.filterOutcomeRows(rows, { ...q, period: "90" }, now).map((r) => r.calendarId)).toEqual(["x", "n"]);
+    expect(feedback.filterOutcomeRows(rows, { ...q, source: "x_trend" }, now).map((r) => r.calendarId)).toEqual(["x"]);
+    expect(feedback.filterOutcomeRows(rows, { ...q, category: "none" }, now).map((r) => r.calendarId)).toEqual(["x"]);
+    expect(feedback.filterOutcomeRows(rows, { ...q, collection: "news" }, now).map((r) => r.calendarId)).toEqual(["n"]);
+  });
+
+  it("says when a window is measured, when it is due, and when it waits for synced data", () => {
+    const r = row("a", { clicks28: 10 }); // published 1 Mar: days 1–7 end 8 Mar, days 29–56 end 26 Apr
+    expect(feedback.windowEnd(r.publishedAt, "d7")).toBe("2027-03-08");
+    expect(feedback.windowStatus(r, "d28", "2027-04-02")).toEqual({ state: "measured" });
+    expect(feedback.windowStatus(r, "d56", "2027-04-02")).toEqual({ state: "due", on: "2027-04-27" });
+    expect(feedback.windowStatus(r, "d7", "2027-04-02")).toEqual({ state: "waiting", through: "2027-03-08" });
+    expect(feedback.metricOf(r.d28, "impressions")).toBe(100);
+    expect(feedback.metricOf(r.d28, "sessions")).toBeNull();
+    expect(feedback.metricOf(null, "clicks")).toBeNull();
+  });
+
+  it("flags articles far better or worse than predicted, only with three or more", () => {
+    const rows = [row("low-pred-high-clicks", { predicted: 0.1, clicks28: 90 }), row("mid", { predicted: 0.5, clicks28: 50 }), row("high-pred-low-clicks", { predicted: 0.9, clicks28: 5 }), row("unmeasured", { predicted: 0.2, clicks28: null })];
+    expect(feedback.performanceFlags(rows)).toEqual({ "low-pred-high-clicks": "over", "high-pred-low-clicks": "under" });
+    expect(feedback.performanceFlags(rows.slice(0, 2))).toEqual({});
+  });
+
+  it("sorts by any column with missing values last in both directions", () => {
+    const rows = [row("a", { clicks28: 5, position: 12 }), row("b", { clicks28: null }), row("c", { clicks28: 50, position: 3 })];
+    const ids = (sort: "d28" | "predicted", dir: "asc" | "desc", metric: "clicks" | "position" = "clicks") => feedback.sortOutcomeRows(rows, { sort, dir, metric }).map((r) => r.calendarId);
+    expect(ids("d28", "desc")).toEqual(["c", "a", "b"]);
+    expect(ids("d28", "asc")).toEqual(["a", "c", "b"]);
+    expect(ids("d28", "asc", "position")).toEqual(["c", "a", "b"]);
+  });
+
+  it("works out the headline figures, the agreement in words and the next 28-day measurement", () => {
+    expect([0.8, 0.5, 0.3, 0.2, 0.1, -0.4, null].map(feedback.agreementLabel)).toEqual(["good", "good", "weak", "weak", "none", "none", null]);
+    const rows = [row("a", { predicted: 0.2, clicks28: 10, position: 10 }), row("b", { predicted: 0.5, clicks28: 20, position: 6 }), row("c", { predicted: 0.8, clicks28: 30, position: null }), row("d", { publishedAt: "2027-03-20T08:00:00Z", clicks28: null })];
+    const k = feedback.resultsKpis(rows, [{ version: 2, active: true, nSamples: 30, metrics: {}, note: null, createdAt: "2027-03-01T00:00:00.000Z" }], "2027-04-02");
+    expect(k).toMatchObject({ published: 4, measured28: 3, meanClicks28: 20, meanPosition28: 8, agreement: { rho: 1, n: 3, label: "good" }, activeModel: { version: 2 } });
+    expect(k.nextDue28).toBe("2027-04-18"); // published 20 Mar: days 1–28 end 17 Apr
+  });
+});
+
+describe("Results CSV export (D-216)", () => {
+  it("exports the filtered articles with every window number, admins only, formula-safe", async () => {
+    const a = await published("=HYPERLINK(\"x\") Article one", "2027-03-01T09:00:00Z");
+    await published("Article two about manual work", "2027-03-01T09:00:00Z", null);
+    await gsc([a.url], "2027-03-01", "2027-03-30");
+    await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"));
+    const { GET } = await import("@/app/api/admin/editorial/results/export/route");
+    const url = "http://localhost/api/admin/editorial/results/export?source=x_trend";
+
+    currentUser = null;
+    expect((await GET(new Request(url))).status).toBe(401);
+    currentUser = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", emailVerified: true, image: null, sessionCreatedAt: new Date() } as SessionUser;
+    const res = await GET(new Request(url));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const lines = (await res.text()).trim().split("\n");
+    expect(lines[0]).toContain("title,path,published_at,collection,category,sources,predicted,method,vs_prediction,d7_start,d7_end,d7_clicks");
+    expect(lines).toHaveLength(2); // only the article found on X
+    expect(lines[1]).toMatch(/^"'=HYPERLINK\(""x""\) Article one",/);
+    expect(lines[1]).toContain(",x_trend news,0.72,weights,,2027-03-02,2027-03-08,14,350,");
+    currentUser = null;
   });
 });

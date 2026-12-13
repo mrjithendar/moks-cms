@@ -126,6 +126,11 @@ export async function captureTopicOutcomes(now = new Date(), db?: Db): Promise<{
 
 export type OutcomeRow = {
   calendarId: string;
+  /** The discovered topic it came from (null: added by hand or from another source). */
+  candidateId: string | null;
+  postId: string | null;
+  /** blog or news (null when the post is gone). */
+  collection: string | null;
   title: string;
   path: string | null;
   publishedAt: string;
@@ -203,12 +208,15 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
   db ??= await getDb();
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select o.*, c.title, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path
+      select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path
       from seo_topic_outcomes o join seo_editorial_calendar c on c.id = o.calendar_id left join post p on p.id = o.post_id and p.deleted_at is null
       order by o.published_at desc limit 500`),
   ).map(
     (r): OutcomeRow => ({
       calendarId: String(r.calendar_id),
+      candidateId: r.candidate_id ? String(r.candidate_id) : null,
+      postId: r.post_id ? String(r.post_id) : null,
+      collection: (r.collection as string | null) ?? null,
       title: String(r.title),
       path: (r.path as string | null) ?? null,
       publishedAt: new Date(String(r.published_at)).toISOString(),
@@ -234,6 +242,195 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
     agreement: { rho: spearman(pairs.map((r) => r.predicted!), pairs.map((r) => r.d28!.clicks)), n: pairs.length },
     syncedThrough: await syncedThrough(db),
     models,
+  };
+}
+
+// --- The Results page: filters, headline figures, sorting and flags (D-216, KAN-64) -----------------------------------
+
+export const RESULT_PERIODS = [
+  { id: "30", label: "Last 30 days", days: 30 },
+  { id: "90", label: "Last 90 days", days: 90 },
+  { id: "365", label: "Last 365 days", days: 365 },
+  { id: "all", label: "All time", days: null },
+] as const;
+export const RESULT_METRICS = [
+  { id: "clicks", label: "Clicks" },
+  { id: "impressions", label: "Impressions" },
+  { id: "position", label: "Position" },
+  { id: "sessions", label: "Sessions (GA4)" },
+] as const;
+export const RESULT_SORTS = ["published", "title", "predicted", "d7", "d28", "d56"] as const;
+
+export type ResultPeriod = (typeof RESULT_PERIODS)[number]["id"];
+export type ResultMetric = (typeof RESULT_METRICS)[number]["id"];
+export type ResultSort = (typeof RESULT_SORTS)[number];
+
+/** What the Results page shows, from its address (every value checked; anything unknown falls back to the default). */
+export type ResultsQuery = { period: ResultPeriod; source: string; category: string; collection: string; metric: ResultMetric; sort: ResultSort; dir: "asc" | "desc" };
+
+export function parseResultsQuery(raw: URLSearchParams | Record<string, string | string[] | undefined>): ResultsQuery {
+  const get = (k: string) => {
+    const v = raw instanceof URLSearchParams ? raw.get(k) : raw[k];
+    return (Array.isArray(v) ? v[0] : v) ?? "";
+  };
+  const pick = <T extends string>(v: string, allowed: readonly T[], fallback: T): T => ((allowed as readonly string[]).includes(v) ? (v as T) : fallback);
+  return {
+    period: pick(get("period"), RESULT_PERIODS.map((p) => p.id), "all"),
+    source: get("source").slice(0, 60),
+    category: get("category").slice(0, 60),
+    collection: get("collection").slice(0, 30),
+    metric: pick(get("metric"), RESULT_METRICS.map((m) => m.id), "clicks"),
+    sort: pick(get("sort"), RESULT_SORTS, "published"),
+    dir: get("dir") === "asc" ? "asc" : "desc",
+  };
+}
+
+/** The sources an article counts under: every place its topic was found, or its calendar source (as bySource). */
+const sourcesOf = (r: OutcomeRow) => (r.sourceKinds.length ? r.sourceKinds : [r.source ?? "unknown"]);
+const categoryOf = (r: OutcomeRow) => r.category ?? "none";
+
+export function filterOutcomeRows(rows: OutcomeRow[], q: ResultsQuery, now = new Date()): OutcomeRow[] {
+  const days = RESULT_PERIODS.find((p) => p.id === q.period)?.days ?? null;
+  const since = days === null ? null : now.getTime() - days * 86_400_000;
+  return rows.filter(
+    (r) =>
+      (since === null || new Date(r.publishedAt).getTime() >= since) &&
+      (!q.source || sourcesOf(r).includes(q.source)) &&
+      (!q.category || categoryOf(r) === q.category) &&
+      (!q.collection || r.collection === q.collection),
+  );
+}
+
+/** A window's last day, counted as captureTopicOutcomes counts it (from the day after publication). */
+export function windowEnd(publishedAt: string, key: WindowKey): string {
+  const w = WINDOWS.find((x) => x.key === key)!;
+  return addDays(addDays(day(publishedAt), 1), w.to - 1);
+}
+
+/**
+ * Where a window stands: measured; due (its last day is still ahead: it is measured the day after, once Search Console
+ * has synced it); or waiting (its last day has passed but the synced data has not reached it yet).
+ */
+export function windowStatus(r: OutcomeRow, key: WindowKey, today: string): { state: "measured" } | { state: "due"; on: string } | { state: "waiting"; through: string } {
+  if (r[key]) return { state: "measured" };
+  const end = windowEnd(r.publishedAt, key);
+  const on = addDays(end, 1);
+  return on > today ? { state: "due", on } : { state: "waiting", through: end };
+}
+
+/** One number of a window, or null when it was not measured (position without impressions, sessions without GA4). */
+export function metricOf(w: OutcomeWindow | null, m: ResultMetric): number | null {
+  if (!w) return null;
+  return m === "clicks" ? w.clicks : m === "impressions" ? w.impressions : m === "position" ? w.position : w.sessions;
+}
+
+/**
+ * Articles that did much better or much worse than their topic score said: ranking the articles that have both a
+ * predicted score and 28 days of clicks, "over" is predicted in the bottom third and measured in the top third of
+ * clicks, "under" the reverse. Needs three such articles (as the rank correlation does).
+ */
+export function performanceFlags(rows: OutcomeRow[]): Record<string, "over" | "under"> {
+  const pairs = rows.filter((r) => r.predicted !== null && r.d28);
+  if (pairs.length < 3) return {};
+  const third = (rank: number) => Math.min(2, Math.floor(((rank - 1) / pairs.length) * 3));
+  const rp = ranks(pairs.map((r) => r.predicted!));
+  const ra = ranks(pairs.map((r) => r.d28!.clicks));
+  const out: Record<string, "over" | "under"> = {};
+  pairs.forEach((r, i) => {
+    const p = third(rp[i]!);
+    const a = third(ra[i]!);
+    if (p === 0 && a === 2) out[r.calendarId] = "over";
+    else if (p === 2 && a === 0) out[r.calendarId] = "under";
+  });
+  return out;
+}
+
+/** Sorted copy; articles with no value for the sorted column always come last, whichever the direction. */
+export function sortOutcomeRows(rows: OutcomeRow[], q: Pick<ResultsQuery, "sort" | "dir" | "metric">): OutcomeRow[] {
+  const val = (r: OutcomeRow): number | string | null =>
+    q.sort === "published" ? r.publishedAt : q.sort === "title" ? r.title.toLowerCase() : q.sort === "predicted" ? r.predicted : metricOf(r[q.sort], q.metric);
+  const sign = q.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = val(a);
+    const vb = val(b);
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
+    const c = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
+    return c * sign || b.publishedAt.localeCompare(a.publishedAt);
+  });
+}
+
+/** How well the topic score ordered the articles, in words: good from 0.5, weak from 0.2, none below (or negative). */
+export function agreementLabel(rho: number | null): "good" | "weak" | "none" | null {
+  if (rho === null) return null;
+  return rho >= 0.5 ? "good" : rho >= 0.2 ? "weak" : "none";
+}
+
+export type ResultsKpis = {
+  published: number;
+  measured28: number;
+  meanClicks28: number | null;
+  meanPosition28: number | null;
+  agreement: { rho: number | null; n: number; label: ReturnType<typeof agreementLabel> };
+  activeModel: TopicModelRow | null;
+  /** The earliest day an article still without its 28-day window is due to be measured (null: none waiting). */
+  nextDue28: string | null;
+};
+
+export function resultsKpis(rows: OutcomeRow[], models: TopicModelRow[], today: string): ResultsKpis {
+  const m = rows.filter((r) => r.d28);
+  const pairs = m.filter((r) => r.predicted !== null);
+  const rho = spearman(pairs.map((r) => r.predicted!), pairs.map((r) => r.d28!.clicks));
+  const due = rows
+    .filter((r) => !r.d28)
+    .map((r) => windowStatus(r, "d28", today))
+    .map((s) => (s.state === "due" ? s.on : s.state === "waiting" ? today : null))
+    .filter((d): d is string => d !== null)
+    .sort();
+  return {
+    published: rows.length,
+    measured28: m.length,
+    meanClicks28: round(mean(m.map((r) => r.d28!.clicks))),
+    meanPosition28: round(mean(m.map((r) => r.d28!.position).filter((p): p is number => p !== null))),
+    agreement: { rho, n: pairs.length, label: agreementLabel(rho) },
+    activeModel: models.find((x) => x.active) ?? null,
+    nextDue28: due[0] ?? null,
+  };
+}
+
+export type ResultsView = {
+  query: ResultsQuery;
+  today: string;
+  /** Every tracked article before the filters (0: none published yet). */
+  total: number;
+  /** The filtered articles, sorted as asked. */
+  rows: OutcomeRow[];
+  kpis: ResultsKpis;
+  bySource: Group[];
+  byCategory: Group[];
+  flags: Record<string, "over" | "under">;
+  options: { sources: string[]; categories: string[]; collections: string[] };
+  syncedThrough: FeedbackSummary["syncedThrough"];
+  models: TopicModelRow[];
+};
+
+/** Everything the Results page and its CSV export show, for one set of filters. */
+export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): Promise<ResultsView> {
+  const s = await feedbackSummary(db);
+  const today = now.toISOString().slice(0, 10);
+  const filtered = filterOutcomeRows(s.rows, q, now);
+  const uniq = (xs: string[]) => [...new Set(xs)].sort();
+  return {
+    query: q,
+    today,
+    total: s.rows.length,
+    rows: sortOutcomeRows(filtered, q),
+    kpis: resultsKpis(filtered, s.models, today),
+    bySource: group(filtered, sourcesOf),
+    byCategory: group(filtered, (r) => [categoryOf(r)]),
+    flags: performanceFlags(filtered),
+    options: { sources: uniq(s.rows.flatMap(sourcesOf)), categories: uniq(s.rows.map(categoryOf)), collections: uniq(s.rows.map((r) => r.collection).filter((c): c is string => !!c)) },
+    syncedThrough: s.syncedThrough,
+    models: s.models,
   };
 }
 
