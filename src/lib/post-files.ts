@@ -17,7 +17,9 @@ import { createPost, PostError, updatePost } from "./posts";
  * - a new slug becomes a **draft**, whatever the file's `status` and `publishedAt` say; the byline is the key's owner;
  * - a post that is still a draft or in review is updated from the file (the earlier version stays in Revisions);
  * - a published, scheduled or archived post is left alone, unless `updateLive` is asked for by a key that may publish:
- *   then its content changes, never its status or publication date;
+ *   then its content changes, never its status or publication date (D-200: refused while the text still has an owner
+ *   blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]`, so a blank never reaches readers);
+ * - a file without `featuredImage` keeps the post's cover (D-200): a cover set in the admin is not cleared by a push;
  * - `createOnly` never changes an existing post;
  * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
@@ -35,6 +37,23 @@ export type PushOutcome = { action: PushAction; id: string; status: string; url:
 const calendarOf = (id: string, state: string) => ({ id, state, admin: `/admin/calendar?phase=all#item-${id}` });
 
 const EDITABLE = new Set(["draft", "review"]);
+
+/**
+ * A blank the author still has to fill, as drafts and reviews leave them: `[YOUR NUMBER]`, `[YOUR DETAIL: …]`,
+ * `[ASK JITHENDAR: …]`. Capitals only, so a Markdown link such as `[your repo](…)` is not one. Text in HTML comments
+ * (a `<Todo>` note becomes one) is not shown to readers and is not checked.
+ */
+const OWNER_BLANK = /\[(?:YOUR|ASK)\b[^\]\n]*\]/g;
+
+/** The owner blanks readers would see in these fields, as "field: [blank]". */
+export function ownerBlanks(fields: { title?: string; description?: string; body?: string; seoTitle?: string; seoDescription?: string }): string[] {
+  const found: string[] = [];
+  for (const key of ["title", "description", "seoTitle", "seoDescription", "body"] as const) {
+    const text = (fields[key] ?? "").replace(/<!--[\s\S]*?-->/g, "");
+    for (const blank of text.match(OWNER_BLANK) ?? []) found.push(`${key}: ${blank.length > 80 ? `${blank.slice(0, 77)}…]` : blank}`);
+  }
+  return found;
+}
 /** A file is a few hundred kilobytes at most: the body alone may hold 200,000 characters. */
 export const POST_FILE_MAX_BYTES = 1024 * 1024;
 
@@ -130,12 +149,18 @@ export async function pushPostFile(
     const how = opts.updateLive ? "this key can only edit drafts (scope posts:draft)" : "edit it in Admin → Posts";
     return outcome("skipped", current, { reason: `${url} is ${current.status}; ${how}` });
   }
+  // D-200: readers never see a blank the author has not filled; the post stays as it is until the file is fixed.
+  if (live) {
+    const blanks = ownerBlanks(fields);
+    if (blanks.length) throw new PostError(`${url} is ${current.status} and the file still has blanks to fill; the live post was not changed.`, 400, blanks);
+  }
   // A post that was never published keeps no `updatedAt` (the schema refuses one without a publication date).
   let next: Partial<Fields> = current.publishedAt ? fields : { ...fields, updatedAt: null };
-  // D-199: a Git article still a draft keeps the cover the calendar made for it when the file has none.
   const { gitItemOf, afterGitUpdate } = await import("./editorial/git-import");
   const git = live ? null : await gitItemOf(current.id, db);
-  if (git && !next.featuredImage && current.featuredImage) {
+  // A file without a cover keeps the post's (D-199 for a Git draft's calendar cover, D-200 for any post): covers are
+  // often set in the admin or made by the calendar, and a push must not clear them. Remove a cover in Admin → Posts.
+  if (!next.featuredImage && current.featuredImage) {
     const { featuredImage: _kept, ...rest } = next;
     void _kept;
     next = rest;

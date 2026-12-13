@@ -134,6 +134,34 @@ describe("PUT /api/v1/posts/by-path", () => {
     expect(row!.publishedAt?.toISOString()).toBe("2026-10-27T12:30:00.000Z");
   });
 
+  it("D-200: refuses a live update that still has owner blanks, and keeps the post as it was", async () => {
+    const first = (await put(writeKey, "blog/blank-post", mdx("blank-post"))).data!;
+    await db.update(schema.post).set({ status: "published", publishedAt: new Date("2026-10-27T12:30:00.000Z") }).where(eq(schema.post.id, first.id));
+    const res = await put(writeKey, "blog/blank-post", mdx("blank-post", "Commits since October: [YOUR NUMBER]. Runs: [ASK JITHENDAR: which branches?]"), "?live=1");
+    expect(res.status).toBe(400);
+    expect(res.error!.message).toMatch(/blanks to fill; the live post was not changed/);
+    expect(res.error!.issues).toEqual(["body: [YOUR NUMBER]", "body: [ASK JITHENDAR: which branches?]"]);
+    expect((await db.select().from(schema.post))[0]!.body).toBe("Body text.\n");
+    // A blank inside a <Todo> note is an HTML comment readers never see; a lower-case Markdown link is not a blank.
+    const fine = mdx("blank-post", "<Todo>Before publishing: [YOUR DETAIL: the version]</Todo>\n\nSee [your repo](https://example.com).");
+    expect((await put(writeKey, "blog/blank-post", fine, "?live=1")).data).toMatchObject({ action: "updated", status: "published" });
+  });
+
+  it("D-200: a file without a cover keeps the post's cover, live or draft", async () => {
+    const cover = { src: "/images/roboshop-ai/hero.jpg", alt: "The shop", width: 1600, height: 900 };
+    const first = (await put(writeKey, "blog/covered", mdx("covered"))).data!;
+    await db.update(schema.post).set({ featuredImage: cover }).where(eq(schema.post.id, first.id));
+    const draftEdit = await put(writeKey, "blog/covered", mdx("covered", "Draft edit."));
+    expect(draftEdit.data).toMatchObject({ action: "updated" });
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ body: "Draft edit.\n", featuredImage: cover });
+
+    await db.update(schema.post).set({ status: "published", publishedAt: new Date("2026-10-27T12:30:00.000Z") }).where(eq(schema.post.id, first.id));
+    expect((await put(writeKey, "blog/covered", mdx("covered", "Live edit."), "?live=1")).data).toMatchObject({ action: "updated", status: "published" });
+    expect((await db.select().from(schema.post))[0]).toMatchObject({ body: "Live edit.\n", featuredImage: cover });
+    // Sent again unchanged: nothing to do, and the cover is still there.
+    expect((await put(writeKey, "blog/covered", mdx("covered", "Live edit."), "?live=1")).data).toMatchObject({ action: "unchanged" });
+  });
+
   it("skips a post that is in the trash", async () => {
     const first = (await put(draftKey, "blog/trashed", mdx("trashed"))).data!;
     await db.update(schema.post).set({ deletedAt: new Date() }).where(eq(schema.post.id, first.id));
