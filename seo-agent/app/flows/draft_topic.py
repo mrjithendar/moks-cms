@@ -1,9 +1,15 @@
 """draft_topic_flow (D-179): write a calendar article from its research brief.
 
     load (brief + research) → write (Content Writer) ─┬─ budget → paused
-                  ▲                                  └─ check (structured output + web app) ─┬─ ok → save (draft_ready)
+                  ▲                                  ├─ unsupported claims, first time → gap_research ─┐ (D-204)
+                  ├── new facts: write again ──────────────────────────────────────────────────────────┘
+                  │                                  └─ check (structured output + web app) ─┬─ ok → save (draft_ready)
                   └── problems, first attempt ───────────────────────────────────────────────┤
                                                                                              └─ problems again → failed
+
+Gap research (D-204, app/flows/gap_research.py): once per run, the claims the writer marked unsupported go back to the
+Editorial Researcher, who checks them against official documentation; its sourced facts are added to the brief, stored
+as a new brief of the item, and the writer writes again from it. That rewrite is not one of the MAX_ATTEMPTS.
 
 Follows a complete content_research_agent_flow brief (app/workflows/catalogue.py); add_images_to_draft_flow follows a
 saved draft. The writer is the Phase 3 Content Writer (app/agents, model tier cms-primary) with the editorial-writing,
@@ -44,6 +50,8 @@ from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
 from .base import SeoFlow, log_validation
+from .content_research import RESEARCH_TAGS, researcher_spec
+from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_verify import LabVerification, lab_tag_note
 
 log = logging.getLogger("seo_agent.flows.draft_topic")
@@ -337,6 +345,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
                 return
             s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            s.unsupported = unsupported_claims(out.needs_fact_check)
             s.document["lab_evidence"] = list(s.evidence)
             rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
 
@@ -345,10 +354,67 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         s = self.state
         if s.outcome == "paused_budget":
             return "to_paused"
+        if s.document is not None and not s.gap_checked and s.unsupported:
+            return "to_gap"
+        return self._after_draft()
+
+    def _after_draft(self) -> str:
+        s = self.state
         return "to_verify" if s.document is not None and not s.problems else self._again()
 
     def _again(self) -> str:
-        return "to_retry" if self.state.attempts < MAX_ATTEMPTS else "to_fail"
+        s = self.state
+        return "to_retry" if s.attempts - s.gap_rewrites < MAX_ATTEMPTS else "to_fail"
+
+    @listen("to_gap")
+    async def gap_research(self) -> None:
+        """D-204: the researcher checks the writer's unsupported claims; sourced facts become a new brief to write from."""
+        async with self.step("gap_research") as rec:
+            s, d = self.state, self.deps
+            s.gap_checked = True
+            claims = s.unsupported
+            inp = gap_researcher_input(s.brief, s.research, claims)
+            log.info(f"Gap check: the researcher checks {count(len(inp.questions), 'claim')} the writer could not support against official documentation", extra={"event": "gap_research_start", "claims": len(claims)})
+            runner = d.extra.get("run_agent") or run_agent
+            try:
+                r = await runner(researcher_spec(s.brief), inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
+            except AgentBudgetExceeded as e:
+                s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
+                s.outcome = "paused_budget"
+                s.errors.append(f"budget: {e.detail}")
+                log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "draft_topic_budget"})
+                return
+            m = r.metadata
+            s.add_cost(m.cost_usd, m.total_tokens)
+            out = r.output
+            if not r.ok or not isinstance(out, a.ResearcherOutput):
+                code = r.error.code if r.error else "internal"
+                rec.detail.update({"status": "failed", "code": code})
+                log.warning(f"Gap check: the researcher did not finish ({code}); the draft goes on with its claims flagged", extra={"event": "gap_research_failed"})
+                return
+            model = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "purpose": "gap_check"}
+            body, added = merge_gap_facts(s.research, out, run_id=s.id, model=model)
+            rec.detail.update({"claims": len(claims), "facts": len(out.facts), "added": added, "open": len(out.open_questions)})
+            if not added:
+                log.info(f"Gap check: no claim could be sourced ({count(len(out.open_questions), 'open question')}); the draft goes on with its claims flagged", extra={"event": "gap_research_none"})
+                return
+            saved = await self.retry(lambda: d.web.save_research(body))
+            if saved.get("status") != "complete" or not saved.get("researchId"):
+                log.warning(f"Gap check: the new brief was stored as {saved.get('status')} ({saved.get('error') or 'no reason'}); the draft goes on from the first brief", extra={"event": "gap_research_not_stored"})
+                return
+            s.research = await self.retry(lambda: d.web.latest_research(s.calendar_id, str(saved["researchId"])))
+            s.research_id = str(s.research.get("id") or saved["researchId"])
+            s.gap_rewrites += 1
+            s.problems = []  # the rewrite starts from the new brief; the first draft's problems were for that draft
+            rec.detail.update({"research_id": s.research_id, "verified": saved.get("verified")})
+            log.info(f"Gap check: {count(added, 'fact')} added from official sources (brief {s.research_id}); the writer writes again from it", extra={"event": "gap_research_added", "added": added, "research_id": s.research_id})
+
+    @router(gap_research)
+    def after_gap(self) -> str:
+        s = self.state
+        if s.outcome == "paused_budget":
+            return "to_paused"
+        return "to_retry" if s.gap_rewrites else self._after_draft()
 
     @listen("to_verify")
     async def verify(self) -> None:

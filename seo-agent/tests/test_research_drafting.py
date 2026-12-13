@@ -26,6 +26,7 @@ from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLI
 from app.flows.content_research import BRIEF_LIMITS, brief_body, researcher_input, researcher_max_tokens, researcher_spec
 from app.flows.draft_images import outcome_of
 from app.flows.draft_topic import FACT_CHECK_REASONS, check_document, fact_check_flags, slugify, writer_input
+from app.flows.gap_research import merge_gap_facts, unsupported_claims
 from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
 from app.main import memory_container
@@ -118,7 +119,8 @@ def writer_output(**over: Any) -> a.WriterOutput:
             "category": "kubernetes",
             "tags": ["cert-manager", "tls"],
             "source_references": [a.SourceReference(url=DOC, title="Certificate resource", publisher="cert-manager"), a.SourceReference(url=INVENTED, title="Stats")],
-            "needs_fact_check": ["How often clusters rotate"],
+            # An editor note: an unsupported claim would start the gap check (D-204), tested on its own below.
+            "needs_fact_check": [{"claim": "No keyword data for this topic", "kind": "editor_note"}],
             **over,
         }
     )
@@ -399,7 +401,7 @@ async def test_research_then_draft_then_images_each_started_by_the_one_before() 
     assert [f.claim for f in w_inp.facts] == ["cert-manager renews at two thirds of the duration by default", "Version 1.16 changed renewal logging"]
     # D-203: the brief's style guide reaches the writer (its style_guide tool), with the official documentation sites.
     assert w_inp.style_guide == "STYLE" and "developer.hashicorp.com" in w_inp.official_docs
-    assert saved["fact_check_flags"][0]["kind"] == "unsupported" and "verified facts" in saved["fact_check_flags"][0]["reason"]
+    assert saved["fact_check_flags"][0]["kind"] == "editor_note" and saved["fact_check_flags"][0]["reason"] == FACT_CHECK_REASONS["editor_note"]
     # Images: planned once, followed until nothing was pending; nothing published or scheduled anywhere in the chain.
     names = [n for n, _ in web.calls]
     assert names.count("plan_images") == 1 and names.count("settle_images") == 2 and "publish" not in names
@@ -549,6 +551,107 @@ async def test_one_retry_fixes_the_draft() -> None:
     runs = await settle_all(c, 2)  # the saved draft starts add_images_to_draft_flow
     assert runs["draft_topic_flow"]["outputs"]["outcome"] == "draft_ready" and runs["draft_topic_flow"]["outputs"]["result"]["attempts"] == 2
     assert web.drafts[DRAFT]["document"]["title"] == "How cert-manager renews certificates" and runs["add_images_to_draft_flow"]["status"] == "succeeded"
+
+
+# --- gap check (D-204, KAN-53) -----------------------------------------------------------------------------------------
+
+HC = "https://developer.hashicorp.com/terraform/language/backend/s3"
+
+
+def unsupported_draft(**over: Any) -> a.WriterOutput:
+    return writer_output(needs_fact_check=[{"claim": "use_lockfile defaults to false", "kind": "unsupported"}, {"claim": "'I name it tfplan'", "kind": "author_confirm"}], **over)
+
+
+def gap_answer(**over: Any) -> a.ResearcherOutput:
+    return a.ResearcherOutput(
+        **{
+            "facts": [
+                a.ResearchFact(claim="use_lockfile defaults to false", evidence="Defaults to false.", source_url=HC, source_title="Backend Type: s3", confidence=0.9),
+                a.ResearchFact(claim="An unsourced guess", source_url=""),
+                a.ResearchFact(claim="Renews at  2/3", source_url=DOC),  # the brief has it (case and spaces aside)
+            ],
+            "sources": [a.ResearchSource(url=HC, title="Backend Type: s3", publisher="HashiCorp", reliability="high", kind="official_docs")],
+            "open_questions": ["Whether dynamodb_table is removed in 1.12"],
+            **over,
+        }
+    )
+
+
+async def stored_web() -> BriefWeb:
+    web = BriefWeb()
+    await web.save_research({"runId": "r0", "calendarId": CAL, "status": "complete", **{k: v for k, v in stored_brief().items() if k not in ("id", "status")}})
+    return web
+
+
+async def test_the_gap_check_sources_the_writer_s_unsupported_claims_and_the_writer_writes_again() -> None:
+    web = await stored_web()
+    first_brief = next(iter(web.research_rows.values()))["id"]
+    agents = Agents(writer=[unsupported_draft(), writer_output()], researcher=[gap_answer()])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    runs = await settle_all(c, 2)
+    run = runs["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "draft_ready" and run["outputs"]["result"]["attempts"] == 2
+    # The researcher was asked only about the unsupported claim, with the brief's sources, in gap-check mode.
+    (_w1, w1, _), (r_agent, r_inp, r_tags), (_w2, w2, _) = agents.calls
+    assert r_agent == "researcher" and r_tags == ("task:research", "task:fact-check")
+    assert r_inp.questions == ["use_lockfile defaults to false"] and "Gap check" in r_inp.notes and DOC in {g.url for g in r_inp.given_sources}
+    # A new brief of the item, stored under this run: the sourced fact added once, the unsourced one and the repeat not.
+    gap = web.research_rows[run["run_id"]]  # stored under this draft run's id, so a new brief of the item
+    added = [x for x in gap["claims"] if x["id"].startswith("gc")]
+    assert [x["claim"] for x in added] == ["use_lockfile defaults to false"] and added[0]["verified"] is True
+    assert {x["url"] for x in gap["sources"] if x["id"] in added[0]["sourceIds"]} == {HC} and len(gap["claims"]) == len(stored_brief()["claims"]) + 1
+    assert "Whether dynamodb_table is removed in 1.12" in gap["gaps"] and gap["searchData"]["gapCheck"] == {"from": first_brief, "added": 1}
+    # The writer wrote again from it; the draft points at the new brief and can cite the documentation page.
+    assert "use_lockfile defaults to false" in [f.claim for f in w2.facts] and HC in [x.url for x in w2.sources]
+    assert "use_lockfile defaults to false" not in [f.claim for f in w1.facts]
+    assert web.drafts[DRAFT]["document"]["research_id"] == gap["id"] != first_brief
+
+
+async def test_a_gap_check_that_sources_nothing_keeps_the_first_draft_with_its_flags() -> None:
+    web = await stored_web()
+    agents = Agents(writer=[unsupported_draft()], researcher=[gap_answer(facts=[a.ResearchFact(claim="An unsourced guess")], sources=[])])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 2))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "draft_ready" and run["outputs"]["result"]["attempts"] == 1
+    assert len(web.research_rows) == 1  # nothing stored
+    flags = web.drafts[DRAFT]["document"]["fact_check_flags"]
+    assert [(f["claim"], f["kind"]) for f in flags] == [("use_lockfile defaults to false", "unsupported"), ("'I name it tfplan'", "author_confirm")]
+
+
+async def test_the_gap_check_runs_once_and_its_rewrite_is_not_one_of_the_two_attempts() -> None:
+    web = await stored_web()
+    agents = Agents(writer=[unsupported_draft(meta_description="Too short."), unsupported_draft(meta_description="Too short."), writer_output()], researcher=[gap_answer()])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 2))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "draft_ready" and run["outputs"]["result"]["attempts"] == 3
+    assert [n for n, _, _ in agents.calls] == ["writer", "researcher", "writer", "writer"]
+    # The rewrite after the gap check starts clean; the next one fixes the problems that rewrite had.
+    assert "Fix these problems" not in agents.calls[2][1].notes and "meta_description: 10 characters" in agents.calls[3][1].notes
+
+
+async def test_a_failed_gap_check_lets_the_draft_go_on() -> None:
+    web = await stored_web()
+    agents = Agents(writer=[unsupported_draft()], researcher=[AgentError(code="timeout", message="slow", retryable=True)])
+    c = container(web, agents)
+    await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
+    run = (await settle_all(c, 2))["draft_topic_flow"]
+    assert run["outputs"]["outcome"] == "draft_ready" and len(web.research_rows) == 1
+
+
+def test_merge_gap_facts_keeps_the_brief_s_limits_and_never_reuses_a_source_id() -> None:
+    research = {**stored_brief(), "id": "b1", "calendarId": CAL, "searchData": {"attribution": {"x": 1}, "keyword": "k"}}
+    research["sources"] = [*research["sources"], {"id": "g3", "url": "https://example.org/a", "title": "A"}]
+    out = gap_answer()
+    body, added = merge_gap_facts(research, out, run_id="run-9", model={"purpose": "gap_check"})
+    ids = [x["id"] for x in body["sources"]]
+    assert added == 1 and len(ids) == len(set(ids)) and body["runId"] == "run-9" and body["status"] == "complete"
+    assert "attribution" not in body["searchData"] and body["searchData"]["keyword"] == "k"
+    full = {**research, "claims": [{"id": f"c{i}", "claim": f"claim {i}", "sourceIds": ["s1"], "verified": True} for i in range(80)]}
+    assert merge_gap_facts(full, out, run_id="r", model={})[1] == 0  # 80 claims: the brief is full
+    assert unsupported_claims([a.FactCheckItem(claim="x"), a.FactCheckItem(claim=" x "), a.FactCheckItem(claim="y", kind="not_run")]) == ["x"]
 
 
 async def test_no_complete_brief_means_no_draft() -> None:

@@ -170,6 +170,32 @@ describe("research briefs: persistence", () => {
     await expect(briefs.saveResearch({ ...brief(id), calendarId: "00000000-0000-4000-8000-000000000009" })).rejects.toMatchObject({ status: 404 });
   });
 
+  it("takes a stored brief sent back with a gap check's facts as a new brief of the item (D-204)", async () => {
+    // draft_topic_flow's gap check sends the latest brief as stored (ids, accessedAt, its attribution dropped) plus the
+    // facts it sourced, under the draft run's id: the same rules apply, and it becomes the item's latest brief.
+    const { id } = await itemWithDraft();
+    await research.saveResearchSettings({ minSources: 1, minSourcesNews: null }, "admin");
+    const first = await briefs.saveResearch(brief(id));
+    const stored = (await briefs.getLatestResearch(id))!;
+    const HC = "https://developer.hashicorp.com/terraform/language/backend/s3";
+    const { searchData, ...rest } = stored; // id and createdAt are not in the save schema: zod drops them
+    const body = {
+      ...rest,
+      runId: "run-draft-1",
+      searchData: { ...Object.fromEntries(Object.entries(searchData).filter(([k]) => k !== "attribution")), gapCheck: { from: stored.id, added: 1 } },
+      sources: [...stored.sources, { id: "g3", url: HC, title: "Backend Type: s3", publisher: "", publishedAt: null, reliability: "high", kind: "official_docs", note: "Added by the gap check (D-204)." }],
+      claims: [...stored.claims, { id: "gc4", claim: "use_lockfile defaults to false", evidence: "Defaults to false.", sourceIds: ["g3"], verified: true, confidence: 0.9, note: "Added by the gap check (D-204)." }],
+    };
+    const gap = await briefs.saveResearch(body);
+    expect(gap).toMatchObject({ status: "complete", claims: stored.claims.length + 1, verified: first.verified + 1 });
+    expect(gap.researchId).not.toBe(first.researchId);
+    const latest = (await briefs.getLatestResearch(id))!;
+    expect(latest.id).toBe(gap.researchId);
+    expect(latest.claims.find((c) => c.id === "gc4")).toMatchObject({ verified: true, sourceIds: ["g3"] });
+    expect(latest.sources.map((s) => s.url)).toEqual([...stored.sources.map((s) => s.url), HC]);
+    expect(latest.searchData.gapCheck).toEqual({ from: stored.id, added: 1 });
+  });
+
   it("answers search questions from stored data only and says what is missing", async () => {
     const { id } = await itemWithDraft();
     await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, main_intent, fetched_at) values ('cert-manager renew', 2840, 'en', 320, 41, 1.2, 'informational', now())`);
