@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { TopicEditor } from "@/components/editorial/TopicEditor";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { listCandidates } from "@/lib/editorial/discovery";
@@ -17,13 +18,13 @@ export const dynamic = "force-dynamic";
 const TABS = [
   { id: "new", label: "New", status: "new", validationStatus: "new" },
   { id: "valid", label: "Valid", status: "new", validationStatus: "valid" },
-  { id: "invalid", label: "Invalid", validationStatus: "invalid" },
+  { id: "invalid", label: "Invalid topics", validationStatus: "invalid" },
   { id: "held", label: "Held", status: "new", validationStatus: "held" },
   { id: "failed", label: "Failed", status: "new", validationStatus: "failed" },
   { id: "scheduled", label: "On the calendar", status: "scheduled" },
   { id: "rejected", label: "Rejected", status: "rejected" },
 ] as const satisfies readonly { id: string; label: string; status?: string; validationStatus?: string }[];
-const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
+const SOURCE_LABEL: Record<string, string> = { manual: "Added by hand", x_trend: "X trend", x_search: "X search", news: "News", gsc_gap: "Search Console gap", content_idea: "Content idea", dataforseo: "DataForSEO keyword" };
 /** Why a source gave nothing in a run (D-174), by source. */
 const NOTE_LABEL: Record<string, string> = { x: "X", news: "News", gaps: "Search Console gaps", ideas: "Content ideas", dataforseo: "DataForSEO" };
 
@@ -210,6 +211,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                       )}
                     </details>
                   ) : null}
+                  {(t.status === "new" || t.status === "rejected" || t.status === "routed") && <TopicEditor id={t.id} title={t.improvedTitle || t.title} description={t.improvedDescription || t.summary} />}
                   {t.validation?.override && <p className="text-xs text-fg-subtle">Added anyway by {t.validation.override.by}{t.validation.override.reason ? `: ${t.validation.override.reason}` : ""}.</p>}
                   {t.summary && <p className="text-sm text-fg-subtle">{t.summary.slice(0, 300)}</p>}
                 </div>

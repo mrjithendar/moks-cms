@@ -9,6 +9,7 @@ vi.mock("server-only", () => ({}));
 const xapi = await import("@/lib/editorial/x-api");
 const discoveryPolicy = await import("@/lib/editorial/discovery-policy");
 const discovery = await import("@/lib/editorial/discovery");
+const flows = await import("@/lib/editorial/topic-flows");
 const { monthRequests } = await import("@/lib/seo-intel/x-topics");
 const { saveSeoSettings, getSeoSettings } = await import("@/lib/seo-intel/settings");
 
@@ -495,7 +496,7 @@ describe("idempotent ingestion and duplicate prevention", () => {
     expect(rows[0]).toMatchObject({ title: "Kubernetes 1.36 deprecates in-tree storage", seen_count: 2, signals: { news_source_count: 5 } });
   });
 
-  it("drops a topic that repeats a published article or a calendar entry, or that the site already covers", async () => {
+  it("drops a topic that repeats a published article or a calendar entry, or that the site already covers, and keeps it under Invalid (D-196)", async () => {
     await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('Terraform state locking with DynamoDB explained', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
     const r = await discovery.saveCandidates({
       runId: "run-1",
@@ -507,9 +508,21 @@ describe("idempotent ingestion and duplicate prevention", () => {
     });
     expect(r).toMatchObject({ created: 1, dropped: { published: 1, covered: 1, known: 0 } });
     expect(r.drops.map((d: { reason: string }) => d.reason)).toEqual([expect.stringContaining("repeats “Terraform state locking with DynamoDB explained”"), expect.stringContaining("/blog/istio-ambient")]);
-    // The same dropped items again: nothing new, nothing looked at twice.
+    // Both drops are kept as rejected / invalid with the reason, never sent to validation (D-196).
+    expect(r.invalidIds).toHaveLength(2);
+    const kept = rowsOf<{ title: string; status: string; validation_status: string; validation_explanation: string; validation: { checks: { key: string }[] } }>(
+      await db.execute(sql`select title, status, validation_status, validation_explanation, validation from seo_topic_candidates where id = any(${`{${r.invalidIds.join(",")}}`}::uuid[]) order by title`),
+    );
+    expect(kept.map((k) => [k.title, k.status, k.validation_status, k.validation.checks[0]!.key])).toEqual([
+      ["Istio ambient mode basics", "rejected", "invalid", "site_covered"],
+      ["Terraform state locking with DynamoDB", "rejected", "invalid", "duplicate"],
+    ]);
+    expect(kept[1]!.validation_explanation).toContain("Not sent to validation: repeats");
+    expect((await flows.validationClaimCallback({ runId: "v", limit: 10, candidateIds: [] }, new Date())).topics.map((t: { id: string }) => t.id)).not.toEqual(expect.arrayContaining(r.invalidIds));
+    // The same dropped item again: the topic kept for it is seen again, nothing new, still invalid.
     const again = await discovery.saveCandidates({ runId: "run-2", candidates: [{ title: "Terraform state locking with DynamoDB", sources: [{ kind: "gsc_gap", ref: "terraform state locking" }], signals: {} }] });
-    expect(again).toMatchObject({ created: 0, dropped: { known: 1 } });
-    expect(rowsOf(await db.execute(sql`select 1 from seo_topic_candidates`))).toHaveLength(1);
+    expect(again).toMatchObject({ created: 0, updated: 1, invalidIds: [] });
+    expect(rowsOf(await db.execute(sql`select 1 from seo_topic_candidates`))).toHaveLength(3);
+    expect(rowsOf<{ seen_count: number; status: string }>(await db.execute(sql`select seen_count, status from seo_topic_candidates where title = 'Terraform state locking with DynamoDB'`))[0]).toMatchObject({ seen_count: 2, status: "rejected" });
   });
 });
