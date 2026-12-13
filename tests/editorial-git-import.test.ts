@@ -110,7 +110,7 @@ describe("a new article pushed from Git", () => {
     expect(await git.preparingFromGitCount()).toBe(0);
   });
 
-  it("gets images only where it has none: the cover it brought is kept, one illustration is planned", async () => {
+  it("always gets a generated cover, even when its file names one, and one illustration where it has no image (D-226)", async () => {
     await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
     const hero = await mediaImage("hero.png", "A certificate");
     const cover = `featuredImage: { src: ${hero.src}, alt: A certificate, width: 1600, height: 900 }\n`;
@@ -118,10 +118,39 @@ describe("a new article pushed from Git", () => {
     const planned = await draftImages.planDraftImages(calendarId, { draftId });
     // The plan; whether the illustration's job starts depends on the image model (none is configured here).
     expect(planned.images.map((i) => [i.assetType, i.section?.heading ?? null, i.src])).toEqual([
-      ["featured_image", null, hero.src],
+      ["featured_image", null, null],
       ["supporting_illustration", "How cert-manager renews", null],
     ]);
-    expect(planned.images[0]!.status).toBe("inserted");
+    // Asked for, not taken from the file: the generated one replaces the file's cover when it is made.
+    expect(planned.images[0]!.status).not.toBe("inserted");
+  });
+
+  it("puts the generated cover in place of the one its file names (D-226)", async () => {
+    await images.saveImagesSettings({ articleImages: null, infographics: null }, "admin");
+    const hero = await mediaImage("hero.png", "A certificate");
+    const cover = `featuredImage: { src: ${hero.src}, alt: A certificate, width: 1600, height: 900 }\n`;
+    const { calendarId, draftId, postId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", BODY, cover));
+    await draftImages.planDraftImages(calendarId, { draftId });
+    const made = await mediaImage("made.png", "A generated cover");
+    await db.execute(sql`update media set width = 1376, height = 768 where id = ${made.id}`);
+    await db.execute(sql`update seo_draft_images set status = 'generated', media_id = ${made.id}, src = ${made.src} where draft_id = ${draftId} and asset_type = 'featured_image'`);
+    await draftImages.settleDraftImages(calendarId, { draftId });
+    const [p] = rowsOf<{ src: string }>(await db.execute(sql`select featured_image ->> 'src' as src from post where id = ${postId}`));
+    expect(p!.src).toBe(made.src);
+  });
+
+  it("brings an image of its own: no diagrams or illustrations are added, only a cover is made (D-226)", async () => {
+    await images.saveImagesSettings({ articleImages: 2, infographics: 1 }, "admin");
+    const shot = await mediaImage("shot.png", "A renewal in the logs");
+    const body = BODY.replace("## How cert-manager renews\n", `## How cert-manager renews\n\n![A renewal in the logs](${shot.src})\n`);
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", body));
+    const planned = await draftImages.planDraftImages(calendarId, { draftId });
+    expect(planned.images.map((i) => [i.assetType, i.src])).toEqual([
+      ["featured_image", null],
+      ["inline_image", shot.src],
+    ]);
+    // The same body written by the crew would get new images in the sections without one.
+    expect(draftImages.planImages(body, { articleImages: 2, infographics: 1 }, null).some((i) => i.assetType !== "featured_image" && i.assetType !== "inline_image")).toBe(true);
   });
 
   it("is always checked, even while the quality gate is off for the calendar's own drafts", async () => {
