@@ -34,7 +34,7 @@ export type Phase = (typeof PHASES)[number];
  * Where an item came from, for the filter: Search Console demand, the ML query clusters, Google Analytics, the AI
  * (reader questions on Ask the Blog, the Promotion crew's ideas), the editorial engine, or a person.
  */
-export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual";
+export type Source = "measured" | "ml" | "analytics" | "x" | "news" | "ai" | "editorial" | "discovery" | "manual" | "git";
 
 /**
  * The state of an item's draft:
@@ -134,6 +134,7 @@ const sourceOf = (r: Row): Source => {
   if (source === "discovery") return "discovery";
   if (source === "ask" || source === "promotion") return "ai";
   if (source === "manual") return "manual";
+  if (source === "git") return "git";
   return String(r.kind) === "measured" ? "measured" : "editorial";
 };
 

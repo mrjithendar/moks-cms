@@ -1,4 +1,5 @@
 import { getDb } from "@/db";
+import { isGitItem } from "../git-import";
 import { loadCalendar } from "./facts";
 import { qualityGate } from "./gate";
 import { QualityError, startQualityRun, type ServiceDeps } from "./service";
@@ -55,7 +56,7 @@ export async function rerunQuality(calendarId: string, actor: { id?: string | nu
   if (item.status === "dropped" || item.status === "published") throw new QualityError(`This item is ${item.status}.`, 409);
   const settings = await getQualitySettings(db);
   const run = await startQualityRun({ postId: item.post_id, calendarId }, { trigger: "rerun", actor, db, deps });
-  if (settings.enabled && (RECHECKABLE as readonly string[]).includes(item.pipeline_state)) {
+  if ((settings.enabled || isGitItem(item.brief)) && (RECHECKABLE as readonly string[]).includes(item.pipeline_state)) {
     const { moveTo } = await import("../pipeline");
     await moveTo(calendarId, "images_generated", { actor: actor.label, db, from: RECHECKABLE, note: `Checking again (asked by ${actor.label}).`, detail: { qualityRunId: run.id } });
   }

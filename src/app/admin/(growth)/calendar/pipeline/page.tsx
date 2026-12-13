@@ -41,6 +41,7 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
             </Link>
           </p>
           <p className="text-xs text-fg-subtle">
+            {r.source === "git" && <span className="mr-1.5 rounded bg-surface-muted px-1.5 py-0.5 font-medium text-fg-muted">from Git</span>}
             <span className={failed ? "font-semibold text-danger" : "font-medium text-fg-muted"}>{STATE_LABELS[r.state]}</span> since {when(r.stateAt, tz)}
             {r.publishAt && ` · ${r.state === "published" ? "published" : "publishes"} ${when(r.publishAt, tz)}${r.scheduleOrigin === "automation" ? " (automatic)" : ""}`}
             {r.postId && ` · cover ${r.cover ? "✓" : "missing"}`}

@@ -35,6 +35,7 @@ const SOURCE_LABEL: Record<CalendarItem["source"], string> = {
   discovery: "Topic discovery",
   editorial: "Editorial idea",
   manual: "Added by hand",
+  git: "Pushed from Git",
 };
 const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
 type Sort = keyof typeof SORTS;

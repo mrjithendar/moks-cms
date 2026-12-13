@@ -7,6 +7,7 @@ import { recordEditorialImage } from "../metrics";
 import { sectionsOf, type SectionTarget } from "../media-gen/plan";
 import type { Actor } from "../posts";
 import { CallbackError } from "../seo-agent/callbacks";
+import { GIT_DRAFT_KIND } from "./git-import";
 import { chooseSections, getImagesSettings, type ImagesSettings } from "./images";
 import { automationActor } from "./pipeline";
 
@@ -203,7 +204,7 @@ async function itemFor(db: Db, calendarId: string, draftId: string | null): Prom
     await db.execute(sql`
       select c.id, c.post_id, c.owner_id, p.author_id, p.title, p.description, p.body, p.category, p.tags, p.featured_image, d.id as draft_id, d.document
       from seo_editorial_calendar c join post p on p.id = c.post_id and p.deleted_at is null
-      join lateral (select id, document from seo_drafts where calendar_id = c.id and kind = 'new_article' and (${draftId}::uuid is null or id = ${draftId}::uuid) order by created_at desc limit 1) d on true
+      join lateral (select id, document from seo_drafts where calendar_id = c.id and kind in ('new_article', ${GIT_DRAFT_KIND}) and (${draftId}::uuid is null or id = ${draftId}::uuid) order by created_at desc limit 1) d on true
       where c.id = ${calendarId}`),
   );
   if (!r) throw new CallbackError("No calendar item with a drafted post and draft.", 404, "not_found");
