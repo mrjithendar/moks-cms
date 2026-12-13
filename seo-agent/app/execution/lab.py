@@ -18,12 +18,13 @@ import functools
 import hashlib
 import hmac
 import logging
+import os
 import re
 import secrets
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..tools import redact
@@ -52,6 +53,10 @@ CaptureMode = Literal["none", "png", "gif"]
 LAB_CONTAINER = "lab"
 LAB_ROLE_LABEL = "seo-agent/lab-mode"
 LAB_JOB_LABEL = "seo-agent/lab-job"
+# The seo-agent pod that created a lab Job (D-250): during a rolling update the old pod still waits on its runs, so the
+# new pod deletes only Jobs whose starter pod is gone.
+LAB_STARTER_LABEL = "seo-agent/lab-starter"
+_LABEL_VALUE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")
 
 _LAB_RUN_TOKEN_CONTEXT = b"seo-agent/internal/lab/run v1"
 
@@ -275,6 +280,7 @@ def build_lab_job(
     emulator_cpu: str = "",
     emulator_memory: str = "",
     emulator_wait_s: int = 0,
+    starter: str = "",
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
@@ -284,6 +290,8 @@ def build_lab_job(
     emulators = list(emulators or []) if mode == "sandbox" else []
     job = copy.deepcopy(template)
     labels = {MANAGED_BY: MANAGER, LAB_ROLE_LABEL: mode, LAB_JOB_LABEL: job_name}
+    if starter:
+        labels[LAB_STARTER_LABEL] = starter
     job["apiVersion"], job["kind"] = "batch/v1", "Job"
     meta = job.setdefault("metadata", {})
     meta.pop("generateName", None)
@@ -398,11 +406,15 @@ class LabManager:
         research_model: str = "",
         research_max_turns: int = 0,
         research_timeout_s: int = 0,
+        starter: str | None = None,
     ):
         self.kube = kube
         self.namespace = namespace
         # Whole seconds, like a Job's creationTimestamp: a Job this process makes is never older than this (D-247).
         self.started_at = datetime.now(UTC).replace(microsecond=0)
+        # This pod's name (D-250): HOSTNAME is the pod name in Kubernetes. Not a valid label value = no starter label.
+        pod = os.environ.get("HOSTNAME", "") if starter is None else starter
+        self.starter = pod if _LABEL_VALUE.match(pod) else ""
         self.sandbox_template = load_template_lab(sandbox_template_path) if sandbox_template_path else None
         self.k3s_ro_template = load_template_lab(k3s_ro_template_path) if k3s_ro_template_path else None
         self.callback_base_url = callback_base_url.rstrip("/")
@@ -445,25 +457,56 @@ class LabManager:
         self.research_timeout_s = research_timeout_s
         self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
 
+    @property
+    def longest_run_s(self) -> int:
+        """The longest a lab Job may run (its activeDeadlineSeconds): a command run with emulators, or a research run."""
+        command = self.start_timeout_s * 2 + self.timeout_s + 15
+        research = self.start_timeout_s + self.research_timeout_s + 30 if self.research_timeout_s else 0
+        return max(command, research)
+
     async def delete_leftovers(self) -> list[str]:
-        """Delete lab Jobs a previous seo-agent process started (D-247). Their callback tokens died with that process,
-        so their results can never be delivered. Only Jobs older than this process are touched; flow-run Jobs share the
-        managed-by label but have no lab-job label, so they are never listed. Emulators are sidecars in the Job's pod
-        and go with it."""
+        """Delete lab Jobs nobody waits for any more (D-247, D-250): their callback tokens died with the process that
+        made them, so their results can never be delivered.
+
+        - Jobs this pod made before this process started (the container restarted in the same pod).
+        - Jobs of another seo-agent pod that no longer exists or has stopped. During a rolling update the old pod is
+          still alive and waits on its runs: its Jobs are kept, and a later pass deletes them once it is gone.
+        - Jobs with no starter label (made before D-250) older than this process's start minus the longest run.
+
+        Flow-run Jobs share the managed-by label but have no lab-job label, so they are never listed. Emulators are
+        sidecars in the Job's pod and go with it. Never raises: an API error keeps the Job for the next pass."""
         try:
             jobs = await self.kube.list_jobs(self.namespace, f"{MANAGED_BY}={MANAGER},{LAB_JOB_LABEL}")
         except Exception as e:
             log.warning(f"could not list leftover lab jobs: {e}", extra={"event": "lab_leftovers_failed"})
             return []
+        unlabelled_before = self.started_at - timedelta(seconds=self.longest_run_s)
+        starter_gone: dict[str, bool] = {}
         deleted: list[str] = []
         for job in jobs:
             meta = job.get("metadata") or {}
             name = str(meta.get("name") or "")
+            starter = str((meta.get("labels") or {}).get(LAB_STARTER_LABEL) or "")
             try:
                 created = datetime.fromisoformat(str(meta.get("creationTimestamp") or "").replace("Z", "+00:00"))
             except ValueError:
                 continue
-            if not name or created >= self.started_at:
+            if not name:
+                continue
+            if not starter:
+                orphan = created < unlabelled_before
+            elif starter == self.starter:
+                orphan = created < self.started_at
+            else:
+                if starter not in starter_gone:
+                    try:
+                        pod = await self.kube.get_pod(self.namespace, starter)
+                    except Exception as e:
+                        log.warning(f"could not check lab job starter pod {starter}: {e}", extra={"event": "lab_leftovers_failed"})
+                        continue
+                    starter_gone[starter] = pod is None or ((pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"))
+                orphan = starter_gone[starter]
+            if not orphan:
                 continue
             try:
                 await self.kube.delete_job(self.namespace, name)
@@ -471,8 +514,15 @@ class LabManager:
             except Exception as e:
                 log.warning(f"could not delete leftover lab job {name}: {e}", extra={"event": "lab_leftovers_failed"})
         if deleted:
-            log.info(f"deleted {len(deleted)} lab jobs from before this restart", extra={"event": "lab_leftovers_deleted", "jobs": deleted})
+            log.info(f"deleted {len(deleted)} lab jobs nobody waits for", extra={"event": "lab_leftovers_deleted", "jobs": deleted})
         return deleted
+
+    async def delete_leftovers_forever(self, sleep: Callable[[float], Any] = asyncio.sleep) -> None:
+        """delete_leftovers() now and then every start time (SEO_LAB_START_TIMEOUT_SECONDS, else the command's time),
+        so Jobs left when an old pod exits after a rolling update are caught (D-250)."""
+        while True:
+            await self.delete_leftovers()
+            await sleep(max(5, self.start_timeout_s))
 
     def demand(self) -> dict[str, int]:
         """Lab runs that need each scale-to-zero service right now (KEDA's metrics-api scaler reads this)."""
@@ -688,6 +738,7 @@ class LabManager:
             emulator_cpu=self.emulator_cpu,
             emulator_memory=self.emulator_memory,
             emulator_wait_s=self.start_timeout_s,
+            starter=self.starter,
         )
         start = PodStart("unknown")
         try:
@@ -778,6 +829,7 @@ class LabManager:
                 "ANTHROPIC_BASE_URL": self.research_llm_base_url,
                 "ANTHROPIC_MODEL": self.research_model,
             },
+            starter=self.starter,
         )
         try:
             await self.kube.create_job(self.namespace, job)

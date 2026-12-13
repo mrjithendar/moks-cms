@@ -78,6 +78,15 @@ class Kube:
             if e.status != 404:
                 raise
 
+    async def get_pod(self, namespace: str, name: str) -> dict[str, Any] | None:
+        """One pod, or None when it does not exist (404)."""
+        try:
+            return await self._request("GET", f"/api/v1/namespaces/{namespace}/pods/{name}")
+        except KubeError as e:
+            if e.status == 404:
+                return None
+            raise
+
     async def list_pods(self, namespace: str, selector: str) -> list[dict[str, Any]]:
         out = await self._request("GET", f"/api/v1/namespaces/{namespace}/pods", params={"labelSelector": selector})
         return list(out.get("items") or [])
