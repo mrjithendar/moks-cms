@@ -60,7 +60,7 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
     return (
       <>
         {runStrip}
-        <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} />
+        <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} />
       </>
     );
   }

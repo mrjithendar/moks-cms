@@ -107,10 +107,11 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
   it("hides the SEO agent's sections while the agent is not set up (each category keeps the web app's own)", () => {
     const without = visibleCategories({ seoAgent: false });
     const ids = (c: string) => without.find((x) => x.id === c)!.sections.map((s) => s.id);
-    // Image generation, the publishing policy, promotion and the history pages are the web app's own (D-149, D-154).
+    // Image generation, the publishing policy, stuck items (D-192), promotion and the history pages are the web app's
+    // own (D-149, D-154).
     // Editorial calendar is the calendar's (D-164): not in the Settings area's list, drawn by the calendar's page.
     expect(without.some((c) => c.id === "editorial" || c.id === "content")).toBe(false);
-    expect(sectionsOf("editorial", { seoAgent: false }).map((s) => s.id)).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "promotion", "editorial-history"]);
+    expect(sectionsOf("editorial", { seoAgent: false }).map((s) => s.id)).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "stuck-alerts", "promotion", "editorial-history"]);
     // Robots, verification, IndexNow and the Hybrid RAG collection work without the agent.
     expect(ids("ai-seo")).toEqual(["robots", "verification", "indexnow", "rag"]);
     // Every connection is set up without the agent, the agent's own included; only its embeddings and repository wait.

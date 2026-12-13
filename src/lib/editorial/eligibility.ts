@@ -50,7 +50,16 @@ export type ReasonCode =
   | "not_due"
   | "paused"
   | "backoff";
-export type Reason = { code: ReasonCode; requirement: 1 | 2 | 3 | 4 | 5 | 6 | 7; kind: "wait" | "hold" | "refuse"; message: string };
+export type Reason = {
+  code: ReasonCode;
+  requirement: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  kind: "wait" | "hold" | "refuse";
+  message: string;
+  /** images_pending: how many image jobs are still running. */
+  count?: number;
+  /** A content check the save that publishes can fix itself (the outline, the cover, the post's publishing checks). */
+  editable?: boolean;
+};
 export type EligibilityMode = "publish" | "schedule" | "publish_now";
 export type Eligibility = {
   eligible: boolean;
@@ -137,6 +146,7 @@ type ItemRow = {
   approved_by_label: string | null;
   publication_cancelled_at: string | null;
   active_images: number;
+  active_cover: number;
   other_publication: string | null;
   published_elsewhere: number;
 };
@@ -169,6 +179,7 @@ export async function publicationEligibility(
       select c.id, c.status, c.pipeline_state, c.post_id, p.status as post_status, p.published_at, c.schedule_origin, c.next_publish_at,
         c.approved_at, c.approved_by_label, c.publication_cancelled_at,
         (select count(*)::int from media_generation_job j where j.post_id = c.post_id and j.status in ('pending', 'queued', 'running', 'reviewing')) as active_images,
+        (select count(*)::int from media_generation_job j where j.post_id = c.post_id and j.purpose = 'featured' and j.status in ('pending', 'queued', 'running', 'reviewing')) as active_cover,
         (select sp.id::text from seo_publications sp where sp.calendar_id = c.id and sp.status in ('pending', 'claimed')
           and (${opts.publicationId ?? null}::uuid is null or sp.id <> ${opts.publicationId ?? null}::uuid) limit 1) as other_publication,
         (select count(*)::int from seo_publications sp where sp.post_id = c.post_id and sp.status = 'published') as published_elsewhere
@@ -204,10 +215,17 @@ export async function publicationEligibility(
     reasons.push({ code: "no_post", requirement: 2, kind: "wait", message: "The article has no draft post yet." });
     return done(lifecycle, null);
   }
-  if (item.active_images > 0) reasons.push({ code: "images_pending", requirement: 2, kind: "wait", message: `Waiting for ${item.active_images} image job${item.active_images === 1 ? "" : "s"}.` });
-  for (const issue of await contentIssues(db, item.post_id, calendarId, now, opts.pending)) {
+  if (item.active_images > 0) reasons.push({ code: "images_pending", requirement: 2, kind: "wait", count: item.active_images, message: `Waiting for ${item.active_images} image job${item.active_images === 1 ? "" : "s"}.` });
+  const issues = await contentIssues(db, item.post_id, calendarId, now, opts.pending);
+  const writing = issues.some((i) => /still being written/.test(i));
+  for (const issue of issues) {
+    // D-192: what clears on its own is not a fault of the content: while the draft is being written its outline is
+    // expected, and while the cover job runs the missing cover is (images_pending says so).
+    if (writing && /generated outline/.test(issue)) continue;
+    if (item.active_cover > 0 && /no cover image/.test(issue)) continue;
     const incomplete = /still being written|generated outline|does not exist/.test(issue);
-    reasons.push({ code: incomplete ? "article_incomplete" : "quality_failed", requirement: incomplete ? 2 : 3, kind: /still being written/.test(issue) ? "wait" : "hold", message: issue });
+    const editable = !/still being written|does not exist|fact-check error/.test(issue);
+    reasons.push({ code: incomplete ? "article_incomplete" : "quality_failed", requirement: incomplete ? 2 : 3, kind: /still being written/.test(issue) ? "wait" : "hold", message: issue, ...(editable ? { editable: true } : {}) });
   }
   const target = { calendarId, postId: item.post_id };
   const [quality, visual] = await Promise.all([gates.quality(target, db), gates.visual(target, db)]);
@@ -251,4 +269,90 @@ export async function publicationEligibility(
 /** The reasons as one line for a note (calendar, history, audit). */
 export function reasonsLine(reasons: Reason[], max = 1000): string {
   return reasons.map((r) => r.message).join(" · ").slice(0, max);
+}
+
+/**
+ * D-192: the waits that clear on their own, without anyone doing anything: image jobs still running, quality checks or
+ * the visual audit still to run on this version, the draft still being written, the publication time still to come.
+ * A person's Publish / Schedule held up only by these is not a failure: their request is recorded and the publish
+ * tick carries it out once the waits clear (publication.ts publishRequestsTick). Every other wait needs someone
+ * (a topic to validate, an approval, a paused policy) and is reported like a hold.
+ */
+export const SELF_CLEARING: ReadonlySet<ReasonCode> = new Set<ReasonCode>(["images_pending", "quality_pending", "visual_audit_pending", "article_incomplete", "not_due"]);
+
+/** Whether every reason is a wait that clears on its own (and there is at least one). */
+export function onlySelfClearing(reasons: readonly Reason[]): boolean {
+  return reasons.length > 0 && reasons.every((r) => r.kind === "wait" && SELF_CLEARING.has(r.code));
+}
+
+/** What a queued request waits for, in words: "the 1 image finishes", "the quality checks pass", … */
+export function waitingFor(reasons: readonly Reason[]): string {
+  const parts: string[] = [];
+  for (const r of reasons) {
+    const part =
+      r.code === "images_pending"
+        ? r.count === 1
+          ? "the 1 image finishes"
+          : r.count
+            ? `the ${r.count} images finish`
+            : "the images finish"
+        : r.code === "quality_pending"
+          ? "the quality checks pass"
+          : r.code === "visual_audit_pending"
+            ? "the visual audit passes"
+            : r.code === "article_incomplete"
+              ? "the draft is written"
+              : r.code === "not_due"
+                ? "its publication time comes"
+                : r.message.replace(/\.$/, "").toLowerCase();
+    if (!parts.includes(part)) parts.push(part);
+  }
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
+}
+
+/** The words a person sees for a queued Publish / Schedule. */
+export function queuedMessage(mode: EligibilityMode, reasons: readonly Reason[]): string {
+  return `${mode === "schedule" ? "Will be scheduled" : "Will publish"} when ${waitingFor(reasons)}.`;
+}
+
+/** D-192 readiness checklist: the seven requirements, each ok / waiting / blocked, with the reasons in words. */
+export const REQUIREMENT_LABELS: Record<Reason["requirement"], string> = {
+  1: "Topic validated",
+  2: "Article complete",
+  3: "Quality checks",
+  4: "Visual audit",
+  5: "Person's approval",
+  6: "Publication schedule",
+  7: "No other publication",
+};
+export type ChecklistState = "ok" | "waiting" | "blocked";
+export type ChecklistRow = { requirement: Reason["requirement"]; label: string; state: ChecklistState; reasons: string[] };
+export type Checklist = {
+  mode: EligibilityMode;
+  rows: ChecklistRow[];
+  /** A hold or refuse reason exists: the button that would publish or schedule is disabled, with `hint` saying why. */
+  blocked: boolean;
+  hint: string | null;
+  /** Only waits that clear on their own: pressing the button records the request (D-192). */
+  queues: boolean;
+  /** In the post editor the save can fix the content checks itself: blocked only by what a save cannot change. */
+  blockedForEditor: boolean;
+};
+
+export function readinessChecklist(elig: Pick<Eligibility, "reasons">, mode: EligibilityMode): Checklist {
+  const rows = ([1, 2, 3, 4, 5, 6, 7] as const).map((n): ChecklistRow => {
+    const mine = elig.reasons.filter((r) => r.requirement === n);
+    const state: ChecklistState = !mine.length ? "ok" : mine.some((r) => r.kind !== "wait") ? "blocked" : "waiting";
+    return { requirement: n, label: REQUIREMENT_LABELS[n], state, reasons: mine.map((r) => r.message) };
+  });
+  const blocking = elig.reasons.filter((r) => r.kind !== "wait");
+  const notEditable = blocking.filter((r) => !r.editable);
+  return {
+    mode,
+    rows,
+    blocked: blocking.length > 0,
+    hint: blocking.length ? reasonsLine(blocking, 500) : null,
+    queues: onlySelfClearing(elig.reasons),
+    blockedForEditor: notEditable.length > 0,
+  };
 }

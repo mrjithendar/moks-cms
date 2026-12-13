@@ -354,6 +354,17 @@ const INTEGRATIONS: SettingsGroup[] = [
     ],
   },
   {
+    id: "stuck-alerts",
+    area: areaOf("stuck-alerts"),
+    title: "Editorial calendar: stuck items",
+    description: "D-192. Calendar items that sit too long in a failed or a waiting step are listed with the reason and a link in a banner on the Editorial calendar and its Pipeline, and counted in the automation overview. Off until you set a number.",
+    href: settingsHref("stuck-alerts"),
+    rows: [
+      r("Stuck after (hours)", "An item counts as stuck after this long in a failed step (research, writing, images, validation, publishing) or a waiting step (researching and writing, images, checks, waiting for review or for the publishing policy, a pending publish request, a scheduled post past its time). 1–720.", "empty (off)"),
+      r("Also email the editorial alert recipients", "Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients, through the email provider. Needs a number above.", "off"),
+    ],
+  },
+  {
     id: "topic-discovery",
     area: areaOf("topic-discovery"),
     title: "Editorial calendar: topic discovery",

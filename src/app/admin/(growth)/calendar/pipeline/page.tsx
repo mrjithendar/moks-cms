@@ -3,11 +3,13 @@ import { AdminHeader, Card } from "@/components/admin/ui";
 import { AutomationOverview } from "@/components/editorial/AutomationOverview";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { PublicationPanel } from "@/components/editorial/PublicationPanel";
+import { StuckItemsBanner } from "@/components/editorial/StuckItemsBanner";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { automationOverview, pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
 import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
 
 export const metadata = { title: "Editorial pipeline" };
 export const dynamic = "force-dynamic";
@@ -103,10 +105,12 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const days = WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
   const tz = editorialTimeZone();
-  const [overview, rows] = await Promise.all([automationOverview(days), pipelineRows()]);
+  const stuckSettings = await getStuckSettings();
+  const [overview, rows, stuck] = await Promise.all([automationOverview(days), pipelineRows(), stuckItems(stuckSettings)]);
   return (
     <>
       <AdminHeader title="Editorial pipeline" description="Where every calendar item is: topic, research and writing, images, checks, schedule and publication, with what failed and why." actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>} />
+      <StuckItemsBanner items={stuck} afterHours={stuckSettings.afterHours} settingsHref={calendarSettingsHref("stuck-alerts")} />
       <AutomationOverview o={overview} timeZone={tz} windows={WINDOWS.map((d) => ({ days: d, href: `/admin/calendar/pipeline?days=${d}` }))} />
       <div className="space-y-6">
         {GROUPS.map((g) => {

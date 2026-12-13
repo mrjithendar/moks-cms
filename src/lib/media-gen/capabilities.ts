@@ -50,7 +50,17 @@ export type MediaLimits = {
   maxAttempts: number;
   imageTimeoutMs: number;
   videoTimeoutMs: number;
+  /**
+   * D-192: an image or infographic job with no sign of progress (heartbeat, or its last change when it has none) for
+   * this long is stalled: started again once, then failed with error code "stalled". null (the default): off, and the
+   * watchdog's fixed rule applies as before (a runner silent for 10 minutes is restarted, up to 3 times).
+   */
+  stallTimeoutMs: number | null;
 };
+
+/** The range of "Fail a stuck image job after" (MEDIA_JOB_STALL_TIMEOUT_MS): 5 minutes to 24 hours. */
+export const STALL_TIMEOUT_MIN_MS = 5 * 60_000;
+export const STALL_TIMEOUT_MAX_MS = 24 * 60 * 60_000;
 
 const num = (env: Env, names: string[], d: number, min: number, max: number) => {
   for (const n of names) {
@@ -62,6 +72,13 @@ const num = (env: Env, names: string[], d: number, min: number, max: number) => 
   }
   return d;
 };
+
+/** MEDIA_JOB_STALL_TIMEOUT_MS: empty or not a number → null (off); otherwise kept within 5 minutes and 24 hours. */
+export function stallTimeout(raw: string | undefined): number | null {
+  const v = raw?.trim() ? Math.floor(Number(raw)) : NaN;
+  if (!Number.isFinite(v) || v <= 0) return null;
+  return Math.min(Math.max(v, STALL_TIMEOUT_MIN_MS), STALL_TIMEOUT_MAX_MS);
+}
 
 /**
  * The GEMINI_* names (before D-112) still apply when the new one is unset, so a deployment that sets them keeps its
@@ -79,6 +96,7 @@ export function mediaLimits(env: Env = process.env): MediaLimits {
     maxAttempts: num(env, ["MEDIA_IMAGE_MAX_ATTEMPTS"], 1, 1, 5),
     imageTimeoutMs: num(env, ["MEDIA_IMAGE_TIMEOUT_MS", "GEMINI_IMAGE_TIMEOUT_MS"], 90_000, 5_000, 280_000),
     videoTimeoutMs: num(env, ["MEDIA_VIDEO_TIMEOUT_MS", "GEMINI_VIDEO_TIMEOUT_MS"], 600_000, 60_000, 1_800_000),
+    stallTimeoutMs: stallTimeout(env.MEDIA_JOB_STALL_TIMEOUT_MS),
   };
 }
 

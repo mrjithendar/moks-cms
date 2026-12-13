@@ -470,6 +470,15 @@ async function publishNewArticle(db: Db, draftId: string, actor: Actor, now: Dat
     const err = e as { status?: number; message: string; issues?: string[] };
     throw new DraftError(`The CMS refused the article: ${err.message}${err.issues?.length ? ` (${err.issues.slice(0, 3).join("; ")})` : ""}`, err.status && err.status < 500 ? err.status : 500);
   }
+  if (row.queued) {
+    // D-192: the calendar post waits only for images, checks or its draft. The text is in the post; the approval is
+    // recorded as the person's publish request, which the editorial tick carries out (publication.ts
+    // publishRequestsTick marks this draft published then, or sets it aside with the reason).
+    await db.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = null, previous_version = ${d.base_version}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
+    await audit(actor, "seo.draft.publish_queued", d.article_id, { draftId, version: row.version, waiting: row.queued.reasons });
+    log.info("seo new article queued until its waits clear", { operation: "seo_publish", outcome: "queued" });
+    return { status: "queued" as const, version: row.version, substantive: true, message: row.queued.message };
+  }
   await db.execute(sql`update seo_drafts set status = 'published', published_version = ${row.version}, previous_version = ${d.base_version}, substantive = true, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), verification = ${JSON.stringify({ state: "pending", attempts: 0 })}::jsonb, updated_at = now() where id = ${draftId}`);
   if (d.calendar_id) await db.execute(sql`update seo_editorial_calendar set status = 'published', updated_at = now() where id = ${String(d.calendar_id)}`);
   await audit(actor, "seo.draft.publish_new", d.article_id, { draftId, version: row.version, slug: row.slug });

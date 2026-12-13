@@ -3,12 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/form";
+import { ChecklistView, type ChecklistData, type RequestData } from "./ReadinessChecklist";
 
 /**
  * Editorial calendar → Pipeline: one item's publication (D-181). Loaded when opened: the five lifecycle fields, each
  * publication requirement that is not met (in words), the publication attempts with their live checks, the lifecycle
  * history, and the person actions (approve, reject with a reason, mark the topic validated with a reason, retry,
  * cancel, check the live page again). The server decides every action again; a refused one shows why.
+ * D-192: the readiness checklist (the seven requirements for Publish now, each ok / waiting / blocked), Publish now
+ * (disabled only while something is blocked, with the reason as its hint; queued when it only waits for images, checks
+ * or the draft) and a pending publish request with Withdraw.
  */
 type Reason = { code: string; requirement: number; kind: "wait" | "hold" | "refuse"; message: string };
 type Attempt = { id: string; attempt: number; trigger: string; executor: string; status: string; requestedBy: string | null; publicUrl: string | null; publishedAt: string | null; createdAt: string; error: string | null; verification: { state: string; attempts: number; checks?: { key: string; ok: boolean; detail: string }[] } | null };
@@ -19,12 +23,13 @@ type View = {
   publications: Attempt[];
   events: Event[];
   requireApproval: boolean;
-  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean };
+  checklist: ChecklistData;
+  request: RequestData;
+  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean };
   labels: { fields: Record<string, string>; states: Record<string, Record<string, string>> };
 };
 
 const FIELDS = ["topic", "validation", "draft", "asset", "publication"] as const;
-const REQUIREMENTS: Record<number, string> = { 1: "Topic validated", 2: "Article complete", 3: "Quality checks", 4: "Visual audit", 5: "Person's approval", 6: "Publication schedule", 7: "No other publication" };
 const at = (iso: string | null, tz: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "");
 
 export function PublicationPanel({ id, timeZone }: { id: string; timeZone: string }) {
@@ -48,9 +53,9 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
     setMsg(null);
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; verification?: { state: string } };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; verification?: { state: string }; queued?: { message: string } | null };
       if (!res.ok) setMsg({ ok: false, text: [data.error ?? `HTTP ${res.status}`, ...(data.issues ?? [])].join(" ") });
-      else setMsg({ ok: true, text: data.verification ? `Live check: ${data.verification.state}.` : "Done." });
+      else setMsg({ ok: true, text: data.queued ? `Queued: ${data.queued.message}` : data.verification ? `Live check: ${data.verification.state}.` : "Done." });
       await load();
       router.refresh();
     } catch {
@@ -110,21 +115,23 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
                 </>
               )}
             </p>
-            {view.eligibility.eligible ? (
-              <p className="text-emerald-700 dark:text-emerald-300">Every publication requirement is met.</p>
-            ) : (
-              <div>
-                <p className="font-medium text-fg">Before it can be published:</p>
-                <ul className="list-disc pl-4">
-                  {view.eligibility.reasons.map((r, i) => (
-                    <li key={i} className={r.kind === "wait" ? "" : "text-red-800 dark:text-red-200"}>
-                      {REQUIREMENTS[r.requirement] ?? "Requirement"}: {r.message}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <ChecklistView checklist={view.checklist} request={view.request} />
+            {view.lifecycle.publication === "scheduled" && !view.eligibility.eligible && (
+              <p className="text-fg-muted">At its scheduled time: {view.eligibility.reasons.map((r) => r.message).join(" · ")}</p>
             )}
             <div className="flex flex-wrap gap-2">
+              {view.actions.publish && (
+                <span title={view.checklist.blocked ? (view.checklist.hint ?? undefined) : undefined}>
+                  <Button type="button" size="sm" loading={busy === "publish"} disabled={view.checklist.blocked} onClick={() => void act("publish")}>
+                    Publish now
+                  </Button>
+                </span>
+              )}
+              {view.actions.withdraw && (
+                <Button type="button" size="sm" variant="ghost" loading={busy === "withdraw"} onClick={() => void act("withdraw")}>
+                  Withdraw publish request
+                </Button>
+              )}
               {view.actions.approve && (
                 <Button type="button" size="sm" loading={busy === "approve"} onClick={() => void act("approve")}>
                   Approve for publication

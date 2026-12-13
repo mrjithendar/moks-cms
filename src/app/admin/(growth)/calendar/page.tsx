@@ -11,6 +11,7 @@ import { CalendarItemFields, type CalendarBrief } from "@/components/seo/Calenda
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { AutomationBanner } from "@/components/editorial/AutomationBanner";
+import { StuckItemsBanner } from "@/components/editorial/StuckItemsBanner";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty, fmtInt, Section } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
@@ -20,6 +21,7 @@ import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
+import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
 
 export const metadata = { title: "Editorial calendar" };
 
@@ -339,13 +341,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const range = view === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : view === "day" ? { from: day, to: day } : { from, to };
 
   const db = await getDb();
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation] = await Promise.all([
+  const stuckSettings = await getStuckSettings(db);
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck] = await Promise.all([
     listCalendar(range),
     db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
     getCategories(),
     listLinkablePosts(),
     db.execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`).then((r) => rowsOf<PublishedRef>(r)),
     getEditorialSettings(),
+    stuckItems(stuckSettings, new Date(), db),
   ]);
 
   const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
@@ -394,6 +398,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
       />
       <AutomationBanner settings={automation} failed={cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length} settingsHref={calendarSettingsHref("editorial-publishing")} />
+      <StuckItemsBanner items={stuck} afterHours={stuckSettings.afterHours} settingsHref={calendarSettingsHref("stuck-alerts")} />
 
       <CalendarWritingPoller items={writingItems} />
 

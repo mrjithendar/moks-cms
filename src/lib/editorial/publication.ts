@@ -4,8 +4,8 @@ import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
 import { recordEditorialPublication } from "../metrics";
-import { afterPostChange, PostError, publishPost, publishScheduledPost, updatePost, type Actor, type PostRow } from "../posts";
-import { canApprove, publicationEligibility, reasonsLine, type Eligibility, type EligibilityMode, type PendingContent } from "./eligibility";
+import { afterPostChange, PostError, publishPost, publishScheduledPost, updatePost, type Actor, type PostRow, type QueuedPublish } from "../posts";
+import { canApprove, onlySelfClearing, publicationEligibility, queuedMessage, readinessChecklist, reasonsLine, type Checklist, type Eligibility, type EligibilityMode, type PendingContent } from "./eligibility";
 import { FIELD_LABELS, LIFECYCLE_LABELS, lifecycleNote, lifecycleOf, lifecycleSnapshot, listLifecycleEvents, LifecycleError, syncLifecycle, type LifecycleEvent, type LifecycleView } from "./lifecycle";
 import { AUTOMATION, automationActor, MIN_LEAD_MS, moveTo } from "./pipeline";
 import { calendarPublished, calendarPublishFailed, dueCalendarItems, type DueCalendarItem } from "./publishing";
@@ -236,6 +236,7 @@ export async function rejectDraft(calendarId: string, actor: Actor, reason: stri
       approved_by = null, approved_by_label = null, approved_at = null, approval_source = null, approval_note = null, approved_content_hash = null,
       schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, updated_at = now()
     where id = ${calendarId}`);
+  await clearPublishRequest(db, calendarId);
   await moveTo(calendarId, "validation_failed", { actor: actor.label, db, note: `Rejected by ${actor.label}: ${why}`.slice(0, 1000), detail: { rejected: true } });
   await audit(actor, "seo.calendar.reject", calendarId, { postId: row.post_id, reason: why.slice(0, 1000) });
   await sync(calendarId, actor.label, `Rejected: ${why}`, {}, db);
@@ -283,6 +284,7 @@ export async function cancelPublication(calendarId: string, actor: Actor, reason
     update seo_editorial_calendar set publication_cancelled_by = ${actor.label.slice(0, 200)}, publication_cancelled_at = now(), publication_cancelled_reason = ${why ? why.slice(0, 1000) : null},
       schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, updated_at = now()
     where id = ${calendarId}`);
+  await clearPublishRequest(db, calendarId);
   await moveTo(calendarId, "content_validated", { actor: actor.label, db, note: `Publication cancelled by ${actor.label}${why ? `: ${why}` : ""}. Approve or schedule it again to publish it.`.slice(0, 1000), from: ["scheduled", "publish_failed"] });
   await audit(actor, "seo.calendar.publication_cancel", calendarId, { postId: row.post_id, reason: why, cancelledAttempts: pending.map((p) => p.id) });
   recordEditorialPublication("cancelled");
@@ -338,6 +340,11 @@ export async function verifyAgain(calendarId: string, actor: Actor, deps: Verify
 
 export type CalendarGate = {
   calendarId: string;
+  /**
+   * D-192: set when the post is not eligible yet but only waits for what clears on its own and the saver can approve:
+   * the save keeps the post's status, after() records the person's request, and the publish tick carries it out.
+   */
+  queued?: QueuedPublish;
   /** Inside the save's transaction: a save by someone who is not an approver must not change what was approved. */
   check(tx: Db, row: PostRow): Promise<void>;
   /** After the save: the person's approval, the published attempt, the calendar item and the lifecycle. */
@@ -350,7 +357,7 @@ export type CalendarGate = {
  * themselves counts as the approval (their save is it), anyone else needs a current approval and must not change
  * what was approved in the same save.
  */
-export async function calendarPublishGate(actor: Actor, postId: string, next: { status: string } & PendingContent, opts: { approvalSource?: ApprovalSource } = {}): Promise<CalendarGate | null> {
+export async function calendarPublishGate(actor: Actor, postId: string, next: { status: string; publishedAt?: string | null } & PendingContent, opts: { approvalSource?: ApprovalSource } = {}): Promise<CalendarGate | null> {
   const db = await getDb();
   const [item] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped' order by created_at desc limit 1`));
   if (!item) return null;
@@ -358,12 +365,24 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
   const approver = canApprove(actor) ? actor : null;
   const mode: EligibilityMode = next.status === "published" ? "publish_now" : "schedule";
   const elig = await publicationEligibility(item.id, { mode, db, settings, approver, pending: { body: next.body, hasCover: next.hasCover } });
+  const source = opts.approvalSource ?? "editor";
+  if (!elig.eligible && approver && onlySelfClearing(elig.reasons)) {
+    // A wait is not a failure (D-192): the person's act is recorded and carried out when the waits clear.
+    const queued: QueuedPublish = { message: queuedMessage(mode, elig.reasons), reasons: elig.reasons.map((r) => r.message) };
+    return {
+      calendarId: item.id,
+      queued,
+      async check() {},
+      async after() {
+        await recordPublishRequest(db, item.id, approver, { mode: mode === "publish_now" ? "publish_now" : "schedule", publishAt: mode === "schedule" ? (next.publishedAt ?? null) : null, source, note: queued.message, reasons: elig.reasons.map((r) => r.code) });
+      },
+    };
+  }
   if (!elig.eligible) {
     recordEditorialPublication(elig.verdict === "refuse" ? (elig.reasons.some((r) => r.code === "already_published") ? "duplicate" : "ineligible") : "held");
     await lifecycleNote(item.id, "publication", { actor: actor.label, reason: `Not ${mode === "publish_now" ? "published" : "scheduled"}: ${reasonsLine(elig.reasons, 900)}`, detail: { mode, reasons: elig.reasons.map((r) => r.code) }, db }).catch(() => undefined);
     throw new PostError(mode === "publish_now" ? "This calendar post cannot be published yet." : "This calendar post cannot be scheduled yet.", 409, elig.reasons.map((r) => r.message));
   }
-  const source = opts.approvalSource ?? "editor";
   return {
     calendarId: item.id,
     async check(tx, row) {
@@ -393,6 +412,165 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
       await sync(item.id, actor.label, row.status === "published" ? `Published by ${actor.label}.` : `Scheduled by ${actor.label}.`, { source }, db);
     },
   };
+}
+
+// --- Publish requests (D-192) ----------------------------------------------------------------------------------------
+
+export type PublishRequest = { by: string; at: string; mode: "publish_now" | "schedule"; publishAt: string | null; note: string | null };
+
+/** Record a person's request to publish or schedule the item's post once its waits clear (calendarPublishGate). */
+async function recordPublishRequest(db: Db, calendarId: string, actor: Actor, r: { mode: "publish_now" | "schedule"; publishAt: string | null; source: ApprovalSource; note: string; reasons: string[] }): Promise<void> {
+  await db.execute(sql`
+    update seo_editorial_calendar set publish_request_by = ${actor.id}, publish_request_by_label = ${actor.label.slice(0, 200)}, publish_request_at = now(),
+      publish_request_mode = ${r.mode}, publish_request_publish_at = ${r.publishAt}, publish_request_source = ${r.source}, publish_request_note = ${r.note.slice(0, 500)},
+      publication_cancelled_by = null, publication_cancelled_at = null, publication_cancelled_reason = null, updated_at = now()
+    where id = ${calendarId}`);
+  await audit(actor, "seo.calendar.publish_requested", calendarId, { mode: r.mode, publishAt: r.publishAt, reasons: r.reasons });
+  recordEditorialPublication("waiting");
+  await lifecycleNote(calendarId, "publication", { actor: actor.label, reason: `${r.mode === "publish_now" ? "Publish" : "Schedule"} requested by ${actor.label}: ${r.note}`, detail: { request: r.mode, reasons: r.reasons }, db }).catch(() => undefined);
+}
+
+async function clearPublishRequest(db: Db, calendarId: string): Promise<void> {
+  await db.execute(sql`
+    update seo_editorial_calendar set publish_request_by = null, publish_request_by_label = null, publish_request_at = null, publish_request_mode = null,
+      publish_request_publish_at = null, publish_request_source = null, publish_request_note = null
+    where id = ${calendarId} and publish_request_at is not null`);
+}
+
+/** The item's pending request, if any. */
+export async function publishRequestOf(calendarId: string, db?: Db): Promise<PublishRequest | null> {
+  db ??= await getDb();
+  const [r] = rowsOf<{ by: string | null; at: string | null; mode: "publish_now" | "schedule"; publish_at: string | null; note: string | null }>(
+    await db.execute(sql`select publish_request_by_label as by, publish_request_at as at, publish_request_mode as mode, publish_request_publish_at as publish_at, publish_request_note as note from seo_editorial_calendar where id = ${calendarId}`),
+  );
+  if (!r?.at) return null;
+  return { by: r.by ?? "a person", at: new Date(r.at).toISOString(), mode: r.mode, publishAt: r.publish_at ? new Date(r.publish_at).toISOString() : null, note: r.note };
+}
+
+/**
+ * The review queue's new-article draft whose Approve & publish was queued (publishNewArticle: status "scheduled" with no
+ * time): published with the post, or set aside with the reason when the request is withdrawn.
+ */
+async function settleReviewDraft(db: Db, postId: string, outcome: { published: true; version: number } | { published: false; reason: string }): Promise<void> {
+  if (outcome.published) {
+    await db.execute(sql`
+      update seo_drafts set status = 'published', published_version = ${outcome.version}, substantive = true,
+        verification = ${JSON.stringify({ state: "pending", attempts: 0 })}::jsonb, updated_at = now()
+      where article_id = ${postId} and kind = 'new_article' and status = 'scheduled' and scheduled_for is null`);
+  } else {
+    await db.execute(sql`
+      update seo_drafts set status = 'superseded', failure_reason = ${`Approve & publish was withdrawn: ${outcome.reason}. The article's text is in its post: publish it from the editor or the calendar.`.slice(0, 1000)}, updated_at = now()
+      where article_id = ${postId} and kind = 'new_article' and status = 'scheduled' and scheduled_for is null`);
+  }
+}
+
+async function withdrawRequest(db: Db, calendarId: string, postId: string | null, by: string, why: string, actor: string): Promise<void> {
+  await clearPublishRequest(db, calendarId);
+  if (postId) await settleReviewDraft(db, postId, { published: false, reason: why });
+  await audit({ id: null, label: actor }, "seo.calendar.publish_request_withdrawn", calendarId, { requestedBy: by, reason: why.slice(0, 1000) });
+  await lifecycleNote(calendarId, "publication", { actor, reason: `The publish request by ${by} was withdrawn: ${why}`.slice(0, 1000), db }).catch(() => undefined);
+}
+
+/**
+ * The publish tick's side of D-192: every pending request is checked again with publicationEligibility() in the mode the
+ * person asked for and with them as the approver. Eligible → carried out in their name through the same save as their
+ * button (publishPost, which checks eligibility once more); still waiting only for what clears on its own → it waits;
+ * anything else (a hold, a refusal, a wait that needs someone, the person no longer an admin) → withdrawn with the
+ * reasons, which the item's history shows. A request never publishes what the checks would not.
+ */
+export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = {}): Promise<{ done: number; waiting: number; withdrawn: number }> {
+  const db = opts.db ?? (await getDb());
+  const out = { done: 0, waiting: 0, withdrawn: 0 };
+  const rows = rowsOf<{ id: string; post_id: string | null; by: string | null; by_label: string | null; mode: "publish_now" | "schedule"; publish_at: string | null; source: ApprovalSource | null; note: string | null; email: string | null; role: string | null }>(
+    await db.execute(sql`
+      select c.id, c.post_id, c.publish_request_by as by, c.publish_request_by_label as by_label, c.publish_request_mode as mode, c.publish_request_publish_at as publish_at,
+        c.publish_request_source as source, c.publish_request_note as note, u.email, u.role
+      from seo_editorial_calendar c left join "user" u on u.id = c.publish_request_by
+      where c.publish_request_at is not null order by c.publish_request_at limit 20`),
+  );
+  if (!rows.length) return out;
+  const settings = await getEditorialSettings();
+  for (const r of rows) {
+    const by = r.by_label ?? "a person";
+    const actor = r.by && r.email && r.role ? ({ id: r.by, role: r.role, label: r.email } as Actor) : null;
+    try {
+      if (!canApprove(actor)) {
+        await withdrawRequest(db, r.id, r.post_id, by, `${by} can no longer approve publications.`, AUTOMATION);
+        out.withdrawn++;
+        continue;
+      }
+      const elig = await publicationEligibility(r.id, { mode: r.mode, now, db, settings, approver: actor });
+      if (!elig.eligible) {
+        if (onlySelfClearing(elig.reasons)) {
+          const note = queuedMessage(r.mode, elig.reasons);
+          if (note !== r.note) await db.execute(sql`update seo_editorial_calendar set publish_request_note = ${note} where id = ${r.id}`);
+          out.waiting++;
+        } else {
+          await withdrawRequest(db, r.id, r.post_id, by, reasonsLine(elig.reasons, 900), AUTOMATION);
+          out.withdrawn++;
+        }
+        continue;
+      }
+      // Its time may have passed while it waited: then it is scheduled a little ahead, as Retry does.
+      const asked = r.publish_at ? Date.parse(r.publish_at) : NaN;
+      const at = r.mode === "publish_now" ? now : new Date(Number.isFinite(asked) && asked > now.getTime() + MIN_LEAD_MS ? asked : now.getTime() + MIN_LEAD_MS + 5_000);
+      let saved;
+      try {
+        saved = await publishPost(actor, r.post_id!, { publishedAt: at.toISOString() }, { approvalSource: r.source ?? "editor" }, now);
+      } catch (e) {
+        if (!(e instanceof PostError)) throw e;
+        await withdrawRequest(db, r.id, r.post_id, by, [e.message, ...(e.issues ?? [])].join(" · ").slice(0, 900), AUTOMATION);
+        out.withdrawn++;
+        continue;
+      }
+      if (saved.queued) {
+        out.waiting++; // a wait came back between the two checks: the request stays
+        continue;
+      }
+      await clearPublishRequest(db, r.id);
+      if (saved.status === "scheduled") {
+        await db.execute(sql`update seo_editorial_calendar set schedule_origin = 'person', scheduled_by = ${actor.id}, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now() where id = ${r.id}`);
+        await moveTo(r.id, "scheduled", { actor: actor.label, db, note: null, detail: { publishAt: at.toISOString(), request: true } });
+      } else {
+        await settleReviewDraft(db, saved.id, { published: true, version: saved.version });
+      }
+      await lifecycleNote(r.id, "publication", { actor: actor.label, reason: saved.status === "published" ? `Published as ${by} asked, once its waits cleared.` : `Scheduled for ${at.toISOString()} as ${by} asked, once its waits cleared.`, detail: { request: r.mode }, db }).catch(() => undefined);
+      out.done++;
+    } catch (err) {
+      log.warn("a publish request was not carried out; it is tried again on the next tick", { operation: "editorial_publish", err });
+    }
+  }
+  if (out.done || out.withdrawn) log.info("publish requests", { operation: "editorial_publish", ...out });
+  return out;
+}
+
+/** A person's Publish now on the calendar's Pipeline (D-192): published, or queued when it only waits for what clears on its own. */
+export async function publishNow(calendarId: string, actor: Actor, opts: { db?: Db; now?: Date } = {}): Promise<{ lifecycle: LifecycleView; queued: QueuedPublish | null }> {
+  requireApprover(actor, "publish");
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const { derived, row } = await itemOrThrow(calendarId, db);
+  if (!row.post_id) throw new PublicationError("There is no draft post to publish yet.", 409);
+  if (derived.publication === "published") throw new LifecycleError("This article is already published.");
+  let saved;
+  try {
+    saved = await publishPost(actor, row.post_id, { publishedAt: now.toISOString() }, { approvalSource: "approve" }, now);
+  } catch (e) {
+    if (e instanceof PostError) throw new PublicationError(`Not published: ${e.message}`, e.status === 409 ? 409 : 400, "ineligible", e.issues);
+    throw e;
+  }
+  return { lifecycle: (await lifecycleOf(calendarId, db))!, queued: saved.queued ?? null };
+}
+
+/** A person withdraws a pending publish request (theirs or anyone's): nothing is published by it. */
+export async function withdrawPublishRequest(calendarId: string, actor: Actor, opts: { db?: Db } = {}): Promise<LifecycleView> {
+  requireApprover(actor, "withdraw a publish request");
+  const db = opts.db ?? (await getDb());
+  const request = await publishRequestOf(calendarId, db);
+  if (!request) throw new LifecycleError("There is no publish request to withdraw.");
+  const { row } = await itemOrThrow(calendarId, db);
+  await withdrawRequest(db, calendarId, row.post_id, request.by, `withdrawn by ${actor.label}`, actor.label);
+  return (await lifecycleOf(calendarId, db))!;
 }
 
 // --- The publish tick (posts.ts publishDuePosts) ---------------------------------------------------------------------
@@ -779,20 +957,28 @@ export type PublicationView = {
   publications: Publication[];
   events: LifecycleEvent[];
   requireApproval: boolean;
-  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean };
+  /** D-192: the seven requirements for Publish now (the viewer's press is the approval), and a pending request. */
+  checklist: Checklist;
+  request: PublishRequest | null;
+  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean };
   /** The fields' and states' names in words (the panel is a client component). */
   labels: { fields: typeof FIELD_LABELS; states: typeof LIFECYCLE_LABELS };
 };
 
 /** Everything the panel shows for one item: the five fields, what blocks publication, the attempts and the history. */
-export async function publicationView(calendarId: string): Promise<PublicationView | null> {
+export async function publicationView(calendarId: string, viewer?: Actor | null): Promise<PublicationView | null> {
   const db = await getDb();
   const settings = await getEditorialSettings();
   const snap = await lifecycleSnapshot(calendarId, { db, requireApproval: settings.requireApproval });
   if (!snap) return null;
   const [lifecycle, publications, events] = await Promise.all([lifecycleOf(calendarId, db), publicationsFor(calendarId, 20, db), listLifecycleEvents(calendarId, 50, db)]);
   const mode: EligibilityMode = snap.snapshot.postStatus === "scheduled" ? "publish" : "schedule";
-  const eligibility = await publicationEligibility(calendarId, { mode, db, settings });
+  const approver = canApprove(viewer) ? viewer : null;
+  const [eligibility, now, request] = await Promise.all([
+    publicationEligibility(calendarId, { mode, db, settings }),
+    publicationEligibility(calendarId, { mode: "publish_now", db, settings, approver }),
+    publishRequestOf(calendarId, db),
+  ]);
   const d = snap.derived;
   const open = d.publication !== "published" && d.publication !== "publishing" && d.publication !== "cancelled";
   return {
@@ -801,6 +987,8 @@ export async function publicationView(calendarId: string): Promise<PublicationVi
     publications,
     events,
     requireApproval: settings.requireApproval,
+    checklist: readinessChecklist(now, "publish_now"),
+    request,
     actions: {
       approve: open && (d.draft === "ready_for_review" || (d.draft === "approved" && !snap.snapshot.approvalCurrent)),
       reject: open && snap.snapshot.postStatus !== null && d.draft !== "rejected" && d.draft !== "cancelled",
@@ -808,6 +996,8 @@ export async function publicationView(calendarId: string): Promise<PublicationVi
       retry: d.publication === "failed" || publications[0]?.status === "failed",
       cancel: open && d.publication !== "not_scheduled",
       verify: publications.some((p) => p.status === "published"),
+      publish: Boolean(approver) && d.publication !== "published" && d.publication !== "publishing" && snap.snapshot.postStatus !== null && !request,
+      withdraw: Boolean(approver) && request !== null,
     },
     labels: { fields: FIELD_LABELS, states: LIFECYCLE_LABELS },
   };

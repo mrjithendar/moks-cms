@@ -246,7 +246,12 @@ async function validate(input: ParsedInput, authorId: string, selfId?: string, i
 }
 
 /** A saved post, plus what still has to be fixed before it can be published (drafts only). */
-export type SavedPost = PostRow & { warnings?: string[] };
+/**
+ * `queued` (D-192): a calendar post the person asked to publish or schedule waits only for something that clears on its
+ * own (images, checks, its time): the save kept its status, the request is recorded and the publish tick carries it out.
+ */
+export type QueuedPublish = { message: string; reasons: string[] };
+export type SavedPost = PostRow & { warnings?: string[]; queued?: QueuedPublish };
 
 function toRow(input: ParsedInput, data: Awaited<ReturnType<typeof validate>>["data"]) {
   return {
@@ -448,7 +453,7 @@ export async function updatePost(
   const warnings = [...checked, ...dup.warnings];
   // A calendar post going live passes the publication requirements first (D-181, lib/editorial/publication.ts).
   const calendarGate = goingLive(current.status, merged.status)
-    ? await (await import("./editorial/publication")).calendarPublishGate(actor, id, { status: merged.status, body: merged.body, hasCover: Boolean(merged.featuredImage) }, { approvalSource: opts.approvalSource })
+    ? await (await import("./editorial/publication")).calendarPublishGate(actor, id, { status: merged.status, publishedAt: merged.publishedAt ?? null, body: merged.body, hasCover: Boolean(merged.featuredImage) }, { approvalSource: opts.approvalSource })
     : null;
   const db = await getDb();
   let row: PostRow | undefined;
@@ -456,9 +461,12 @@ export async function updatePost(
     // One transaction: a failure after the row was written (the redirect, the revision, the audit entry) used to
     // leave a new version with no history, which the editor then reported as someone else's newer save.
     row = await db.transaction(async (tx) => {
+      // D-192: a queued publish saves the edits and keeps the status the post had; the request goes live later.
+      const values = { ...toRow(merged, data), ...pin, version: current.version + 1 };
+      if (calendarGate?.queued) Object.assign(values, { status: current.status, publishedAt: current.publishedAt });
       const [updated] = await tx
         .update(schema.post)
-        .set({ ...toRow(merged, data), ...pin, version: current.version + 1 })
+        .set(values)
         .where(and(eq(schema.post.id, id), eq(schema.post.version, current.version)))
         .returning();
       if (!updated) return undefined;
@@ -470,7 +478,7 @@ export async function updatePost(
         const [from, to] = [oldPath.slice(1), newPath.slice(1)];
         await tx.execute(sql`update post set related = array_replace(related, ${from}, ${to}) where ${from} = any(related)`);
       }
-      await recordRevision(within(tx), "post", id, updated.version, opts.reason ?? (updated.status === "published" ? "update" : "save"), snapshot(updated), actor.id);
+      await recordRevision(within(tx), "post", id, updated.version, calendarGate?.queued ? "save" : (opts.reason ?? (updated.status === "published" ? "update" : "save")), snapshot(updated), actor.id);
       await clearAutosave(actor, "post", id, within(tx));
       const pinNote = pinChanged(current, updated) ? { pin: updated.pinnedAt ? (updated.pinnedUntil ? `until ${updated.pinnedUntil.toISOString()}` : "pinned") : "unpinned" } : {};
       await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version, ...pinNote, ...(dup.overridden.length ? { duplicateOf: dup.overridden } : {}) }, { db: within(tx) });
@@ -487,7 +495,7 @@ export async function updatePost(
   }
   await afterChange(current, row, { notifySearchEngines: opts.notifySearchEngines });
   if (calendarGate) await calendarGate.after(row).catch((err) => log.warn("calendar not updated after a save that took it live", { operation: "editorial_publish", err }));
-  return Object.assign(row, { warnings });
+  return Object.assign(row, { warnings, ...(calendarGate?.queued ? { queued: calendarGate.queued } : {}) });
 }
 
 /** A save that takes a post live: to scheduled or published from a status readers do not see, or scheduled → published. */

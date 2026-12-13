@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
+import { ReadinessChecklist, type ChecklistData } from "@/components/editorial/ReadinessChecklist";
 import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
@@ -124,6 +125,8 @@ export function PostEditor({
   const busy = useRef(false);
   // Live SEO and readability analysis (D-134): debounced, off the keystroke path; Publish shows it as a checklist.
   const [prepublish, setPrepublish] = useState(false);
+  // D-192: a calendar post's publication requirements; Publish is disabled only by what this save cannot fix.
+  const [readiness, setReadiness] = useState<ChecklistData | null>(null);
   const analysisSource = useMemo(() => ({ ...v, id }), [v, id]);
   const analysis = useLiveAnalysis(analysisSource);
 
@@ -294,17 +297,20 @@ export function PostEditor({
           <Button type="button" variant="ghost" onClick={() => setFocus((f) => !f)} aria-pressed={focus} title="Distraction-free writing">{focus ? "Exit focus" : "Focus"}</Button>
           <Button type="button" variant="secondary" onClick={() => setPreview(true)}>Preview</Button>
           {!isLive && <Button type="button" variant="secondary" onClick={() => commit("save")} disabled={state.kind === "saving"}>{isScheduled ? "Save" : "Save draft"}</Button>}
-          <Button type="button" onClick={() => {
-            // Publish and Schedule first show the pre-publish checklist (warn-only); Update saves straight away.
-            if (primaryIntent === "publish") return setPrepublish(true);
-            void commit(primaryIntent);
-          }} disabled={state.kind === "saving"}>{primary}</Button>
+          <span title={primaryIntent === "publish" && readiness?.blockedForEditor ? (readiness.hint ?? undefined) : undefined}>
+            <Button type="button" onClick={() => {
+              // Publish and Schedule first show the pre-publish checklist (warn-only); Update saves straight away.
+              if (primaryIntent === "publish") return setPrepublish(true);
+              void commit(primaryIntent);
+            }} disabled={state.kind === "saving" || (primaryIntent === "publish" && Boolean(readiness?.blockedForEditor))}>{primary}</Button>
+          </span>
           <Button type="button" variant="ghost" onClick={() => setSidebar((s) => !s)} aria-expanded={sidebar} aria-controls="post-settings" className="xl:hidden">Settings</Button>
         </div>
       </div>
 
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-8 ${focus ? "mx-auto max-w-3xl px-4 pb-16" : "xl:grid-cols-[minmax(0,1fr)_340px]"}`}>
         <div className="min-w-0 space-y-4">
+          {id && !isLive && <ReadinessChecklist query={{ postId: id }} mode={futureDate ? "schedule" : "publish_now"} onLoad={setReadiness} reloadKey={version} />}
           {recovery && (
             <Alert tone="info">
               You have autosaved changes from <LocalTime iso={recovery.savedAt} />{recovery.baseVersion < version ? ", based on an older version of this post" : ""}.{" "}

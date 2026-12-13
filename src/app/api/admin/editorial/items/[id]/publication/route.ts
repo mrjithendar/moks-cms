@@ -13,12 +13,15 @@ export const dynamic = "force-dynamic";
  *      {action: "retry"}                retry a failed publication (or skip the wait after a failed attempt)
  *      {action: "cancel", reason?}      cancel a publication that has not started
  *      {action: "verify"}               check the live page again
+ *      {action: "publish"}              publish now (D-192: queued when it only waits for images, checks or the draft;
+ *                                       the answer says {queued: {message}})
+ *      {action: "withdraw"}             withdraw a pending publish request
  * A transition the lifecycle does not allow is refused with 409 and the states in words.
  */
-export const GET = seoRoute<{ id: string }>("editorial-publication", {}, async (_req, _ctx, { id }) => {
+export const GET = seoRoute<{ id: string }>("editorial-publication", {}, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   const { publicationView } = await import("@/lib/editorial/publication");
-  const view = await publicationView(id);
+  const view = await publicationView(id, ctx.actor);
   if (!view) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   return json(view);
 });
@@ -31,6 +34,8 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("retry") }),
   z.object({ action: z.literal("cancel"), reason: z.string().trim().max(1000).nullish() }),
   z.object({ action: z.literal("verify") }),
+  z.object({ action: z.literal("publish") }),
+  z.object({ action: z.literal("withdraw") }),
 ]);
 
 export const POST = seoRoute<{ id: string }>("editorial-publication", { mutating: true, rate: { max: 30, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
@@ -50,5 +55,11 @@ export const POST = seoRoute<{ id: string }>("editorial-publication", { mutating
       return json({ ok: true, lifecycle: await p.cancelPublication(id, ctx.actor, b.reason ?? null) });
     case "verify":
       return json({ ok: true, verification: await p.verifyAgain(id, ctx.actor) });
+    case "publish": {
+      const r = await p.publishNow(id, ctx.actor);
+      return json({ ok: true, lifecycle: r.lifecycle, queued: r.queued }, r.queued ? 202 : 200);
+    }
+    case "withdraw":
+      return json({ ok: true, lifecycle: await p.withdrawPublishRequest(id, ctx.actor) });
   }
 });

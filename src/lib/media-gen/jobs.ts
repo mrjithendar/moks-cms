@@ -372,7 +372,7 @@ export async function dispatch(job: JobRow): Promise<void> {
 }
 
 /** Every worker tick: dispatch what is waiting, restart what stopped reporting, give up on what cannot run. */
-export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (job: JobRow) => Promise<void> } = {}): Promise<{ dispatched: number; restarted: number; failed: number }> {
+export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (job: JobRow) => Promise<void>; stallTimeoutMs?: number | null } = {}): Promise<{ dispatched: number; restarted: number; failed: number }> {
   const db = await getDb();
   const out = { dispatched: 0, restarted: 0, failed: 0 };
   const pending = await db
@@ -393,12 +393,20 @@ export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (jo
     update media_generation_job set heartbeat_at = ${new Date(now).toISOString()}::timestamptz
     where status in ('queued', 'running', 'reviewing')
       and run_id in (select run_id::text from seo_flow_runs where executor = 'kubernetes' and status = 'queued')`);
+  const stallMs = deps.stallTimeoutMs !== undefined ? deps.stallTimeoutMs : await ownerStallTimeout();
+  if (stallMs !== null) {
+    const r = await stalledJobs(now, stallMs, deps);
+    out.restarted += r.restarted;
+    out.failed += r.failed;
+  }
   const stale = await db
     .select()
     .from(schema.mediaGenerationJob)
     .where(and(inArray(schema.mediaGenerationJob.status, ["queued", "running", "reviewing"]), lt(schema.mediaGenerationJob.heartbeatAt, new Date(now - IMAGE_STALE_MS))))
     .limit(20);
   for (const j of stale) {
+    // With the owner's stall timeout set (D-192), images and infographics follow it instead of the fixed rule below.
+    if (stallMs !== null && j.kind !== "video") continue;
     const limit = j.kind === "video" ? Number((await mediaCapabilities().catch(() => null))?.limits.videoTimeoutMs ?? 600_000) + VIDEO_STALE_EXTRA_MS : IMAGE_STALE_MS;
     if (!j.heartbeatAt || now - j.heartbeatAt.getTime() < limit) continue;
     if (j.dispatches >= MAX_DISPATCHES) {
@@ -417,6 +425,59 @@ export async function mediaJobsWatchdog(now = Date.now(), deps: { dispatch?: (jo
     if (previous) await import("../seo-agent/client").then((c) => c.cancelRun(previous)).catch(() => undefined);
     recordMediaRetry(jobTypeOf(j), "restart");
     log.warn("media job restarted after its runner stopped reporting", jobLog(j, { event: "media_job_retried", reason: "restart" }));
+    await (deps.dispatch ?? dispatch)(reset).then(() => out.restarted++).catch(() => undefined);
+  }
+  return out;
+}
+
+/** Generation limits → Fail a stuck image job after (MEDIA_JOB_STALL_TIMEOUT_MS), or null when it is not set. */
+async function ownerStallTimeout(): Promise<number | null> {
+  try {
+    const [{ effectiveEnv }, { mediaLimits }] = await Promise.all([import("../runtime-settings"), import("./capabilities")]);
+    return mediaLimits(await effectiveEnv()).stallTimeoutMs;
+  } catch {
+    return null;
+  }
+}
+
+/** The mark a job carries while it runs again after one stall (D-192); finish() replaces it. */
+export const STALLED = "stalled";
+
+/**
+ * D-192, the owner's stall timeout: an image or infographic job in pending, queued, running or reviewing whose last
+ * sign of progress (its heartbeat; its last change when it has none) is older than `stallMs` is stalled. The first
+ * time it is started again once (its run fenced off and cancelled, back to pending, dispatched: the restart the fixed
+ * rule uses, within MAX_DISPATCHES), marked with error code "stalled"; a job that stalls again, or has used its
+ * dispatches, fails with error code "stalled". Its draft image row and the calendar item follow through the pipeline's
+ * existing image checks (draft-images.ts, pipeline.ts checkImages → image_generation_failed for the cover).
+ */
+async function stalledJobs(now: number, stallMs: number, deps: { dispatch?: (job: JobRow) => Promise<void> }): Promise<{ restarted: number; failed: number }> {
+  const db = await getDb();
+  const out = { restarted: 0, failed: 0 };
+  const minutes = Math.round(stallMs / 60_000);
+  const lastSign = sql`coalesce(${schema.mediaGenerationJob.heartbeatAt}, ${schema.mediaGenerationJob.updatedAt})`;
+  const stalled = await db
+    .select()
+    .from(schema.mediaGenerationJob)
+    .where(and(inArray(schema.mediaGenerationJob.status, [...ACTIVE]), sql`${schema.mediaGenerationJob.kind} <> 'video'`, lt(lastSign, new Date(now - stallMs))))
+    .limit(20);
+  for (const j of stalled) {
+    if (j.errorCode === STALLED || j.dispatches >= MAX_DISPATCHES) {
+      const row = await finish(j.id, "failed", { code: STALLED, message: `No progress for ${minutes} minutes${j.errorCode === STALLED ? ", again after it was started once more" : ""}. Try again.` });
+      if (row) out.failed++;
+      if (row && j.runId && !j.runId.startsWith(SUPERSEDED)) await import("../seo-agent/client").then((c) => c.cancelRun(j.runId!)).catch(() => undefined);
+      continue;
+    }
+    const previous = j.runId?.replace(SUPERSEDED, "") ?? null;
+    const [reset] = await db
+      .update(schema.mediaGenerationJob)
+      .set({ status: "pending", runId: previous ? `${SUPERSEDED}${previous}` : null, step: null, errorCode: STALLED, errorMessage: `No progress for ${minutes} minutes; started again once.`, message: "It stopped making progress; starting it again once.", updatedAt: new Date(now) })
+      .where(and(eq(schema.mediaGenerationJob.id, j.id), eq(schema.mediaGenerationJob.status, j.status), eq(schema.mediaGenerationJob.dispatches, j.dispatches)))
+      .returning();
+    if (!reset) continue;
+    if (previous && j.status !== "pending") await import("../seo-agent/client").then((c) => c.cancelRun(previous)).catch(() => undefined);
+    recordMediaRetry(jobTypeOf(j), "restart");
+    log.warn("media job stalled; started again once", jobLog(j, { event: "media_job_retried", reason: "stalled" }));
     await (deps.dispatch ?? dispatch)(reset).then(() => out.restarted++).catch(() => undefined);
   }
   return out;

@@ -133,6 +133,13 @@ class PublishFlow(SeoFlow[PublishState]):
                 s.outcome = "publish_failed"
                 log.warning(f"The web app refused to publish ({e.status} {e.code}): {e.message}", extra={"event": "publish_failed"})
                 return
+            if r.get("status") == "queued":
+                # D-192: the calendar post waits only for images, checks or its draft; the web app recorded the
+                # approval as a publish request and its editorial tick publishes it once they clear. Nothing to verify.
+                s.publish_result = {"ok": False, **r}
+                s.outcome = "publish_queued"
+                log.info(f"Queued by the web app: {r.get('message') or 'it publishes once its waits clear'}", extra={"event": "publish_queued"})
+                return
             s.publish_result = {"ok": True, **r}
             log.info("Published" + (f": {facts(r)}" if facts(r) else ""), extra={"event": "publish_done"})
 

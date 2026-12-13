@@ -20,10 +20,10 @@ export const POST = seoRoute<{ id: string }>("calendar-schedule", { mutating: tr
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");
   const b = parse(body, ctx.body);
   const r = await scheduleItem(id, ctx.actor, b.date, b.time);
-  await ctx.audit(r.scheduled ? "calendar.schedule" : "calendar.date", id, { date: b.date, time: b.time, publishAt: r.publishAt, note: r.note });
+  await ctx.audit(r.scheduled ? "calendar.schedule" : "calendar.date", id, { date: b.date, time: b.time, publishAt: r.publishAt, note: r.note, ...(r.queued ? { queued: true } : {}) });
   let draft: unknown = null;
   let draftError: string | null = null;
-  if (!r.scheduled) {
+  if (!r.scheduled && !r.queued) {
     try {
       draft = await draftIfScheduled(id, ctx.actor);
       if (draft) await ctx.audit("calendar.draft", id, { ...(draft as object), automatic: true });

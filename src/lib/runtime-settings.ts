@@ -165,6 +165,16 @@ export const GROUPS: Group[] = [
       { env: "MEDIA_IMAGE_MAX_ATTEMPTS", label: "Attempts per image job", type: "number", min: 1, max: 5, placeholder: "1", hint: "When the reviewer turns every image down, the crew writes a better prompt and tries again up to this many times." },
       { env: "MEDIA_IMAGE_TIMEOUT_MS", label: "Image request timeout", type: "number", min: 5000, max: 280000, placeholder: "90", scale: { factor: 1000, unit: "seconds" } },
       { env: "MEDIA_VIDEO_TIMEOUT_MS", label: "Give up on a video after", type: "number", min: 60000, max: 1800000, placeholder: "10", scale: { factor: 60000, unit: "minutes" } },
+      {
+        env: "MEDIA_JOB_STALL_TIMEOUT_MS",
+        label: "Fail a stuck image job after",
+        type: "number",
+        min: 300000,
+        max: 86400000,
+        placeholder: "off",
+        scale: { factor: 60000, unit: "minutes" },
+        hint: "D-192. An image or infographic job with no progress for this long is started again once; if it stalls again it fails (error “stalled”), and its draft image and the calendar item follow. 5–1,440 minutes. Empty: off (a runner silent for 10 minutes is restarted up to 3 times, as before). Videos keep their own time limit.",
+      },
     ],
   },
   {
