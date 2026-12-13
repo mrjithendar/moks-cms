@@ -11,12 +11,12 @@
  * - "yes": the console starts the flow again with the same inputs (or edited ones), as a manual run.
  * - "review": drafting flows; their draft is regenerated from the review queue, which keeps one open draft per article.
  * - "approval": publish_flow starts only from a human approval in the review UI (the agent refuses anything else).
- * - "cron": the content flows' housekeeping is started by its schedule only.
- * - "news": per-story news runs; retry them from the news run page.
+ * (D-190: "cron" and "news" were for news_dispatch_flow and the per-story news flows, removed in migration 0054; their old
+ * runs fall back to "no", like any flow this list does not name.)
  */
 
 export type FlowGroup = "Content" | "Insights" | "Data sync" | "Promotion" | "Content flows" | "Maintenance" | "Custom" | "Other";
-export type Rerun = "yes" | "review" | "approval" | "cron" | "news" | "no";
+export type Rerun = "yes" | "review" | "approval" | "no";
 export type FlowInfo = { name: string; label: string; group: FlowGroup; description: string; rerun: Rerun };
 
 const F = (name: string, label: string, group: FlowGroup, rerun: Rerun, description: string): FlowInfo => ({ name, label, group, rerun, description });
@@ -172,10 +172,6 @@ export function rerunBlocked(name: string): string | null {
       return "Drafting runs are regenerated from the review queue, which keeps one open draft per article.";
     case "approval":
       return "Publish runs start only from an approval in the review queue.";
-    case "cron":
-      return "The news dispatcher runs on its schedule only (CrewAI console → Schedules → news-dispatch → Run now).";
-    case "news":
-      return "Retry news drafts and images from the news run page.";
     default:
       return "This flow is not known to this version of the console.";
   }

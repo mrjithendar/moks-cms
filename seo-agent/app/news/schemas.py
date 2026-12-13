@@ -163,21 +163,3 @@ class ImageVerdict(_M):
     brief_match: float = Field(default=0.0, ge=0, le=1)
     alt_text: str = Field(default="", max_length=200)
     decorative: bool = False
-
-
-class StyleExample(_M):
-    """One before/after pair taken from the owner's edits (typed: see TopicLabels)."""
-
-    before: str = Field(default="", max_length=1500)
-    after: str = Field(default="", max_length=1500)
-    why: str = Field(default="", max_length=500)
-
-
-class StyleProposal(_M):
-    explanation: str = Field(max_length=3000)
-    system_style: str = Field(default="", max_length=6000)
-    structure_template: str = Field(default="", max_length=6000)
-    tone: str = Field(default="", max_length=1000)
-    banned_phrases: list[str] = Field(default_factory=list, max_length=60)
-    required_sections: list[str] = Field(default_factory=list, max_length=12)
-    examples: list[StyleExample] = Field(default_factory=list, max_length=6)

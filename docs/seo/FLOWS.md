@@ -94,7 +94,7 @@ flowchart LR
 | `weekly_recommendations_flow` | CronJob Mon 07:00; "Run now" | prepare (freshness → rules → scoring → top N without an open draft → reserve drafts) → fan_out (≤ 2 `optimize_article_flow` at once) | done |
 | `optimize_article_flow` | weekly flow; "Draft/Fix with Claude"; keyword actions; regenerate; MCP | fetch_context → analyze → draft (**Optimization Crew**) → validate_draft → router: ok → save_draft · retry once → draft · fail → failed | **draft awaiting review** |
 | `internal_linking_flow` | CronJob Mon 09:00; MCP | candidates (pgvector + shared queries) → plan_and_merge (v2 planner, every limit in code) | drafts updated |
-| `new_article_flow` | approved calendar idea; regenerate; MCP | load_brief → draft (**Editorial Crew**) → validate_draft → router: ok → save_draft · retry once · fail | **draft awaiting review** |
+| `new_article_flow` | Editorial calendar → Improve (always); review queue → Regenerate of a new-article draft; a calendar draft when Research first is off; MCP `kickoff_flow` (D-190: kept) | load_brief → draft (**Editorial Crew**) → validate_draft → router: ok → save_draft · retry once · fail | **draft awaiting review** |
 | `content_research_agent_flow` (D-179) | a calendar draft when Editorial calendar → Settings → Research checks → Research first is on (in place of `new_article_flow`), including each entry `schedule_topic_flow` just scheduled; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
 | `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
 | `add_images_to_draft_flow` (D-179) | event trigger after `draft_topic_flow` with `draft_ready`; Run | plan (web: rows + image jobs) → follow (settle every 15 s) → finish | `images_ready` / `images_partial` / `images_failed` / `images_held`; never publishes or schedules |
@@ -117,6 +117,55 @@ flowchart LR
 "CronJob" in this table means the flow's built-in schedule: since D-98 (2026-11-19) the times are rows in the database,
 edited in CrewAI console → Schedules and started by one dispatcher (see [Scheduling](#scheduling)). "Run now" buttons,
 CrewAI console → Run with parameters and the MCP `kickoff_flow` tool call the same `POST /flows/{name}/kickoff` endpoint.
+
+## Flow inventory (D-190, 2026-12-13)
+
+Every flow in `seo-agent/app/flows/__init__.py` `SPECS` and what starts it, from the code (schedules seeded by
+migrations, `schedule_topic_flow`-style event triggers in `seo-agent/app/workflows/catalogue.py`, web call sites of
+`kickoff`, admin buttons, the admin MCP server). Rows an admin made in CrewAI console → Schedules are not in the code:
+"console only" means nothing in the code starts the flow, an admin's schedule or Run with parameters does. **No flow was
+removed**: every one has a live starter. The full reasoning, and why `new_article_flow` stays, is in
+[DECISIONS.md D-190](DECISIONS.md).
+
+| Flow | Started by | Status |
+|---|---|---|
+| `find_content_topics_flow` | schedule `find-content-topics` (0075, hourly 0082); Topics → Run discovery | used |
+| `validate_calendar_topic_flow` | event after `find_content_topics_flow`; Topics → Run validation / Validate | used |
+| `schedule_topic_flow` | event after `validate_calendar_topic_flow`; schedule row renamed in 0075; Topics → Run scheduling | used |
+| `content_research_agent_flow` | every calendar draft while `researchFlows` is on (`orchestrate.ts` `draftingFlow`) | used |
+| `draft_topic_flow` | event after `content_research_agent_flow` | used |
+| `add_images_to_draft_flow` | event after `draft_topic_flow` | used |
+| `new_article_flow` | Improve; review-queue Regenerate; calendar drafts while `researchFlows` is off; MCP | **kept** (D-190) |
+| `visual_auditor_flow`, `editorial_quality_flow` | the quality check run (`lib/editorial/quality/service.ts`) | used |
+| `publish_flow` | a person's approval; the publication tick | used |
+| `optimize_article_flow` | `weekly_recommendations_flow`; Draft/Fix with Claude (`api/admin/seo/drafts`); Regenerate; MCP | used |
+| `weekly_recommendations_flow` | schedule `weekly-recommendations` (0037); Run now | used |
+| `internal_linking_flow` | schedule `internal-linking` (0037); MCP | used |
+| `report_flow` | schedules `report-weekly`/`report-monthly` (0037); Reports → Generate; `report_data_flow`; MCP | used |
+| `gsc_sync_flow`, `ga4_sync_flow`, `tech_audit_flow` | schedules (0037); the web app's SEO scheduler (`lib/seo-intel/job-flows.ts`); Sync now / Scan; MCP | used |
+| the eleven D-170 job flows (`recommendations_flow` … `ai_visibility_flow`) | the web app's SEO scheduler; Run now buttons | used |
+| the seven D-171 queue flows (`search_submission_flow` … `seo_backfill_flow`) | the web worker when a queued job is due (`lib/queue-flows.ts`) | used |
+| `reindex_flow` | schedule `reindex` (0037); Reindex button | used |
+| `ask_gaps_flow` | schedule `ask-gaps` (0037) | used |
+| `seo_ml_flow` | schedule `seo-ml` (0037); ML models → Run now | used |
+| `seo_intel_sync_flow` | console only (README: schedule it after `seo_ml_flow`; no built-in schedule) | kept; see D-190 |
+| `rag_reindex_flow` | Settings → Hybrid RAG → Reindex all posts | used |
+| `x_topic_spikes_flow` | X topic spikes → Run now; the daily tick | used |
+| `backup_flow` | Backups (`lib/backup/manual.ts`); the site's crewconfig schedule | used |
+| `image_generation_flow`, `video_generation_flow` | media generation jobs (`lib/media-gen/jobs.ts`) | used |
+| `promotion_flow`, `content_ideas_flow` | schedules `promotion`/`content-ideas` (0037); Promotion buttons | used |
+| `editorial_feedback_flow` | SEO feedback → Run now (`api/admin/editorial/feedback/run`) | used |
+| `seo_strategist_flow`, `content_performance_audit_flow` | Workflows board → Run | used |
+| `news_job_flow` | each content flow's own time (`app/news/dispatch.py`); Run / Retry; MCP news tools | used |
+| `news_ingest_flow` | Content sources → Test | used |
+| `news_train_flow` | Content topics → Retrain now / Bootstrap labels | used |
+| `crew_test_flow`, `skill_test_flow` | Crews → Test run; Skills → Test | used |
+| `custom_flow` | custom flows made in the admin (their schedules, Test) | used |
+
+Names of flows removed earlier stay where old run history needs them, on purpose: `BACKGROUND_FLOWS`
+(`news_dispatch_flow`, D-184: its runs stay out of the console's totals), the run-log step words of
+`app/news/runlog.py`, the 410 answers of the removed news actions (`lib/news/agent.ts`), the catalogue fixture and the
+tests that check they stay removed.
 
 ## The flows
 
@@ -163,8 +212,9 @@ more useful to the reviewer than nothing.
 ### Research-first drafting (D-179)
 
 When the owner switches Research first on, a calendar draft runs three flows, each started by the one before
-(workflow event triggers); Improve, regenerate and a person's Generate draft still run `new_article_flow`, which stays
-the rollback path. Details: [EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179).
+(workflow event triggers). Every calendar draft goes this way: Generate draft, a date picked for an item without a
+draft, the editorial tick, the news and content-ideas intake (`orchestrate.ts` `draftingFlow`, trigger `calendar`).
+Improve, the review queue's Regenerate and MCP still run `new_article_flow`, which stays the rollback path (D-190). Details: [EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#research-drafting-and-images-d-179).
 
 ```mermaid
 flowchart TD

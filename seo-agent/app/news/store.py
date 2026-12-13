@@ -93,7 +93,6 @@ class NewsStore(Protocol):
     async def list_models(self, kind: str | None, limit: int = 20) -> list[dict[str, Any]]: ...
     async def activate_model(self, kind: str, version: str) -> bool: ...
     async def recent_candidates(self, limit: int) -> list[dict[str, Any]]: ...
-    async def edited_articles(self, since: datetime, limit: int) -> list[dict[str, Any]]: ...
     async def add_feedback(self, row: dict[str, Any]) -> None: ...
     async def prune(self, log_days: int, item_days: int, now: datetime) -> dict[str, int]: ...
     # read models for the admin/public MCP tools
@@ -465,14 +464,6 @@ class PgNewsStore:
             await c.execute("update news_models set active = true where kind = %s and version = %s", (kind, version))
             return True
 
-    async def edited_articles(self, since: datetime, limit: int) -> list[dict[str, Any]]:
-        return await self._all(
-            """select a.id, a.generated_doc, a.edit_distance, p.body as published_body, p.title as published_title
-               from news_articles a join post p on p.id = a.post_id where a.status = 'published' and a.published_at >= %s and a.generated_doc is not null
-               order by a.published_at desc limit %s""",
-            (since, limit),
-        )
-
     async def add_feedback(self, row: dict[str, Any]) -> None:
         await self._exec(
             "insert into news_feedback (article_id, cluster_id, job_id, kind, reason_category, reason, payload, actor) values (%(article_id)s, %(cluster_id)s, %(job_id)s, %(kind)s, %(reason_category)s, %(reason)s, %(payload)s::jsonb, %(actor)s) on conflict do nothing",
@@ -819,14 +810,6 @@ class MemoryNewsStore:
             if m["kind"] == kind:
                 m["active"] = m is target
         return True
-
-    async def edited_articles(self, since: datetime, limit: int) -> list[dict[str, Any]]:
-        out = []
-        for a in self.articles.values():
-            p = self.posts.get(a.get("post_id") or "")
-            if a["status"] == "published" and a.get("generated_doc") and p and (a.get("published_at") or a["created_at"]) >= since:
-                out.append({"id": a["id"], "generated_doc": a["generated_doc"], "edit_distance": a.get("edit_distance"), "published_body": p["body"], "published_title": p["title"]})
-        return out[:limit]
 
     async def add_feedback(self, row: dict[str, Any]) -> None:
         self.feedback.append({"at": self.now(), **row})
