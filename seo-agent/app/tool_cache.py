@@ -42,7 +42,42 @@ from app.tool_mirrors import Mirrors, enabled_from_env
 _PATH_RE = re.compile(r"^/tools/(?P<name>[a-z0-9][a-z0-9._+-]*)/(?P<version>[A-Za-z0-9._+-]+)/(?P<arch>[a-z0-9]+)$")
 
 
+# Prometheus counters for GET /metrics, kept by _log (standard library only: the cache runs from the lab image, which
+# has no prometheus_client). Labels: the event, the tool (only names on the list, the rest "other") and, for served and
+# prefetched files, where the file came from (cache, r2, download).
+_COUNTS: dict[tuple[str, str, str], int] = {}
+_BYTES: dict[str, int] = {}
+_COUNT_LOCK = threading.Lock()
+_TOOL_NAMES: set[str] = set()
+
+
+def _count(event: str, fields: dict[str, object]) -> None:
+    tool = str(fields.get("tool") or "")
+    key = (event, tool if tool in _TOOL_NAMES else ("other" if tool else ""), str(fields.get("source") or fields.get("cache") or ""))
+    with _COUNT_LOCK:
+        _COUNTS[key] = _COUNTS.get(key, 0) + 1
+        if event in ("tool_cache_served", "tool_cache_mirror") and isinstance(fields.get("bytes"), int):
+            _BYTES[key[2] or "unknown"] = _BYTES.get(key[2] or "unknown", 0) + int(fields["bytes"])  # type: ignore[call-overload]
+
+
+def metrics_text(cache: ToolCache | None = None) -> str:
+    """The counters in Prometheus text format."""
+    def esc(v: str) -> str:
+        return v.replace("\\", "\\\\").replace('"', '\\"')
+
+    lines = ["# HELP lab_tool_cache_events_total Tool cache events by event, tool and source (D-229, D-236).", "# TYPE lab_tool_cache_events_total counter"]
+    with _COUNT_LOCK:
+        for (event, tool, source), n in sorted(_COUNTS.items()):
+            lines.append(f'lab_tool_cache_events_total{{event="{esc(event)}",tool="{esc(tool)}",source="{esc(source)}"}} {n}')
+        lines += ["# HELP lab_tool_cache_served_bytes_total Bytes served, by where they came from.", "# TYPE lab_tool_cache_served_bytes_total counter"]
+        lines += [f'lab_tool_cache_served_bytes_total{{source="{esc(src)}"}} {n}' for src, n in sorted(_BYTES.items())]
+    if cache is not None:
+        lines += ["# HELP lab_tool_cache_skipped_files Files skipped now after a failed download (LAB_TOOL_CACHE_SKIP_SECONDS).", "# TYPE lab_tool_cache_skipped_files gauge", f"lab_tool_cache_skipped_files {len(cache.skipped())}"]
+    return "\n".join(lines) + "\n"
+
+
 def _log(event: str, **fields: object) -> None:
+    _count(event, fields)
     print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **fields}), flush=True)
 
 
@@ -63,6 +98,7 @@ class ToolCache:
 
     def __init__(self, cat: Catalogue, root: Path, download: Callable[[str], bytes] | None = None, skip_s: float = 0.0, clock: Callable[[], float] = time.monotonic, r2: R2Copy | None = None):
         self.cat = cat
+        _TOOL_NAMES.update(t.name for t in cat.tools)  # metric labels: only names on the list
         self.r2 = r2  # the second copy (D-236): volume → R2 → original site
         self._in_r2: set[str] = set()  # sha256s known to be in R2
         self.root = root
@@ -223,6 +259,9 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            if self.path == "/metrics":
+                self._send(200, metrics_text(cache).encode(), "text/plain; version=0.0.4; charset=utf-8")
+                return
             if self.path == "/healthz":
                 self._send(200, b"ok\n")
                 return

@@ -467,3 +467,21 @@ def test_downloads_are_streamed_to_disk_in_pieces(tmp_path: Path, monkeypatch: p
     path, source = cache.get_path(tool, "arm64")
     assert (source, path.stat().st_size) == ("download", size)
     assert len(responses) == 2 and all(r.biggest == 1 << 20 for r in responses)
+
+
+def test_the_cache_counts_what_it_serves_for_prometheus(cache_server) -> None:
+    url, _, _ = cache_server
+    with urllib.request.urlopen(f"{url}/tools/faketool/1.0.0/amd64") as r:  # noqa: S310 - a local test server
+        r.read()
+    with urllib.request.urlopen(f"{url}/tools/faketool/1.0.0/amd64") as r:  # noqa: S310 - a local test server
+        r.read()
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(f"{url}/tools/made-up-tool/1/amd64")  # noqa: S310 - a local test server
+    with urllib.request.urlopen(f"{url}/metrics") as r:  # noqa: S310 - a local test server
+        text = r.read().decode()
+        assert r.headers["Content-Type"].startswith("text/plain; version=0.0.4")
+    assert '# TYPE lab_tool_cache_events_total counter' in text
+    assert 'lab_tool_cache_events_total{event="tool_cache_served",tool="faketool",source="download"}' in text
+    assert 'lab_tool_cache_events_total{event="tool_cache_served",tool="faketool",source="cache"}' in text
+    assert 'lab_tool_cache_events_total{event="tool_cache_refused",tool="",source=""}' in text
+    assert "made-up-tool" not in text and "lab_tool_cache_skipped_files 0" in text
