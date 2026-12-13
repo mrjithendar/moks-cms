@@ -1,7 +1,7 @@
 name: Mirror lab emulator images
 
 # Copies every lab emulator image in .github/lab-emulator-images.txt into GHCR (owner decision 2026-12-14: emulator
-# images only in GitHub's registry; moks-cms D-244). `skopeo copy --all --preserve-digests`: every CPU type, and the
+# images only in GitHub's registry; moks-cms D-245). `skopeo copy --all --preserve-digests`: every CPU type, and the
 # copy has the same digest as its source, so a reference is ghcr.io/mrjithendar/lab-emulators:<tag>@<source digest>.
 # Then checks each copy: digest unchanged, linux/amd64 and linux/arm64 both there. Copying an image already there
 # again is cheap (the registry already has its layers).

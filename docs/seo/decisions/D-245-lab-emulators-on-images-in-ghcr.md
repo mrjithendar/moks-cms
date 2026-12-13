@@ -1,4 +1,4 @@
-## D-244 Lab emulators on, their images only in GHCR, the pool scales from zero (KAN-96, KAN-98, 2026-12-14)
+## D-245 Lab emulators on, their images only in GHCR, the pool scales from zero (KAN-96, KAN-98, 2026-12-14)
 
 - **Why.** Owner, 2026-12-14: "should come up as required, SEO_LAB_EMULATORS all, resource you decide, keep emulator
   images in github repo only". The numbers below were chosen under that delegation (**owner delegated 2026-12-14**);

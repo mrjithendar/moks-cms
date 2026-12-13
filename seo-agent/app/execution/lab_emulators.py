@@ -29,7 +29,7 @@ _IMAGE_RE = re.compile(r"^[a-z0-9.-]+(?::\d+)?/[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha
 _ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _CPU_RE = re.compile(r"^(?:\d+m|\d+(?:\.\d+)?)$")  # Kubernetes CPU quantities: 250m, 0.5, 1
 _MEMORY_RE = re.compile(r"^\d+(?:Ki|Mi|Gi)$")
-ALL = "all"  # SEO_LAB_EMULATORS=all: every emulator in the list (owner decision 2026-12-14, D-244)
+ALL = "all"  # SEO_LAB_EMULATORS=all: every emulator in the list (owner decision 2026-12-14, D-245)
 # Words that start a command in a shell line (as lab_tools.commands_in, kept here so this file stays standalone).
 _SPLIT_RE = re.compile(r"\|\||&&|[|;&\n(`]|\$\(")
 _ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -52,7 +52,7 @@ class Emulator:
     lab_env: dict[str, str] = field(default_factory=dict)
     commands: tuple[str, ...] = ()
     patterns: tuple[str, ...] = ()
-    cpu: str = ""  # requests = limits for the sidecar (D-244); SEO_LAB_EMULATOR_CPU / _MEMORY override every emulator
+    cpu: str = ""  # requests = limits for the sidecar (D-245); SEO_LAB_EMULATOR_CPU / _MEMORY override every emulator
     memory: str = ""
 
     def wanted_by(self, command: str, words: list[str]) -> bool:
@@ -174,7 +174,7 @@ def sidecar(e: Emulator, cpu: str = "", memory: str = "") -> tuple[dict[str, Any
         c["command"] = list(e.command)
     if e.args:
         c["args"] = list(e.args)
-    # The setting (cpu, memory) wins when set; otherwise the emulator's own size from the list (D-244).
+    # The setting (cpu, memory) wins when set; otherwise the emulator's own size from the list (D-245).
     res = {k: v for k, v in (("cpu", cpu or e.cpu), ("memory", memory or e.memory)) if v}
     if res:
         c["resources"] = {"requests": dict(res), "limits": dict(res)}

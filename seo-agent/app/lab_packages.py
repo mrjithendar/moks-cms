@@ -8,7 +8,7 @@ npm and Terraform/OpenTofu talk only to the cache.
   is fetched from the cache into a filesystem mirror (TF_CLI_CONFIG_FILE) and the command runs once more. Version
   constraints in the configuration are not read: an article pinning an older provider gets the newest.
 - npm: NPM_CONFIG_REGISTRY points at the cache.
-- Command-line tools (D-244): a command that runs a set's `commands` entry (`aws`, `az`, `ansible-lint`…) gets that set
+- Command-line tools (D-245): a command that runs a set's `commands` entry (`aws`, `az`, `ansible-lint`…) gets that set
   installed first; a command that runs an npm tool's command (`wrangler`, `cdk`, `gemini`…, lab/npm/npm-tools.toml) gets
   `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
 """
@@ -109,7 +109,7 @@ class Packages:
         return [str(self.scratch / "venvs" / s) for s in sorted(self._done) if s in self.sets and f"python set {s}" in self.installed]
 
     def need_commands(self, commands: list[str]) -> bool:
-        """Install the Python sets and npm tools that provide these commands (D-244). True when something new was installed."""
+        """Install the Python sets and npm tools that provide these commands (D-245). True when something new was installed."""
         new = self._install_sets([self.set_commands[c] for c in commands if c in self.set_commands])
         for c in commands:
             tool = self.npm_tools.get(c)

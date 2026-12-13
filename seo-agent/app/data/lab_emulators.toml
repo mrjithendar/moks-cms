@@ -9,7 +9,7 @@
 #
 # On since 2026-12-14 (owner: SEO_LAB_EMULATORS=all; `all` = every emulator here, empty = off). Each one still starts
 # only in a run whose command needs it. `cpu` and `memory` are the sidecar's requests = limits, chosen under the owner's
-# delegation of 2026-12-14 (D-244); SEO_LAB_EMULATOR_CPU / SEO_LAB_EMULATOR_MEMORY, when set, replace them for all.
+# delegation of 2026-12-14 (D-245); SEO_LAB_EMULATOR_CPU / SEO_LAB_EMULATOR_MEMORY, when set, replace them for all.
 #
 # Each emulator: `image` pinned by digest (both linux/amd64 and linux/arm64 checked to exist), only ever the GHCR copy
 # (ghcr.io/mrjithendar/lab-emulators, same digest as `source`; .github/lab-emulator-images.txt and workflow

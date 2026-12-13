@@ -1,4 +1,4 @@
-## Lab: emulators on, images in GHCR, pool from zero (D-244, KAN-96, KAN-98, 2026-12-14)
+## Lab: emulators on, images in GHCR, pool from zero (D-245, KAN-96, KAN-98, 2026-12-14)
 
 - `.github/lab-emulator-images.txt` + workflow `mirror-lab-emulators.yml`: every emulator image copied to
   `ghcr.io/mrjithendar/lab-emulators` (all CPU types, digests unchanged, checked).

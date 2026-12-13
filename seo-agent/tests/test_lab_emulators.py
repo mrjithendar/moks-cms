@@ -24,11 +24,11 @@ def test_the_list_loads_pinned_by_digest_with_distinct_ports() -> None:
     assert len(ports) == len(set(ports))
     for e in cat.values():
         assert "@sha256:" in e.image and e.check
-        assert e.cpu and e.memory, f"{e.name}: sized (D-244)"
+        assert e.cpu and e.memory, f"{e.name}: sized (D-245)"
 
 
 def test_every_emulator_image_is_the_ghcr_copy_of_a_mirrored_source() -> None:
-    """Owner decision 2026-12-14: emulator images only in GHCR. The copy keeps the source's digest (D-244)."""
+    """Owner decision 2026-12-14: emulator images only in GHCR. The copy keeps the source's digest (D-245)."""
     import tomllib
 
     root = Path(__file__).resolve().parents[2]
@@ -98,7 +98,7 @@ def test_a_sandbox_job_gets_each_emulator_as_a_native_sidecar_wired_to_the_lab()
     moto = sides["emu-moto"]
     assert moto["restartPolicy"] == "Always" and "@sha256:" in moto["image"]
     assert moto["securityContext"]["readOnlyRootFilesystem"] is True and moto["securityContext"]["runAsNonRoot"] is True
-    # The setting wins where set (cpu); otherwise the emulator's own size from the list (memory, D-244).
+    # The setting wins where set (cpu); otherwise the emulator's own size from the list (memory, D-245).
     assert moto["resources"] == {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"cpu": "250m", "memory": "256Mi"}}
     assert sides["emu-postgres"]["resources"]["limits"] == {"cpu": "250m", "memory": "256Mi"}
     pg = sides["emu-postgres"]

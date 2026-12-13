@@ -258,7 +258,7 @@ class Settings:
     lab_tool_cache_wake_s: int = 0
     # D-238: shared emulator pool names for sandbox runs (app/execution/lab_pool.py POOL); empty = off (owner's choice).
     lab_pool_emulators: tuple[str, ...] = ()
-    # D-244: > 0 = pool emulators scale to zero (KEDA); wait up to this long for a run's pool pods before its lab Job.
+    # D-245: > 0 = pool emulators scale to zero (KEDA); wait up to this long for a run's pool pods before its lab Job.
     lab_pool_wake_s: int = 0
     lab_job_ttl_s: int = 60
     lab_max_commands: int = 5
