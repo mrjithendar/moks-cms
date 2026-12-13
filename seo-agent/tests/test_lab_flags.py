@@ -128,3 +128,19 @@ async def test_each_lab_result_is_counted_for_the_dashboards(web: FakeWebApp) ->
     assert val(LAB_FALLBACKS, "tool", "tofu") - before["tofu"] == 1 and val(LAB_FALLBACKS, "failover", "node") - before["node"] == 1
     assert val(LAB_FALLBACKS, "emulator", "sidecar") - before["side"] == 1
     assert [lab_failover_layer(x) for x in ("another node (not a)", "the other CPU type (not arm64)", "the previous good lab image (sha256:1)", "?")] == ["node", "arch", "digest", "other"]
+
+
+def test_the_writer_note_lists_python_sets_npm_tools_and_pool_emulators(monkeypatch) -> None:
+    from app.flows.lab_verify import lab_packages
+
+    modules, commands = lab_packages()
+    assert "boto3" in modules and "pandas" in modules and "aws" in commands and "wrangler" in commands
+    monkeypatch.setenv("SEO_LAB_TOOL_CACHE_URL", "http://lab-tool-cache:8080")
+    monkeypatch.setenv("SEO_LAB_POOL_EMULATORS", "opensearch,redpanda")
+    note = lab_tag_note()
+    assert "python3 can also import" in note and "boto3" in note and "wrangler" in note
+    assert "Shared emulators (D-238): opensearch, redpanda" in note
+    monkeypatch.delenv("SEO_LAB_TOOL_CACHE_URL")
+    monkeypatch.delenv("SEO_LAB_POOL_EMULATORS")
+    note = lab_tag_note()
+    assert "python3 can also import" not in note and "Shared emulators" not in note

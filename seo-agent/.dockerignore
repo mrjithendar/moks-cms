@@ -1,4 +1,4 @@
-# Build context of seo-agent/Dockerfile: only pyproject.toml, uv.lock and app/ are copied.
+# Build context of seo-agent/Dockerfile: only pyproject.toml, uv.lock, app/ and two lists from lab/ are copied.
 .venv
 tests
 scripts

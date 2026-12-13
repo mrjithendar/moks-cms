@@ -146,3 +146,31 @@ async def test_with_no_pool_wake_time_the_pool_is_not_polled_but_demand_is_held(
 def test_the_pool_wake_setting_is_empty_by_default() -> None:
     assert load_settings({}).lab_pool_wake_s == 0
     assert load_settings({"SEO_LAB_POOL_WAKE_SECONDS": "240"}).lab_pool_wake_s == 240
+
+
+async def test_a_cache_that_does_not_wake_says_so_in_words(tmp_path) -> None:
+    events: list[str] = []
+    mgr = _mgr(tmp_path, events, wake_s=1, up_after=10**9)
+    res = await mgr.run(mode="sandbox", command="echo hi")
+    assert res["wake_errors"] == ["the lab tool cache did not start within 1 s (SEO_LAB_TOOL_CACHE_WAKE_SECONDS)"]
+    warm = _mgr(tmp_path, [], wake_s=30, up_after=1)
+    assert "wake_errors" not in await warm.run(mode="sandbox", command="echo hi")
+
+
+async def test_a_pool_deployment_that_does_not_wake_is_an_emulator_error(tmp_path) -> None:
+    events: list[str] = []
+    mgr = _pool_mgr(tmp_path, events, wake_s=1, ready_after=10**9)
+    res = await mgr.run(mode="sandbox", command="curl -s http://$OPENSEARCH_URL/_cat/indices lab:emulators=opensearch")
+    assert "lab-pool-opensearch did not start within 1 s (SEO_LAB_POOL_WAKE_SECONDS)" in res["emulator_errors"]
+
+
+async def test_cold_and_warm_wakes_are_counted_apart(tmp_path) -> None:
+    from app.metrics import REGISTRY
+
+    def n(outcome: str) -> float:
+        return REGISTRY.get_sample_value("seo_lab_service_wake_seconds_count", {"service": "tool_cache", "outcome": outcome}) or 0.0
+
+    warm0, cold0 = n("warm"), n("ready")
+    await _mgr(tmp_path, [], wake_s=30, up_after=1).run(mode="sandbox", command="echo hi")  # up at the first look
+    await _mgr(tmp_path, [], wake_s=30, up_after=3).run(mode="sandbox", command="echo hi")  # had to start
+    assert (n("warm") - warm0, n("ready") - cold0) == (1.0, 1.0)
