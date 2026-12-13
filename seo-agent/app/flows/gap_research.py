@@ -1,4 +1,4 @@
-"""Gap research (D-204, KAN-53): the researcher checks the claims the writer could not support, before a draft is saved.
+"""Gap research (D-205, KAN-53): the researcher checks the claims the writer could not support, before a draft is saved.
 
 draft_topic_flow writes from the research brief's verified facts only; what the article needs beyond them the writer
 lists as `unsupported` fact-check items (D-203). Once per run, those claims go back to the Editorial Researcher, who
@@ -19,7 +19,7 @@ from .content_research import BRIEF_LIMITS, MAX_GIVEN, _is_url, _str
 
 GAP_QUESTIONS_MAX = 10  # = researcher_input's questions; the rest stay flagged
 GAP_NOTES = (
-    "Gap check (D-204): the article is already planned and researched. The writer needs the claims under questions and "
+    "Gap check (D-205): the article is already planned and researched. The writer needs the claims under questions and "
     "could not support them from the research brief. For each one, read the official documentation for it "
     "(fetch_allowlisted_docs; web_search and official_site only when you have them) and return it as a fact with the "
     "source you read, worded as the source says it: corrected when the source says otherwise. A claim no official "
@@ -95,7 +95,7 @@ def merge_gap_facts(research: dict[str, Any], out: a.ResearcherOutput, *, run_id
                 "publishedAt": _str(src.published_at if src else "", 40) or None,
                 "reliability": (src.reliability if src else "") or "high",
                 "kind": (src.kind if src and src.kind in a.SOURCE_KINDS else "official_docs"),
-                "note": "Added by the gap check (D-204).",
+                "note": "Added by the gap check (D-205).",
             }
         )
         by_url[key] = sid
@@ -109,7 +109,7 @@ def merge_gap_facts(research: dict[str, Any], out: a.ResearcherOutput, *, run_id
         ids = [x for x in (source_id(f.source_url, f.source_title) if f.source_url else None, *(source_id(u) for u in f.more_source_urls)) if x]
         if not ids:
             continue
-        claims.append({"id": f"gc{next_claim}", "claim": _str(text, 1000), "evidence": _str(f.evidence, 1500), "sourceIds": list(dict.fromkeys(ids)), "verified": True, "confidence": f.confidence, "note": "Added by the gap check (D-204)."})
+        claims.append({"id": f"gc{next_claim}", "claim": _str(text, 1000), "evidence": _str(f.evidence, 1500), "sourceIds": list(dict.fromkeys(ids)), "verified": True, "confidence": f.confidence, "note": "Added by the gap check (D-205)."})
         known_claims.add(text.lower())
         next_claim += 1
         added += 1

@@ -170,7 +170,7 @@ describe("research briefs: persistence", () => {
     await expect(briefs.saveResearch({ ...brief(id), calendarId: "00000000-0000-4000-8000-000000000009" })).rejects.toMatchObject({ status: 404 });
   });
 
-  it("takes a stored brief sent back with a gap check's facts as a new brief of the item (D-204)", async () => {
+  it("takes a stored brief sent back with a gap check's facts as a new brief of the item (D-205)", async () => {
     // draft_topic_flow's gap check sends the latest brief as stored (ids, accessedAt, its attribution dropped) plus the
     // facts it sourced, under the draft run's id: the same rules apply, and it becomes the item's latest brief.
     const { id } = await itemWithDraft();
@@ -183,8 +183,8 @@ describe("research briefs: persistence", () => {
       ...rest,
       runId: "run-draft-1",
       searchData: { ...Object.fromEntries(Object.entries(searchData).filter(([k]) => k !== "attribution")), gapCheck: { from: stored.id, added: 1 } },
-      sources: [...stored.sources, { id: "g3", url: HC, title: "Backend Type: s3", publisher: "", publishedAt: null, reliability: "high", kind: "official_docs", note: "Added by the gap check (D-204)." }],
-      claims: [...stored.claims, { id: "gc4", claim: "use_lockfile defaults to false", evidence: "Defaults to false.", sourceIds: ["g3"], verified: true, confidence: 0.9, note: "Added by the gap check (D-204)." }],
+      sources: [...stored.sources, { id: "g3", url: HC, title: "Backend Type: s3", publisher: "", publishedAt: null, reliability: "high", kind: "official_docs", note: "Added by the gap check (D-205)." }],
+      claims: [...stored.claims, { id: "gc4", claim: "use_lockfile defaults to false", evidence: "Defaults to false.", sourceIds: ["g3"], verified: true, confidence: 0.9, note: "Added by the gap check (D-205)." }],
     };
     const gap = await briefs.saveResearch(body);
     expect(gap).toMatchObject({ status: "complete", claims: stored.claims.length + 1, verified: first.verified + 1 });

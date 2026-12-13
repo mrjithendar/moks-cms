@@ -1,4 +1,4 @@
-## D-204 Gap check: the researcher sources the writer's unsupported claims before a draft is saved (2026-12-13, KAN-53)
+## D-205 Gap check: the researcher sources the writer's unsupported claims before a draft is saved (2026-12-13, KAN-53)
 
 - **Problem.** A draft is written only from its research brief's verified facts, so a brief thinner than the article
   leaves the writer with claims it cannot support. The Terraform draft (run 12487928) rested on 13 facts and came back
@@ -11,7 +11,7 @@
     the brief's sources, with notes saying to check each claim against official documentation, return the sourced
     ones as facts worded as the source says, and leave the rest as open questions.
   - Sourced facts not already in the brief are added (claim ids `gc…`, new source ids `g…`, note "Added by the gap
-    check (D-204)"); open questions go to the brief's gaps; the brief's limits hold. The result is stored with
+    check (D-205)"); open questions go to the brief's gaps; the brief's limits hold. The result is stored with
     `POST /editorial/research` under the draft run's id, so it is a **new brief of the item** (history keeps the
     first) and the web app applies the same attribution and source-minimum rules. `searchData.gapCheck` records
     `{from, added}`.
