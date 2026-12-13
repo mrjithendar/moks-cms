@@ -398,8 +398,16 @@ run id) with the query, results and cost, and counts against the DataForSEO mont
 research** (`webSearchMaxPerRun`) caps one research; empty = no cap beyond that budget. The gate: when the run searched
 the web, a page found that way counts towards the minimum only when it is official (a documentation site the crews may
 always read, or a confirmed vendor site); the topic's own sources and pages the run did not find through search count as
-before. A site's subdomains count once (developers.openai.com and openai.com are one site), and this site's own full
-URL counts as its path ("this site"), not as another site. The new_article_flow Editorial crew does not search.
+before. Sources count by host, as since D-152 (D-193 undid D-191's one-site-per-domain rule, which left vendor-only news
+one short), and this site's own full URL counts as its path ("this site"), not as another site. The new_article_flow
+Editorial crew does not search.
+
+**Search fixes (D-193).** DataForSEO's Google items can carry Google's redirect link (`google.com/goto?url=…`, domain
+google.com) instead of the page; each is followed (Google hosts only, ≤ 3 hops, 5 s) and dropped when it does not lead
+off Google. A search left with fewer than three results also asks DataForSEO's Bing SERP (one more request).
+`official_site` asks both engines and takes the first non-excluded candidate in their top five that both show (one
+engine alone when the other has nothing). The researcher is told the owner's source minimum for the item and asked to
+list every supporting source of a fact (`more_source_urls`); prompt version `+min`.
 
 **Researcher output limit (D-189).** Research checks → Researcher output limit (`editorial_research.researcherMaxTokens`,
 256–64,000, default 8,192: the limit the agent always had) is the Editorial Researcher's max_tokens in this flow; the
