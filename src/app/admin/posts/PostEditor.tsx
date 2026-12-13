@@ -17,8 +17,8 @@ import { PublishChecklistDialog, SeoAnalysisPanel } from "@/components/admin/edi
 import { useLiveAnalysis } from "@/components/admin/editor/useLiveAnalysis";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
-import type { Source } from "@/db/schema";
 import { isoToIstInput, istInputToIso } from "@/lib/ist";
+import { sourcesToText, textToSources } from "@/lib/source-lines";
 import { DESCRIPTION_LENGTH, metaDescriptionCount, SEO_TITLE_MAX, seoTitleCount, summaryCount } from "@/lib/seo/field-limits";
 import type { PostFormValue } from "@/lib/post-form";
 import {
@@ -58,15 +58,6 @@ const TYPES: Record<PostFormValue["collection"], { value: string; label: string 
 const slugify = (s: string) =>
   s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 80);
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-const sourcesToText = (s: Source[]) => s.map((x) => `${x.title} | ${x.url} | ${x.publisher ?? ""}`).join("\n");
-// The publisher is optional (D-188): "Title | URL" is a whole source.
-const textToSources = (t: string): Source[] =>
-  t
-    .split("\n")
-    .map((l) => l.split("|").map((p) => p.trim()))
-    .filter((p) => p.length >= 2 && p[0])
-    .map(([title, url, publisher]) => ({ title: title!, url: url!, publisher: publisher ?? "" }));
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const localKey = (userId: string, id: string | null) => `editor:${userId}:post:${id ?? "new"}`;
