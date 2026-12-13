@@ -13,7 +13,7 @@ import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { TopicStatusSelect } from "@/components/editorial/TopicStatusSelect";
 import { listTopics, STAGE_LABELS, TOPIC_FILTERS, TOPIC_SORTS, topicFilter, type TopicFilterId, type TopicRow, type TopicSort } from "@/lib/editorial/topic-lifecycle";
 import { istToday } from "@/lib/seo-intel/calendar";
-import { TOPIC_SOURCE_LABEL } from "@/lib/editorial/source-labels";
+import { TOPIC_SOURCE_LABEL, topicSourceKey } from "@/lib/editorial/source-labels";
 import { isDay } from "@/lib/seo-intel/sqlutil";
 
 export const metadata = { title: "Topics" };
@@ -166,11 +166,11 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
                     {i ? ", " : ""}
                     {s.url ? (
                       <a className="underline" href={s.url} target="_blank" rel="noopener noreferrer">
-                        {SOURCE_LABEL[s.kind] ?? s.kind}
+                        {SOURCE_LABEL[topicSourceKey(s)] ?? s.kind}
                         {s.publisher ? ` (${s.publisher})` : ""}
                       </a>
                     ) : (
-                      `${SOURCE_LABEL[s.kind] ?? s.kind}${s.ref ? `: ${s.ref}` : ""}`
+                      topicSourceKey(s) === "git" ? SOURCE_LABEL.git : `${SOURCE_LABEL[s.kind] ?? s.kind}${s.ref ? `: ${s.ref}` : ""}`
                     )}
                   </span>
                 ))}

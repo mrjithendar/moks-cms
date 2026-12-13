@@ -24,6 +24,7 @@ export const CALENDAR_SOURCE_LABEL: Record<Source, string> = {
 export const TOPIC_SOURCE_LABEL: Record<string, string> = {
   manual: "Added by hand",
   calendar: "From the calendar",
+  git: "Pushed from Git",
   x_trend: "X trend",
   x_search: "X search",
   news: "News",
@@ -31,6 +32,13 @@ export const TOPIC_SOURCE_LABEL: Record<string, string> = {
   content_idea: "Content idea",
   dataforseo: "DataForSEO keyword",
 };
+
+/**
+ * The key a topic source is filtered and labelled by. A Git article's topic is linked to its calendar item (D-217), so
+ * it is stored as kind `calendar` with ref `git`; Topics shows and filters it as "Pushed from Git" (D-220), like the
+ * Calendar does.
+ */
+export const topicSourceKey = (s: { kind: string; ref?: string | null }): string => (s.kind === "calendar" && s.ref === "git" ? "git" : s.kind);
 
 /**
  * A label for any source key, as Results shows them: a topic's kinds when it has a topic, otherwise the calendar
