@@ -83,7 +83,11 @@ async def test_all_valid_topics_selects_every_allowed_one_and_commits_five_at_a_
     web = ScheduleWeb(topics=topics, max_per_run="all")
     r = await run(memory_container(settings(), llm=llm, web=web))
     assert [len(b["selected"]) for b in web.commits] == [5, 5, 1]
-    assert len(web.commits[0]["ranked"]) == 12 and web.commits[1]["ranked"] == [] == web.commits[2]["ranked"]
+    assert len(web.commits[0]["ranked"]) == 12
+    # Later requests carry their own topics' ranking, so their calendar entries keep a score and an explanation.
+    for b in web.commits[1:]:
+        assert [x["candidateId"] for x in b["ranked"]] == b["selected"]
+        assert all(x["score"] > 0 and x["explanation"].startswith("Rank ") for x in b["ranked"])
     best_first = [t["id"] for t in sorted(topics[1:], key=lambda t: -t["scores"]["audience_relevance"])]
     assert [i for b in web.commits for i in b["selected"]] == best_first
     assert r["outputs"]["result"] == {"ranked": 12, "selected": 11, "scheduled": 11, "no_slot": 0, "skipped": 0}
