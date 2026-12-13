@@ -17,11 +17,18 @@ and the web app keeps only http(s) URLs and published site paths, marks a claim 
 the brief as insufficient when the owner's source minimum is not met (src/lib/editorial/research-briefs.ts). An
 insufficient or failed brief stops the item with "Research insufficient: …", like new_article_flow's research gate. No
 article is written here.
+
+The researcher's output limit is the owner's (D-189: Research checks → Researcher output limit, `researchRules.
+researcherMaxTokens` in the calendar brief; 8,192, the catalogue's, until changed). The researcher is told that limit and
+what a stored brief keeps (BRIEF_LIMITS), so it writes a brief that fits instead of notes that overrun it. An answer cut
+off at the limit is still a failed research ("researcher truncated", with where to raise the limit): never a partial
+brief.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
@@ -31,6 +38,7 @@ from crewai.flow import listen, persist, router, start
 from .. import site_context
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
+from ..agents.catalogue import AgentSpec, get_agent
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
@@ -42,6 +50,11 @@ log = logging.getLogger("seo_agent.flows.content_research")
 RESEARCH_TAGS = ("task:research", "task:fact-check")
 RESEARCH_FAILED_PREFIX = "Research insufficient:"  # = RESEARCH_FAILED_PREFIX in src/lib/editorial/research.ts
 MAX_GIVEN = 20
+# What a stored research brief keeps of each list (brief_body); the researcher is told, so it writes no more than that.
+BRIEF_LIMITS = {"facts": 80, "sources": 60, "findings": 60, "conflicts": 20, "open_questions": 30, "outline": 30, "internal_links": 20}
+# The owner's researcher output limit must lie in the range crewconfig allows an agent's max_tokens (app/crews/config.py)
+# and the web app validates (src/lib/editorial/research-policy.ts); outside it, or unset, the catalogue's limit.
+MAX_TOKENS_RANGE = (256, 64_000)
 
 
 def _str(v: Any, limit: int = 500) -> str:
@@ -92,6 +105,35 @@ def researcher_input(brief: dict[str, Any], gathered: dict[str, Any]) -> a.Resea
         existing_paths=list(dict.fromkeys(links + [s.url for s in sources if s.url.startswith("/")]))[:30],
         time_sensitive=str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive")),
     )
+
+
+def researcher_max_tokens(brief: dict[str, Any]) -> int:
+    """The researcher's output limit: the owner's (researchRules.researcherMaxTokens, D-189) when valid, else the catalogue's."""
+    v = (brief.get("researchRules") or {}).get("researcherMaxTokens")
+    lo, hi = MAX_TOKENS_RANGE
+    if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+        return v
+    return int(get_agent("researcher").max_tokens or 0)
+
+
+def length_rule(max_tokens: int) -> str:
+    """The researcher's length instruction: its output limit and what a stored brief keeps."""
+    lim = BRIEF_LIMITS
+    return (
+        f"Length: your whole JSON answer must fit in {max_tokens:,} output tokens (the owner's researcher output limit). An "
+        "answer cut off at that limit fails the research and nothing is written, so write a brief, not notes: evidence is "
+        "the sentence that supports the fact, not paragraphs; a fact is not repeated as a finding; summary and scope stay "
+        f"short. A stored brief keeps at most {lim['facts']} facts, {lim['sources']} sources, {lim['findings']} findings, "
+        f"{lim['conflicts']} conflicts, {lim['open_questions']} open questions, {lim['outline']} headings and "
+        f"{lim['internal_links']} internal links; return fewer, well-sourced items rather than more when space runs short."
+    )
+
+
+def researcher_spec(brief: dict[str, Any]) -> AgentSpec:
+    """The Editorial Researcher with the owner's output limit and the length instruction that goes with it."""
+    spec = get_agent("researcher")
+    limit = researcher_max_tokens(brief)
+    return replace(spec, max_tokens=limit, instructions=f"{spec.instructions}\n\n{length_rule(limit)}", prompt_version=f"{spec.prompt_version}+length")
 
 
 def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
@@ -181,13 +223,13 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
         "scope": _str(out.scope if out else "", 1000),
         "searchIntent": (out.search_intent if out else "") or _str(b.get("intent"), 40),
         "summary": _str(out.summary if out else "", 3000),
-        "findings": findings[:60],
-        "claims": claims[:80],
-        "sources": list(by_url.values())[:60],
-        "conflicts": conflicts[:20],
-        "gaps": [_str(q, 500) for q in (out.open_questions if out else [])][:30],
-        "outline": [_str(h, 200) for h in (out.outline if out else [])][:30],
-        "internalLinks": [{"path": x.target_path, "title": "", "anchor": _str(x.anchor, 120), "reason": _str(x.reason, 300)} for x in (out.internal_links if out else [])][:20],
+        "findings": findings[: BRIEF_LIMITS["findings"]],
+        "claims": claims[: BRIEF_LIMITS["facts"]],
+        "sources": list(by_url.values())[: BRIEF_LIMITS["sources"]],
+        "conflicts": conflicts[: BRIEF_LIMITS["conflicts"]],
+        "gaps": [_str(q, 500) for q in (out.open_questions if out else [])][: BRIEF_LIMITS["open_questions"]],
+        "outline": [_str(h, 200) for h in (out.outline if out else [])][: BRIEF_LIMITS["outline"]],
+        "internalLinks": [{"path": x.target_path, "title": "", "anchor": _str(x.anchor, 120), "reason": _str(x.reason, 300)} for x in (out.internal_links if out else [])][: BRIEF_LIMITS["internal_links"]],
         "searchData": {
             "keyword": search.get("keyword"),
             "gscQueries": len(search.get("gsc") or []),
@@ -259,8 +301,10 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             inp = researcher_input(s.brief, s.gathered)
             s.gathered["given"] = [g.model_dump() for g in inp.given_sources]
             runner = d.extra.get("run_agent") or run_agent
+            spec = researcher_spec(s.brief)
+            rec.detail["max_tokens"] = spec.max_tokens
             try:
-                r = await runner("researcher", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
+                r = await runner(spec, inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
             except AgentBudgetExceeded as e:
                 s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
                 s.outcome = "paused_budget"
@@ -273,7 +317,9 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             o = r.output
             if not r.ok or not isinstance(o, a.ResearcherOutput):
                 code = r.error.code if r.error else "internal"
-                s.errors.append(f"researcher {code}: {r.error.message if r.error else 'no result'}"[:500])
+                # A truncated brief is a failure, never stored in part; the reason says where its limit is set.
+                hint = f" (the researcher output limit is {spec.max_tokens:,} tokens: raise it in Editorial calendar → Settings → Research checks)" if code == "truncated" else ""
+                s.errors.append(f"researcher {code}: {r.error.message if r.error else 'no result'}{hint}"[:500])
                 rec.detail.update({"status": "failed", "code": code})
                 log.warning(f"The researcher did not finish ({code}): {s.errors[-1]}", extra={"event": "research_agent_failed"})
                 return

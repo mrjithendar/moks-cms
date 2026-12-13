@@ -291,7 +291,7 @@ checks, overlap, Search Console verdict, override). Search metrics come from the
 |---|---|
 | load | `POST /editorial/topics/schedule/candidates`: valid topics not on the calendar, with the validator's scores, signals, keyword metrics, category and priority |
 | rank | `seo-agent/app/topic_ranking.py`, pure Python (below) |
-| commit | `POST /editorial/topics/schedule/commit`: every topic's score, factors and explanation stored; the selected ones (at most five) claimed atomically; each gets a slot and a calendar entry under one advisory lock |
+| commit | `POST /editorial/topics/schedule/commit`: every topic's score, factors and explanation stored; the selected ones (at most five a request) claimed atomically; each gets a slot and a calendar entry under one advisory lock. With "All valid topics" (D-189) the flow sends the selection five at a time, best first, the ranking with the first request |
 
 | Factor | Weight | From |
 |---|---|---|
@@ -305,7 +305,11 @@ checks, overlap, Search Console verdict, override). Search metrics come from the
 A factor without data counts 0 and is named in the explanation. Penalties multiply the score: repeats an open calendar
 entry or a recent article ×0.5, repeats a better-ranked topic of the batch ×0.6, the validator named an overlapping
 article ×0.8. Ties: the validator's score, then newest, then id. The best topics in allowed categories are selected, at
-most the owner's cap and never more than five. Slots follow Publishing and scheduling (times, per day, per week,
+most the owner's cap and never more than five, or every one of them when the owner chose **All valid topics** (D-189,
+`editorial_ranking.selection.maxPerRun = "all"`; the candidates callback then serves `maxPerRun: "all"`). "All" removes
+only the per-run cap: every selected topic still needs a slot under the publishing settings below, so "all" means all
+that fit them in the next 90 days (the newest 500 valid topics are read per run); the rest are released and stay valid
+for a later run. With Research first on, every topic that gets a slot is researched and drafted straight away. Slots follow Publishing and scheduling (times, per day, per week,
 minimum gap; evergreen after the preparation lead; spread categories when asked) and count scheduled posts and the
 planned times of dated calendar entries. The entry (fingerprint `topic:<id>`, `pipeline_state calendar_created`,
 events `topic_selected` + `calendar_created`) carries the improved title and a brief with the angle, audience,
@@ -313,7 +317,7 @@ keywords, sources and `topic` (original title and summary, score, explanation, v
 topic is released and stays valid. Nothing is drafted here: writing starts as the preparation lead says, or by a person.
 
 Settings that moved: Topic ranking keeps allowed categories, category priorities (editorial priority), at most per run
-(≤ 5), keyword lookups and spreading categories; its weights, intents, minimum score, "select after discovery" and the
+(≤ 5, or all valid topics since D-189), keyword lookups and spreading categories; its weights, intents, minimum score, "select after discovery" and the
 topic-model switch are gone. Topic validation keeps its Search Console and demand rules (`enabled` now means "also apply
 them to valid verdicts"); "research before planning" is gone (every topic is validated). The topic model of the SEO
 feedback loop (D-156) trains over these six factors against the fixed weights and is reported, never used to rank.
@@ -350,6 +354,17 @@ Search Console and the search data the DataForSEO jobs already bought (no live p
 had is dropped; a claim without a source is never verified; fewer independent sources than Research checks' minimum
 makes the brief `insufficient`, and the item stops with "Research insufficient: …". Every brief is kept;
 `GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history.
+
+**Researcher output limit (D-189).** Research checks → Researcher output limit (`editorial_research.researcherMaxTokens`,
+256–64,000, default 8,192: the limit the agent always had) is the Editorial Researcher's max_tokens in this flow; the
+calendar brief carries it as `researchRules.researcherMaxTokens`. The researcher's task gets a length rule with that
+limit and what a stored brief keeps (`BRIEF_LIMITS` in `content_research.py`: 80 facts, 60 sources, 60 findings, 20
+conflicts, 30 open questions, 30 headings, 20 internal links; these were already the brief's caps), and asks for short
+evidence, no fact repeated as a finding, and fewer well-sourced items when space runs short (prompt version
+`agents-v2+length`). An answer cut off at the limit is still a failed research: no partial brief is stored, the brief
+is `failed` and the item shows "The research did not finish: researcher truncated: output cut off at max_tokens=N (the
+researcher output limit is N tokens: raise it in Editorial calendar → Settings → Research checks)". The limit applies
+to this flow's researcher only; the Editorial crew's researcher (new_article_flow) keeps crewconfig's `max_tokens`.
 
 **When.** With Research first on, every entry schedule_topic_flow schedules is drafted right away (status
 `drafting`), or at its preparation time when a lead is set; off, scheduled entries wait for the lead or a person, as

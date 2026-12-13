@@ -188,7 +188,7 @@ describe("the drafting switch (D-179)", () => {
     expect(await orchestrate.draftingFlow("calendar")).toBe("new_article_flow");
     await research.saveResearchSettings({ researchFlows: true }, "admin");
     await research.saveResearchSettings({ minSources: 2, minSourcesNews: null }, "admin"); // an older form without the switch
-    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researchFlows: true });
+    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researchFlows: true, researcherMaxTokens: 8192 });
     expect(await orchestrate.draftingFlow("calendar")).toBe("content_research_agent_flow");
     expect(await orchestrate.draftingFlow("improve")).toBe("new_article_flow"); // the rollback path stays for Improve
     const id = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates", category: "kubernetes" }, { source: "manual" }))!;
@@ -196,7 +196,7 @@ describe("the drafting switch (D-179)", () => {
     expect(r).toMatchObject({ orchestrator: "crewai", flow: "content_research_agent_flow" });
     const k = kickoffs.find((x) => x.path.endsWith("/content_research_agent_flow/kickoff"))!;
     expect(k.body.inputs).toEqual({ calendar_id: id, draft_id: "draftId" in r ? r.draftId : undefined, article_id: r.postId });
-    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null }); // the switch is not the agent's business
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192 }); // the switch is not the agent's business
   });
 });
 

@@ -20,8 +20,9 @@ import pytest
 
 from app.agents import AgentBudgetExceeded, AgentDeps, AgentError, AgentResult, ExecutionMetadata, run_agent
 from app.agents import schemas as a
+from app.agents.catalogue import AgentSpec
 from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.content_research import brief_body, researcher_input
+from app.flows.content_research import BRIEF_LIMITS, brief_body, researcher_input, researcher_max_tokens, researcher_spec
 from app.flows.draft_images import outcome_of
 from app.flows.draft_topic import check_document, slugify, writer_input
 from app.index import MemoryRetriever
@@ -132,8 +133,12 @@ class Agents:
     def __init__(self, **answers: list[Any]):
         self.answers = answers
         self.calls: list[tuple[str, Any, tuple[str, ...]]] = []
+        self.specs: list[AgentSpec] = []  # the AgentSpec variants the flows passed (the researcher's output limit)
 
-    async def __call__(self, agent: str, payload: Any, deps: AgentDeps, *, tags: Any = (), **_kw: Any) -> AgentResult[Any]:
+    async def __call__(self, agent: str | AgentSpec, payload: Any, deps: AgentDeps, *, tags: Any = (), **_kw: Any) -> AgentResult[Any]:
+        if isinstance(agent, AgentSpec):
+            self.specs.append(agent)
+            agent = agent.key
         self.calls.append((agent, payload, tuple(tags)))
         nxt = self.answers[agent].pop(0)
         if isinstance(nxt, BaseException):
@@ -366,6 +371,43 @@ async def test_a_researcher_failure_is_stored_and_the_run_fails_without_research
     assert stored["status"] == "failed" and "timeout" in stored["error"] and stored["searchData"]["rag"].startswith("failed: RuntimeError")
     reason = [args for n, args in web.calls if n == "status"][-1][2]
     assert reason.startswith("The research did not finish: researcher timeout")
+
+
+def test_the_researcher_s_output_limit_is_the_owner_s_when_valid_else_the_catalogue_s() -> None:
+    # D-189: Research checks → Researcher output limit, sent in the calendar brief's researchRules.
+    assert researcher_max_tokens({}) == 8192 and researcher_max_tokens({"researchRules": {"researcherMaxTokens": None}}) == 8192
+    assert researcher_max_tokens({"researchRules": {"researcherMaxTokens": 16000}}) == 16000
+    for bad in (100, 70_000, "16000", True, 1.5):
+        assert researcher_max_tokens({"researchRules": {"researcherMaxTokens": bad}}) == 8192
+    spec = researcher_spec({"researchRules": {"researcherMaxTokens": 12000}})
+    assert spec.key == "researcher" and spec.max_tokens == 12000 and spec.prompt_version.endswith("+length")
+    # The prompt states the limit and what a stored brief keeps, never a number of its own.
+    assert "12,000 output tokens" in spec.instructions and f"at most {BRIEF_LIMITS['facts']} facts" in spec.instructions
+
+
+async def test_the_flow_runs_the_researcher_with_the_owner_s_limit() -> None:
+    class LimitWeb(BriefWeb):
+        async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
+            return {**await super().calendar_brief(calendar_id), "researchRules": {"minSources": None, "minSourcesNews": None, "researcherMaxTokens": 20000}}
+
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(LimitWeb(), agents)
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    await settle_all(c, 2)
+    assert agents.specs[0].key == "researcher" and agents.specs[0].max_tokens == 20000
+
+
+async def test_a_truncated_researcher_fails_the_research_and_says_where_the_limit_is() -> None:
+    web = BriefWeb()
+    agents = Agents(researcher=[AgentError(code="truncated", message="output cut off at max_tokens=8192")])
+    c = container(web, agents)
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    run = (await settle_all(c, 1))["content_research_agent_flow"]
+    assert run["status"] == "failed" and run["outputs"]["outcome"] == "generation_failed"
+    stored = next(iter(web.research_rows.values()))  # stored as failed: no claim, no partial brief
+    assert stored["status"] == "failed" and stored["claims"] == [] and "Research checks" in stored["error"]
+    reason = [args for n, args in web.calls if n == "status"][-1][2]
+    assert reason.startswith("The research did not finish: researcher truncated: output cut off at max_tokens=8192") and "8,192 tokens" in reason
 
 
 async def test_the_budget_pauses_research() -> None:

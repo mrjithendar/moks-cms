@@ -7,7 +7,10 @@
       → commit  (POST /editorial/topics/schedule/commit) every topic's score and explanation are stored; the best ones
                 in allowed categories, at most five (the owner may set fewer), are claimed atomically and each gets the
                 earliest publication slot the publishing settings allow and a calendar entry. A topic another run or a
-                person is scheduling at the same moment is skipped, never scheduled twice; one with no slot stays valid
+                person is scheduling at the same moment is skipped, never scheduled twice; one with no slot stays valid.
+                With Topic ranking → At most per run → All valid topics (D-189) every allowed valid topic is selected
+                and committed five at a time (the web app's per-request cap), best first; the publishing settings
+                (times, per day, per week, minimum gap) still decide which of them get a slot
 
 Unselected valid topics remain eligible for the next run. Nothing is written or published here: the calendar entry is
 where the editorial pipeline takes over (drafting at its preparation time, D-148).
@@ -100,8 +103,15 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
         if s.outcome == "nothing_valid":
             return
         async with self.step("commit") as rec:
-            body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [r.payload() for r in self._ranked[:500]], "selected": [r.id for r in self._selected]}
-            r = await self.retry(partial(self.deps.web.editorial_schedule_commit, body))
+            # Five a request (the web app's cap per commit), best first; every topic's ranking goes with the first one.
+            ids = [r.id for r in self._selected]
+            batches = [ids[i : i + topic_ranking.MAX_PER_RUN] for i in range(0, len(ids), topic_ranking.MAX_PER_RUN)] or [[]]
+            r: dict[str, Any] = {}
+            for n, batch in enumerate(batches):
+                body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [x.payload() for x in self._ranked[:500]] if n == 0 else [], "selected": batch}
+                got = await self.retry(partial(self.deps.web.editorial_schedule_commit, body))
+                for key in ("scheduled", "noSlot", "skipped", "drafting"):
+                    r[key] = [*(r.get(key) or []), *(got.get(key) or [])]
             titles = {x.id: x.title for x in self._ranked}
             s.scheduled = [dict(x) for x in r.get("scheduled") or []]
             s.calendar_ids = [str(x["calendarId"]) for x in s.scheduled if x.get("calendarId")]

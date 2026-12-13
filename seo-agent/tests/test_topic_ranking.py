@@ -126,6 +126,8 @@ def test_select_takes_at_most_five_and_never_a_category_you_do_not_allow() -> No
     assert len(tr.select(ranked, 2)) == 2
     assert len(tr.select(ranked, 50)) == 5  # the owner can lower the cap, never raise it
     assert tr.select(ranked, 0) == []
+    # D-189: "all valid topics": every allowed one, best first, no per-run cap.
+    assert [r.id for r in tr.select(ranked, tr.ALL)] == [r.id for r in ranked if r.allowed] and len(tr.select(ranked, "all")) == 7
 
 
 def test_every_topic_gets_a_rank_and_an_explanation() -> None:

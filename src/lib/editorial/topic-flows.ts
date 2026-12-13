@@ -8,7 +8,7 @@ import { recordEditorialTopicValidation, recordSeoRecommendations } from "../met
 import { CallbackError } from "../seo-agent/callbacks";
 import { themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
-import { TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
+import { ALL_VALID_TOPICS, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
 import { judge, loadArticleUrls, loadSearchConsole, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type Verdict } from "./validation";
 
 /**
@@ -39,7 +39,10 @@ export const MAX_VALIDATION_ATTEMPTS = 3;
 export const FAILED_RETRY_MINUTES = 15;
 /** A held topic (not enough to decide) is looked at again after a day. */
 export const HELD_RETRY_HOURS = 24;
-/** The spec's cap: at most five topics are scheduled per run. The owner's "at most per run" can only lower it. */
+/**
+ * The spec's cap: at most five topics are scheduled per run, and claimed per commit request. The owner's "at most per
+ * run" can only lower it, or choose "all valid topics" (D-189): then the flow commits them five at a time.
+ */
 export const MAX_SCHEDULED_PER_RUN = 5;
 const SCHEDULE_LOCK = 7_250_175; // advisory lock: one slot assignment at a time, whoever schedules
 
@@ -419,7 +422,8 @@ const candidatesBody = z.object({ runId: z.string().min(1).max(100), candidateId
 /**
  * POST /editorial/topics/schedule/candidates — every valid topic not on the calendar yet (newest 500), with what the
  * ranking needs: the validator's scores, the sources' signals, keyword metrics, the category and the owner's priority
- * for it. `existingTitles` for the duplicate penalty; `maxPerRun` is at most five.
+ * for it. `existingTitles` for the duplicate penalty; `maxPerRun` is at most five, or "all" when the owner chose all
+ * valid topics (D-189: no per-run cap; the flow commits them five at a time).
  */
 export async function scheduleCandidatesCallback(raw: unknown, now = new Date()) {
   const r = candidatesBody.safeParse(raw ?? {});
@@ -461,9 +465,14 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
     }),
     existingTitles: titles.slice(0, 500),
     priorities: settings.categories.priorities,
-    maxPerRun: Math.min(MAX_SCHEDULED_PER_RUN, settings.selection.maxPerRun ?? MAX_SCHEDULED_PER_RUN),
+    maxPerRun: perRunCap(settings.selection.maxPerRun),
     weights: TOPIC_WEIGHTS,
   };
+}
+
+/** What schedule_topic_flow may select in one run: the owner's cap (at most five; empty: five), or "all". */
+export function perRunCap(maxPerRun: number | typeof ALL_VALID_TOPICS | null): number | typeof ALL_VALID_TOPICS {
+  return maxPerRun === ALL_VALID_TOPICS ? ALL_VALID_TOPICS : Math.min(MAX_SCHEDULED_PER_RUN, maxPerRun ?? MAX_SCHEDULED_PER_RUN);
 }
 
 const factorRecord = z.partialRecord(z.enum(TOPIC_FACTORS), z.number().min(0).max(1).nullable());
@@ -482,7 +491,7 @@ const commitBody = z.object({
       }),
     )
     .max(500),
-  /** The topics to schedule, best first (the ranking's top, at most five). */
+  /** The topics to schedule, best first (the ranking's top, at most five a request; "all valid topics" sends several). */
   selected: z.array(z.string().uuid()).max(MAX_SCHEDULED_PER_RUN),
 });
 

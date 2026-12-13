@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSettings } from "./research-policy";
 
 /**
  * Research checks (D-152; Editorial calendar → Settings → Research checks): how many independent sources the
@@ -12,13 +12,15 @@ import { getDb, schema } from "@/db";
  * Editorial crew, as before. On: content_research_agent_flow stores a research brief, draft_topic_flow has the Content
  * Writer write from it, and add_images_to_draft_flow makes and records the images. The same minimums apply to the
  * brief. Switching it off again is the rollback: the next draft goes the old way.
+ *
+ * `researcherMaxTokens` (D-189) is the Editorial Researcher's output limit in content_research_agent_flow: the most
+ * tokens its research brief may take. It starts at 8,192, the limit the agent always had (seo-agent
+ * app/agents/catalogue.py); the range is the one crewconfig allows an agent (seo-agent app/crews/config.py). The
+ * researcher is told the limit and asked for a brief that fits; an answer cut off at it still fails the research.
  */
 export const RESEARCH_SETTINGS_KEY = "editorial_research";
 
-const optionalInt = z.union([z.number().int().min(1).max(20), z.null()]);
-export const researchSettingsSchema = z.object({ minSources: optionalInt, minSourcesNews: optionalInt, researchFlows: z.boolean() });
-export type ResearchSettings = z.infer<typeof researchSettingsSchema>;
-export const DEFAULT_RESEARCH_SETTINGS: ResearchSettings = { minSources: null, minSourcesNews: null, researchFlows: false };
+export { DEFAULT_RESEARCH_SETTINGS, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, researchSettingsSchema, type ResearchSettings } from "./research-policy";
 
 export async function getResearchSettings(): Promise<ResearchSettings> {
   const db = await getDb();

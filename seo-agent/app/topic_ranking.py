@@ -16,8 +16,9 @@ penalties multiply the score: a topic that repeats an open calendar entry or a r
 better-ranked topic of the same batch (×0.6), and one the validator said an existing article overlaps (×0.8). Ties are
 broken by the validator's score, then the newest, then the id, so the same input always gives the same order.
 
-`select()` takes the best topics in allowed categories, at most `max_per_run` (never more than five). Topics not
-taken stay valid and are ranked again next run.
+`select()` takes the best topics in allowed categories, at most `max_per_run` (never more than five), or every one of
+them when the owner chose "all valid topics" (D-189: `max_per_run` = ALL). Topics not taken stay valid and are ranked
+again next run.
 """
 
 from __future__ import annotations
@@ -47,7 +48,8 @@ LABELS: dict[str, str] = {
     "editorial_priority": "editorial priority",
 }
 METHOD = "weights-v1"
-MAX_PER_RUN = 5
+MAX_PER_RUN = 5  # per run, and per commit request when the owner chose ALL (the web app claims at most five a request)
+ALL = "all"  # Topic ranking → At most per run → All valid topics (D-189): no per-run cap
 NEWS_HALF_LIFE_HOURS = 24.0
 EVERGREEN_HALF_LIFE_HOURS = 24.0 * 14
 DUPLICATE_SIMILARITY = 0.65  # the web app's isNearDuplicateTitle threshold (src/lib/seo-intel/editorial.ts)
@@ -318,7 +320,10 @@ def _neg_time(ts: Any) -> str:
     return "".join(chr(ord("9") - ord(c) + ord("0")) if c.isdigit() else c for c in s)
 
 
-def select(ranked: Sequence[Ranked], max_per_run: int | None = None) -> list[Ranked]:
-    """The best topics in allowed categories, at most `max_per_run`, never more than MAX_PER_RUN."""
+def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None) -> list[Ranked]:
+    """The best topics in allowed categories, at most `max_per_run`, never more than MAX_PER_RUN; every one with ALL."""
+    allowed = [r for r in ranked if r.allowed]
+    if max_per_run == ALL:
+        return allowed
     cap = MAX_PER_RUN if max_per_run is None else max(0, min(MAX_PER_RUN, int(max_per_run)))
-    return [r for r in ranked if r.allowed][:cap]
+    return allowed[:cap]

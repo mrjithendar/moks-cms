@@ -494,11 +494,11 @@ export async function calendarBrief(calendarId: string) {
     const ml = await mlIntentFor(db, brief.supportingQueries.map(String));
     if (ml) Object.assign(brief, { intent: ml.intent, intentSource: ml.label });
   }
-  // The research gate's minimums (D-152), never the stored brief's.
+  // The research gate's minimums (D-152) and the researcher's output limit (D-189), never the stored brief's.
   const researchRules = await (await import("../editorial/research"))
     .getResearchSettings()
-    .then(({ minSources, minSourcesNews }) => ({ minSources, minSourcesNews }))
-    .catch(() => ({ minSources: null, minSourcesNews: null }));
+    .then(({ minSources, minSourcesNews, researcherMaxTokens }) => ({ minSources, minSourcesNews, researcherMaxTokens }))
+    .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null }));
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
   return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }

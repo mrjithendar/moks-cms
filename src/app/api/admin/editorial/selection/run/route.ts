@@ -3,7 +3,7 @@ import { json, SeoApiError, seoRoute } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
-/** POST /api/admin/editorial/selection/run — rank the valid topics and schedule the best (at most five) now (schedule_topic_flow, D-178). */
+/** POST /api/admin/editorial/selection/run — rank the valid topics and schedule the best (at most five, or all valid topics when Topic ranking says so) now (schedule_topic_flow, D-178). */
 export const POST = seoRoute("selection-run", { mutating: true, rate: { max: 6, windowSeconds: 3600 }, auditPrefix: "editorial" }, async (_req, ctx) => {
   try {
     const r = await kickoff("schedule_topic_flow", { actor: ctx.actor.label }, { actor: ctx.actor.label });

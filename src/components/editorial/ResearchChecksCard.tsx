@@ -4,19 +4,21 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, type ResearchSettings } from "@/lib/editorial/research-policy";
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
  * Editorial calendar → Settings → Research checks (D-152): how many independent sources the Editorial crew's research
  * must have read before it writes. When research falls short the crew stops before writing and the calendar item
- * shows "Research failed" with what was missing.
+ * shows "Research failed" with what was missing. The researcher's output limit (D-189) bounds the research brief.
  */
-export function ResearchChecksCard({ initial }: { initial: { minSources: number | null; minSourcesNews: number | null; researchFlows: boolean } }) {
+export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
   const router = useRouter();
   const [researchFlows, setResearchFlows] = useState(initial.researchFlows);
   const [minSources, setMinSources] = useState(initial.minSources?.toString() ?? "");
   const [minNews, setMinNews] = useState(initial.minSourcesNews?.toString() ?? "");
+  const [maxTokens, setMaxTokens] = useState(String(initial.researcherMaxTokens));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -25,7 +27,7 @@ export function ResearchChecksCard({ initial }: { initial: { minSources: number 
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews), researchFlows }) });
+      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews), researchFlows, researcherMaxTokens: numOrNull(maxTokens) ?? RESEARCHER_MAX_TOKENS_DEFAULT }) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
@@ -69,6 +71,13 @@ export function ResearchChecksCard({ initial }: { initial: { minSources: number 
               </span>
             </span>
           </label>
+          <Field
+            label="Researcher output limit (tokens)"
+            htmlFor="researcher-max-tokens"
+            hint={`The most the Editorial Researcher may write for one research brief (Research first). It is told this limit and asked for a brief that fits; a brief cut off at the limit fails the research (“researcher truncated”) and nothing is written, so raise it when that happens. A higher limit can cost more per brief. ${RESEARCHER_MAX_TOKENS_MIN.toLocaleString("en")}–${RESEARCHER_MAX_TOKENS_MAX.toLocaleString("en")}; empty: ${RESEARCHER_MAX_TOKENS_DEFAULT.toLocaleString("en")}, the limit it always had.`}
+          >
+            <Input id="researcher-max-tokens" className="w-40" type="number" inputMode="numeric" min={RESEARCHER_MAX_TOKENS_MIN} max={RESEARCHER_MAX_TOKENS_MAX} step={1} value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} />
+          </Field>
         </fieldset>
       </Card>
       {msg && (
