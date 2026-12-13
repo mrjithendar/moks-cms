@@ -155,6 +155,9 @@ class LabVerification:
                 # system": the lab could not write, which says nothing about the article (D-195).
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
+            elif res.get("not_started"):
+                unverified += 1
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab pod did not start in time ({str(res.get('stderr') or '')[:150]})", "severity": "warning"})
             elif res.get("timed_out"):
                 unverified += 1
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
@@ -212,7 +215,7 @@ class LabVerification:
         token = lab_run_token(st.callback_token) or st.agent_token
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
-            async with httpx.AsyncClient(timeout=st.lab_job_timeout_s + 20) as client:
+            async with httpx.AsyncClient(timeout=(st.lab_start_timeout_s or st.lab_job_timeout_s) + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
                     json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12]},

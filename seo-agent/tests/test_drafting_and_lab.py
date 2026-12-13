@@ -620,3 +620,86 @@ async def test_a_fallback_or_a_failed_install_is_named_in_the_flags(web: FakeWeb
         ("sshd -t", "Verified with a fallback, not the tool the article names: sshd → alttool 2.0.0", "warning"),
         ("ssh-keygen -l -f key.pub", "Not verified: the lab has no ssh-keygen (could not install: ssh-keygen 1.0: cache answered 502) (its tools are listed in seo-agent/app/data/lab_tools.toml)", "warning"),
     ]
+
+
+def _lab_template(tmp_path) -> str:
+    template = tmp_path / "sandbox.yaml"
+    template.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"name": "lab", "image": "moks-cms-lab:test"}]}}}}), encoding="utf-8")
+    return str(template)
+
+
+def _pod(state: str) -> dict[str, Any]:
+    return {"status": {"containerStatuses": [{"name": "istio-proxy", "state": {"running": {}}}, {"name": "lab", "state": {state: {}}}]}}
+
+
+async def test_the_lab_command_time_starts_when_the_pod_does(tmp_path) -> None:
+    """KAN-92: the new 636 MB lab image took 97 s to pull; the 45 s lab timeout counted the pull, so the first run on
+    every node timed out. The command's time now starts when the lab container starts."""
+    jobs: list[dict[str, Any]] = []
+
+    class Kube:
+        polls = 0
+
+        async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
+            jobs.append(job)
+
+        async def delete_job(self, namespace: str, name: str) -> None:
+            return None
+
+        async def list_pods(self, namespace: str, selector: str) -> list[dict[str, Any]]:
+            assert selector == f"seo-agent/lab-job={jobs[0]['metadata']['name']}"
+            Kube.polls += 1
+            if Kube.polls < 3:
+                return [_pod("waiting")]  # still pulling
+            job_id = jobs[0]["metadata"]["name"].rsplit("-", 1)[-1]
+            mgr.submit_callback(job_id, mgr._pending[job_id].token, {"exit_code": 0, "stdout": "ok", "stderr": ""})  # the pod answered
+            return [_pod("running")]
+
+    mgr = LabManager(Kube(), namespace="jithendar", sandbox_template_path=_lab_template(tmp_path), k3s_ro_template_path="", callback_base_url="http://cb", timeout_s=1, start_timeout_s=5)  # type: ignore[arg-type]
+    orig = LabManager._wait_started
+    LabManager._wait_started = lambda self, name, fut, poll_s=0.01: orig(self, name, fut, poll_s)  # type: ignore[method-assign]
+    try:
+        res = await mgr.run(mode="sandbox", command="echo ok")
+    finally:
+        LabManager._wait_started = orig  # type: ignore[method-assign]
+    assert Kube.polls >= 3
+    assert (res["exit_code"], res["stdout"]) == (0, "ok")
+    spec = jobs[0]["spec"]
+    assert spec["activeDeadlineSeconds"] == 5 + 1 + 15  # the Job's own clock includes the pull
+    env = {e["name"]: e["value"] for e in spec["template"]["spec"]["containers"][0]["env"]}
+    assert env["LAB_TIMEOUT_SECONDS"] == "6"  # the command's own time is unchanged
+
+
+async def test_a_lab_pod_that_never_starts_is_told_apart(tmp_path) -> None:
+    class Kube:
+        async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
+            return None
+
+        async def delete_job(self, namespace: str, name: str) -> None:
+            return None
+
+        async def list_pods(self, namespace: str, selector: str) -> list[dict[str, Any]]:
+            return [_pod("waiting")]
+
+    mgr = LabManager(Kube(), namespace="jithendar", sandbox_template_path=_lab_template(tmp_path), k3s_ro_template_path="", callback_base_url="http://cb", timeout_s=5, start_timeout_s=1)  # type: ignore[arg-type]
+    res = await mgr.run(mode="sandbox", command="echo ok")
+    assert res["not_started"] is True and res["timed_out"] is True
+    assert res["stderr"] == "ephemeral lab pod did not start within 1s (pulling the lab image?)"
+
+
+async def test_a_lab_pod_that_did_not_start_is_a_warning(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 124, "stdout": "", "stderr": "ephemeral lab pod did not start within 45s (pulling the lab image?)", "timed_out": True, "not_started": True}
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
+    await flow.verify()
+    assert {(f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]} == {
+        ("Not verified: the lab pod did not start in time (ephemeral lab pod did not start within 45s (pulling the lab image?))", "warning")
+    }
+
+
+def test_the_start_timeout_setting() -> None:
+    from app.config import load_settings
+
+    assert load_settings({}).lab_start_timeout_s == 0
+    assert load_settings({"SEO_LAB_START_TIMEOUT_SECONDS": "150"}).lab_start_timeout_s == 150

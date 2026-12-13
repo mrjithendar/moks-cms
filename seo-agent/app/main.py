@@ -521,6 +521,7 @@ async def _start_execution(c: Container) -> None:
                 k3s_ro_template_path=s.lab_k3s_ro_job_template,
                 callback_base_url=cb_base,
                 timeout_s=s.lab_job_timeout_s,
+                start_timeout_s=s.lab_start_timeout_s,
                 ttl_s=s.lab_job_ttl_s,
                 build=VERSION,
                 tool_cache_url=s.lab_tool_cache_url,
