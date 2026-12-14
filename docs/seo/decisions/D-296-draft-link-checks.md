@@ -36,3 +36,5 @@
   `link_unreachable` per bad link, `link_check_finished` ("12 links checked, 10 working, 2 warnings on the draft …,
   1 site refusing automated checks, so not judged (…)"), `link_check_nothing`, `link_check_not_run`. The web app logs
   `draft_link_check` with the counts. The step record's detail has `links`.
+
+_Owner, 2026-12-14: `links.check.draftConcurrency` allows 1–5 (default 1)._
