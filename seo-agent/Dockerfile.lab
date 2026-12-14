@@ -93,6 +93,8 @@ RUN set -eu; \
 WORKDIR /srv
 COPY app/lab_runner.py /srv/app/lab_runner.py
 COPY app/execution/lab.py /srv/app/execution/lab.py
+# lab.py's qemu failover layer (D-264); stdlib only.
+COPY app/execution/lab_qemu.py /srv/app/execution/lab_qemu.py
 # The container-build sidecar's docker/podman shim (D-239): on PATH only in runs that have the sidecar.
 COPY app/execution/lab_build.py /srv/app/execution/lab_build.py
 COPY lab/docker-build /opt/lab-build/bin/docker
