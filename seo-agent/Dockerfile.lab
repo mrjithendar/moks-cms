@@ -94,6 +94,8 @@ RUN set -eu; \
 WORKDIR /srv
 COPY app/lab_runner.py /srv/app/lab_runner.py
 COPY app/execution/lab.py /srv/app/execution/lab.py
+# The shared shell session across a draft's blocks, background blocks and readiness waits (KAN-126); stdlib only.
+COPY app/execution/lab_session.py /srv/app/execution/lab_session.py
 # lab.py's qemu failover layer (D-264); stdlib only.
 COPY app/execution/lab_qemu.py /srv/app/execution/lab_qemu.py
 # The docker/podman shim (D-239): builds go to the BuildKit sidecar. D-279: on PATH in every run (last, after the image's

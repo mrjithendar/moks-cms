@@ -1135,6 +1135,8 @@ class LabManager:
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
+            if "blocks" in result:  # KAN-126: a session's per-block results; the pod is untrusted
+                result["blocks"] = session_results(result.get("blocks"))
             node, arch = str(result.pop("node", "") or start.node), str(result.pop("arch", "") or "")
             if emulate:  # KAN-110: the runner saw the guest's CPU type, not the node's, and its image is the guest's build
                 result["emulation"] = emulation_note(*emulate.split(" on ", 1))
@@ -1345,3 +1347,27 @@ def load_template_lab(path: str) -> dict[str, Any]:
     if not any(c.get("name") == LAB_CONTAINER for c in containers):
         raise LabValidationError(f'{path}: no container named "{LAB_CONTAINER}"')
     return template
+
+
+def session_results(blocks: Any) -> list[dict[str, Any]]:
+    """A session run's per-block results from the lab pod (KAN-126), checked and redacted again: only known keys and
+    plain values, at most one per block a draft may mark."""
+    out: list[dict[str, Any]] = []
+    for b in blocks[:60] if isinstance(blocks, list) else []:
+        if not isinstance(b, dict) or not isinstance(b.get("block"), int):
+            continue
+        item: dict[str, Any] = {"block": b["block"], "exit_code": b.get("exit_code") if isinstance(b.get("exit_code"), int) else None}
+        item["stdout"] = redact_terminal_output(str(b.get("stdout") or ""))[:12_000]
+        item["stderr"] = redact_terminal_output(str(b.get("stderr") or ""))[:4_000]
+        for k in ("background", "stopped", "timed_out"):
+            if isinstance(b.get(k), bool):
+                item[k] = b[k]
+        for k in ("skipped", "ready"):
+            if b.get(k):
+                item[k] = redact_terminal_output(str(b[k]))[:300]
+        if isinstance(b.get("exported"), list):
+            item["exported"] = [str(x)[:60] for x in b["exported"][:20]]
+        if isinstance(b.get("seconds"), (int, float)):
+            item["seconds"] = b["seconds"]
+        out.append(item)
+    return out
