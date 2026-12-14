@@ -569,6 +569,7 @@ class LabVerification:
                 LAB_COMMANDS.labels("output_mismatch").inc()
                 if entry is not None:
                     entry["expected_output"] = mk.expect.text
+                    entry["output_mismatch"] = True  # D-299: not a good output, so never a command's golden output
                 ratio = f" (similarity {got[2]}, below the {similarity} set in SEO_LAB_EXPECT_SIMILARITY)" if got[2] is not None else ""
                 flags.append({"claim": blk.command[:200], "reason": f'Output does not match its expected output (expect="{mk.expect.mode}"): {first_difference(mk.expect, str(res.get("stdout") or ""))}{ratio}', "severity": "warning"})
             elif ok:

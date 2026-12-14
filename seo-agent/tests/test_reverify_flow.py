@@ -159,3 +159,52 @@ async def test_git_articles_send_their_lab_recordings_with_the_report(web: FakeW
     await flow.lab()
     [report] = web.git_lab_reports
     assert [(e["via"], e["command"], e["exit_code"]) for e in report["evidence"]] == [("verify", "ssh -V", 0)]
+
+
+def _golden(*pairs: tuple[str, str | None]) -> dict[str, Any]:
+    return {"post": POST, "commands": [{"evidenceId": f"ev_{i}", "mode": "sandbox", "command": c, "expected": e} for i, (c, e) in enumerate(pairs)], "reason": "due"}
+
+
+async def test_a_passing_command_that_prints_something_else_is_drift_a_warning_not_a_break(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
+    """D-299 (KAN-134): the golden output is the command's latest good output; a difference is a warning with the new output."""
+    out = {"cmctl version --client": "Client Version: v1.16.2\n", "helm version --short": "v3.16.0\n", "kubectl version --client": "v1.31\n"}
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 0, "stdout": out[blk.command]}
+
+    web.reverify_answers = [_golden(("cmctl version --client", "Client Version: v1.15.0"), ("helm version --short", "v3.16.0  \n\n"), ("kubectl version --client", None))]
+    flow = _flow(web, lab)
+    with caplog.at_level(logging.INFO, logger="seo_agent.flows.reverify"):
+        await flow.reverify()
+    [report] = web.reverify_reports
+    first, second, third = report["results"]
+    assert [r["outcome"] for r in report["results"]] == ["passed", "passed", "passed"]
+    assert first["drift"] is True and first["output"] == "Client Version: v1.16.2\n"
+    assert "v1.15.0" in first["driftReason"] and "v1.16.2" in first["driftReason"]
+    assert "drift" not in second and "drift" not in third  # trailing spaces and blank lines are not a change; no golden: no comparison
+    assert flow.state.outcome == "checked" and flow.state.result["drift"] == 1 and flow.state.result["broken_posts"] == []
+    assert "`cmctl version --client` still works, but prints something else than its last good output" in caplog.text
+    assert "1 prints something else than its last good output" in caplog.text
+
+
+async def test_drift_uses_the_owner_s_similarity_only_when_it_is_set(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 0, "stdout": "pod/web-7d9f ready 12s"}
+
+    web.reverify_answers = [_golden(("kubectl get pod", "pod/web-7d9f ready 10s"))]
+    await _flow(web, lab).reverify()
+    assert web.reverify_reports[0]["results"][0]["drift"] is True  # unset: exact only
+    web.reverify_answers = [_golden(("kubectl get pod", "pod/web-7d9f ready 10s"))]
+    web.reverify_reports.clear()
+    await _flow(web, lab, lab_expect_similarity=0.9).reverify()
+    assert "drift" not in web.reverify_reports[0]["results"][0]
+
+
+async def test_a_broken_command_is_never_compared(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 1, "stderr": "error: unknown flag", "stdout": "other"}
+
+    web.reverify_answers = [_golden(("cmctl x", "ok"))]
+    await _flow(web, lab).reverify()
+    [r] = web.reverify_reports[0]["results"]
+    assert r["outcome"] == "broken" and "drift" not in r
