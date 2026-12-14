@@ -91,6 +91,14 @@ class LabCommandRefused(Exception):
     """The lab will not run this one command (HTTP 422: it fails the mode's safety rules)."""
 
 
+def pool_wait_s(pool: list[str] | tuple[str, ...], wake_s: int) -> int:
+    """The longest a run waits for the shared pool before its Job is made (D-260, KAN-98): the wake time for the
+    primaries, and the same again when one of them has a fallback (D-251), which is woken only after it. No pool, 0."""
+    if not pool or wake_s <= 0:
+        return 0
+    return wake_s * (2 if any(n in FALLBACKS for n in pool) else 1)
+
+
 def lab_run_token(callback_token: str) -> str:
     """The bearer token a flow asks for a lab run with (POST /internal/lab/run); "" without a callback token.
 
@@ -499,8 +507,9 @@ class LabManager:
 
     @property
     def longest_run_s(self) -> int:
-        """The longest a lab Job may run (its activeDeadlineSeconds): a command run with emulators, or a research run."""
-        command = self.start_timeout_s * 2 + self.install_timeout_s + self.timeout_s + 15
+        """The longest a lab run may take: a command run with emulators, after the worst pool wait (D-260), or a
+        research run."""
+        command = pool_wait_s(self.pool_emulators, self.pool_wake_s) + self.start_timeout_s * 2 + self.install_timeout_s + self.timeout_s + 15
         research = self.start_timeout_s + self.research_timeout_s + 30 if self.research_timeout_s else 0
         return max(command, research)
 

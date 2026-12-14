@@ -28,6 +28,7 @@ from ..execution.lab import (
     extract_verifiable_blocks,
     lab_run_token,
     missing_commands,
+    pool_wait_s,
     read_only_failure,
     strip_verify_fence_attrs,
 )
@@ -392,7 +393,10 @@ class LabVerification:
             # is the start time too (D-254).
             start = st.lab_start_timeout_s or st.lab_job_timeout_s
             starts = start * (1 + len(getattr(st, "lab_failover", ()) or ()))
-            async with httpx.AsyncClient(timeout=starts + start + st.lab_job_timeout_s + 20) as client:
+            # Plus the pool wait before the Job is made: the wake, and again for a fallback (D-260, KAN-98).
+            pool = pool_for(blk.command, getattr(st, "lab_pool_emulators", ()) or ()) if blk.mode == "sandbox" else []
+            pool_wait = pool_wait_s(pool, getattr(st, "lab_pool_wake_s", 0) or 0)
+            async with httpx.AsyncClient(timeout=pool_wait + starts + start + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
                     json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "emulators": list(getattr(blk, "emulators", ()) or ())},
