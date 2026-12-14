@@ -351,6 +351,23 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "lab-settings",
+    kind: "guide",
+    section: "Editorial & AI",
+    title: "What the lab can run",
+    summary: "Settings → AI & SEO → Lab: the lab's tools, Python sets, npm tools, tool cache, emulators and limits, read-only.",
+    href: "/admin/settings/ai-seo?section=lab",
+    adminOnly: true,
+    keywords: ["lab", "sandbox", "tool cache", "lab tools", "python sets", "npm tools", "emulators", "emulator pool", "sidecar", "mirrors", "buildkit", "research mode", "job timeout", "start timeout", "pool wake", "fallbacks", "fact-check"],
+    body: [
+      "Settings → AI & SEO → Lab shows what the lab that fact-checks drafts can run, as the SEO agent reads it now. Nothing can be changed there: every value is in Git, and each row names where (a file in seo-agent/ or a key of the seo-agent-config ConfigMap in the site repository). A change goes out with a pull request.",
+      "Limits and settings in effect lists the job timeout, the start timeout and install time, the tool cache and emulator pool wake times, failover, the emulator limits, BuildKit and research mode, with the value in effect and whether the deployment sets it (not set means the code's default).",
+      "Tools lists every tool of seo-agent/app/data/lab_tools.toml with its version, whether it is in the lab image or installed from the tool cache when a command needs it, and its fallbacks. Python sets and npm tools are the packages a run installs from the cache's mirrors when a command imports or runs them.",
+      "Tool cache shows what the cache holds (per tool and architecture, on its volume and copied to R2) and which mirrors it serves. The cache scales to zero between runs, so outside a run it usually says it did not answer.",
+      "Emulators lists the shared pool (with the fallbacks used when an emulator is not ready in time, and the runs waiting for each now) and the sidecar emulators a run can get in its own pod, each on or off.",
+    ],
+  },
+  {
     id: "editorial-automation",
     kind: "guide",
     section: "Editorial & AI",

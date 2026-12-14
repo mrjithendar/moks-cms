@@ -81,9 +81,10 @@ COPY --from=build /opt/python /opt/python
 COPY --from=build /srv/.venv /srv/.venv
 COPY --from=build /models /models
 COPY app /srv/app
-# The writer's lab note lists the Python sets and npm tools a run can install (app/flows/lab_verify.py lab_packages).
+# The writer's lab note lists the Python sets and npm tools a run can install (app/flows/lab_verify.py lab_packages);
+# Settings → AI & SEO → Lab shows them with each npm tool's version from its package.json (app/lab_settings.py, D-265).
 COPY lab/python-sets.toml /srv/lab/python-sets.toml
-COPY lab/npm/npm-tools.toml /srv/lab/npm/npm-tools.toml
+COPY lab/npm /srv/lab/npm
 WORKDIR /srv
 # A missing shared library fails the build here, not a run.
 RUN /srv/.venv/bin/python -c "import onnxruntime, lightgbm, sklearn, crewai; print('python ok')"

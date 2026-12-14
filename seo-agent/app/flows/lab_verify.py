@@ -45,7 +45,7 @@ from ..narrate import count
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
 LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
 # The Python sets and npm tools a run installs from the tool cache (D-235, D-244). seo-agent/lab/ in the repo, /srv/lab/
-# in the agent image (seo-agent/Dockerfile copies the two lists only, for the writer's note).
+# in the agent image (seo-agent/Dockerfile copies python-sets.toml and lab/npm, for the writer's note and D-265).
 LAB_PACKAGES_DIR = Path(__file__).resolve().parents[2] / "lab"
 
 
