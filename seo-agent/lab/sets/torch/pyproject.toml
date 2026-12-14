@@ -1,0 +1,15 @@
+# Input for lab/sets/torch.txt (torch, CPU-only build). A pyproject, not a .in file: only it can say that torch comes from the PyTorch
+# CPU index (no CUDA libraries) and everything else from PyPI (explicit index, D-270). compile.sh locks it.
+[project]
+name = "lab-set-torch"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["torch"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
