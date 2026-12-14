@@ -19,6 +19,8 @@ import type { EditorialSettings } from "./settings";
  *   - nobody chose it: its schedule is not a person's (schedule_origin 'person'), and it was not added by a person
  *     (brief source manual, e.g. MCP add_calendar_topic) or pushed from Git;
  *   - it is not a topic's own entry (a topic whose calendar_id is the item), and not already found to repeat a topic.
+ *   - its writing was not held back by the pause (brief.writingDeferred, D-184): the editorial tick writes it after
+ *     Resume, dated or not (D-281).
  *
  * For each: in one transaction the item is dropped (as Delete does: hidden, fingerprint kept, so the automatic ideas do
  * not add it again) and a topic is inserted (status new, validation new) with its title, notes, keywords, category and
@@ -70,6 +72,7 @@ const eligible = sql`
   and c.pipeline_state in ('calendar_created', 'topic_selected')
   and c.schedule_origin is distinct from 'person'
   and coalesce(c.brief ->> 'source', '') not in ('manual', 'git')
+  and c.brief ->> 'writingDeferred' is distinct from 'true'
   and not exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status in (${sql.join(OPEN_DRAFTS.map((s) => sql`${s}`), sql`, `)}))
   and not exists (select 1 from seo_topic_candidates t where t.calendar_id = c.id)`;
 

@@ -607,21 +607,22 @@ async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): P
   // Without the SEO agent nothing writes the draft: the outline post would be made again on every tick.
   const { orchestrator } = await import("../seo-agent/endpoint");
   if ((await orchestrator()) === "legacy") return 0;
-  const rows = rowsOf<{ id: string; target_date: string; target_time: string | null; owner_id: string | null; deferred: boolean }>(
+  const rows = rowsOf<{ id: string; target_date: string | null; target_time: string | null; owner_id: string | null; deferred: boolean }>(
     await db.execute(sql`
       select c.id, c.target_date::text as target_date, c.target_time::text as target_time, c.owner_id, coalesce((c.brief ->> 'writingDeferred')::boolean, false) as deferred
       from seo_editorial_calendar c
       left join post p on p.id = c.post_id and p.deleted_at is null
-      where c.status not in ('dropped', 'published') and c.target_date is not null and c.pipeline_state in ('calendar_created', 'topic_selected')
-        -- D-184: an item whose writing was held back while work was halted is written now, whatever the lead.
-        and (${lead !== null} or c.brief ->> 'writingDeferred' = 'true')
+      where c.status not in ('dropped', 'published') and c.pipeline_state in ('calendar_created', 'topic_selected')
+        -- D-184: an item whose writing was held back while work was halted is written now, whatever the lead, and with
+        -- or without a date (D-281: an undated one waited for ever and D-208 then sent it back to Topics without its brief).
+        and ((${lead !== null} and c.target_date is not null) or c.brief ->> 'writingDeferred' = 'true')
         and (p.id is null or ltrim(p.body) like ${`${OUTLINE_MARKER}%`})
         and not exists (select 1 from seo_drafts d where d.calendar_id = c.id and d.status = 'generating')
       order by c.target_date, c.target_time nulls last limit ${TICK_BATCH}`),
   );
   let started = 0;
   for (const r of rows) {
-    const due = r.deferred || (lead !== null && publishAtOf(r.target_date.slice(0, 10), r.target_time ? r.target_time.slice(0, 5) : null).getTime() - lead * 3_600_000 <= now.getTime());
+    const due = r.deferred || (lead !== null && r.target_date !== null && publishAtOf(r.target_date.slice(0, 10), r.target_time ? r.target_time.slice(0, 5) : null).getTime() - lead * 3_600_000 <= now.getTime());
     if (!due) continue;
     try {
       if (r.deferred) await db.execute(sql`update seo_editorial_calendar set brief = brief - 'writingDeferred', pipeline_note = null where id = ${r.id}`);

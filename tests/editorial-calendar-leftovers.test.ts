@@ -178,6 +178,22 @@ describe("undated calendar items go back to Topics (D-208)", () => {
     expect((await item(id)).status).toBe("dropped");
   });
 
+  it("keeps an undated item whose writing waited for Resume, and the tick writes it (D-281)", async () => {
+    const id = await leftover("Valkey replication", { source: "news", notes: "Keep the news angle", writingDeferred: true });
+    expect(await run()).toBe(0);
+    expect((await item(id)).status).toBe("suggested");
+    const r = await pipeline.editorialTick(NOW);
+    expect(r.returned).toBe(0);
+    // It keeps its place on the calendar, with a linked topic (D-217) rather than a new one under Topics.
+    expect((await topics()).map((t) => [t.title, t.status, (t as unknown as { calendar_id: string }).calendar_id])).toEqual([["Valkey replication", "scheduled", id]]);
+    const [after] = rowsOf<{ status: string; deferred: string | null; notes: string | null }>(
+      await db.execute(sql`select status, brief ->> 'writingDeferred' as deferred, brief ->> 'notes' as notes from seo_editorial_calendar where id = ${id}`),
+    );
+    // The tick took it up (the flag goes when writing starts) and the brief is still there.
+    expect(after).toMatchObject({ deferred: null, notes: "Keep the news angle" });
+    expect(after!.status).not.toBe("dropped");
+  });
+
   it("does nothing without the SEO agent (nothing would validate the topics)", async () => {
     process.env.SEO_ORCHESTRATOR = "legacy";
     const id = await leftover("AWS Lambda cold starts");
