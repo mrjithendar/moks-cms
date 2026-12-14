@@ -6,8 +6,10 @@ import { ReadinessChecklist, type ChecklistData } from "@/components/editorial/R
 import { useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
 import { Alert, Button } from "@/components/ui/form";
+import { labBlockForFlag, type LabBlock } from "@/lib/editorial/lab-transcript";
 import type { Flag } from "@/lib/seo-intel/changeset";
 import { Badge, StatusBadge } from "./badges";
+import { LabTranscript, LabTranscriptLink } from "./LabTranscript";
 
 export type NewArticleDoc = {
   title: string;
@@ -25,7 +27,7 @@ export type NewArticleDoc = {
   incomplete_reason?: string | null;
 };
 
-type Props = { draft: { id: string; status: string; flags: Flag[]; failureReason: string | null; calendarId?: string | null }; doc: NewArticleDoc | null; html: string; editorUrl: string };
+type Props = { draft: { id: string; status: string; flags: Flag[]; failureReason: string | null; calendarId?: string | null }; doc: NewArticleDoc | null; html: string; editorUrl: string; /** KAN-127: what each marked block printed in the lab. */ labTranscript?: LabBlock[] };
 
 async function post(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -39,7 +41,7 @@ async function post(url: string, body: unknown) {
  * flags highlighted. Approve publishes the CMS draft post (after the graph verifies it); request changes sends feedback
  * to the crew; reject closes it. Nothing is published before the confirmation dialog.
  */
-export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
+export function NewArticleReview({ draft, doc, html, editorUrl, labTranscript = [] }: Props) {
   const router = useRouter();
   const [dialog, setDialog] = useState<null | "publish" | "reject" | "changes">(null);
   const [text, setText] = useState("");
@@ -104,12 +106,18 @@ export function NewArticleReview({ draft, doc, html, editorUrl }: Props) {
             {flags.map((f, i) => (
               <li key={i} className="flex gap-2">
                 <Badge t={f.resolved ? "green" : f.severity === "error" ? "red" : "amber"}>{f.resolved ? "fixed" : f.severity === "error" ? "blocks approval" : f.code.replace(/_/g, " ")}</Badge>
-                <span className="text-fg">{f.message}{f.resolved && <span className="text-fg-subtle"> (marked fixed by {f.resolved.label})</span>}</span>
+                <span className="text-fg">
+                  {f.message}
+                  {f.resolved && <span className="text-fg-subtle"> (marked fixed by {f.resolved.label})</span>}
+                  {(() => { const b = labBlockForFlag(f.message, labTranscript); return b === null ? null : <LabTranscriptLink block={b} />; })()}
+                </span>
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      <LabTranscript transcript={labTranscript} />
 
       <section aria-labelledby="na-sources" className="rounded-xl border border-line bg-surface p-4 sm:p-5">
         <h2 id="na-sources" className="text-sm font-semibold text-fg">Sources ({doc.sources.length})</h2>

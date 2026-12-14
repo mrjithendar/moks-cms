@@ -6,6 +6,7 @@ import { PostError, updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
 import { DESCRIPTION_LENGTH, FOCUS_KEYPHRASE_MAX, SEO_TITLE_MAX } from "../seo/field-limits";
 import { allowedTypes, typesRequiringSources, type Collection, type ContentType } from "@/config/taxonomy";
+import { labBlockForFlag, labTranscriptOf } from "../editorial/lab-transcript";
 import { fitTitle, personsCalendarTitle } from "../editorial/titles";
 
 /**
@@ -270,22 +271,27 @@ export function uniqueNotes<T extends Note>(notes: T[]): T[] {
 }
 
 type Resolved = { by: string | null; label: string; at: string };
-export type CrewNote = Note & { resolved?: Resolved };
+export type CrewNote = Note & { resolved?: Resolved; /** KAN-127: the lab block this flag is about (its transcript on the Review page). */ labBlock?: number };
 
 /**
  * The crew's notes for a post's latest calendar draft (shown in the CMS editor). `resolved`: a person marked the error
  * fixed (D-198, draft-flags.ts); `incompleteBlocks`: the "crew stopped early" error is still open.
  */
-export async function crewNotesForPost(postId: string): Promise<{ flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null } | null> {
+export async function crewNotesForPost(postId: string): Promise<{ flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null; draftId?: string } | null> {
   const db = await getDb();
-  const [d] = rowsOf<{ flags: unknown; document: unknown }>(await db.execute(sql`select flags, document from seo_drafts where article_id = ${postId} and kind in ('new_article', 'git_import') and calendar_id is not null order by created_at desc limit 1`));
+  const [d] = rowsOf<{ id: string; flags: unknown; document: unknown }>(await db.execute(sql`select id, flags, document from seo_drafts where article_id = ${postId} and kind in ('new_article', 'git_import') and calendar_id is not null order by created_at desc limit 1`));
   if (!d) return null;
   const flags = ((typeof d.flags === "string" ? JSON.parse(d.flags) : d.flags) as (CrewNote & { code?: string })[] | null) ?? [];
   const doc = asObj(d.document) ?? {};
   const incompleteFlags = flags.filter((f) => f.code === "incomplete" && f.severity === "error");
   const reason = doc.incomplete ? String(doc.incomplete_reason ?? "the crew stopped early") : (incompleteFlags[0]?.message ?? null);
+  const transcript = labTranscriptOf(doc);
   return {
-    flags: uniqueNotes(flags.filter((f) => f.code !== "incomplete")),
+    draftId: d.id,
+    flags: uniqueNotes(flags.filter((f) => f.code !== "incomplete")).map((f) => {
+      const block = transcript.length ? labBlockForFlag(f.message, transcript) : null;
+      return block === null ? f : { ...f, labBlock: block };
+    }),
     incomplete: reason,
     incompleteBlocks: incompleteFlags.some((f) => !f.resolved),
     incompleteFixedBy: incompleteFlags.find((f) => f.resolved)?.resolved?.label ?? null,

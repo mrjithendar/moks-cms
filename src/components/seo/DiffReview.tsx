@@ -10,7 +10,9 @@ import { Alert, Button, buttonClass } from "@/components/ui/form";
 import type { BaseSnapshot, Change, Flag } from "@/lib/seo-intel/changeset";
 import { changeDiff, serpPreview, summarize, type Seg } from "@/lib/seo-intel/diff-model";
 import { noteText, splitNotes } from "@/lib/seo-intel/note-kind";
+import { labBlockForFlag, type LabBlock } from "@/lib/editorial/lab-transcript";
 import { Badge, StatusBadge } from "./badges";
+import { LabTranscript, LabTranscriptLink } from "./LabTranscript";
 
 export type SubmissionRow = { engine: string; status: string; requestedAt: string; responseCode: number | null; error: string | null; inspection: { coverageState?: string; verdict?: string; lastCrawlTime?: string } | null; kind: string };
 export type ReviewProps = {
@@ -19,6 +21,8 @@ export type ReviewProps = {
   base: BaseSnapshot;
   evidence: Record<string, { label: string; detail: string }>;
   submissions: SubmissionRow[];
+  /** KAN-127: what each marked block printed in the lab (a Git article's lab check). */
+  labTranscript?: LabBlock[];
 };
 
 const TYPE_LABEL: Record<string, string> = { title: "Search title", meta_description: "Meta description", heading: "Heading", paragraph_edit: "Edit", paragraph_add: "Addition", code_block: "Code block", internal_link: "Internal link", external_link: "Docs link (nofollow)", link_fix: "Broken link fix", alt_text: "Alt text", schema: "Structured data" };
@@ -100,7 +104,7 @@ function Serp({ title, description, url, label }: { title: string; description: 
 }
 
 /** Flags to check first; the writer's notes for the editor (D-215) last, marked as information. */
-function FlagList({ flags }: { flags: Flag[] }) {
+function FlagList({ flags, labTranscript = [] }: { flags: Flag[]; labTranscript?: LabBlock[] }) {
   if (!flags.length) return null;
   const { check, writer } = splitNotes(flags);
   return (
@@ -108,7 +112,10 @@ function FlagList({ flags }: { flags: Flag[] }) {
       {check.map((f, i) => (
         <li key={i} className={`flex items-start gap-2 text-sm ${f.severity === "error" ? "text-red-800 dark:text-red-200" : "text-amber-900 dark:text-amber-200"}`}>
           <Badge t={f.severity === "error" ? "red" : "amber"}>{f.code === "needs_fact_check" ? "Needs fact check" : f.severity === "error" ? "Blocks approval" : "Check"}</Badge>
-          <span>{f.message}</span>
+          <span>
+            {f.message}
+            {(() => { const b = labBlockForFlag(f.message, labTranscript); return b === null ? null : <LabTranscriptLink block={b} />; })()}
+          </span>
         </li>
       ))}
       {writer.map((f, i) => (
@@ -121,7 +128,7 @@ function FlagList({ flags }: { flags: Flag[] }) {
   );
 }
 
-export function DiffReview({ draft: initial, article, base, evidence, submissions }: ReviewProps) {
+export function DiffReview({ draft: initial, article, base, evidence, submissions, labTranscript = [] }: ReviewProps) {
   const router = useRouter();
   const [changes, setChanges] = useState<Change[]>(initial.changes);
   const [mode, setMode] = useState<"auto" | "inline" | "split">("auto");
@@ -261,7 +268,8 @@ export function DiffReview({ draft: initial, article, base, evidence, submission
       </div>
 
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
-      {initial.flags.length > 0 && <div className="mb-4 rounded-xl border border-warning-line bg-warning-soft p-3"><FlagList flags={initial.flags} /></div>}
+      {initial.flags.length > 0 && <div className="mb-4 rounded-xl border border-warning-line bg-warning-soft p-3"><FlagList flags={initial.flags} labTranscript={labTranscript} /></div>}
+      {labTranscript.length > 0 && <div className="mb-4"><LabTranscript transcript={labTranscript} /></div>}
       {initial.failureReason && status === "ready_for_review" && <div className="mb-4"><Alert tone="info">{initial.failureReason}</Alert></div>}
 
       {(titleChange || metaChange) && (

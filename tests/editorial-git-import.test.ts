@@ -254,6 +254,24 @@ describe("the lab check of an article pushed from Git (D-201)", () => {
     expect((await issues(postId, calendarId)).join(" ")).toMatch(/fact-check|error/i);
   });
 
+  it("keeps the lab's per-block transcript with the check, capped, and links the flag to its block (KAN-127)", async () => {
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    const reason = "Ephemeral lab (sandbox) failed with exit 1: no matches for kind Certificate";
+    const transcript = [
+      { block: 1, mode: "sandbox", command: "kubectl get certificate -A", outcome: "failed", exit_code: 1, stdout: "x".repeat(20_000), stderr: "<script>no matches</script>", seconds: 0.8, total_s: 12.4, notes: [reason] },
+      { nonsense: true },
+    ];
+    await git.gitLabReportCallback(calendarId, { ...report(draftId, "run-1", [{ claim: "kubectl get certificate -A", reason, severity: "error" }]), transcript });
+    const d = await draftRow(draftId);
+    const { labTranscriptOf, labBlockForFlag, LAB_STDOUT_MAX } = await import("@/lib/editorial/lab-transcript");
+    const t = labTranscriptOf(d.document);
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ block: 1, outcome: "failed", exitCode: 1, stderr: "<script>no matches</script>", seconds: 0.8 });
+    expect(t[0]!.stdout).toHaveLength(LAB_STDOUT_MAX);
+    expect(labBlockForFlag(d.flags[0]!.message, t)).toBe(1);
+  });
+
   it("leaves the body as it is when the post was edited while the commands ran", async () => {
     const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
     await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });

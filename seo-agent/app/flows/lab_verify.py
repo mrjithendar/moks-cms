@@ -16,12 +16,13 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from ..execution.evidence import evidence_entry
+from ..execution.evidence import STDERR_MAX, STDOUT_MAX, evidence_entry
 from ..execution.lab import (
     LabCommandRefused,
     LabUnavailable,
@@ -240,6 +241,43 @@ def unverified_flag(shell: int, why: str) -> dict[str, str]:
     }
 
 
+def block_transcript(blocks: list[Any], starts: list[int], flags: list[dict[str, Any]], ran: dict[int, tuple[dict[str, Any], float]]) -> list[dict[str, Any]]:
+    """KAN-127: one plain-text record per marked block, kept with the draft (`lab_transcript`) so the Review page shows why
+    a block failed without Jaeger: the command as run, stdout, stderr, exit code and time taken. Output is the lab's
+    (already redacted, capped as the manager caps it). `notes` are the reasons of the block's own flags: the web app links
+    a flag to its block by them (the flags keep their shape). `starts[i]` is where block i's flags begin in `flags`; a
+    block after the lab went away has none and was not run."""
+    out: list[dict[str, Any]] = []
+    for i, blk in enumerate(blocks):
+        own = flags[starts[i] : starts[i + 1] if i + 1 < len(starts) else len(flags)] if i < len(starts) else []
+        res, wall = ran.get(blk.index, (None, 0.0))
+        entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:2000]}
+        if res is None:
+            entry.update({"outcome": "not_run", "exit_code": None, "stdout": "", "stderr": "", "seconds": None})
+        else:
+            rc = int(res.get("exit_code", 1))
+            timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
+            command_s = timing.get("command_s") if isinstance(timing.get("command_s"), int | float) else None
+            failed = any(f.get("severity") == "error" for f in own)
+            entry.update({
+                "outcome": "passed" if rc == 0 else "failed" if failed else "not_verified",
+                "exit_code": rc,
+                "stdout": str(res.get("stdout") or "")[:STDOUT_MAX],
+                "stderr": str(res.get("stderr") or "")[:STDERR_MAX],
+                # The command's own time when the lab pod reports it; else the whole run as the flow saw it.
+                "seconds": round(float(command_s if command_s is not None else wall), 2),
+                "total_s": round(wall, 2),
+                **({"timed_out": True} if res.get("timed_out") else {}),
+            })
+        notes = [str(f.get("reason") or "") for f in own if f.get("reason")]
+        if res is None and not notes:
+            notes = ["The lab did not run (see the Lab verification flag)."]
+        if notes:
+            entry["notes"] = notes
+        out.append(entry)
+    return out
+
+
 def shell_blocks(body: str) -> int:
     """How many fenced shell blocks a draft has: what the writer could have marked for the lab."""
     return len(SHELL_FENCE_RE.findall(body))
@@ -297,7 +335,10 @@ class LabVerification:
         unavailable = ""
         flags = list(doc.get("fact_check_flags") or [])
         updated_body = str(doc.get("body_mdx") or "")
+        starts: list[int] = []  # KAN-127: where each block's flags begin, for its transcript entry
+        ran: dict[int, tuple[dict[str, Any], float]] = {}
         for blk in blocks:
+            starts.append(len(flags))
             # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
             on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
             if not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build)):
@@ -305,6 +346,7 @@ class LabVerification:
                 LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
                 continue
+            t0 = time.monotonic()
             try:
                 res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
             except LabCommandRefused as e:
@@ -316,6 +358,7 @@ class LabVerification:
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
             rc = int(res.get("exit_code", 1))
+            ran[blk.index] = (res, time.monotonic() - t0)
             _count_run(res, on_pool)
             installed.update(dict.fromkeys(map(str, res.get("installed") or [])))
             used_fallbacks.update(dict.fromkeys(map(str, res.get("fallbacks") or [])))
@@ -412,6 +455,7 @@ class LabVerification:
                 LAB_COMMANDS.labels("failed").inc()
                 err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
                 flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
+        doc["lab_transcript"] = block_transcript(blocks, starts, flags, ran)
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
             unchecked = len(blocks) - verified - failed - refused - unverified - outside

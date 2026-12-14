@@ -8,6 +8,7 @@ import { NewArticleReview, type NewArticleDoc } from "@/components/seo/NewArticl
 import { DraftDiagrams, type DraftDiagram } from "@/components/editorial/DraftDiagrams";
 import { NewsReview } from "@/components/news/NewsReview";
 import { newsArticleForDraft } from "@/lib/news/service";
+import { labTranscriptOf } from "@/lib/editorial/lab-transcript";
 import { markdownToHtml } from "@/lib/mdx/html";
 import { getDraft } from "@/lib/seo-intel/drafts";
 import { UUID } from "@/lib/seo-intel/http";
@@ -36,6 +37,8 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
   const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
   // v3: the run summary the seo-agent keeps for this thread (thread id = draft id). Absent for legacy drafts.
   const [run] = d.thread_id ? rowsOf<{ status: string; outcome: string | null; current_node: string | null; error: string | null; cost_usd: number }>(await db.execute(sql`select status, outputs->>'outcome' as outcome, current_step as current_node, error, cost_usd from seo_flow_runs where draft_id = ${d.id} order by started_at desc limit 1`)) : [];
+  // KAN-127: the lab's per-block transcript (crew draft: document.lab_transcript; Git article: document.lab.transcript).
+  const labTranscript = labTranscriptOf(d.document);
   const runStrip = run ? <AgentRunStatus threadId={d.id} initial={{ status: run.status, outcome: run.outcome, currentNode: run.current_node, error: run.error, costUsd: Number(run.cost_usd) }} /> : null;
   if (d.kind === "new_article") {
     const doc = (typeof d.document === "string" ? JSON.parse(d.document) : d.document) as NewArticleDoc | null;
@@ -70,7 +73,7 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
     return (
       <>
         {runStrip}
-        <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} />
+        <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} labTranscript={labTranscript} />
         {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} />}
       </>
     );
@@ -84,6 +87,7 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
       base={d.base_snapshot}
       evidence={evidence}
       submissions={submissions}
+      labTranscript={labTranscript}
     />
     </>
   );
