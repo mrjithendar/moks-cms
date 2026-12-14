@@ -52,6 +52,32 @@ def test_imports_pick_the_ml_sets(tmp_path: Path) -> None:
             "sentence_transformers": "sentence-transformers", "numpy": "data"}
     assert {m: set_for(m, sets) for m in want} == want
     assert "torch" in load_set_carries(tmp_path)["sentence-transformers"]
+    assert load_set_carries(tmp_path)["torch"] == ("numpy",)
+
+
+def test_the_torch_set_holds_numpy() -> None:
+    """Without numpy in its lock `import torch` prints "Failed to initialize NumPy" (and `.numpy()` fails)."""
+    assert {"torch", "numpy"} <= set(_pins("torch"))
+    raw = (ROOT / "lab" / "python-sets.toml").read_text(encoding="utf-8")
+    assert '[sets.torch]\nmodules = ["torch"]\ncarries = ["numpy"]' in raw
+
+
+def test_torch_and_numpy_install_the_torch_set_only(tmp_path: Path) -> None:
+    """`import torch, numpy`: the torch lock holds numpy, so the data set is not installed as well."""
+    sets = tmp_path / "sets"
+    sets.mkdir()
+    (sets / "python-sets.toml").write_text(
+        '[sets.data]\nmodules = ["pandas", "numpy"]\n[sets.torch]\nmodules = ["torch"]\ncarries = ["numpy"]\n', encoding="utf-8"
+    )
+    for name in ("data", "torch"):
+        (sets / f"{name}.txt").write_text("x==1\n", encoding="utf-8")
+    py = tmp_path / "py"
+    py.write_text("#!/bin/sh\n", encoding="utf-8")
+    py.chmod(0o755)
+    p = Packages("http://cache:8080", "amd64", tmp_path / "scratch", sets_dir=sets, python=str(py))
+    assert p.need_modules(["torch", "numpy"]) is True and p.installed == ["python set torch"]
+    assert p.need_modules(["numpy.linalg"]) is False and p.installed == ["python set torch"]  # later pass: carried
+    assert p.need_modules(["pandas"]) is True and p.installed == ["python set torch", "python set data"]
 
 
 def _packages(tmp_path: Path) -> tuple[Packages, Path]:

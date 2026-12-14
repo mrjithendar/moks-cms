@@ -29,3 +29,6 @@
   fit: "installing python set sentence-transformers took longer than 180 s". torch fits with little room; the
   sentence-transformers set needs a longer install time or more CPU for the sandbox (owner numbers, unchanged here).
   torch warns "Failed to initialize NumPy" when numpy is not imported too; `import numpy` installs the `data` set.
+- **numpy in the torch set (2026-12-14, progress 2026-12-14-45).** The torch lock now holds numpy 2.5.5 (the `data`
+  set's version), so `import torch` gets it without the warning, and the torch set `carries = ["numpy"]`:
+  `import torch, numpy` installs the torch set only, not `data` as well. `import numpy` alone still installs `data`.
