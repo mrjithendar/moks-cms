@@ -14,7 +14,7 @@ classifier's topics, the report's period.
 The Editorial crew's agents ("editorial.*", RETIRED_AGENTS) were removed with new_article_flow (D-197). Since D-284 its
 agents have successors (SUCCESSORS): the Editorial Researcher and Content Writer of content_research_agent_flow and
 draft_topic_flow get the skills that name "editorial.researcher" / "editorial.writer" (or "editorial.*"), and those
-flows send the editorial tags again (`editorial_tags`). Since D-286 the reviewer's go to the Editorial Quality Reviewer
+flows send the editorial tags again (`editorial_tags`). Since D-287 the reviewer's go to the Editorial Quality Reviewer
 (editorial_intelligence.quality_reviewer, editorial_quality_flow) and the SEO editor's to the SEO Strategist
 (editorial_intelligence.seo_strategist, seo_strategist_flow); a tagged skill still needs its tags on that run.
 
@@ -48,7 +48,7 @@ RETIRED_AGENTS: dict[str, tuple[str, ...]] = {"editorial": ("researcher", "write
 # D-284: the agent that does a retired agent's job now ("<crew>.<agent>" → the retired ref). A skill that names the
 # retired agent (or "editorial.*") applies to its successor, so the shipped and admin skills for the old crew work
 # without being moved or retagged.
-# D-286 (KAN-135): the reviewer → the Editorial Quality Reviewer, the SEO editor → the SEO Strategist.
+# D-287 (KAN-135): the reviewer → the Editorial Quality Reviewer, the SEO editor → the SEO Strategist.
 SUCCESSORS: dict[str, str] = {
     "editorial_intelligence.researcher": "editorial.researcher",
     "editorial_intelligence.writer": "editorial.writer",

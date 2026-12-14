@@ -1,4 +1,4 @@
-## Reviewer and SEO editor skills reach the editorial crew again (D-286, KAN-135, 2026-12-14)
+## Reviewer and SEO editor skills reach the editorial crew again (D-287, KAN-135, 2026-12-14)
 
 - `seo-agent/app/crews/skills.py`: `SUCCESSORS` maps `editorial_intelligence.quality_reviewer` ← `editorial.reviewer`
   and `editorial_intelligence.seo_strategist` ← `editorial.seo_editor`; module docstring updated.

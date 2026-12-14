@@ -1,4 +1,4 @@
-## D-286 Skills for the retired reviewer and SEO editor go to the Quality Reviewer and SEO Strategist (KAN-135, 2026-12-14)
+## D-287 Skills for the retired reviewer and SEO editor go to the Quality Reviewer and SEO Strategist (KAN-135, 2026-12-14)
 
 - **Context.** D-284 gave the retired Editorial crew's researcher and writer successors (`SUCCESSORS` in
   `seo-agent/app/crews/skills.py`). `editorial.reviewer` and `editorial.seo_editor` had none, so the shipped defaults

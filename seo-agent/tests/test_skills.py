@@ -144,7 +144,7 @@ def test_selection_by_agent_crew_wildcard_tags_and_caps(caplog: pytest.LogCaptur
 
 def test_skills_for_the_retired_editorial_agents_reach_their_successors() -> None:
     """D-284: "editorial.researcher" / "editorial.writer" (and "editorial.*") skills go to the Editorial Researcher and
-    Content Writer of the drafting flows, by their tags. D-286: the reviewer's go to the Editorial Quality Reviewer and
+    Content Writer of the drafting flows, by their tags. D-287: the reviewer's go to the Editorial Quality Reviewer and
     the SEO editor's to the SEO Strategist."""
     skills = sk.parse(
         [
@@ -169,7 +169,7 @@ def test_skills_for_the_retired_editorial_agents_reach_their_successors() -> Non
 
 
 def test_the_shipped_reviewer_and_seo_editor_defaults_reach_the_editorial_crew() -> None:
-    """KAN-135 (D-286): the defaults that name only the retired reviewer / SEO editor reach a run again."""
+    """KAN-135 (D-287): the defaults that name only the retired reviewer / SEO editor reach a run again."""
     src = www(SKILLS_TS).read_text()
     body = src[src.index("export const DEFAULT_SKILLS") : src.index("const DEFAULT_BY_NAME")]
 
