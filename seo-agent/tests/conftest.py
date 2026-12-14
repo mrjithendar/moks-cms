@@ -451,6 +451,13 @@ class FakeWebApp:
         self._writable(post_id, body["version"])
         return {"ok": True, "resolved": 1, "remaining": 0, "rechecked": True, "admin_url": f"https://jithendar.com/admin/posts/{post_id}"}
 
+    async def mcp_improve_calendar_item(self, grant: str, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._site("improve", grant, {"id": item_id, **body})
+        if item_id == "f" * 8 + "-0000-4000-8000-" + "0" * 12:
+            raise WebAppError(409, "This item is published: live articles are improved only from the admin.", "published")
+        draft = "22222222-2222-4222-8222-222222222222"
+        return {"started": True, "calendar_id": item_id, "draft_id": draft, "run_id": "run-1", "review_url": f"https://jithendar.com/admin/review/{draft}"}
+
     async def mcp_backup_status(self, grant: str) -> dict[str, Any]:
         self._site("backup", grant, None)
         return {"settings": {"schedule": "daily", "encrypt": True}, "latest": None, "last_successful": None, "running": None}

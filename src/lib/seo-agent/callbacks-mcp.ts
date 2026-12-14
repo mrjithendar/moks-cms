@@ -25,7 +25,8 @@ import type { CallbackHeaders } from "./internal-server";
  * - publish, schedule, approve, roll back, submit to search engines, trash or delete a post, or edit a live one
  *   (published, archived, or scheduled with its time passed). The writes are a post's metadata and marking a draft
  *   flag fixed, only while the post is a draft, in review, or scheduled for later, and only at the version the caller
- *   last read (409 otherwise, like the editor's output actions);
+ *   last read (409 otherwise, like the editor's output actions); and Improve on a calendar item that is neither
+ *   published nor in the trash (KAN-120), through the Calendar button's own improveCalendarDraft;
  * - create, invite, delete, ban or unban a user, or change a role; users come back without email addresses, password
  *   or session data;
  * - change a setting, a credential, an integration, the MCP servers or their guards: settings are read only, with
@@ -247,6 +248,56 @@ export async function mcpMarkDraftFlagFixed(id: string, body: unknown, h: Callba
     if (e instanceof DraftFlagError) throw new CallbackError(e.message, e.status, e.status === 404 ? "not_found" : "conflict");
     throw e;
   }
+}
+
+const improveSchema = z.object({ comments: z.string().trim().max(1500).optional() }).strict();
+
+/** The Calendar → Improve button's limit (POST /api/admin/seo/calendar/{id}/improve): 10 per 10 minutes per admin. */
+export const IMPROVE_RATE = { max: 10, windowSeconds: 600 } as const;
+
+/**
+ * POST /mcp-content/calendar/{id}/improve {comments?} — the Calendar → Improve button over MCP (KAN-120, D-285).
+ *
+ * The same code as the button: improveCalendarDraft reserves and records the new draft (comments kept on the item's
+ * brief, a scheduled post held back, research then the writer). The same rate-limit bucket as the button (per admin),
+ * and the same audit action, seo.calendar.improve, with via "mcp". Published and trashed items are refused here first.
+ * Nothing is approved or published: the new draft waits for a person at review_url.
+ */
+export async function mcpImproveCalendarItem(id: string, body: unknown, h: CallbackHeaders) {
+  const actor = await grantActor(h, "content:write");
+  if (!UUID.test(id)) throw new CallbackError("Calendar item not found.", 404, "not_found");
+  const { comments } = parse<{ comments?: string }>(improveSchema, body ?? {});
+  const db = await getDb();
+  const [row] = rowsOf<{ status: string; trashed: boolean }>(await db.execute(sql`select status, trashed_at is not null as trashed from seo_editorial_calendar where id = ${id}`));
+  if (!row || row.status === "dropped") throw new CallbackError("Calendar item not found.", 404, "not_found");
+  if (row.trashed) throw new CallbackError("This calendar item is in the trash: restore it on the Calendar page first.", 409, "trashed");
+  if (row.status === "published") throw new CallbackError("This item is published: live articles are improved only from the admin.", 409, "published");
+  const { hit } = await import("../rate-limit");
+  if (!(await hit(`seo:calendar-improve:${actor.id}`, IMPROVE_RATE.max, IMPROVE_RATE.windowSeconds)))
+    throw new CallbackError(`Improve is limited to ${IMPROVE_RATE.max} calls per ${IMPROVE_RATE.windowSeconds / 60} minutes. Try again later.`, 429, "rate_limited");
+  const { improveCalendarDraft } = await import("./orchestrate");
+  const { CalendarError } = await import("../seo-intel/calendar");
+  const instructions = comments || null;
+  let r: Awaited<ReturnType<typeof improveCalendarDraft>>;
+  try {
+    r = await improveCalendarDraft(id, actor, instructions);
+  } catch (e) {
+    if (e instanceof CalendarError) throw new CallbackError(e.message, e.status === 404 ? 404 : 409, e.status === 404 ? "not_found" : "conflict");
+    throw e;
+  }
+  await auditSafe(actor, "seo.calendar.improve", id, { ...r, instructions, via: "mcp" });
+  const origin = siteOrigin().origin;
+  return {
+    started: true,
+    calendar_id: id,
+    draft_id: r.draftId,
+    run_id: r.runId,
+    flow: r.flow,
+    unscheduled: r.unscheduled,
+    review_url: `${origin}/admin/review/${r.draftId}`,
+    calendar_url: `${origin}/admin/calendar`,
+    note: "Research and the writer run now. Nothing goes live from here: a person reviews the new draft at review_url.",
+  };
 }
 
 // --- CMS -------------------------------------------------------------------------------------------------------------
