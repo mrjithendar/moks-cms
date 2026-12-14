@@ -1,4 +1,4 @@
--- Rollback of 0094_unpublished_back_to_validated.sql (manual). Calendar item 3985513c shows as published again (as it
+-- Rollback of 0095_unpublished_back_to_validated.sql (manual). Calendar item 3985513c shows as published again (as it
 -- did before, while its post stays unpublished), its attempts lose the 'unpublished' mark, and the check takes its old
 -- values.
 UPDATE "seo_editorial_calendar" c SET "status" = 'published', "pipeline_state" = 'published', "pipeline_note" = NULL, "pipeline_at" = now(),
@@ -13,4 +13,4 @@ UPDATE "seo_publications" SET "error_type" = NULL, "error" = NULL, "updated_at" 
 ALTER TABLE "seo_publications" DROP CONSTRAINT IF EXISTS "seo_publications_error_type_check";--> statement-breakpoint
 ALTER TABLE "seo_publications" ADD CONSTRAINT "seo_publications_error_type_check"
   CHECK ("error_type" IS NULL OR "error_type" IN ('ineligible', 'duplicate', 'publish', 'lost', 'cancelled'));--> statement-breakpoint
-DELETE FROM "schema_migrations" WHERE "name" = '0094_unpublished_back_to_validated.sql';
+DELETE FROM "schema_migrations" WHERE "name" = '0095_unpublished_back_to_validated.sql';

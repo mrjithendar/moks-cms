@@ -501,7 +501,7 @@ export async function updatePost(
   await afterChange(current, row, { notifySearchEngines: opts.notifySearchEngines });
   if (row.title !== current.title) await followPostTitle(id, row.title, opts.reason === "ai-draft");
   if (calendarGate) await calendarGate.after(row).catch((err) => log.warn("calendar not updated after a save that took it live", { operation: "editorial_publish", err }));
-  // D-291 (KAN-128): taken off the site in the editor → its calendar item goes back to Validated.
+  // D-295 (KAN-128): taken off the site in the editor → its calendar item goes back to Validated.
   if (current.status === "published" && !isLiveStatus(row.status))
     await (await import("./editorial/publication")).afterPostUnpublished(id, actor).catch((err) => log.warn("calendar not updated after a save that unpublished it", { operation: "editorial_unpublish", err }));
   return Object.assign(row, { warnings, ...(calendarGate?.queued ? { queued: calendarGate.queued } : {}) });

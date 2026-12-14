@@ -471,7 +471,7 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
     );
     if (m && m.auc_model !== null && m.auc_weights !== null)
       out.push(gauge("moks_editorial_topic_model_auc", "Held-out ROC AUC of the latest topic model and of the owner's weights on the same articles.", [{ labels: { scorer: "model" }, value: Number(m.auc_model) }, { labels: { scorer: "weights" }, value: Number(m.auc_weights) }]));
-    // D-283: leave out deleted or trashed items and deleted posts, as Results does; D-291: and unpublished posts.
+    // D-283: leave out deleted or trashed items and deleted posts, as Results does; D-295: and unpublished posts.
     const OUTCOME_LIVE = sql`exists (select 1 from seo_editorial_calendar c join post p on p.id = o.post_id and p.deleted_at is null and p.status = 'published' where c.id = o.calendar_id and c.status <> 'dropped')`;
     const [w] = rowsOf<{ articles: number; d7: number; d28: number; d56: number }>(
       await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56 from seo_topic_outcomes o where ${OUTCOME_LIVE}`),

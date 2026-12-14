@@ -1,4 +1,4 @@
-## D-291 An article unpublished in the post editor goes back to Validated (KAN-128, 2026-12-14)
+## D-295 An article unpublished in the post editor goes back to Validated (KAN-128, 2026-12-14)
 
 - **Context.** `updatePost` ran the calendar gate only when a post went live. A calendar post unpublished in the editor
   kept its item at status, pipeline state and publication `published` (`isPublished` in `lib/editorial/lifecycle.ts`
@@ -17,6 +17,6 @@
   (`seo_publications_one_published`) now covers only rows not so marked, so the post can publish again.
 - **Results.** Results (`feedbackSummary`) and the outcome metrics (`OUTCOME_LIVE`) count only items whose post is
   published. The `seo_topic_outcomes` row stays, so a republished article comes back with its first publication date.
-- **Migration 0094.** Adds `unpublished` to the `error_type` check, rebuilds the index, and applies the new state to
+- **Migration 0095.** Adds `unpublished` to the `error_type` check, rebuilds the index, and applies the new state to
   item 3985513c while its post is still unpublished (topic back to in progress, so the editorial tick re-derives the
-  other fields). Rollback: `src/db/rollback/0094_unpublished_back_to_validated.down.sql`.
+  other fields). Rollback: `src/db/rollback/0095_unpublished_back_to_validated.down.sql`.

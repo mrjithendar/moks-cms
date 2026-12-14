@@ -138,7 +138,7 @@ describe("lifecycle transitions and derivation (pure)", () => {
     expect(lc.canTransition("publication", "publishing", "published")).toBe(true);
     for (const to of lc.PUBLICATION_STATES.filter((s) => s !== "published" && s !== "cancelled")) expect(lc.canTransition("publication", "published", to)).toBe(false);
     for (const to of lc.TOPIC_STATES.filter((s) => s !== "completed" && s !== "in_progress")) expect(lc.canTransition("topic", "completed", to)).toBe(false);
-    // D-291: unpublishing in the post editor is the one way back from the ends.
+    // D-295: unpublishing in the post editor is the one way back from the ends.
     expect(lc.canTransition("topic", "completed", "in_progress")).toBe(true);
     expect(lc.TRANSITIONS.publication.published).toEqual(["cancelled"]);
     expect(lc.canTransition("publication", "not_scheduled", "published")).toBe(false); // never live without publishing
@@ -182,9 +182,9 @@ describe("lifecycle transitions and derivation (pure)", () => {
 
 // --- Migration -------------------------------------------------------------------------------------------------------
 
-describe("migration 0094 (D-291)", () => {
+describe("migration 0095 (D-295)", () => {
   it("sends the item unpublished before the fix back to Validated, and leaves a live one alone", async () => {
-    const text = fs.readFileSync(path.resolve(migrationsDir(), "0094_unpublished_back_to_validated.sql"), "utf8");
+    const text = fs.readFileSync(path.resolve(migrationsDir(), "0095_unpublished_back_to_validated.sql"), "utf8");
     const run = async (calendarId: string) => {
       for (const stmt of text.replaceAll("3985513c-4fcb-4db5-8a53-aa929408f5a6", calendarId).split("--> statement-breakpoint")) await db.execute(sql.raw(stmt));
     };
@@ -566,7 +566,7 @@ describe("duplicate prevention", () => {
     await expect(publication.cancelPublication(id, ADMIN, null)).rejects.toBeInstanceOf(lc.LifecycleError);
   });
 
-  it("unpublishing in the post editor sends the item back to Validated; scheduling it again works as usual (D-291)", async () => {
+  it("unpublishing in the post editor sends the item back to Validated; scheduling it again works as usual (D-295)", async () => {
     const { id, postId } = await readyItem();
     await posts.publishPost(ADMIN, postId, {}, {}, NOW);
     expect(await item(id)).toMatchObject({ status: "published", pipeline_state: "published" });
