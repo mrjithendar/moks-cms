@@ -410,6 +410,7 @@ class LabVerification:
         sandbox_steps: list[tuple[str, Markers]] = []
         outcomes: dict[int, str] = {}  # for the transcript (KAN-127) when the markers decide it
         step_emulators: dict[str, None] = {}
+        large = False  # D-288: the negative control runs every step, so it gets the large size when one asked for it
         can_build = build_on()  # D-279: with the BuildKit sidecar, a docker build line is tried, not "can't verify"
         proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
         version_flagged: set[str] = set()
@@ -466,6 +467,7 @@ class LabVerification:
             if blk.mode == "sandbox" and not mk.no_run:
                 sandbox_steps.append((blk.command, mk))
                 step_emulators.update(dict.fromkeys(getattr(blk, "emulators", ()) or ()))
+                large = large or getattr(blk, "size", "") == "large"
             t0 = time.monotonic()
             try:
                 if blk.mode == "sandbox" and session_of(blk.command) and not mk.no_run:
@@ -642,7 +644,7 @@ class LabVerification:
         doc["lab_transcript"] = block_transcript(blocks, starts, flags, ran, outcomes)
         control = ""
         if not unavailable and hidden.get("check"):
-            control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags)
+            control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags, large)
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
             unchecked = len(blocks) - verified - failed - refused - unverified - outside
@@ -721,7 +723,7 @@ class LabVerification:
         return got
 
     async def _negative_control(
-        self, hidden: dict[str, list[str]], steps: list[tuple[str, Markers]], emulators: tuple[str, ...], limit_s: int, lab_fn: Any, flags: list[dict[str, Any]],
+        self, hidden: dict[str, list[str]], steps: list[tuple[str, Markers]], emulators: tuple[str, ...], limit_s: int, lab_fn: Any, flags: list[dict[str, Any]], large: bool = False,
     ) -> str:
         """KAN-125: the lab="check" block, in one run, must fail before the article's sandbox steps and pass after them
         (Instruqt's track test). Returns passed, check_passes_before, check_fails_after or not_run, and adds the flags."""
@@ -732,7 +734,7 @@ class LabVerification:
         if not steps:
             flags.append({"claim": claim, "reason": "Negative control not run: the draft has no sandbox step the lab ran", "severity": "warning"})
             return "not_run"
-        blk = SimpleNamespace(index=0, mode="sandbox", lang="bash", command=check_script(checks[0], steps, hidden, limit_s), capture="none", full_match="", emulators=emulators, markers=Markers())
+        blk = SimpleNamespace(index=0, mode="sandbox", lang="bash", command=check_script(checks[0], steps, hidden, limit_s), capture="none", full_match="", emulators=emulators, markers=Markers(), size="large" if large else "default")
         try:
             res = dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
         except LabCommandRefused as e:
