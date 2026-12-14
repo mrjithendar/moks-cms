@@ -58,6 +58,7 @@ from ..execution.lab_markers import (
     step_script,
     syntax_check,
 )
+from ..execution.lab_markers import FENCE_RE as LAB_FENCE_RE
 from ..execution.lab_pool import POOL, pool_for
 from ..execution.lab_pool import connect_lines as pool_connect_lines
 from ..execution.lab_session import join_blocks, session_of, strip_session_tags
@@ -329,6 +330,55 @@ def split_session(res: dict[str, Any], group: list[Any]) -> dict[int, tuple[dict
     return out
 
 
+_CAPTURE_ATTR_RE = re.compile(r'\s*\bcapture\s*=\s*"[^"]*"')
+_VERIFY_ATTR_RE = re.compile(r'\bverify\s*=\s*"')
+
+
+def recording_recipe(blk: Any, hidden: dict[str, list[str]]) -> dict[str, Any]:
+    """D-301 (KAN-138): what the weekly re-verification needs to run a block again as this lab ran it, kept on its
+    recording (`lab`): its place among the draft's marked blocks, its session (KAN-126), its fence's lab attributes
+    (KAN-125 markers; `capture` left out, a re-run takes no screenshot), the expected output after it, and the draft's
+    hidden setup and teardown. `outcome` (the block's transcript outcome) is added once the block is judged."""
+    m = LAB_FENCE_RE.match(str(getattr(blk, "full_match", "") or ""))
+    mk: Markers = getattr(blk, "markers", None) or Markers()
+    return {
+        "block": blk.index,
+        "session": session_of(blk.command) or None,
+        "lang": blk.lang,
+        "attrs": _CAPTURE_ATTR_RE.sub("", m.group("attrs")).strip() if m else "",
+        "expect": {"mode": mk.expect.mode, "text": mk.expect.text} if mk.expect else None,
+        "setup": list(hidden.get("setup") or []),
+        "teardown": list(hidden.get("teardown") or []),
+    }
+
+
+def _fence(lang: str, attrs: str, code: str) -> str:
+    longest = max((len(r) for r in re.findall(r"`+", code)), default=0)
+    fence = "`" * max(3, longest + 1)
+    body = code if code.endswith("\n") else code + "\n"
+    return f"{fence}{lang} {attrs}".rstrip() + "\n" + body + fence
+
+
+def body_from_recordings(recordings: list[dict[str, Any]]) -> str:
+    """D-301: an article body whose marked blocks are these recordings' blocks (each with a `lab` recipe), in the order
+    given, with their markers, expected output and the hidden setup and teardown, so `_verify_in_lab` runs them as the
+    draft lab did: a session's blocks together in one shell. Block i of the body is recordings[i - 1]."""
+    parts: list[str] = []
+    first = (recordings[0].get("lab") or {}) if recordings else {}
+    for role in ("setup", "teardown"):
+        parts.extend(_fence("bash", f'lab="{role}"', str(code)) for code in first.get(role) or [] if str(code).strip())
+    for r in recordings:
+        lab = r.get("lab") or {}
+        attrs = str(lab.get("attrs") or "")
+        if not _VERIFY_ATTR_RE.search(attrs):
+            attrs = f'verify="{r.get("mode") or "sandbox"}" {attrs}'.strip()
+        parts.append(_fence(str(lab.get("lang") or "bash"), attrs, str(r.get("command") or "")))
+        exp = lab.get("expect")
+        if isinstance(exp, dict) and exp.get("mode"):
+            parts.append(_fence("output", f'expect="{exp["mode"]}"', str(exp.get("text") or "")))
+    return "\n\n".join(parts) + "\n"
+
+
 UNVERIFIED_CLAIM = "No command was verified in the lab"
 
 
@@ -467,6 +517,7 @@ class LabVerification:
         starts: list[int] = []  # KAN-127: where each block's flags begin, for its transcript entry
         ran: dict[int, tuple[dict[str, Any], float]] = {}
         sessions: dict[int, Any] = {}  # KAN-126: each session block's result (or the error its session run raised)
+        recorded: dict[int, dict[str, Any]] = {}  # D-301: each block's recording, given its outcome after the transcript
         for blk in blocks:
             starts.append(len(flags))
             mk: Markers = getattr(blk, "markers", None) or Markers()
@@ -541,6 +592,8 @@ class LabVerification:
             if not res.get("timed_out"):
                 # D-202: what the lab printed is a recording the article's output blocks may copy.
                 entry = evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None)
+                entry["lab"] = recording_recipe(blk, hidden)  # D-301: enough to run it again as it ran here
+                recorded[blk.index] = entry
                 doc.setdefault("lab_evidence", []).append(entry)
             stderr = str(res.get("stderr") or "")
             # KAN-125: the lab's own trouble is never a pass, also for a block that should fail.
@@ -686,6 +739,9 @@ class LabVerification:
                     reason = f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}"
                 flags.append({"claim": blk.command[:200], "reason": reason, "severity": "error"})
         doc["lab_transcript"] = block_transcript(blocks, starts, flags, ran, outcomes)
+        for t in doc["lab_transcript"]:
+            if (rec_entry := recorded.get(t["block"])) is not None:
+                rec_entry["lab"]["outcome"] = t["outcome"]
         control = ""
         if not unavailable and hidden.get("check"):
             control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags, large, clustered)
@@ -892,8 +948,11 @@ class LabVerification:
         tracing.inject(headers)
         what = f"command block {blk.index}" if getattr(blk, "full_match", "") else "a capture_output call"
         draft = getattr(self.state, "draft_id", "") or ""
+        # D-301: re-verification runs a live post's blocks through _verify_in_lab, so the run names the post.
+        live = getattr(self.state, "live_post_id", "") or ""
+        of = f" of draft {draft}" if draft else f" of the live post {live} (re-verifying)" if live else ""
         # D-291: a caller with its own words for the run (reverify_published_flow) sets blk.purpose.
-        purpose = (getattr(blk, "purpose", "") or f"{what}{f' of draft {draft}' if draft else ''} in flow run {self.state.id}")[:200]
+        purpose = (getattr(blk, "purpose", "") or f"{what}{of} in flow run {self.state.id}")[:200]
         try:
             # One start wait per try: the first and each failover layer (D-233), plus the installs' own time, which
             # is the start time too (D-254).

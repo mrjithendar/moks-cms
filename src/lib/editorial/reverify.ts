@@ -16,6 +16,9 @@ import { LAB_COMMAND_MAX } from "./lab-transcript";
  * - **Which commands.** The lab recordings of the post's latest calendar draft (`seo_drafts.document.lab_evidence`,
  *   D-202): the `verify` ones (the article's marked commands, not the writer's capture_output calls) that exited 0,
  *   once per mode and command, and only while the command is still in the live post's text (an edit may remove it).
+ *   Since D-301 (KAN-138) a recording says which block it was, its session and markers: the passing blocks and the
+ *   earlier blocks of their sessions are handed out, and the flow runs a session's blocks together again, as the draft
+ *   lab did; older recordings (exit 0, once per mode and command) run one at a time.
  * - **When.** The schedule `reverify-published-posts` starts the flow every hour; the flow asks `/editorial/reverify/next`.
  *   A post is due a week after its last check (never checked: due now). One due post is handed out per slot, and the slots
  *   are a week split over the posts with commands, so 84 such posts get one every 2 hours. A person's Re-verify request
@@ -34,8 +37,23 @@ import { LAB_COMMAND_MAX } from "./lab-transcript";
 export const REVERIFY_FLOW = "reverify_published_flow";
 export const REVERIFY_WEEK_MS = 7 * 24 * 3600 * 1000;
 
-/** `expected`: the command's golden output (D-299); null when there is none to compare with. */
-export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string; expected: string | null; expectedFrom: "lab" | "accepted" | null; expectedAt: string | null };
+/**
+ * D-301 (KAN-138): how the draft lab ran a block, kept on its recording since D-301 (seo-agent lab_verify.py
+ * `recording_recipe`): its place among the draft's marked blocks, its `# lab:session=NAME`, its fence's lab attributes
+ * (KAN-125 markers), expected output, the draft's hidden setup and teardown, and the block's outcome there. Passed to
+ * the flow as it is; the flow rebuilds the blocks from it and runs a session's blocks together again.
+ */
+export type ReverifyLab = { block: number; session: string | null; outcome?: string } & Record<string, unknown>;
+/** `expected`: the command's golden output (D-299); null when there is none to compare with. `lab`: D-301. */
+export type ReverifyCommand = {
+  evidenceId: string | null;
+  mode: "sandbox" | "k3s-ro";
+  command: string;
+  expected: string | null;
+  expectedFrom: "lab" | "accepted" | null;
+  expectedAt: string | null;
+  lab?: ReverifyLab;
+};
 export type ReverifyResult = {
   evidenceId: string | null;
   mode: string;
@@ -47,6 +65,9 @@ export type ReverifyResult = {
   drift?: boolean;
   driftReason?: string;
   output?: string;
+  /** D-301: the block of the draft and its session, for a result from a recording with its recipe. */
+  block?: number | null;
+  session?: string | null;
 };
 /** D-299: outputs editors accepted, one per command (`mode\ncommand`), the latest only. */
 export type AcceptedOutputs = Record<string, { output: string; acceptedAt: string; acceptedBy: string | null }>;
@@ -55,21 +76,55 @@ export type Verdict = "passed" | "broken" | "unchecked";
 const firstLine = (command: string) => command.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 export const goldenKey = (mode: string, command: string) => `${mode}\n${command.trim()}`;
 
+/** KAN-126's session tags, which the published article does not have (seo-agent lab_session.py strip_session_tags). */
+const TAG_LINE = /^[ \t]*#[ \t]*lab:(?:session|background|wait|export)\b.*$/;
+const TAG_TRAILING = /[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$/;
+
+/** The first line of a command as readers see it: session tags left out. */
+export function shownLine(command: string): string {
+  return command.split("\n").filter((l) => !TAG_LINE.test(l)).map((l) => l.replace(TAG_TRAILING, "").trim()).find(Boolean) ?? "";
+}
+
+function labOf(r: Record<string, unknown>): ReverifyLab | null {
+  const lab = r.lab;
+  if (!lab || typeof lab !== "object" || Array.isArray(lab)) return null;
+  const l = lab as Record<string, unknown>;
+  if (!Number.isInteger(l.block)) return null;
+  return { ...l, block: l.block as number, session: typeof l.session === "string" && l.session ? l.session : null };
+}
+
 /**
- * The commands to run again: the draft's `verify` recordings that exited 0, once per mode and command, still in the
- * post's text. Each carries its golden output (D-299): the newer of its latest good recording and an accepted output.
- * Pure.
+ * The commands to run again. Each carries its golden output (D-299): the newer of its latest good recording and an
+ * accepted output. Pure.
+ *
+ * - Recordings since D-301 (with `lab`): each block that passed the draft lab, and every block of its session before it
+ *   (the shell it needs), once per block, in block order, while its first line (session tags left out) is still in the
+ *   post's text. A block's own recording is its golden output when it passed with its expected output.
+ * - Older recordings: the `verify` recordings that exited 0, once per mode and command, still in the post's text; the
+ *   flow runs them one at a time, as before D-301.
  */
 export function reverifyCommands(evidence: unknown, body: string, accepted: AcceptedOutputs = {}): ReverifyCommand[] {
   const list = Array.isArray(evidence) ? evidence : [];
   const seen = new Map<string, ReverifyCommand>();
   const out: ReverifyCommand[] = [];
+  const blocks = new Map<number, ReverifyCommand & { lab: ReverifyLab }>();
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     const r = e as Record<string, unknown>;
     const mode = r.mode === "k3s-ro" ? "k3s-ro" : r.mode === "sandbox" ? "sandbox" : null;
     const command = typeof r.command === "string" ? r.command.trim() : "";
-    if (r.via !== "verify" || Number(r.exit_code) !== 0 || !mode || !command) continue;
+    if (r.via !== "verify" || !mode || !command) continue;
+    const lab = labOf(r);
+    if (lab) {
+      if (blocks.has(lab.block) || !body.includes(shownLine(command))) continue;
+      const good = lab.outcome === "passed" && r.output_mismatch !== true;
+      blocks.set(lab.block, {
+        evidenceId: typeof r.id === "string" ? r.id : null, mode, command, lab,
+        expected: good && typeof r.stdout === "string" ? r.stdout : null, expectedFrom: good ? "lab" : null, expectedAt: good && typeof r.captured_at === "string" ? r.captured_at : null,
+      });
+      continue;
+    }
+    if (Number(r.exit_code) !== 0) continue;
     if (!body.includes(firstLine(command))) continue;
     const key = goldenKey(mode, command);
     // A recording whose output missed its expected output (KAN-125) is not a good output: it is never the golden one.
@@ -85,6 +140,10 @@ export function reverifyCommands(evidence: unknown, body: string, accepted: Acce
     // The recordings are in the order they ran: a later good one replaces the golden output (the latest good only).
     if (good) Object.assign(c, { evidenceId: typeof r.id === "string" ? r.id : c.evidenceId, expected: typeof r.stdout === "string" ? r.stdout : "", expectedFrom: "lab", expectedAt: at });
   }
+  const drafted = [...blocks.values()].sort((a, b) => a.lab.block - b.lab.block);
+  const passed = drafted.filter((c) => c.lab.outcome === "passed");
+  const needed = drafted.filter((c) => c.lab.outcome === "passed" || (c.lab.session && passed.some((p) => p.lab.session === c.lab.session && p.lab.block > c.lab.block)));
+  out.unshift(...needed);
   for (const c of out) {
     const a = accepted[goldenKey(c.mode, c.command)];
     if (a && typeof a.output === "string" && (!c.expectedAt || Date.parse(a.acceptedAt) > Date.parse(c.expectedAt))) Object.assign(c, { expected: a.output, expectedFrom: "accepted", expectedAt: a.acceptedAt });
@@ -239,6 +298,9 @@ const reportSchema = z.object({
         driftReason: z.string().max(1000).optional(),
         // the lab keeps at most 12 000 characters of stdout (seo-agent STDOUT_MAX)
         output: z.string().max(12_000).optional(),
+        // D-301: the block of the draft and its session, for a result from a recording with its recipe.
+        block: z.number().int().nullable().default(null),
+        session: z.string().max(40).nullable().default(null),
       }),
     )
     .max(50),
@@ -376,7 +438,7 @@ export async function brokenLivePosts(db?: Db): Promise<BrokenPost[]> {
   return rows.map((r) => {
     const results = evidenceOf(r.results);
     const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.outcome === "broken");
-    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? firstLine(first.command).slice(0, 120) : "" };
+    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? shownLine(first.command).slice(0, 120) : "" };
   });
 }
 
@@ -394,7 +456,7 @@ export async function driftLivePosts(db?: Db): Promise<DriftPost[]> {
   return rows.map((r) => {
     const results = evidenceOf(r.results);
     const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.drift);
-    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, drift: Number(r.drift) || 0, first: first ? firstLine(first.command).slice(0, 120) : "" };
+    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, drift: Number(r.drift) || 0, first: first ? shownLine(first.command).slice(0, 120) : "" };
   });
 }
 
