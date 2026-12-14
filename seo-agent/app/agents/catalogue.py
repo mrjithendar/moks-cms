@@ -373,7 +373,9 @@ _AGENTS: tuple[AgentSpec, ...] = (
             "(no blocker), revise or reject."
         ),
         expected_output="One JSON object: verdict, score, issues, unsupported_claims, summary.",
-        max_tokens=8192,
+        # D-253: a long draft's issue list (each with a quote and a fix) did not fit in 8,192 tokens, so every check
+        # came back "unverified". The long-output cap (CREW_LONG_OUTPUT_MAX_TOKENS) is the one the writer has.
+        long_output=True,
         postprocess=_reviewer,
     ),
     AgentSpec(
