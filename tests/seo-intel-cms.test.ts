@@ -477,8 +477,9 @@ describe("no automatic publishing", () => {
         .sort();
     // The calendar's Delete route; Topics → Delete goes through topic-lifecycle.ts deleteTopic.
     expect(importers(/editorial\/calendar-delete"|\.\/calendar-delete"/, CAL_DELETE)).toEqual(["src/app/api/admin/seo/calendar/[id]/route.ts"]);
-    // posts.ts calls back after a trash / restore / delete forever; Topics → Restore / Delete forever (the [id] route).
-    expect(importers(/editorial\/trash"|\.\/trash"/, TRASH)).toEqual(["src/app/api/admin/editorial/topics/[id]/route.ts", "src/lib/editorial/calendar-delete.ts", "src/lib/editorial/topic-lifecycle.ts", "src/lib/posts.ts"]);
+    // posts.ts calls back after a trash / restore / delete forever; Topics → Restore / Delete forever (the [id] route);
+    // topic-flows.ts deletes for good a never-drafted trashed topic a person adds again (KAN-115, D-278).
+    expect(importers(/editorial\/trash"|\.\/trash"/, TRASH)).toEqual(["src/app/api/admin/editorial/topics/[id]/route.ts", "src/lib/editorial/calendar-delete.ts", "src/lib/editorial/topic-flows.ts", "src/lib/editorial/topic-lifecycle.ts", "src/lib/posts.ts"]);
   });
 
   // D-210 (KAN-37): the admin MCP server's content area changes a post's metadata through updatePost, in the admin's

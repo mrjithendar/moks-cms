@@ -147,4 +147,27 @@ describe("MCP add_calendar_topic validates first (KAN-115)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ created: true, run_id: null });
   });
+
+  it("adds again a topic the person deleted: from the trash (never drafted) or deleted for good", async () => {
+    const add = (title: string) => cb("POST", "/mcp-calendar", { title, actor: "mcp:claude" });
+    const first = (await add("Testing Terraform for S3 and DynamoDB locally")).body as { topic: { id: string } };
+    const admin = { id: "admin", role: "admin" as const, label: "admin@example.com" };
+    await life.deleteTopic(first.topic.id, admin); // Topics → Delete: to the trash
+    expect((await topic(first.topic.id)).status).toBe("trashed");
+    const again = await add("Testing Terraform for S3 and DynamoDB locally");
+    expect(again.status).toBe(200);
+    const second = (again.body as { topic: { id: string } }).topic.id;
+    expect(second).not.toBe(first.topic.id);
+    expect((await topic(first.topic.id)).status).toBe("deleted"); // deleted for good first, kept as a record
+    expect((await topic(second)).status).toBe("new");
+
+    // Deleted for good, then added again.
+    const { deleteTopicForever } = await import("@/lib/editorial/trash");
+    await life.deleteTopic(second, admin);
+    await deleteTopicForever(second, admin);
+    const third = await add("Testing Terraform for S3 and DynamoDB locally");
+    expect(third.status).toBe(200);
+    expect(rowsOf(await db.execute(sql`select id from seo_topic_candidates where status = 'new'`))).toHaveLength(1);
+    expect((await db.select().from(schema.auditLog)).filter((a) => a.action === "editorial.topic.readded")).toHaveLength(2);
+  });
 });
