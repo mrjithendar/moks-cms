@@ -5,8 +5,8 @@ npm and Terraform/OpenTofu talk only to the cache.
   hash-locked file (`pip --require-hashes --only-binary=:all: --target /tmp/venvs/<set>`); "No module named X" for a
   set's module installs the set and runs the command once more.
 - Terraform/OpenTofu providers: when `init` says it cannot get a provider, the newest release for this architecture
-  is fetched from the cache into a filesystem mirror (TF_CLI_CONFIG_FILE) and the command runs once more. Version
-  constraints in the configuration are not read: an article pinning an older provider gets the newest.
+  is fetched from the cache into a filesystem mirror (TF_CLI_CONFIG_FILE) and the command runs once more. An exact pin
+  (`version = "3.7.2"`, read from init's "versions matching" line) is fetched as pinned; any other constraint gets the newest.
 - npm: NPM_CONFIG_REGISTRY points at the cache.
 - apt (D-256): APT_CONFIG points apt at the cache's apt mirror with lists and archives under the scratch folder. The
   pod runs as non-root on a read-only root, so dpkg cannot install: BASH_ENV defines an `apt-get`/`apt` function whose
@@ -40,8 +40,11 @@ SETS_DIR = Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets")
 NPM_TOOLS_DIR = Path(os.environ.get("LAB_NPM_TOOLS_DIR") or "/opt/lab-npm")
 _IMPORT_RE = re.compile(r"(?:^|[\s;(\"'])(?:import\s+([A-Za-z_][\w.]*)|from\s+([A-Za-z_][\w.]*)\s+import)")
 _NO_MODULE_RE = re.compile(r"No module named '([A-Za-z_][\w.]*)'")
-_PROVIDER_RE = re.compile(r"provider (?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+)")
+# `\s+`: Terraform wraps its error text, so "provider" and the address can be on different lines.
+_PROVIDER_RE = re.compile(r"provider\s+(?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+)")
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# "- Finding hashicorp/random versions matching \"3.7.2\"..." (stdout): an exact pin is fetched as pinned.
+_PIN_RE = re.compile(r"Finding (?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+) versions matching \"=?\s*(\d+\.\d+\.\d+)\"")
 
 
 def load_sets(sets_dir: Path = SETS_DIR) -> dict[str, tuple[str, ...]]:
@@ -118,6 +121,7 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
     """Environment that points pip, npm, Terraform/OpenTofu and apt at the cache."""
     cache = cache_url.rstrip("/")
     tf_mirror = scratch / "tf-mirror"
+    tf_mirror.mkdir(parents=True, exist_ok=True)  # an empty mirror says "no versions", not "lstat … no such file"
     rc = scratch / "terraformrc"
     if not rc.exists():
         rc.write_text(f'provider_installation {{\n  filesystem_mirror {{\n    path = "{tf_mirror}"\n  }}\n}}\n', encoding="utf-8")
@@ -327,6 +331,7 @@ class Packages:
             return False
         default_host = "registry.opentofu.org" if re.search(r"\btofu\b", command) else "registry.terraform.io"
         new = False
+        pins = {(h or default_host, n, t): v for h, n, t, v in _PIN_RE.findall(stderr)}
         for host, ns, typ in dict.fromkeys(_PROVIDER_RE.findall(stderr)):
             host = host or default_host
             key = f"{host}/{ns}/{typ}"
@@ -342,7 +347,10 @@ class Packages:
                     p.get("os") == "linux" and p.get("arch") == self.arch for p in v.get("platforms") or [])]
                 if not ok:
                     raise RuntimeError(f"no release for linux_{self.arch}")
-                ver = max(ok, key=lambda s: tuple(int(x) for x in s.split(".")))
+                pinned = pins.get((host, ns, typ))
+                if pinned and pinned not in ok:
+                    raise RuntimeError(f"version {pinned} has no release for linux_{self.arch}")
+                ver = pinned or max(ok, key=lambda s: tuple(int(x) for x in s.split(".")))
                 if (t := self._timeout(f"provider {key} {ver}", 300)) is None:
                     continue
                 with urllib.request.urlopen(f"{self.cache}/terraform/{key}/{ver}/linux_{self.arch}.zip", timeout=t) as r:  # noqa: S310

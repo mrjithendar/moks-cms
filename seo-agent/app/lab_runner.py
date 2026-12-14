@@ -176,7 +176,7 @@ def run_sandbox(
     again = bool(missing and pkgs.need_commands(missing)) or again
     if rc != 0:
         again = pkgs.need_modules(missing_modules(err)) or again
-        again = pkgs.need_providers(command, err) or again
+        again = pkgs.need_providers(command, out + "\n" + err) or again  # the pinned version is in stdout
     if again:
         rc, out, err = run()
     report = inst.report()

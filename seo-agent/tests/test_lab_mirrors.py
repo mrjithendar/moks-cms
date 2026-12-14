@@ -176,6 +176,32 @@ def test_init_that_cannot_get_a_provider_fetches_the_newest_one(tmp_path: Path) 
         srv.shutdown()
 
 
+def test_wrapped_init_error_and_an_exact_pin_fetch_the_pinned_provider(tmp_path: Path) -> None:
+    versions = {"versions": [{"version": v, "platforms": [{"os": "linux", "arch": "amd64"}]} for v in ("3.7.2", "3.8.0")]}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            body = json.dumps(versions).encode() if self.path.endswith("/versions") else b"zip:" + self.path.encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = Packages(f"http://127.0.0.1:{srv.server_address[1]}", "amd64", tmp_path)
+        # As a live `terraform init` printed it (2026-12-14): stdout names the pin, stderr wraps "provider" onto its own line.
+        out = '- Finding hashicorp/random versions matching "3.7.2"...\n'
+        err = "Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider\nhashicorp/random: cannot search /tmp/tf-mirror"
+        assert p.need_providers("cd tf && terraform init -input=false -no-color", out + "\n" + err) is True
+        assert p.installed == ["provider registry.terraform.io/hashicorp/random 3.7.2"]
+    finally:
+        srv.shutdown()
+
+
 def test_command_line_tools_come_from_locked_sets_and_npm_folders(tmp_path: Path) -> None:
     (tmp_path / "python-sets.toml").write_bytes((ROOT / "lab" / "python-sets.toml").read_bytes())  # laid out as in the image
     for lock in SETS.glob("*.txt"):
