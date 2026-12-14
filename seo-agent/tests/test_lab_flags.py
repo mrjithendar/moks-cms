@@ -89,7 +89,7 @@ async def test_each_kind_of_result_gets_its_own_flag(web: FakeWebApp) -> None:
 
 def test_the_writer_is_told_what_the_lab_cannot_verify() -> None:
     note = lab_tag_note()
-    assert "no container daemon, cloud credentials, Kubernetes cluster" in note and "can't verify in the lab" in note
+    assert "no container runtime, cloud credentials, Kubernetes cluster" in note and "can't verify in the lab" in note
 
 
 async def test_each_lab_result_is_counted_for_the_dashboards(web: FakeWebApp) -> None:

@@ -232,7 +232,7 @@ jobs:
           --cache-from "type=registry,ref=$LAB_IMAGE:buildcache-$ARCH"
           --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
-        run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner, app.execution.lab'"
+        run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner, app.execution.lab' && docker version && docker buildx version && ! docker run alpine"
       # Homebrew (D-263) the way a sandbox pod runs it: read-only root, only /tmp and /home/linuxbrew writable.
       - name: Smoke-test the lab image's Homebrew
         # The bottles-only rule (D-269): a source build is refused by the wrapper before brew starts.
@@ -677,7 +677,7 @@ jobs:
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           -f seo-agent/Dockerfile.lab -t "$LAB_IMAGE:$PR_TAG-$ARCH" seo-agent
       - name: Smoke-test the lab image
-        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner, app.execution.lab'"
+        run: docker run --rm "$LAB_IMAGE:$PR_TAG-$ARCH" /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner, app.execution.lab' && docker version && docker buildx version && ! docker run alpine"
       - name: Lab image size (fails only over the LAB_IMAGE_MAX_MB repository variable, if set)
         env:
           LAB_IMAGE_MAX_MB: ${{ vars.LAB_IMAGE_MAX_MB }}

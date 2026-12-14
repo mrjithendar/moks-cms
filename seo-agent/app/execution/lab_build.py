@@ -28,6 +28,11 @@ an image. Shape, tested on the cluster on 2026-12-13:
 
 Not covered: `kind`, `sam local` and `docker run` need a container runtime, not a builder; they stay "can't verify in
 the lab".
+
+D-279 (KAN-119): the docker/podman shim is on PATH in every sandbox run, not only in runs with the sidecar, so a
+writer's probe (`docker version`, `docker buildx version`) gets a truthful answer instead of 127 "command not found".
+A probe does not attach the sidecar (it needs no builder, and starting BuildKit for it costs a pod's worth of memory);
+a line that probes and builds (`docker buildx version && docker buildx build …`) gets it because it builds.
 """
 
 from __future__ import annotations
@@ -173,7 +178,7 @@ def docker_to_buildctl(argv: list[str]) -> list[str] | str:
         args = args[1:]
     else:
         sub = " ".join(args[:2]) or "(nothing)"
-        return f"`{sub}`: the lab has no container runtime, only an image builder (docker build); this can't be verified in the lab"
+        return f"`docker {sub}` is not available in the lab: it has no container runtime, only an image builder (docker build, docker buildx build); this can't be verified in the lab"
     context, dockerfile, opts = "", "", []
     i = 0
     while i < len(args):
@@ -214,16 +219,76 @@ def docker_to_buildctl(argv: list[str]) -> list[str] | str:
     return cmd + opts
 
 
+SHIM_VERSION = "lab-shim"  # what `docker version` answers: no Docker release is installed, only this stand-in
+
+
+def is_probe(argv: list[str]) -> bool:
+    """`docker version`, `docker --version`, `docker -v`, `docker buildx version`, `docker buildx --version`: a probe the
+    shim answers itself, without BuildKit (D-279)."""
+    a = [w for w in argv if w]
+    return a[:1] in (["version"], ["--version"], ["-v"]) or a[:2] in (["buildx", "version"], ["buildx", "--version"])
+
+
+def _buildctl_version() -> str:
+    import shutil
+    import subprocess
+
+    exe = shutil.which("buildctl")
+    if not exe:
+        return ""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=5, check=False)  # noqa: S603 - fixed argv
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (out.stdout or "").strip()
+
+
+def probe_answer(argv: list[str], buildkit_host: str, buildctl_version: str = "") -> str:
+    """The shim's truthful answer to a probe (D-279, KAN-119): it is a BuildKit-backed stand-in, not Docker, and says
+    whether this run has the BuildKit sidecar. A probe never attaches the sidecar: only a command that builds does."""
+    a = [w for w in argv if w]
+    builder = (
+        f"BuildKit sidecar attached at {buildkit_host}" + (f" ({buildctl_version})" if buildctl_version else "")
+        if buildkit_host
+        else "BuildKit sidecar not attached to this run: it is added when the command line builds (docker build, docker buildx build, buildctl build)"
+    )
+    if a[:1] == ["buildx"]:
+        return f"github.com/docker/buildx {SHIM_VERSION} (lab shim: `docker buildx build` runs as `buildctl build` on rootless BuildKit; {builder})"
+    if a[:1] in (["--version"], ["-v"]):
+        return f"Docker version {SHIM_VERSION} (lab shim backed by BuildKit, no Docker daemon)"
+    return "\n".join(
+        (
+            "Client: lab docker shim (not Docker)",
+            f" Version:  {SHIM_VERSION}",
+            " Builds:   docker build / docker buildx build (with --platform) run as buildctl build on rootless BuildKit",
+            " Missing:  docker run, compose, push, pull and every other subcommand (the lab has no container runtime)",
+            f" Builder:  {builder}",
+            "Server: none (no Docker daemon)",
+        )
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
-    """The shim: `docker`/`podman` on PATH in a lab run with the build sidecar."""
+    """The shim: `docker`/`podman` on PATH in every sandbox lab run (D-279; before it, only in runs with the sidecar).
+    Probes answer truthfully, builds go to the BuildKit sidecar, anything else exits non-zero and says why."""
     import os
     import sys
 
     argv = sys.argv[1:] if argv is None else argv
+    if is_probe(argv):
+        host = os.environ.get("BUILDKIT_HOST", "")
+        print(probe_answer(argv, host, _buildctl_version() if host else ""))
+        return 0
     out = docker_to_buildctl(argv)
     if isinstance(out, str):
-        print(out, file=sys.stderr)
+        print(f"lab: {out}", file=sys.stderr)
         return 125
+    if not os.environ.get("BUILDKIT_HOST"):
+        print("lab: docker build needs the lab's BuildKit sidecar, which this run does not have (it is off, or the command was not seen as a build)", file=sys.stderr)
+        return 125
+    ignored = [w for w in argv if w.split("=", 1)[0] in ("--load", "--push", "--output", "-o")]
+    if ignored:
+        print(f"lab: {', '.join(ignored)} ignored: the image is built and stays in BuildKit's cache; nothing is loaded or pushed", file=sys.stderr)
     os.execvp(out[0], out)  # noqa: S606 - buildctl from the pod's init container, args from the command line
     return 0
 

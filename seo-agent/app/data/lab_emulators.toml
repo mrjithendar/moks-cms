@@ -17,7 +17,8 @@
 # arguments; `command` replaces the image's entrypoint when set), `env` for the emulator, `writable` folders (each an
 # emptyDir), `ports` (the runner waits for the first; all listen inside the pod only: the lab pod admits no traffic
 # from outside), `lab_env` for the lab container, what selects it (`commands` a line runs, `patterns` in the command
-# text), and `check`, a bash line run in the lab image against it in CI.
+# text), `check`, a bash line run in the lab image against it in CI, and `example` (D-279), one command the writer is
+# shown with the emulator's env: it must select its own emulator (a test checks), by its words or `lab:emulators=name`.
 #
 # Every emulator answers on 127.0.0.1 inside the run's pod, starts clean and is gone when the run ends.
 # Checked live on 2026-12-14: all nine as sidecars of one lab pod, 9 of 9 checks passed (D-231).
@@ -38,6 +39,7 @@ lab_env = { AWS_ENDPOINT_URL = "http://127.0.0.1:5000", AWS_ACCESS_KEY_ID = "tes
 commands = ["aws"]
 patterns = ['\bboto3\b', '\bbotocore\b']
 check = "curl -sf -X PUT http://127.0.0.1:5000/lab-check && curl -sf http://127.0.0.1:5000/ | grep -q lab-check"
+example = '''aws --endpoint-url "$AWS_ENDPOINT_URL" s3 mb s3://demo && aws --endpoint-url "$AWS_ENDPOINT_URL" s3 ls'''
 
 [emulators.seaweedfs]
 about = "S3-compatible storage (stands in for MinIO, R2, Contabo and Hetzner object storage) via SeaweedFS"
@@ -53,6 +55,7 @@ lab_env = { AWS_ENDPOINT_URL_S3 = "http://127.0.0.1:8333", S3_ENDPOINT_URL = "ht
 commands = ["s5cmd"]
 patterns = []
 check = "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -qE '^(200|403)$'"
+example = '''curl -s -o /dev/null -w '%{http_code}\n' "$S3_ENDPOINT_URL/"  # lab:emulators=seaweedfs'''
 
 [emulators.azurite]
 about = "Azure Storage (Blob, Queue, Table) via Azurite"
@@ -69,6 +72,7 @@ lab_env = { AZURE_STORAGE_CONNECTION_STRING = "DefaultEndpointsProtocol=http;Acc
 commands = []
 patterns = ['\baz\s+storage\b', '\bazure\.storage\b', '\bazure-storage']
 check = "curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:10000/devstoreaccount1?comp=list' | grep -qE '^[234]'"
+example = '''python3 -c "import os; from azure.storage.blob import BlobServiceClient as B; print(B.from_connection_string(os.environ['AZURE_STORAGE_CONNECTION_STRING']).create_container('demo').container_name)"'''
 
 [emulators.fake-gcs]
 about = "Google Cloud Storage via fake-gcs-server"
@@ -84,6 +88,7 @@ lab_env = { STORAGE_EMULATOR_HOST = "http://127.0.0.1:4443", CLOUDSDK_API_ENDPOI
 commands = ["gsutil"]
 patterns = ['\bgcloud\s+storage\b', '\bgoogle\.cloud\s*(?:import\s+)?storage\b']
 check = "curl -sf http://127.0.0.1:4443/storage/v1/b"
+example = '''python3 -c "from google.cloud import storage; c = storage.Client(project='lab'); c.create_bucket('demo'); print([b.name for b in c.list_buckets()])"'''
 
 [emulators.postgres]
 about = "PostgreSQL 17"
@@ -99,6 +104,7 @@ lab_env = { PGHOST = "127.0.0.1", PGPORT = "5432", PGUSER = "postgres", PGPASSWO
 commands = ["psql", "pg_dump", "pg_restore", "pgbench", "pg_isready", "createdb", "dropdb"]
 patterns = ['\bpsycopg2?\b', '\basyncpg\b']
 check = "python3 -c \"import socket; s = socket.create_connection(('127.0.0.1', 5432), 2); s.sendall(bytes([0, 0, 0, 8, 4, 210, 22, 47])); assert s.recv(1) in (b'N', b'S')\""
+example = '''python3 -c "import psycopg; print(psycopg.connect().execute('select version()').fetchone()[0])"'''
 
 [emulators.valkey]
 about = "Valkey (Redis-compatible)"
@@ -114,6 +120,7 @@ lab_env = { REDIS_URL = "redis://127.0.0.1:6379/0", VALKEY_URL = "redis://127.0.
 commands = ["redis-cli", "valkey-cli"]
 patterns = ['\bimport\s+redis\b', '\bimport\s+valkey\b']
 check = "exec 3<>/dev/tcp/127.0.0.1/6379 && printf 'PING\\r\\n' >&3 && read -r -t 5 r <&3 && [[ $r == +PONG* ]]"
+example = '''python3 -c "import os; import redis; print(redis.from_url(os.environ['REDIS_URL']).ping())"'''
 
 [emulators.mailpit]
 about = "SMTP server and mailbox via Mailpit (SMTP 1025, API 8025)"
@@ -129,6 +136,7 @@ lab_env = { SMTP_HOST = "127.0.0.1", SMTP_PORT = "1025", MAILPIT_URL = "http://1
 commands = ["swaks", "sendmail", "mailx"]
 patterns = ['\bsmtplib\b']
 check = "curl -sf http://127.0.0.1:8025/api/v1/info"
+example = '''python3 -c "import os, smtplib; smtplib.SMTP(os.environ['SMTP_HOST'], int(os.environ['SMTP_PORT'])).sendmail('a@example.com', ['b@example.com'], 'Subject: hi')" && curl -s "$MAILPIT_URL/api/v1/messages" | jq .total'''
 
 [emulators.wiremock]
 about = "HTTP API mocks via WireMock (http://127.0.0.1:8089)"
@@ -144,6 +152,7 @@ lab_env = { WIREMOCK_URL = "http://127.0.0.1:8089" }
 commands = []
 patterns = ['__admin/mappings']
 check = "curl -sf http://127.0.0.1:8089/__admin/mappings"
+example = '''curl -s -X POST "$WIREMOCK_URL/__admin/mappings" -d '{"request": {"url": "/hi"}, "response": {"body": "hello"}}' && curl -s "$WIREMOCK_URL/hi"'''
 
 [emulators.toxiproxy]
 about = "Network faults (latency, timeouts, cut connections) via Toxiproxy"
@@ -159,3 +168,4 @@ lab_env = { TOXIPROXY_URL = "http://127.0.0.1:8474" }
 commands = ["toxiproxy-cli"]
 patterns = []
 check = "curl -sf http://127.0.0.1:8474/version"
+example = '''curl -s "$TOXIPROXY_URL/version"  # lab:emulators=toxiproxy'''
