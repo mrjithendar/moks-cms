@@ -10,6 +10,10 @@
 //     on an Oracle Cloud VM, k8s-deployments lab-us-proxy/), whatever proxy the client asked for or none; only the
 //     names in LAB_BROWSER_PROXY_BYPASS (default: the cluster's own names, so emulator pages stay direct) skip it.
 //     LAB_BROWSER_PROXY_REQUIRED=true refuses every context while no proxy is set, instead of going out directly;
+//   - Chromium runs without the ACCEPT_CH frame (D-288, KAN-114): Google's servers ask for client hints during the TLS
+//     handshake, Chromium then cancels the request to send it again with them, and through the proxy (whose password
+//     Playwright answers for the browser) the second request never left: google.com, youtube.com, go.dev and
+//     fonts.googleapis.com waited until the page timed out. Sites still get the hints from their Accept-CH header;
 //   - every page the browser opens, the first request to each other host, and every API request (page.request,
 //     context.request) are written to stdout as one JSON line each, so they reach Loki with the pod's logs.
 // A client connects to ws://<host>:3000/ with chromium.connect(); each connection gets a browser process of its own,
@@ -83,6 +87,19 @@ server.Browser.prototype.newContext = async function (progress, options) {
 };
 
 const playwrightServer = new remote.PlaywrightServer({ mode: 'default', path: '/', maxConnections: Infinity });
+
+// Added to Playwright's own --disable-features list rather than as a second switch, which would replace that list.
+// Checked here once: if a Playwright upgrade renames the method, the server stops instead of hanging on Google again.
+const chromium = playwrightServer._playwright.chromium;
+const innerDefaultArgs = chromium._innerDefaultArgs;
+chromium._innerDefaultArgs = function (...args) {
+  return innerDefaultArgs.apply(this, args).map(arg => arg.startsWith('--disable-features=') ? `${arg},AcceptCHFrame` : arg);
+};
+const disabled = chromium._innerDefaultArgs({ args: [], headless: true }).filter(arg => arg.startsWith('--disable-features='));
+if (typeof innerDefaultArgs !== 'function' || disabled.length !== 1 || !disabled[0].slice(19).split(',').includes('AcceptCHFrame')) {
+  log({ event: 'lab_browser_failed', error: 'could not add AcceptCHFrame to Chromium\'s --disable-features (D-288)' });
+  process.exit(1);
+}
 playwrightServer.listen(port, '0.0.0.0').then(endpoint => {
   log({ event: 'lab_browser_listening', endpoint, proxy: PROXY ? 'on' : 'off', proxy_required: PROXY_REQUIRED });
 }, error => {
