@@ -35,8 +35,9 @@ from ..execution.lab import (
 from ..execution.lab_emulators import describe as describe_emulators
 from ..execution.lab_emulators import enabled_names as enabled_emulator_names
 from ..execution.lab_emulators import parse_names as parse_emulator_names
+from ..execution.lab_emulators import select as select_emulators
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
-from ..execution.lab_pool import pool_for
+from ..execution.lab_pool import POOL, pool_for
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
@@ -416,6 +417,11 @@ class LabVerification:
             pool_wait = pool_wait_s(pool, getattr(st, "lab_pool_wake_s", 0) or 0)
             if "browser" in pool and (getattr(st, "lab_browser_max_parallel", 0) or 0) > 0:
                 pool_wait += start  # D-268: a run over the browser cap waits up to a start for a slot
+            # D-231: a run with sidecar emulators waits up to a start for an emulator slot (SEO_LAB_EMULATOR_MAX_RUNS).
+            if blk.mode == "sandbox" and (getattr(st, "lab_emulator_max_runs", 0) or 0) > 0:
+                tagged = [n for n in (getattr(blk, "emulators", ()) or ()) if n not in POOL]
+                if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0]:
+                    pool_wait += start
             async with httpx.AsyncClient(timeout=pool_wait + starts + start + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",

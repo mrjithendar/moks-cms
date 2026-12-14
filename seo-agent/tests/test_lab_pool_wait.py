@@ -72,3 +72,29 @@ async def test_the_flow_waits_for_the_pool_of_its_own_run(monkeypatch: pytest.Mo
     blk = SimpleNamespace(mode=mode, command=command, capture="none", emulators=())
     assert await flow._call_lab_manager(blk) == {"exit_code": 0}
     assert _Client.timeouts == [pool_wait + 180 * 2 + 180 + 45 + 20]
+
+
+@pytest.mark.parametrize(
+    ("command", "emulators", "max_runs", "extra"),
+    [
+        ("psql -c 'select 1'", (), 4, 180),  # a sidecar emulator under SEO_LAB_EMULATOR_MAX_RUNS: one more start
+        ("echo hi", ("postgres",), 4, 180),  # asked for in the emulators list
+        ("psql -c 'select 1'", (), 0, 0),  # no cap: no slot wait
+        ("echo hi", (), 4, 0),  # no emulator
+    ],
+)
+async def test_the_flow_waits_for_an_emulator_slot(monkeypatch: pytest.MonkeyPatch, command: str, emulators: tuple[str, ...], max_runs: int, extra: int) -> None:
+    import httpx
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+    _Client.timeouts = []
+    st = SimpleNamespace(
+        callback_token="", agent_token="t", lab_manager_url="http://agent", lab_start_timeout_s=180, lab_job_timeout_s=45,
+        lab_failover=(), lab_pool_emulators=(), lab_pool_wake_s=120, lab_emulator_max_runs=max_runs, lab_emulators=("postgres",),
+    )
+    flow = LabVerification()
+    flow.deps = SimpleNamespace(settings=st)
+    flow.state = SimpleNamespace(id="run-1")
+    blk = SimpleNamespace(mode="sandbox", command=command, capture="none", emulators=emulators)
+    assert await flow._call_lab_manager(blk) == {"exit_code": 0}
+    assert _Client.timeouts == [extra + 180 + 180 + 45 + 20]
