@@ -1,10 +1,10 @@
-# Input for lab/sets/torch.txt (torch, CPU-only build). A pyproject, not a .in file: only it can say that torch comes from the PyTorch
+# Input for lab/sets/torch.txt (torch, CPU-only build, and numpy: torch warns "Failed to initialize NumPy" without it). A pyproject, not a .in file: only it can say that torch comes from the PyTorch
 # CPU index (no CUDA libraries) and everything else from PyPI (explicit index, D-270). compile.sh locks it.
 [project]
 name = "lab-set-torch"
 version = "0"
 requires-python = ">=3.12"
-dependencies = ["torch"]
+dependencies = ["torch", "numpy"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }

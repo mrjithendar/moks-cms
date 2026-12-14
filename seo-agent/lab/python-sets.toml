@@ -45,9 +45,12 @@ modules = ["sklearn", "scipy"]
 modules = ["onnxruntime"]
 
 # torch is the CPU-only build from the PyTorch CPU index (`+cpu`; PyPI's Linux torch pulls ~3 GB of CUDA libraries).
-# Its input is lab/sets/torch/pyproject.toml, not a .in file; the cache serves torch from that index.
+# Its input is lab/sets/torch/pyproject.toml, not a .in file; the cache serves torch from that index. Its lock holds numpy
+# too: without it `import torch` prints "Failed to initialize NumPy". `carries`: `import torch, numpy` installs only this
+# set, not the data set as well.
 [sets.torch]
 modules = ["torch"]
+carries = ["numpy"]
 
 # Its lock holds its own torch (CPU), transformers, scikit-learn and scipy. `carries`: imports of those in the same
 # command install nothing more (`import sentence_transformers, torch` would otherwise add the torch set).
