@@ -18,10 +18,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY server.js ./
 
-# Downloads refused by Chromium's managed policy (DownloadRestrictions 3 = block all), in every folder a Linux Chromium
-# build reads: Chromium, Google Chrome and Chrome for Testing. server.js also makes every context refuse downloads.
-COPY policies.json /etc/chromium/policies/managed/lab.json
-COPY policies.json /etc/opt/chrome/policies/managed/lab.json
+# Downloads refused by Chromium's managed policy (DownloadRestrictions 3 = block all). Playwright's full Chromium is a
+# Chrome for Testing build and reads /etc/opt/chrome_for_testing/policies (checked by the workflow on both CPU types);
+# chrome-headless-shell, which a headless launch uses by default, reads no policy folder. So server.js is what refuses
+# downloads in every context; the policy covers a client that asks for channel "chromium".
 COPY policies.json /etc/opt/chrome_for_testing/policies/managed/lab.json
 
 # The image's own non-root user (pwuser), by number so Kubernetes can check runAsNonRoot. `adduser pwuser` after
