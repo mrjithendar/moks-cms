@@ -47,6 +47,13 @@ def test_a_sandbox_build_gets_rootless_buildkit_never_privileged() -> None:
     assert sc["runAsNonRoot"] is True and sc["capabilities"] == {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}
     assert bk["resources"]["limits"] == {"memory": "1Gi"}
     assert {"name": "build-state", "emptyDir": {"sizeLimit": "2Gi"}} in pod["volumes"]
+    # overlayfs, not the slow native copy: BuildKit runs in a state dir it owns with its own group, no setgid (D-271)
+    assert "--oci-worker-snapshotter=overlayfs" in bk["args"]
+    cmd = bk["command"]
+    assert cmd[:2] == ["sh", "-c"] and cmd[3] == "/home/user/.local/share/buildkit/state"
+    assert 'chgrp "$(id -g)" "$0"' in cmd[2] and 'chmod g-s "$0"' in cmd[2]
+    assert cmd[2].endswith('exec rootlesskit buildkitd --root "$0" "$@"')
+    assert {"name": "build-state", "mountPath": "/home/user/.local/share/buildkit"} in bk["volumeMounts"]
     lab = pod["containers"][0]
     env = {e["name"]: e.get("value") for e in lab["env"]}
     assert env["BUILDKIT_HOST"] == BUILDKIT_ADDR == "tcp://127.0.0.1:1234"
