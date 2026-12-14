@@ -140,6 +140,14 @@ describe("web search and official sites (D-191)", () => {
     expect(requests.map((r) => r.engine)).toEqual(["google", "bing", "google", "bing"]); // one result each: Bing asked too
   });
 
+  it("lets a run fetch the site its topic was created from, and only that run (D-303)", async () => {
+    // The KWOK topic came from a CNCF blog post; cncf.io is no documentation site, so the researcher could not read it.
+    const id = (await cal.createItemWithMeta({ title: "KWOK: Simulate Thousands of Nodes", category: "kubernetes" }, { source: "discovery", brief: { collection: "news", sources: [{ url: "https://www.cncf.io/blog/2026/12/10/kwok" }, { url: "/blog/own-article" }, { url: "http://plain.example.com/x" }] } }))!;
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by, calendar_ids) values (${RUN}, 'content_research_agent_flow', ${id}, 'running', 'manual', ${sql`array[${id}]::text[]`})`);
+    expect(await web.runTopicSourceHosts(RUN, db)).toEqual(["cncf.io"]); // https only; this site's paths left out
+    expect(await web.runTopicSourceHosts("22222222-2222-4333-8444-555555555555", db)).toEqual([]);
+  });
+
   it("counts only official pages found on the web towards the research minimum", async () => {
     await enable({ minSourcesNews: 2 });
     const id = (await cal.createItemWithMeta({ title: "GPT-6.3 Astra: What to Check Before You Switch", category: "ai" }, { source: "discovery", brief: { collection: "news", sources: [{ url: "https://openai.com/index/introducing-gpt-6-3-astra" }] } }))!;

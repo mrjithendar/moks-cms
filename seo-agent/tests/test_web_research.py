@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from app.flows.content_research import WEB_RULE, minimum_rule, researcher_spec, source_minimum, web_search_on
-from app.tools import WEB_TOOLS, ToolContext, build_tools
+from app.tools import WEB_TOOLS, ToolContext, build_tools, topic_source_hosts
 from tests.conftest import FakeWebApp
 
 ALLOW = ("kubernetes.io",)
@@ -40,6 +40,24 @@ async def test_a_search_opens_its_result_hosts_to_the_run_only(web: FakeWebApp) 
     assert 'name="documentation"' in page and "Available in the API today" in page
     assert ("fetch_docs", NEWS.rstrip("/") + "/", RUN) in web.calls and fetched == [NEWS]
     # A host no search returned stays closed.
+    assert "fetch_refused" in await ctx.fetch_allowlisted_docs("https://evil.example.net/")
+
+
+def test_topic_source_hosts_keep_https_hosts_only() -> None:
+    urls = ["https://www.cncf.io/blog/kwok", "https://cncf.io/other", "/blog/own-article", "http://plain.example.com/", "https://10.0.0.1/x", "not a url"]
+    assert topic_source_hosts(urls) == {"cncf.io"}
+
+
+async def test_the_topic_source_host_is_open_to_its_run_without_web_search(web: FakeWebApp) -> None:
+    """D-303: the article a news topic was created from (cncf.io for KWOK) is read, though it is no documentation site."""
+    post = "https://www.cncf.io/blog/2026/12/10/kwok"
+    web.docs[post] = "<main><h1>Who uses KWOK</h1><p>KWOK simulates nodes.</p></main>"
+    ctx = ToolContext(web, None, ALLOW, run_id=RUN)
+    assert "fetch_refused" in await ctx.fetch_allowlisted_docs(post)  # before: refused, as the KWOK run was
+    ctx.topic_hosts = topic_source_hosts([post])
+    page = await ctx.fetch_allowlisted_docs(post)
+    assert 'name="documentation"' in page and "KWOK simulates nodes" in page
+    assert ("fetch_docs", post, RUN) in web.calls  # with the run id, so the web app allows the host for this run only
     assert "fetch_refused" in await ctx.fetch_allowlisted_docs("https://evil.example.net/")
 
 

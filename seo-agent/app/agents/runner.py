@@ -52,7 +52,7 @@ from ..llm_gateway import GatewayError
 from ..narrate import count
 from ..runs import CURRENT_RUN_ID
 from ..skill_registry import runtime as skill_registry
-from ..tools import ToolContext, ToolError, data_block
+from ..tools import ToolContext, ToolError, data_block, topic_source_hosts
 from ..tracing import current_ids, span
 from .aliases import resolve_alias
 from .catalogue import AgentSpec, Seen, get_agent, norm, shape
@@ -336,6 +336,10 @@ async def _crew_attempt(spec: AgentSpec, inp: BaseModel, deps: AgentDeps, metere
         style=getattr(inp, "style_guide", "") or "",
         run_id=CURRENT_RUN_ID.get(),  # web_search records its searches for this flow run (D-191)
     )
+    # D-303: the researcher may read the article the topic was created from, whatever its site (only within a flow run,
+    # which the web app needs to allow the same host).
+    if ctx.run_id:
+        ctx.topic_hosts = topic_source_hosts(list(getattr(inp, "source_urls", None) or []))
     st = replace(deps.settings, crew_timeout_s=limit_s)  # this attempt's wall clock (run_crew) and per-agent time limit
     d = agent_def(spec, deps.settings, alias)
 
