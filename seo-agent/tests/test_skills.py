@@ -142,9 +142,10 @@ def test_selection_by_agent_crew_wildcard_tags_and_caps(caplog: pytest.LogCaptur
     assert [s.name for s in sk.select(big, "report", "analyst", frozenset())] == ["x", "y"]  # the per-agent character cap
 
 
-def test_skills_for_the_retired_editorial_researcher_and_writer_reach_their_successors() -> None:
+def test_skills_for_the_retired_editorial_agents_reach_their_successors() -> None:
     """D-284: "editorial.researcher" / "editorial.writer" (and "editorial.*") skills go to the Editorial Researcher and
-    Content Writer of the drafting flows, by their tags; the reviewer's and SEO editor's reach no run."""
+    Content Writer of the drafting flows, by their tags. D-286: the reviewer's go to the Editorial Quality Reviewer and
+    the SEO editor's to the SEO Strategist."""
     skills = sk.parse(
         [
             row("how-to", ["editorial.writer"], ["intent:how-to"]),
@@ -160,8 +161,30 @@ def test_skills_for_the_retired_editorial_researcher_and_writer_reach_their_succ
     assert names("writer", sk.editorial_tags({"intent": "how-to", "source": "ml", "calendarSource": "ml"})) == ["how-to", "cluster", "whole-old-crew"]
     assert names("writer", sk.editorial_tags({"source": "ask", "calendarSource": "ai"}, revise=True)) == ["reader", "whole-old-crew", "new-writer"]
     assert names("researcher", set()) == ["research", "whole-old-crew"]
-    assert names("quality_reviewer", {"source:ml"}) == [] and names("seo_strategist", {"source:ml", "queries:many"}) == []
+    assert names("quality_reviewer", {"task:quality-review"}) == ["whole-old-crew", "reviewer-only"]
+    assert names("seo_strategist", {"task:seo"}) == ["whole-old-crew"]
+    assert names("seo_strategist", {"source:ml", "queries:many"}) == ["cluster", "whole-old-crew"]
+    assert names("visual_auditor", {"source:ml"}) == []  # no successor: only its own skills
     assert [s.name for s in sk.select(skills, "optimization", "writer", frozenset({"source:ask"}))] == []
+
+
+def test_the_shipped_reviewer_and_seo_editor_defaults_reach_the_editorial_crew() -> None:
+    """KAN-135 (D-286): the defaults that name only the retired reviewer / SEO editor reach a run again."""
+    src = www(SKILLS_TS).read_text()
+    body = src[src.index("export const DEFAULT_SKILLS") : src.index("const DEFAULT_BY_NAME")]
+
+    def default(name: str) -> dict:
+        block = body[body.index(f'name: "{name}"') :]
+        block = block[: block.index("instructions:")]
+        agents = re.findall(r'"([^"]+)"', re.search(r"agents: \[([^\]]*)\]", block).group(1))
+        tags = re.findall(r'"([^"]+)"', re.search(r"tags: \[([^\]]*)\]", block).group(1))
+        return row(name, agents, tags)
+
+    skills = sk.parse([default(n) for n in ("technical-fact-check", "search-metadata", "search-cluster-coverage")])
+    names = lambda agent, tags: [s.name for s in sk.select(skills, "editorial_intelligence", agent, frozenset(tags))]  # noqa: E731
+    assert names("quality_reviewer", {"task:quality-review"}) == ["technical-fact-check"]
+    assert names("seo_strategist", {"task:seo"}) == ["search-metadata"]
+    assert sorted(names("seo_strategist", {"task:seo", "source:ml"})) == ["search-cluster-coverage", "search-metadata"]
 
 
 def test_malformed_rows_are_skipped_not_fatal() -> None:
