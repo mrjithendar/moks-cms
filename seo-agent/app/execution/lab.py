@@ -38,6 +38,7 @@ from .lab_emulators import lab_env as emulator_lab_env
 from .lab_emulators import select as select_emulators
 from .lab_emulators import sidecar as emulator_sidecar
 from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
+from .lab_qemu import arch_image, emulation_note, lab_image, other_arch
 
 if TYPE_CHECKING:
     from .kube import Kube
@@ -470,6 +471,7 @@ class LabManager:
         research_timeout_s: int = 0,
         starter: str | None = None,
         pod_ip: str | None = None,
+        arch_image: Callable[[str, str], Any] | None = None,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -506,6 +508,7 @@ class LabManager:
         self._pending: dict[str, _PendingLab] = {}
         self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
         self._good_image = ""  # the image digest of the last run that started
+        self._arch_image = arch_image  # KAN-110 tests: (image, arch) → that CPU type's build; None = the registry
         # Scale to zero (D-237, KAN-105): KEDA reads demand() through GET /internal/lab/demand and keeps a service at
         # one replica while a run needs it. tool_cache_wake_s > 0 = the cache may be at zero: wait (at most that long)
         # for its /healthz before the Job is created. 0 = the cache is always on: no wait.
@@ -767,7 +770,7 @@ class LabManager:
                 break
             if start.node and start.node not in avoid_nodes:
                 avoid_nodes.append(start.node)
-            image = ""
+            image, emulate = "", ""
             if layer == "node":
                 if not avoid_nodes:
                     tried.append("another node: skipped (the pod was never placed on a node)")
@@ -780,6 +783,19 @@ class LabManager:
                     continue
                 avoid_arch = failed_arch
                 label = f"the other CPU type (not {failed_arch})"
+            elif layer == "qemu":  # KAN-110: the other CPU type's build on a node of this type, under qemu (binfmt)
+                host = self._node_arch.get(start.node or "", "")
+                guest = other_arch(host)
+                if not guest:
+                    tried.append("the other CPU type under qemu: skipped (the failed node's CPU type is not known yet)")
+                    continue
+                try:
+                    image = await (self._arch_image or arch_image)(lab_image(template, self.build), guest)
+                except Exception as e:
+                    tried.append(f"the other CPU type under qemu: skipped (no {guest} lab image: {str(e)[:150]})")
+                    continue
+                emulate = f"{guest} on {host}"
+                label = f"the other CPU type under qemu ({emulate})"
             else:  # digest
                 if not self._good_image or self._good_image == start.image_id:
                     tried.append("the previous good lab image: skipped (none recorded yet)" if not self._good_image else "the previous good lab image: skipped (it is the one that failed)")
@@ -787,7 +803,12 @@ class LabManager:
                 image = self._good_image
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
             log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
-            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags)
+            # qemu: any node of the host's CPU type, the failed one too ("same node"); never a real node of the guest's.
+            result, start = await self._attempt(
+                template, mode, command, capture, run_hint, avoid_nodes=() if emulate else tuple(avoid_nodes),
+                avoid_arch=emulate.split(" ", 1)[0] if emulate else avoid_arch if layer != "node" else "",
+                image=image, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags, emulate=emulate,
+            )
             tried.append(f"{label}: {'started' if not result.get('not_started') else 'did not start'}")
             if not result.get("not_started"):
                 result["failover"] = [label]
@@ -798,7 +819,7 @@ class LabManager:
     async def _attempt(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str,
         *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "", chosen: list[Emulator] | None = None,
-        pool_fallbacks: frozenset[str] = frozenset(), pool_tags: tuple[str, ...] = (),
+        pool_fallbacks: frozenset[str] = frozenset(), pool_tags: tuple[str, ...] = (), emulate: str = "",
     ) -> tuple[dict[str, Any], PodStart]:
         chosen = chosen or []
         job_id = secrets.token_hex(6)
@@ -861,10 +882,13 @@ class LabManager:
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
             node, arch = str(result.pop("node", "") or start.node), str(result.pop("arch", "") or "")
-            if node and arch in ("amd64", "arm64"):
-                self._node_arch[node] = arch
-            if start.image_id and "@sha256:" in start.image_id:
-                self._good_image = start.image_id
+            if emulate:  # KAN-110: the runner saw the guest's CPU type, not the node's, and its image is the guest's build
+                result["emulation"] = emulation_note(*emulate.split(" on ", 1))
+            else:
+                if node and arch in ("amd64", "arm64"):
+                    self._node_arch[node] = arch
+                if start.image_id and "@sha256:" in start.image_id:
+                    self._good_image = start.image_id
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
@@ -954,7 +978,7 @@ class LabManager:
 
 
 
-FAILOVER_LAYERS = ("node", "arch", "digest")
+FAILOVER_LAYERS = ("node", "arch", "digest", "qemu")
 _PULL_FAILED = ("ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull")
 
 

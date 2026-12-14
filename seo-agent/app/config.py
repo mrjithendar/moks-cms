@@ -253,7 +253,9 @@ class Settings:
     # the same as lab_job_timeout_s. A new lab image is pulled once per node: 636 MB took 97 s on 2026-12-13 (KAN-92).
     lab_start_timeout_s: int = 0
     # D-233: what to try, in order, when a lab pod does not start: "node" (another node), "arch" (a node of the other
-    # CPU type), "digest" (the image of the last run that started). Empty = no failover. Each layer is tried once.
+    # CPU type), "digest" (the image of the last run that started), "qemu" (KAN-110: the other CPU type's build of the
+    # lab image on a node of this type, under qemu; needs k8s-deployments' binfmt DaemonSet). Empty = no failover. Each
+    # layer is tried once. A run under qemu has the same time limit as any other (SEO_LAB_JOB_TIMEOUT_SECONDS).
     lab_failover: tuple[str, ...] = ()
     # D-237 (KAN-105): > 0 = the tool cache may be scaled to zero; wait up to this long for it before a lab Job.
     lab_tool_cache_wake_s: int = 0
@@ -529,7 +531,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_job_timeout_s=max(5, min(180, _int("SEO_LAB_JOB_TIMEOUT_SECONDS", Settings.lab_job_timeout_s, env))),
         lab_start_timeout_s=max(0, _int("SEO_LAB_START_TIMEOUT_SECONDS", Settings.lab_start_timeout_s, env)),
         lab_tool_cache_wake_s=max(0, _int("SEO_LAB_TOOL_CACHE_WAKE_SECONDS", Settings.lab_tool_cache_wake_s, env)),
-        lab_failover=tuple(x for x in (p.strip().lower() for p in env.get("SEO_LAB_FAILOVER", "").split(",")) if x in ("node", "arch", "digest")),
+        lab_failover=tuple(x for x in (p.strip().lower() for p in env.get("SEO_LAB_FAILOVER", "").split(",")) if x in ("node", "arch", "digest", "qemu")),
         lab_pool_emulators=_pool_emulators(env.get("SEO_LAB_POOL_EMULATORS", "")),
         lab_pool_wake_s=max(0, _int("SEO_LAB_POOL_WAKE_SECONDS", Settings.lab_pool_wake_s, env)),
         lab_job_ttl_s=max(10, min(600, _int("SEO_LAB_JOB_TTL_SECONDS", Settings.lab_job_ttl_s, env))),

@@ -261,7 +261,9 @@ class LabVerification:
                 # D-233: the lab pod ran on the other CPU type or an older lab image: not what a reader runs.
                 if rc == 0:
                     LAB_VERIFIED_WITH.labels("failover").inc()
-                flags.append({"claim": blk.command[:200], "reason": f"Verified after a lab failover, on {'; '.join(map(str, res['failover']))[:200]}", "severity": "warning"})
+                # KAN-110: a run under qemu says so ("ran under qemu emulation (arm64 on amd64)").
+                emulation = f"; {res['emulation']}" if res.get("emulation") else ""
+                flags.append({"claim": blk.command[:200], "reason": f"Verified after a lab failover, on {'; '.join(map(str, res['failover']))[:200]}{emulation}", "severity": "warning"})
             if res.get("fallbacks"):
                 # D-225: a fallback ran in the listed tool's place. The command may pass, but not with what the article names.
                 if rc == 0:

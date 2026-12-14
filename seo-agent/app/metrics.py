@@ -79,7 +79,7 @@ LAB_SERVICE_WAKE = Histogram(
 # `tool` only names a tool on app/data/lab_tools.toml (lab_tool_label), never a command a draft made up.
 LAB_COMMAND_OUTCOMES = {"verified", "failed", "cant_verify", "refused", "missing_tool", "read_only", "emulator_unavailable", "not_started", "timed_out", "lab_unavailable"}
 LAB_WARNING_KINDS = {"failover", "fallback", "emulator", "version_differs"}
-LAB_FAILOVER_LAYERS = {"node", "arch", "digest", "other"}
+LAB_FAILOVER_LAYERS = {"node", "arch", "digest", "qemu", "other"}
 LAB_COMMANDS = Counter("seo_lab_commands_total", "Shell commands the lab fact-check handled, by outcome (D-230).", ["outcome"], registry=REGISTRY)
 LAB_VERIFIED_WITH = Counter("seo_lab_verified_with_total", "Lab passes that carry a warning, by kind: failover, fallback, emulator, version_differs.", ["kind"], registry=REGISTRY)
 LAB_TOOL_INSTALLS = Counter("seo_lab_tool_installs_total", "Tools lab runs installed from the tool cache (D-225), by tool and outcome (installed, failed).", ["tool", "outcome"], registry=REGISTRY)
@@ -158,6 +158,8 @@ def lab_tool_label(name: str) -> str:
 
 def lab_failover_layer(label: str) -> str:
     """lab.py's failover label ("another node (not …)", "the other CPU type (…)", "the previous good lab image (…)") → layer."""
+    if label.startswith("the other CPU type under qemu"):  # KAN-110
+        return "qemu"
     return "node" if label.startswith("another node") else "arch" if label.startswith("the other CPU type") else "digest" if label.startswith("the previous good lab image") else "other"
 
 
