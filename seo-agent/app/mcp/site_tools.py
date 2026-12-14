@@ -3,7 +3,9 @@
 Scopes (a grant keeps the scopes it was given; a client connected before D-210 connects again to get these):
 - content:read  list_posts, get_post
 - content:write update_post_metadata, mark_draft_flag_fixed: only for posts that are not live (a draft, in review, or
-                scheduled for later), only at the version the client read (409 otherwise), each returning admin_url
+                scheduled for later), only at the version the client read (409 otherwise), each returning admin_url;
+                improve_calendar_item (KAN-120): the Calendar → Improve button (improveCalendarDraft), refused for
+                published and trashed items, 10 per 10 minutes, returning review_url
 - cms:read      get_backup_status, list_settings_groups, get_settings (secrets never), list_media_jobs
 - cms:write     purge_cache (the admin bar's "purge this page", for a few paths)
 - users:read    list_users (no email addresses, no password or session data)
@@ -13,7 +15,7 @@ client's token, and the web app checks that grant's scopes and that its user is 
 this server's word for either.
 
 What no tool here can do, on purpose (tests/test_mcp.py, the static boundary test, covers this module): publish,
-schedule, approve, roll back or submit; edit a live post; trash or delete anything; create, invite, delete or ban a
+schedule, approve, roll back or submit; edit a live post or improve a published or trashed calendar item; trash or delete anything; create, invite, delete or ban a
 user or change a role; change a setting, a credential, an integration, the MCP servers or their guards; start or
 restore a backup.
 
@@ -35,16 +37,22 @@ from ..tools import redact
 from ..webapp import WebAppError
 from .common import Guard, guarded
 
-CONTENT_ADMIN_TOOLS = ("list_posts", "get_post", "update_post_metadata", "mark_draft_flag_fixed")
+CONTENT_ADMIN_TOOLS = ("list_posts", "get_post", "update_post_metadata", "mark_draft_flag_fixed", "improve_calendar_item")
 CMS_ADMIN_TOOLS = ("get_backup_status", "list_settings_groups", "get_settings", "list_media_jobs", "purge_cache")
 USER_ADMIN_TOOLS = ("list_users",)
 SITE_ADMIN_TOOLS = (*CONTENT_ADMIN_TOOLS, *CMS_ADMIN_TOOLS, *USER_ADMIN_TOOLS)
-SITE_WRITE_TOOLS = ("update_post_metadata", "mark_draft_flag_fixed", "purge_cache")
+SITE_WRITE_TOOLS = ("update_post_metadata", "mark_draft_flag_fixed", "improve_calendar_item", "purge_cache")
+# The Calendar → Improve button's limit (moks-cms IMPROVE_RATE): the web app enforces it per admin, shared with the button;
+# this server counts it per token as well.
+IMPROVE_LIMIT = (10, 600.0)
 
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 # A metadata save needs the version it was read at, so repeating it is refused (409), never applied twice.
 EDIT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 # Purging cached pages loses nothing: the next visit renders them again. Cloudflare is outside this server.
+# Improve starts paid research and writing and replaces the draft awaiting review: not idempotent, not destructive (the
+# earlier draft is kept as superseded and nothing goes live).
+IMPROVE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 PURGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
 PostId = Annotated[str, Field(min_length=36, max_length=36)]
@@ -57,8 +65,9 @@ AGENT = "agent."
 
 
 def _refused(e: WebAppError) -> ContentError | None:
-    """The web app's refusals a client can act on (invalid, scope, not found, live post, version) in its own words."""
-    return ContentError(e.message) if e.status in (400, 403, 404, 409) else None
+    """The web app's refusals a client can act on (invalid, scope, not found, live post, version, rate limit) in its own
+    words."""
+    return ContentError(e.message) if e.status in (400, 403, 404, 409, 429) else None
 
 
 def _text(v: Any, cap: int = 4000) -> Any:
@@ -176,6 +185,22 @@ def register_site(mcp: FastMCP, c: Any, guard: Guard, grant: Callable[[], str]) 
             raise ContentError("give either message or incomplete=true")
         body: dict[str, Any] = {"version": version, **({"incomplete": True} if incomplete else {"message": message})}
         return await ask(web.mcp_mark_draft_flag_fixed, post_id, body)
+
+    @mcp.tool(name="improve_calendar_item", title="Improve a calendar item's draft", annotations=IMPROVE)
+    @guarded(guard, "improve_calendar_item", scope="content:write")
+    async def improve_calendar_item(
+        item_id: Annotated[str, Field(min_length=36, max_length=36, description="A calendar item id from list_calendar.")],
+        comments: Annotated[str | None, Field(max_length=1500, description="What to change, kept on the item like the Calendar's Improve comments.")] = None,
+    ) -> dict[str, Any]:
+        """Improve (regenerate) a calendar item's draft: the Calendar page's Improve button. The item is researched again
+        with your comments and the writer revises its current draft; a scheduled post is held back until a person
+        schedules it again. Refused for published items, items in the trash, Git articles and items without a draft.
+        Nothing is approved or published: the answer has draft_id, run_id and review_url, where a person reviews the new
+        draft. Limited to 10 calls per 10 minutes."""
+        body: dict[str, Any] = {}
+        if comments and comments.strip():
+            body["comments"] = comments.strip()
+        return await ask(web.mcp_improve_calendar_item, item_id, body)
 
     # --- cms:read -------------------------------------------------------------------------------------------------
 

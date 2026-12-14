@@ -9,6 +9,15 @@ import { freshDb } from "./db-helpers";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+// KAN-120: improve_calendar_item goes through the Calendar button's improveCalendarDraft; the agent is not running here.
+const improveCalls: { id: string; actor: { id: string | null; label: string }; instructions: string | null }[] = [];
+vi.mock("@/lib/seo-agent/orchestrate", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  improveCalendarDraft: async (id: string, actor: { id: string | null; label: string }, instructions: string | null) => {
+    improveCalls.push({ id, actor, instructions });
+    return { orchestrator: "crewai", draftId: "22222222-2222-4222-8222-222222222222", runId: "run-1", flow: "content_research_agent_flow", unscheduled: false };
+  },
+}));
 
 const { handleCallback } = await import("@/lib/seo-agent/internal-server");
 const mcp = await import("@/lib/seo-agent/callbacks-mcp");
@@ -205,6 +214,43 @@ describe("users", () => {
   });
 });
 
+describe("improve a calendar item (KAN-120)", () => {
+  beforeEach(() => {
+    improveCalls.length = 0;
+  });
+
+  it("goes through improveCalendarDraft as the admin via MCP, audit-logs seo.calendar.improve and answers with review_url", async () => {
+    const id = (await cal.createItemWithMeta({ title: "A calendar item to improve" }, { source: "manual", brief: {} }))!;
+    const r = await cb("POST", `/mcp-content/calendar/${id}/improve`, { comments: "Verify every command in the lab." });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ started: true, calendar_id: id, draft_id: "22222222-2222-4222-8222-222222222222", review_url: "https://jithendar.com/admin/review/22222222-2222-4222-8222-222222222222" });
+    expect(improveCalls).toEqual([{ id, actor: expect.objectContaining({ id: "admin", label: "Admin Person via MCP (Claude)" }), instructions: "Verify every command in the lab." }]);
+    const [a] = rowsOf<{ action: string; target: string; detail: Record<string, unknown> }>(await db.execute(sql`select action, target, detail from audit_log where action = 'seo.calendar.improve'`));
+    expect(a).toMatchObject({ target: id, detail: { via: "mcp", instructions: "Verify every command in the lab.", draftId: "22222222-2222-4222-8222-222222222222" } });
+  });
+
+  it("needs content:write, refuses published, trashed and unknown items, and other fields", async () => {
+    const id = (await cal.createItemWithMeta({ title: "A calendar item to improve" }, { source: "manual", brief: {} }))!;
+    const readOnly = await newGrant(["seo:read", "content:read"]);
+    expect(await cb("POST", `/mcp-content/calendar/${id}/improve`, {}, readOnly)).toMatchObject({ status: 403, body: { code: "insufficient_scope" } });
+    expect((await cb("POST", `/mcp-content/calendar/${id}/improve`, { comments: "x", status: "published" })).status).toBe(400);
+    expect((await cb("POST", "/mcp-content/calendar/not-a-uuid/improve", {})).status).toBe(404);
+    expect((await cb("POST", "/mcp-content/calendar/11111111-1111-4111-8111-111111111111/improve", {})).status).toBe(404);
+    await db.execute(sql`update seo_editorial_calendar set trashed_at = now() where id = ${id}`);
+    expect(await cb("POST", `/mcp-content/calendar/${id}/improve`, {})).toMatchObject({ status: 409, body: { code: "trashed" } });
+    await db.execute(sql`update seo_editorial_calendar set trashed_at = null, status = 'published' where id = ${id}`);
+    expect(await cb("POST", `/mcp-content/calendar/${id}/improve`, {})).toMatchObject({ status: 409, body: { code: "published" } });
+    expect(improveCalls).toEqual([]);
+  });
+
+  it("shares the button's limit: 10 per 10 minutes per admin", async () => {
+    const id = (await cal.createItemWithMeta({ title: "A calendar item to improve" }, { source: "manual", brief: {} }))!;
+    for (let i = 0; i < mcp.IMPROVE_RATE.max; i++) expect((await cb("POST", `/mcp-content/calendar/${id}/improve`, {})).status).toBe(200);
+    expect(await cb("POST", `/mcp-content/calendar/${id}/improve`, {})).toMatchObject({ status: 429 });
+    expect(improveCalls).toHaveLength(mcp.IMPROVE_RATE.max);
+  });
+});
+
 describe("the boundary, statically", () => {
   const src = fs.readFileSync(path.join(process.cwd(), "src/lib/seo-agent/callbacks-mcp.ts"), "utf8");
   const server = fs.readFileSync(path.join(process.cwd(), "src/lib/seo-agent/internal-server.ts"), "utf8");
@@ -229,6 +275,7 @@ describe("the boundary, statically", () => {
       "GET /mcp-content/post",
       "POST /mcp-content/posts/([^/]+)/metadata",
       "POST /mcp-content/posts/([^/]+)/draft-flags",
+      "POST /mcp-content/calendar/([^/]+)/improve",
       "GET /mcp-cms/backup",
       "GET /mcp-cms/settings",
       "GET /mcp-cms/settings/([a-z_]+)",

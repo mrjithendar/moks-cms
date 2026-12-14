@@ -137,6 +137,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["GET", /^\/mcp-content\/post$/, async (_m, _b, q, h) => (await import("./callbacks-mcp")).mcpGetPost(q, h)],
   ["POST", /^\/mcp-content\/posts\/([^/]+)\/metadata$/, async (m, b, _q, h) => (await import("./callbacks-mcp")).mcpUpdatePostMetadata(m[1]!, b, h)],
   ["POST", /^\/mcp-content\/posts\/([^/]+)\/draft-flags$/, async (m, b, _q, h) => (await import("./callbacks-mcp")).mcpMarkDraftFlagFixed(m[1]!, b, h)],
+  ["POST", /^\/mcp-content\/calendar\/([^/]+)\/improve$/, async (m, b, _q, h) => (await import("./callbacks-mcp")).mcpImproveCalendarItem(m[1]!, b, h)],
   ["GET", /^\/mcp-cms\/backup$/, async (_m, _b, _q, h) => (await import("./callbacks-mcp")).mcpBackupStatus(h)],
   ["GET", /^\/mcp-cms\/settings$/, async (_m, _b, _q, h) => (await import("./callbacks-mcp")).mcpListSettingsGroups(h)],
   ["GET", /^\/mcp-cms\/settings\/([a-z_]+)$/, async (m, _b, _q, h) => (await import("./callbacks-mcp")).mcpGetSettings(m[1]!, h)],

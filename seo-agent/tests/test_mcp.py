@@ -107,7 +107,7 @@ def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
         site_calls |= {a for a in web_calls if a.startswith("mcp_")}
         strs = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in ("approve", "publish_flow")}
         assert not strs, f
-    assert site_calls == {"mcp_posts", "mcp_post", "mcp_update_post_metadata", "mcp_mark_draft_flag_fixed", "mcp_backup_status", "mcp_settings_groups", "mcp_settings", "mcp_media_jobs", "mcp_purge_cache", "mcp_users"}, site_calls
+    assert site_calls == {"mcp_posts", "mcp_post", "mcp_update_post_metadata", "mcp_mark_draft_flag_fixed", "mcp_improve_calendar_item", "mcp_backup_status", "mcp_settings_groups", "mcp_settings", "mcp_media_jobs", "mcp_purge_cache", "mcp_users"}, site_calls
 
 
 async def test_kickoff_publish_flow_from_mcp_is_rejected(llm, web) -> None:
@@ -455,6 +455,8 @@ async def test_calendar_writes_need_the_flows_scope_and_reading_needs_only_read(
 
 DRAFT_POST = "d" * 8 + "-0000-4000-8000-" + "0" * 12
 LIVE_POST = "e" * 8 + "-0000-4000-8000-" + "0" * 12
+CAL_ITEM = "c" * 8 + "-0000-4000-8000-" + "0" * 12
+PUBLISHED_ITEM = "f" * 8 + "-0000-4000-8000-" + "0" * 12
 SITE_SCOPES = ["seo:read", "content:read", "content:write", "cms:read", "cms:write", "users:read"]
 
 
@@ -477,6 +479,7 @@ async def test_site_tools_need_their_scope_each(llm, web) -> None:
         "get_post": {"post_id": DRAFT_POST},
         "update_post_metadata": {"post_id": DRAFT_POST, "version": 3, "title": "A new title"},
         "mark_draft_flag_fixed": {"post_id": DRAFT_POST, "version": 3, "message": "Unsourced claim"},
+        "improve_calendar_item": {"item_id": CAL_ITEM},
         "get_backup_status": {},
         "list_settings_groups": {},
         "get_settings": {"group": "editorial"},
@@ -497,7 +500,28 @@ async def test_site_tools_need_their_scope_each(llm, web) -> None:
             r = await s.call_tool(name, calls[name])
             assert r.isError and "insufficient_scope" in r.content[0].text, name
         assert not (await s.call_tool("list_posts", {})).isError
-    assert not [k for k, *_ in web.site_calls if k in ("metadata", "flag", "purge")]
+    assert not [k for k, *_ in web.site_calls if k in ("metadata", "flag", "improve", "purge")]
+
+
+async def test_improve_calendar_item_goes_to_the_web_app_with_the_grant_and_is_limited(llm, web) -> None:
+    """KAN-120: the Calendar → Improve button over MCP. The web app runs improveCalendarDraft and refuses published or
+    trashed items; this server sends the grant, returns review_url and counts 10 calls per 10 minutes per token."""
+    _c, app, audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        assert set(tools["improve_calendar_item"].inputSchema["properties"]) == {"item_id", "comments"}
+        r = payload(await s.call_tool("improve_calendar_item", {"item_id": CAL_ITEM, "comments": "  Verify the commands.  "}))
+        assert r["review_url"].endswith("/admin/review/22222222-2222-4222-8222-222222222222") and r["draft_id"]
+        refused = await s.call_tool("improve_calendar_item", {"item_id": PUBLISHED_ITEM})
+        assert refused.isError and "published" in refused.content[0].text
+        for _ in range(8):
+            assert not (await s.call_tool("improve_calendar_item", {"item_id": CAL_ITEM})).isError
+        limited = await s.call_tool("improve_calendar_item", {"item_id": CAL_ITEM})
+        assert limited.isError and "limited to 10 calls per 10 minutes" in limited.content[0].text
+    sent = [p for k, _g, p in web.site_calls if k == "improve"]
+    assert sent[0] == {"id": CAL_ITEM, "comments": "Verify the commands."} and sent[2] == {"id": CAL_ITEM}
+    assert len(sent) == 10 and all(g == "grant-1" for k, g, _p in web.site_calls if k == "improve")
+    assert [e["status"] for e in audit.rows if e["tool"] == "improve_calendar_item"][-1] == "rate_limited"
 
 
 async def test_content_tools_read_and_change_a_draft_and_mark_text_untrusted(llm, web) -> None:
