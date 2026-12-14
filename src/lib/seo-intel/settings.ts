@@ -181,7 +181,7 @@ const settingsSchema = z.object({
        * KAN-133: a draft's links are checked this many at a time (HEAD requests from the draft check). The default, 1,
        * is how the weekly check has always fetched: one URL after another. Each request uses the crawler's timeout.
        */
-      draftConcurrency: num(1, 20),
+      draftConcurrency: num(1, 5),
     }),
   }),
   /** v2 Phase 3: compliant search-engine submission (docs/seo/SUBMISSION.md). Kill switch: SEO_SUBMISSION_ENABLED. */
