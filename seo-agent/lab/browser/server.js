@@ -3,7 +3,7 @@
 // trusted to each client:
 //   - every browser context refuses downloads (acceptDownloads "deny"), whatever the client asked for; Chromium's
 //     managed policy (DownloadRestrictions 3, see the Dockerfile) refuses them too;
-//   - a context the client gives no locale gets US English (D-274, LAB_BROWSER_LOCALE, default en-US): navigator.language
+//   - a context the client gives no locale gets US English (D-275, LAB_BROWSER_LOCALE, default en-US): navigator.language
 //     and the Accept-Language header. The pod's internet address is in Germany (Contabo), so without it sites that
 //     pick the language from the request show German; a client that sets its own locale keeps it;
 //   - every page the browser opens, the first request to each other host, and every API request (page.request,

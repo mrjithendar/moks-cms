@@ -6,7 +6,7 @@
   said what a lab run was for. Owner, 2026-12-14: "lab pod is not showing any logs. Check and enable logs and traces.
   Logs should make it clear what the lab run is for and what is happening in it."
 - **Decision: pod logs.** `lab_runner.RunLog` writes one JSON line per step to stdout (Loki), each with a plain-English
-  `msg`, `lab_run_id`, the Job name, `trace_id` and `span_id`: `lab_run_started` (mode, purpose, run hint, what the run
+  `msg`, `lab_run_id`, the pod name (`pod`), `trace_id` and `span_id`: `lab_run_started` (mode, purpose, run hint, what the run
   was given and why: emulator sidecars, the shared pool, the build sidecar), `lab_install` per install attempt (what,
   from the tool cache, attempt, seconds, ok or the reason), `lab_command_started` / `lab_command_finished` (exit code,
   seconds, timed out, output sizes only), `lab_command_retry`, `lab_emulators_ready`, `lab_emulator_fallback`,
@@ -22,8 +22,9 @@
   Existing event names (`lab_ready`, `lab_unavailable`, `lab_leftovers_*`, the flow's `lab_verified`, `lab_off`, …) are
   unchanged. The `httpx` and `httpcore` loggers are set to WARNING unless `LOG_LEVEL=DEBUG`; pod polls were never
   logged by the lab code itself.
-- **Decision: traces.** One `lab.run` span per run (`lab.research` for research), whose parent is the caller's W3C
-  `traceparent` header (the flow's `lab_verify` and `call_lab_research` now send it), with `lab.mode`, `lab.run_id`,
+- **Decision: traces.** One `lab.run` span per run (`lab.research` for research), under the HTTP server's span,
+  which continues the caller's W3C `traceparent` header (the header itself is the parent only when there is no server
+  span) (the flow's `lab_verify` and `call_lab_research` now send it), with `lab.mode`, `lab.run_id`,
   `lab.purpose`, `lab.exit_code`, `lab.verdict`, `lab.install_seconds`, `lab.command_seconds`, `lab.node`,
   `lab.failover_layer`. Each pod attempt is a `lab.attempt` child, and its `traceparent` goes into the pod as
   `TRACEPARENT`. The pod's steps (`lab.install`, `lab.command`, `lab.emulators`, `lab.research`) come back with the

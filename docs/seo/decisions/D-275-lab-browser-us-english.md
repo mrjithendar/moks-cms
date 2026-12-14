@@ -1,4 +1,4 @@
-## D-274 Lab browser: US English by default (KAN-111, 2026-12-14)
+## D-275 Lab browser: US English by default (KAN-111, 2026-12-14)
 
 - **Why.** The lab browser reaches the internet from the Contabo nodes, which are in Germany. A context with no locale
   took Chromium's default, and sites that choose the language from the request showed German: a screenshot of

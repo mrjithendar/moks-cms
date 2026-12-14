@@ -1,7 +1,7 @@
 'use strict';
 // Smoke test for the lab's browser image (D-259), run by .github/workflows/lab-browser-image.yml in a second container
 // beside the server: no internet needed. Checks a screenshot, that two connections share no cookies, that a
-// download is refused even when the client asks to accept downloads, and that pages default to US English (D-274)
+// download is refused even when the client asks to accept downloads, and that pages default to US English (D-275)
 // unless the client sets its own locale.
 const http = require('http');
 const { chromium } = require('playwright-core');

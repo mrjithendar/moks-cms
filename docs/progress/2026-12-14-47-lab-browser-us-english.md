@@ -1,4 +1,4 @@
-## Lab browser: US English by default (D-274, KAN-111, 2026-12-14)
+## Lab browser: US English by default (D-275, KAN-111, 2026-12-14)
 
 - `server.js`: contexts without a locale get `LAB_BROWSER_LOCALE` (default `en-US`); a client's own locale wins.
 - `smoke.js` checks `navigator.language`, `Accept-Language` and that a client's `de-DE` is kept.

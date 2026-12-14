@@ -118,6 +118,14 @@ def record_steps(steps: Any, floor_ns: int, *, now_ns: int | None = None) -> int
     return n
 
 
+def _parent(traceparent: str | None) -> str | None:
+    """The caller's traceparent, only when no span is current: the HTTP server's own span (FastAPI instrumentation)
+    already continues it, and lab.run belongs under that span, not beside it."""
+    from opentelemetry import trace
+
+    return None if trace.get_current_span().get_span_context().is_valid else traceparent
+
+
 def _verdict(res: dict[str, Any]) -> str:
     if res.get("not_started"):
         return "did not start"
@@ -787,7 +795,7 @@ class LabManager:
         started = time.monotonic()
         token = _RUN.set(run)
         try:
-            with span("lab.run", {"lab.mode": mode, "lab.run_id": run["run_id"], "lab.purpose": purpose, "lab.capture": capture}, parent=traceparent):
+            with span("lab.run", {"lab.mode": mode, "lab.run_id": run["run_id"], "lab.purpose": purpose, "lab.capture": capture}, parent=_parent(traceparent)):
                 shown = redact_terminal_output(command).replace("\n", " ")[:200]
                 _ev(
                     logging.INFO, "lab_run_started",
@@ -1140,7 +1148,7 @@ class LabManager:
         token = _RUN.set(run)
         started = time.monotonic()
         try:
-            with span("lab.research", {"lab.mode": "research", "lab.run_id": run["run_id"], "lab.purpose": run["purpose"]}, parent=traceparent):
+            with span("lab.research", {"lab.mode": "research", "lab.run_id": run["run_id"], "lab.purpose": run["purpose"]}, parent=_parent(traceparent)):
                 _ev(logging.INFO, "lab_research_started", f"lab run started: {run['purpose']}", mode="research", purpose=run["purpose"], question_chars=len(question))
                 out = await self._research_job(question=question, run_id=run_id, run_hint=run_hint, run=run)
                 secs = round(time.monotonic() - started, 2)
