@@ -1,4 +1,4 @@
-"""GET /internal/lab/settings (D-265, KAN-108): the lab's tools, packages, cache, emulators and settings, read-only."""
+"""GET /internal/lab/settings (D-266, KAN-108): the lab's tools, packages, cache, emulators and settings, read-only."""
 
 from __future__ import annotations
 
