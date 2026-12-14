@@ -1,4 +1,4 @@
-## Lab browser: Google pages load through the proxy (D-288, KAN-114, 2026-12-14)
+## Lab browser: Google pages load through the proxy (D-297, KAN-114, 2026-12-14)
 
 - Cause found with the k8s-deployments diagnose capture and Chromium's network log: Google's ACCEPT_CH frame makes
   Chromium cancel and resend the request, and through the proxy the resend never left.
