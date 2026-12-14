@@ -419,7 +419,7 @@ def add_linuxbrew_volume(pod_spec: dict[str, Any]) -> None:
     vols = pod_spec.setdefault("volumes", [])
     if any(v.get("name") == "linuxbrew" for v in vols):
         return
-    tmp = next((v for v in vols if v.get("name") == "tmp"), {})
+    tmp: dict[str, Any] = next((v for v in vols if v.get("name") == "tmp"), {})
     size = (tmp.get("emptyDir") or {}).get("sizeLimit")
     vols.append({"name": "linuxbrew", "emptyDir": {"sizeLimit": size} if size else {}})
     for c in pod_spec.get("containers") or []:

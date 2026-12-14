@@ -66,6 +66,9 @@ function Cache({ cache }: { cache: LabSettings["cache"] }) {
             {onVolume} of {files.length} files on its volume, {inR2} copied to R2. Mirrors on: {m.mirrors ? (m.mirrors.length ? m.mirrors.join(", ") : "none") : "not reported by this cache's version"}.
             {skipped.length > 0 && <> Skipped now: {skipped.map(([k, why]) => `${k} (${why})`).join("; ")}.</>}
           </p>
+          <p className="mb-3 text-xs text-fg-subtle">
+            With its mirror on, a run can also install Ubuntu packages (apt) and Homebrew formulae through the cache, besides the Python sets and npm tools listed above.
+          </p>
           {files.length > 0 && (
             <details>
               <summary className="cursor-pointer text-sm text-fg">Files ({files.length})</summary>
@@ -122,7 +125,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
           ))}
         </Table>
         <p className="mt-3 text-xs text-fg-subtle">
-          Also in the image: {tools.base_commands.join(", ")}. <code>python3</code> imports {tools.python_modules.join(", ") || "nothing extra"}.
+          Also in the image, from its Ubuntu packages: {tools.base_commands.join(", ")}. <code>python3</code> imports {tools.python_modules.join(", ") || "nothing extra"}.
         </p>
       </Part>
       <Part id="lab-python-sets" title={`Python sets (${sets.items.length})`} source={<Code>{sets.source}</Code>}>
