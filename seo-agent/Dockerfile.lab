@@ -100,6 +100,8 @@ COPY app/execution/lab_session.py /srv/app/execution/lab_session.py
 COPY app/execution/lab_qemu.py /srv/app/execution/lab_qemu.py
 # lab.py's block markers (KAN-125, D-290); stdlib only.
 COPY app/execution/lab_markers.py /srv/app/execution/lab_markers.py
+# lab.py's per-run vCluster (KAN-130, D-302); stdlib only at import time.
+COPY app/execution/lab_vcluster.py /srv/app/execution/lab_vcluster.py
 # The docker/podman shim (D-239): builds go to the BuildKit sidecar. D-279: on PATH in every run (last, after the image's
 # own tools), so `docker version` / `docker buildx version` answer that this is a BuildKit-backed shim instead of 127.
 COPY app/execution/lab_build.py /srv/app/execution/lab_build.py
