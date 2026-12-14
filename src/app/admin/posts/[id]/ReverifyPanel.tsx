@@ -3,9 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/form";
-import type { ReverifyStatus } from "@/lib/editorial/reverify";
+import type { ReverifyResult, ReverifyStatus } from "@/lib/editorial/reverify";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "");
+
+/** A command's first line as readers see it: KAN-126's session tags (`# lab:session=…`) are not in the article. */
+export function readerLine(command: string): string {
+  const tag = /^[ \t]*#[ \t]*lab:(?:session|background|wait|export)\b/;
+  return command.split("\n").filter((l) => !tag.test(l)).map((l) => l.replace(/[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$/, "").trim()).find(Boolean) ?? "";
+}
+
+/** Where a result ran: its mode, and since D-299 its block and session. */
+export function where(r: Pick<ReverifyResult, "mode" | "block" | "session">): string {
+  return [r.mode, r.block != null ? `block ${r.block}` : "", r.session ? `session ${r.session}` : ""].filter(Boolean).join(", ");
+}
 
 /** The line that says where the post's re-verification is. Pure, so it is tested without rendering. */
 export function reverifyLine(s: ReverifyStatus): string {
@@ -63,7 +74,7 @@ export function ReverifyPanel({ postId, status }: { postId: string; status: Reve
         <ul className="mt-2 list-disc space-y-1 pl-5">
           {failures.map((f, i) => (
             <li key={i} className="[overflow-wrap:anywhere]">
-              <code>{f.command.split("\n")[0]!.slice(0, 200)}</code> ({f.mode}): {f.reason.slice(0, 400)}
+              <code>{readerLine(f.command).slice(0, 200)}</code> ({where(f)}): {f.reason.slice(0, 400)}
             </li>
           ))}
         </ul>

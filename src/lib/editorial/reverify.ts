@@ -13,8 +13,10 @@ import type { Actor } from "../posts";
  * runs the stored commands in the lab exactly as they passed, and reports each one here.
  *
  * - **Which commands.** The lab recordings of the post's latest calendar draft (`seo_drafts.document.lab_evidence`,
- *   D-202): the `verify` ones (the article's marked commands, not the writer's capture_output calls) that exited 0,
- *   once per mode and command, and only while the command is still in the live post's text (an edit may remove it).
+ *   D-202): the `verify` ones (the article's marked commands, not the writer's capture_output calls) that passed,
+ *   and only while the command is still in the live post's text (an edit may remove it). Since D-299 (KAN-138) a
+ *   recording says which block it was, its session and markers, so the flow runs a session's blocks together again,
+ *   as the draft lab did; older recordings (exit 0, once per mode and command) run one at a time.
  * - **When.** The schedule `reverify-published-posts` starts the flow every hour; the flow asks `/editorial/reverify/next`.
  *   A post is due a week after its last check (never checked: due now). One due post is handed out per slot, and the slots
  *   are a week split over the posts with commands, so 84 such posts get one every 2 hours. A person's Re-verify request
@@ -27,32 +29,80 @@ import type { Actor } from "../posts";
 export const REVERIFY_FLOW = "reverify_published_flow";
 export const REVERIFY_WEEK_MS = 7 * 24 * 3600 * 1000;
 
-export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string };
-export type ReverifyResult = { evidenceId: string | null; mode: string; command: string; outcome: "passed" | "broken" | "unchecked"; reason: string; exitCode: number | null };
+/**
+ * D-299 (KAN-138): how the draft lab ran a block, kept on its recording since D-299 (seo-agent lab_verify.py
+ * `recording_recipe`): its place among the draft's marked blocks, its `# lab:session=NAME`, its fence's lab attributes
+ * (KAN-125 markers), expected output, the draft's hidden setup and teardown, and the block's outcome there. Passed to
+ * the flow as it is; the flow rebuilds the blocks from it and runs a session's blocks together again.
+ */
+export type ReverifyLab = { block: number; session: string | null; outcome?: string } & Record<string, unknown>;
+export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string; lab?: ReverifyLab };
+export type ReverifyResult = {
+  evidenceId: string | null;
+  mode: string;
+  command: string;
+  outcome: "passed" | "broken" | "unchecked";
+  reason: string;
+  exitCode: number | null;
+  block?: number | null;
+  session?: string | null;
+};
 export type Verdict = "passed" | "broken" | "unchecked";
 
 const firstLine = (command: string) => command.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
+/** KAN-126's session tags, which the published article does not have (seo-agent lab_session.py strip_session_tags). */
+const TAG_LINE = /^[ \t]*#[ \t]*lab:(?:session|background|wait|export)\b.*$/;
+const TAG_TRAILING = /[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$/;
+
+/** The first line of a command as readers see it: session tags left out. */
+export function shownLine(command: string): string {
+  return command.split("\n").filter((l) => !TAG_LINE.test(l)).map((l) => l.replace(TAG_TRAILING, "").trim()).find(Boolean) ?? "";
+}
+
+function labOf(r: Record<string, unknown>): ReverifyLab | null {
+  const lab = r.lab;
+  if (!lab || typeof lab !== "object" || Array.isArray(lab)) return null;
+  const l = lab as Record<string, unknown>;
+  if (!Number.isInteger(l.block)) return null;
+  return { ...l, block: l.block as number, session: typeof l.session === "string" && l.session ? l.session : null };
+}
+
 /**
- * The commands to run again: the draft's `verify` recordings that exited 0, once per mode and command, still in the
- * post's text. Pure.
+ * The commands to run again. Pure.
+ *
+ * - Recordings since D-299 (with `lab`): each block that passed the draft lab, and every block of its session before it
+ *   (the shell it needs), once per block, in block order, while its first line is still in the post's text.
+ * - Older recordings: the `verify` recordings that exited 0, once per mode and command, still in the post's text; the
+ *   flow runs them one at a time, as before D-299.
  */
 export function reverifyCommands(evidence: unknown, body: string): ReverifyCommand[] {
   const list = Array.isArray(evidence) ? evidence : [];
   const seen = new Set<string>();
   const out: ReverifyCommand[] = [];
+  const drafted: (ReverifyCommand & { lab: ReverifyLab })[] = [];
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     const r = e as Record<string, unknown>;
     const mode = r.mode === "k3s-ro" ? "k3s-ro" : r.mode === "sandbox" ? "sandbox" : null;
     const command = typeof r.command === "string" ? r.command.trim() : "";
-    if (r.via !== "verify" || Number(r.exit_code) !== 0 || !mode || !command) continue;
+    if (r.via !== "verify" || !mode || !command) continue;
+    const lab = labOf(r);
+    const evidenceId = typeof r.id === "string" ? r.id : null;
+    if (lab) {
+      if (!seen.has(`block\0${lab.block}`) && body.includes(shownLine(command))) drafted.push({ evidenceId, mode, command, lab });
+      seen.add(`block\0${lab.block}`);
+      continue;
+    }
+    if (Number(r.exit_code) !== 0) continue;
     const key = `${mode}\0${command}`;
     if (seen.has(key) || !body.includes(firstLine(command))) continue;
     seen.add(key);
-    out.push({ evidenceId: typeof r.id === "string" ? r.id : null, mode, command });
+    out.push({ evidenceId, mode, command });
   }
-  return out;
+  const passed = drafted.filter((c) => c.lab.outcome === "passed");
+  const needed = drafted.filter((c) => c.lab.outcome === "passed" || (c.lab.session && passed.some((p) => p.lab.session === c.lab.session && p.lab.block > c.lab.block)));
+  return [...needed.sort((a, b) => a.lab.block - b.lab.block), ...out];
 }
 
 /** "35 min", "1 h 48 min", "2 days 3 h". */
@@ -192,6 +242,9 @@ const reportSchema = z.object({
         outcome: z.enum(["passed", "broken", "unchecked"]),
         reason: z.string().max(1000).default(""),
         exitCode: z.number().int().nullable().default(null),
+        // D-299: the block of the draft and its session, for a result from a recording with its recipe.
+        block: z.number().int().nullable().default(null),
+        session: z.string().max(40).nullable().default(null),
       }),
     )
     .max(50),
@@ -323,6 +376,6 @@ export async function brokenLivePosts(db?: Db): Promise<BrokenPost[]> {
   return rows.map((r) => {
     const results = evidenceOf(r.results);
     const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.outcome === "broken");
-    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? firstLine(first.command).slice(0, 120) : "" };
+    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? shownLine(first.command).slice(0, 120) : "" };
   });
 }

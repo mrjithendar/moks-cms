@@ -18,7 +18,7 @@ vi.mock("server-only", () => ({}));
 
 const rv = await import("@/lib/editorial/reverify");
 const { attentionRows, NeedsAttention } = await import("@/components/editorial/NeedsAttention");
-const { reverifyLine } = await import("@/app/admin/posts/[id]/ReverifyPanel");
+const { reverifyLine, readerLine, where } = await import("@/app/admin/posts/[id]/ReverifyPanel");
 
 let db: Db;
 beforeEach(async () => {
@@ -59,6 +59,27 @@ describe("which commands run again", () => {
       ["k3s-ro", "kubectl get certificate -A"],
     ]);
     expect(rv.reverifyCommands("nope", BODY)).toEqual([]);
+  });
+
+  it("since D-299: a session's blocks with their recipe, in block order, with the blocks a passing one needs (KAN-138)", () => {
+    const body = "```bash\nmkdir app && cd app\nexport NAME=lab\n```\n\n```bash\nfalse-ish step\n```\n\n```bash\necho \"hi $NAME\"\n```\n\n```bash\nhelm lint .\n```\n";
+    const lab = (block: number, session: string | null, outcome: string) => ({ block, session, outcome, lang: "bash", attrs: 'verify="sandbox"', expect: null, setup: [], teardown: [] });
+    const evidence = [
+      ev('# lab:session=demo\necho "hi $NAME"', { id: "ev_3", lab: lab(3, "demo", "passed") }),
+      ev("# lab:session=demo\nmkdir app && cd app\nexport NAME=lab", { id: "ev_1", lab: lab(1, "demo", "output_mismatch") }), // needed by block 3
+      ev("false-ish step  # lab:session=other", { id: "ev_2", exit_code: 1, lab: lab(2, "other", "failed") }), // its session has no passing block after it
+      ev("helm lint .", { id: "ev_4", exit_code: 2, lab: lab(4, null, "passed") }), // should_fail: passed with exit 2
+      ev("helm lint .", { id: "ev_4b", lab: lab(4, null, "passed") }), // the same block twice: once
+      ev("kubectl get ns", { id: "ev_5", lab: lab(5, null, "passed") }), // no longer in the post
+    ];
+    const got = rv.reverifyCommands(evidence, body);
+    expect(got.map((c) => [c.evidenceId, c.lab?.block, c.lab?.session])).toEqual([
+      ["ev_1", 1, "demo"],
+      ["ev_3", 3, "demo"],
+      ["ev_4", 4, null],
+    ]);
+    expect(got[0]!.lab).toMatchObject({ attrs: 'verify="sandbox"', setup: [] });
+    expect(rv.shownLine("# lab:session=demo\necho hi  # lab:export=X=(\\w+)")).toBe("echo hi");
   });
 });
 
@@ -123,6 +144,17 @@ describe("the flow's callbacks", () => {
     await rv.reverifyReportCallback({ runId: "run-3", postId, results: results.map((r) => ({ ...r, outcome: "passed" })) });
     expect(await row(postId)).toMatchObject({ verdict: "passed", broken: 0, broken_since: null });
     expect(await rv.brokenLivePosts(db)).toEqual([]);
+  });
+
+  it("keeps each result's block and session, and Needs attention shows the line readers see (D-299)", async () => {
+    const postId = await livePost("Session post", [ev("cmctl version --client", { lab: { block: 1, session: "s", outcome: "passed" } })]);
+    await rv.reverifyNextCallback({ runId: "run-s" });
+    const results = [{ evidenceId: "ev_1", mode: "sandbox", command: "# lab:session=s\ncmctl version --client", outcome: "broken", reason: "exit 1", exitCode: 1, block: 1, session: "s" }];
+    expect(await rv.reverifyReportCallback({ runId: "run-s", postId, results })).toMatchObject({ verdict: "broken" });
+    expect((await rv.reverifyForPost(postId, db))!.results[0]).toMatchObject({ block: 1, session: "s" });
+    expect(await rv.brokenLivePosts(db)).toEqual([expect.objectContaining({ id: postId, first: "cmctl version --client" })]);
+    expect(where({ mode: "sandbox", block: 1, session: "s" })).toBe("sandbox, block 1, session s");
+    expect(readerLine("# lab:session=s\ncmctl version --client")).toBe("cmctl version --client");
   });
 
   it("lets go of a post whose run ended without a report", async () => {
