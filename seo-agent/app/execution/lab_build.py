@@ -19,6 +19,12 @@ an image. Shape, tested on the cluster on 2026-12-13:
   registry mirror (D-267, app/tool_mirrors_registry.py): when the run has a tool cache, the init container also writes
   a buildkitd.toml naming the cache as the plain-HTTP mirror of docker.io, ghcr.io, quay.io, gcr.io and
   registry.k8s.io, and BuildKit starts with `--config` on it. A `FROM` from another registry still fails.
+- Snapshotter overlayfs, named outright (D-271). The pod's fsGroup makes the state emptyDir setgid with a group that
+  rootlesskit's user namespace does not map, and the kernel refuses an overlay mount on such directories ("permission
+  denied"); BuildKit's auto choice then fell back to `native`, which copies every layer (python:3.12-slim 66 s,
+  node:22-slim 119 s, past the 50 s command limit). So the container first makes its own state directory inside the
+  volume with its own group and no setgid, and runs BuildKit there with `--oci-worker-snapshotter=overlayfs`: same
+  builds 7 s and 10 s. Named, not auto, so a broken overlay stops the sidecar instead of quietly going slow.
 
 Not covered: `kind`, `sam local` and `docker run` need a container runtime, not a builder; they stay "can't verify in
 the lab".
@@ -44,6 +50,11 @@ LAB_CONTAINER = "lab"
 
 MIRRORED_REGISTRIES = ("docker.io", "ghcr.io", "quay.io", "gcr.io", "registry.k8s.io")  # app/tool_mirrors_registry.py
 CONFIG_FILE = f"{BUILD_BIN}/buildkitd.toml"
+STATE_MOUNT = "/home/user/.local/share/buildkit"  # the build-state emptyDir
+STATE_ROOT = f"{STATE_MOUNT}/state"  # BuildKit's --root: made by uid 1000 with its own group, no setgid (D-271)
+# The image's entrypoint is `rootlesskit buildkitd`; this runs it the same way after preparing STATE_ROOT. $0 is the
+# directory, "$@" the buildkitd flags.
+_BUILDKITD_CMD = 'mkdir -p "$0" && chgrp "$(id -g)" "$0" && chmod g-s "$0" && exec rootlesskit buildkitd --root "$0" "$@"'
 
 _BUILDERS = {"docker", "podman", "buildctl"}
 _VALUE_OPTS = {"-f", "--file", "--build-arg", "--target", "--platform", "-t", "--tag", "--label", "--cache-from", "--cache-to", "--output", "-o", "--progress", "--network", "--secret", "--ssh"}
@@ -108,7 +119,14 @@ def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar, tool_cach
             "name": "buildkitd",
             "image": sidecar.image,
             "restartPolicy": "Always",
-            "args": ["--addr", BUILDKIT_ADDR, "--oci-worker-no-process-sandbox", *(["--config", CONFIG_FILE] if toml else [])],
+            "command": ["sh", "-c", _BUILDKITD_CMD, STATE_ROOT],
+            "args": [
+                "--addr",
+                BUILDKIT_ADDR,
+                "--oci-worker-no-process-sandbox",
+                "--oci-worker-snapshotter=overlayfs",
+                *(["--config", CONFIG_FILE] if toml else []),
+            ],
             # Tested on the cluster 2026-12-14 (KAN-100): rootlesskit's newuidmap needs its file capabilities, so
             # privilege escalation stays allowed and SETUID/SETGID stay in the bounding set; a read-only root breaks
             # rootlesskit's state directory. Everything else is dropped.
@@ -125,7 +143,7 @@ def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar, tool_cach
             "startupProbe": {"exec": {"command": ["buildctl", "--addr", BUILDKIT_ADDR, "debug", "workers"]}, "periodSeconds": 1, "failureThreshold": 60},
             "resources": {"limits": limits},
             "volumeMounts": [
-                {"name": "build-state", "mountPath": "/home/user/.local/share/buildkit"},
+                {"name": "build-state", "mountPath": STATE_MOUNT},
                 *([{"name": "build-bin", "mountPath": BUILD_BIN, "readOnly": True}] if toml else []),
             ],
         }
