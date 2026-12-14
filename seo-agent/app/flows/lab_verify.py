@@ -407,6 +407,13 @@ class LabVerification:
         st = self.deps.settings
         token = lab_run_token(st.callback_token) or st.agent_token
         headers = {"Authorization": f"Bearer {token}"} if token else {}
+        # D-274: the lab run's span joins this flow step's trace, and its logs say what the run is for.
+        from .. import tracing
+
+        tracing.inject(headers)
+        what = f"command block {blk.index}" if getattr(blk, "full_match", "") else "a capture_output call"
+        draft = getattr(self.state, "draft_id", "") or ""
+        purpose = f"{what}{f' of draft {draft}' if draft else ''} in flow run {self.state.id}"[:200]
         try:
             # One start wait per try: the first and each failover layer (D-233), plus the installs' own time, which
             # is the start time too (D-254).
@@ -426,7 +433,7 @@ class LabVerification:
             async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "emulators": list(getattr(blk, "emulators", ()) or ())},
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ())},
                     headers=headers,
                 )
         except httpx.HTTPError as e:

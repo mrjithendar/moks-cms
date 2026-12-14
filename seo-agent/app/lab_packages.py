@@ -35,6 +35,7 @@ import time
 import tomllib
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from app.execution.lab_tools import InstallClock
@@ -283,6 +284,13 @@ class Packages:
         self.errors: list[str] = []
         self._done: set[str] = set()
         self.clock: InstallClock | None = None  # the installs' own time (D-254); run_sandbox sets it
+        # D-274: told about every install as it ends (what, ok, seconds, attempt, reason), for the pod's own log lines.
+        self.on_install: Callable[[str, bool, float, int, str], None] | None = None
+
+    def _note(self, what: str, ok: bool, t0: float, attempt: int = 1) -> None:
+        """Tell on_install how one install ended; a failure's reason is the error it just recorded."""
+        if self.on_install is not None:
+            self.on_install(what, ok, time.monotonic() - t0, attempt, "" if ok else (self.errors[-1] if self.errors else "failed"))
 
     def _timeout(self, what: str, cap: float) -> float | None:
         """The time `what` may take: what is left of the install time, at most `cap`. None (and an error) when the
@@ -330,6 +338,7 @@ class Packages:
         return self._npm_ci(tool)
 
     def _npm_ci(self, tool: str) -> bool:
+        t0 = time.monotonic()
         target = self.scratch / "npm" / tool
         target.mkdir(parents=True, exist_ok=True)
         for f in ("package.json", "package-lock.json"):
@@ -340,13 +349,16 @@ class Packages:
             int(os.environ.get("LAB_NPM_TOOL_TIMEOUT_SECONDS") or 600), cwd=target, env=env,
         )
         if p is None:
+            self._note(f"npm tool {tool}", False, t0)
             return False
         if p.returncode == 0:
             self.installed.append(f"npm tool {tool}")
             self.npm_bins.append(str(target / "node_modules" / ".bin"))
             self.npm_paths.append(str(target / "node_modules"))
+            self._note(f"npm tool {tool}", True, t0)
             return True
         self.errors.append(f"npm tool {tool}: {(p.stderr or p.stdout).strip()[-300:]}")
+        self._note(f"npm tool {tool}", False, t0)
         return False
 
     def need_brew(self, formulae: list[str]) -> bool:
@@ -362,16 +374,22 @@ class Packages:
         attempts = max(1, int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1))
         wait_s = max(0.0, float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0))
         for n in range(attempts):
+            t0 = time.monotonic()
             p = self._run(what, [self.brew, "install", *todo], float(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 600), cwd=self.scratch, env=env)
             if p is None:  # out of install time: the error says so
+                self._note(what, False, t0, n + 1)
                 return False
             if p.returncode == 0:
                 self.installed += [f"brew {f}" for f in todo]
+                self._note(what, True, t0, n + 1)
                 return True
             out = (p.stderr or p.stdout).strip()
             if "(D-269)" in out or "No available formula" in out or n + 1 == attempts:
                 self.errors.append(f"{what}: {out[-300:]}")
+                self._note(what, False, t0, n + 1)
                 return False
+            if self.on_install is not None:
+                self.on_install(what, False, time.monotonic() - t0, n + 1, f"{out[-200:]} (trying again)")
             if wait_s:
                 time.sleep(wait_s)
         return False
@@ -392,6 +410,7 @@ class Packages:
             if name in self._done:
                 continue
             self._done.add(name)
+            t0 = time.monotonic()
             target = self.scratch / "venvs" / name
             p = self._run(
                 f"python set {name}",
@@ -400,12 +419,14 @@ class Packages:
                 int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600),
             )
             if p is None:
+                self._note(f"python set {name}", False, t0)
                 continue
             if p.returncode == 0:
                 self.installed.append(f"python set {name}")
                 new = True
             else:
                 self.errors.append(f"python set {name}: {(p.stderr or p.stdout).strip()[-300:]}")
+            self._note(f"python set {name}", p.returncode == 0, t0)
         return new
 
     def need_providers(self, command: str, stderr: str) -> bool:
@@ -421,7 +442,9 @@ class Packages:
             if key in self._done:
                 continue
             self._done.add(key)
+            t0 = time.monotonic()
             if (t := self._timeout(f"provider {key}", 60)) is None:
+                self._note(f"provider {key}", False, t0)
                 continue
             try:
                 with urllib.request.urlopen(f"{self.cache}/terraform/{key}/versions", timeout=t) as r:  # noqa: S310 - the cache
@@ -435,6 +458,7 @@ class Packages:
                     raise RuntimeError(f"version {pinned} has no release for linux_{self.arch}")
                 ver = pinned or max(ok, key=lambda s: tuple(int(x) for x in s.split(".")))
                 if (t := self._timeout(f"provider {key} {ver}", 300)) is None:
+                    self._note(f"provider {key}", False, t0)
                     continue
                 with urllib.request.urlopen(f"{self.cache}/terraform/{key}/{ver}/linux_{self.arch}.zip", timeout=t) as r:  # noqa: S310
                     data = r.read()
@@ -442,8 +466,10 @@ class Packages:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
                 self.installed.append(f"provider {key} {ver}")
+                self._note(f"provider {key} {ver}", True, t0)
                 new = True
             except Exception as e:
                 timed_out = isinstance(e, TimeoutError) and self.clock is not None and self.clock.left() <= 0
                 self.errors.append(self.clock.over(f"provider {key}") if timed_out and self.clock else f"provider {key}: {str(e)[:200]}")
+                self._note(f"provider {key}", False, t0)
         return new
