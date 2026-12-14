@@ -33,3 +33,7 @@ otel-collector-0.167.0    docker.io/otel/opentelemetry-collector:0.167.0@sha256:
 kafka-4.3.2               docker.io/apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
 elasticsearch-9.5.7       docker.io/library/elasticsearch:9.5.7@sha256:6a49bc82dbe14b1619032578b0769e0ae56f0ddec5e4fe9e3eea1bf468e22500
 buildkit-v0.35.2-rootless docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
+# KAN-110: qemu binfmt handlers on each node (k8s-deployments DaemonSet binfmt): the installer, and busybox, whose arm64
+# build is the DaemonSet's sleeping container (it runs only when the node can run arm64 under qemu).
+binfmt-qemu-v10.2.3       docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+busybox-1.38.0            docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
