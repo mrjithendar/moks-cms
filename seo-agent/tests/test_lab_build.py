@@ -44,6 +44,7 @@ def test_a_sandbox_build_gets_rootless_buildkit_never_privileged() -> None:
     sc = bk["securityContext"]
     assert sc["privileged"] is False and sc["runAsUser"] == 1000
     assert sc["seccompProfile"] == {"type": "Unconfined"} and sc["appArmorProfile"] == {"type": "Unconfined"}
+    assert sc["runAsNonRoot"] is True and sc["capabilities"] == {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}
     assert bk["resources"]["limits"] == {"memory": "1Gi"}
     assert {"name": "build-state", "emptyDir": {"sizeLimit": "2Gi"}} in pod["volumes"]
     lab = pod["containers"][0]
