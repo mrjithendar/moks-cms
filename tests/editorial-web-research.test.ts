@@ -202,3 +202,15 @@ describe("web search and official sites (D-191)", () => {
     expect(bingOnly).toMatchObject({ site: "amazon.com" });
   });
 });
+
+describe("an official site must be about the name (2026-12-14, KWOK)", () => {
+  const r = (domain: string, title: string, description = "") => ({ position: 1, url: `https://${domain}/`, domain, title, description });
+  it("skips a site that never mentions the name", async () => {
+    const { officialFromBoth } = await import("@/lib/editorial/web-research");
+    const pinball = r("store.american-pinball.com", "News – American Pinball");
+    const kwok = r("kwok.sigs.k8s.io", "KWOK", "Kubernetes WithOut Kubelet");
+    expect(officialFromBoth([pinball, kwok], [pinball, kwok], "KWOK")?.domain).toBe("kwok.sigs.k8s.io");
+    expect(officialFromBoth([pinball], [pinball], "KWOK")).toBeNull();
+    expect(officialFromBoth([r("openai.com", "OpenAI")], [r("openai.com", "OpenAI")], "OpenAI")?.domain).toBe("openai.com");
+  });
+});
