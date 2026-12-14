@@ -267,6 +267,20 @@ def apt_env(cache: str, scratch: Path, sources: Path = UBUNTU_SOURCES) -> dict[s
     return {"APT_CONFIG": str(conf), "BASH_ENV": str(d / "lab-apt.sh"), "LAB_APT_DIR": str(d), "LAB_APT_ROOT": str(scratch / "apt-root")}
 
 
+# pip's words when the cache's PyPI mirror did not answer (D-276): the cache pod being replaced, or the mesh with no
+# ready endpoint. A locked set's pins are all in the mirror, so "versions: none" there means no answer, not no release.
+_MIRROR_UNREACHABLE_RE = re.compile(
+    r"from versions: none|Connection refused|NewConnectionError|Max retries exceeded|Connection reset|RemoteDisconnected|"
+    r"Read timed out|Temporary failure in name resolution|no healthy upstream|503 Service Unavailable",
+    re.IGNORECASE,
+)
+
+
+def mirror_unreachable(output: str) -> bool:
+    """Whether an install failed because the tool cache did not answer (worth trying again), not for another reason."""
+    return bool(_MIRROR_UNREACHABLE_RE.search(output or ""))
+
+
 class Packages:
     """Installs Python sets and providers for one run, and says what it did."""
 
@@ -405,28 +419,43 @@ class Packages:
         return self._install_sets([n for m, n in wanted.items() if not carried(m, n)])
 
     def _install_sets(self, names: list[str]) -> bool:
+        """pip-install these Python sets from the cache's PyPI mirror. A failure that means the mirror did not answer
+        (pip's "from versions: none", a refused or dropped connection, D-276) is tried again, LAB_INSTALL_ATTEMPTS
+        times, LAB_INSTALL_WAIT_SECONDS apart, inside the install time; any other failure is not."""
         new = False
+        attempts = max(1, int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1))
+        wait_s = max(0.0, float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0))
         for name in names:
             if name in self._done:
                 continue
             self._done.add(name)
-            t0 = time.monotonic()
+            what = f"python set {name}"
             target = self.scratch / "venvs" / name
-            p = self._run(
-                f"python set {name}",
-                [self.python, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:",
-                 "--target", str(target), "--index-url", f"{self.cache}/pypi/simple/", "--trusted-host", cache_host(self.cache), "-r", str(self.sets_dir / f"{name}.txt")],
-                int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600),
-            )
-            if p is None:
-                self._note(f"python set {name}", False, t0)
-                continue
-            if p.returncode == 0:
-                self.installed.append(f"python set {name}")
-                new = True
-            else:
-                self.errors.append(f"python set {name}: {(p.stderr or p.stdout).strip()[-300:]}")
-            self._note(f"python set {name}", p.returncode == 0, t0)
+            for n in range(attempts):
+                t0 = time.monotonic()
+                p = self._run(
+                    what,
+                    [self.python, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:",
+                     "--target", str(target), "--index-url", f"{self.cache}/pypi/simple/", "--trusted-host", cache_host(self.cache), "-r", str(self.sets_dir / f"{name}.txt")],
+                    int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600),
+                )
+                if p is None:
+                    self._note(what, False, t0, n + 1)
+                    break
+                if p.returncode == 0:
+                    self.installed.append(what)
+                    new = True
+                    self._note(what, True, t0, n + 1)
+                    break
+                out = (p.stderr or p.stdout).strip()
+                if n + 1 == attempts or not mirror_unreachable(out):
+                    self.errors.append(f"{what}: {out[-300:]}")
+                    self._note(what, False, t0, n + 1)
+                    break
+                if self.on_install is not None:
+                    self.on_install(what, False, time.monotonic() - t0, n + 1, f"{out[-200:]} (trying again)")
+                if wait_s:
+                    time.sleep(wait_s)
         return new
 
     def need_providers(self, command: str, stderr: str) -> bool:
