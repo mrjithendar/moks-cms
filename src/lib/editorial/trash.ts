@@ -120,15 +120,16 @@ export async function beforePostDeletedForever(postId: string, actor: Actor) {
 
 // --- Topics and Calendar -------------------------------------------------------------------------------------------
 
-type Linked = { topic_id: string | null; topic_status: string | null; item_id: string | null; item_trashed: boolean; post_id: string | null; post_trashed: boolean };
+/** `item_gone`: the item was deleted from the calendar before D-220 (dropped, not in the trash); the topic still points at it. */
+type Linked = { topic_id: string | null; topic_status: string | null; item_id: string | null; item_trashed: boolean; item_gone: boolean; post_id: string | null; post_trashed: boolean };
 
 async function linkedOf(db: Db, by: { topicId?: string; itemId?: string }): Promise<Linked | null> {
   const [r] = rowsOf<Linked>(
     await db.execute(
       by.topicId
-        ? sql`select t.id as topic_id, t.status as topic_status, c.id as item_id, (c.trashed_at is not null) as item_trashed, p.id as post_id, (p.deleted_at is not null) as post_trashed
+        ? sql`select t.id as topic_id, t.status as topic_status, c.id as item_id, (c.trashed_at is not null) as item_trashed, coalesce(c.status = 'dropped' and c.trashed_at is null, false) as item_gone, p.id as post_id, (p.deleted_at is not null) as post_trashed
             from seo_topic_candidates t left join seo_editorial_calendar c on c.id = t.calendar_id left join post p on p.id = c.post_id where t.id = ${by.topicId}`
-        : sql`select t.id as topic_id, t.status as topic_status, c.id as item_id, (c.trashed_at is not null) as item_trashed, p.id as post_id, (p.deleted_at is not null) as post_trashed
+        : sql`select t.id as topic_id, t.status as topic_status, c.id as item_id, (c.trashed_at is not null) as item_trashed, coalesce(c.status = 'dropped' and c.trashed_at is null, false) as item_gone, p.id as post_id, (p.deleted_at is not null) as post_trashed
             from seo_editorial_calendar c left join post p on p.id = c.post_id
             left join lateral (select id, status from seo_topic_candidates where calendar_id = c.id order by updated_at desc limit 1) t on true where c.id = ${by.itemId}`,
     ),
@@ -145,9 +146,12 @@ export type TrashResult = { trashed: true; postId: string | null; calendarId: st
  */
 export async function trashTopicOrItem(by: { topicId?: string; itemId?: string }, actor: Actor): Promise<TrashResult> {
   const db = await getDb();
-  const l = await linkedOf(db, by);
-  if (!l || (by.topicId && !l.topic_id)) throw new CallbackError(by.topicId ? "Topic not found." : "Calendar item not found.", 404, "not_found");
-  if (l.topic_status === "trashed" || l.topic_status === "deleted" || (by.itemId && l.item_trashed)) throw new CallbackError("Already in the trash.", 409, "conflict");
+  const found = await linkedOf(db, by);
+  if (!found || (by.topicId && !found.topic_id) || (by.itemId && found.item_gone)) throw new CallbackError(by.topicId ? "Topic not found." : "Calendar item not found.", 404, "not_found");
+  if (found.topic_status === "trashed" || found.topic_status === "deleted" || (by.itemId && found.item_trashed)) throw new CallbackError("Already in the trash.", 409, "conflict");
+  // KAN-116: a topic whose calendar item was already deleted (before D-220) goes to the trash alone; the deleted item and
+  // any article it kept (a published one stayed on the site) are left as they are.
+  const l: Linked = found.item_gone ? { ...found, item_id: null, item_trashed: false, post_id: null, post_trashed: false } : found;
   let unscheduled = false;
   if (l.item_id && !l.item_trashed) {
     const { holdScheduledPost } = await import("../seo-intel/calendar-schedule");

@@ -116,4 +116,23 @@ describe("topics and articles share the trash (D-220)", () => {
     expect(await itemRow(item)).toMatchObject({ status: "dropped", trashed: false });
     expect((await topic(it!.id)).status).toBe("deleted");
   });
+
+  it("KAN-116: a topic whose calendar item was deleted before D-220 goes to the trash alone, without 'Calendar item not found'", async () => {
+    const { id, postId, topicId } = await setup("Next.js vs Traefik", true);
+    // Deleted from the calendar the old way: dropped, no trash marks; the published article stayed on the site.
+    await db.execute(sql`update seo_editorial_calendar set status = 'dropped' where id = ${id}`);
+    await lifecycle.deleteTopic(topicId, ADMIN, db);
+    expect(await topic(topicId)).toEqual({ status: "trashed", trashed_status: "scheduled" });
+    expect(await postRow(postId)).toEqual({ status: "published", deleted: false }); // left on the site
+    expect(await itemRow(id)).toMatchObject({ status: "dropped", trashed: false });
+    // Calendar → Delete on that item: it is already gone.
+    await expect(trash.trashTopicOrItem({ itemId: id }, ADMIN)).rejects.toMatchObject({ status: 404 });
+
+    await trash.restoreTopic(topicId, ADMIN);
+    expect(await topic(topicId)).toEqual({ status: "scheduled", trashed_status: null });
+    await lifecycle.deleteTopic(topicId, ADMIN, db);
+    await trash.deleteTopicForever(topicId, ADMIN);
+    expect((await topic(topicId)).status).toBe("deleted");
+    expect(await postRow(postId)).toEqual({ status: "published", deleted: false });
+  });
 });
