@@ -399,7 +399,7 @@ def build_lab_job(
         add_linuxbrew_volume(pod_spec)
     # D-239: rootless BuildKit only for a sandbox run that builds an image, and only once the owner set it up.
     if mode == "sandbox" and build_sidecar and build_sidecar.enabled and needs_build(command):
-        add_build_sidecar(pod_spec, build_sidecar)
+        add_build_sidecar(pod_spec, build_sidecar, tool_cache_url)
     if emulators:
         inits, vols = list(pod_spec.get("initContainers") or []), list(pod_spec.get("volumes") or [])
         for e in emulators:

@@ -15,8 +15,10 @@ an image. Shape, tested on the cluster on 2026-12-13:
   permitted"). Non-root (uid 1000), all capabilities dropped but SETUID/SETGID, which rootlesskit's newuidmap needs
   together with privilege escalation (without either: "newuidmap: Could not set caps" / "operation not permitted";
   tested 2026-12-14, D-262). The lab container keeps RuntimeDefault, no capabilities and a read-only root.
-- The pod stays offline (the sandbox NetworkPolicy covers the sidecar too): builds from `scratch` or a local context
-  work; a `FROM <registry image>` fails until base images come from a mirror in the cache.
+- The pod stays offline (the sandbox NetworkPolicy covers the sidecar too). Base images come from the tool cache's
+  registry mirror (D-267, app/tool_mirrors_registry.py): when the run has a tool cache, the init container also writes
+  a buildkitd.toml naming the cache as the plain-HTTP mirror of docker.io, ghcr.io, quay.io, gcr.io and
+  registry.k8s.io, and BuildKit starts with `--config` on it. A `FROM` from another registry still fails.
 
 Not covered: `kind`, `sam local` and `docker run` need a container runtime, not a builder; they stay "can't verify in
 the lab".
@@ -25,6 +27,7 @@ the lab".
 from __future__ import annotations
 
 import posixpath
+import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +41,9 @@ BUILDKIT_ADDR = "tcp://127.0.0.1:1234"
 BUILD_BIN = "/lab-build/bin"  # buildctl, copied in by the init container
 SHIM_BIN = "/opt/lab-build/bin"  # docker/podman shims from the lab image (seo-agent/lab/docker-build)
 LAB_CONTAINER = "lab"
+
+MIRRORED_REGISTRIES = ("docker.io", "ghcr.io", "quay.io", "gcr.io", "registry.k8s.io")  # app/tool_mirrors_registry.py
+CONFIG_FILE = f"{BUILD_BIN}/buildkitd.toml"
 
 _BUILDERS = {"docker", "podman", "buildctl"}
 _VALUE_OPTS = {"-f", "--file", "--build-arg", "--target", "--platform", "-t", "--tag", "--label", "--cache-from", "--cache-to", "--output", "-o", "--progress", "--network", "--secret", "--ssh"}
@@ -65,15 +71,33 @@ def needs_build(command: str) -> bool:
     return any(w in _BUILDERS and "build" in words[i + 1 : i + 4] for i, w in enumerate(words))
 
 
-def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar) -> None:
+def buildkitd_toml(tool_cache_url: str) -> str:
+    """BuildKit's registry settings: the tool cache (host:port of its URL) as the plain-HTTP mirror of each mirrored
+    registry. Empty when there is no tool cache."""
+    host = urllib.parse.urlsplit(tool_cache_url).netloc if tool_cache_url else ""
+    if not host:
+        return ""
+    lines = [f'[registry."{r}"]\n  mirrors = ["{host}"]\n' for r in MIRRORED_REGISTRIES]
+    lines.append(f'[registry."{host}"]\n  http = true\n')
+    return "\n".join(lines)
+
+
+def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar, tool_cache_url: str = "") -> None:
     """Add BuildKit to one sandbox lab pod (see the module docstring)."""
     limits = {"memory": sidecar.memory_limit, **({"cpu": sidecar.cpu_limit} if sidecar.cpu_limit else {})}
     inits = pod_spec.setdefault("initContainers", [])
+    toml = buildkitd_toml(tool_cache_url)
+    copy: dict[str, Any] = {"command": ["cp", "/usr/bin/buildctl", f"{BUILD_BIN}/buildctl"]}
+    if toml:  # the BuildKit image's own shell writes the config next to buildctl (D-267)
+        copy = {
+            "command": ["sh", "-c", 'cp /usr/bin/buildctl "$0/buildctl" && printf "%s" "$BUILDKITD_TOML" > "$0/buildkitd.toml"', BUILD_BIN],
+            "env": [{"name": "BUILDKITD_TOML", "value": toml}],
+        }
     inits.append(
         {
             "name": "buildctl-copy",
             "image": sidecar.image,
-            "command": ["cp", "/usr/bin/buildctl", f"{BUILD_BIN}/buildctl"],
+            **copy,
             "resources": {"limits": {"memory": "64Mi"}},
             "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}},
             "volumeMounts": [{"name": "build-bin", "mountPath": BUILD_BIN}],
@@ -84,7 +108,7 @@ def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar) -> None:
             "name": "buildkitd",
             "image": sidecar.image,
             "restartPolicy": "Always",
-            "args": ["--addr", BUILDKIT_ADDR, "--oci-worker-no-process-sandbox"],
+            "args": ["--addr", BUILDKIT_ADDR, "--oci-worker-no-process-sandbox", *(["--config", CONFIG_FILE] if toml else [])],
             # Tested on the cluster 2026-12-14 (KAN-100): rootlesskit's newuidmap needs its file capabilities, so
             # privilege escalation stays allowed and SETUID/SETGID stay in the bounding set; a read-only root breaks
             # rootlesskit's state directory. Everything else is dropped.
@@ -100,7 +124,10 @@ def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar) -> None:
             },
             "startupProbe": {"exec": {"command": ["buildctl", "--addr", BUILDKIT_ADDR, "debug", "workers"]}, "periodSeconds": 1, "failureThreshold": 60},
             "resources": {"limits": limits},
-            "volumeMounts": [{"name": "build-state", "mountPath": "/home/user/.local/share/buildkit"}],
+            "volumeMounts": [
+                {"name": "build-state", "mountPath": "/home/user/.local/share/buildkit"},
+                *([{"name": "build-bin", "mountPath": BUILD_BIN, "readOnly": True}] if toml else []),
+            ],
         }
     )
     volumes = pod_spec.setdefault("volumes", [])
