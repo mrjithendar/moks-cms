@@ -15,8 +15,11 @@ is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, 
     GET /brew/api/formula/<name>.json                homebrew/core's formula document
     GET /brew/bottles/<name>/<sha256>                the formula's bottle with that sha256 (from ghcr.io), checked
 
-Files are kept under LAB_TOOL_CACHE_DIR/mirrors. Index pages and package documents are kept too, as the backup copy: if
-the site is down, the last good copy is served (X-Cache: stale). Package files (wheels, tarballs, provider zips, bottles)
+Files are kept under LAB_TOOL_CACHE_DIR/mirrors. Index pages and package documents are kept too, with the site's ETag and
+Last-Modified, and revalidated on every request with a conditional GET (If-None-Match / If-Modified-Since, KAN-94): a 304
+serves the kept copy (X-Cache: revalidated), so a 4 MB page such as boto3's crosses the internet only when it changes.
+There is no freshness time: every request still asks the site. If the site is down, the last good copy is served
+(X-Cache: stale). Package files (wheels, tarballs, provider zips, bottles)
 are streamed to disk while hashing and sent from disk in pieces, never held whole in memory (as the tool cache, D-240):
 wrangler's workerd tarball is 52 MB, and the cache's memory limit is 1 GiB with runs in parallel. Standard library only.
 """
@@ -28,6 +31,7 @@ import json
 import os
 import re
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -50,6 +54,8 @@ _BREW_BOTTLE = re.compile(r"^/brew/bottles/(?P<name>[a-z0-9][a-z0-9@._+-]*)/(?P<
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)==", re.M)
 
 Response = tuple[int, bytes | Path, str, dict[str, str]]  # a Path body is a kept file, sent from disk in pieces
+Fetched = tuple[int, bytes, dict[str, str]]  # (200 or 304, body, the site's validators: ETag, Last-Modified)
+VALIDATORS = ("ETag", "Last-Modified")
 CHUNK = 1 << 20
 
 
@@ -69,6 +75,23 @@ def _get(url: str, headers: dict[str, str] | None = None) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "lab-tool-cache", **(headers or {})})  # noqa: S310 - fixed https sites
     with urllib.request.urlopen(req, timeout=int(os.environ.get("LAB_TOOL_CACHE_FETCH_TIMEOUT") or 300)) as r:  # noqa: S310
         return r.read()
+
+
+def _validators(headers: object) -> dict[str, str]:
+    get = getattr(headers, "get", None)
+    return {k: str(v) for k in VALIDATORS if get is not None and (v := get(k))}
+
+
+def _fetch(url: str, headers: dict[str, str] | None = None) -> Fetched:
+    """A conditional GET: (304, b"", validators) when the site says the copy named in `headers` is current."""
+    req = urllib.request.Request(url, headers={"User-Agent": "lab-tool-cache", **(headers or {})})  # noqa: S310 - fixed https sites
+    try:
+        with urllib.request.urlopen(req, timeout=int(os.environ.get("LAB_TOOL_CACHE_FETCH_TIMEOUT") or 300)) as r:  # noqa: S310
+            return r.status, r.read(), _validators(r.headers)
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return 304, b"", _validators(e.headers)
+        raise
 
 
 def _get_to(url: str, out: IO[bytes], headers: dict[str, str] | None = None) -> str:
@@ -96,8 +119,20 @@ def enabled_from_env() -> frozenset[str]:
 
 
 class Mirrors:
-    def __init__(self, root: Path, enabled: frozenset[str], sets_dir: Path, get: Callable[..., bytes] = _get, get_to: Callable[..., str] | None = None):
+    def __init__(
+        self,
+        root: Path,
+        enabled: frozenset[str],
+        sets_dir: Path,
+        get: Callable[..., bytes] = _get,
+        get_to: Callable[..., str] | None = None,
+        fetch: Callable[..., Fetched] | None = None,
+    ):
         self.root, self.enabled, self.get = root / "mirrors", enabled, get
+        if fetch is None and get is not _get:  # tests hand in `get` (bytes): a site without validators, always 200
+            def fetch(url: str, headers: dict[str, str] | None = None) -> Fetched:
+                return 200, get(url, headers), {}
+        self.fetch = fetch or _fetch
         if get_to is None and get is not _get:  # tests hand in `get` (bytes); files are written from it
             def get_to(url: str, out: IO[bytes], headers: dict[str, str] | None = None) -> str:
                 data = get(url, headers)
@@ -122,6 +157,22 @@ class Mirrors:
         path = self.root / rel
         return path.read_bytes() if path.is_file() else None
 
+    def _keep_upstream(self, rel: str, validators: dict[str, str], raw: bytes) -> None:
+        """The site's copy and its validators in one file (a JSON line, then the body), replaced in one step so the two
+        always belong together."""
+        self._keep(f"{rel}.upstream", json.dumps(validators).encode() + b"\n" + raw)
+
+    def _kept_upstream(self, rel: str) -> tuple[dict[str, str], bytes] | None:
+        data = self._kept(f"{rel}.upstream")
+        if data is None:
+            return None
+        head, _, raw = data.partition(b"\n")
+        try:
+            meta = json.loads(head)
+        except ValueError:
+            return None
+        return ({k: str(v) for k, v in meta.items() if k in VALIDATORS} if isinstance(meta, dict) else {}), raw
+
     def _file(self, rel: str, url: str, sha256: str = "", headers: dict[str, str] | None = None) -> Response:
         """An immutable file: served from disk, else streamed to disk (checked when the sha256 is known) and kept. The
         body is the file's path: the handler sends it in pieces."""
@@ -143,17 +194,34 @@ class Mirrors:
         return 200, path, "application/octet-stream", {"X-Cache": "download", "X-Sha256": got}
 
     def _document(self, rel: str, url: str, rewrite: Callable[[bytes], bytes], ctype: str, headers: dict[str, str] | None = None) -> Response:
-        """A changing document (index page, package document): fetched fresh, kept as the backup copy, served stale
-        from that copy when the site fails."""
+        """A changing document (index page, package document): the site's copy is kept with its ETag and Last-Modified
+        and revalidated on every request with a conditional GET; a 304 serves the kept copy. When the site fails the
+        kept copy is served stale (or, from before KAN-94, the kept rewritten copy)."""
+        kept = self._kept_upstream(rel)
+        cond: dict[str, str] = {}
+        if kept is not None:
+            if etag := kept[0].get("ETag"):
+                cond["If-None-Match"] = etag
+            if modified := kept[0].get("Last-Modified"):
+                cond["If-Modified-Since"] = modified
         try:
-            data = rewrite(self.get(url, headers))
+            status, raw, validators = self.fetch(url, {**(headers or {}), **cond})
+            if status == 304:
+                if kept is None or not cond:
+                    raise ValueError(f"{url} answered 304 to an unconditional request")
+                if (merged := {**kept[0], **validators}) != kept[0]:
+                    self._keep_upstream(rel, merged, kept[1])
+                return 200, rewrite(kept[1]), ctype, {"X-Cache": "revalidated", "X-Upstream": "304"}
+            data = rewrite(raw)
         except Exception as e:
-            kept = self._kept(rel)
-            if kept is None:
+            if kept is not None:
+                return 200, rewrite(kept[1]), ctype, {"X-Cache": "stale"}
+            legacy = self._kept(rel)
+            if legacy is None:
                 return 502, f"could not fetch {url}: {str(e)[:200]}\n".encode(), "text/plain", {}
-            return 200, kept, ctype, {"X-Cache": "stale"}
-        self._keep(rel, data)
-        return 200, data, ctype, {"X-Cache": "download"}
+            return 200, legacy, ctype, {"X-Cache": "stale"}
+        self._keep_upstream(rel, validators, raw)
+        return 200, data, ctype, {"X-Cache": "download", "X-Upstream": str(status)}
 
     # --- the mirrors ------------------------------------------------------------------------------------------------
 
