@@ -38,14 +38,25 @@ export async function publishAtOf(date: string, time: string | null): Promise<Da
   return at(date, time);
 }
 
-type ItemRow = { id: string; status: string; target_date: string | null; target_time: string | null; post_id: string | null; post_status: string | null; post_body: string | null; agent_errors: number };
+type ItemRow = {
+  id: string;
+  status: string;
+  target_date: string | null;
+  target_time: string | null;
+  schedule_origin: string | null;
+  post_id: string | null;
+  post_status: string | null;
+  post_body: string | null;
+  post_published_at: string | null;
+  agent_errors: number;
+};
 
 async function itemRow(id: string): Promise<ItemRow> {
   const db = await getDb();
   const [row] = rowsOf<ItemRow>(
     await db.execute(sql`
-      select c.id, c.status, c.target_date::text as target_date, c.target_time::text as target_time,
-        c.post_id, p.status as post_status, p.body as post_body,
+      select c.id, c.status, c.target_date::text as target_date, c.target_time::text as target_time, c.schedule_origin,
+        c.post_id, p.status as post_status, p.body as post_body, p.published_at as post_published_at,
         coalesce((select count(*)::int from seo_drafts d, jsonb_array_elements(d.flags) f
           where d.id = (select id from seo_drafts where calendar_id = c.id and kind in ('new_article', 'git_import') order by created_at desc limit 1)
             and ${blockingFlag}), 0) as agent_errors
@@ -86,16 +97,35 @@ export async function scheduleItem(id: string, actor: Actor, date: string, time:
     await note(id, store ? why : null, actor.id);
     return { scheduled: false, publishAt, note: why };
   };
+  // D-282 (KAN-104 D): a post already scheduled that cannot be moved keeps its old time, and so does the item; saving
+  // the new date alone left the calendar showing one date while the post went out at another.
+  const wasScheduled = item.post_status === "scheduled";
+  const keepOld = async (why: string) => {
+    await db.execute(sql`update seo_editorial_calendar set target_date = ${item.target_date}::date, target_time = ${item.target_time}::time, schedule_origin = ${item.schedule_origin}, updated_at = now() where id = ${id}`);
+    const text = `${why} The new date was not saved: the post stays scheduled for its old time.`.slice(0, 1000);
+    await note(id, text, actor.id);
+    return { scheduled: false, publishAt: item.post_published_at ? new Date(item.post_published_at).toISOString() : publishAt, note: text };
+  };
   if (!item.post_id || !item.post_status) return wait("No draft yet. Generate the draft, review it, then press Schedule again.", false);
   if (isOutline(item.post_body)) return wait("The draft is not written yet. When it is ready, review it, then press Schedule again.", false);
   if (!["draft", "review", "scheduled"].includes(item.post_status)) return wait(`The post is ${item.post_status}; it was not scheduled.`);
-  if (item.agent_errors > 0) return wait(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor and mark each one fixed there, then press Schedule again.`);
+  if (item.agent_errors > 0) return (wasScheduled ? keepOld : wait)(`The draft has ${item.agent_errors} fact-check error(s). Fix them in the editor and mark each one fixed there, then press Schedule again.`);
   try {
     // The publication requirements (D-181) apply: posts.ts updatePost checks them; an admin's Schedule is their approval.
     const saved = await publishPost(actor, item.post_id, { publishedAt: publishAt }, { approvalSource: "schedule" }, now);
-    if (saved.queued) return { ...(await wait(saved.queued.message)), queued: true };
+    if (saved.queued) {
+      // The request goes out at the new time once its waits clear; until then the post must not go out at the old one.
+      if (wasScheduled) await updatePost(actor, item.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+      return { ...(await wait(wasScheduled ? `${saved.queued.message} The post was taken off its old time meanwhile.` : saved.queued.message)), queued: true };
+    }
   } catch (e) {
-    if (e instanceof PostError) return wait(`The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000));
+    const why = e instanceof PostError ? `The post is not ready to publish: ${[e.message, ...(e.issues ?? [])].join(" · ")}` : null;
+    if (wasScheduled) {
+      const kept = await keepOld(why ?? "The post could not be moved.");
+      if (why) return kept;
+      throw e;
+    }
+    if (why) return wait(why.slice(0, 1000));
     throw e;
   }
   await note(id, null, actor.id);

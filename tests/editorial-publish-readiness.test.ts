@@ -150,6 +150,24 @@ describe("a person's Publish that only waits for what clears on its own (D-192)"
     expect(new Date((await post(postId)).published_at!).toISOString()).toBe("2027-07-01T05:30:00.000Z");
   });
 
+  it("a reschedule that cannot move a scheduled post keeps the old date with the post (D-282)", async () => {
+    const { id, postId } = await readyItem();
+    expect(await scheduleItem(id, ADMIN, "2027-07-01", "11:00", NOW)).toMatchObject({ scheduled: true });
+    const before = await post(postId);
+    expect(before.status).toBe("scheduled");
+    await db.execute(sql`
+      insert into seo_drafts (article_id, collection, status, base_version, base_snapshot, kind, calendar_id, flags)
+      values (${postId}, 'blog', 'superseded', 1, '{}'::jsonb, 'new_article', ${id}, '[{"severity":"error","message":"wrong","code":"fact"}]'::jsonb)`);
+    const r = await scheduleItem(id, ADMIN, "2027-07-03", "09:30", NOW);
+    expect(r.scheduled).toBe(false);
+    expect(r.note).toContain("the post stays scheduled for its old time");
+    expect(r.publishAt).toBe(new Date(before.published_at!).toISOString());
+    expect(await post(postId)).toEqual(before);
+    const [c] = rowsOf<{ target_date: string; target_time: string; schedule_note: string }>(await db.execute(sql`select target_date::text, target_time::text, schedule_note from seo_editorial_calendar where id = ${id}`));
+    expect(c).toMatchObject({ target_date: "2027-07-01", target_time: "11:00:00" });
+    expect(c!.schedule_note).toContain("The new date was not saved");
+  });
+
   it("a request is withdrawn with the reason when a hold appears while it waits", async () => {
     const { id, postId } = await readyItem();
     await runningImage(postId);
