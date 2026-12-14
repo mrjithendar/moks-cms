@@ -19,6 +19,9 @@ npm and Terraform/OpenTofu talk only to the cache.
   `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
 - npm modules (D-259): a command that loads an npm tool's `modules` entry (`require("playwright-core")`) gets that tool
   installed the same way, with its node_modules on NODE_PATH (CommonJS `require` reads it; ESM `import` does not).
+- Homebrew (D-271): every `brew install <formula…>` in the command (plain formula names only) is run once before the
+  command, through the bottles-only wrapper (D-269), inside the install time. Unpacking ~11 bottles at 500m CPU ran past
+  the command's own time (`brew install wget`); the command's `brew install` then finds them installed and returns fast.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import tomllib
 import urllib.parse
 import urllib.request
@@ -45,6 +49,23 @@ _PROVIDER_RE = re.compile(r"provider\s+(?:(registry\.(?:terraform\.io|opentofu\.
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 # "- Finding hashicorp/random versions matching \"3.7.2\"..." (stdout): an exact pin is fetched as pinned.
 _PIN_RE = re.compile(r"Finding (?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+) versions matching \"=?\s*(\d+\.\d+\.\d+)\"")
+
+
+# D-271: `brew install a b` at the start of a shell command (after `;`, `&&`, `|`, `(`, a newline, `then`, `do`, `else`
+# or `sudo`). The arguments stop at the next separator; a call with anything but plain formula names (a flag, a tap or
+# file, a quote, a redirect, a variable) is left to the command itself.
+_BREW_INSTALL_RE = re.compile(r"(?:^|[;&|(\n]|\b(?:then|do|else|sudo)\s)\s*brew\s+install\s+([^;&|()\n]*)")
+_FORMULA_RE = re.compile(r"^[a-z0-9][a-z0-9@+._-]*$")
+
+
+def brew_installs_in(command: str) -> list[str]:
+    """The formulae the command's plain `brew install` calls name, in order, once each (D-271)."""
+    names: list[str] = []
+    for m in _BREW_INSTALL_RE.finditer(command):
+        args = m.group(1).split()
+        if args and all(_FORMULA_RE.match(a) for a in args):
+            names += args
+    return list(dict.fromkeys(names))
 
 
 def load_sets(sets_dir: Path = SETS_DIR) -> dict[str, tuple[str, ...]]:
@@ -248,9 +269,9 @@ def apt_env(cache: str, scratch: Path, sources: Path = UBUNTU_SOURCES) -> dict[s
 class Packages:
     """Installs Python sets and providers for one run, and says what it did."""
 
-    def __init__(self, cache_url: str, arch: str, scratch: Path, sets_dir: Path = SETS_DIR, python: str = "python3", npm_dir: Path = NPM_TOOLS_DIR, npm: str = "npm"):
+    def __init__(self, cache_url: str, arch: str, scratch: Path, sets_dir: Path = SETS_DIR, python: str = "python3", npm_dir: Path = NPM_TOOLS_DIR, npm: str = "npm", brew: str = "brew"):
         self.cache, self.arch, self.scratch, self.sets_dir, self.python = cache_url.rstrip("/"), arch, scratch, sets_dir, python
-        self.npm_dir, self.npm = npm_dir, npm
+        self.npm_dir, self.npm, self.brew = npm_dir, npm, brew
         self.sets = load_sets(sets_dir)
         self.carries = load_set_carries(sets_dir)
         self.set_commands = load_set_commands(sets_dir)
@@ -326,6 +347,33 @@ class Packages:
             self.npm_paths.append(str(target / "node_modules"))
             return True
         self.errors.append(f"npm tool {tool}: {(p.stderr or p.stdout).strip()[-300:]}")
+        return False
+
+    def need_brew(self, formulae: list[str]) -> bool:
+        """Pour these formulae before the command, through the bottles-only wrapper on PATH (D-269, D-271), inside the
+        install time. Tried LAB_INSTALL_ATTEMPTS times, LAB_INSTALL_WAIT_SECONDS apart; a refusal is not tried again.
+        True when something new was installed."""
+        todo = [f for f in formulae if f"brew:{f}" not in self._done]
+        if not todo or shutil.which(self.brew) is None:
+            return False
+        self._done.update(f"brew:{f}" for f in todo)
+        what = "brew " + " ".join(todo)
+        env = {**os.environ, **mirror_env(self.cache, self.scratch)}
+        attempts = max(1, int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1))
+        wait_s = max(0.0, float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0))
+        for n in range(attempts):
+            p = self._run(what, [self.brew, "install", *todo], float(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 600), cwd=self.scratch, env=env)
+            if p is None:  # out of install time: the error says so
+                return False
+            if p.returncode == 0:
+                self.installed += [f"brew {f}" for f in todo]
+                return True
+            out = (p.stderr or p.stdout).strip()
+            if "(D-269)" in out or "No available formula" in out or n + 1 == attempts:
+                self.errors.append(f"{what}: {out[-300:]}")
+                return False
+            if wait_s:
+                time.sleep(wait_s)
         return False
 
     def need_modules(self, modules: list[str]) -> bool:
