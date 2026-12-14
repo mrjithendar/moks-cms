@@ -315,3 +315,20 @@ describe("calendar filters and workspace navigation", () => {
     }
   });
 });
+
+describe("Topic discovery page (D-304)", () => {
+  it("shows each run's funnel, where its topics went, and the stages with no source yet", async () => {
+    await discovery.saveCandidates({ runId: "run-f", candidates: [{ title: "Kubernetes in-place pod resize in production", sources: [{ kind: "news", ref: "c1" }], signals: {} }] });
+    await discovery.discoveryFinish({ runId: "run-f", status: "succeeded", topics: 1, created: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, exactDuplicates: 1, alreadyCovered: 1, created: 1, stored: 2, drops: [{ title: "An old post", reason: "repeats a published article" }] } });
+    const Discovery = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    const html = renderToStaticMarkup(await Discovery({ searchParams: Promise.resolve({ days: "7", run: "run-f" }) }));
+    expect(html).toContain("Topic discovery");
+    expect(html).toContain("Exact duplicates");
+    expect(html).toContain("Waiting for validation");
+    expect(html).toContain("An old post");
+    expect(html).toContain("Competitor intelligence");
+    expect(html).toContain('href="/admin/calendar/discovery?run=run-f#run"');
+    const bad = renderToStaticMarkup(await Discovery({ searchParams: Promise.resolve({ days: "999", run: "<script>" }) }));
+    expect(bad).not.toContain("<script>");
+  });
+});

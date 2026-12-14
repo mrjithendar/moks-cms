@@ -46,6 +46,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       ? [
           { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
           { href: "/admin/calendar/topics", label: "Calendar topics", section: "Editorial" },
+          { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
           { href: "/admin/calendar/pipeline", label: "Calendar pipeline", section: "Editorial" },
           { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
           { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial" },

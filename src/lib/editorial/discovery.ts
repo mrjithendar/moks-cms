@@ -7,6 +7,7 @@ import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
 import type { ContentGapRow } from "../seo-intel/keywords";
 import { monthRequests, parseTopic, spikeOf, fetchDailyCounts, XApiError, xToken } from "../seo-intel/x-topics";
+import { discoveryFunnelSchema } from "./discovery-funnel-policy";
 import { DEFAULT_DISCOVERY_SETTINGS, DISCOVERY_SOURCES, discoverySettingsSchema, usable, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XEndpoint } from "./discovery-policy";
 import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizePosts, topicFingerprint, trendsByWoeid, usefulTrend, X_DISCOVERY_JOB } from "./x-api";
 
@@ -583,6 +584,8 @@ const finishBody = z.object({
    * configured, no back-off.
    */
   sources: z.partialRecord(z.enum(DISCOVERY_SOURCES), sourceOutcome).default({}),
+  /** D-304: where this run's raw candidates went (seo-agent find_content_topics.py funnel_of); Editorial → Discovery. */
+  funnel: discoveryFunnelSchema.optional(),
 });
 
 const FLOW_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -647,7 +650,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
     await db.execute(sql`
       insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
       values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
-        ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}) })}::jsonb)`);
+        ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}) })}::jsonb)`);
   }
   const { pendingValidation } = await import("./topic-flows");
   return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: await pendingValidation(db, now) };

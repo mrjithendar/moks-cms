@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.find_content_topics import clean_keywords, clean_title
+from app.flows.find_content_topics import clean_keywords, clean_title, funnel_of
 from app.main import memory_container
 from app.webapp import WebAppError
 from tests.conftest import FakeWebApp, settings
@@ -251,6 +251,40 @@ async def test_dataforseo_ideas_with_search_volume_become_topics(llm: Any) -> No
     assert [t["title"] for t in dfs] == ["kubernetes operator tutorial"]  # the zero-volume idea is dropped, never estimated
     assert dfs[0]["signals"]["dfs_search_volume"] == 1900 and dfs[0]["signals"]["dfs_keyword_difficulty"] == 31
     assert web.finished[0]["sources"]["dataforseo"] == {"status": "succeeded", "found": 1}
+
+
+
+# --- The run's funnel (D-304) -------------------------------------------------------------------------------------
+
+FUNNEL_PARTS = ("unusable", "noDemand", "exactDuplicates", "semanticDuplicates", "seenBefore", "alreadyCovered", "created")
+
+
+def test_funnel_of_puts_every_raw_candidate_in_one_bucket() -> None:
+    f = funnel_of(
+        {"raw": 20, "unusable": 1, "no_demand": 2, "exact_duplicates": 3, "semantic_duplicates": 4, "merged_into_open": 2},
+        10,
+        created=4,
+        updated=2,
+        repeated=1,
+        dropped={"published": 1, "covered": 1, "known": 1},
+        drops=[{"title": f"t{i}", "reason": "r"} for i in range(30)],
+    )
+    assert f["raw"] == 20 and f["seenBefore"] == 4 and f["alreadyCovered"] == 2 and f["alreadyPublished"] == 1 and f["siteCovers"] == 1
+    assert f["stored"] == 10 and f["mergedIntoOpen"] == 2 and len(f["drops"]) == 20
+    assert sum(f[k] for k in FUNNEL_PARTS) == f["raw"]
+
+
+async def test_finish_carries_a_funnel_that_adds_up(llm: Any) -> None:
+    web = DiscoveryWeb(dfs_enabled=True)
+    c = memory_container(settings(), llm=llm, web=web)
+    await seed_cluster(c)
+    r = await run(c)
+    assert r["status"] == "succeeded"
+    f = web.finished[0]["funnel"]
+    assert f["noDemand"] == 1  # DataForSEO's zero-volume keyword: a candidate, dropped for no demand
+    assert f["created"] == len(web.stored) == f["stored"]
+    assert f["raw"] > f["stored"] and f["exactDuplicates"] + f["semanticDuplicates"] >= 1  # #Kubernetes from trends and search
+    assert sum(f[k] for k in FUNNEL_PARTS) == f["raw"]
 
 
 # --- Merging, hand-over ------------------------------------------------------------------------------------------
