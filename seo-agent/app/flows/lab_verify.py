@@ -140,7 +140,8 @@ def _browser_note(names: tuple[str, ...] | list[str]) -> str:
     return (
         " The lab also has a headless Chromium browser that can open public websites (D-259), for screenshots and UI checks: a Python Playwright "
         "script connects with `p.chromium.connect(os.environ[\"LAB_BROWSER_WS\"])` (Node: `require(\"playwright-core\")`), and with `capture=\"png\"` "
-        "a screenshot saved to `os.environ[\"LAB_SCREENSHOT\"]` is the block's image. Downloads are refused, and the browser cannot reach the cluster's own addresses."
+        "a screenshot saved to `os.environ[\"LAB_SCREENSHOT\"]` is the block's image: pages are 1280x720 (LAB_SCREENSHOT_VIEWPORT, Playwright's default) "
+        "and a PNG over 4 MiB is not used, so prefer the viewport to a full-page shot. Downloads are refused, and the browser cannot reach the cluster's own addresses."
     )
 
 
@@ -411,8 +412,10 @@ class LabVerification:
             start = st.lab_start_timeout_s or st.lab_job_timeout_s
             starts = start * (1 + len(getattr(st, "lab_failover", ()) or ()))
             # Plus the pool wait before the Job is made: the wake, and again for a fallback (D-260, KAN-98).
-            pool = pool_for(blk.command, getattr(st, "lab_pool_emulators", ()) or ()) if blk.mode == "sandbox" else []
+            pool = pool_for(blk.command, getattr(st, "lab_pool_emulators", ()) or (), tuple(getattr(blk, "emulators", ()) or ())) if blk.mode == "sandbox" else []
             pool_wait = pool_wait_s(pool, getattr(st, "lab_pool_wake_s", 0) or 0)
+            if "browser" in pool and (getattr(st, "lab_browser_max_parallel", 0) or 0) > 0:
+                pool_wait += start  # D-268: a run over the browser cap waits up to a start for a slot
             async with httpx.AsyncClient(timeout=pool_wait + starts + start + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",

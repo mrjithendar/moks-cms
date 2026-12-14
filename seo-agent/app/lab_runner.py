@@ -25,7 +25,7 @@ from app.execution.lab import LabValidationError, missing_commands, redact_termi
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
 from app.lab_packages import Packages, imports_in, mirror_env, missing_modules, npm_modules_in
 
-MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
+MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF; owner kept it for browser screenshots (D-268)
 
 
 # The lab pod's root filesystem is read-only; only /tmp (an emptyDir) can be written. A sandbox command starts in a
@@ -255,6 +255,9 @@ def run_research(prompt: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, 
 # D-259: a sandbox command that saves a PNG here (a browser screenshot through the pool's browser) gets that image back
 # as its capture="png" result, instead of a picture of its terminal output.
 SCREENSHOT_NAME = "screenshot.png"
+# D-268 (owner 2026-12-14): the default page size for a lab screenshot, Playwright's own default viewport. A hint in
+# LAB_SCREENSHOT_VIEWPORT ("WxH"); a script that sets its own viewport wins. A PNG over MAX_MEDIA_BYTES is not used.
+SCREENSHOT_VIEWPORT = "1280x720"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
@@ -415,6 +418,7 @@ def main() -> int:
     shot = Path(SCRATCH_ROOT) / SCREENSHOT_NAME
     if mode == "sandbox":
         os.environ["LAB_SCREENSHOT"] = str(shot)
+        os.environ["LAB_SCREENSHOT_VIEWPORT"] = SCREENSHOT_VIEWPORT
     try:
         if mode == "sandbox" and os.environ.get("LAB_EMULATORS", "").strip():
             ready, emu_errors = wait_for_emulators(os.environ["LAB_EMULATORS"], float(os.environ.get("LAB_EMULATOR_WAIT_SECONDS") or 60))
