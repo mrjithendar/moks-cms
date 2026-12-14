@@ -8,6 +8,7 @@ import { ApiButton } from "@/components/seo/ApiButton";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { buttonClass } from "@/components/ui/form";
 import { getCategories } from "@/lib/categories";
+import { linkedValidatable } from "@/lib/editorial/calendar-topics";
 import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { TopicStatusSelect } from "@/components/editorial/TopicStatusSelect";
@@ -136,6 +137,9 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
           {t.status === "new" && t.validationStatus === "valid" && !t.calendarId && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "schedule" }} label="Schedule" confirm="Rank this topic and give it a calendar date now?" followHref />}
           {t.status === "new" && t.validationStatus !== "valid" && (
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label={t.validationStatus === "new" ? "Validate" : "Validate again"} variant="secondary" confirm="Have the Editorial Strategist validate this topic now? Nothing is scheduled." followHref />
+          )}
+          {linkedValidatable(t) && (
+            <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label="Validate" variant="secondary" confirm="This topic went on the calendar without being validated. Take it off the calendar and have the Editorial Strategist validate it now? Valid, it comes back on its date (or the next free slot) and is drafted." followHref />
           )}
           {t.status === "new" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />}
           {(t.status === "rejected" || t.status === "routed" || t.stage === "removed") && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}

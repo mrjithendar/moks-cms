@@ -3,10 +3,10 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { auditSafe } from "../audit";
-import { CalendarError, createItemWithMeta, createSchema, getItem, listCalendar, STATUSES, updateItem } from "../seo-intel/calendar";
-import { fingerprint } from "../seo-intel/rules";
+import { CalendarError, createSchema, getItem, listCalendar, STATUSES, updateItem } from "../seo-intel/calendar";
 import { isDay } from "../seo-intel/sqlutil";
 import { siteOrigin } from "../seo-intel/urls";
+import { log } from "../log";
 import { CallbackError } from "./callbacks";
 
 /**
@@ -16,7 +16,7 @@ import { CallbackError } from "./callbacks";
  *
  * What an MCP client cannot do here, on purpose:
  * - **Set or change a date.** In the admin, saving a date starts a draft (paid LLM work). A topic added over MCP is
- *   always unscheduled: a person gives it a date on the calendar page.
+ *   validated first (KAN-115) and, valid, placed at the next free slot like any person's topic without a date.
  * - Delete an item, link it to a post, change its owner, generate a draft, schedule or publish.
  * - Add the same topic twice: a topic whose title matches a live calendar item or an existing post is refused with
  *   the match named.
@@ -51,8 +51,6 @@ const via = (actor: string) => (actor.startsWith("mcp:") ? "mcp" : "agent");
 
 /** A title as compared for duplicates: lower case, letters and digits only, single spaces. */
 export const normalTitle = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-/** The calendar fingerprint of a topic added over MCP: one per normalised title, so a repeat is a conflict. */
-export const mcpFingerprint = (title: string) => fingerprint("mcp-topic", normalTitle(title));
 
 type Item = NonNullable<Awaited<ReturnType<typeof getItem>>>;
 /** What an MCP client sees of an item: enough to plan with, nothing private. */
@@ -113,25 +111,52 @@ async function duplicateOf(title: string, exceptId?: string): Promise<{ kind: "c
   return post ? { kind: "post", id: post.id, title: post.title } : null;
 }
 
-/** POST /mcp-calendar — add an unscheduled topic { title, category?, primaryKeyword?, notes?, actor }. Never a date. */
-export async function mcpCalendarAdd(body: unknown) {
+/**
+ * POST /mcp-calendar — add a topic { title, category?, primaryKeyword?, notes?, actor }. Never a date.
+ *
+ * KAN-115 (D-278): as Add an item on the Calendar page (D-196), the topic is validated first: it is stored as a
+ * person's topic (addManualTopic) and validate_calendar_topic_flow starts now. Valid → it goes on the calendar at the
+ * next free slot and is drafted; invalid → Topics → Invalid with the reason. Before, this wrote an unscheduled calendar
+ * item directly, which Topics listed as planned and nothing ever validated. A title that matches a calendar item or a
+ * post is still refused (409); one that nearly repeats one is stored invalid at once, with no model call.
+ */
+export async function mcpCalendarAdd(body: unknown, deps: { kickoff?: (flow: "validate_calendar_topic_flow", inputs: Record<string, unknown>, actor: string) => Promise<{ run_id: string }> } = {}) {
   const b = parse<AddInput>(addSchema, body);
   const { actor, ...input } = b;
   const dup = await duplicateOf(input.title);
   if (dup) throw new CallbackError(dup.kind === "calendar" ? `This topic is already on the calendar: "${dup.title}" (${dup.id}).` : `A post with this title already exists: "${dup.title}".`, 409, "conflict");
-  const id = await createItemWithMeta(input, { source: "manual", actor, fingerprint: mcpFingerprint(input.title) });
-  // null: the same title was added and later removed from the calendar (its fingerprint is kept so it is not re-added).
-  if (!id) throw new CallbackError("This topic was on the calendar before and was removed. Add it on the calendar page if you want it back.", 409, "conflict");
-  await auditSafe(agentActor(actor), "seo.calendar.create", id, { title: input.title, category: input.category ?? null, primaryKeyword: input.primaryKeyword ?? null, targetDate: null, via: via(actor) });
-  const item = await getItem(id);
-  return { created: true, item: item ? slim(item, siteOrigin().origin) : { id }, note: "Added without a date. A person gives it a date on the calendar page; that starts its draft." };
+  const who = agentActor(actor);
+  const { addManualTopic } = await import("../editorial/topic-flows");
+  const added = await addManualTopic(input, who);
+  await auditSafe(who, "seo.topic.create", added.candidateId, { title: input.title, category: input.category ?? null, primaryKeyword: input.primaryKeyword ?? null, via: via(actor) });
+  const origin = siteOrigin().origin;
+  const topic = {
+    id: added.candidateId,
+    title: input.title,
+    validation: added.validationStatus === "invalid" ? "invalid" : "validating",
+    reason: added.reason,
+    primary_keyword: input.primaryKeyword ?? null,
+    notes: input.notes ?? "",
+    category: input.category ?? null,
+    topics_url: `${origin}/admin/calendar/topics?status=${added.validationStatus === "invalid" ? "invalid" : "not_validated"}`,
+  };
+  if (added.validationStatus === "invalid") return { created: true, topic, run_id: null, note: `Not valid: ${added.reason} It is under Topics → Invalid, where a person can edit it or mark it valid.` };
+  try {
+    const start = deps.kickoff ?? (async (flow, inputs, by) => (await import("./client")).kickoff(flow, inputs, { actor: by }));
+    const r = await start("validate_calendar_topic_flow", { candidate_ids: [added.candidateId], actor: who.label }, who.label);
+    return { created: true, topic, run_id: r.run_id, note: "Added and being validated. Valid, it goes on the calendar at the next free slot and its draft starts; not valid, it is under Topics → Invalid with the reason." };
+  } catch (e) {
+    log.warn("MCP topic added but validation did not start", { operation: "mcp_calendar_add", err: e });
+    return { created: true, topic, run_id: null, note: "Added. Validation did not start now; the next validation run takes it." };
+  }
 }
 
 /** POST /mcp-calendar/{id} — change title, category, primary keyword or notes of an item that is not published. */
 export async function mcpCalendarUpdate(id: string, body: unknown) {
   const b = parse<UpdateInput>(updateSchema, body);
   const cur = await getItem(uuid(id));
-  if (!cur || cur.status === "dropped") throw new CallbackError("Calendar item not found.", 404, "not_found");
+  if (!cur) return mcpTopicUpdate(id, b);
+  if (cur.status === "dropped") throw new CallbackError("Calendar item not found.", 404, "not_found");
   if (cur.status === "published") throw new CallbackError("This item is published; it can no longer be changed here.", 409, "conflict");
   if (b.title !== undefined) {
     const dup = await duplicateOf(b.title, id);
@@ -153,4 +178,31 @@ export async function mcpCalendarUpdate(id: string, body: unknown) {
   await auditSafe(agentActor(b.actor), "seo.calendar.update", id, { changed, via: via(b.actor) });
   const item = await getItem(id);
   return { updated: true, changed, item: item ? slim(item, siteOrigin().origin) : { id } };
+}
+
+/**
+ * KAN-115: add_calendar_topic now answers with a topic (validated before it reaches the calendar), so the same edit
+ * tool takes that topic's id too while it is off the calendar: its words change as Topics → Edit → Save does (D-196),
+ * and a validation that has not run yet sees them. A topic on the calendar is edited through its calendar item.
+ */
+async function mcpTopicUpdate(id: string, b: UpdateInput) {
+  const db = await getDb();
+  const [t] = rowsOf<{ title: string; summary: string; status: string; category: string | null }>(await db.execute(sql`select title, summary, status, category from seo_topic_candidates where id = ${id} and status <> 'deleted'`));
+  if (!t) throw new CallbackError("Calendar item not found.", 404, "not_found");
+  if (!["new", "rejected", "routed"].includes(t.status)) throw new CallbackError(`This topic is ${t.status}: edit its calendar item instead.`, 409, "conflict");
+  if (b.title !== undefined) {
+    const dup = await duplicateOf(b.title);
+    if (dup) throw new CallbackError(dup.kind === "calendar" ? `A calendar item has this title: "${dup.title}" (${dup.id}).` : `A post with this title already exists: "${dup.title}".`, 409, "conflict");
+  }
+  const who = agentActor(b.actor);
+  const { editTopic } = await import("../editorial/topic-flows");
+  await editTopic(id, { title: b.title ?? t.title, description: b.notes ?? t.summary, keyword: b.primaryKeyword, ...(b.category !== undefined ? { category: b.category } : {}) }, who);
+  if (b.notes !== undefined || b.primaryKeyword !== undefined) {
+    // A person's topic keeps what it was added with in signals.manual: it becomes the calendar item's notes and keyword.
+    const patch = { ...(b.notes !== undefined ? { notes: b.notes } : {}), ...(b.primaryKeyword !== undefined ? { primaryKeyword: b.primaryKeyword } : {}), ...(b.category !== undefined && b.category !== null ? { category: b.category } : {}) };
+    await db.execute(sql`update seo_topic_candidates set signals = jsonb_set(signals, '{manual}', (signals -> 'manual') || ${JSON.stringify(patch)}::jsonb) where id = ${id} and signals ? 'manual'`);
+  }
+  const changed = Object.keys(b).filter((k) => k !== "actor").sort();
+  const [n] = rowsOf<{ title: string; summary: string; status: string; validation_status: string; category: string | null }>(await db.execute(sql`select title, summary, status, validation_status, category from seo_topic_candidates where id = ${id}`));
+  return { updated: true, changed, topic: { id, title: n!.title, notes: n!.summary, status: n!.status, validation: n!.validation_status, category: n!.category } };
 }

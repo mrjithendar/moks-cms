@@ -418,12 +418,17 @@ async def test_calendar_tools_list_add_and_edit_without_ever_sending_a_date(llm,
         listed = payload(await s.call_tool("list_calendar", {"date_from": "2026-12-01", "date_to": "2026-12-31"}))
         assert listed["total"] == 1 and "untrusted_content" in json.dumps(listed["items"][0]["title"])  # free text is data
         added = payload(await s.call_tool("add_calendar_topic", {"title": "  Kong Gateway on Minikube  ", "primary_keyword": "kong gateway minikube", "notes": "Compare with Traefik."}))
-        assert added["created"] is True and added["item"]["planned_date"] is None and added["item"]["phase"] == "unscheduled"
+        # KAN-115: validated first, like the Calendar page: the answer is the topic and its validation run, no item.
+        assert added["created"] is True and added["topic"]["validation"] == "validating" and added["run_id"] and "item" not in added
+        assert "untrusted_content" in json.dumps(added["topic"]["title"])
         dup = await s.call_tool("add_calendar_topic", {"title": "Kong Gateway on Minikube"})
-        assert dup.isError and "already on the calendar" in dup.content[0].text
-        item_id = added["item"]["id"]
+        assert dup.isError and "already under Topics" in dup.content[0].text
+        topic_id = added["topic"]["id"]
+        edited = payload(await s.call_tool("update_calendar_topic", {"item_id": topic_id, "notes": "Add a section on plugins."}))
+        assert edited["updated"] is True and edited["changed"] == ["notes"] and "topic" in edited
+        item_id = listed["items"][0]["id"]
         edited = payload(await s.call_tool("update_calendar_topic", {"item_id": item_id, "notes": "Add a section on plugins."}))
-        assert edited["updated"] is True and edited["changed"] == ["notes"]
+        assert edited["updated"] is True and edited["changed"] == ["notes"] and "item" in edited
         assert (await s.call_tool("update_calendar_topic", {"item_id": item_id})).isError  # nothing to change
         assert (await s.call_tool("update_calendar_topic", {"item_id": "9" * 8 + "-0000-4000-8000-" + "0" * 12, "notes": "x"})).isError  # no such item
         # A date is not a parameter of either write tool: the SDK refuses it before anything reaches the web app.

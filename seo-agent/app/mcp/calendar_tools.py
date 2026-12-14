@@ -4,8 +4,9 @@ The calendar belongs to the web app; these tools call its internal API (moks-cms
 which applies the admin calendar's own validation and writes the audit log with the MCP client as the actor.
 
 What these tools cannot do, on purpose:
-- **Set or change a date.** A date starts a draft (paid LLM work) and leads to a scheduled post. A topic added here is
-  always unscheduled; a person gives it a date on the calendar page.
+- **Set or change a date.** A date starts a draft (paid LLM work) and leads to a scheduled post. A topic added here
+  is validated first, as one added on the Calendar page (KAN-115, D-196): valid, it goes on the calendar at the next
+  free slot and is drafted; not valid, it waits under Topics → Invalid for a person.
 - Delete an item, generate or schedule a draft, or put anything live. The static boundary test (tests/test_mcp.py)
   covers this module like every other one in app/mcp.
 - Add a topic twice: the web app refuses a title that matches a live calendar item or an existing post.
@@ -48,6 +49,20 @@ def _item(x: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _topic(x: dict[str, Any]) -> dict[str, Any]:
+    """A topic added or edited here (not on the calendar yet): free text is wrapped as untrusted_content."""
+    out = dict(x)
+    for key, cap in (("title", 300), ("notes", 2000), ("primary_keyword", 200), ("reason", 600)):
+        if key in out and out[key] is not None:
+            out[key] = untrusted_value(out.get(key), cap)
+    return out
+
+
+def _wrap(r: dict[str, Any]) -> dict[str, Any]:
+    """The web app's answer with an item (on the calendar) or a topic (being validated) made safe to show."""
+    return {**r, **({"item": _item(r["item"])} if r.get("item") else {}), **({"topic": _topic(r["topic"])} if r.get("topic") else {})}
+
+
 def _refused(e: WebAppError) -> ContentError | None:
     """The web app's refusals an MCP client can act on (not found, duplicate, invalid) as a tool error with its words."""
     return ContentError(e.message) if e.status in (400, 404, 409) else None
@@ -73,12 +88,14 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
             raise
         return {**r, "items": [_item(x) for x in r.get("items", [])]}
 
-    @mcp.tool(name="add_calendar_topic", title="Add a topic to the calendar", annotations=ADD)
+    @mcp.tool(name="add_calendar_topic", title="Add a topic to validate for the calendar", annotations=ADD)
     @guarded(guard, "add_calendar_topic", scope="seo:flows")
     async def add_calendar_topic(title: Title, primary_keyword: Keyword | None = None, category: Category | None = None, notes: Notes | None = None) -> dict[str, Any]:
-        """Add a topic to the content calendar, without a date. It appears under Unscheduled; nothing is drafted or
-        scheduled until a person gives it a date on the calendar page. category is a category slug. Refused when a
-        calendar item or a post with the same title already exists (call list_calendar first)."""
+        """Add a topic for the content calendar, without a date. It is validated first, as a topic added on the
+        Calendar page: valid, it goes on the calendar at the next free slot and its draft starts; not valid, it is under
+        Topics → Invalid with the reason, for a person. The answer is the topic (its id, validation, reason) and the
+        validation run's id. category is a category slug. Refused when a calendar item or a post with the same title
+        already exists (call list_calendar first)."""
         key, _, _ = caller()
         body = {"title": title.strip(), "actor": f"mcp:{key}"}
         if primary_keyword and primary_keyword.strip():
@@ -93,7 +110,7 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
             if (refused := _refused(e)) is not None:
                 raise refused from None
             raise
-        return {**r, "item": _item(r.get("item") or {})}
+        return _wrap(r)
 
     @mcp.tool(name="update_calendar_topic", title="Edit a calendar topic", annotations=EDIT)
     @guarded(guard, "update_calendar_topic", scope="seo:flows")
@@ -104,8 +121,9 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
         category: Category | None = None,
         notes: Notes | None = None,
     ) -> dict[str, Any]:
-        """Change the title, primary keyword, category or notes of a calendar item that is not published. Its date,
-        draft and post are not changed here: those are set on the calendar page."""
+        """Change the title, primary keyword, category or notes of a calendar item that is not published, or of a
+        topic add_calendar_topic added that is not on the calendar yet (give its topic id). Its date, draft and post
+        are not changed here: those are set on the calendar page."""
         key, _, _ = caller()
         body: dict[str, Any] = {"actor": f"mcp:{key}"}
         for name, value in (("title", title), ("primaryKeyword", primary_keyword), ("category", category), ("notes", notes)):
@@ -119,4 +137,4 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
             if (refused := _refused(e)) is not None:
                 raise refused from None
             raise
-        return {**r, "item": _item(r.get("item") or {})}
+        return _wrap(r)
