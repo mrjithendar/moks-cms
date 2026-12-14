@@ -168,6 +168,13 @@ async def test_each_crew_agent_builds_as_a_real_crewai_agent(key: str) -> None:
     assert agent.llm.max_tokens == (spec.max_tokens or (16_000 if spec.long_output else 4096))
 
 
+def test_quality_reviewer_gets_the_long_output_cap() -> None:
+    # D-253: a long draft's review was cut off at 8,192 tokens and every check came back "unverified".
+    spec = AGENTS["quality_reviewer"]
+    assert spec.long_output and spec.max_tokens is None
+    assert agent_def(spec, settings(), "cms-primary").max_tokens == 16_000
+
+
 def test_the_task_shows_the_output_shape_and_the_input_as_data() -> None:
     inp = s.StrategistInput(topics=[s.TopicCandidate(id="t1", title="Gateway API migration")])
     text = task_text(AGENTS["strategist"], inp)
