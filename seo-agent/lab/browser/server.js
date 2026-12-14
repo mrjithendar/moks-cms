@@ -6,6 +6,10 @@
 //   - a context the client gives no locale gets US English (D-275, LAB_BROWSER_LOCALE, default en-US): navigator.language
 //     and the Accept-Language header. The pod's internet address is in Germany (Contabo), so without it sites that
 //     pick the language from the request show German; a client that sets its own locale keeps it;
+//   - with LAB_BROWSER_PROXY_SERVER set (D-277, KAN-114), every context goes through that proxy (a US address: Squid
+//     on an Oracle Cloud VM, k8s-deployments lab-us-proxy/), whatever proxy the client asked for or none; only the
+//     names in LAB_BROWSER_PROXY_BYPASS (default: the cluster's own names, so emulator pages stay direct) skip it.
+//     LAB_BROWSER_PROXY_REQUIRED=true refuses every context while no proxy is set, instead of going out directly;
 //   - every page the browser opens, the first request to each other host, and every API request (page.request,
 //     context.request) are written to stdout as one JSON line each, so they reach Loki with the pod's logs.
 // A client connects to ws://<host>:3000/ with chromium.connect(); each connection gets a browser process of its own,
@@ -16,6 +20,13 @@ const { remote, server } = require('playwright-core/lib/coreBundle');
 const port = Number(process.env.LAB_BROWSER_PORT || 3000);
 const MAX_URL = 2000;
 const LOCALE = process.env.LAB_BROWSER_LOCALE || 'en-US';
+const PROXY = process.env.LAB_BROWSER_PROXY_SERVER ? {
+  server: process.env.LAB_BROWSER_PROXY_SERVER,
+  bypass: process.env.LAB_BROWSER_PROXY_BYPASS || '*.svc.cluster.local,*.cluster.local,lab-pool-*',
+  username: process.env.LAB_BROWSER_PROXY_USERNAME || undefined,
+  password: process.env.LAB_BROWSER_PROXY_PASSWORD || undefined,
+} : null;
+const PROXY_REQUIRED = process.env.LAB_BROWSER_PROXY_REQUIRED === 'true';
 
 function log(fields) {
   process.stdout.write(JSON.stringify({ time: new Date().toISOString(), ...fields }) + '\n');
@@ -39,13 +50,19 @@ let contexts = 0;
 const newContext = server.Browser.prototype.newContext;
 server.Browser.prototype.newContext = async function (progress, options) {
   options.acceptDownloads = 'deny';
+  if (PROXY)
+    options.proxy = { ...PROXY };
+  else if (PROXY_REQUIRED)
+    throw new Error('the lab browser has no proxy (LAB_BROWSER_PROXY_SERVER) and LAB_BROWSER_PROXY_REQUIRED is true');
+  else
+    delete options.proxy;  // without a proxy every context goes out the same way
   if (!options.locale)
     options.locale = LOCALE;
   const context = await newContext.call(this, progress, options);
   const id = ++contexts;
   const hosts = new Set();
   let visits = 0;
-  log({ event: 'lab_browser_context', context: id, browser: this.options.name, locale: options.locale });
+  log({ event: 'lab_browser_context', context: id, browser: this.options.name, locale: options.locale, proxy: PROXY ? 'on' : 'off' });
   context.on('request', request => {
     const { url, host } = where(request.url());
     if (request.isNavigationRequest()) {
@@ -67,7 +84,7 @@ server.Browser.prototype.newContext = async function (progress, options) {
 
 const playwrightServer = new remote.PlaywrightServer({ mode: 'default', path: '/', maxConnections: Infinity });
 playwrightServer.listen(port, '0.0.0.0').then(endpoint => {
-  log({ event: 'lab_browser_listening', endpoint });
+  log({ event: 'lab_browser_listening', endpoint, proxy: PROXY ? 'on' : 'off', proxy_required: PROXY_REQUIRED });
 }, error => {
   log({ event: 'lab_browser_failed', error: String(error) });
   process.exit(1);

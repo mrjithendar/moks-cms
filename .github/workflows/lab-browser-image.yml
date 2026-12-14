@@ -72,6 +72,30 @@ jobs:
           docker logs srv 2>&1 | tail -20
           docker logs srv 2>&1 | grep -q '"event":"lab_browser_visit"'
           docker rm -f srv
+      - name: Smoke test of the forced proxy (D-277, no internet needed)
+        run: |
+          set -euo pipefail
+          run_srv() {  # name, extra docker run arguments
+            local name=$1; shift
+            docker run -d --name "$name" --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only \
+              --tmpfs /tmp --shm-size 1g -e HOME=/tmp "$@" lab-browser:ci
+            for i in $(seq 1 30); do docker logs "$name" 2>&1 | grep -q lab_browser_listening && break; sleep 1; done
+          }
+          run_srv srvp -e LAB_BROWSER_PROXY_SERVER=http://127.0.0.1:4012 \
+            -e LAB_BROWSER_PROXY_USERNAME=smoke -e LAB_BROWSER_PROXY_PASSWORD=smoke-pass
+          docker run --rm --network container:srvp --user 1001:1001 -e NODE_PATH=/opt/lab-browser/node_modules \
+            -v "$PWD/seo-agent/lab/browser/smoke-proxy.js:/smoke-proxy.js:ro" lab-browser:ci node /smoke-proxy.js
+          docker logs srvp 2>&1 | grep -q '"proxy":"on"'
+          if docker logs srvp 2>&1 | grep -q 'smoke-pass'; then echo "::error::the proxy password reached the log"; exit 1; fi
+          docker rm -f srvp
+          # Required but not set: no context opens.
+          run_srv srvr -e LAB_BROWSER_PROXY_REQUIRED=true
+          docker run --rm --network container:srvr --user 1001:1001 -e NODE_PATH=/opt/lab-browser/node_modules lab-browser:ci \
+            node -e "require('playwright-core').chromium.connect('ws://127.0.0.1:3000/').then(async b => {
+              try { await b.newContext(); console.error('a context opened without the required proxy'); process.exit(1); }
+              catch (e) { if (!String(e).includes('LAB_BROWSER_PROXY_REQUIRED')) throw e; console.log('ok: refused without the required proxy'); }
+              await b.close(); })"
+          docker rm -f srvr
       - name: Chromium policy folders the browsers read
         run: |
           docker run --rm --entrypoint sh lab-browser:ci -c \
