@@ -261,6 +261,41 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
             self.end_headers()
             self.wfile.write(body)
 
+        def do_HEAD(self) -> None:
+            # BuildKit asks the registry mirror for a manifest with HEAD first (D-267); the other paths have no HEAD.
+            if mirrors is not None and mirrors.handles(self.path) and mirrors.kind_of(self.path) == "registry":
+                self._mirror(head=True)
+                return
+            self._send(405, b"")
+
+        def _mirror(self, head: bool = False) -> None:
+            assert mirrors is not None
+            started = time.monotonic()
+            status, body, ctype, extra = mirrors.serve(self.path, self.headers.get("Host", ""))
+            size = body.stat().st_size if isinstance(body, Path) else len(body)
+            self.send_response(status)
+            for k, v in {"Content-Type": ctype, "Content-Length": str(size), **extra}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            if head:
+                pass
+            elif isinstance(body, Path):  # a kept package file: sent from disk in pieces, never whole in memory
+                with open(body, "rb") as f:
+                    while chunk := f.read(1 << 20):
+                        self.wfile.write(chunk)
+            else:
+                self.wfile.write(body)
+            _log(
+                "tool_cache_mirror",
+                method="HEAD" if head else "GET",
+                path=self.path[:200],
+                status=status,
+                cache=extra.get("X-Cache", ""),
+                upstream=extra.get("X-Upstream", ""),
+                bytes=size,
+                ms=int((time.monotonic() - started) * 1000),
+            )
+
         def do_GET(self) -> None:
             if self.path == "/metrics":
                 self._send(200, metrics_text(cache).encode(), "text/plain; version=0.0.4; charset=utf-8")
@@ -278,29 +313,7 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
                 self._send(200, json.dumps(cache.skipped(), indent=1).encode() + b"\n", "application/json")
                 return
             if mirrors is not None and mirrors.handles(self.path):  # package mirrors (D-235)
-                started = time.monotonic()
-                status, body, ctype, extra = mirrors.serve(self.path, self.headers.get("Host", ""))
-                if isinstance(body, Path):  # a kept package file: sent from disk in pieces, never whole in memory
-                    size = body.stat().st_size
-                    self.send_response(status)
-                    for k, v in {"Content-Type": ctype, "Content-Length": str(size), **extra}.items():
-                        self.send_header(k, v)
-                    self.end_headers()
-                    with open(body, "rb") as f:
-                        while chunk := f.read(1 << 20):
-                            self.wfile.write(chunk)
-                else:
-                    size = len(body)
-                    self._send(status, body, ctype, extra)
-                _log(
-                    "tool_cache_mirror",
-                    path=self.path[:200],
-                    status=status,
-                    cache=extra.get("X-Cache", ""),
-                    upstream=extra.get("X-Upstream", ""),
-                    bytes=size,
-                    ms=int((time.monotonic() - started) * 1000),
-                )
+                self._mirror()
                 return
             m = _PATH_RE.match(self.path)
             tool = m and cache.lookup(m["name"], m["version"], m["arch"])

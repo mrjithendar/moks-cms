@@ -1,7 +1,8 @@
 """Package mirrors in the lab's tool cache (D-235, KAN-94): PyPI for the Python sets, npm, Terraform/OpenTofu
 providers and Homebrew bottles. The lab pod stays offline; only the cache fetches, only from these sites, and each mirror
-is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, brew, apt; empty = all off, the owner's
-"approved sites" decision). The apt mirror (D-256) is in app/tool_mirrors_apt.py.
+is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, brew, apt, registry; empty = all off, the
+owner's "approved sites" decision). The apt mirror (D-256) is in app/tool_mirrors_apt.py, the container registry mirror
+for lab image builds (/v2/..., D-267) in app/tool_mirrors_registry.py.
 
     GET /pypi/simple/<name>/                         PyPI's index page, file links pointed at the cache; only
                                                      packages named in a Python set's lock file (lab/sets/*.txt)
@@ -50,8 +51,9 @@ from typing import IO
 
 from app.tool_cache_r2 import R2Copy
 from app.tool_mirrors_apt import AptMirror
+from app.tool_mirrors_registry import RegistryMirror
 
-MIRRORS = ("pypi", "npm", "terraform", "brew", "apt")
+MIRRORS = ("pypi", "npm", "terraform", "brew", "apt", "registry")
 TF_HOSTS = ("registry.terraform.io", "registry.opentofu.org")
 
 _PYPI_SIMPLE = re.compile(r"^/pypi/simple/(?P<name>[A-Za-z0-9._-]+)/?$")
@@ -146,6 +148,7 @@ class Mirrors:
         fetch: Callable[..., Fetched] | None = None,
         r2: R2Copy | None = None,
         apt_verify: Callable[[bytes, bytes], bool] | None = None,
+        registry_open: Callable[..., object] | None = None,
     ):
         self.root, self.enabled, self.get, self.r2 = root / "mirrors", enabled, get, r2
         if fetch is None and get is not _get:  # tests hand in `get` (bytes): a site without validators, always 200
@@ -161,9 +164,16 @@ class Mirrors:
         self.allowed_pypi = lock_names(sets_dir)
         self._brew_shas: dict[str, tuple[int, frozenset[bytes]]] = {}  # kept package list → (mtime_ns, its sha256s)
         self.apt = AptMirror(self.root, get, self._file, self._document, **({"verify": apt_verify} if apt_verify else {}))
+        self.registry = RegistryMirror(self.root, self._file, **({"open_url": registry_open} if registry_open else {}))
+
+    @staticmethod
+    def kind_of(path: str) -> str:
+        if path == "/v2" or path.startswith(("/v2/", "/v2?")):  # the registry mirror speaks the registry API (D-267)
+            return "registry"
+        return path.split("/", 2)[1] if path.startswith("/") and path.count("/") >= 2 else ""
 
     def handles(self, path: str) -> bool:
-        return path.split("/", 2)[1] in MIRRORS if path.startswith("/") and path.count("/") >= 2 else False
+        return self.kind_of(path) in MIRRORS
 
     # --- storage ----------------------------------------------------------------------------------------------------
 
@@ -194,7 +204,7 @@ class Mirrors:
             return None
         return ({k: str(v) for k, v in meta.items() if k in VALIDATORS} if isinstance(meta, dict) else {}), raw
 
-    def _file(self, rel: str, url: str, sha256: str = "", headers: dict[str, str] | None = None) -> Response:
+    def _file(self, rel: str, url: str, sha256: str = "", headers: dict[str, str] | None = None, get_to: Callable[..., str] | None = None) -> Response:
         """An immutable file: served from disk, else streamed to disk (checked when the sha256 is known) and kept. The
         body is the file's path: the handler sends it in pieces."""
         path = self.root / rel
@@ -205,7 +215,7 @@ class Mirrors:
             return 200, path, "application/octet-stream", {"X-Cache": "r2"}
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".part-", delete=False) as tmp:
             try:
-                got = self.get_to(url, tmp, headers)
+                got = (get_to or self.get_to)(url, tmp, headers)
             except BaseException:
                 tmp.close()
                 os.unlink(tmp.name)
@@ -281,7 +291,7 @@ class Mirrors:
     # --- the mirrors ------------------------------------------------------------------------------------------------
 
     def serve(self, path: str, host: str) -> Response:
-        kind = path.split("/", 2)[1]
+        kind = self.kind_of(path)
         if kind not in self.enabled:
             return 404, f"the {kind} mirror is off (LAB_TOOL_CACHE_MIRRORS)\n".encode(), "text/plain", {}
         try:
@@ -365,3 +375,6 @@ class Mirrors:
 
     def _apt(self, path: str, host: str) -> Response:
         return self.apt.serve(path)
+
+    def _registry(self, path: str, host: str) -> Response:
+        return self.registry.serve(path)

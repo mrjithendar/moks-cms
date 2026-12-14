@@ -128,3 +128,24 @@ def test_the_default_buildkit_image_is_the_ghcr_copy_of_a_mirrored_source() -> N
     repo, tag = ref.rsplit(":", 1)
     assert repo == "ghcr.io/mrjithendar/lab-emulators" and tag in mirror
     assert mirror[tag].endswith("@" + digest) and "buildkit" in mirror[tag] and "rootless" in mirror[tag]
+
+
+def test_with_a_tool_cache_buildkit_pulls_base_images_through_its_registry_mirror() -> None:
+    url = "http://lab-tool-cache.jithendar.svc.cluster.local:8080"
+    pod = _pod(build_lab_job(TEMPLATE, mode="sandbox", command="docker build -t x .", build_sidecar=ON, tool_cache_url=url, **KW))
+    copy, bk = pod["initContainers"][0], pod["initContainers"][1]
+    toml = {e["name"]: e["value"] for e in copy["env"]}["BUILDKITD_TOML"]
+    host = "lab-tool-cache.jithendar.svc.cluster.local:8080"
+    for reg in ("docker.io", "ghcr.io", "quay.io", "gcr.io", "registry.k8s.io"):
+        assert f'[registry."{reg}"]\n  mirrors = ["{host}"]' in toml
+    assert f'[registry."{host}"]\n  http = true' in toml
+    assert copy["command"][:2] == ["sh", "-c"] and "buildkitd.toml" in copy["command"][2]
+    assert bk["args"][-2:] == ["--config", "/lab-build/bin/buildkitd.toml"]
+    assert {"name": "build-bin", "mountPath": "/lab-build/bin", "readOnly": True} in bk["volumeMounts"]
+
+
+def test_without_a_tool_cache_buildkit_has_no_mirror_config() -> None:
+    pod = _pod(build_lab_job(TEMPLATE, mode="sandbox", command="docker build -t x .", build_sidecar=ON, **KW))
+    copy, bk = pod["initContainers"][0], pod["initContainers"][1]
+    assert copy["command"][0] == "cp" and "env" not in copy
+    assert "--config" not in bk["args"]
