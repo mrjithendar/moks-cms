@@ -8,7 +8,7 @@
   ruby`, sha256 from Homebrew's own file), so a run downloads only bottles. Homebrew sits read-only at `/opt/linuxbrew`,
   owned by uid 10001. Settings: `HOMEBREW_NO_AUTO_UPDATE`, `NO_ANALYTICS`, `NO_INSTALL_CLEANUP`, `NO_ENV_HINTS`,
   `NO_INSTALLED_DEPENDENTS_CHECK`, `NO_GITHUB_API`. PATH starts with the prefix's `bin` and `sbin`, as `brew shellenv`
-  would. Added about 85 MB (repository 36 MB, portable Ruby about 47 MB).
+  would. Added about 85 MB (repository 36 MB, portable Ruby about 47 MB); the amd64 image is 2,208 MB in CI (cap 2,500).
 - **Writable prefix.** Bottles pour only into `/home/linuxbrew/.linuxbrew`. `build_lab_job` gives sandbox pods an
   emptyDir at `/home/linuxbrew`, as large as the template's `tmp` volume. brew also refuses to install unless its
   repository is writable (`Keg.must_be_writable_directories`), so copying nothing, the `brew` wrapper
