@@ -17,6 +17,8 @@ npm and Terraform/OpenTofu talk only to the cache.
 - Command-line tools (D-245): a command that runs a set's `commands` entry (`aws`, `az`, `ansible-lint`…) gets that set
   installed first; a command that runs an npm tool's command (`wrangler`, `cdk`, `gemini`…, lab/npm/npm-tools.toml) gets
   `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
+- npm modules (D-259): a command that loads an npm tool's `modules` entry (`require("playwright-core")`) gets that tool
+  installed the same way, with its node_modules on NODE_PATH (CommonJS `require` reads it; ESM `import` does not).
 """
 
 from __future__ import annotations
@@ -68,6 +70,27 @@ def load_npm_tools(tools_dir: Path = NPM_TOOLS_DIR) -> dict[str, str]:
     return {c: name for name, t in (raw.get("tools") or {}).items() if (tools_dir / name / "package-lock.json").is_file() for c in t.get("commands") or ()}
 
 
+def load_npm_modules(tools_dir: Path = NPM_TOOLS_DIR) -> dict[str, str]:
+    """npm package name a command may require → the npm tool folder that provides it (D-259)."""
+    path = tools_dir / "npm-tools.toml"
+    if not path.is_file():
+        return {}
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {m: name for name, t in (raw.get("tools") or {}).items() if (tools_dir / name / "package-lock.json").is_file() for m in t.get("modules") or ()}
+
+
+_NPM_REQUIRE_RE = re.compile(r"""(?:\brequire\s*\(\s*|\bfrom\s+|\bimport\s*\(\s*)["'\\]*(@?[a-z0-9][\w.@/-]*)""")
+
+
+def npm_modules_in(command: str) -> list[str]:
+    """npm package names a command loads: require("x"), import … from "x", import("x"); a subpath counts as its package."""
+    out = []
+    for m in _NPM_REQUIRE_RE.findall(command):
+        parts = m.split("/")
+        out.append("/".join(parts[:2]) if m.startswith("@") else parts[0])
+    return out
+
+
 def set_for(module: str, sets: dict[str, tuple[str, ...]]) -> str | None:
     for name, modules in sets.items():
         for m in modules:
@@ -104,6 +127,8 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
         "PIP_ONLY_BINARY": ":all:",
         "NPM_CONFIG_REGISTRY": f"{cache}/npm/",
         "NPM_CONFIG_CACHE": str(scratch / "npm-cache"),
+        # D-259: Playwright clients use the pool's browser (LAB_BROWSER_WS); they never download browsers of their own.
+        "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
         "TF_CLI_CONFIG_FILE": str(rc),
         **apt_env(cache, scratch),
     }
@@ -197,7 +222,9 @@ class Packages:
         self.sets = load_sets(sets_dir)
         self.set_commands = load_set_commands(sets_dir)
         self.npm_tools = load_npm_tools(npm_dir)
+        self.npm_modules = load_npm_modules(npm_dir)
         self.npm_bins: list[str] = []
+        self.npm_paths: list[str] = []  # node_modules folders for NODE_PATH (D-259)
         self.installed: list[str] = []
         self.errors: list[str] = []
         self._done: set[str] = set()
@@ -231,12 +258,22 @@ class Packages:
     def need_commands(self, commands: list[str]) -> bool:
         """Install the Python sets and npm tools that provide these commands (D-245). True when something new was installed."""
         new = self._install_sets([self.set_commands[c] for c in commands if c in self.set_commands])
-        for c in commands:
-            tool = self.npm_tools.get(c)
-            if tool and f"npm:{tool}" not in self._done:
-                self._done.add(f"npm:{tool}")
-                new = self._npm_ci(tool) or new
+        for tool in [self.npm_tools[c] for c in commands if c in self.npm_tools]:
+            new = self._npm_tool(tool) or new
         return new
+
+    def need_npm_modules(self, modules: list[str]) -> bool:
+        """Install the npm tools that provide these packages (D-259). True when something new was installed."""
+        new = False
+        for tool in [self.npm_modules[m] for m in modules if m in self.npm_modules]:
+            new = self._npm_tool(tool) or new
+        return new
+
+    def _npm_tool(self, tool: str) -> bool:
+        if f"npm:{tool}" in self._done:
+            return False
+        self._done.add(f"npm:{tool}")
+        return self._npm_ci(tool)
 
     def _npm_ci(self, tool: str) -> bool:
         target = self.scratch / "npm" / tool
@@ -253,6 +290,7 @@ class Packages:
         if p.returncode == 0:
             self.installed.append(f"npm tool {tool}")
             self.npm_bins.append(str(target / "node_modules" / ".bin"))
+            self.npm_paths.append(str(target / "node_modules"))
             return True
         self.errors.append(f"npm tool {tool}: {(p.stderr or p.stdout).strip()[-300:]}")
         return False

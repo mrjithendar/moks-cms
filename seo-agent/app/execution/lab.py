@@ -639,9 +639,13 @@ class LabManager:
         return True
 
     async def run(self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
-        chosen, off = select_emulators(command, emulators, self.emulators_enabled) if mode == "sandbox" else ([], [])
+        # D-259: names in the `emulators` list that are pool emulators (browser…) wake the pool; the rest are sidecars.
+        asked = [n.strip().lower() for n in emulators if n.strip()]
+        pool_tags = tuple(n for n in asked if n in POOL) if mode == "sandbox" else ()
+        chosen, off = select_emulators(command, [n for n in asked if n not in POOL], self.emulators_enabled) if mode == "sandbox" else ([], [])
+        off = [*off, *(n for n in pool_tags if n not in self.pool_emulators)]
         if not chosen or self._emulator_slots is None:
-            res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen)
+            res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
         else:
             try:  # wait for a free emulator slot no longer than a pod may take to start
                 await asyncio.wait_for(self._emulator_slots.acquire(), timeout=self.start_timeout_s)
@@ -652,14 +656,14 @@ class LabManager:
                     "stderr": f"every emulator slot was busy for {self.start_timeout_s}s (SEO_LAB_EMULATOR_MAX_RUNS); needed {names}",
                 }
             try:
-                res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen)
+                res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
             finally:
                 self._emulator_slots.release()
         if off:
             res["emulators_off"] = off
         return res
 
-    async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator]) -> dict[str, Any]:
+    async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...] = ()) -> dict[str, Any]:
         if mode == "k3s-ro":
             validate_k3s_ro_command(command)
             template = self.k3s_ro_template
@@ -671,10 +675,10 @@ class LabManager:
             raise LabValidationError("lab namespace or callback URL is not configured")
 
         uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
-        pool = pool_for(command, self.pool_emulators) if mode == "sandbox" else []
+        pool = pool_for(command, self.pool_emulators, pool_tags) if mode == "sandbox" else []
         services = list(dict.fromkeys(POOL[n].service for n in pool))
         if not uses_cache and not services:
-            return await self._run_with_failover(template, mode, command, capture, run_hint, chosen)
+            return await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_tags=pool_tags)
         # Held from before the wake until the run ends: KEDA's idle time starts after.
         held = (["tool_cache"] if uses_cache else []) + (["emulator_pool", *services] if services else [])
         for k in held:
@@ -702,7 +706,7 @@ class LabManager:
                 fb_woke = await self._wake_pool(fb_services)
                 pool_woke = {**(pool_woke or {}), **fb_woke}
                 fallbacks = frozenset(n for n in fallen if fb_woke[FALLBACKS[n].service]["ready"])
-            result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_fallbacks=fallbacks)
+            result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_fallbacks=fallbacks, pool_tags=pool_tags)
             if wake is not None:
                 result["tool_cache_wake"] = wake
                 if not wake["ready"]:  # in words, for the fact-check flag (KAN-105)
@@ -722,9 +726,9 @@ class LabManager:
 
     async def _run_with_failover(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator],
-        *, pool_fallbacks: frozenset[str] = frozenset(),
+        *, pool_fallbacks: frozenset[str] = frozenset(), pool_tags: tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen, pool_fallbacks=pool_fallbacks)
+        result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags)
         # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
         # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
         avoid_nodes: list[str] = []
@@ -755,7 +759,7 @@ class LabManager:
                 image = self._good_image
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
             log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
-            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen, pool_fallbacks=pool_fallbacks)
+            result, start = await self._attempt(template, mode, command, capture, run_hint, avoid_nodes=tuple(avoid_nodes), avoid_arch=avoid_arch if layer != "node" else "", image=image, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags)
             tried.append(f"{label}: {'started' if not result.get('not_started') else 'did not start'}")
             if not result.get("not_started"):
                 result["failover"] = [label]
@@ -766,7 +770,7 @@ class LabManager:
     async def _attempt(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str,
         *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "", chosen: list[Emulator] | None = None,
-        pool_fallbacks: frozenset[str] = frozenset(),
+        pool_fallbacks: frozenset[str] = frozenset(), pool_tags: tuple[str, ...] = (),
     ) -> tuple[dict[str, Any], PodStart]:
         chosen = chosen or []
         job_id = secrets.token_hex(6)
@@ -805,7 +809,7 @@ class LabManager:
             avoid_arch=avoid_arch,
             image=image,
             build_sidecar=self.build_sidecar,
-            extra_env=pool_env(pool_for(command, self.pool_emulators), job_id, self.namespace, pool_fallbacks) if mode == "sandbox" else None,
+            extra_env=pool_env(pool_for(command, self.pool_emulators, pool_tags), job_id, self.namespace, pool_fallbacks) if mode == "sandbox" else None,
             emulators=chosen,
             emulator_cpu=self.emulator_cpu,
             emulator_memory=self.emulator_memory,

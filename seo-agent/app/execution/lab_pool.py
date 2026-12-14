@@ -14,6 +14,12 @@ sandbox lab run, instead of starting in each run's pod (the light ones are per-r
     openldap        LDAP directory                            lab-pool-openldap:389
     prometheus      Prometheus (remote write + OTLP in)       lab-pool-prometheus:9090
     otel-collector  OpenTelemetry Collector (debug exporter)  lab-pool-otel:4317 (gRPC) / :4318 (HTTP)
+    browser         headless Chromium, Playwright run-server  lab-pool-browser:3000 (LAB_BROWSER_WS, D-259)
+
+The browser (D-259, KAN-111) is the one pool emulator with internet access: its own pod (never a sidecar, which would
+share the lab pod's network), egress to public addresses only. Each connection gets its own browser process, closed
+when the run disconnects, so runs share no cookies or storage. Downloads are refused and every page it opens is logged
+(seo-agent/lab/browser/server.js).
 
 Fallbacks (D-251): when redpanda or opensearch does not become Ready within the wake time (SEO_LAB_POOL_WAKE_SECONDS),
 the run uses its fallback instead, with the same env and its own space, deleted the same way:
@@ -42,6 +48,7 @@ space is deleted when the run ends, by the lab runner in the run's own pod:
     openldap        its own OU (ou=lab-<run>,dc=lab,dc=local), created before and deleted with everything under it
     prometheus      series a run writes carry LAB_RUN_LABEL (lab_run="<run>"); deleted through the admin API
     otel-collector  nothing kept: it prints what it receives to its log
+    browser         nothing kept: a browser per connection, closed when the run disconnects
 
 Standard library only: the lab image runs this file too (app/lab_runner.py).
 """
@@ -173,6 +180,14 @@ POOL: dict[str, PoolEmulator] = {
                 "OTEL_RESOURCE_ATTRIBUTES": "lab.run={run}", "OTEL_SERVICE_NAME": "lab-{run}",
             },
         ),
+        # D-259: Playwright clients connect with chromium.connect(os.environ["LAB_BROWSER_WS"]); the lab pod has no
+        # browser of its own, so any Playwright command needs this one.
+        PoolEmulator(
+            "browser", "lab-pool-browser",
+            commands=("playwright", "playwright-core"),
+            patterns=(r"\bplaywright", r"\bLAB_BROWSER_WS\b", r"\bchromium\.connect\b"),
+            env={"LAB_BROWSER_WS": "ws://{host}:3000/"},
+        ),
     )
 }
 
@@ -191,12 +206,13 @@ FALLBACKS: dict[str, PoolEmulator] = {
 }
 
 
-def pool_for(command: str, enabled: tuple[str, ...] | list[str]) -> list[str]:
-    """The enabled pool emulators this command needs, in POOL order."""
+def pool_for(command: str, enabled: tuple[str, ...] | list[str], tags: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """The enabled pool emulators this command needs, in POOL order. `tags`: pool names the run asked for in its
+    `emulators` list (D-259), as `lab:emulators=` in the command."""
     if not enabled:
         return []
     names = set(commands_in(command))
-    tagged = {n for m in _TAG_RE.finditer(command) for n in m.group(1).split(",")}
+    tagged = {n for m in _TAG_RE.finditer(command) for n in m.group(1).split(",")} | {t.strip().lower() for t in tags}
     out = []
     for e in POOL.values():
         if e.name not in enabled:
