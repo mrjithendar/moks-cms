@@ -46,7 +46,7 @@
   inside 10.0.0.0/8). The pod stays in the mesh, as the tool cache does: it needs mTLS to reach the pool's emulators.
 - **Sizing (delegated, D-245).** 1 CPU request and limit; memory 1 GiB request, 2 GiB limit; `/dev/shm` a 1 GiB
   memory emptyDir.
-- **Not set (owner).** A cap on parallel browser runs, a screenshot size limit, and a Cloudflare rule letting the
-  cluster's egress through to jithendar.com. Not blocked: `page.request` / `page.evaluate(fetch)` can still read a
+- **Not set (owner).** A cap on parallel browser runs and a screenshot size limit (both set by D-268: 2 runs, 4 MiB,
+  1280×720), and a Cloudflare rule letting the cluster's egress through to jithendar.com. Not blocked: `page.request` / `page.evaluate(fetch)` can still read a
   page's bytes (the browser can act as a proxy, as the ticket says); they are logged, and the egress policy keeps them
   off the cluster's own addresses.

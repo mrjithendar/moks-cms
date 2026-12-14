@@ -150,6 +150,78 @@ async def test_a_pool_emulator_that_is_off_is_reported(tmp_path) -> None:
     assert res["emulators_off"] == ["browser"]
 
 
+# --- The browser cap (D-268, owner 2026-12-14: SEO_LAB_BROWSER_MAX_PARALLEL) --------------------------------------
+
+
+def _capped(tmp_path, cap: int) -> tuple[LabManager, Any]:
+    from tests.test_lab_pool_fallbacks import _Kube, _template
+
+    ref: list[LabManager] = []
+    kube = _Kube(ref, {"lab-pool-browser", "lab-pool-redpanda"})
+    mgr = LabManager(
+        kube, namespace="jithendar", sandbox_template_path=_template(tmp_path), k3s_ro_template_path="",  # type: ignore[arg-type]
+        callback_base_url="http://cb", timeout_s=1, start_timeout_s=1, pool_emulators=("browser", "redpanda"), pool_wake_s=1, wake_poll_s=0,
+        browser_max_parallel=cap,
+    )
+    ref.append(mgr)
+    return mgr, kube
+
+
+def test_the_cap_is_a_setting_unset_means_no_cap() -> None:
+    from app.config import load_settings
+
+    assert load_settings({}).lab_browser_max_parallel == 0
+    assert load_settings({"SEO_LAB_BROWSER_MAX_PARALLEL": "2"}).lab_browser_max_parallel == 2
+    assert load_settings({"SEO_LAB_BROWSER_MAX_PARALLEL": "-1"}).lab_browser_max_parallel == 0
+
+
+async def test_a_browser_run_over_the_cap_waits_for_a_slot(tmp_path) -> None:
+    import asyncio
+
+    mgr, kube = _capped(tmp_path, 1)
+    await mgr._browser_slots.acquire()  # type: ignore[union-attr]  # another run holds the only slot
+    run = asyncio.create_task(mgr.run(mode="sandbox", command="python3 shot.py", emulators=["browser"]))
+    await asyncio.sleep(0.1)
+    assert not run.done() and kube.jobs == []  # waiting, no Job yet
+    mgr._browser_slots.release()  # type: ignore[union-attr]
+    res = await run
+    assert res["exit_code"] == 0 and len(kube.jobs) == 1
+    assert mgr._browser_slots._value == 1  # type: ignore[union-attr]  # given back after the run
+
+
+async def test_a_browser_slot_still_busy_after_the_start_timeout_is_a_run_that_did_not_start(tmp_path) -> None:
+    mgr, kube = _capped(tmp_path, 1)
+    await mgr._browser_slots.acquire()  # type: ignore[union-attr]
+    res = await mgr.run(mode="sandbox", command="python3 -c 'from playwright.sync_api import sync_playwright'")
+    assert res["not_started"] is True and "SEO_LAB_BROWSER_MAX_PARALLEL" in res["stderr"] and kube.jobs == []
+    # Runs without the browser never wait for it, pool or not.
+    assert (await mgr.run(mode="sandbox", command="echo hi"))["exit_code"] == 0
+    assert (await mgr.run(mode="sandbox", command="rpk topic list"))["exit_code"] == 0
+
+
+async def test_two_browser_runs_fit_under_a_cap_of_two(tmp_path) -> None:
+    import asyncio
+
+    mgr, kube = _capped(tmp_path, 2)
+    got = await asyncio.gather(*(mgr.run(mode="sandbox", command="python3 shot.py", emulators=["browser"]) for _ in range(2)))
+    assert [r["exit_code"] for r in got] == [0, 0] and len(kube.jobs) == 2
+
+
+def test_the_runner_hints_the_default_viewport(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from app import lab_runner
+
+    assert lab_runner.MAX_MEDIA_BYTES == 4 * 1024 * 1024
+    _main(monkeypatch, tmp_path, PNG)
+    assert lab_runner.os.environ["LAB_SCREENSHOT_VIEWPORT"] == "1280x720"
+
+
+def test_a_screenshot_over_4_mib_is_not_the_runs_png(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from app import lab_runner
+
+    big = PNG + b"\x00" * lab_runner.MAX_MEDIA_BYTES
+    assert base64.b64decode(_main(monkeypatch, tmp_path, big)["media_b64"]) == b"terminal"
+
+
 # --- The writer and the fact-check flags ---------------------------------------------------------------------------
 
 

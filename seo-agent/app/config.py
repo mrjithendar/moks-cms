@@ -263,6 +263,9 @@ class Settings:
     lab_pool_emulators: tuple[str, ...] = ()
     # D-245: > 0 = pool emulators scale to zero (KEDA); wait up to this long for a run's pool pods before its lab Job.
     lab_pool_wake_s: int = 0
+    # D-268 (KAN-111): how many sandbox runs may use the pool's browser at once (each gets its own Chromium in one pod).
+    # 0 = no cap. Over the cap a run waits for a slot, at most the start timeout, then does not start.
+    lab_browser_max_parallel: int = 0
     lab_job_ttl_s: int = 60
     lab_max_commands: int = 5
     lab_max_gifs: int = 2
@@ -538,6 +541,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_failover=tuple(x for x in (p.strip().lower() for p in env.get("SEO_LAB_FAILOVER", "").split(",")) if x in ("node", "arch", "digest", "qemu")),
         lab_pool_emulators=_pool_emulators(env.get("SEO_LAB_POOL_EMULATORS", "")),
         lab_pool_wake_s=max(0, _int("SEO_LAB_POOL_WAKE_SECONDS", Settings.lab_pool_wake_s, env)),
+        lab_browser_max_parallel=max(0, _int("SEO_LAB_BROWSER_MAX_PARALLEL", Settings.lab_browser_max_parallel, env)),
         lab_job_ttl_s=max(10, min(600, _int("SEO_LAB_JOB_TTL_SECONDS", Settings.lab_job_ttl_s, env))),
         lab_max_commands=max(1, min(15, _int("SEO_LAB_MAX_COMMANDS", Settings.lab_max_commands, env))),
         lab_max_gifs=max(0, min(5, _int("SEO_LAB_MAX_GIFS", Settings.lab_max_gifs, env))),

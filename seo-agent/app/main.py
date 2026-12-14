@@ -548,6 +548,7 @@ async def _start_execution(c: Container) -> None:
                 build_sidecar=BuildSidecar(image=s.lab_build_image, memory_limit=s.lab_build_memory_limit, state_size=s.lab_build_state_size, cpu_limit=s.lab_build_cpu_limit),
                 pool_emulators=s.lab_pool_emulators,
                 pool_wake_s=s.lab_pool_wake_s,
+                browser_max_parallel=s.lab_browser_max_parallel,
                 emulators_enabled=s.lab_emulators,
                 emulator_cpu=s.lab_emulator_cpu,
                 emulator_memory=s.lab_emulator_memory,

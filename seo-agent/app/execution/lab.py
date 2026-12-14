@@ -458,6 +458,7 @@ class LabManager:
         build_sidecar: BuildSidecar | None = None,
         pool_emulators: tuple[str, ...] = (),
         pool_wake_s: int = 0,
+        browser_max_parallel: int = 0,
         emulators_enabled: list[str] | tuple[str, ...] = (),
         emulator_cpu: str = "",
         emulator_memory: str = "",
@@ -500,6 +501,9 @@ class LabManager:
         # D-245: > 0 = pool Deployments scale to zero (KEDA reads demand()[<service>]); wait up to this long for a run's
         # pool pods to be Ready before its Job. 0 = the pool is always up: no wait.
         self.pool_wake_s = pool_wake_s
+        # D-268 (KAN-111): how many runs may use the pool's browser at once (SEO_LAB_BROWSER_MAX_PARALLEL; 0 = no cap).
+        # Every connection is a Chromium process in the one lab-pool-browser pod, so this keeps that pod in its memory.
+        self._browser_slots = asyncio.Semaphore(browser_max_parallel) if browser_max_parallel > 0 else None
         # D-231: emulators the owner switched on (SEO_LAB_EMULATORS; empty = none), their sizing, and how many runs may
         # have emulators at once (0 = no limit of its own).
         self.emulators_enabled = enabled_emulator_names(list(emulators_enabled))
@@ -705,8 +709,27 @@ class LabManager:
         if not self.namespace or not self.callback_base_url:
             raise LabValidationError("lab namespace or callback URL is not configured")
 
-        uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
         pool = pool_for(command, self.pool_emulators, pool_tags) if mode == "sandbox" else []
+        if "browser" not in pool or self._browser_slots is None:
+            return await self._run_pool(template, mode, command, capture, run_hint, chosen, pool, pool_tags)
+        try:  # D-268: over the cap a run waits for a browser slot, no longer than a pod may take to start
+            await asyncio.wait_for(self._browser_slots.acquire(), timeout=self.start_timeout_s)
+        except TimeoutError:
+            return {
+                "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
+                "stderr": f"every browser slot was busy for {self.start_timeout_s}s (SEO_LAB_BROWSER_MAX_PARALLEL); the command needs the lab browser",
+            }
+        try:
+            return await self._run_pool(template, mode, command, capture, run_hint, chosen, pool, pool_tags)
+        finally:
+            self._browser_slots.release()
+
+    async def _run_pool(
+        self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator],
+        pool: list[str], pool_tags: tuple[str, ...],
+    ) -> dict[str, Any]:
+        """The run with its tool cache and pool emulators awake (D-237, D-245), each held until it ends."""
+        uses_cache = mode == "sandbox" and bool(self.tool_cache_url)
         services = list(dict.fromkeys(POOL[n].service for n in pool))
         if not uses_cache and not services:
             return await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_tags=pool_tags)
