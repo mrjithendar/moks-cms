@@ -137,14 +137,14 @@ def _derived(label: str, value: Any, note: str, unit: str = "") -> dict[str, Any
 
 def limits(s: Settings, env: Mapping[str, str], longest_run_s: int | None) -> list[dict[str, Any]]:
     """The settings in effect: value after the agent's clamps, whether the deployment sets it, and where."""
-    install_s = s.lab_start_timeout_s if s.lab_tool_cache_url else 0
+    install_s = (s.lab_install_timeout_s or s.lab_start_timeout_s) if s.lab_tool_cache_url else 0
     build_on = bool(s.lab_build_image and s.lab_build_memory_limit and s.lab_build_state_size)
     research_missing = s.lab_research_missing()
     rows = [
         _row("SEO_LAB_VERIFICATION_ENABLED", "Lab fact-check", s.lab_verification_enabled, env),
         _row("SEO_LAB_JOB_TIMEOUT_SECONDS", "Job timeout (the command)", s.lab_job_timeout_s, env, unit="s", note="5 to 180"),
         _row("SEO_LAB_START_TIMEOUT_SECONDS", "Start timeout (pod start)", s.lab_start_timeout_s or s.lab_job_timeout_s, env, unit="s", note="unset = the job timeout"),
-        _derived("Install time", install_s, "the start timeout while the tool cache is on, else 0 (D-254)", "s"),
+        _row("SEO_LAB_INSTALL_TIMEOUT_SECONDS", "Install time", install_s, env, unit="s", note="unset = the start timeout while the tool cache is on, else 0 (D-254, D-273)"),
         _row("SEO_LAB_INSTALL_ATTEMPTS", "Install attempts", s.lab_install_attempts, env),
         _row("SEO_LAB_INSTALL_WAIT_SECONDS", "Wait between install attempts", s.lab_install_wait_s, env, unit="s"),
         _row("SEO_LAB_TOOL_CACHE_URL", "Tool cache", s.lab_tool_cache_url or "off", env),
