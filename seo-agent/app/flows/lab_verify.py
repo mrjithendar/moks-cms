@@ -48,6 +48,7 @@ from ..execution.lab_session import join_blocks, session_of, strip_session_tags
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..execution.links import draft_links
+from ..logs import log_fields
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
 from ..narrate import count
 from ..webapp import WebAppError
@@ -653,7 +654,7 @@ class LabVerification:
             + (f", {count(len(flags), 'warning')} on the draft for broken or unreachable links" if flags else "")
             + (f", {count(len(blocked), 'site')} refusing automated checks, so not judged ({', '.join(blocked[:5])})" if blocked else "")
             + (f", {tally['skipped']} not checked by the web app" if tally.get("skipped") else ""),
-            extra={"event": "link_check_finished", "checked": checked, "warnings": len(flags), "blocked": len(blocked), **{f"links_{k}": n for k, n in tally.items()}},
+            extra={"event": "link_check_finished", "checked": checked, "warnings": len(flags), "blocked": len(blocked), **log_fields(tally, "links")},
         )
 
     def _lab_ready(self) -> bool:
