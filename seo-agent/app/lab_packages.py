@@ -25,6 +25,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from app.execution.lab_tools import InstallClock
+
 SETS_DIR = Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets")
 NPM_TOOLS_DIR = Path(os.environ.get("LAB_NPM_TOOLS_DIR") or "/opt/lab-npm")
 _IMPORT_RE = re.compile(r"(?:^|[\s;(\"'])(?:import\s+([A-Za-z_][\w.]*)|from\s+([A-Za-z_][\w.]*)\s+import)")
@@ -112,6 +114,28 @@ class Packages:
         self.installed: list[str] = []
         self.errors: list[str] = []
         self._done: set[str] = set()
+        self.clock: InstallClock | None = None  # the installs' own time (D-254); run_sandbox sets it
+
+    def _timeout(self, what: str, cap: float) -> float | None:
+        """The time `what` may take: what is left of the install time, at most `cap`. None (and an error) when the
+        install time is already over."""
+        if self.clock is None:
+            return cap
+        if self.clock.left() <= 0:
+            self.errors.append(self.clock.over(what))
+            return None
+        return self.clock.timeout(cap)
+
+    def _run(self, what: str, argv: list[str], cap: float, **kw: object) -> subprocess.CompletedProcess[str] | None:
+        """One install command. None (and an error that says so) when it ran past the install time."""
+        timeout = self._timeout(what, cap)
+        if timeout is None:
+            return None
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, **kw)  # type: ignore[call-overload]  # noqa: S603
+        except subprocess.TimeoutExpired:
+            self.errors.append(self.clock.over(what) if self.clock else f"installing {what} took longer than {int(cap)} s")
+            return None
 
     @property
     def python_paths(self) -> list[str]:
@@ -133,10 +157,12 @@ class Packages:
         for f in ("package.json", "package-lock.json"):
             shutil.copyfile(self.npm_dir / tool / f, target / f)
         env = {**os.environ, **mirror_env(self.cache, self.scratch), "HOME": str(self.scratch)}
-        p = subprocess.run(  # noqa: S603
-            [self.npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"],
-            cwd=target, env=env, capture_output=True, text=True, timeout=int(os.environ.get("LAB_NPM_TOOL_TIMEOUT_SECONDS") or 600), check=False,
+        p = self._run(
+            f"npm tool {tool}", [self.npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"],
+            int(os.environ.get("LAB_NPM_TOOL_TIMEOUT_SECONDS") or 600), cwd=target, env=env,
         )
+        if p is None:
+            return False
         if p.returncode == 0:
             self.installed.append(f"npm tool {tool}")
             self.npm_bins.append(str(target / "node_modules" / ".bin"))
@@ -155,11 +181,14 @@ class Packages:
                 continue
             self._done.add(name)
             target = self.scratch / "venvs" / name
-            p = subprocess.run(  # noqa: S603
+            p = self._run(
+                f"python set {name}",
                 [self.python, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:",
                  "--target", str(target), "--index-url", f"{self.cache}/pypi/simple/", "--trusted-host", cache_host(self.cache), "-r", str(self.sets_dir / f"{name}.txt")],
-                capture_output=True, text=True, timeout=int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600), check=False,
+                int(os.environ.get("LAB_PYTHON_SET_TIMEOUT_SECONDS") or 600),
             )
+            if p is None:
+                continue
             if p.returncode == 0:
                 self.installed.append(f"python set {name}")
                 new = True
@@ -179,15 +208,19 @@ class Packages:
             if key in self._done:
                 continue
             self._done.add(key)
+            if (t := self._timeout(f"provider {key}", 60)) is None:
+                continue
             try:
-                with urllib.request.urlopen(f"{self.cache}/terraform/{key}/versions", timeout=60) as r:  # noqa: S310 - the cache
+                with urllib.request.urlopen(f"{self.cache}/terraform/{key}/versions", timeout=t) as r:  # noqa: S310 - the cache
                     versions = json.loads(r.read()).get("versions") or []
                 ok = [v["version"] for v in versions if _VERSION_RE.match(v.get("version", "")) and any(
                     p.get("os") == "linux" and p.get("arch") == self.arch for p in v.get("platforms") or [])]
                 if not ok:
                     raise RuntimeError(f"no release for linux_{self.arch}")
                 ver = max(ok, key=lambda s: tuple(int(x) for x in s.split(".")))
-                with urllib.request.urlopen(f"{self.cache}/terraform/{key}/{ver}/linux_{self.arch}.zip", timeout=300) as r:  # noqa: S310
+                if (t := self._timeout(f"provider {key} {ver}", 300)) is None:
+                    continue
+                with urllib.request.urlopen(f"{self.cache}/terraform/{key}/{ver}/linux_{self.arch}.zip", timeout=t) as r:  # noqa: S310
                     data = r.read()
                 dest = self.scratch / "tf-mirror" / host / ns / typ / f"terraform-provider-{typ}_{ver}_linux_{self.arch}.zip"
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -195,5 +228,6 @@ class Packages:
                 self.installed.append(f"provider {key} {ver}")
                 new = True
             except Exception as e:
-                self.errors.append(f"provider {key}: {str(e)[:200]}")
+                timed_out = isinstance(e, TimeoutError) and self.clock is not None and self.clock.left() <= 0
+                self.errors.append(self.clock.over(f"provider {key}") if timed_out and self.clock else f"provider {key}: {str(e)[:200]}")
         return new

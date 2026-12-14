@@ -388,9 +388,11 @@ class LabVerification:
         token = lab_run_token(st.callback_token) or st.agent_token
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
-            # One start wait per try: the first and each failover layer (D-233).
-            starts = (st.lab_start_timeout_s or st.lab_job_timeout_s) * (1 + len(getattr(st, "lab_failover", ()) or ()))
-            async with httpx.AsyncClient(timeout=starts + st.lab_job_timeout_s + 20) as client:
+            # One start wait per try: the first and each failover layer (D-233), plus the installs' own time, which
+            # is the start time too (D-254).
+            start = st.lab_start_timeout_s or st.lab_job_timeout_s
+            starts = start * (1 + len(getattr(st, "lab_failover", ()) or ()))
+            async with httpx.AsyncClient(timeout=starts + start + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
                     json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "emulators": list(getattr(blk, "emulators", ()) or ())},

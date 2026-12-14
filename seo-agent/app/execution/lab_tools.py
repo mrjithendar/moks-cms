@@ -412,15 +412,42 @@ class CacheSkipped(RuntimeError):
 
 
 
-def _stream_from(url: str, out: IO[bytes]) -> str:
+class InstallClock:
+    """The installs' own time in one lab run (D-254, KAN-94), apart from the command's: the tool cache, the Python sets,
+    npm tools and providers, the exit-127 second pass included. The manager sets it (LAB_INSTALL_TIMEOUT_SECONDS) to
+    the pod start time, SEO_LAB_START_TIMEOUT_SECONDS. Before D-254 install time was taken out of the command's 45 s."""
+
+    def __init__(self, limit_s: float, now: Callable[[], float] = time.monotonic):
+        self.limit_s, self._now = max(1.0, float(limit_s)), now
+        self.deadline = now() + self.limit_s
+
+    def left(self) -> float:
+        return self.deadline - self._now()
+
+    def timeout(self, cap: float) -> float:
+        """A subprocess/socket timeout: what is left of the install time, at most `cap`, never under 1 s."""
+        return max(1.0, min(float(cap), self.left()))
+
+    def over(self, what: str) -> str:
+        return f"installing {what} took longer than {int(self.limit_s)} s (the lab's install time, SEO_LAB_START_TIMEOUT_SECONDS)"
+
+
+class InstallTookTooLong(TimeoutError):
+    """The install time ran out while a download was still coming."""
+
+
+def _stream_from(url: str, out: IO[bytes], clock: InstallClock | None = None) -> str:
     """Write the cache's answer to `out` a megabyte at a time (a JDK is 200 MB; the lab pod's memory is small) and
-    return its sha256."""
+    return its sha256. With `clock`, stops once the install time is over."""
     h = hashlib.sha256()
+    cap = int(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 60)
     try:
-        with urllib.request.urlopen(url, timeout=int(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 60)) as r:  # noqa: S310 - the cache's in-cluster URL
+        with urllib.request.urlopen(url, timeout=clock.timeout(cap) if clock else cap) as r:  # noqa: S310 - the cache's in-cluster URL
             while chunk := r.read(1 << 20):
                 h.update(chunk)
                 out.write(chunk)
+                if clock and clock.left() <= 0:
+                    raise InstallTookTooLong(f"the download stopped after {int(clock.limit_s)} s")
     except urllib.error.HTTPError as e:
         if e.code == 503 and (e.headers.get("X-Lab-Tool-Cache") or "").strip().lower() == "skipped":  # the cache's own skip, not a mesh 503
             raise CacheSkipped(e.read().decode(errors="replace").strip()[:200] or "the tool cache is skipping this tool") from e
@@ -428,14 +455,14 @@ def _stream_from(url: str, out: IO[bytes]) -> str:
     return h.hexdigest()
 
 
-def fetch_from_cache(tool: LabTool, arch: str, cache: str, dest: Path, download: Callable[[str], bytes] | None = None) -> Path:
+def fetch_from_cache(tool: LabTool, arch: str, cache: str, dest: Path, download: Callable[[str], bytes] | None = None, clock: InstallClock | None = None) -> Path:
     """Fetch one cache tool for this run into `dest`. Refuses a file whose sha256 is not the list's, wherever it came
     from. The download goes to a file in `dest` as it arrives, never all into memory."""
     dest.mkdir(parents=True, exist_ok=True)
     url = cache_url_for(cache, tool, arch)
     with tempfile.NamedTemporaryFile(dir=dest, prefix=f".{tool.name}-", delete=False) as tmp:
         if download is None:
-            got = _stream_from(url, tmp)
+            got = _stream_from(url, tmp, clock)
         else:
             data = download(url)
             tmp.write(data)
