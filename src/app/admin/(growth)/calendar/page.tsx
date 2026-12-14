@@ -22,7 +22,7 @@ import { istToday, listCalendar, listLinkablePosts, PHASES, weekStartOf, type Ca
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 import { automationOverview } from "@/lib/editorial/overview";
-import { brokenLivePosts } from "@/lib/editorial/reverify";
+import { brokenLivePosts, driftLivePosts } from "@/lib/editorial/reverify";
 import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
 import { CALENDAR_SOURCE_LABEL } from "@/lib/editorial/source-labels";
@@ -318,7 +318,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const db = await getDb();
   const stuckSettings = await getStuckSettings(db);
   const days = OVERVIEW_WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck, connection, overview, reverifyBroken] = await Promise.all([
+  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck, connection, overview, reverifyBroken, reverifyDrift] = await Promise.all([
     listCalendar(),
     db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
     getCategories(),
@@ -330,6 +330,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     automationOverview(days, new Date(), db),
     // D-291: live posts whose lab-verified commands broke at the weekly re-verification (none before migration 0094).
     brokenLivePosts(db).catch(() => []),
+    // D-299: live posts whose commands still pass but print something else than their golden output (none before 0096).
+    driftLivePosts(db).catch(() => []),
   ]);
 
   const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
@@ -397,6 +399,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         gitUndated={f.phase === "unscheduled" && (!f.source || f.source === "git") ? [] : gitUndated}
         gitUndatedHref={keep({ phase: "unscheduled", source: "git" })}
         reverifyBroken={reverifyBroken}
+        reverifyDrift={reverifyDrift}
         policyHref={calendarSettingsHref("editorial-publishing")}
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />

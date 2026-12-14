@@ -23,24 +23,46 @@ import { LAB_COMMAND_MAX } from "./lab-transcript";
  * - **A break.** A command that now fails (not one the lab could not run: a missing tool, no pod, no answer) makes the
  *   verdict `broken`: the Calendar's Needs attention lists the post and the editor shows what broke. The live post is
  *   never changed or unpublished. The next check that passes (weekly, or Re-verify after the post is fixed) clears it.
+ * - **Golden output (D-299, KAN-134).** Owner decision, 2026-12-14: one stored output per command, the latest good one
+ *   (no history). It is the stdout of the command's latest passing lab recording (one whose output did not miss its
+ *   expected output, KAN-125), or the output an editor accepted after it (`seo_post_reverify.golden`, migration 0096),
+ *   whichever is newer: a new passing lab run replaces an accepted output, and accepting replaces the recording. The
+ *   flow compares each passing run with it (exact, or SEO_LAB_EXPECT_SIMILARITY when set); a difference is `drift`, a
+ *   warning (Needs attention and the editor), never a break. Accept new output makes the new output the golden one.
  */
 
 export const REVERIFY_FLOW = "reverify_published_flow";
 export const REVERIFY_WEEK_MS = 7 * 24 * 3600 * 1000;
 
-export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string };
-export type ReverifyResult = { evidenceId: string | null; mode: string; command: string; outcome: "passed" | "broken" | "unchecked"; reason: string; exitCode: number | null };
+/** `expected`: the command's golden output (D-299); null when there is none to compare with. */
+export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string; expected: string | null; expectedFrom: "lab" | "accepted" | null; expectedAt: string | null };
+export type ReverifyResult = {
+  evidenceId: string | null;
+  mode: string;
+  command: string;
+  outcome: "passed" | "broken" | "unchecked";
+  reason: string;
+  exitCode: number | null;
+  /** D-299: it passed but printed something else than its golden output (a warning), with the new output. */
+  drift?: boolean;
+  driftReason?: string;
+  output?: string;
+};
+/** D-299: outputs editors accepted, one per command (`mode\ncommand`), the latest only. */
+export type AcceptedOutputs = Record<string, { output: string; acceptedAt: string; acceptedBy: string | null }>;
 export type Verdict = "passed" | "broken" | "unchecked";
 
 const firstLine = (command: string) => command.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+export const goldenKey = (mode: string, command: string) => `${mode}\n${command.trim()}`;
 
 /**
  * The commands to run again: the draft's `verify` recordings that exited 0, once per mode and command, still in the
- * post's text. Pure.
+ * post's text. Each carries its golden output (D-299): the newer of its latest good recording and an accepted output.
+ * Pure.
  */
-export function reverifyCommands(evidence: unknown, body: string): ReverifyCommand[] {
+export function reverifyCommands(evidence: unknown, body: string, accepted: AcceptedOutputs = {}): ReverifyCommand[] {
   const list = Array.isArray(evidence) ? evidence : [];
-  const seen = new Set<string>();
+  const seen = new Map<string, ReverifyCommand>();
   const out: ReverifyCommand[] = [];
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
@@ -48,10 +70,24 @@ export function reverifyCommands(evidence: unknown, body: string): ReverifyComma
     const mode = r.mode === "k3s-ro" ? "k3s-ro" : r.mode === "sandbox" ? "sandbox" : null;
     const command = typeof r.command === "string" ? r.command.trim() : "";
     if (r.via !== "verify" || Number(r.exit_code) !== 0 || !mode || !command) continue;
-    const key = `${mode}\0${command}`;
-    if (seen.has(key) || !body.includes(firstLine(command))) continue;
-    seen.add(key);
-    out.push({ evidenceId: typeof r.id === "string" ? r.id : null, mode, command });
+    if (!body.includes(firstLine(command))) continue;
+    const key = goldenKey(mode, command);
+    // A recording whose output missed its expected output (KAN-125) is not a good output: it is never the golden one.
+    const good = r.output_mismatch !== true;
+    const at = typeof r.captured_at === "string" ? r.captured_at : null;
+    const prev = seen.get(key);
+    if (!prev) {
+      const c: ReverifyCommand = { evidenceId: typeof r.id === "string" ? r.id : null, mode, command, expected: null, expectedFrom: null, expectedAt: null };
+      seen.set(key, c);
+      out.push(c);
+    }
+    const c = seen.get(key)!;
+    // The recordings are in the order they ran: a later good one replaces the golden output (the latest good only).
+    if (good) Object.assign(c, { evidenceId: typeof r.id === "string" ? r.id : c.evidenceId, expected: typeof r.stdout === "string" ? r.stdout : "", expectedFrom: "lab", expectedAt: at });
+  }
+  for (const c of out) {
+    const a = accepted[goldenKey(c.mode, c.command)];
+    if (a && typeof a.output === "string" && (!c.expectedAt || Date.parse(a.acceptedAt) > Date.parse(c.expectedAt))) Object.assign(c, { expected: a.output, expectedFrom: "accepted", expectedAt: a.acceptedAt });
   }
   return out;
 }
@@ -103,6 +139,7 @@ type PostRow = {
   checked_at: string | Date | null;
   requested_at: string | Date | null;
   verdict: string | null;
+  golden: unknown;
 };
 
 const iso = (v: string | Date | null | undefined) => (v == null ? null : new Date(v).toISOString());
@@ -117,7 +154,7 @@ async function publishedWithEvidence(db: Db, postId?: string): Promise<PostRow[]
         order by d.article_id, d.created_at desc
       )
       select p.id, p.title, p.collection, p.slug, p.body, p.published_at, l.calendar_id, l.document -> 'lab_evidence' as evidence,
-        r.run_id, r.checked_at, r.requested_at, r.verdict
+        r.run_id, r.checked_at, r.requested_at, r.verdict, r.golden
       from post p join latest l on l.article_id = p.id
       left join seo_post_reverify r on r.post_id = p.id
       where p.status = 'published' and p.deleted_at is null and jsonb_typeof(l.document -> 'lab_evidence') = 'array'
@@ -126,6 +163,11 @@ async function publishedWithEvidence(db: Db, postId?: string): Promise<PostRow[]
 }
 
 const evidenceOf = (raw: unknown) => (typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw);
+const acceptedOf = (raw: unknown): AcceptedOutputs => {
+  const v = evidenceOf(raw);
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as AcceptedOutputs) : {};
+};
+const commandsOf = (r: PostRow) => reverifyCommands(evidenceOf(r.evidence), r.body ?? "", acceptedOf(r.golden));
 
 /** A callback error for the agent; loaded on use, as git-import.ts does. */
 async function fail(message: string, status: number, code: string): Promise<never> {
@@ -151,7 +193,7 @@ export async function reverifyNextCallback(body: unknown, now = new Date()) {
     where r.run_id is not null and r.run_id <> ${runId}
       and not exists (select 1 from seo_flow_runs f where f.run_id::text = r.run_id and f.status in ('queued', 'running', 'retrying'))`);
   const rows = await publishedWithEvidence(db);
-  const withCommands = rows.map((r) => ({ r, commands: reverifyCommands(evidenceOf(r.evidence), r.body ?? "") })).filter((x) => x.commands.length > 0);
+  const withCommands = rows.map((r) => ({ r, commands: commandsOf(r) })).filter((x) => x.commands.length > 0);
   const [last] = rowsOf<{ at: string | Date | null }>(await db.execute(sql`select max(due_claimed_at) as at from seo_post_reverify`));
   const free = withCommands.filter((x) => !x.r.run_id);
   const cands: Candidate[] = free.map(({ r }) => ({ postId: r.id, title: r.title, publishedAt: iso(r.published_at), checkedAt: iso(r.checked_at), requestedAt: iso(r.requested_at) }));
@@ -193,6 +235,10 @@ const reportSchema = z.object({
         outcome: z.enum(["passed", "broken", "unchecked"]),
         reason: z.string().max(1000).default(""),
         exitCode: z.number().int().nullable().default(null),
+        drift: z.boolean().optional(),
+        driftReason: z.string().max(1000).optional(),
+        // the lab keeps at most 12 000 characters of stdout (seo-agent STDOUT_MAX)
+        output: z.string().max(12_000).optional(),
       }),
     )
     .max(50),
@@ -221,15 +267,18 @@ export async function reverifyReportCallback(body: unknown) {
   if (!row || row.run_id !== b.runId) return { ok: true, ignored: true };
   const verdict = verdictOf(b.results, row.verdict);
   const n = (o: string) => b.results.filter((r) => r.outcome === o).length;
+  // D-299: only a passed command drifts; the new output is kept only with the drift (Accept new output takes it).
+  const results = b.results.map(({ drift, driftReason, output, ...r }) => (drift && r.outcome === "passed" ? { ...r, drift: true, driftReason: driftReason ?? "", output: output ?? "" } : r));
+  const drifted = results.filter((r) => "drift" in r).length;
   const brokenSince = verdict === "broken" ? (row.verdict === "broken" && row.broken_since ? iso(row.broken_since) : new Date().toISOString()) : null;
   // A check that ran nothing keeps the earlier break's results: they are still what is known about the post.
   const keepResults = verdict === "broken" && n("broken") === 0;
   await db.execute(sql`
     update seo_post_reverify set run_id = null, verdict = ${verdict}, checked_at = now(), last_run_id = ${b.runId},
-      ${keepResults ? sql`` : sql`commands = ${b.results.length}, passed = ${n("passed")}, broken = ${n("broken")}, unchecked = ${n("unchecked")}, results = ${JSON.stringify(b.results)}::jsonb,`}
+      ${keepResults ? sql`` : sql`commands = ${b.results.length}, passed = ${n("passed")}, broken = ${n("broken")}, unchecked = ${n("unchecked")}, drift = ${drifted}, results = ${JSON.stringify(results)}::jsonb,`}
       note = ${b.note}, broken_since = ${brokenSince}, updated_at = now()
     where post_id = ${b.postId}`);
-  log.info("re-verification reported", { operation: "reverify", postId: b.postId, runId: b.runId, verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked") });
+  log.info("re-verification reported", { operation: "reverify", postId: b.postId, runId: b.runId, verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked"), drift: drifted });
   return { ok: true, verdict };
 }
 
@@ -242,15 +291,17 @@ export type ReverifyStatus = {
   brokenSince: string | null;
   results: ReverifyResult[];
   note: string | null;
+  /** D-299: commands that passed but printed something else than their golden output at the last check. */
+  drift: number;
 };
 
 /** The editor's re-verification panel for a published post, or null when it has no command to run again. */
 export async function reverifyForPost(postId: string, db?: Db): Promise<ReverifyStatus | null> {
   db ??= await getDb();
   const [r] = await publishedWithEvidence(db, postId);
-  const commands = r ? reverifyCommands(evidenceOf(r.evidence), r.body ?? "").length : 0;
-  const [row] = rowsOf<{ verdict: Verdict | null; checked_at: string | Date | null; run_id: string | null; requested_at: string | Date | null; broken_since: string | Date | null; results: unknown; note: string | null }>(
-    await db.execute(sql`select verdict, checked_at, run_id, requested_at, broken_since, results, note from seo_post_reverify where post_id = ${postId}`),
+  const commands = r ? commandsOf(r).length : 0;
+  const [row] = rowsOf<{ verdict: Verdict | null; checked_at: string | Date | null; run_id: string | null; requested_at: string | Date | null; broken_since: string | Date | null; results: unknown; note: string | null; drift: number | null }>(
+    await db.execute(sql`select verdict, checked_at, run_id, requested_at, broken_since, results, note, drift from seo_post_reverify where post_id = ${postId}`),
   );
   if (!commands && !row) return null;
   const results = evidenceOf(row?.results);
@@ -263,6 +314,7 @@ export async function reverifyForPost(postId: string, db?: Db): Promise<Reverify
     brokenSince: iso(row?.broken_since),
     results: Array.isArray(results) ? (results as ReverifyResult[]) : [],
     note: row?.note ?? null,
+    drift: Number(row?.drift) || 0,
   };
 }
 
@@ -326,4 +378,55 @@ export async function brokenLivePosts(db?: Db): Promise<BrokenPost[]> {
     const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.outcome === "broken");
     return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? firstLine(first.command).slice(0, 120) : "" };
   });
+}
+
+export type DriftPost = { id: string; title: string; href: string; drift: number; first: string };
+
+/** D-299: live posts whose commands still pass but printed something else than their golden output (a warning). */
+export async function driftLivePosts(db?: Db): Promise<DriftPost[]> {
+  db ??= await getDb();
+  const rows = rowsOf<{ id: string; title: string; drift: number; results: unknown }>(
+    await db.execute(sql`
+      select p.id, p.title, r.drift, r.results from seo_post_reverify r
+      join post p on p.id = r.post_id and p.status = 'published' and p.deleted_at is null
+      where r.drift > 0 order by r.checked_at nulls last, p.title`),
+  );
+  return rows.map((r) => {
+    const results = evidenceOf(r.results);
+    const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.drift);
+    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, drift: Number(r.drift) || 0, first: first ? firstLine(first.command).slice(0, 120) : "" };
+  });
+}
+
+const acceptSchema = z.object({ mode: z.enum(["sandbox", "k3s-ro"]), command: z.string().min(1).max(LAB_COMMAND_MAX) });
+
+/**
+ * Accept new output (D-299): the output the last check printed becomes the command's golden output, replacing the one
+ * stored (one per command, no history), and the warning goes. Only a command that drifted at the last check.
+ */
+export async function acceptReverifyOutput(actor: Pick<Actor, "label">, postId: string, body: unknown, db?: Db) {
+  const p = acceptSchema.safeParse(body ?? {});
+  if (!p.success) throw new ReverifyError("Invalid request: mode and command are required.", 400);
+  db ??= await getDb();
+  const [row] = rowsOf<{ results: unknown; golden: unknown; run_id: string | null }>(await db.execute(sql`select results, golden, run_id from seo_post_reverify where post_id = ${postId}`));
+  if (!row) throw new ReverifyError("This post has no re-verification yet.", 404);
+  if (row.run_id) throw new ReverifyError("A re-verification of this post is running: accept its output when it ends.", 409);
+  const raw = evidenceOf(row.results);
+  const results = Array.isArray(raw) ? (raw as ReverifyResult[]) : [];
+  const key = goldenKey(p.data.mode, p.data.command);
+  const hit = results.find((r) => r.drift && goldenKey(r.mode, r.command) === key);
+  if (!hit) throw new ReverifyError("That command did not print a different output at the last check: nothing to accept.", 409);
+  const golden = { ...acceptedOf(row.golden), [key]: { output: hit.output ?? "", acceptedAt: new Date().toISOString(), acceptedBy: actor.label } };
+  const next: ReverifyResult[] = results.map((r) => {
+    if (r !== hit) return r;
+    const rest: ReverifyResult = { ...r };
+    delete rest.drift;
+    delete rest.driftReason;
+    delete rest.output;
+    return rest;
+  });
+  const drift = next.filter((r) => r.drift).length;
+  await db.execute(sql`update seo_post_reverify set golden = ${JSON.stringify(golden)}::jsonb, results = ${JSON.stringify(next)}::jsonb, drift = ${drift}, updated_at = now() where post_id = ${postId}`);
+  log.info("re-verification output accepted", { operation: "reverify", postId, mode: p.data.mode, drift });
+  return { accepted: true, drift, message: "The new output is now this command's expected output; the next check compares with it." };
 }
