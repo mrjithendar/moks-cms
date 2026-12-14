@@ -59,7 +59,7 @@ async def test_settings_say_the_value_in_effect_whether_it_is_set_and_where() ->
     out = await lab_settings.describe(s, configured=True, demand={}, longest_run_s=900, env=env, fetch=manifest)
     rows = {r["label"]: r for r in out["settings"]}
     assert rows["Job timeout (the command)"] == {**rows["Job timeout (the command)"], "key": "SEO_LAB_JOB_TIMEOUT_SECONDS", "value": 60, "set": True, "where": "seo-agent-config"}
-    assert rows["Install time"]["value"] == 180 and rows["Install time"]["set"] is None  # worked out, not a key
+    assert rows["Install time"]["value"] == 180 and rows["Install time"]["set"] is False  # unset: the start timeout (D-273)
     assert rows["Emulator pool wake"]["value"] == 240
     assert rows["Tool cache wake"]["set"] is False and rows["Tool cache wake"]["value"] == 0  # unset: the default
     assert rows["BuildKit (image builds)"]["value"] is False

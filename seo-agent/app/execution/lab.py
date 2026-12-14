@@ -451,6 +451,7 @@ class LabManager:
         install_attempts: int = 1,
         install_wait_s: float = 0.0,
         start_timeout_s: int = 0,
+        install_timeout_s: int = 0,
         failover: tuple[str, ...] = (),
         tool_cache_wake_s: int = 0,
         http_get: Any = None,
@@ -492,6 +493,7 @@ class LabManager:
         self.ttl_s = ttl_s
         self.build = build
         self.start_timeout_s = start_timeout_s or timeout_s  # 0 = the same as the command's time
+        self._install_timeout_s = install_timeout_s  # D-273: 0 = the start time
         self.tool_cache_url = tool_cache_url
         self.install_attempts = install_attempts
         self.install_wait_s = install_wait_s
@@ -542,8 +544,9 @@ class LabManager:
     @property
     def install_timeout_s(self) -> int:
         """D-254 (KAN-94): installs from the tool cache (cache tools, Python sets, npm tools, providers, both passes)
-        get their own time, the pod start time, so they never eat the command's. No tool cache = no installs."""
-        return self.start_timeout_s if self.tool_cache_url else 0
+        get their own time, so they never eat the command's: SEO_LAB_INSTALL_TIMEOUT_SECONDS (D-273), else the pod start
+        time. No tool cache = no installs."""
+        return (self._install_timeout_s or self.start_timeout_s) if self.tool_cache_url else 0
 
     async def delete_leftovers(self) -> list[str]:
         """Delete lab Jobs nobody waits for any more (D-247, D-250): their callback tokens died with the process that

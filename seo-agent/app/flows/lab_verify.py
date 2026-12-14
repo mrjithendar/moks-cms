@@ -422,7 +422,8 @@ class LabVerification:
                 tagged = [n for n in (getattr(blk, "emulators", ()) or ()) if n not in POOL]
                 if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0]:
                     pool_wait += start
-            async with httpx.AsyncClient(timeout=pool_wait + starts + start + st.lab_job_timeout_s + 20) as client:
+            install = getattr(st, "lab_install_timeout_s", 0) or start  # D-273: the installs' own time
+            async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
                     json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "emulators": list(getattr(blk, "emulators", ()) or ())},
