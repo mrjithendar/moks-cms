@@ -543,16 +543,23 @@ class ToolContext:
                 md = ""
             if not _unreadable(md):
                 return self._converted(raw, page, final, str(r.get("title", "")), md)
-        if self.on_source:
-            self.on_source(page, str(r.get("title", "")))
+        self._record(page, final, str(r.get("title", "")))
         out = data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(body, section=section, list_sections=True)})
         self._docs_cache[raw] = out
         return out
 
+    def _record(self, page: str, final: str, title: str) -> None:
+        """A page the agent has read: the address it asked for and, after a redirect, the one the answer shows (it cites
+        what it was shown: cncf.io → www.cncf.io left every KWOK fact unsourced, 2026-12-14)."""
+        if not self.on_source:
+            return
+        self.on_source(page, title)
+        if final and final.split("#", 1)[0].rstrip("/") != page.split("#", 1)[0].rstrip("/"):
+            self.on_source(final.split("#", 1)[0], title)
+
     def _converted(self, raw: str, page: str, final: str, title: str, md: str) -> str:
         """A document Docling converted: the same length cap as a page's text, and marked as converted by Docling."""
-        if self.on_source:
-            self.on_source(page, f"{title} (converted by Docling)".strip())
+        self._record(page, final, f"{title} (converted by Docling)".strip())
         text = md if len(md) <= DOCS_TEXT_CHARS else f"{md[:DOCS_TEXT_CHARS]}\n\n[Cut at {DOCS_TEXT_CHARS:,} of {len(md):,} characters.]"
         out = data_block("documentation", {"url": final, "title": title, "converted_by": "Docling", "text": text})
         self._docs_cache[raw] = out
