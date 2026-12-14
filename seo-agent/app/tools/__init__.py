@@ -97,6 +97,24 @@ class ToolError(Exception):
     pass
 
 
+def topic_source_hosts(urls: list[str]) -> set[str]:
+    """The hosts of a topic's own sources (https URLs only; this site's paths and anything else are left out), without
+    a leading www. so the host's other names (www.cncf.io for cncf.io) are allowed too (D-303)."""
+    hosts: set[str] = set()
+    for u in urls or []:
+        parts = urlsplit(str(u).strip())
+        host = (parts.hostname or "").lower().rstrip(".")
+        if parts.scheme != "https" or not host or "." not in host:
+            continue
+        try:
+            ipaddress.ip_address(host)
+            continue
+        except ValueError:
+            pass
+        hosts.add(host.removeprefix("www."))
+    return hosts
+
+
 def check_docs_url(url: str, allowlist: tuple[str, ...]) -> str:
     """https only, default port, no credentials, host = an allowlisted domain or its subdomain, never an IP literal.
 
@@ -277,6 +295,10 @@ class ToolContext:
         # D-191: the flow run the web searches are recorded for, and the hosts its searches opened to fetch_allowlisted_docs.
         self.run_id = run_id
         self.search_hosts: set[str] = set()
+        # D-303 (KAN-114 follow-up): the hosts of the sources the topic was created from (a news item's article), open to
+        # fetch_allowlisted_docs for this run even when they are not documentation sites. The web app allows the same
+        # hosts for the same run (callbacks.ts fetchDocs), with the same SSRF guard. Set by the agent runner.
+        self.topic_hosts: set[str] = set()
         self.style = style
         self.web = web
         self.retriever = retriever
@@ -465,7 +487,7 @@ class ToolContext:
         self.calls.append(("fetch_allowlisted_docs", raw))
         if raw in self._docs_cache:
             return self._docs_cache[raw]
-        allowed = self.docs_allowlist + tuple(sorted(self.search_hosts))
+        allowed = self.docs_allowlist + tuple(sorted(self.search_hosts | self.topic_hosts))
         try:
             clean = check_docs_url(raw, allowed)
         except ToolError as e:
@@ -476,12 +498,14 @@ class ToolContext:
                 self._docs_cache[raw] = out
             return out
         page, _, section = clean.partition("#")  # the fragment is never sent: it picks the section to read
-        # A host opened by this run's web search is allowed by the web app only for this run (D-191).
+        # A host opened by this run's web search (D-191) or by the topic's own source (D-303) is allowed by the web app
+        # only for this run.
         # A timeout, 429 or 5xx is tried once more here before the agent hears of it (KAN-57): a researcher told "a retry
         # may work" once moved on without retrying, and its brief had no official documentation at all.
         docs_kw: dict[str, Any] = {"documents": True} if self.docling is not None else {}
         for _ in range(2):
-            r = await (self.web.fetch_docs(page, run_id=self.run_id, **docs_kw) if self.search_hosts and self.run_id else self.web.fetch_docs(page, **docs_kw))
+            per_run = (self.search_hosts or self.topic_hosts) and self.run_id
+            r = await (self.web.fetch_docs(page, run_id=self.run_id, **docs_kw) if per_run else self.web.fetch_docs(page, **docs_kw))
             status, error = int(r.get("status") or 0), str(r.get("error") or "")
             if not _transient_fetch(status, error):
                 break

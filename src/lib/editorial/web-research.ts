@@ -176,6 +176,34 @@ export async function runWebFindings(runId: string, db?: Db): Promise<{ hosts: s
   return { hosts: [...hosts], officialSites: [...sites] };
 }
 
+/**
+ * D-303: the hosts of the sources the run's calendar items were created from (a news item's article), which the
+ * researcher may fetch in that run even when they are not documentation sites. https URLs only; this site's paths are
+ * left out. The run is found by its id (or the correlation id of the flow it belongs to).
+ */
+export async function runTopicSourceHosts(runId: string, db?: Db): Promise<string[]> {
+  db ??= await getDb();
+  const rows = rowsOf<{ sources: unknown }>(
+    await db.execute(sql`
+      select c.brief -> 'sources' as sources
+      from seo_editorial_calendar c
+      where c.id::text in (
+        select unnest(r.calendar_ids) from seo_flow_runs r
+        where r.run_id::text = ${runId} or r.correlation_id::text = ${runId})`),
+  );
+  const hosts = new Set<string>();
+  for (const row of rows) {
+    const list = typeof row.sources === "string" ? (JSON.parse(row.sources) as unknown) : row.sources;
+    for (const src of Array.isArray(list) ? list : []) {
+      const url = typeof (src as { url?: unknown })?.url === "string" ? (src as { url: string }).url : "";
+      if (!url.startsWith("https://")) continue;
+      const h = hostOf(url);
+      if (h && h.includes(".") && !/^[\d.]+$/.test(h) && !h.includes(":")) hosts.add(h);
+    }
+  }
+  return [...hosts];
+}
+
 const searchBody = z.object({ runId: z.string().min(1).max(80), query: z.string().trim().min(2).max(200) });
 const officialBody = z.object({ runId: z.string().min(1).max(80), name: z.string().trim().min(2).max(100) });
 
