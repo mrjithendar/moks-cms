@@ -12,8 +12,9 @@ import { linkedValidatable } from "@/lib/editorial/calendar-topics";
 import { discoveryRuns } from "@/lib/editorial/overview";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { TopicStatusSelect } from "@/components/editorial/TopicStatusSelect";
-import { listTopics, STAGE_LABELS, TOPIC_FILTERS, TOPIC_SORTS, topicFilter, type TopicFilterId, type TopicRow, type TopicSort } from "@/lib/editorial/topic-lifecycle";
+import { listTopics, shownTitle, STAGE_LABELS, TOPIC_FILTERS, TOPIC_SORTS, topicFilter, type TopicFilterId, type TopicRow, type TopicSort } from "@/lib/editorial/topic-lifecycle";
 import { istToday } from "@/lib/seo-intel/calendar";
+import { personsTopic, suggestedTitle } from "@/lib/editorial/titles";
 import { TOPIC_SOURCE_LABEL, topicSourceKey } from "@/lib/editorial/source-labels";
 import { isDay } from "@/lib/seo-intel/sqlutil";
 
@@ -64,7 +65,9 @@ function StagePill({ t }: { t: TopicRow }) {
 
 /** One topic: a compact line (title, stage, the facts that matter) with its actions; the rest opens under Details. */
 function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; today: string; categories: { slug: string; label: string }[] }) {
-  const title = t.improvedTitle || t.title;
+  // D-280 (KAN-118): one title, the same as Calendar and the post; the validator's other words only under Details.
+  const title = shownTitle(t);
+  const suggested = suggestedTitle(t, title);
   const cal = t.calendar && t.calendar.status !== "dropped" ? t.calendar : null;
   const editable = t.status === "new" || t.status === "rejected" || t.status === "routed";
   const keyword = t.keywords[0] ?? "";
@@ -164,7 +167,8 @@ function TopicItem({ t, tz, today, categories }: { t: TopicRow; tz: string; toda
         <details className="text-xs text-fg-muted">
           <summary className="cursor-pointer">Details</summary>
           <div className="mt-1 space-y-1">
-            {t.improvedTitle && t.improvedTitle !== t.title && <p className="[overflow-wrap:anywhere]">Found as: {t.title}</p>}
+            {suggested && <p className="[overflow-wrap:anywhere]">Suggested title: {suggested}</p>}
+            {!personsTopic(t) && t.title !== title && <p className="[overflow-wrap:anywhere]">Found as: {t.title}</p>}
             {t.sources.length > 0 && (
               <p className="[overflow-wrap:anywhere]">
                 Sources:{" "}

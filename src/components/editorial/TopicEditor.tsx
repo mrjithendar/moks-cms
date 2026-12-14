@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/form";
+import { TITLE_MAX } from "@/lib/editorial/titles";
+import { TitleLength } from "./TitleLength";
 
 /**
  * Topics → Edit (D-196): a person rewrites a topic that is not on the calendar (an invalid one, typically), then
@@ -21,6 +23,8 @@ export function TopicEditor({ id, title, description, keyword = "", category = "
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
   const input = "min-h-9 w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
+  // D-280: a new title takes the post's 110 characters; a longer one stored before the limit may stay while other fields change.
+  const titleOk = t.trim().length >= 5 && (t === title || t.trim().length <= TITLE_MAX);
 
   const send = async (then: "validate" | "valid" | "save") => {
     if (busy) return;
@@ -52,7 +56,8 @@ export function TopicEditor({ id, title, description, keyword = "", category = "
       <div className="mt-2 grid gap-2">
         <label className="grid gap-1 text-xs text-fg-subtle">
           Title
-          <input className={input} required minLength={5} maxLength={200} value={t} onChange={(e) => setT(e.target.value)} />
+          <input className={input} required minLength={5} value={t} onChange={(e) => setT(e.target.value)} aria-invalid={t.trim().length > TITLE_MAX} />
+          <TitleLength value={t} />
         </label>
         <label className="grid gap-1 text-xs text-fg-subtle">
           Description
@@ -85,13 +90,13 @@ export function TopicEditor({ id, title, description, keyword = "", category = "
           <input className={input} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
         <span className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" loading={busy === "validate"} disabled={t.trim().length < 5} onClick={() => send("validate")}>
+          <Button type="button" size="sm" loading={busy === "validate"} disabled={!titleOk} onClick={() => send("validate")}>
             Save and validate again
           </Button>
-          <Button type="button" size="sm" variant="secondary" loading={busy === "valid"} disabled={t.trim().length < 5} onClick={() => send("valid")}>
+          <Button type="button" size="sm" variant="secondary" loading={busy === "valid"} disabled={!titleOk} onClick={() => send("valid")}>
             Save and mark valid
           </Button>
-          <Button type="button" size="sm" variant="ghost" loading={busy === "save"} disabled={t.trim().length < 5} onClick={() => send("save")}>
+          <Button type="button" size="sm" variant="ghost" loading={busy === "save"} disabled={!titleOk} onClick={() => send("save")}>
             Save
           </Button>
           {msg && (

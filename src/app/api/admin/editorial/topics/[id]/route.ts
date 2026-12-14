@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { titleField } from "@/lib/editorial/titles";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { LINKED_BY, returnLinkedForValidation } from "@/lib/editorial/calendar-topics";
@@ -34,7 +35,7 @@ export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, r
     z.object({
       action: z.enum(["validate", "schedule", "reject", "restore", "override", "check", "select", "edit", "delete", "untrash", "delete_forever", "archive", "unarchive"]),
       reason: z.string().trim().max(300).default(""),
-      title: z.string().trim().min(5).max(200).optional(),
+      title: titleField().optional(),
       description: z.string().trim().max(2000).default(""),
       then: z.enum(["validate", "valid", "save"]).default("validate"),
       keyword: z.string().trim().max(120).optional(),

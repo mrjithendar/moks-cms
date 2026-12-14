@@ -6,6 +6,7 @@ import { PostError, updatePost, type Actor } from "../posts";
 import type { Role } from "../auth";
 import { DESCRIPTION_LENGTH, FOCUS_KEYPHRASE_MAX, SEO_TITLE_MAX } from "../seo/field-limits";
 import { allowedTypes, typesRequiringSources, type Collection, type ContentType } from "@/config/taxonomy";
+import { fitTitle, personsCalendarTitle } from "../editorial/titles";
 
 /**
  * Editorial calendar → CMS, with no separate review step: when the SEO agent finishes a calendar article (blog or
@@ -64,7 +65,7 @@ export function slugFromTitle(title: string): string {
   return out;
 }
 
-type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; research_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_seo_title: string | null; p_slug: string; p_published_at: string | null; p_featured_image: unknown; p_focus_keyphrase: string | null; p_social_title: string | null; p_social_description: string | null; p_content_type: string; p_tags: string[] | null; p_sources: unknown; author_id: string; author_role: string; author_email: string };
+type HandoffRow = { id: string; article_id: string; collection: string; kind: string; status: string; calendar_id: string | null; research_id: string | null; document: unknown; base_snapshot: unknown; p_body: string; p_status: string; p_version: number; p_deleted: string | null; p_description: string; p_title: string; p_seo_title: string | null; p_slug: string; p_published_at: string | null; p_featured_image: unknown; p_focus_keyphrase: string | null; p_social_title: string | null; p_social_description: string | null; p_content_type: string; p_tags: string[] | null; p_sources: unknown; c_title: string | null; c_brief: unknown; t_signals: unknown; author_id: string; author_role: string; author_email: string };
 
 /** The post fields a draft_topic_flow draft may fill (D-179). Empty means "not set". */
 export type TopicPostFields = { collection: string; seoTitle: string | null; focusKeyphrase: string | null; socialTitle: string | null; socialDescription: string | null; contentType: string; tags: string[]; sources: unknown[] };
@@ -140,8 +141,10 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
         p.body as p_body, p.status as p_status, p.version as p_version, p.deleted_at as p_deleted, p.description as p_description, p.title as p_title, p.seo_title as p_seo_title, p.slug as p_slug, p.published_at as p_published_at,
         p.featured_image as p_featured_image, p.focus_keyphrase as p_focus_keyphrase, p.social_title as p_social_title, p.social_description as p_social_description,
         p.content_type as p_content_type, p.tags as p_tags, p.sources as p_sources,
+        c.title as c_title, c.brief as c_brief, (select t.signals from seo_topic_candidates t where t.calendar_id = d.calendar_id limit 1) as t_signals,
         p.author_id, u.role as author_role, u.email as author_email
       from seo_drafts d join post p on p.id = d.article_id join "user" u on u.id = p.author_id
+      left join seo_editorial_calendar c on c.id = d.calendar_id
       where d.id = ${draftId}`),
   );
   if (!r) return { handedOff: false, reason: "not_found" };
@@ -155,7 +158,13 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   if (r.p_body.trim() !== outline.trim()) return { handedOff: false, reason: "post_edited" };
 
   const actor: Actor = { id: r.author_id, role: (["admin", "author"].includes(r.author_role) ? r.author_role : "admin") as Role, label: r.author_email };
-  const title = String(doc.title ?? "").trim();
+  // D-280 (KAN-118): a person's title (their topic, or one they set on the item) is never reworded by the crew: the
+  // post keeps the item's title and the crew's is only a suggestion in the draft's notes. Otherwise the post takes the
+  // crew's title, fitted at a word, and the calendar item follows it (posts.ts followPostTitle), so the two agree.
+  const crewTitle = String(doc.title ?? "").replace(/\s+/g, " ").trim();
+  const fixed = r.c_title ? personsCalendarTitle(asObj(r.c_brief), asObj(r.t_signals)) : false;
+  const title = fixed ? fitTitle(r.c_title!).title : crewTitle ? fitTitle(crewTitle).title : "";
+  if (fixed && crewTitle && crewTitle !== title) await suggestTitle(db, draftId, crewTitle);
   const meta = String(doc.meta_description ?? "").trim();
   // The crew's search title only fills an empty field: one an editor set on the post is never replaced.
   const seoTitle = crewSeoTitle(doc);
@@ -163,14 +172,14 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   // add_images_to_draft_flow makes its images, so no cover job starts here.
   const topic = isTopicDraft(doc, r.research_id);
   const description = topic && meta ? topicDraftDescription(doc, meta) : meta;
-  const patch: Record<string, unknown> = { body, ...(title ? { title: title.slice(0, 110) } : {}), ...(meta ? { description, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
+  const patch: Record<string, unknown> = { body, ...(title && title !== r.p_title ? { title } : {}), ...(meta ? { description, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
   if (topic) {
     const sources = asArr(r.p_sources);
     Object.assign(patch, topicDraftPatch(doc, { collection: r.collection, seoTitle: r.p_seo_title, focusKeyphrase: r.p_focus_keyphrase, socialTitle: r.p_social_title, socialDescription: r.p_social_description, contentType: r.p_content_type, tags: r.p_tags ?? [], sources }));
   }
   // The outline post's slug is the planned title plus a random suffix; a post never published takes the final title's
   // (D-152), or the slug draft_topic_flow proposed. Taken by another post: the old slug stays.
-  const clean = title ? (topic ? topicDraftSlug(doc, title) : slugFromTitle(title)) : "";
+  const clean = title ? (topic && !fixed ? topicDraftSlug(doc, title) : slugFromTitle(title)) : "";
   if (clean && clean !== r.p_slug && !r.p_published_at) patch.slug = clean;
   const write = (p: Record<string, unknown>) => updatePost(actor, r.article_id, p, { baseVersion: Number(r.p_version), reason: "ai-draft", incompleteDrafts: true, notifySearchEngines: false });
   const row = await write(patch).catch((e: unknown) => {
@@ -207,6 +216,18 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
 
   log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
   return { handedOff: true, version: row.version, imageJobId };
+}
+
+/**
+ * The crew's title for a person's topic, kept as a note on the draft (the editor shows the draft's notes): an
+ * editor_note, which asks nothing of the editor and never blocks publishing (note-kind.ts). draft_topic_flow adds the
+ * same note itself (check_document); it is added here only when missing.
+ */
+async function suggestTitle(db: Db, draftId: string, crewTitle: string): Promise<void> {
+  const message = `Suggested title: ${crewTitle}: A note from the writer for the editor.`;
+  await db.execute(sql`
+    update seo_drafts set flags = coalesce(flags, '[]'::jsonb) || ${JSON.stringify([{ code: "suggested_title", severity: "warning", message: message.slice(0, 1000) }])}::jsonb
+    where id = ${draftId} and not exists (select 1 from jsonb_array_elements(coalesce(flags, '[]'::jsonb)) f where f ->> 'message' like 'Suggested title:%')`);
 }
 
 /** The open calendar draft of a post, handed off if it is ready (the editor calls this so older drafts move too). */

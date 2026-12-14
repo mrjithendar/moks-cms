@@ -334,6 +334,63 @@ describe("a draft written from research goes into its post", () => {
     expect(ev).toMatchObject({ note: "Images: add_images_to_draft_flow.", actor: "draft_topic_flow", detail: { researchId } });
   });
 
+  // D-280 (KAN-118): one title for a topic on Topics, Calendar and the post.
+  it("a discovered topic's post takes the crew's title and the calendar item follows it", async () => {
+    const { id, postId } = await drafted();
+    expect((await postRow(postId)).title).toBe("How cert-manager renews certificates");
+    const [c] = rowsOf<{ title: string }>(await db.execute(sql`select title from seo_editorial_calendar where id = ${id}`));
+    expect(c!.title).toBe("How cert-manager renews certificates");
+  });
+
+  it("a person's title is never reworded: the post keeps it and the crew's title is only a suggested-title note", async () => {
+    const id = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates without downtime", category: "kubernetes" }, { source: "manual" }))!;
+    const { postId } = await cal.createDraftFromItem(id, ADMIN);
+    const [p0] = rowsOf<{ body: string; version: number }>(await db.execute(sql`select body, version from post where id = ${postId}`));
+    const [d] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, base_snapshot)
+        values (${postId}, 'blog', 'new_article', 'calendar', 'generating', ${p0!.version}, ${id}, ${JSON.stringify({ body: p0!.body })}::jsonb) returning id`),
+    );
+    await db.execute(sql`update seo_drafts set thread_id = id where id = ${d!.id}`);
+    expect((await callbacks.calendarBrief(id)).titleFixed).toBe(true);
+    const { researchId } = await briefs.saveResearch(brief(id));
+    await callbacks.saveDraft(d!.id, { kind: "new_article", document: topicDoc(researchId), changes: [], threadId: d!.id, researchId });
+    const p = await postRow(postId);
+    expect(p.title).toBe("Rotating cert-manager certificates without downtime");
+    expect(p.slug).toBe("rotating-cert-manager-certificates-without-downtime");
+    const [c] = rowsOf<{ title: string }>(await db.execute(sql`select title from seo_editorial_calendar where id = ${id}`));
+    expect(c!.title).toBe("Rotating cert-manager certificates without downtime");
+    const [f] = rowsOf<{ flags: { message: string }[] }>(await db.execute(sql`select flags from seo_drafts where id = ${d!.id}`));
+    expect(f!.flags.filter((x) => x.message.startsWith("Suggested title:")).map((x) => x.message)).toEqual(["Suggested title: How cert-manager renews certificates: A note from the writer for the editor."]);
+  });
+
+  it("never cuts a title mid-word: an over-long stored title is fitted at a word, kept in the brief and recorded", async () => {
+    const long = "Adding single sign-on to an internal tool with Keycloak: a local realm, an OIDC client and verifying the tokens yourself";
+    const id = (await cal.createItemWithMeta({ title: "placeholder title", category: "kubernetes" }, { source: "manual" }))!;
+    await db.execute(sql`update seo_editorial_calendar set title = ${long} where id = ${id}`); // stored before the 110 limit
+    const { postId } = await cal.createDraftFromItem(id, ADMIN);
+    const fitted = "Adding single sign-on to an internal tool with Keycloak: a local realm, an OIDC client and verifying the";
+    expect((await postRow(postId)).title).toBe(fitted);
+    const [c] = rowsOf<{ title: string; brief: { originalTitle?: string } }>(await db.execute(sql`select title, brief from seo_editorial_calendar where id = ${id}`));
+    expect(c).toMatchObject({ title: fitted, brief: { originalTitle: long } });
+    const [ev] = rowsOf<{ note: string }>(await db.execute(sql`select note from seo_calendar_events where calendar_id = ${id} and detail ? 'titleShortened'`));
+    expect(ev!.note).toContain("shortened at a word");
+  });
+
+  it("keeps Calendar and the post in step: the post editor changes the title, the item follows and keeps it", async () => {
+    const { id, postId } = await drafted();
+    await expect(cal.updateItem(id, { title: "Renewing cert-manager certificates, step by step" })).rejects.toThrow("change the title in the post editor");
+    const { updatePost } = await import("@/lib/posts");
+    await updatePost(ADMIN, postId, { title: "cert-manager renewal: what happens and how to check it" }, { incompleteDrafts: true });
+    const [c] = rowsOf<{ title: string; brief: { titleFixed?: boolean } }>(await db.execute(sql`select title, brief from seo_editorial_calendar where id = ${id}`));
+    expect(c).toMatchObject({ title: "cert-manager renewal: what happens and how to check it", brief: { titleFixed: true } });
+    // An item without its article yet takes a person's title, fixed for the crew.
+    const other = (await cal.createItemWithMeta({ title: "Rotating cert-manager certificates by hand" }, { source: "discovery" }))!;
+    await cal.updateItem(other, { title: "Rotating cert-manager certificates manually" });
+    const [o] = rowsOf<{ title: string; brief: { titleFixed?: boolean } }>(await db.execute(sql`select title, brief from seo_editorial_calendar where id = ${other}`));
+    expect(o).toMatchObject({ title: "Rotating cert-manager certificates manually", brief: { titleFixed: true } });
+  });
+
   it("never replaces what an editor set, and never switches to a type that needs sources it lacks (pure)", () => {
     const doc = topicDoc("r", { content_type: "curated", source_references: [], focus_keyword: "x".repeat(101), og_description: "short" });
     const kept = handoff.topicDraftPatch(doc, { collection: "blog", seoTitle: "Mine", focusKeyphrase: "mine", socialTitle: "Mine too", socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: [] });

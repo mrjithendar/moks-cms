@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { auditSafe } from "../audit";
+import { titleField } from "../editorial/titles";
 import { CalendarError, createSchema, getItem, listCalendar, STATUSES, updateItem } from "../seo-intel/calendar";
 import { isDay } from "../seo-intel/sqlutil";
 import { siteOrigin } from "../seo-intel/urls";
@@ -26,7 +27,7 @@ const addSchema = createSchema.omit({ targetDate: true, targetTime: true }).exte
 const updateSchema = z
   .object({
     actor: ACTOR,
-    title: z.string().trim().min(5).max(200).optional(),
+    title: titleField().optional(),
     category: z.union([z.string().trim().regex(/^[a-z0-9-]{1,60}$/, "Use a category slug (a-z, 0-9, -)"), z.null()]).optional(),
     notes: z.string().trim().max(2000).optional(),
     primaryKeyword: z.string().trim().max(120).optional(),

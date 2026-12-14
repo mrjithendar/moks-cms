@@ -3,6 +3,7 @@ import { diffWords } from "diff";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { personsCalendarTitle } from "../editorial/titles";
 import { PermanentJobError } from "../jobs";
 import { log } from "../log";
 import { unsafeLinks } from "../posts";
@@ -531,7 +532,8 @@ export async function calendarBrief(calendarId: string) {
   const db = await getDb();
   const [item] = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select c.id, c.title, c.kind, c.category, c.brief, c.post_id, c.status, p.body as post_body, p.status as post_status
+      select c.id, c.title, c.kind, c.category, c.brief, c.post_id, c.status, p.body as post_body, p.status as post_status,
+        (select t.signals from seo_topic_candidates t where t.calendar_id = c.id limit 1) as topic_signals
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
   );
   if (!item) throw new CallbackError("Calendar item not found.", 404, "not_found");
@@ -548,8 +550,10 @@ export async function calendarBrief(calendarId: string) {
     .getResearchSettings()
     .then(({ minSources, minSourcesNews, researcherMaxTokens, webSearch }) => ({ minSources, minSourcesNews, researcherMaxTokens, webSearch }))
     .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null, webSearch: false }));
+  // D-280 (KAN-118): a person's title is kept as written; draft_topic_flow may not reword it (titleFixed).
+  const signals = (typeof item.topic_signals === "string" ? JSON.parse(item.topic_signals) : item.topic_signals ?? null) as Record<string, unknown> | null;
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
-  return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
+  return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }
 
 /** Each example article is cut to this many characters (two examples ≈ 7k tokens for the writer). */

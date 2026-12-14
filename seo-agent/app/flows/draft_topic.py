@@ -114,6 +114,9 @@ def writer_input(
             continue
         facts.append(a.ResearchFact(claim=one_line(c.get("claim"), 1000), evidence=one_line(c.get("evidence"), 1500), source_url=str(refs[0]["url"]), source_title=one_line(refs[0].get("title"), 300), more_source_urls=[str(r["url"]) for r in refs[1:]], confidence=c.get("confidence")))
     notes: list[str] = []
+    if brief.get("titleFixed"):
+        # D-280: a person's title is kept as written; check_document enforces it whatever the writer returns.
+        notes.append(f"The title is the author's own and is kept exactly as written: “{one_line(brief.get('title'), 300)}”. Return it unchanged as the title. If you would suggest a different one, add it as an editor_note in needs_fact_check.")
     if brief.get("notes"):
         notes.append(one_line(brief["notes"], 1500))
     conflicts = [c for c in research.get("conflicts") or [] if isinstance(c, dict)]
@@ -179,6 +182,11 @@ def fact_check_flags(items: list[a.FactCheckItem]) -> list[dict[str, str]]:
     return out[:FACT_CHECK_FLAGS_MAX]
 
 
+def suggested_title_flag(title: str) -> dict[str, str]:
+    """D-280: the writer's title for a person's topic, kept only as a note for the editor (an editor_note asks nothing)."""
+    return {"claim": f"Suggested title: {one_line(title, 300)}", "kind": "editor_note", "reason": FACT_CHECK_REASONS["editor_note"], "severity": "warning"}
+
+
 def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[str, Any], *, site_url: str, research_id: str | None) -> tuple[dict[str, Any], list[str]]:
     """The draft's document from the writer's structured output, and the problems that block it (deterministic).
 
@@ -188,7 +196,13 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     problems: list[str] = []
     collection = str(brief.get("collection") or ("news" if brief.get("kind") == "news" else "blog"))
     title = one_line(out.title)
-    if not TITLE[0] <= len(title) <= TITLE[1]:
+    # D-280 (KAN-118): a person's title (brief.titleFixed) is never reworded: the article keeps it as written and the
+    # writer's own title is only a suggestion in the draft's notes. The writer cannot fix its length, so that is no problem.
+    fixed = one_line(brief.get("title")) if brief.get("titleFixed") else ""
+    suggested = title if fixed and title and title != fixed else ""
+    if fixed:
+        title = fixed
+    elif not TITLE[0] <= len(title) <= TITLE[1]:
         problems.append(f"title: {len(title)} characters; it must be {TITLE[0]}-{TITLE[1]}")
     meta = one_line(out.meta_description)
     if not DESCRIPTION[0] <= len(meta) <= DESCRIPTION[1]:
@@ -197,7 +211,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     if len(seo_title) > SEO_TITLE_MAX:
         problems.append(f"seo_title: {len(seo_title)} characters; at most {SEO_TITLE_MAX}")
     slug = one_line(out.slug).lower()
-    if not (slug and len(slug) <= SLUG_MAX and SLUG_RE.match(slug)):
+    if fixed or not (slug and len(slug) <= SLUG_MAX and SLUG_RE.match(slug)):
         slug = slugify(title)
     if not slug:
         problems.append("slug: none could be made from the title")
@@ -253,7 +267,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         "tags": out.tags,
         "source_references": refs,
         "sources": refs,  # the web app's validator: an external link not among these is flagged
-        "fact_check_flags": fact_check_flags(out.needs_fact_check),
+        "fact_check_flags": ([suggested_title_flag(suggested)] if suggested else []) + fact_check_flags(out.needs_fact_check),
         "topic": {
             "original": original,
             "improved": {

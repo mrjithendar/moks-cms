@@ -10,6 +10,7 @@ import { themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
 import { calendarOriginOf } from "./calendar-leftovers";
 import { ALL_VALID_TOPICS, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
+import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
 import { judge, loadArticleUrls, loadSearchConsole, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type Verdict } from "./validation";
 
 /**
@@ -446,13 +447,7 @@ export function manualOf(t: { signals: Record<string, unknown> | null }): Manual
   return m && typeof m === "object" && !Array.isArray(m) ? (m as ManualRequest) : null;
 }
 
-/**
- * A person chose this topic's words: added it by hand, or edited it (Topics → Edit). It keeps its title as written, is
- * scheduled as soon as it is valid (not left to the next ranking run's cap), and its category is never refused.
- */
-export function personsTopic(t: { signals: Record<string, unknown> | null }): boolean {
-  return Boolean(manualOf(t) || (t.signals?.edited && typeof t.signals.edited === "object"));
-}
+export { personsTopic };
 
 /** A person decided this topic: added or edited it, or vouched for it (Add anyway / Mark valid). */
 export function chosenByPerson(t: { signals: Record<string, unknown> | null; validation?: Record<string, unknown> | null }): boolean {
@@ -471,6 +466,7 @@ export async function addManualTopic(
   actor: { id: string | null; label: string },
   now = new Date(),
 ): Promise<{ candidateId: string; status: "new" | "rejected"; validationStatus: "new" | "invalid"; reason: string | null }> {
+  if (input.title.trim().length > TITLE_MAX) throw new CallbackError(titleTooLong(input.title.trim().length), 400, "invalid");
   const db = await getDb();
   const [{ topicFingerprint }, { isNearDuplicateTitle }] = await Promise.all([import("./x-api"), import("../seo-intel/editorial")]);
   const fp = topicFingerprint(input.title);
@@ -544,6 +540,9 @@ export async function editTopic(id: string, input: { title: string; description:
   );
   if (!t) throw new CallbackError("Topic not found.", 404, "not_found");
   if (!["new", "rejected", "routed"].includes(t.status)) throw new CallbackError(`This topic is ${t.status}: it cannot be edited now.`, 409, "conflict");
+  // D-280: a topic's title becomes the post's, so a new title takes the post's limit; never cut silently. A title stored
+  // before the limit may stay while other fields change (it is fitted at a word when it reaches the calendar).
+  if (input.title !== t.title && input.title.trim().length > TITLE_MAX) throw new CallbackError(titleTooLong(input.title.trim().length), 400, "invalid");
   if (t.validation_claimed_by && t.validation_claimed_at && new Date(t.validation_claimed_at).toISOString() >= lease) throw new CallbackError("A validation run is looking at this topic now: try again when it has finished.", 409, "conflict");
   const prev = (t.signals?.edited ?? null) as { original?: { title: string; summary: string } } | null;
   const edited = { by: actor.label, at: now.toISOString(), original: prev?.original ?? { title: t.title, summary: t.summary } };
@@ -747,11 +746,17 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         const score = x?.score ?? 0;
         const brief = briefOf(t, explanation, score, method, runId);
         if (primaryKeyword) Object.assign(brief, { primaryKeyword, targetKeyword: primaryKeyword });
-        // A person's topic keeps its title as written; a discovered one takes the validator's improved title.
-        const title = (personsTopic(t) ? t.title : t.improved_title || t.title).slice(0, 200);
+        // A person's topic keeps its title as written; a discovered one takes the validator's improved title (D-196).
+        // D-280: the calendar item takes the post's limit (110). A longer title (stored before the limit) is fitted at a
+        // word, never mid-word, and the words as written stay in the brief (originalTitle). A person's title is marked
+        // titleFixed: the drafting crew may not reword it.
+        const persons = personsTopic(t);
+        const chosen = persons ? t.title : t.improved_title || t.title;
+        const fitted = fitTitle(chosen.length >= 5 ? chosen : t.title);
+        Object.assign(brief, persons ? { titleFixed: true } : {}, fitted.shortened ? { originalTitle: chosen } : {});
         const created = await cal.createItemWithMeta(
           {
-            title: title.length >= 5 ? title : t.title.slice(0, 200),
+            title: fitted.title,
             ...(category ? { category } : {}),
             targetDate,
             targetTime,
