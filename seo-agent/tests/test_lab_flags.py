@@ -140,7 +140,8 @@ def test_the_writer_note_lists_python_sets_npm_tools_and_pool_emulators(monkeypa
     note = lab_tag_note()
     assert "python3 can also import" in note and "boto3" in note and "wrangler" in note
     assert "Shared emulators (D-238): opensearch, redpanda" in note
+    assert "`brew install <formula>` works in the sandbox" in note  # D-263
     monkeypatch.delenv("SEO_LAB_TOOL_CACHE_URL")
     monkeypatch.delenv("SEO_LAB_POOL_EMULATORS")
     note = lab_tag_note()
-    assert "python3 can also import" not in note and "Shared emulators" not in note
+    assert "python3 can also import" not in note and "Shared emulators" not in note and "brew install" not in note

@@ -277,6 +277,18 @@ def test_only_sandbox_jobs_get_the_cache(tmp_path: Path) -> None:
     assert "LAB_TOOL_CACHE_URL" not in {e["name"] for e in off["spec"]["template"]["spec"]["containers"][0]["env"]}
 
 
+def test_sandbox_jobs_get_a_writable_homebrew_prefix() -> None:
+    """D-263: bottles pour only into /home/linuxbrew/.linuxbrew; the root filesystem is read-only."""
+    tmp = {"name": "tmp", "emptyDir": {"sizeLimit": "2Gi"}}
+    template = {"spec": {"template": {"spec": {"containers": [{"name": "lab", "image": "lab:{build}", "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}]}], "volumes": [tmp]}}}}
+    kw = {"job_name": "seo-lab-x", "namespace": "jithendar", "command": "brew install jq", "capture": "none", "callback_url": "http://cb", "callback_token": "t", "deadline_s": 60, "ttl_s": 60}
+    pod = build_lab_job(template, mode="sandbox", **kw)["spec"]["template"]["spec"]
+    assert {"name": "linuxbrew", "emptyDir": {"sizeLimit": "2Gi"}} in pod["volumes"]  # as large as the scratch folder
+    assert {"name": "linuxbrew", "mountPath": "/home/linuxbrew"} in pod["containers"][0]["volumeMounts"]
+    ro = build_lab_job(template, mode="k3s-ro", **kw)["spec"]["template"]["spec"]
+    assert [v["name"] for v in ro["volumes"]] == ["tmp"]
+
+
 def test_the_settings_read_the_cache_and_install_tries() -> None:
     from app.config import load_settings
 

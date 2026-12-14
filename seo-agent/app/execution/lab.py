@@ -394,6 +394,8 @@ def build_lab_job(
         if shadow:
             env_map["LAB_POOL_FALLBACK"] = {"name": "LAB_POOL_FALLBACK", "value": json.dumps(shadow, sort_keys=True)}
         c["env"] = list(env_map.values())
+    if mode == "sandbox":
+        add_linuxbrew_volume(pod_spec)
     # D-239: rootless BuildKit only for a sandbox run that builds an image, and only once the owner set it up.
     if mode == "sandbox" and build_sidecar and build_sidecar.enabled and needs_build(command):
         add_build_sidecar(pod_spec, build_sidecar)
@@ -405,6 +407,23 @@ def build_lab_job(
             vols.extend(side_vols)
         pod_spec["initContainers"], pod_spec["volumes"] = inits, vols
     return job
+
+
+LINUXBREW_HOME = "/home/linuxbrew"
+
+
+def add_linuxbrew_volume(pod_spec: dict[str, Any]) -> None:
+    """D-263: Homebrew pours bottles only into /home/linuxbrew/.linuxbrew, and the root filesystem is read-only, so a
+    sandbox pod gets an emptyDir there, as large as its scratch folder's (the template's `tmp` volume)."""
+    vols = pod_spec.setdefault("volumes", [])
+    if any(v.get("name") == "linuxbrew" for v in vols):
+        return
+    tmp = next((v for v in vols if v.get("name") == "tmp"), {})
+    size = (tmp.get("emptyDir") or {}).get("sizeLimit")
+    vols.append({"name": "linuxbrew", "emptyDir": {"sizeLimit": size} if size else {}})
+    for c in pod_spec.get("containers") or []:
+        if c.get("name") == LAB_CONTAINER:
+            c.setdefault("volumeMounts", []).append({"name": "linuxbrew", "mountPath": LINUXBREW_HOME})
 
 
 @dataclass

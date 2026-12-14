@@ -12,8 +12,13 @@ is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, 
                                                      registry.opentofu.org)
     GET /terraform/<host>/<ns>/<type>/<ver>/<os>_<arch>.zip
                                                      the provider zip, refused unless its sha256 is the registry's
-    GET /brew/api/formula/<name>.json                homebrew/core's formula document
-    GET /brew/bottles/<name>/<sha256>                the formula's bottle with that sha256 (from ghcr.io), checked
+    GET /brew/api/internal/packages.<tag>.jws.json   Homebrew's signed package list for one bottle tag (brew 7 reads
+                                                     only this; brew checks the signature, D-263)
+    GET /brew/v2/homebrew/core/<image>/blobs/sha256:<sha256>
+    GET /brew/v2/homebrew/core/<image>/manifests/sha256:<sha256>
+                                                     a bottle and its manifest from ghcr.io, as an OCI registry proxy
+                                                     (HOMEBREW_ARTIFACT_DOMAIN): only a sha256 a kept package list names,
+                                                     refused unless the file has that sha256
 
 Files are kept under LAB_TOOL_CACHE_DIR/mirrors. Index pages and package documents are kept too, with the site's ETag and
 Last-Modified, and revalidated on every request with a conditional GET (If-None-Match / If-Modified-Since, KAN-94): a 304
@@ -57,8 +62,12 @@ _TF_VERSIONS = re.compile(r"^/terraform/(?P<host>[a-z0-9.-]+)/(?P<ns>[A-Za-z0-9_
 _TF_ZIP = re.compile(
     r"^/terraform/(?P<host>[a-z0-9.-]+)/(?P<ns>[A-Za-z0-9_-]+)/(?P<type>[A-Za-z0-9_-]+)/(?P<ver>[0-9][A-Za-z0-9.+-]*)/(?P<os>linux)_(?P<arch>amd64|arm64)\.zip$"
 )
-_BREW_FORMULA = re.compile(r"^/brew/api/formula/(?P<name>[a-z0-9][a-z0-9@._+-]*)\.json$")
-_BREW_BOTTLE = re.compile(r"^/brew/bottles/(?P<name>[a-z0-9][a-z0-9@._+-]*)/(?P<sha>[0-9a-f]{64})$")
+_BREW_PACKAGES = re.compile(r"^/brew/api/internal/packages\.(?P<tag>[a-z0-9_]+)\.jws\.json$")
+_BREW_OCI = re.compile(
+    r"^/brew/v2/homebrew/core/(?P<image>[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?)/(?P<kind>blobs|manifests)/sha256(?::|%3[aA])(?P<sha>[0-9a-f]{64})$"
+)
+_SHA256_HEX = re.compile(rb"[0-9a-f]{64}")
+BREW_MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)==", re.M)
 
 Response = tuple[int, bytes | Path, str, dict[str, str]]  # a Path body is a kept file, sent from disk in pieces
@@ -150,6 +159,7 @@ class Mirrors:
                 return hashlib.sha256(data).hexdigest()
         self.get_to = get_to or _get_to
         self.allowed_pypi = lock_names(sets_dir)
+        self._brew_shas: dict[str, tuple[int, frozenset[bytes]]] = {}  # kept package list → (mtime_ns, its sha256s)
         self.apt = AptMirror(self.root, get, self._file, self._document, **({"verify": apt_verify} if apt_verify else {}))
 
     def handles(self, path: str) -> bool:
@@ -325,17 +335,33 @@ class Mirrors:
         return 404, b"not a provider mirror path\n", "text/plain", {}
 
     def _brew(self, path: str, host: str) -> Response:
-        if m := _BREW_FORMULA.match(path):
-            url = f"https://formulae.brew.sh/api/formula/{m['name']}.json"
-            return self._document(f"brew/formula/{m['name']}.json", url, lambda b: b, "application/json")
-        if m := _BREW_BOTTLE.match(path):
-            formula = json.loads(self.get(f"https://formulae.brew.sh/api/formula/{m['name']}.json"))
-            files = ((formula.get("bottle") or {}).get("stable") or {}).get("files") or {}
-            url = next((f["url"] for f in files.values() if f.get("sha256") == m["sha"] and str(f.get("url", "")).startswith("https://ghcr.io/")), "")
-            if not url:
-                return 404, b"no homebrew/core bottle of that formula has that sha256\n", "text/plain", {}
-            return self._file(f"brew/bottles/{m['name']}/{m['sha']}", url, m["sha"], {"Authorization": "Bearer QQ=="})
+        """Homebrew 7 (D-263): the signed package list, then bottles and their manifests by sha256. Every blob a lab run
+        may fetch is one the kept package list names, and brew checks the list's signature and each file's sha256 too."""
+        if m := _BREW_PACKAGES.match(path):
+            url = f"https://formulae.brew.sh/api/internal/packages.{m['tag']}.jws.json"
+            return self._document(f"brew/api/internal/packages.{m['tag']}.jws.json", url, lambda b: b, "application/json")
+        if m := _BREW_OCI.match(path):
+            if not self._brew_listed(m["sha"].encode()):
+                return 404, b"no bottle in Homebrew's package list has that sha256\n", "text/plain", {}
+            url = f"https://ghcr.io/v2/homebrew/core/{m['image']}/{m['kind']}/sha256:{m['sha']}"
+            headers = {"Authorization": "Bearer QQ=="}  # ghcr.io's anonymous token for public images, as brew sends it
+            if m["kind"] == "manifests":
+                headers["Accept"] = BREW_MANIFEST_TYPE
+            status, body, ctype, extra = self._file(f"brew/{m['kind']}/{m['sha']}", url, m["sha"], headers)
+            return status, body, (BREW_MANIFEST_TYPE if status == 200 and m["kind"] == "manifests" else ctype), extra
         return 404, b"not a Homebrew mirror path\n", "text/plain", {}
+
+    def _brew_listed(self, sha: bytes) -> bool:
+        """Whether a kept package list names this sha256 (a bottle or a manifest); a list is read again only when it
+        changes."""
+        for f in sorted((self.root / "brew/api/internal").glob("packages.*.jws.json.upstream")):
+            key, mtime = str(f), f.stat().st_mtime_ns
+            if (memo := self._brew_shas.get(key)) is None or memo[0] != mtime:
+                memo = (mtime, frozenset(_SHA256_HEX.findall(f.read_bytes())))
+                self._brew_shas[key] = memo
+            if sha in memo[1]:
+                return True
+        return False
 
     def _apt(self, path: str, host: str) -> Response:
         return self.apt.serve(path)
