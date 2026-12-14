@@ -118,7 +118,9 @@ key) may schedule an approved post but not change it in the same save (checked i
 asked, executor (`flow` = publish_flow, `web` = the web app), status pending → claimed → published, or failed /
 cancelled with `error_type` (publish, lost, ineligible, duplicate, cancelled), its eligibility at the time, the public
 URL and post version, the live check. Unique indexes allow one attempt in progress per item and one published row per
-post, so two replicas, a retried request or a second flow can never publish twice.
+post, so two replicas, a retried request or a second flow can never publish twice. A published row whose post was
+later unpublished in the editor is marked `error_type = unpublished` (D-291): it stays as history, no longer counts as
+"already published" or holds that index, and its live check stops.
 
 - **Dispatch.** The tick records a pending attempt (10-minute lease) and starts publish_flow
   (`POST /editorial/publications/{id}/start`, trigger `publication`). Calendar mode: claim (eligibility again, pending →
@@ -143,6 +145,13 @@ a change skipped the allowed transitions, e.g. after a manual database fix):
   rejected, cancelled;
 - asset: pending, generating, generated, auditing, verified, needs_attention, failed;
 - publication: not_scheduled, planned, awaiting_approval, approved, scheduled, publishing, published, failed, cancelled.
+
+**Unpublished in the post editor** (D-291, KAN-128). A save that takes a published calendar post off the site (to
+draft or review) sends its item back to Validated, as Cancel publication does: `pipeline_state` `content_validated`
+with the note "Unpublished by X in the post editor. Approve or schedule it again to publish it", status in review,
+`published_at` cleared, the publication cancelled (topic in progress, publication cancelled; the only moves out of
+completed and published). Results and the outcome metrics count only items whose post is published, so it leaves them
+until it is published again; its `seo_topic_outcomes` row stays.
 
 The topic's calendar date (`target_date`) and the post's publication time are separate: topic `scheduled` is the
 calendar's plan; publication `scheduled` is a confirmed publication. `pipeline_state` stays the automation's step.

@@ -111,6 +111,16 @@ describe("calendar article outcomes (D-156)", () => {
     expect(await outcome(b.id)).toBeDefined();
   });
 
+  it("leaves an unpublished article out of Results until it is published again (D-291)", async () => {
+    const a = await published("Still live", "2027-03-01T09:00:00Z");
+    const b = await published("Unpublished in the editor", "2027-03-01T09:00:00Z");
+    await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"));
+    await db.execute(sql`update post set status = 'draft' where id = ${b.postId}`);
+    expect((await feedback.feedbackSummary()).rows.map((r) => r.calendarId)).toEqual([a.id]);
+    await db.execute(sql`update post set status = 'published' where id = ${b.postId}`);
+    expect((await feedback.feedbackSummary()).rows.map((r) => r.calendarId).sort()).toEqual([a.id, b.id].sort());
+  });
+
   it("the SQL source rule is the Calendar's sourceOf for every brief source and kind (D-283)", async () => {
     const { calendarSourceSql } = await import("@/lib/editorial/source-sql");
     for (const kind of ["editorial_idea", "measured"])
