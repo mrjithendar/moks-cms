@@ -1,4 +1,4 @@
-## Lab: Dockerfile from stdin, 8,000-character commands (D-299, 2026-12-14)
+## Lab: Dockerfile from stdin, 8,000-character commands (D-300, 2026-12-14)
 
 - `seo-agent/app/execution/lab_build.py`: `-f-` / `-f -` / `--file=-` / `docker build -`; attached short options.
 - `LAB_COMMAND_MAX = 8000`: `app/execution/evidence.py`, used in `app/main.py`, `app/flows/lab_verify.py`,

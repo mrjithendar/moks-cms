@@ -1,4 +1,4 @@
-## D-299 Lab docker shim reads a Dockerfile from stdin; lab commands up to 8,000 characters (2026-12-14)
+## D-300 Lab docker shim reads a Dockerfile from stdin; lab commands up to 8,000 characters (2026-12-14)
 
 - **Context.** The BuildKit draft's block `docker buildx build --platform linux/amd64,linux/arm64 … -f- . <<'EOF'` failed
   with exit 125, "lab: docker build option -f- is not supported in the lab": the D-279 shim only took `-f FILE`.
