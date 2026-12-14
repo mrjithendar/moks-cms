@@ -14,7 +14,7 @@ export default async function TopicRankingSection() {
     activeTopicModel(db).catch(() => null),
     db
       .execute(sql`
-        select id, coalesce(improved_title, title) as title, status, validation_status, score, model_version, explanation, time_sensitive, sources, calendar_id, last_seen_at
+        select id, case when jsonb_typeof(signals -> 'manual') = 'object' or jsonb_typeof(signals -> 'edited') = 'object' then title else coalesce(improved_title, title) end as title, status, validation_status, score, model_version, explanation, time_sensitive, sources, calendar_id, last_seen_at
         from seo_topic_candidates where (status = 'new' and validation_status = 'valid') or status = 'scheduled'
         order by (status = 'new') desc, score desc nulls last, last_seen_at desc limit 40`)
       .then((r) => rowsOf<{ id: string; title: string; status: string; validation_status: string; score: number | null; model_version: string | null; explanation: string | null; time_sensitive: boolean; sources: unknown; calendar_id: string | null; last_seen_at: string }>(r))

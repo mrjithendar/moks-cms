@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { TITLE_MAX, titleTooLong } from "@/lib/editorial/titles";
 import { Button } from "@/components/ui/form";
 
 export type CalendarBrief = {
@@ -153,7 +154,7 @@ export function CalendarItemFields({
         name="Title"
         value={title}
         placeholder="Title"
-        validate={(v) => (v.length < 5 ? "Title must be at least 5 characters." : null)}
+        validate={(v) => (v.length < 5 ? "Title must be at least 5 characters." : v.trim().length > TITLE_MAX ? titleTooLong(v.trim().length) : null)}
         onSave={(v) => {
           if (v.startsWith("__ERR__:")) {
             setErr(v.slice(8));

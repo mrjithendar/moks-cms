@@ -355,6 +355,24 @@ def test_a_good_draft_passes_with_derived_fields_and_both_topic_versions() -> No
     assert doc["topic"]["improved"]["outline"] == ["Why rotate", "How cert-manager renews", "Verify"] and doc["fact_check_flags"][0]["severity"] == "warning"
 
 
+def test_a_person_s_title_is_kept_as_written_and_the_writer_s_is_only_a_suggestion() -> None:
+    # D-280 (KAN-118): the drafting crew may not reword a person's title; the code keeps it whatever the writer returns.
+    brief = {"title": "Rotating cert-manager certificates without downtime", "titleFixed": True, "targetKeyword": "cert-manager renew", "collection": "blog"}
+    doc, problems = check_document(writer_output(), brief, stored_brief(), site_url=SITE, research_id=None)
+    assert problems == []
+    assert doc["title"] == "Rotating cert-manager certificates without downtime" and doc["slug"] == "rotating-cert-manager-certificates-without-downtime"
+    assert doc["topic"]["improved"]["title"] == doc["title"]
+    first = doc["fact_check_flags"][0]
+    assert first == {"claim": "Suggested title: How cert-manager renews certificates", "kind": "editor_note", "reason": FACT_CHECK_REASONS["editor_note"], "severity": "warning"}
+    # The same title from the writer: no suggestion. Without titleFixed the writer's title is the article's.
+    same, _ = check_document(writer_output(title=brief["title"]), brief, stored_brief(), site_url=SITE, research_id=None)
+    assert not any(f["claim"].startswith("Suggested title") for f in same["fact_check_flags"])
+    free, _ = check_document(writer_output(), {**brief, "titleFixed": False}, stored_brief(), site_url=SITE, research_id=None)
+    assert free["title"] == "How cert-manager renews certificates"
+    # The writer is told to keep it.
+    assert "kept exactly as written" in writer_input(brief, stored_brief(), []).notes
+
+
 def test_a_source_that_is_one_of_the_site_s_own_articles_becomes_a_full_url() -> None:
     # A brief cites the site's own articles by path; the CMS accepts only http(s) source URLs ("sources.0.url: Invalid URL").
     research = stored_brief()

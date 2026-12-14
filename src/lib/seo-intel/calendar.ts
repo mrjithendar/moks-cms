@@ -4,6 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { site } from "@/config/site";
 import { syncCalendarStatus } from "../editorial/calendar-status";
+import { fitTitle, titleField } from "../editorial/titles";
 import { validTimeZone, zonedParts } from "../editorial/zoned";
 import { createPost, type Actor } from "../posts";
 import { loadArticles } from "./data";
@@ -82,7 +83,8 @@ export const weekStartOf = (day: string) => addDays(day, -((new Date(`${day}T00:
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const createSchema = z.object({
-  title: z.string().trim().min(5).max(200),
+  /** D-280: at most 110 characters, the post's limit (titleTooLong says how many were given). */
+  title: titleField(),
   category: z.string().trim().regex(/^[a-z0-9-]{1,60}$/).optional(),
   targetDate: z.string().refine(isDay, "Use YYYY-MM-DD").optional(),
   targetTime: z.string().regex(TIME, "Use HH:MM (24-hour)").optional(),
@@ -116,7 +118,7 @@ export const patchSchema = z
   .object({
     ownerId: z.union([z.string().min(1).max(100), z.null()]).optional(),
     postId: z.union([z.string().uuid(), z.null()]).optional(),
-    title: z.string().trim().min(5).max(200).optional(),
+    title: titleField().optional(),
     category: z.union([z.string().trim().regex(/^[a-z0-9-]{1,60}$/, "Use a category slug (a-z, 0-9, -)"), z.null()]).optional(),
     cluster: z.union([z.string().trim().max(200), z.null()]).optional(),
     /** Brief fields, merged into the stored brief (other keys such as source are kept). */
@@ -509,12 +511,19 @@ export async function updateItem(id: string, patch: z.output<typeof patchSchema>
     const [u] = rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where id = ${patch.ownerId} and role in ('admin', 'author')`));
     if (!u) throw new CalendarError("The owner must be an admin or author.", 400);
   }
+  // D-280 (KAN-118): a person set this title, so the drafting crew keeps it (titleFixed). Once the item has its article,
+  // the title is changed in the post editor and the item follows it (posts.ts), so Calendar and the post never disagree.
+  const retitled = patch.title !== undefined && patch.title !== cur.title;
+  if (retitled && (patch.postId ?? cur.post_id)) {
+    const [p] = rowsOf<{ title: string }>(await db.execute(sql`select title from post where id = ${String(patch.postId ?? cur.post_id)} and deleted_at is null`));
+    if (p && p.title !== patch.title) throw new CalendarError("This item has its article: change the title in the post editor, and the calendar follows it.", 409);
+  }
   await db.execute(sql`
     update seo_editorial_calendar set
       title = coalesce(${patch.title ?? null}, title),
       category = case when ${patch.category !== undefined} then ${patch.category || null} else category end,
       cluster = case when ${patch.cluster !== undefined} then ${patch.cluster || null} else cluster end,
-      brief = brief || ${JSON.stringify(patch.brief ?? {})}::jsonb,
+      brief = brief || ${JSON.stringify({ ...(patch.brief ?? {}), ...(retitled ? { titleFixed: true } : {}) })}::jsonb,
       owner_id = case when ${patch.ownerId !== undefined} then ${patch.ownerId ?? null} else owner_id end,
       post_id = case when ${patch.postId !== undefined} then ${patch.postId ?? null}::uuid else post_id end,
       updated_at = now()
@@ -577,7 +586,18 @@ export async function createDraftFromItem(id: string, actor: Actor, now = new Da
     brief.diagrams?.length ? `<!-- Diagrams: ${brief.diagrams.join("; ")} -->` : "",
     brief.internalLinks?.length ? `## Related reading\n\n${brief.internalLinks.map((l) => `- [${l.title}](${l.path})`).join("\n")}` : "",
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
-  const title = String(item.title).slice(0, 110);
+  // D-280: never cut mid-word. A title stored before the 110-character limit is fitted at a word; the item takes the
+  // fitted title too (Calendar and the post agree), the words as written stay in its brief (originalTitle) and its
+  // history says so.
+  const fitted = fitTitle(String(item.title));
+  const title = fitted.title;
+  if (fitted.shortened) {
+    const note = `The title had ${String(item.title).length} characters; posts take at most 110, so it was shortened at a word to “${title}”. The full title is kept in the brief; change it in the post editor if needed.`;
+    await db.execute(sql`update seo_editorial_calendar set title = ${title}, brief = brief || ${JSON.stringify({ originalTitle: String(item.title) })}::jsonb, updated_at = now() where id = ${id}`);
+    await db.execute(sql`
+      insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
+      values (${id}, ${String(item.pipeline_state ?? "calendar_created")}, ${String(item.pipeline_state ?? "calendar_created")}, ${note}, ${actor.label}, ${JSON.stringify({ titleShortened: { from: String(item.title), to: title } })}::jsonb)`);
+  }
   const slug = `${slugify(title)}-${now.getTime().toString(36).slice(-4)}`;
   const collection = brief.collection === "news" ? "news" : "blog";
   const tags = Array.isArray(brief.tags) ? brief.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0).slice(0, 10) : [];

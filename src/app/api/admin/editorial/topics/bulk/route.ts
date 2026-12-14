@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { linkedValidatable, returnLinkedForValidation } from "@/lib/editorial/calendar-topics";
 import { decideTopic } from "@/lib/editorial/ranking";
-import { deleteTopic, readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
+import { deleteTopic, readTopics, shownTitle, type TopicRow } from "@/lib/editorial/topic-lifecycle";
 import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
 import { json, parse, SeoApiError, seoRoute } from "@/lib/seo-intel/http";
 
@@ -44,7 +44,7 @@ export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, wi
         else await deleteTopic(t.id, ctx.actor);
         done++;
       } catch (e) {
-        failed.push(`${t.improvedTitle || t.title}: ${(e as Error).message}`);
+        failed.push(`${shownTitle(t)}: ${(e as Error).message}`);
       }
     }
     await ctx.audit(`topic.bulk.${b.action}`, undefined, { ids: picked.map((t) => t.id), done, skipped, failed: failed.length });
@@ -57,7 +57,7 @@ export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, wi
     // KAN-115: calendar topics go back to Topics first; one that started meanwhile is left and reported.
     const back = await returnLinkedForValidation(picked.filter((t) => t.status === "scheduled").map((t) => t.id), actor, await getDb());
     const left = new Set(back.skipped.map((x) => x.id));
-    for (const t of picked.filter((x) => left.has(x.id))) failed.push(`${t.improvedTitle || t.title}: ${back.skipped.find((x) => x.id === t.id)!.reason}`);
+    for (const t of picked.filter((x) => left.has(x.id))) failed.push(`${shownTitle(t)}: ${back.skipped.find((x) => x.id === t.id)!.reason}`);
     picked = picked.filter((t) => !left.has(t.id));
     if (!picked.length) throw new SeoApiError(`None of the selected topics can be validated: ${failed.join("; ")}`, 409, "nothing_to_do");
   }

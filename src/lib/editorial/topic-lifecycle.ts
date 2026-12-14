@@ -3,6 +3,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { CallbackError } from "../seo-agent/callbacks";
+import { topicTitle } from "./titles";
 import { candidateOf, type TopicCandidate } from "./discovery";
 import { trashTopicOrItem, type TrashResult } from "./trash";
 import type { Actor } from "../posts";
@@ -102,6 +103,8 @@ export const filterOfStage = (stage: TopicStage): Exclude<TopicFilterId, "all"> 
 /** What a topic's calendar item is doing (null while the topic is not on the calendar). */
 export type TopicCalendar = {
   id: string;
+  /** D-280: the item's title, which Topics shows once the topic is on the calendar (it follows the post's title). */
+  title?: string | null;
   status: string;
   pipelineState: string | null;
   pipelineNote: string | null;
@@ -168,7 +171,7 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
   const only = opts.ids ? (opts.ids.length ? sql`and t.id in (${sql.join(opts.ids.map((id) => sql`${id}`), sql`, `)})` : sql`and false`) : sql``;
   const raw = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select t.*, c.id as cal_id, c.status as cal_status, c.pipeline_state as cal_pipeline_state, c.pipeline_note as cal_pipeline_note,
+      select t.*, c.id as cal_id, c.title as cal_title, c.status as cal_status, c.pipeline_state as cal_pipeline_state, c.pipeline_note as cal_pipeline_note,
         c.target_date as cal_target_date, c.target_time as cal_target_time, c.post_id as cal_post_id, c.category as cal_category,
         p.status as cal_post_status,
         (select d.id from seo_drafts d where d.calendar_id = c.id and d.status = 'ready_for_review' order by d.created_at desc limit 1) as cal_review_draft_id
@@ -185,6 +188,7 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
     const calendar: TopicCalendar | null = r.cal_id
       ? {
           id: String(r.cal_id),
+          title: (r.cal_title as string | null) ?? null,
           status: String(r.cal_status),
           pipelineState: (r.cal_pipeline_state as string | null) ?? null,
           pipelineNote: (r.cal_pipeline_note as string | null) ?? null,
@@ -203,6 +207,15 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
   return { rows, truncated: raw.length > TOPIC_READ_LIMIT };
 }
 
+/**
+ * D-280 (KAN-118): the one title Topics shows. On the calendar: the item's title, which the post's title keeps in step
+ * (so Topics, Calendar and the post agree). Before that: a person's topic as written, a discovered one's improved title.
+ */
+export function shownTitle(t: TopicRow): string {
+  const cal = t.calendar && t.calendar.status !== "dropped" ? t.calendar : null;
+  return cal?.title || topicTitle(t);
+}
+
 const scoreOf = (t: TopicRow) => t.score ?? t.validationScore ?? -1;
 const publishOf = (t: TopicRow) => t.calendar?.targetDate ?? (t.scheduledFor ? t.scheduledFor.slice(0, 10) : null);
 
@@ -211,7 +224,7 @@ export function queryTopics(all: TopicRow[], q: TopicQuery) {
   const text = (q.q ?? "").trim().toLowerCase();
   const matching = all.filter(
     (t) =>
-      (!text || [t.title, t.improvedTitle ?? "", ...t.keywords].join(" ").toLowerCase().includes(text)) &&
+      (!text || [t.title, t.improvedTitle ?? "", t.calendar?.title ?? "", ...t.keywords].join(" ").toLowerCase().includes(text)) &&
       (!q.source || t.sources.some((s) => topicSourceKey(s) === q.source)) &&
       (!q.category || (t.calendar?.category ?? t.category) === q.category) &&
       (!q.from || t.firstSeenDay >= q.from) &&

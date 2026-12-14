@@ -499,8 +499,26 @@ export async function updatePost(
     throw new ConflictError({ version: latest?.version ?? current.version, savedAt: (latest?.savedAt ?? current.savedAt).toISOString() });
   }
   await afterChange(current, row, { notifySearchEngines: opts.notifySearchEngines });
+  if (row.title !== current.title) await followPostTitle(id, row.title, opts.reason === "ai-draft");
   if (calendarGate) await calendarGate.after(row).catch((err) => log.warn("calendar not updated after a save that took it live", { operation: "editorial_publish", err }));
   return Object.assign(row, { warnings, ...(calendarGate?.queued ? { queued: calendarGate.queued } : {}) });
+}
+
+/**
+ * D-280 (KAN-118): the calendar item of a post takes the post's title whenever it changes, so Calendar (and Topics,
+ * which shows the item's title) never disagree with the post. A title a person set (not the crew's draft, `byCrew`)
+ * becomes the item's fixed title: a later draft keeps it. Never fails the save.
+ */
+async function followPostTitle(postId: string, title: string, byCrew: boolean): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.execute(sql`
+      update seo_editorial_calendar set title = ${title}, updated_at = now()
+        ${byCrew ? sql`` : sql`, brief = coalesce(brief, '{}'::jsonb) || '{"titleFixed": true}'::jsonb`}
+      where post_id = ${postId} and status <> 'dropped' and title <> ${title}`);
+  } catch (err) {
+    log.warn("calendar title not updated after a post title change", { operation: "calendar_title_sync", err });
+  }
 }
 
 /** A save that takes a post live: to scheduled or published from a status readers do not see, or scheduled → published. */

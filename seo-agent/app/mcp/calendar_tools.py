@@ -34,7 +34,9 @@ EDIT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint
 
 Day = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 CalStatus = Literal["suggested", "approved", "drafting", "in_review", "published", "dropped"]
-Title = Annotated[str, Field(min_length=5, max_length=200)]
+# D-280 (KAN-118): a topic's title becomes the post's, so it takes the post's limit (110); the web app answers a longer
+# one with "Titles can be at most 110 characters (you have N)".
+Title = Annotated[str, Field(min_length=5, max_length=110, description="The article title as it will be published: 5 to 110 characters.")]
 Category = Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}$")]
 Keyword = Annotated[str, Field(max_length=120)]
 Notes = Annotated[str, Field(max_length=2000)]
