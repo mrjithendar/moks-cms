@@ -77,8 +77,8 @@ jobs:
           docker run --rm --entrypoint sh lab-browser:ci -c \
             'for b in /ms-playwright/chromium*/*/chrome /ms-playwright/chromium_headless_shell*/*/chrome-headless-shell; do
                [ -f "$b" ] && echo "$b: $(grep -aoE "/etc/[a-z_/]+/policies" "$b" | sort -u | tr "\n" " ")"; done' | tee policy.txt
-          grep -qE "/etc/(chromium|opt/chrome|opt/chrome_for_testing)/policies" policy.txt ||
-            echo "::warning::no browser names a policy folder the Dockerfile fills; downloads are still refused by server.js"
+          grep -q "/etc/opt/chrome_for_testing/policies" policy.txt ||
+            echo "::warning::Chromium no longer names /etc/opt/chrome_for_testing/policies; move policies.json (server.js still refuses downloads)"
       - name: Push ${{ matrix.arch }}
         if: env.PUSH == 'true'
         env:
