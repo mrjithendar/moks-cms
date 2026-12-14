@@ -66,7 +66,7 @@ ARG HOMEBREW_VERSION=7.0.21
 ARG HOMEBREW_COMMIT=013bf00d550d9645bbbb3bc62071157d5069ec9f
 RUN groupadd --gid 10001 lab && useradd --uid 10001 --gid lab --no-create-home --home-dir /tmp --shell /bin/bash lab \
     && install -d -o 10001 -g 10001 /opt/linuxbrew /home/linuxbrew
-COPY --chmod=755 lab/brew/brew /usr/local/bin/brew
+COPY --chmod=755 lab/brew/brew /opt/lab-brew/bin/brew
 USER 10001:10001
 RUN set -eu; \
     git clone -q -c advice.detachedHead=false --depth 1 --branch "${HOMEBREW_VERSION}" https://github.com/Homebrew/brew.git /opt/linuxbrew; \
@@ -74,11 +74,12 @@ RUN set -eu; \
     [ "$got" = "${HOMEBREW_COMMIT}" ] || { echo "Homebrew ${HOMEBREW_VERSION} is commit $got, expected ${HOMEBREW_COMMIT}" >&2; exit 1; }; \
     export HOME=/tmp/brew-build HOMEBREW_CACHE=/tmp/brew-build/cache HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1; \
     mkdir -p "$HOME"; \
-    /usr/local/bin/brew vendor-install ruby; \
-    /usr/local/bin/brew --version; \
+    /opt/lab-brew/bin/brew vendor-install ruby; \
+    /opt/lab-brew/bin/brew --version; \
     rm -rf /tmp/brew-build /home/linuxbrew/.linuxbrew
 USER root
-ENV PATH=/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:$PATH \
+# The wrapper first, so every `brew` keeps the bottles-only rule (D-269), then the prefix as `brew shellenv` puts it.
+ENV PATH=/opt/lab-brew/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:$PATH \
     HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 \
     HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_GITHUB_API=1
 
