@@ -292,6 +292,7 @@ def build_lab_job(
     tool_cache_url: str = "",
     install_attempts: int = 1,
     install_wait_s: float = 0.0,
+    install_timeout_s: int = 0,
     runner_timeout_s: int | None = None,
     avoid_nodes: tuple[str, ...] = (),
     avoid_arch: str = "",
@@ -365,6 +366,8 @@ def build_lab_job(
                     "LAB_INSTALL_WAIT_SECONDS": {"name": "LAB_INSTALL_WAIT_SECONDS", "value": str(install_wait_s)},
                 }
             )
+            if install_timeout_s > 0:  # D-254: the installs' own time, apart from the command's
+                env_map["LAB_INSTALL_TIMEOUT_SECONDS"] = {"name": "LAB_INSTALL_TIMEOUT_SECONDS", "value": str(install_timeout_s)}
         # The runner reports its node and CPU type, so the manager learns which node has which (D-233).
         env_map["LAB_NODE_NAME"] = {"name": "LAB_NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}}
         env_map.update({k: {"name": k, "value": v} for k, v in emulator_lab_env(emulators).items()})
@@ -497,9 +500,15 @@ class LabManager:
     @property
     def longest_run_s(self) -> int:
         """The longest a lab Job may run (its activeDeadlineSeconds): a command run with emulators, or a research run."""
-        command = self.start_timeout_s * 2 + self.timeout_s + 15
+        command = self.start_timeout_s * 2 + self.install_timeout_s + self.timeout_s + 15
         research = self.start_timeout_s + self.research_timeout_s + 30 if self.research_timeout_s else 0
         return max(command, research)
+
+    @property
+    def install_timeout_s(self) -> int:
+        """D-254 (KAN-94): installs from the tool cache (cache tools, Python sets, npm tools, providers, both passes)
+        get their own time, the pod start time, so they never eat the command's. No tool cache = no installs."""
+        return self.start_timeout_s if self.tool_cache_url else 0
 
     async def delete_leftovers(self) -> list[str]:
         """Delete lab Jobs nobody waits for any more (D-247, D-250): their callback tokens died with the process that
@@ -768,6 +777,11 @@ class LabManager:
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[job_id] = _PendingLab(token=token, future=fut)
 
+        install_s = self.install_timeout_s if mode == "sandbox" else 0
+        runner_s = self.timeout_s + 5  # the runner's command time (LAB_TIMEOUT_SECONDS)
+        # With emulators the runner first waits for them, at most the pod start time (D-231); then the installs
+        # (D-254) and the command. The manager waits that long once the pod has started.
+        waited = runner_s + install_s + (self.start_timeout_s if chosen else 0)
         job = build_lab_job(
             template,
             job_name=name,
@@ -777,9 +791,11 @@ class LabManager:
             capture=capture,
             callback_url=f"{self.callback_base_url}/internal/lab/callback/{job_id}",
             callback_token=token,
-            # The Job's own clock includes the image pull, and with emulators their start (the runner waits for them).
-            deadline_s=self.start_timeout_s * (2 if chosen else 1) + self.timeout_s + 15,
-            runner_timeout_s=self.timeout_s + 5,
+            # The Job's own clock includes the image pull, with emulators their start (the runner waits for them),
+            # and the installs (D-254).
+            deadline_s=self.start_timeout_s * (2 if chosen else 1) + install_s + self.timeout_s + 15,
+            runner_timeout_s=runner_s,
+            install_timeout_s=install_s,
             ttl_s=self.ttl_s,
             build=self.build,
             tool_cache_url=self.tool_cache_url,
@@ -808,8 +824,7 @@ class LabManager:
                     "pull_failed": f"the node{' ' + start.node if start.node else ''} could not pull the lab image ({start.detail})",
                 }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image{' or the emulator images' if chosen else ''}?)")
                 return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why}, start
-            # With emulators the runner first waits for them, at most the pod start time (D-231).
-            result = await asyncio.wait_for(fut, timeout=self.timeout_s + (self.start_timeout_s if chosen else 0))
+            result = await asyncio.wait_for(fut, timeout=waited)
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
@@ -821,7 +836,7 @@ class LabManager:
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
-            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {self.timeout_s}s", "media_mime": None, "media_b64": None, "timed_out": True}, start
+            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {waited}s" + (f" ({install_s}s for installs, {runner_s}s for the command)" if install_s else ""), "media_mime": None, "media_b64": None, "timed_out": True}, start
         finally:
             self._pending.pop(job_id, None)
             try:

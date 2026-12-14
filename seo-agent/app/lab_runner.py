@@ -17,12 +17,12 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
-from app.execution.lab_tools import CacheSkipped, Catalogue, LabTool, commands_in, fetch_from_cache, load
+from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load
 from app.lab_packages import Packages, imports_in, mirror_env, missing_modules
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
@@ -61,20 +61,34 @@ class Installer:
         self.fallbacks: list[str] = []
         self.errors: list[str] = []
         self._done: set[str] = set()
+        self.clock: InstallClock | None = None  # the installs' own time (D-254); run_sandbox sets it
+
+    def _out_of_time(self, tool: LabTool) -> bool:
+        if self.clock is None or self.clock.left() > 0:
+            return False
+        self.errors.append(self.clock.over(f"{tool.name} {tool.version}"))
+        return True
 
     def _fetch(self, tool: LabTool) -> bool:
         if tool.install == "image":
             return shutil.which(tool.name) is not None
         last = ""
         for n in range(self.attempts):
+            if self._out_of_time(tool):
+                return False
             try:
-                self.fetch(tool, self.arch, self.cache_url, self.dest)
+                if self.fetch is fetch_from_cache:  # the real download stops when the install time is over
+                    fetch_from_cache(tool, self.arch, self.cache_url, self.dest, clock=self.clock)
+                else:
+                    self.fetch(tool, self.arch, self.cache_url, self.dest)
                 self.installed.append(f"{tool.name} {tool.version}")
                 return True
             except CacheSkipped as e:  # the cache already knows the download fails: no point trying again now
                 last = f"skipped by the tool cache: {str(e)[:200]}"
                 break
             except Exception as e:
+                if self._out_of_time(tool):
+                    return False
                 last = str(e)[:200]
                 if n + 1 < self.attempts and self.wait_s:
                     time.sleep(self.wait_s)
@@ -93,6 +107,8 @@ class Installer:
                 ready.append(name)
                 continue
             for fb_name in tool.fallbacks:
+                if self.clock is not None and self.clock.left() <= 0:
+                    break
                 fb = self.cat.tool(fb_name)
                 if fb is None or not self._fetch(fb):
                     continue
@@ -115,9 +131,16 @@ def _arch() -> str:
     return "arm64" if machine in ("aarch64", "arm64") else "amd64"
 
 
-def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None, packages: Packages | None = None) -> tuple[int, str, str, dict[str, list[str]]]:
+def run_sandbox(
+    command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None, packages: Packages | None = None,
+    install_timeout_s: float = 0, clock: Callable[[], float] = time.monotonic,
+) -> tuple[int, str, str, dict[str, list[str]]]:
     """Install what the command needs from the tool cache, run it, and when bash still says a listed cache tool is
-    missing (exit 127: the scan missed it), install that and run once more."""
+    missing (exit 127: the scan missed it), install that and run once more.
+
+    D-254 (KAN-94): installs have their own time, `install_timeout_s` (LAB_INSTALL_TIMEOUT_SECONDS, the pod start
+    time; 0 = the command's time), both passes together. The command gets its whole `timeout_s`, shared by its two
+    runs; install time is never taken out of it."""
     if not cache_url:
         rc, out, err = _run_command("sandbox", command, timeout_s, scratch_root)
         return rc, out, err, {}
@@ -126,19 +149,26 @@ def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str 
         load(), cache_url, _arch(), dest,
         attempts=int(os.environ.get("LAB_INSTALL_ATTEMPTS") or 1), wait_s=float(os.environ.get("LAB_INSTALL_WAIT_SECONDS") or 0),
     )
-    started = time.monotonic()
     pkgs = packages or Packages(cache_url, _arch(), Path(scratch_root))
+    installs = InstallClock(install_timeout_s or timeout_s, clock)
+    inst.clock = pkgs.clock = installs
     inst.need(commands_in(command))
     pkgs.need_modules(imports_in(command))
     pkgs.need_commands(commands_in(command))
+    ran = 0.0  # the command's own time so far
 
     def run() -> tuple[int, str, str]:
-        left = max(5, int(timeout_s - (time.monotonic() - started)))
+        nonlocal ran
+        left = max(5, int(timeout_s - ran))
         env = mirror_env(cache_url, Path(scratch_root))
         if pkgs.python_paths:
             env["PYTHONPATH"] = os.pathsep.join(pkgs.python_paths)
         bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths), *pkgs.npm_bins])
-        return _run_command("sandbox", command, left, scratch_root, bins, env)
+        t0 = clock()
+        try:
+            return _run_command("sandbox", command, left, scratch_root, bins, env)
+        finally:
+            ran += clock() - t0
 
     rc, out, err = run()
     # Once more if the scan missed something: a listed cache tool (exit 127, D-225), a Python set's module, or a
@@ -154,6 +184,9 @@ def run_sandbox(command: str, timeout_s: int, cache_url: str, scratch_root: str 
     report = inst.report()
     report["installed"] = [*report["installed"], *pkgs.installed]
     report["install_errors"] = [*report["install_errors"], *pkgs.errors]
+    slow = [e for e in report["install_errors"] if " took longer than " in e]
+    if rc != 0 and slow:  # say why the command failed: an install ran out of time, not the command
+        err = (err.rstrip("\n") + "\n" if err.strip() else "") + "\n".join(f"[lab] {e}" for e in slow)
     return rc, out, err, report
 
 
@@ -375,7 +408,9 @@ def main() -> int:
             pool = [n for n in os.environ.get("LAB_POOL", "").split(",") if n]
             pool_errors = lab_pool.setup(pool, dict(os.environ)) if pool else []
             try:
-                rc, stdout, stderr, installs = run_sandbox(command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip())
+                rc, stdout, stderr, installs = run_sandbox(
+                    command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip(), install_timeout_s=float(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 0),
+                )
             finally:
                 pool_errors += lab_pool.cleanup(pool, dict(os.environ)) if pool else []
             payload.update({k: v for k, v in installs.items() if v})
