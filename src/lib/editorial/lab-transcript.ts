@@ -10,7 +10,8 @@ export const LAB_STDOUT_MAX = 12_000;
 export const LAB_STDERR_MAX = 4_000;
 export const LAB_COMMAND_MAX = 2_000;
 
-export type LabOutcome = "passed" | "failed" | "not_verified" | "not_run";
+/** KAN-125: a block's markers add skipped (lab="skip"), syntax_checked (lab="no_run") and output_mismatch (expect=…). */
+export type LabOutcome = "passed" | "failed" | "not_verified" | "not_run" | "skipped" | "syntax_checked" | "output_mismatch";
 
 export type LabBlock = {
   block: number;
@@ -27,7 +28,7 @@ export type LabBlock = {
   notes: string[];
 };
 
-const OUTCOMES = new Set<LabOutcome>(["passed", "failed", "not_verified", "not_run"]);
+const OUTCOMES = new Set<LabOutcome>(["passed", "failed", "not_verified", "not_run", "skipped", "syntax_checked", "output_mismatch"]);
 
 const obj = (v: unknown): Record<string, unknown> | null => {
   const o = typeof v === "string" ? (() => { try { return JSON.parse(v) as unknown; } catch { return null; } })() : v;

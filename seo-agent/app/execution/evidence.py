@@ -145,14 +145,21 @@ def output_provenance(body: str, evidence: Iterable[dict[str, Any]], source_urls
 
     `exempt` is text a person wrote (the current post, for a revision): a block found in it verbatim is theirs, not the
     writer's, and is not checked."""
-    by_id = {str(e.get("id")): e for e in evidence if isinstance(e, dict) and e.get("id")}
+    evidence = [e for e in evidence if isinstance(e, dict)]
+    by_id = {str(e.get("id")): e for e in evidence if e.get("id")}
+    # KAN-125: an expected-output block (expect="exact|ellipsis") the lab compared with its block's run. A mismatch is
+    # the lab's warning flag, so it is not an error here too.
+    asserted = {str(e["expected_output"]).strip() for e in evidence if str(e.get("expected_output") or "").strip()}
     sources = {u.rstrip("/") for u in source_urls if u}
     flags: list[dict[str, Any]] = []
-    counts = {"output_blocks": 0, "recorded": 0, "quoted": 0, "exempt": 0, "unrecorded": 0, "differs": 0}
+    counts = {"output_blocks": 0, "recorded": 0, "quoted": 0, "exempt": 0, "unrecorded": 0, "differs": 0, "asserted": 0}
     for b in output_blocks(body):
         counts["output_blocks"] += 1
         if exempt and b["code"].strip() and b["code"].strip() in exempt:
             counts["exempt"] += 1
+            continue
+        if b["code"].strip() in asserted:
+            counts["asserted"] += 1
             continue
         if b["source"] and b["source"].rstrip("/") in sources:
             counts["quoted"] += 1

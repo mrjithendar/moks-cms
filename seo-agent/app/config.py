@@ -129,6 +129,15 @@ def _float(name: str, default: float, env: Mapping[str, str] | None = None) -> f
         return default
 
 
+def _similarity(raw: str) -> float | None:
+    """SEO_LAB_EXPECT_SIMILARITY (KAN-125): a ratio above 0 and at most 1; unset or invalid = not used."""
+    try:
+        v = float(raw.strip())
+    except ValueError:
+        return None
+    return v if 0 < v <= 1 else None
+
+
 def _int(name: str, default: int, env: Mapping[str, str] | None = None) -> int:
     try:
         v = int((os.environ if env is None else env).get(name, ""))
@@ -273,6 +282,9 @@ class Settings:
     lab_job_ttl_s: int = 60
     lab_max_commands: int = 5
     lab_max_gifs: int = 2
+    # KAN-125: the similarity (0 to 1) at which a block's expected output counts as matched when it is not an exact or
+    # ellipsis match. No default (owner: no preset values): unset = only exact, regex and ellipsis matches count.
+    lab_expect_similarity: float | None = None
     lab_callback_base_url: str = ""
     # D-225 (KAN-93): the in-cluster tool cache lab runs install `install = "cache"` tools from. Empty = off: those
     # tools are not offered to the writer, and a command that needs one is "not verified", as before.
@@ -557,6 +569,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_job_ttl_s=max(10, min(600, _int("SEO_LAB_JOB_TTL_SECONDS", Settings.lab_job_ttl_s, env))),
         lab_max_commands=max(1, min(15, _int("SEO_LAB_MAX_COMMANDS", Settings.lab_max_commands, env))),
         lab_max_gifs=max(0, min(5, _int("SEO_LAB_MAX_GIFS", Settings.lab_max_gifs, env))),
+        lab_expect_similarity=_similarity(env.get("SEO_LAB_EXPECT_SIMILARITY", "")),
         lab_callback_base_url=env.get("SEO_LAB_CALLBACK_BASE_URL", "").strip().rstrip("/"),
         lab_tool_cache_url=env.get("SEO_LAB_TOOL_CACHE_URL", "").strip().rstrip("/"),
         lab_install_attempts=max(1, _int("SEO_LAB_INSTALL_ATTEMPTS", Settings.lab_install_attempts, env)),

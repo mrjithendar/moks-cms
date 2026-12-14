@@ -298,6 +298,7 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | SEO_LAB_FAILOVER | What to try when a pod does not start: node, arch, digest, qemu | "" = none | node,digest,qemu (CM) | D-233, D-264 |
 | SEO_LAB_JOB_TTL_SECONDS | Finished lab Job kept for | 60 (10-600) | not set | first lab (no decision file) |
 | SEO_LAB_MAX_COMMANDS, SEO_LAB_MAX_GIFS | Commands and recordings per draft | 5 (1-15), 2 (0-5) | not set | first lab (no decision file) |
+| SEO_LAB_EXPECT_SIMILARITY | Similarity (0-1) at which a block's expected output still counts as matched | none (owner's number; unset = exact, ellipsis, regex only) | not set | D-290 |
 | SEO_LAB_TOOL_CACHE_URL | The tool cache; empty = off | "" | lab-tool-cache Service (CM) | D-225 |
 | SEO_LAB_TOOL_CACHE_WAKE_SECONDS | Wait for a cache scaled to zero; 0 = always on | 0 | not set (cache always on) | D-237 |
 | LAB_TOOL_CACHE_MIRRORS | Package mirrors in the cache | "" | pypi,npm,terraform,apt,registry,brew (tool cache env) | D-235, D-244, D-256, D-263, D-267 |

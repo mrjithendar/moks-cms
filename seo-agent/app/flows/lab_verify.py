@@ -18,6 +18,7 @@ import os
 import re
 import time
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -42,6 +43,21 @@ from ..execution.lab_emulators import enabled_names as enabled_emulator_names
 from ..execution.lab_emulators import parse_names as parse_emulator_names
 from ..execution.lab_emulators import select as select_emulators
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
+from ..execution.lab_markers import (
+    CWD_FAILED_RC,
+    SETUP_FAILED_RC,
+    TIMEOUT_RC,
+    Markers,
+    check_results,
+    check_script,
+    compare,
+    effective_timeout,
+    first_difference,
+    hidden_blocks,
+    needs_script,
+    step_script,
+    syntax_check,
+)
 from ..execution.lab_pool import POOL, pool_for
 from ..execution.lab_pool import connect_lines as pool_connect_lines
 from ..execution.lab_session import join_blocks, session_of, strip_session_tags
@@ -102,6 +118,7 @@ def lab_tag_note() -> str:
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
         "It also has no container runtime, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run, docker compose, aws/gcloud/az calls against real accounts, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
+        + _markers_note()
         + _build_note()
         + _packages_note()
         + _emulator_note()
@@ -117,6 +134,19 @@ def _size_note() -> str:
     return (
         f' A sandbox run gets 1 CPU and 512 MiB by default. A block that needs more (a JVM, a big build, many processes) may ask for the large size, {cpu} CPU and {memory} memory: '
         'the fence attribute `size="large"` or `lab:size=large` in the command (a shell comment is fine). Ask only when the block needs it: large runs share a small number of run slots.'
+    )
+
+
+def _markers_note() -> str:
+    """KAN-125: the per-block markers, in short (docs/seo/LAB_BLOCK_MARKERS.md has the whole syntax)."""
+    return (
+        " Block markers (fence attributes on a verify block): `lab=\"no_run\"` only syntax-checks it (bash, python, terraform, json, yaml, js, go); "
+        '`lab="should_fail"` or `exit="0,2"` sets the exit codes that pass; `lab="skip"` keeps it out of the lab (then it is not verified); '
+        '`env="KEY=value KEY2=value"`, `cwd="sub/dir"` and `timeout="20"` (seconds, only lower than the lab\'s limit) set how it runs. '
+        'To assert what it prints, put the expected stdout in the fence right after it with `expect="exact"`, `expect="ellipsis"` (`...` stands for any text, whitespace normalised) '
+        'or `expect="regex"` (hidden from readers); write only what the command really prints: a mismatch is flagged. '
+        'Hidden blocks readers never see (sandbox only, no verify needed): ```bash lab="setup"``` runs before each sandbox block and ```bash lab="teardown"``` after it '
+        '(export what the block needs); one ```bash lab="check"``` is a negative control that must fail before the article\'s steps and pass after them, all in one run.'
     )
 
 
@@ -285,7 +315,9 @@ def unverified_flag(shell: int, why: str) -> dict[str, str]:
     }
 
 
-def block_transcript(blocks: list[Any], starts: list[int], flags: list[dict[str, Any]], ran: dict[int, tuple[dict[str, Any], float]]) -> list[dict[str, Any]]:
+def block_transcript(
+    blocks: list[Any], starts: list[int], flags: list[dict[str, Any]], ran: dict[int, tuple[dict[str, Any], float]], outcomes: dict[int, str] | None = None,
+) -> list[dict[str, Any]]:
     """KAN-127: one plain-text record per marked block, kept with the draft (`lab_transcript`) so the Review page shows why
     a block failed without Jaeger: the command as run, stdout, stderr, exit code and time taken. Output is the lab's
     (already redacted, capped as the manager caps it). `notes` are the reasons of the block's own flags: the web app links
@@ -296,15 +328,17 @@ def block_transcript(blocks: list[Any], starts: list[int], flags: list[dict[str,
         own = flags[starts[i] : starts[i + 1] if i + 1 < len(starts) else len(flags)] if i < len(starts) else []
         res, wall = ran.get(blk.index, (None, 0.0))
         entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:2000]}
+        # KAN-125: a block's markers decide its outcome (skipped, syntax_checked, output_mismatch, a should_fail pass).
+        marked = (outcomes or {}).get(blk.index)
         if res is None:
-            entry.update({"outcome": "not_run", "exit_code": None, "stdout": "", "stderr": "", "seconds": None})
+            entry.update({"outcome": marked or "not_run", "exit_code": None, "stdout": "", "stderr": "", "seconds": None})
         else:
             rc = int(res.get("exit_code", 1))
             timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
             command_s = timing.get("command_s") if isinstance(timing.get("command_s"), int | float) else None
             failed = any(f.get("severity") == "error" for f in own)
             entry.update({
-                "outcome": "passed" if rc == 0 else "failed" if failed else "not_verified",
+                "outcome": marked or ("passed" if rc == 0 else "failed" if failed else "not_verified"),
                 "exit_code": rc,
                 "stdout": str(res.get("stdout") or "")[:STDOUT_MAX],
                 "stderr": str(res.get("stderr") or "")[:STDERR_MAX],
@@ -368,6 +402,14 @@ class LabVerification:
             )
             return
         verified, failed, captures, refused, unverified, outside = 0, 0, 0, 0, 0, 0
+        # KAN-125: per-block markers, expected output, hidden setup/teardown and the negative control.
+        hidden = hidden_blocks(body)
+        limit_s = int(st.lab_job_timeout_s)
+        similarity = getattr(st, "lab_expect_similarity", None)
+        skipped, syntax_checked, mismatched, matched = 0, 0, 0, 0
+        sandbox_steps: list[tuple[str, Markers]] = []
+        outcomes: dict[int, str] = {}  # for the transcript (KAN-127) when the markers decide it
+        step_emulators: dict[str, None] = {}
         can_build = build_on()  # D-279: with the BuildKit sidecar, a docker build line is tried, not "can't verify"
         proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
         version_flagged: set[str] = set()
@@ -384,19 +426,52 @@ class LabVerification:
         sessions: dict[int, Any] = {}  # KAN-126: each session block's result (or the error its session run raised)
         for blk in blocks:
             starts.append(len(flags))
+            mk: Markers = getattr(blk, "markers", None) or Markers()
+            for problem in mk.problems:
+                flags.append({"claim": blk.command[:200], "reason": f"Lab marker ignored: {problem} (docs/seo/LAB_BLOCK_MARKERS.md)", "severity": "warning"})
+            if mk.skip:
+                # KAN-125: the writer kept it out of the lab; never counted as verified.
+                skipped += 1
+                LAB_COMMANDS.labels("skipped").inc()
+                flags.append({"claim": blk.command[:200], "reason": 'Skipped in the lab (lab="skip"): this block was not run, so it is not verified', "severity": "warning"})
+                outcomes[blk.index] = "skipped"
+                continue
+            if blk.mode != "sandbox" and (mk.no_run or mk.env or mk.cwd or mk.timeout_s):
+                flags.append({"claim": blk.command[:200], "reason": f"Lab markers no_run, env, cwd and timeout apply to sandbox blocks only; ignored for this {blk.mode} block", "severity": "warning"})
+                mk = replace(mk, no_run=False, env=(), cwd="", timeout_s=0)
+            if mk.no_run and not syntax_check(blk.lang):
+                skipped += 1
+                LAB_COMMANDS.labels("skipped").inc()
+                flags.append({"claim": blk.command[:200], "reason": f'Not verified: the lab has no syntax check for {blk.lang or "plain"} blocks (lab="no_run"), so it was not run', "severity": "warning"})
+                outcomes[blk.index] = "skipped"
+                continue
+            if mk.timeout_s and not effective_timeout(mk, limit_s):
+                flags.append({"claim": blk.command[:200], "reason": f'timeout="{mk.timeout_s}" is not below the lab\'s own limit ({limit_s} s), which applies: a block timeout can only lower it', "severity": "warning"})
             # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
             on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
-            if not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build)):
+            if not mk.no_run and not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build)):
                 outside += 1
                 LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
                 continue
+            send = blk
+            in_session = blk.mode == "sandbox" and bool(session_of(blk.command)) and not mk.no_run
+            if in_session and (mk.env or mk.cwd or mk.timeout_s):
+                # KAN-126's session carries exports and the folder from block to block; the session's own tags do that.
+                flags.append({"claim": blk.command[:200], "reason": "Lab markers env, cwd and timeout are ignored in a # lab:session block (export and cd inside the session instead)", "severity": "warning"})
+                mk = replace(mk, env=(), cwd="", timeout_s=0)
+            if not in_session and needs_script(mk, hidden, blk.mode):
+                # The block runs inside a script (setup, its markers, teardown): no terminal capture of a script.
+                send = replace(blk, command=step_script(blk.command, blk.lang, mk, hidden, limit_s), capture="none")
+            if blk.mode == "sandbox" and not mk.no_run:
+                sandbox_steps.append((blk.command, mk))
+                step_emulators.update(dict.fromkeys(getattr(blk, "emulators", ()) or ()))
             t0 = time.monotonic()
             try:
-                if blk.mode == "sandbox" and session_of(blk.command):
+                if blk.mode == "sandbox" and session_of(blk.command) and not mk.no_run:
                     res, lead = await self._session_result(blk, blocks, sessions, lab_fn, can_build)
                 else:
-                    res, lead = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)), True
+                    res, lead = await (lab_fn(send) if lab_fn is not None else self._call_lab_manager(send)), True
             except LabCommandRefused as e:
                 refused += 1
                 LAB_COMMANDS.labels("refused").inc()
@@ -417,9 +492,21 @@ class LabVerification:
                 _count_run(res, on_pool)
             installed.update(dict.fromkeys(map(str, res.get("installed") or [])))
             used_fallbacks.update(dict.fromkeys(map(str, res.get("fallbacks") or [])))
+            entry: dict[str, Any] | None = None
             if not res.get("timed_out"):
                 # D-202: what the lab printed is a recording the article's output blocks may copy.
-                doc.setdefault("lab_evidence", []).append(evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None))
+                entry = evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None)
+                doc.setdefault("lab_evidence", []).append(entry)
+            stderr = str(res.get("stderr") or "")
+            # KAN-125: the lab's own trouble is never a pass, also for a block that should fail.
+            setup_failed = send is not blk and rc == SETUP_FAILED_RC and "hidden setup block failed" in stderr
+            block_timeout = send is not blk and rc == TIMEOUT_RC and bool(effective_timeout(mk, limit_s)) and TIMEOUT_RC not in mk.exit_codes
+            cwd_failed = send is not blk and rc == CWD_FAILED_RC and bool(mk.cwd)
+            lab_trouble = rc != 0 and bool(
+                setup_failed or block_timeout or cwd_failed or missing_commands(rc, stderr) or read_only_failure(rc, stderr)
+                or res.get("emulators_off") or res.get("emulator_errors") or res.get("not_started") or res.get("timed_out")
+            )
+            ok = not lab_trouble and (rc == 0 if mk.no_run else mk.passes(rc))
             if any(not f.startswith("another node") for f in res.get("failover") or []):
                 # D-233: the lab pod ran on the other CPU type or an older lab image: not what a reader runs.
                 if rc == 0:
@@ -434,10 +521,10 @@ class LabVerification:
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
             used_emulators.update(dict.fromkeys(map(str, res.get("emulators") or [])))
             emulated = [str(e) for e in res.get("emulators") or [] if e != "browser"]  # D-259: the browser opens the real site
-            if rc == 0 and emulated:
+            if ok and emulated:
                 LAB_VERIFIED_WITH.labels("emulator").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(emulated)[:200]}", "severity": "warning"})
-            if rc == 0:
+            if ok and not mk.no_run:
                 fell_back = {str(f).split(" → ", 1)[0] for f in res.get("fallbacks") or []}
                 for name in commands_in(blk.command):
                     tool = cat.tool(name)
@@ -448,7 +535,31 @@ class LabVerification:
                         version_flagged.add(name)
                         LAB_VERIFIED_WITH.labels("version_differs").inc()
                         flags.append({"claim": blk.command[:200], "reason": f"Verified with {name} {tool.version}, but the article names {name} {', '.join(named)}: its output may differ", "severity": "warning"})
-            if rc == 0:
+            got = compare(mk.expect, str(res.get("stdout") or ""), similarity) if ok and mk.expect and not mk.no_run else None
+            if ok and mk.no_run:
+                # KAN-125: a syntax check is not a run, so it is not counted as verified.
+                syntax_checked += 1
+                outcomes[blk.index] = "syntax_checked"
+                LAB_COMMANDS.labels("syntax_checked").inc()
+                flags.append({"claim": blk.command[:200], "reason": f'Syntax checked only (lab="no_run"): {str(res.get("stdout") or "").strip()[-80:] or "syntax ok"}; the block was not run', "severity": "warning"})
+            elif ok and mk.expect and got is not None and not got[0]:
+                # KAN-125: the command ran as expected but printed something else: a warning (owner: fallbacks and
+                # mismatches stay warnings), not counted as verified.
+                mismatched += 1
+                outcomes[blk.index] = "output_mismatch"
+                LAB_COMMANDS.labels("output_mismatch").inc()
+                if entry is not None:
+                    entry["expected_output"] = mk.expect.text
+                ratio = f" (similarity {got[2]}, below the {similarity} set in SEO_LAB_EXPECT_SIMILARITY)" if got[2] is not None else ""
+                flags.append({"claim": blk.command[:200], "reason": f'Output does not match its expected output (expect="{mk.expect.mode}"): {first_difference(mk.expect, str(res.get("stdout") or ""))}{ratio}', "severity": "warning"})
+            elif ok:
+                outcomes[blk.index] = "passed"
+                if mk.expect and got is not None:
+                    matched += 1
+                    if entry is not None:
+                        entry["expected_output"] = mk.expect.text  # the output block was checked against this run
+                    if got[1] == "similarity":
+                        flags.append({"claim": blk.command[:200], "reason": f"Output matched its expected output only by similarity {got[2]} (SEO_LAB_EXPECT_SIMILARITY {similarity}), not exactly", "severity": "warning"})
                 verified += 1
                 LAB_COMMANDS.labels("verified").inc()
                 media_b64 = res.get("media_b64")
@@ -470,6 +581,18 @@ class LabVerification:
                                 updated_body = updated_body.replace(clean_block, clean_block + img_md, 1)
                     except Exception as e:
                         logger.warning(f"Lab media upload failed for block {blk.index}: {e}", extra={"event": "lab_media_failed"})
+            elif setup_failed:
+                unverified += 1
+                LAB_COMMANDS.labels("setup_failed").inc()
+                flags.append({"claim": blk.command[:200], "reason": f'Not verified: the hidden setup (lab="setup") failed before this block ran: {stderr[:200]}', "severity": "warning"})
+            elif block_timeout:
+                unverified += 1
+                LAB_COMMANDS.labels("timed_out").inc()
+                flags.append({"claim": blk.command[:200], "reason": f'Not verified: the block did not finish within its own timeout ({effective_timeout(mk, limit_s)} s, timeout="{mk.timeout_s}")', "severity": "warning"})
+            elif cwd_failed:
+                unverified += 1
+                LAB_COMMANDS.labels("read_only").inc()
+                flags.append({"claim": blk.command[:200], "reason": f'Not verified: the lab could not make or enter cwd="{mk.cwd}"', "severity": "warning"})
             elif tools := missing_commands(rc, str(res.get("stderr") or "")):
                 # A Terraform calendar draft (2026-12-04) failed validation on "terraform: command not found": the
                 # lab image had no terraform, which says nothing about the article (D-158).
@@ -509,15 +632,24 @@ class LabVerification:
                 failed += 1
                 LAB_COMMANDS.labels("failed").inc()
                 err = str(res.get("stderr") or res.get("stdout") or f"exit code {rc}")[:300]
-                flags.append({"claim": blk.command[:200], "reason": f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}", "severity": "error"})
-        doc["lab_transcript"] = block_transcript(blocks, starts, flags, ran)
+                if mk.no_run:
+                    reason = f'Syntax check failed (lab="no_run"): {err}'
+                elif mk.should_fail or mk.exit_codes:
+                    reason = f"Ephemeral lab ({blk.mode}) exited {rc}, but the block expects {mk.wanted()}: {err if rc else 'it succeeded'}"
+                else:
+                    reason = f"Ephemeral lab ({blk.mode}) failed with exit {rc}: {err}"
+                flags.append({"claim": blk.command[:200], "reason": reason, "severity": "error"})
+        doc["lab_transcript"] = block_transcript(blocks, starts, flags, ran, outcomes)
+        control = ""
+        if not unavailable and hidden.get("check"):
+            control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags)
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
             unchecked = len(blocks) - verified - failed - refused - unverified - outside
             LAB_COMMANDS.labels("lab_unavailable").inc(unchecked)
             flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
         doc["body_mdx"] = updated_body
-        if verified == 0 and not unavailable and (shell := shell_blocks(body)):
+        if verified == 0 and not unavailable and (shell := shell_blocks(strip_verify_fence_attrs(body))):
             # D-279: a lab-heavy draft with nothing verified must not look checked (KAN-119: BuildKit and Keycloak drafts).
             flags.insert(0, unverified_flag(shell, f"{count(len(blocks), 'marked command')}, none passed"))
         doc["fact_check_flags"] = flags
@@ -529,6 +661,9 @@ class LabVerification:
                 **({"installed_tools": list(installed)} if installed else {}),
                 **({"fallbacks": list(used_fallbacks)} if used_fallbacks else {}), **({"unavailable": unavailable} if unavailable else {}),
                 **({"emulators": list(used_emulators)} if used_emulators else {}),
+                **({"skipped": skipped} if skipped else {}), **({"syntax_checked": syntax_checked} if syntax_checked else {}),
+                **({"output_matched": matched} if matched else {}), **({"output_mismatch": mismatched} if mismatched else {}),
+                **({"negative_control": control} if control else {}),
             }
         )
         if unavailable:
@@ -542,6 +677,9 @@ class LabVerification:
             + (f", {refused} refused by the lab" if refused else "")
             + (f", {unverified} not verified" if unverified else "")
             + (f", {outside} the lab can't verify (they need a daemon, cloud keys, a cluster, hosts or systemd)" if outside else "")
+            + (f", {skipped} skipped" if skipped else "") + (f", {syntax_checked} syntax checked only" if syntax_checked else "")
+            + (f", {mismatched} with output that does not match the expected output" if mismatched else "")
+            + (f", negative control: {control.replace('_', ' ')}" if control else "")
             + f", {captures} terminal capture(s) uploaded"
             + (f". Installed for these runs: {', '.join(installed)}" if installed else "")
             + (f". Fallbacks used: {', '.join(used_fallbacks)}" if used_fallbacks else "")
@@ -549,6 +687,7 @@ class LabVerification:
             extra={
                 "event": "lab_verified", "verified": verified, "failed": failed, "refused": refused, "unverified": unverified, "cant_verify": outside, "captures": captures,
                 "missing_tools": list(missing), "installed_tools": list(installed), "fallbacks": list(used_fallbacks), "proposed_tools": list(proposed),
+                "skipped": skipped, "syntax_checked": syntax_checked, "output_mismatch": mismatched, "negative_control": control or None,
             },
         )
 
@@ -561,6 +700,7 @@ class LabVerification:
             group = [
                 b for b in blocks
                 if b.mode == "sandbox" and session_of(b.command) == name and b.index >= blk.index
+                and not b.markers.skip and not b.markers.no_run  # KAN-125: skipped and syntax-only blocks are not run
                 and (bool(pool_for(b.command, pool_on())) or not needs_outside(b.command, b.mode, can_build=can_build))
             ]
             capture = "gif" if any(b.capture == "gif" for b in group) else "png" if any(b.capture == "png" for b in group) else "none"
@@ -579,6 +719,42 @@ class LabVerification:
         if isinstance(got, BaseException):
             raise got
         return got
+
+    async def _negative_control(
+        self, hidden: dict[str, list[str]], steps: list[tuple[str, Markers]], emulators: tuple[str, ...], limit_s: int, lab_fn: Any, flags: list[dict[str, Any]],
+    ) -> str:
+        """KAN-125: the lab="check" block, in one run, must fail before the article's sandbox steps and pass after them
+        (Instruqt's track test). Returns passed, check_passes_before, check_fails_after or not_run, and adds the flags."""
+        checks = hidden.get("check") or []
+        claim = f"Negative control: {checks[0].splitlines()[0][:150]}"
+        if len(checks) > 1:
+            flags.append({"claim": claim, "reason": f'Only the first lab="check" block is used; {count(len(checks) - 1, "other")} ignored', "severity": "warning"})
+        if not steps:
+            flags.append({"claim": claim, "reason": "Negative control not run: the draft has no sandbox step the lab ran", "severity": "warning"})
+            return "not_run"
+        blk = SimpleNamespace(index=0, mode="sandbox", lang="bash", command=check_script(checks[0], steps, hidden, limit_s), capture="none", full_match="", emulators=emulators, markers=Markers())
+        try:
+            res = dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
+        except LabCommandRefused as e:
+            flags.append({"claim": claim, "reason": f"Negative control not run: the lab will not run it ({str(e)[:200]})", "severity": "warning"})
+            return "not_run"
+        except Exception as e:
+            flags.append({"claim": claim, "reason": f"Negative control not run: the lab did not run it ({type(e).__name__}: {str(e)[:200]})", "severity": "warning"})
+            return "not_run"
+        got = check_results(str(res.get("stdout") or ""))
+        before, after = got.get("before"), got.get("after")
+        LAB_COMMANDS.labels("negative_control").inc()
+        if before is None or after is None:
+            why = str(res.get("stderr") or "")[:200] or f"exit {res.get('exit_code')}"
+            flags.append({"claim": claim, "reason": f"Negative control not run to the end ({why})", "severity": "warning"})
+            return "not_run"
+        if after != 0:
+            flags.append({"claim": claim, "reason": f"Negative control: the check still fails after the article's steps (exit {after}): {str(res.get('stderr') or '')[:200]}", "severity": "error"})
+            return "check_fails_after"
+        if before == 0:
+            flags.append({"claim": claim, "reason": "Negative control: the check already passes before the article's steps, so it does not show that the steps work", "severity": "warning"})
+            return "check_passes_before"
+        return "passed"
 
     def _lab_ready(self) -> bool:
         """The lab can run a command for this flow: verification is on and there is a lab to ask."""

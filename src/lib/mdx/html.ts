@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { demoteH1 } from "./headings";
+import { remarkLabOnlyBlocks } from "./lab-blocks";
 import { remarkShortcodes } from "./shortcodes";
 import { rehypeSafeUrls } from "./safe-urls";
 import { rehypeTableScroll } from "./tables";
@@ -21,6 +22,7 @@ export async function markdownToHtml(markdown: string): Promise<string> {
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkDirective)
+    .use(remarkLabOnlyBlocks)
     .use(remarkShortcodes)
     .use(remarkRehype)
     .use(demoteH1)
