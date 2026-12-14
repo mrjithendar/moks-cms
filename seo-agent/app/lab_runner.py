@@ -23,7 +23,7 @@ from pathlib import Path
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
-from app.lab_packages import Packages, imports_in, mirror_env, missing_modules
+from app.lab_packages import Packages, imports_in, mirror_env, missing_modules, npm_modules_in
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
 
@@ -150,6 +150,7 @@ def run_sandbox(
     inst.need(commands_in(command))
     pkgs.need_modules(imports_in(command))
     pkgs.need_commands(commands_in(command))
+    pkgs.need_npm_modules(npm_modules_in(command))
     ran = 0.0  # the command's own time so far
 
     def run() -> tuple[int, str, str]:
@@ -158,6 +159,8 @@ def run_sandbox(
         env = mirror_env(cache_url, Path(scratch_root))
         if pkgs.python_paths:
             env["PYTHONPATH"] = os.pathsep.join(pkgs.python_paths)
+        if pkgs.npm_paths:
+            env["NODE_PATH"] = os.pathsep.join(pkgs.npm_paths)
         bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths), *pkgs.npm_bins])
         t0 = clock()
         try:
@@ -247,6 +250,23 @@ def run_research(prompt: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, 
         "cli": {k: cli.get(k) for k in ("subtype", "is_error", "num_turns", "total_cost_usd", "duration_ms")},
         "stderr": err,
     }
+
+
+# D-259: a sandbox command that saves a PNG here (a browser screenshot through the pool's browser) gets that image back
+# as its capture="png" result, instead of a picture of its terminal output.
+SCREENSHOT_NAME = "screenshot.png"
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def _saved_screenshot(path: Path) -> bytes | None:
+    """The PNG the command saved at LAB_SCREENSHOT, if it is one and not over MAX_MEDIA_BYTES."""
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_MEDIA_BYTES:
+            return None
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    return raw if raw.startswith(_PNG_MAGIC) else None
 
 
 def _render_png(command: str, output: str, workdir: Path) -> bytes | None:
@@ -392,6 +412,9 @@ def main() -> int:
     payload: dict[str, object] = {"exit_code": 1, "stdout": "", "stderr": "", "media_mime": None, "media_b64": None}
     # Where it ran, so the manager learns each node's CPU type for its failover (D-233).
     payload.update({"node": os.environ.get("LAB_NODE_NAME", "").strip()[:100], "arch": _arch()})
+    shot = Path(SCRATCH_ROOT) / SCREENSHOT_NAME
+    if mode == "sandbox":
+        os.environ["LAB_SCREENSHOT"] = str(shot)
     try:
         if mode == "sandbox" and os.environ.get("LAB_EMULATORS", "").strip():
             ready, emu_errors = wait_for_emulators(os.environ["LAB_EMULATORS"], float(os.environ.get("LAB_EMULATOR_WAIT_SECONDS") or 60))
@@ -419,7 +442,10 @@ def main() -> int:
         red_err = redact_terminal_output(stderr)[:4_000]
         payload.update({"exit_code": rc, "stdout": red_out, "stderr": red_err})
         combined = (red_out + ("\n" + red_err if red_err else "")).strip()
-        if capture in ("png", "gif") and combined:
+        if capture == "png" and mode == "sandbox" and (raw := _saved_screenshot(shot)):
+            payload["media_mime"] = "image/png"
+            payload["media_b64"] = base64.b64encode(raw).decode("ascii")
+        elif capture in ("png", "gif") and combined:
             with tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp") as tmp:
                 workdir = Path(tmp)
                 if capture == "gif":

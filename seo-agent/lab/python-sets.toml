@@ -5,7 +5,7 @@
 # only packages named in these locks. `modules` are import names: `import boto3`, `from google.cloud import storage`.
 #
 # Not here, waiting on owner decisions: the ml set (torch, scikit-learn, scipy, onnxruntime; size), sentence-
-# transformers (needs torch), Playwright and its browsers (size), scapy and impacket (security set).
+# transformers (needs torch), scapy and impacket (security set).
 
 # Cloud SDKs, one small set per provider (D-258): one `cloud` set for all of them made `import boto3` install every SDK
 # and run past the lab's install time. The oci SDK is in the oci set below (oci-cli pins it).
@@ -36,6 +36,11 @@ modules = ["scrapy", "trafilatura", "newspaper", "feedparser", "bs4", "lxml"]
 
 [sets.security]
 modules = ["cryptography", "jwt", "jose"]
+
+# D-259: the Playwright client only, no browsers (its wheel carries a Node driver, ~40 MB). It drives the pool's browser
+# (chromium.connect(os.environ["LAB_BROWSER_WS"])) and must be the browser image's version (seo-agent/lab/browser).
+[sets.browser]
+modules = ["playwright"]
 
 # --- Command-line tools as Python sets (D-244). One set per tool: their pinned dependencies conflict. -----------------
 

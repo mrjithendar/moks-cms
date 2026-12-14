@@ -127,6 +127,18 @@ def _pool_note() -> str:
     return (
         f" Shared emulators (D-238): {', '.join(names)} run once in the cluster; each run gets its own space there, deleted afterwards. "
         "Commands that need them are found automatically; add `lab:emulators=name` in the command for others. A command verified on one is reported as verified on an emulator."
+        + _browser_note(names)
+    )
+
+
+def _browser_note(names: tuple[str, ...] | list[str]) -> str:
+    """D-259: the lab has a real browser with internet access, for screenshots and UI checks."""
+    if "browser" not in names:
+        return ""
+    return (
+        " The lab also has a headless Chromium browser that can open public websites (D-259), for screenshots and UI checks: a Python Playwright "
+        "script connects with `p.chromium.connect(os.environ[\"LAB_BROWSER_WS\"])` (Node: `require(\"playwright-core\")`), and with `capture=\"png\"` "
+        "a screenshot saved to `os.environ[\"LAB_SCREENSHOT\"]` is the block's image. Downloads are refused, and the browser cannot reach the cluster's own addresses."
     )
 
 
@@ -254,9 +266,10 @@ class LabVerification:
                     LAB_VERIFIED_WITH.labels("fallback").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Verified with a fallback, not the tool the article names: {'; '.join(map(str, res['fallbacks']))[:200]}", "severity": "warning"})
             used_emulators.update(dict.fromkeys(map(str, res.get("emulators") or [])))
-            if rc == 0 and res.get("emulators"):
+            emulated = [str(e) for e in res.get("emulators") or [] if e != "browser"]  # D-259: the browser opens the real site
+            if rc == 0 and emulated:
                 LAB_VERIFIED_WITH.labels("emulator").inc()
-                flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(map(str, res['emulators']))[:200]}", "severity": "warning"})
+                flags.append({"claim": blk.command[:200], "reason": f"Verified on emulator, not the real service: {', '.join(emulated)[:200]}", "severity": "warning"})
             if rc == 0:
                 fell_back = {str(f).split(" → ", 1)[0] for f in res.get("fallbacks") or []}
                 for name in commands_in(blk.command):

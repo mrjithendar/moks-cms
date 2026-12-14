@@ -30,3 +30,9 @@ commands = ["codex"]
 
 [tools.mcp-inspector]
 commands = ["mcp-inspector", "mcpdo"]
+
+# D-259: the Node client for the pool's browser (LAB_BROWSER_WS). The same version as the browser image
+# (seo-agent/lab/browser), which refuses a client of another version. `modules`: require("playwright-core") installs it.
+[tools.playwright-core]
+commands = ["playwright-core"]
+modules = ["playwright-core"]
