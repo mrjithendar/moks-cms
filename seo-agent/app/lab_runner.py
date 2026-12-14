@@ -25,6 +25,7 @@ from typing import Any
 
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
+from app.execution.lab_session import Session, is_session, split_blocks
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
 from app.lab_packages import Packages, brew_installs_in, imports_in, mirror_env, missing_modules, npm_modules_in
 
@@ -100,7 +101,12 @@ class RunLog:
 SCRATCH_ROOT = "/tmp"  # noqa: S108 - the pod's emptyDir
 
 
-def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, tools_dir: str = "", extra_env: dict[str, str] | None = None) -> tuple[int, str, str]:
+def _run_command(
+    mode: str, command: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, tools_dir: str = "", extra_env: dict[str, str] | None = None,
+    session: list[dict[str, Any]] | None = None,
+) -> tuple[int, str, str]:
+    """Run the command. A sandbox command with session tags or joined blocks (KAN-126, app/execution/lab_session.py)
+    runs block by block in one shell session; `session` then receives one result per block."""
     if mode == "k3s-ro":
         argv = validate_k3s_ro_command(command)
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
@@ -110,6 +116,13 @@ def _run_command(mode: str, command: str, timeout_s: int, scratch_root: str = SC
         # D-239: with the build sidecar, the docker/podman shim and buildctl come first.
         lab_path = os.pathsep.join(p for p in (os.environ.get("LAB_BUILD_PATH", ""), tools_dir, os.environ.get("PATH", "")) if p)
         env = {**os.environ, **(extra_env or {}), "PATH": lab_path, "LAB_PATH": lab_path}
+        if session is not None and is_session(command):
+            # The session's own state (each shell's saved env and folder, the blocks' output) beside the work folder,
+            # not in it: the work folder starts empty, as a reader's does (D-195).
+            with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work, tempfile.TemporaryDirectory(prefix="session-", dir=scratch_root) as state:
+                rc, out, err, blocks = Session(timeout_s, Path(work), Path(state), env, log=_CURRENT).run(split_blocks(command))
+            session[:] = blocks
+            return rc, out, err
         with tempfile.TemporaryDirectory(prefix="work-", dir=scratch_root) as work:
             proc = subprocess.run(["/bin/bash", "-lc", 'PATH="$LAB_PATH"; ' + command], cwd=work, env=env, capture_output=True, text=True, timeout=timeout_s, check=False)  # noqa: S603
     return proc.returncode, proc.stdout or "", proc.stderr or ""
@@ -283,7 +296,7 @@ def _arch() -> str:
 def run_sandbox(
     command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None, packages: Packages | None = None,
     install_timeout_s: float = 0, clock: Callable[[], float] = time.monotonic, log: RunLog | None = None,
-) -> tuple[int, str, str, dict[str, list[str]]]:
+) -> tuple[int, str, str, dict[str, list[Any]]]:
     """Install what the command needs from the tool cache, run it, and when bash still says a listed cache tool is
     missing (exit 127: the scan missed it), install that and run once more.
 
@@ -291,9 +304,11 @@ def run_sandbox(
     time; 0 = the command's time), both passes together. The command gets its whole `timeout_s`, shared by its two
     runs; install time is never taken out of it."""
     log = log or _CURRENT
+    blocks: list[dict[str, Any]] = []  # KAN-126: one result per block of a session (empty for a plain command)
+    kw: dict[str, Any] = {"session": blocks} if is_session(command) else {}
     if not cache_url:
-        rc, out, err = _timed_command(log, 1, lambda: _run_command("sandbox", command, timeout_s, scratch_root), timeout_s)
-        return rc, out, err, {}
+        rc, out, err = _timed_command(log, 1, lambda: _run_command("sandbox", command, timeout_s, scratch_root, **kw), timeout_s)
+        return rc, out, err, ({"blocks": blocks} if blocks else {})
     dest = Path(scratch_root) / "tools"
     inst = installer or Installer(
         load(), cache_url, _arch(), dest,
@@ -325,7 +340,7 @@ def run_sandbox(
         bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths), *pkgs.npm_bins])
         t0 = clock()
         try:
-            return _timed_command(log, 2 if ran else 1, lambda: _run_command("sandbox", command, left, scratch_root, bins, env), left)
+            return _timed_command(log, 2 if ran else 1, lambda: _run_command("sandbox", command, left, scratch_root, bins, env, **kw), left)
         finally:
             ran += clock() - t0
 
@@ -342,9 +357,11 @@ def run_sandbox(
         if log is not None:
             log.emit("lab_command_retry", f"running the command once more: it failed with exit code {rc} and the lab installed what it was missing")
         rc, out, err = run()
-    report = inst.report()
+    report: dict[str, list[Any]] = dict(inst.report())
     report["installed"] = [*report["installed"], *pkgs.installed]
     report["install_errors"] = [*report["install_errors"], *pkgs.errors]
+    if blocks:
+        report["blocks"] = blocks
     slow = [e for e in report["install_errors"] if " took longer than " in e]
     if rc != 0 and slow:  # say why the command failed: an install ran out of time, not the command
         err = (err.rstrip("\n") + "\n" if err.strip() else "") + "\n".join(f"[lab] {e}" for e in slow)
@@ -578,6 +595,36 @@ def pool_takes_over(spec: str, ready: list[str], errors: list[str], shadow_json:
     return left, [f"{n} → the shared pool ({', '.join(sorted(shadow[n]))})" for n in took]
 
 
+def session_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The per-block results of a session (KAN-126) as they go back to seo-agent: output redacted and cut like the
+    run's own (12,000 and 4,000 characters for the whole run, shared by its blocks)."""
+    n = max(1, len(blocks))
+    out: list[dict[str, Any]] = []
+    for b in blocks:
+        item = {k: v for k, v in b.items() if k not in ("stdout", "stderr")}
+        item["stdout"] = redact_terminal_output(str(b.get("stdout") or ""))[: 12_000 // n]
+        item["stderr"] = redact_terminal_output(str(b.get("stderr") or ""))[: 4_000 // n]
+        out.append(item)
+    return out
+
+
+def session_transcript(blocks: list[dict[str, Any]], command: str) -> tuple[str, str]:
+    """(first block's command, the rest) for a session's terminal picture: each block's command and its output in
+    order, without the lab: tags; a block that did not run is left out."""
+    from app.execution.lab_session import strip_session_tags
+
+    codes = dict(split_blocks(command))
+    parts: list[str] = []
+    for b in blocks:
+        if b.get("skipped"):
+            continue
+        cmd = strip_session_tags(codes.get(int(b.get("block") or 0), "")).strip()
+        text = (str(b.get("stdout") or "") + ("\n" + str(b["stderr"]) if b.get("stderr") else "")).strip("\n")
+        parts.append(f"$ {cmd}\n{text}" if parts else f"{cmd}\n{text}")
+    first, _, rest = "\n".join(parts).partition("\n")
+    return first, rest.strip()
+
+
 def _verdict(payload: dict[str, object]) -> str:
     """In words for lab_run_finished. 124 = the command ran past its time (the runner's own exit code for that)."""
     code = payload.get("exit_code")
@@ -685,6 +732,10 @@ def _main(log: RunLog) -> int:
         red_err = redact_terminal_output(stderr)[:4_000]
         payload.update({"exit_code": rc, "stdout": red_out, "stderr": red_err})
         combined = (red_out + ("\n" + red_err if red_err else "")).strip()
+        shown_command = command
+        if isinstance(payload.get("blocks"), list):
+            payload["blocks"] = session_blocks(payload["blocks"])  # type: ignore[arg-type]
+            shown_command, combined = session_transcript(payload["blocks"], command)  # type: ignore[arg-type]
         source = ""
         if capture == "png" and mode == "sandbox" and (raw := _saved_screenshot(shot)):
             payload["media_mime"] = "image/png"
@@ -694,13 +745,13 @@ def _main(log: RunLog) -> int:
             with tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp") as tmp:
                 workdir = Path(tmp)
                 if capture == "gif":
-                    raw = _render_gif(redact_terminal_output(command), combined, workdir)
+                    raw = _render_gif(redact_terminal_output(shown_command), combined, workdir)
                     if raw:
                         payload["media_mime"] = "image/gif"
                         payload["media_b64"] = base64.b64encode(raw).decode("ascii")
                         source = "an animated picture of the terminal"
                 if not payload["media_b64"]:
-                    raw = _render_png(redact_terminal_output(command), combined, workdir)
+                    raw = _render_png(redact_terminal_output(shown_command), combined, workdir)
                     if raw:
                         payload["media_mime"] = "image/png"
                         payload["media_b64"] = base64.b64encode(raw).decode("ascii")

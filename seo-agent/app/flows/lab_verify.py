@@ -44,6 +44,7 @@ from ..execution.lab_emulators import select as select_emulators
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
 from ..execution.lab_pool import POOL, pool_for
 from ..execution.lab_pool import connect_lines as pool_connect_lines
+from ..execution.lab_session import join_blocks, session_of, strip_session_tags
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
@@ -97,7 +98,7 @@ def lab_tag_note() -> str:
     return (
         "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
         f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe(tool_cache_on())}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
-        'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
+        'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next, unless the blocks share a session: put the comment `# lab:session=NAME` in each sandbox block that belongs together; they run in order in one shell, so exported variables and the working folder carry over (plain shell variables do not) and the session stops at its first failing block. In a session, `# lab:export=VAR=REGEX` saves what REGEX matches in the output of that block (group 1, or a named group `(?P<VAR>...)`) as the exported variable VAR for the later blocks; `# lab:background` starts a server or watcher that keeps running beside the next blocks, and `# lab:wait=8000` (a port) or `# lab:wait=http://127.0.0.1:8000/health` (a URL) waits until it answers, within the command time; background processes are stopped at the end. These lab: comments are removed from the published article. '
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
         "It also has no container runtime, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run, docker compose, aws/gcloud/az calls against real accounts, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
@@ -242,6 +243,35 @@ def _count_run(res: dict[str, Any], on_pool: bool) -> None:
         LAB_FALLBACKS.labels("emulator", "sidecar_to_pool").inc(len(res["emulator_fallbacks"]))
 
 
+def split_session(res: dict[str, Any], group: list[Any]) -> dict[int, tuple[dict[str, Any], bool]]:
+    """One session run's result as one result per block (KAN-126): each block's own exit code and output, with what
+    the run as a whole had (installs, fallbacks, emulators, failover). The terminal capture goes with the session's last
+    block that asked for one. A run with no per-block results (it did not start, or an older lab image ran the joined
+    command as one script) gives every block the whole result."""
+    per = {b["block"]: b for b in res.get("blocks") or [] if isinstance(b, dict) and isinstance(b.get("block"), int)}
+    shared = {k: v for k, v in res.items() if k not in ("blocks", "exit_code", "stdout", "stderr", "media_b64", "media_mime")}
+    with_capture = [b.index for b in group if b.capture in ("png", "gif")]
+    out: dict[int, tuple[dict[str, Any], bool]] = {}
+    for i, b in enumerate(group):
+        mine = per.get(b.index)
+        if mine is None:
+            r = dict(res) if not per else {**shared, "exit_code": 1, "stdout": "", "stderr": "the lab returned no result for this block"}
+        elif mine.get("skipped"):
+            r = {**shared, "exit_code": 1, "stdout": "", "stderr": "", "skipped": mine["skipped"]}
+        else:
+            ec = mine.get("exit_code")
+            r = {**shared, "exit_code": ec if isinstance(ec, int) else 1, "stdout": str(mine.get("stdout") or ""), "stderr": str(mine.get("stderr") or "")}
+            if isinstance(mine.get("seconds"), int | float):  # the block's own time, for its transcript entry (KAN-127)
+                r["timing"] = {**(res["timing"] if isinstance(res.get("timing"), dict) else {}), "command_s": mine["seconds"]}
+        if not with_capture or b.index != with_capture[-1] or (mine is None and per):
+            r.pop("media_b64", None)
+            r.pop("media_mime", None)
+        else:
+            r.update({"media_b64": res.get("media_b64"), "media_mime": res.get("media_mime")})
+        out[b.index] = (r, i == 0)
+    return out
+
+
 UNVERIFIED_CLAIM = "No command was verified in the lab"
 
 
@@ -309,7 +339,7 @@ class LabVerification:
         s, st = self.state, self.deps.settings
         body = str(doc.get("body_mdx") or "")
         blocks = extract_verifiable_blocks(body, max_commands=st.lab_max_commands, max_gifs=st.lab_max_gifs)
-        clean_body = strip_verify_fence_attrs(body)
+        clean_body = strip_session_tags(strip_verify_fence_attrs(body))
         if clean_body != body:
             doc["body_mdx"] = clean_body
         # Say in words why nothing ran: run #20 (Terraform) showed only "blocks 0", and the owner had to ask.
@@ -351,6 +381,7 @@ class LabVerification:
         updated_body = str(doc.get("body_mdx") or "")
         starts: list[int] = []  # KAN-127: where each block's flags begin, for its transcript entry
         ran: dict[int, tuple[dict[str, Any], float]] = {}
+        sessions: dict[int, Any] = {}  # KAN-126: each session block's result (or the error its session run raised)
         for blk in blocks:
             starts.append(len(flags))
             # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
@@ -362,7 +393,10 @@ class LabVerification:
                 continue
             t0 = time.monotonic()
             try:
-                res = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk))
+                if blk.mode == "sandbox" and session_of(blk.command):
+                    res, lead = await self._session_result(blk, blocks, sessions, lab_fn, can_build)
+                else:
+                    res, lead = await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)), True
             except LabCommandRefused as e:
                 refused += 1
                 LAB_COMMANDS.labels("refused").inc()
@@ -371,9 +405,16 @@ class LabVerification:
             except Exception as e:  # the lab ran nothing (token refused, down, no answer): the other commands would fail the same way
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
                 break
+            if res.get("skipped"):
+                # KAN-126: an earlier block of its session failed, so this one never ran. Nothing about this block.
+                unverified += 1
+                LAB_COMMANDS.labels("skipped").inc()
+                flags.append({"claim": blk.command[:200], "reason": f"Not verified: it did not run because {str(res['skipped'])[:200]}", "severity": "warning"})
+                continue
             rc = int(res.get("exit_code", 1))
             ran[blk.index] = (res, time.monotonic() - t0)
-            _count_run(res, on_pool)
+            if lead:  # a session's installs and fallbacks are counted once, with its first block
+                _count_run(res, on_pool)
             installed.update(dict.fromkeys(map(str, res.get("installed") or [])))
             used_fallbacks.update(dict.fromkeys(map(str, res.get("fallbacks") or [])))
             if not res.get("timed_out"):
@@ -423,7 +464,7 @@ class LabVerification:
                         src = str(up.get("src") or "")
                         if src:
                             captures += 1
-                            clean_block = strip_verify_fence_attrs(blk.full_match)
+                            clean_block = strip_session_tags(strip_verify_fence_attrs(blk.full_match))
                             img_md = f"\n\n![{alt}]({src})"
                             if clean_block in updated_body:
                                 updated_body = updated_body.replace(clean_block, clean_block + img_md, 1)
@@ -510,6 +551,34 @@ class LabVerification:
                 "missing_tools": list(missing), "installed_tools": list(installed), "fallbacks": list(used_fallbacks), "proposed_tools": list(proposed),
             },
         )
+
+    async def _session_result(self, blk: Any, blocks: list[Any], sessions: dict[int, Any], lab_fn: Any, can_build: bool) -> tuple[dict[str, Any], bool]:
+        """KAN-126: the result of one block of a `# lab:session=NAME` session. The first block of a session runs all its
+        blocks (the sandbox ones the lab can run, in draft order) in one lab run, joined with `# lab:block=N` lines;
+        the result is split per block. Returns (this block's result, whether it is the session's first block)."""
+        if blk.index not in sessions:
+            name = session_of(blk.command)
+            group = [
+                b for b in blocks
+                if b.mode == "sandbox" and session_of(b.command) == name and b.index >= blk.index
+                and (bool(pool_for(b.command, pool_on())) or not needs_outside(b.command, b.mode, can_build=can_build))
+            ]
+            capture = "gif" if any(b.capture == "gif" for b in group) else "png" if any(b.capture == "png" for b in group) else "none"
+            run = SimpleNamespace(
+                index=f"{group[0].index}-{group[-1].index} (session {name})" if len(group) > 1 else group[0].index, mode="sandbox",
+                command=join_blocks([(b.index, b.command) for b in group]), capture=capture, full_match="session",
+                emulators=tuple(dict.fromkeys(e for b in group for e in (getattr(b, "emulators", ()) or ()))),
+            )
+            try:
+                res = dict(await (lab_fn(run) if lab_fn is not None else self._call_lab_manager(run)))
+            except Exception as e:
+                sessions.update({b.index: e for b in group})
+                raise
+            sessions.update(split_session(res, group))
+        got = sessions[blk.index]
+        if isinstance(got, BaseException):
+            raise got
+        return got
 
     def _lab_ready(self) -> bool:
         """The lab can run a command for this flow: verification is on and there is a lab to ask."""

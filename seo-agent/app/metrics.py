@@ -77,7 +77,7 @@ LAB_SERVICE_WAKE = Histogram(
 )
 # The lab's fact-check (lab_verify, D-230 and the lab plan's "Grafana" item). Fixed label sets: outcome and kind below,
 # `tool` only names a tool on app/data/lab_tools.toml (lab_tool_label), never a command a draft made up.
-LAB_COMMAND_OUTCOMES = {"verified", "failed", "cant_verify", "refused", "missing_tool", "read_only", "emulator_unavailable", "not_started", "timed_out", "lab_unavailable"}
+LAB_COMMAND_OUTCOMES = {"verified", "failed", "cant_verify", "refused", "missing_tool", "read_only", "emulator_unavailable", "not_started", "timed_out", "lab_unavailable", "skipped"}
 LAB_WARNING_KINDS = {"failover", "fallback", "emulator", "version_differs"}
 LAB_FAILOVER_LAYERS = {"node", "arch", "digest", "qemu", "other"}
 LAB_COMMANDS = Counter("seo_lab_commands_total", "Shell commands the lab fact-check handled, by outcome (D-230).", ["outcome"], registry=REGISTRY)
