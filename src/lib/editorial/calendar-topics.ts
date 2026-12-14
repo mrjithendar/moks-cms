@@ -44,7 +44,8 @@ const returnedByD208 = sql`(
   c.status in ('suggested', 'approved') and c.target_date is null and c.post_id is null
   and c.pipeline_state in ('calendar_created', 'topic_selected')
   and c.schedule_origin is distinct from 'person'
-  and coalesce(c.brief ->> 'source', '') not in ('manual', 'git'))`;
+  and coalesce(c.brief ->> 'source', '') not in ('manual', 'git')
+  and c.brief ->> 'writingDeferred' is distinct from 'true')`;
 
 const needsTopic = sql`
   c.status <> 'dropped' and coalesce(c.pipeline_state, '') <> 'cancelled'
