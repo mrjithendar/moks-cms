@@ -23,7 +23,7 @@ from pathlib import Path
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
-from app.lab_packages import Packages, imports_in, mirror_env, missing_modules, npm_modules_in
+from app.lab_packages import Packages, brew_installs_in, imports_in, mirror_env, missing_modules, npm_modules_in
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF; owner kept it for browser screenshots (D-268)
 
@@ -151,6 +151,7 @@ def run_sandbox(
     pkgs.need_modules(imports_in(command))
     pkgs.need_commands(commands_in(command))
     pkgs.need_npm_modules(npm_modules_in(command))
+    pkgs.need_brew(brew_installs_in(command))  # D-271: bottles unpack in the install time, not the command's
     ran = 0.0  # the command's own time so far
 
     def run() -> tuple[int, str, str]:
