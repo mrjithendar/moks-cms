@@ -316,6 +316,10 @@ class Settings:
     # sandbox template's resources.
     lab_large_cpu: str = LAB_LARGE_CPU
     lab_large_memory: str = LAB_LARGE_MEMORY
+    # D-302 (KAN-130): a throwaway vCluster per run that asks for one (cluster="vcluster"), made from this template in
+    # this namespace (owner 2026-12-14: its own namespace, moks-lab). Both set = on; no code defaults.
+    lab_vcluster_template: str = ""
+    lab_vcluster_namespace: str = ""
     # D-232 (KAN-97): the lab's research mode (Claude Code CLI in a lab pod, models through LiteLLM with a lab-only key
     # the owner creates, research tools served by this agent). Every value is the owner's; until all are set the mode
     # refuses to run (lab_research_missing). The key itself is never here: the research Job template reads it from a
@@ -586,6 +590,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_emulator_max_runs=max(0, _int("SEO_LAB_EMULATOR_MAX_RUNS", Settings.lab_emulator_max_runs, env)),
         lab_large_cpu=env.get("SEO_LAB_LARGE_CPU", "").strip() or Settings.lab_large_cpu,
         lab_large_memory=env.get("SEO_LAB_LARGE_MEMORY", "").strip() or Settings.lab_large_memory,
+        lab_vcluster_template=env.get("SEO_LAB_VCLUSTER_TEMPLATE", "").strip(),
+        lab_vcluster_namespace=env.get("SEO_LAB_VCLUSTER_NAMESPACE", "").strip(),
         lab_research_job_template=env.get("SEO_LAB_RESEARCH_JOB_TEMPLATE", "").strip(),
         lab_research_llm_base_url=env.get("SEO_LAB_RESEARCH_LLM_BASE_URL", "").strip().rstrip("/"),
         lab_research_model=env.get("SEO_LAB_RESEARCH_MODEL", "").strip(),

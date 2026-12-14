@@ -64,6 +64,7 @@ from ..execution.lab_pool import connect_lines as pool_connect_lines
 from ..execution.lab_session import join_blocks, session_of, strip_session_tags
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
+from ..execution.lab_vcluster import run_cluster
 from ..execution.links import draft_links
 from ..logs import log_fields
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
@@ -128,6 +129,29 @@ def lab_tag_note() -> str:
         + _emulator_note()
         + _pool_note()
         + _size_note()
+        + _cluster_note()
+    )
+
+
+def vcluster_on() -> bool:
+    """D-302 (KAN-130): runs may ask for a throwaway cluster of their own (both settings set on the agent)."""
+    return bool(os.environ.get("SEO_LAB_VCLUSTER_TEMPLATE", "").strip() and os.environ.get("SEO_LAB_VCLUSTER_NAMESPACE", "").strip())
+
+
+def has_cluster(blk: Any) -> bool:
+    """The block's sandbox run gets its own cluster (cluster="vcluster" or lab:cluster=vcluster) and the lab has them."""
+    return vcluster_on() and getattr(blk, "mode", "") == "sandbox" and run_cluster(getattr(blk, "command", ""), getattr(blk, "cluster", "")) == "vcluster"
+
+
+def _cluster_note() -> str:
+    """D-302 (KAN-130): how to ask for a throwaway Kubernetes cluster; only while the lab has them."""
+    if not vcluster_on():
+        return ""
+    return (
+        ' A sandbox block that needs a live Kubernetes cluster (kubectl apply/get/rollout, helm install of a chart it creates, an operator demo) may ask for a throwaway cluster of its own: '
+        'the fence attribute `cluster="vcluster"` or `lab:cluster=vcluster` in the command (a shell comment is fine). The run then gets a new, empty Kubernetes 1.36 cluster (vCluster), '
+        'KUBECONFIG is already set, kubectl is cluster-admin there, and the cluster is deleted after the run; blocks in one `# lab:session` share it. It takes about a minute to start, uses the large size and one of the few run slots, '
+        'and its pods have no internet access (images do pull) and 1 CPU / 512 MiB each unless they ask for less. Ask only when the block needs a cluster; read-only commands against the site\'s own cluster stay `verify="k3s-ro"`.'
     )
 
 
@@ -478,6 +502,7 @@ class LabVerification:
         outcomes: dict[int, str] = {}  # for the transcript (KAN-127) when the markers decide it
         step_emulators: dict[str, None] = {}
         large = False  # D-288: the negative control runs every step, so it gets the large size when one asked for it
+        clustered = False  # D-302: and its own cluster when a step had one
         can_build = build_on()  # D-279: with the BuildKit sidecar, a docker build line is tried, not "can't verify"
         proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
         version_flagged: set[str] = set()
@@ -518,7 +543,7 @@ class LabVerification:
                 flags.append({"claim": blk.command[:200], "reason": f'timeout="{mk.timeout_s}" is not below the lab\'s own limit ({limit_s} s), which applies: a block timeout can only lower it', "severity": "warning"})
             # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
             on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
-            if not mk.no_run and not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build)):
+            if not mk.no_run and not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build, has_cluster=has_cluster(blk))):
                 outside += 1
                 LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
@@ -536,6 +561,7 @@ class LabVerification:
                 sandbox_steps.append((blk.command, mk))
                 step_emulators.update(dict.fromkeys(getattr(blk, "emulators", ()) or ()))
                 large = large or getattr(blk, "size", "") == "large"
+                clustered = clustered or has_cluster(blk)
             t0 = time.monotonic()
             try:
                 if blk.mode == "sandbox" and session_of(blk.command) and not mk.no_run:
@@ -718,7 +744,7 @@ class LabVerification:
                 rec_entry["lab"]["outcome"] = t["outcome"]
         control = ""
         if not unavailable and hidden.get("check"):
-            control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags, large)
+            control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags, large, clustered)
         if unavailable:
             # One note for the reviewer, not one per command: the lab's error says nothing about the article.
             unchecked = len(blocks) - verified - failed - refused - unverified - outside
@@ -777,13 +803,16 @@ class LabVerification:
                 b for b in blocks
                 if b.mode == "sandbox" and session_of(b.command) == name and b.index >= blk.index
                 and not b.markers.skip and not b.markers.no_run  # KAN-125: skipped and syntax-only blocks are not run
-                and (bool(pool_for(b.command, pool_on())) or not needs_outside(b.command, b.mode, can_build=can_build))
+                and (bool(pool_for(b.command, pool_on())) or not needs_outside(b.command, b.mode, can_build=can_build, has_cluster=has_cluster(b)))
             ]
             capture = "gif" if any(b.capture == "gif" for b in group) else "png" if any(b.capture == "png" for b in group) else "none"
             run = SimpleNamespace(
                 index=f"{group[0].index}-{group[-1].index} (session {name})" if len(group) > 1 else group[0].index, mode="sandbox",
                 command=join_blocks([(b.index, b.command) for b in group]), capture=capture, full_match="session",
                 emulators=tuple(dict.fromkeys(e for b in group for e in (getattr(b, "emulators", ()) or ()))),
+                # D-288/D-302: the session's one run gets the large size and its own cluster when one of its blocks asked.
+                size="large" if any(getattr(b, "size", "") == "large" for b in group) else "default",
+                cluster="vcluster" if any(getattr(b, "cluster", "") == "vcluster" for b in group) else "",
             )
             try:
                 res = dict(await (lab_fn(run) if lab_fn is not None else self._call_lab_manager(run)))
@@ -798,6 +827,7 @@ class LabVerification:
 
     async def _negative_control(
         self, hidden: dict[str, list[str]], steps: list[tuple[str, Markers]], emulators: tuple[str, ...], limit_s: int, lab_fn: Any, flags: list[dict[str, Any]], large: bool = False,
+        clustered: bool = False,
     ) -> str:
         """KAN-125: the lab="check" block, in one run, must fail before the article's sandbox steps and pass after them
         (Instruqt's track test). Returns passed, check_passes_before, check_fails_after or not_run, and adds the flags."""
@@ -808,7 +838,7 @@ class LabVerification:
         if not steps:
             flags.append({"claim": claim, "reason": "Negative control not run: the draft has no sandbox step the lab ran", "severity": "warning"})
             return "not_run"
-        blk = SimpleNamespace(index=0, mode="sandbox", lang="bash", command=check_script(checks[0], steps, hidden, limit_s), capture="none", full_match="", emulators=emulators, markers=Markers(), size="large" if large else "default")
+        blk = SimpleNamespace(index=0, mode="sandbox", lang="bash", command=check_script(checks[0], steps, hidden, limit_s), capture="none", full_match="", emulators=emulators, markers=Markers(), size="large" if large or clustered else "default", cluster="vcluster" if clustered else "")
         try:
             res = dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
         except LabCommandRefused as e:
@@ -927,6 +957,8 @@ class LabVerification:
             # One start wait per try: the first and each failover layer (D-233), plus the installs' own time, which
             # is the start time too (D-254).
             start = st.lab_start_timeout_s or st.lab_job_timeout_s
+            # D-302: a run with its own cluster waits up to a start for it before the Job.
+            cluster = run_cluster(blk.command, getattr(blk, "cluster", "")) if blk.mode == "sandbox" else ""
             starts = start * (1 + len(getattr(st, "lab_failover", ()) or ()))
             # Plus the pool wait before the Job is made: the wake, and again for a fallback (D-260, KAN-98).
             pool = pool_for(blk.command, getattr(st, "lab_pool_emulators", ()) or (), tuple(getattr(blk, "emulators", ()) or ())) if blk.mode == "sandbox" else []
@@ -937,13 +969,13 @@ class LabVerification:
             # D-288: a large run waits for the same slot.
             if blk.mode == "sandbox" and (getattr(st, "lab_emulator_max_runs", 0) or 0) > 0:
                 tagged = [n for n in (getattr(blk, "emulators", ()) or ()) if n not in POOL]
-                if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0] or run_size(blk.command, getattr(blk, "size", "")) == "large":
+                if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0] or run_size(blk.command, getattr(blk, "size", "")) == "large" or cluster:
                     pool_wait += start
             install = getattr(st, "lab_install_timeout_s", 0) or start  # D-273: the installs' own time
-            async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20) as client:
+            async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20 + (start if cluster else 0)) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": run_size(blk.command, getattr(blk, "size", ""))},
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": "large" if cluster else run_size(blk.command, getattr(blk, "size", "")), "cluster": cluster},
                     headers=headers,
                 )
         except httpx.HTTPError as e:

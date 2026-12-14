@@ -42,6 +42,10 @@ from .lab_emulators import sidecar as emulator_sidecar
 from .lab_markers import Markers, expectation_after, hidden_role, parse_markers, strip_for_readers
 from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
 from .lab_qemu import arch_image, emulation_note, lab_image, other_arch
+from .lab_vcluster import VCLUSTER_LABEL, LabCluster, VClusterNotStarted, VClusterTemplate, run_cluster
+from .lab_vcluster import delete as delete_vcluster
+from .lab_vcluster import load_template as load_vcluster_template
+from .lab_vcluster import start as start_vcluster
 
 if TYPE_CHECKING:
     from .kube import Kube
@@ -248,6 +252,7 @@ _ATTR_VERIFY_RE = re.compile(r'\bverify\s*=\s*"(?P<val>sandbox|k3s-ro)"')
 _ATTR_CAPTURE_RE = re.compile(r'\bcapture\s*=\s*"(?P<val>png|gif|none)"')
 _ATTR_EMULATORS_RE = re.compile(r'\bemulators\s*=\s*"(?P<val>[a-z0-9, -]*)"')  # D-231: emulators="moto,postgres"
 _ATTR_SIZE_RE = re.compile(r'\bsize\s*=\s*"(?P<val>default|large)"')  # D-288: size="large"
+_ATTR_CLUSTER_RE = re.compile(r'\bcluster\s*=\s*"(?P<val>vcluster)"')  # D-302: cluster="vcluster"
 
 
 class LabValidationError(ValueError):
@@ -334,6 +339,7 @@ class VerifiableBlock:
     full_match: str
     emulators: tuple[str, ...] = ()
     size: LabSize = "default"
+    cluster: LabCluster = ""  # D-302 (KAN-130): cluster="vcluster", a throwaway cluster of its own (sandbox only)
     markers: Markers = field(default_factory=Markers)  # KAN-125: lab="…", exit, env, cwd, timeout and the expected output after it
 
 
@@ -370,8 +376,11 @@ def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs:
         em = _ATTR_EMULATORS_RE.search(attrs)
         emus = tuple(dict.fromkeys(n.strip() for n in em.group("val").split(",") if n.strip())) if em else ()
         sm = _ATTR_SIZE_RE.search(attrs)
-        size = run_size(cmd, sm.group("val") if sm else "") if mode == "sandbox" else "default"
-        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus, size=size, markers=markers))
+        km = _ATTR_CLUSTER_RE.search(attrs)
+        cluster = run_cluster(cmd, km.group("val") if km else "") if mode == "sandbox" else ""
+        # D-302: a run with its own cluster always gets the large size.
+        size = "large" if cluster else run_size(cmd, sm.group("val") if sm else "") if mode == "sandbox" else "default"
+        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus, size=size, cluster=cluster, markers=markers))
     return out
 
 
@@ -412,6 +421,7 @@ def build_lab_job(
     starter: str = "",
     run_env: dict[str, str] | None = None,
     limits: dict[str, str] | None = None,
+    kubeconfig: str = "",
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
@@ -499,6 +509,8 @@ def build_lab_job(
         # D-274: what the run is for and its trace (LAB_RUN_ID, LAB_PURPOSE, LAB_RUN_HINT, LAB_WHY, TRACEPARENT), for the
         # runner's log lines. Set ones only.
         env_map.update({k: {"name": k, "value": v} for k, v in (run_env or {}).items() if v})
+        if kubeconfig and mode == "sandbox":  # D-302: the run's own cluster; the runner writes it to a file (KUBECONFIG)
+            env_map["LAB_KUBECONFIG"] = {"name": "LAB_KUBECONFIG", "value": kubeconfig}
         c["env"] = list(env_map.values())
     if mode == "sandbox":
         add_linuxbrew_volume(pod_spec)
@@ -581,6 +593,8 @@ class LabManager:
         starter: str | None = None,
         pod_ip: str | None = None,
         arch_image: Callable[[str, str], Any] | None = None,
+        vcluster_template_path: str = "",
+        vcluster_namespace: str = "",
     ):
         self.kube = kube
         self.namespace = namespace
@@ -641,12 +655,20 @@ class LabManager:
         self.research_max_turns = research_max_turns
         self.research_timeout_s = research_timeout_s
         self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
+        # D-302 (KAN-130): a throwaway vCluster per run that asks for one, in its own namespace (moks-lab). Both set =
+        # on; either empty = a run that asks does not start ("the lab has no vCluster set up").
+        self.vcluster_namespace = vcluster_namespace.strip()
+        self.vcluster_template: VClusterTemplate | None = (
+            load_vcluster_template(vcluster_template_path) if vcluster_template_path and self.vcluster_namespace else None
+        )
 
     @property
     def longest_run_s(self) -> int:
         """The longest a lab run may take: a command run with emulators, after the worst pool wait (D-260), or a
         research run."""
         command = pool_wait_s(self.pool_emulators, self.pool_wake_s) + self.start_timeout_s * 2 + self.install_timeout_s + self.timeout_s + 15
+        if self.vcluster_template is not None:  # D-302: the run's cluster starts first, within one start time
+            command += self.start_timeout_s
         research = self.start_timeout_s + self.research_timeout_s + 30 if self.research_timeout_s else 0
         return max(command, research)
 
@@ -708,6 +730,52 @@ class LabManager:
                 log.warning(f"could not delete leftover lab job {name}: {e}", extra={"event": "lab_leftovers_failed"})
         if deleted:
             log.info(f"deleted {len(deleted)} lab jobs nobody waits for", extra={"event": "lab_leftovers_deleted", "jobs": deleted})
+        return deleted + await self._delete_vcluster_leftovers(starter_gone, unlabelled_before)
+
+    async def _delete_vcluster_leftovers(self, starter_gone: dict[str, bool], unlabelled_before: datetime) -> list[str]:
+        """D-302: run clusters nobody uses any more, by the same rules as the Jobs above: found by their Service (which
+        owns the rest of the cluster), deleted with it. Never raises."""
+        if self.vcluster_template is None:
+            return []
+        try:
+            services = await self.kube.list_objects("/api/v1", "services", self.vcluster_namespace, f"{MANAGED_BY}={MANAGER},{VCLUSTER_LABEL}")
+        except Exception as e:
+            log.warning(f"could not list leftover lab vClusters: {e}", extra={"event": "lab_leftovers_failed"})
+            return []
+        deleted: list[str] = []
+        for svc in services:
+            meta = svc.get("metadata") or {}
+            labels = meta.get("labels") or {}
+            name = str(labels.get(VCLUSTER_LABEL) or "")
+            if not name or meta.get("name") != name:
+                continue  # a Service vCluster made (owned by the run's Service) carries no such label of its own
+            starter = str(labels.get(LAB_STARTER_LABEL) or "")
+            try:
+                created = datetime.fromisoformat(str(meta.get("creationTimestamp") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if not starter:
+                orphan = created < unlabelled_before
+            elif starter == self.starter:
+                orphan = created < self.started_at
+            else:
+                if starter not in starter_gone:
+                    try:
+                        pod = await self.kube.get_pod(self.namespace, starter)
+                    except Exception as e:
+                        log.warning(f"could not check lab vCluster starter pod {starter}: {e}", extra={"event": "lab_leftovers_failed"})
+                        continue
+                    starter_gone[starter] = pod is None or ((pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"))
+                orphan = starter_gone[starter]
+            if not orphan:
+                continue
+            try:
+                await delete_vcluster(self.kube, self.vcluster_namespace, name)
+                deleted.append(name)
+            except Exception as e:
+                log.warning(f"could not delete leftover lab vCluster {name}: {e}", extra={"event": "lab_leftovers_failed"})
+        if deleted:
+            log.info(f"deleted {len(deleted)} lab vClusters nobody uses", extra={"event": "lab_leftovers_deleted", "vclusters": deleted})
         return deleted
 
     async def delete_leftovers_forever(self, sleep: Callable[[float], Any] = asyncio.sleep) -> None:
@@ -809,7 +877,7 @@ class LabManager:
 
     async def run(
         self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = (),
-        purpose: str = "", traceparent: str | None = None, size: str = "",
+        purpose: str = "", traceparent: str | None = None, size: str = "", cluster: str = "",
     ) -> dict[str, Any]:
         """One lab run: a lab.run span (the caller's traceparent as parent, D-274), lab_run_started and lab_run_finished
         (or lab_run_not_started) log lines with one lab_run_id, which the pod's own lines carry too."""
@@ -825,11 +893,14 @@ class LabManager:
         why += [f"the shared pool's {n} ({'the writer tagged it' if n in pool_tags else 'the command uses it'})" for n in pool]
         if mode == "sandbox" and self.build_sidecar and self.build_sidecar.enabled and needs_build(command):
             why.append("the container build sidecar (the command builds an image)")
-        sized: LabSize = run_size(command, size) if mode == "sandbox" else "default"
+        wants: LabCluster = run_cluster(command, cluster) if mode == "sandbox" else ""
+        sized: LabSize = "large" if wants else run_size(command, size) if mode == "sandbox" else "default"
+        if wants:  # D-302: its own cluster, which needs the large size (owner 2026-12-14)
+            why.append("a throwaway Kubernetes cluster of its own (vCluster, KUBECONFIG set)")
         if sized == "large":
             why.append(f"the large size ({self.large_limits.get('cpu', '?')} CPU, {self.large_limits.get('memory', '?')} memory)")
         purpose = " ".join(purpose.split())[:200] or (f"run {run_hint}" if run_hint else "")
-        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why, "size": sized}
+        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why, "size": sized, "cluster": wants}
         started = time.monotonic()
         token = _RUN.set(run)
         try:
@@ -845,6 +916,8 @@ class LabManager:
                     res["emulators_off"] = off
                 if sized == "large":
                     res["size"] = sized
+                if wants:
+                    res["cluster"] = wants
                 timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
                 secs = round(time.monotonic() - started, 2)
                 layer = (res.get("failover") or [""])[0]
@@ -876,7 +949,7 @@ class LabManager:
     async def _run_slots(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...]) -> dict[str, Any]:
         large = ((_RUN.get() or {}).get("size")) == "large"
         if not (chosen or large) or self._emulator_slots is None:
-            return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+            return await self._run_cluster(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
         # D-288: a large run takes a run slot too (one slot, with or without emulators).
         names = ", ".join([*(e.name for e in chosen), *(["the large size"] if large else [])])
         if self._emulator_slots.locked():
@@ -890,9 +963,52 @@ class LabManager:
                 "stderr": f"every emulator slot was busy for {self.start_timeout_s}s (SEO_LAB_EMULATOR_MAX_RUNS); needed {names}",
             }
         try:
-            return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+            return await self._run_cluster(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
         finally:
             self._emulator_slots.release()
+
+    async def _run_cluster(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...]) -> dict[str, Any]:
+        """D-302 (KAN-130): a run that asked for its own cluster gets one vCluster, made in its run slot before the
+        Job and deleted after the run, whatever happened. Other runs go straight on."""
+        run = _RUN.get() or {}
+        if run.get("cluster") != "vcluster":
+            return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+
+        def not_started(why: str) -> dict[str, Any]:
+            return {"exit_code": 124, "stdout": "", "stderr": why, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True}
+
+        if self.vcluster_template is None:
+            return not_started("the lab has no vCluster set up (SEO_LAB_VCLUSTER_TEMPLATE, SEO_LAB_VCLUSTER_NAMESPACE)")
+        name = f"lab-vc-{run['run_id']}"
+        labels = {MANAGED_BY: MANAGER, **({LAB_STARTER_LABEL: self.starter} if self.starter else {})}
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        try:
+            try:
+                kubeconfig = await start_vcluster(
+                    self.kube, self.vcluster_template, name=name, namespace=self.vcluster_namespace, labels=labels, timeout_s=self.start_timeout_s,
+                )
+            except VClusterNotStarted as e:
+                _ev(logging.WARNING, "lab_vcluster_not_started", f"the run's vCluster {name} did not start: {e}", vcluster=name, why=str(e)[:300], seconds=round(loop.time() - began, 2))
+                return not_started(f"the run's Kubernetes cluster (vCluster) did not start: {e}")
+            except Exception as e:  # the API refused (RBAC, quota on the Service) or was not reached
+                _ev(logging.WARNING, "lab_vcluster_not_started", f"the run's vCluster {name} could not be made: {type(e).__name__}: {str(e)[:200]}", vcluster=name, why=str(e)[:300])
+                return not_started(f"the run's Kubernetes cluster (vCluster) could not be made: {str(e)[:200]}")
+            secs = round(loop.time() - began, 2)
+            _ev(logging.INFO, "lab_vcluster_ready", f"the run's vCluster {name} is ready after {secs} s in namespace {self.vcluster_namespace}", vcluster=name, seconds=secs)
+            run["_kubeconfig"] = kubeconfig  # never logged: _ev and _run_env read only named keys
+            try:
+                res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+            finally:
+                run.pop("_kubeconfig", None)
+            res["vcluster"] = {"name": name, "start_s": secs}
+            return res
+        finally:
+            try:
+                await delete_vcluster(self.kube, self.vcluster_namespace, name)
+                _ev(logging.INFO, "lab_vcluster_deleted", f"deleted the run's vCluster {name}", vcluster=name)
+            except Exception as e:  # the leftover sweep deletes it later (delete_leftovers)
+                _ev(logging.WARNING, "lab_vcluster_delete_failed", f"could not delete the run's vCluster {name}: {str(e)[:200]}", vcluster=name)
 
     async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...] = ()) -> dict[str, Any]:
         if mode == "k3s-ro":
@@ -1118,6 +1234,7 @@ class LabManager:
             starter=self.starter,
             run_env=self._run_env(run),
             limits=self.large_limits if run.get("size") == "large" and mode == "sandbox" else None,
+            kubeconfig=str(run.get("_kubeconfig") or "") if mode == "sandbox" else "",
         )
         start = PodStart("unknown")
         attempt_ns = time.time_ns()

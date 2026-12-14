@@ -399,7 +399,8 @@ class ToolContext:
         if cmd in self._captures:
             return self._captures[cmd]
         mode = "sandbox"
-        if cmd.split(maxsplit=1)[0] == "kubectl":
+        # D-302: a command tagged lab:cluster=vcluster runs in the sandbox against a throwaway cluster of its own.
+        if cmd.split(maxsplit=1)[0] == "kubectl" and "lab:cluster=vcluster" not in cmd:
             try:
                 validate_k3s_ro_command(cmd)
             except LabValidationError as e:
