@@ -12,7 +12,9 @@ an image. Shape, tested on the cluster on 2026-12-13:
   rootlesskit's user namespace). The startup probe holds the lab command back until BuildKit answers.
 - Never privileged. Rootless BuildKit does need seccomp and AppArmor `Unconfined` on its own container: with the
   default seccomp profile rootlesskit cannot create its user namespace ("fork/exec /proc/self/exe: operation not
-  permitted"). The lab container keeps RuntimeDefault, no capabilities and a read-only root.
+  permitted"). Non-root (uid 1000), all capabilities dropped but SETUID/SETGID, which rootlesskit's newuidmap needs
+  together with privilege escalation (without either: "newuidmap: Could not set caps" / "operation not permitted";
+  tested 2026-12-14, D-262). The lab container keeps RuntimeDefault, no capabilities and a read-only root.
 - The pod stays offline (the sandbox NetworkPolicy covers the sidecar too): builds from `scratch` or a local context
   work; a `FROM <registry image>` fails until base images come from a mirror in the cache.
 
@@ -83,10 +85,16 @@ def add_build_sidecar(pod_spec: dict[str, Any], sidecar: BuildSidecar) -> None:
             "image": sidecar.image,
             "restartPolicy": "Always",
             "args": ["--addr", BUILDKIT_ADDR, "--oci-worker-no-process-sandbox"],
+            # Tested on the cluster 2026-12-14 (KAN-100): rootlesskit's newuidmap needs its file capabilities, so
+            # privilege escalation stays allowed and SETUID/SETGID stay in the bounding set; a read-only root breaks
+            # rootlesskit's state directory. Everything else is dropped.
             "securityContext": {
+                "runAsNonRoot": True,
                 "runAsUser": 1000,
                 "runAsGroup": 1000,
                 "privileged": False,
+                "allowPrivilegeEscalation": True,
+                "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]},
                 "seccompProfile": {"type": "Unconfined"},
                 "appArmorProfile": {"type": "Unconfined"},
             },
