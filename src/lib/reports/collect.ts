@@ -3,6 +3,8 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { BACKGROUND_FLOWS } from "../crewai/flows";
+import { sourceLabel } from "../editorial/source-labels";
+import { calendarSourceSql } from "../editorial/source-sql";
 import { change, fmt, signedPct } from "./format";
 import { bounds, eachDay, istToday } from "./ranges";
 import type { Chart, Column, Finding, Format, Kpi, ReportRange, Severity, TableBlock } from "./types";
@@ -570,8 +572,9 @@ export const editorial: Builder = async (ctx) => {
     p.tables.push(lt);
     p.findings.push({ severity: late.length >= 3 ? "medium" : "low", title: `${int(r.overdue)} calendar item(s) are past their date and not scheduled`, detail: `${late.filter((l) => l.draft === "no draft").length} have no draft; ${late.filter((l) => l.draft !== "no draft").length} have a draft that is not scheduled.`, impact: "The publishing plan has slipped; System status shows the editorial calendar as degraded.", evidence: [p.kpis[3]!.id, lt.id], confirmed: true, owner: "Posts → Editorial calendar" });
   }
-  const bySource = await q(ctx, sql`select coalesce(brief->>'source', kind) as source, count(*)::int as n from seo_editorial_calendar where ${inRange("created_at", ctx.cur)} group by 1 order by 2 desc`);
-  if (bySource.length) p.tables.push(table(ctx, "Ideas added by source", [{ key: "source", label: "Source" }, { key: "n", label: "Ideas", format: "int" }], bySource.map((s) => ({ source: String(s.source), n: int(s.n) }))));
+  // D-283: the Calendar's source and label, not the raw brief value or the kind.
+  const bySource = await q(ctx, sql`select ${calendarSourceSql("c")} as source, count(*)::int as n from seo_editorial_calendar c where ${inRange("c.created_at", ctx.cur)} group by 1 order by 2 desc`);
+  if (bySource.length) p.tables.push(table(ctx, "Ideas added by source", [{ key: "source", label: "Source" }, { key: "n", label: "Ideas", format: "int" }], bySource.map((s) => ({ source: sourceLabel(String(s.source)), n: int(s.n) }))));
   const ideas = await q(ctx, sql`select status, count(*)::int as n from seo_content_ideas where ${inRange("created_at", ctx.cur)} group by 1 order by 2 desc`).catch(() => null);
   p.rows.content_ideas = ideas?.reduce((n, i) => n + int(i.n), 0) ?? null;
   if (ideas?.length) p.tables.push(table(ctx, "Content ideas by status", [{ key: "status", label: "Status" }, { key: "n", label: "Ideas", format: "int" }], ideas.map((i) => ({ status: String(i.status), n: int(i.n) }))));

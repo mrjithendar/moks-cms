@@ -128,7 +128,8 @@ export const patchSchema = z
 
 type Row = Record<string, unknown>;
 
-const sourceOf = (r: Row): Source => {
+/** An item's source as the Calendar shows it; the same rule in SQL: lib/editorial/source-sql.ts (D-283). */
+export const sourceOf = (r: Row): Source => {
   const source = String(((r.brief as { source?: string } | null) ?? {}).source ?? "");
   if (source === "ml") return "ml";
   if (source === "analytics") return "analytics";

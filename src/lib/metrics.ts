@@ -339,7 +339,8 @@ const TOPIC_STATUSES = ["new", "scheduled", "rejected", "routed", "expired"];
 const TOPIC_VALIDATION_STATUSES = ["new", "valid", "invalid", "held", "failed"];
 const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];
 const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_context", "no_credits", "unauthorized", "error"];
-const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery"]);
+// Topic kinds, then the calendar sources an article without topic kinds counts under (D-283).
+const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery", "calendar", "dataforseo", "git", "ml", "analytics", "x", "ai", "measured", "editorial"]);
 const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
 
 type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter };
@@ -470,8 +471,10 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
     );
     if (m && m.auc_model !== null && m.auc_weights !== null)
       out.push(gauge("moks_editorial_topic_model_auc", "Held-out ROC AUC of the latest topic model and of the owner's weights on the same articles.", [{ labels: { scorer: "model" }, value: Number(m.auc_model) }, { labels: { scorer: "weights" }, value: Number(m.auc_weights) }]));
+    // D-283: leave out deleted or trashed items and deleted posts, as Results does.
+    const OUTCOME_LIVE = sql`exists (select 1 from seo_editorial_calendar c join post p on p.id = o.post_id and p.deleted_at is null where c.id = o.calendar_id and c.status <> 'dropped')`;
     const [w] = rowsOf<{ articles: number; d7: number; d28: number; d56: number }>(
-      await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56 from seo_topic_outcomes`),
+      await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56 from seo_topic_outcomes o where ${OUTCOME_LIVE}`),
     );
     out.push(
       gauge("moks_editorial_outcome_articles", "Published calendar articles tracked by the SEO feedback loop.", [{ value: Number(w?.articles ?? 0) }]),
@@ -480,8 +483,8 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
     const src = rowsOf<{ source: string; n: number; clicks: number }>(
       await db.execute(sql`
         select s as source, count(*)::int as n, avg((o.d28->>'clicks')::float8)::float8 as clicks
-        from seo_topic_outcomes o cross join lateral unnest(case when cardinality(o.source_kinds) > 0 then o.source_kinds else array[coalesce(o.source, 'manual')] end) s
-        where o.d28 is not null group by 1`),
+        from seo_topic_outcomes o cross join lateral unnest(case when cardinality(o.source_kinds) > 0 then o.source_kinds else array[coalesce(o.source, 'editorial')] end) s
+        where o.d28 is not null and ${OUTCOME_LIVE} group by 1`),
     );
     if (src.length) out.push(gauge("moks_editorial_outcome_clicks_28d_avg", "Mean Search Console clicks in the first 28 days of calendar articles, by where the topic was found.", src.map((r) => ({ labels: { source: oneOf(r.source, TOPIC_SOURCES) }, value: Math.round(Number(r.clicks) * 100) / 100 }))));
   } catch {
