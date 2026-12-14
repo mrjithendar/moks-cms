@@ -64,7 +64,8 @@ class WebApp(Protocol):
     async def read_article(self, ref: str) -> dict[str, Any]: ...
     async def published_articles(self) -> list[dict[str, Any]]: ...
     async def gsc_queries(self, *, topic: str | None = None, article_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]: ...
-    async def fetch_docs(self, url: str, run_id: str | None = None) -> dict[str, Any]: ...
+    # KAN-109: documents=True (research mode with Docling) returns a PDF or Office file whole, base64, under "document".
+    async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]: ...
     # D-191: the researcher's live Google searches (DataForSEO), recorded for the run.
     async def web_search(self, run_id: str, query: str) -> dict[str, Any]: ...
     async def official_site(self, run_id: str, name: str) -> dict[str, Any]: ...
@@ -193,8 +194,12 @@ class WebApp(Protocol):
     async def media_fail(self, job_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
 
 
+# How long a call to the web app may take unless the call sets its own; a documentation fetch uses it.
+WEBAPP_TIMEOUT_S = 60
+
+
 class HttpWebApp:
-    def __init__(self, base_url: str, token: str, timeout_s: float = 60, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, base_url: str, token: str, timeout_s: float = WEBAPP_TIMEOUT_S, transport: httpx.AsyncBaseTransport | None = None):
         self.client = httpx.AsyncClient(
             base_url=f"{base_url.rstrip('/')}/internal/seo-agent",
             headers={"Authorization": f"Bearer {token}", "User-Agent": "seo-agent/4"},
@@ -279,8 +284,8 @@ class HttpWebApp:
         params = {k: v for k, v in {"topic": topic, "articleId": article_id, "limit": str(limit)}.items() if v}
         return (await self._req("GET", "/gsc/queries", params=params))["queries"]
 
-    async def fetch_docs(self, url: str, run_id: str | None = None) -> dict[str, Any]:
-        return await self._req("POST", "/fetch-docs", json={"url": url, **({"runId": run_id} if run_id else {})})
+    async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]:
+        return await self._req("POST", "/fetch-docs", json={"url": url, **({"runId": run_id} if run_id else {}), **({"documents": True} if documents else {})})
 
     async def web_search(self, run_id: str, query: str) -> dict[str, Any]:
         return await self._req("POST", "/editorial/research/web-search", json={"runId": run_id, "query": query}, timeout=60)

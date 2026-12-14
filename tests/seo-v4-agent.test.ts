@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import type { Actor } from "@/lib/posts";
+import type { PageFetcher } from "@/lib/seo-intel/crawler";
 import { freshDb } from "./db-helpers";
 import { settingsInput } from "./seo-fixtures";
 import { ARTICLE_BODY, seedArticle, seedRecommendation } from "./seo-v2-fixtures";
@@ -220,6 +221,22 @@ describe("callback API", () => {
     expect((await fetched("<article><p>maxSurge</p></article>")).body.startsWith("<article>")).toBe(true);
     const plain = (await fetched("<p>maxSurge</p>")).body; // no <main> or <article>: the first 300,000 characters, as before
     expect(plain.length === 300_000 && plain.startsWith("<html>")).toBe(true);
+  });
+
+  it("fetch-docs sends a PDF or Office file whole, base64, only when research asks for documents (KAN-109)", async () => {
+    const pdf = Buffer.from("%PDF-1.7\nâãÏÓ binary", "latin1");
+    const doc = (url: string, type: string, truncated = false): PageFetcher => async () => ({ url, finalUrl: url, status: 200, headers: { "content-type": type }, body: pdf.toString("utf8"), bytes: pdf, redirects: [], truncated });
+    const url = "https://www.rfc-editor.org/rfc/rfc9457.pdf";
+    expect(await fetchDocs({ url }, doc(url, "application/pdf"))).toMatchObject({ error: "Unsupported content type application/pdf." }); // the crew's fetch, as before
+    const r = (await fetchDocs({ url, documents: true }, doc(url, "application/pdf"))) as { document: { base64: string; filename: string; contentType: string; bytes: number } };
+    expect(Buffer.from(r.document.base64, "base64").equals(pdf)).toBe(true);
+    expect(r.document).toMatchObject({ filename: "rfc9457.pdf", contentType: "application/pdf", bytes: pdf.length });
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    expect(((await fetchDocs({ url: "https://kubernetes.io/files/spec", documents: true }, doc("https://kubernetes.io/files/spec", docx))) as { document: { filename: string } }).document.filename).toBe("spec.docx");
+    expect(await fetchDocs({ url, documents: true }, doc(url, "application/pdf", true))).toMatchObject({ error: "The document is larger than 1,500,000 bytes." });
+    const html = (await fetchDocs({ url, documents: true }, async (u) => ({ url: u, finalUrl: u, status: 200, headers: { "content-type": "text/html" }, body: "<main>x</main>", redirects: [], truncated: false }))) as { body: string; document?: unknown };
+    expect(html.body).toBe("<main>x</main>");
+    expect(html.document).toBeUndefined();
   });
 });
 

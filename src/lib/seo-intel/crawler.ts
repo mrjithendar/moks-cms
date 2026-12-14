@@ -112,7 +112,7 @@ export function guardedLookup(hostname: string, options: dns.LookupOptions, call
   });
 }
 
-export type FetchResult = { url: string; finalUrl: string; status: number; headers: Record<string, string>; body: string; redirects: { from: string; to: string; status: number }[]; truncated: boolean; error?: string; /** Wall time for the whole fetch, redirects included (the real fetcher sets it). */ elapsedMs?: number };
+export type FetchResult = { url: string; finalUrl: string; status: number; headers: Record<string, string>; body: string; redirects: { from: string; to: string; status: number }[]; truncated: boolean; error?: string; /** Wall time for the whole fetch, redirects included (the real fetcher sets it). */ elapsedMs?: number; /** The body as received, before decoding: a PDF or Office file for the research Docling fallback (KAN-109). */ bytes?: Buffer };
 export type PageFetcher = (url: string) => Promise<FetchResult>;
 
 export function allowedHosts(origin: URL): Set<string> {
@@ -120,7 +120,11 @@ export function allowedHosts(origin: URL): Set<string> {
   return new Set([h, h.startsWith("www.") ? h.slice(4) : `www.${h}`]);
 }
 
-function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, string>; body: string; truncated: boolean }> {
+/** Content types of documents the research fetch converts through Docling (KAN-109): PDF, Word, Excel, PowerPoint
+ * (old and Office Open XML), and a generic binary body, which a server often sends for a PDF. */
+export const DOCUMENT_TYPE = /^\s*application\/(pdf|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z.]+|octet-stream)\s*(;|$)/i;
+
+function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, string>; body: string; bytes?: Buffer; truncated: boolean }> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === "https:" ? https : http;
     const req = mod.request(url, { method: "GET", lookup: guardedLookup as never, headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8", ...extraHeaders }, timeout: timeoutMs }, (res) => {
@@ -136,7 +140,12 @@ function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Recor
         }
         chunks.push(c);
       });
-      const done = () => resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? "")])), body: Buffer.concat(chunks).toString("utf8"), truncated });
+      const done = () => {
+        const raw = Buffer.concat(chunks);
+        // The raw bytes are kept only for a document (a PDF, an Office file): text callers read `body`.
+        const bytes = DOCUMENT_TYPE.test(String(res.headers["content-type"] ?? "")) ? raw : undefined;
+        resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? "")])), body: raw.toString("utf8"), bytes, truncated });
+      };
       res.on("end", done);
       res.on("close", done);
       res.on("error", (e) => (truncated ? done() : reject(e)));

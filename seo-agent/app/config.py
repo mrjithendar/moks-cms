@@ -298,6 +298,10 @@ class Settings:
     lab_research_max_turns: int = 0  # 0 = not set
     lab_research_timeout_s: int = 0  # 0 = not set
     lab_research_crew: bool = False  # the Editorial Researcher may start research runs on its own (owner's decision)
+    # KAN-109: research mode's fetch_page converts PDFs, Office files and pages whose text came back empty through
+    # moks-rag's docling-serve. Empty = off. The timeout is the owner's; 0 = the web app client's (WEBAPP_TIMEOUT_S).
+    research_docling_url: str = ""
+    research_docling_timeout_s: int = 0
     require_grounding_sources: bool = False
     # Schedules (app/schedules.py): how late a missed fire time still runs, e.g. after the agent was down.
     schedule_catchup_min: int = 60
@@ -555,6 +559,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_research_max_turns=max(0, _int("SEO_LAB_RESEARCH_MAX_TURNS", 0, env)),
         lab_research_timeout_s=max(0, _int("SEO_LAB_RESEARCH_TIMEOUT_SECONDS", 0, env)),
         lab_research_crew=_bool("SEO_LAB_RESEARCH_CREW", False, env),
+        research_docling_url=env.get("SEO_RESEARCH_DOCLING_URL", "").strip().rstrip("/"),
+        research_docling_timeout_s=max(0, _int("SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS", 0, env)),
         require_grounding_sources=_bool("SEO_REQUIRE_GROUNDING_SOURCES", False, env),
         schedule_catchup_min=max(2, min(1440, _int("SCHEDULE_CATCHUP_MINUTES", Settings.schedule_catchup_min, env))),
         rag_api_url=env.get("RAG_API_URL", "").strip().rstrip("/"),

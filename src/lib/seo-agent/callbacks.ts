@@ -8,7 +8,7 @@ import { log } from "../log";
 import { unsafeLinks } from "../posts";
 import { isOutline } from "../seo-intel/calendar";
 import { blocksOf, linksIn, modelOutputSchema, toChanges, validateChangeSet, type Change, type Flag } from "../seo-intel/changeset";
-import { docsFetcher, type PageFetcher } from "../seo-intel/crawler";
+import { DOCUMENT_TYPE, docsFetcher, type PageFetcher } from "../seo-intel/crawler";
 import { allowedCategories, buildPrompt, DRAFT_RULES, eligibleRecommendations, getDraft, loadBase, normalize, openDraft, renumber, reserveDraft, validationContext, type ExtraTask } from "../seo-intel/drafts";
 import { linkChangesFor } from "../seo-intel/internal-links";
 import { safeQueries } from "../seo-intel/llm";
@@ -405,9 +405,31 @@ export function docsContent(html: string): string {
   return html.slice(start?.index ?? 0, (start?.index ?? 0) + DOCS_BODY_CHARS);
 }
 
-/** POST /fetch-docs — the crew's only way out to the internet: allowlisted documentation domains (plus, with web search, the run's search results), SSRF-guarded. */
+/** The most a documentation fetch reads, a page or (KAN-109) a document. */
+export const DOCS_MAX_BYTES = 1_500_000;
+
+const DOCUMENT_EXT: [RegExp, string][] = [[/pdf/, ".pdf"], [/wordprocessingml/, ".docx"], [/spreadsheetml/, ".xlsx"], [/presentationml/, ".pptx"], [/msword/, ".doc"], [/ms-excel/, ".xls"], [/ms-powerpoint/, ".ppt"]];
+
+/** The file name Docling is given: the URL's last path segment, with the extension its content type implies. */
+export function documentFilename(url: string, contentType: string): string {
+  let name = "";
+  try {
+    name = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
+  } catch {
+    name = "";
+  }
+  name = name.replace(/[^\w.-]+/g, "_").slice(0, 120) || "document";
+  const ext = DOCUMENT_EXT.find(([re]) => re.test(contentType.toLowerCase()))?.[1];
+  return ext && !name.toLowerCase().endsWith(ext) ? `${name}${ext}` : name;
+}
+
+/**
+ * POST /fetch-docs — the crew's only way out to the internet: allowlisted documentation domains (plus, with web search, the run's search results), SSRF-guarded.
+ * `documents` (the lab's research mode with Docling set up, KAN-109): a PDF or Office file comes back whole, base64, for
+ * the agent to convert; one larger than DOCS_MAX_BYTES is refused rather than cut (a cut PDF does not open).
+ */
 export async function fetchDocs(body: unknown, fetcher?: PageFetcher) {
-  const b = parse(z.object({ url: z.string().url().max(2000), runId: z.string().min(1).max(80).optional() }), body);
+  const b = parse(z.object({ url: z.string().url().max(2000), runId: z.string().min(1).max(80).optional(), documents: z.boolean().optional() }), body);
   // The built-in hosts, the deployment's and the admin's extra hosts (docs-hosts.ts, D-145): the same list the agent checks.
   // With web search on (D-191), also the hosts of the run's own search results and its confirmed official sites.
   const hosts = await docsHosts();
@@ -415,9 +437,14 @@ export async function fetchDocs(body: unknown, fetcher?: PageFetcher) {
     const { getResearchSettings } = await import("../editorial/research");
     if ((await getResearchSettings()).webSearch) hosts.push(...(await (await import("../editorial/web-research")).runWebFindings(b.runId)).hosts);
   }
-  const r = await (fetcher ?? docsFetcher(hosts, { timeoutMs: 15_000, maxBytes: 1_500_000, maxRedirects: 3 }))(b.url);
+  const r = await (fetcher ?? docsFetcher(hosts, { timeoutMs: 15_000, maxBytes: DOCS_MAX_BYTES, maxRedirects: 3 }))(b.url);
   if (r.error) return { status: r.status, finalUrl: r.finalUrl, error: r.error };
   const type = r.headers["content-type"] ?? "";
+  if (b.documents && DOCUMENT_TYPE.test(type)) {
+    if (r.truncated) return { status: r.status, finalUrl: r.finalUrl, error: `The document is larger than ${DOCS_MAX_BYTES.toLocaleString("en-US")} bytes.` };
+    const raw = r.bytes ?? Buffer.from(r.body, "utf8");
+    return { status: r.status, finalUrl: r.finalUrl, title: "", document: { contentType: type.split(";")[0]!.trim().slice(0, 120), filename: documentFilename(r.finalUrl, type), bytes: raw.length, base64: raw.toString("base64") } };
+  }
   if (!/text\/html|text\/plain|application\/xhtml/.test(type)) return { status: r.status, finalUrl: r.finalUrl, error: `Unsupported content type ${type.slice(0, 60)}.` };
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(r.body)?.[1]?.trim().slice(0, 200) ?? "";
   return { status: r.status, finalUrl: r.finalUrl, title, body: docsContent(r.body), truncated: r.truncated };
