@@ -98,7 +98,7 @@ def build_research_mcp() -> FastMCP:
 
     @mcp.tool(name="fetch_page", annotations=READ)
     async def fetch_page(url: Url) -> str:
-        """Read a page's main text (https; documentation sites and pages your web_search results point to). Add #anchor to read one section."""
+        """Read a page's main text (https; documentation sites and pages your web_search results point to). Add #anchor to read one section. PDFs and Office files are read too (converted by Docling, when set up)."""
         return await _job().ctx.fetch_allowlisted_docs(url)
 
     @mcp.tool(name="release_versions", annotations=READ)

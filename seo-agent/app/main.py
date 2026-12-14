@@ -74,6 +74,7 @@ from .crews import config as crew_config
 from .crews.optimization import OptimizationCrew
 from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
+from .docling import DoclingClient
 from .embeddings import HashEmbeddings
 from .execution.kube import Kube, KubeError
 from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError, lab_run_token
@@ -110,7 +111,7 @@ from .skill_registry import install as install_skill_registry
 from .skill_registry import runtime as skill_registry
 from .tools import ToolContext
 from .tracing import setup_tracing
-from .webapp import HttpWebApp
+from .webapp import WEBAPP_TIMEOUT_S, HttpWebApp
 from .workflows.registry import default_registry
 
 log = logging.getLogger("seo_agent")
@@ -527,6 +528,8 @@ async def _start_execution(c: Container) -> None:
     if s.lab_sandbox_job_template or s.lab_k3s_ro_job_template:
         try:
             cb_base = s.lab_callback_base_url or f"http://seo-agent.{s.flow_runs_namespace}.svc.cluster.local:8080"
+            # KAN-109: research mode's fetch_page converts documents through Docling when the URL is set.
+            docling = DoclingClient(s.research_docling_url, s.research_docling_timeout_s or WEBAPP_TIMEOUT_S) if s.research_docling_url else None
             c.lab = LabManager(
                 kube,
                 namespace=s.flow_runs_namespace,
@@ -551,7 +554,7 @@ async def _start_execution(c: Container) -> None:
                 emulator_max_runs=s.lab_emulator_max_runs,
                 # D-232: the research mode; it refuses to run until the owner's settings are all set.
                 research_template_path=s.lab_research_job_template,
-                research_tools=lambda run_id, on_source: ToolContext(c.deps.web, c.index, s.docs_allowlist, on_source, run_id=run_id),
+                research_tools=lambda run_id, on_source: ToolContext(c.deps.web, c.index, s.docs_allowlist, on_source, run_id=run_id, docling=docling),
                 rag=c.deps.extra.get("rag"),
                 research_llm_base_url=s.lab_research_llm_base_url,
                 research_model=s.lab_research_model,

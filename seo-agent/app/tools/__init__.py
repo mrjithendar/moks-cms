@@ -9,6 +9,7 @@ crew's agents hold exactly these.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import re
 from collections.abc import Awaitable, Callable
@@ -155,7 +156,16 @@ def main_content(html: str) -> str:
     return html
 
 
-def html_to_text(html: str, limit: int = 12_000, *, section: str = "", list_sections: bool = False) -> str:
+# The most text a documentation fetch returns, a page's or (KAN-109) a document Docling converted.
+DOCS_TEXT_CHARS = 12_000
+
+
+def _unreadable(text: str) -> bool:
+    """No text, or text decoded from bytes that were not text (NUL or replacement characters)."""
+    return not text.strip() or "\x00" in text or "\ufffd" in text
+
+
+def html_to_text(html: str, limit: int = DOCS_TEXT_CHARS, *, section: str = "", list_sections: bool = False) -> str:
     """Readable text of a page: the <main> (else <article>) element when the page has one, without scripts, styles
     and navigation, at most `limit` characters.
 
@@ -259,8 +269,11 @@ class ToolContext:
     `article_id` fixes gsc_queries_for_page to the article being optimised (an agent cannot ask about another page);
     `style` is the style guide text the web app sent with the article context or brief."""
 
-    def __init__(self, web: Any, retriever: Any, docs_allowlist: tuple[str, ...], on_source: Callable[[str, str], None] | None = None, *, article_id: str | None = None, style: str = "", run_id: str | None = None):
+    def __init__(self, web: Any, retriever: Any, docs_allowlist: tuple[str, ...], on_source: Callable[[str, str], None] | None = None, *, article_id: str | None = None, style: str = "", run_id: str | None = None, docling: Any = None):
         self.article_id = article_id
+        # KAN-109: app.docling.DoclingClient for the lab's research mode only (None everywhere else): PDFs, Office files
+        # and pages whose text comes back empty are converted to markdown.
+        self.docling = docling
         # D-191: the flow run the web searches are recorded for, and the hosts its searches opened to fetch_allowlisted_docs.
         self.run_id = run_id
         self.search_hosts: set[str] = set()
@@ -466,8 +479,9 @@ class ToolContext:
         # A host opened by this run's web search is allowed by the web app only for this run (D-191).
         # A timeout, 429 or 5xx is tried once more here before the agent hears of it (KAN-57): a researcher told "a retry
         # may work" once moved on without retrying, and its brief had no official documentation at all.
+        docs_kw: dict[str, Any] = {"documents": True} if self.docling is not None else {}
         for _ in range(2):
-            r = await (self.web.fetch_docs(page, run_id=self.run_id) if self.search_hosts and self.run_id else self.web.fetch_docs(page))
+            r = await (self.web.fetch_docs(page, run_id=self.run_id, **docs_kw) if self.search_hosts and self.run_id else self.web.fetch_docs(page, **docs_kw))
             status, error = int(r.get("status") or 0), str(r.get("error") or "")
             if not _transient_fetch(status, error):
                 break
@@ -486,9 +500,35 @@ class ToolContext:
             else:
                 self._docs_cache[raw] = out
             return out
+        final = str(r.get("finalUrl") or page)
+        if self.docling is not None and isinstance(r.get("document"), dict):  # a PDF or Office file (KAN-109)
+            doc = r["document"]
+            try:
+                md = await self.docling.to_markdown(base64.b64decode(str(doc.get("base64") or "")), str(doc.get("filename") or "document"))
+            except Exception as e:  # DoclingError, or a body that is not base64: the fetch failed, said why
+                out = data_block("fetch_failed", {"url": clean, "status": status, "reason": f"{doc.get('contentType') or 'document'}: {str(e)[:300]}"})
+                self.failed_docs.append(clean[:300])
+                return out
+            return self._converted(raw, page, final, str(doc.get("filename") or ""), md)
+        body = str(r.get("body", ""))
+        if self.docling is not None and _unreadable(html_to_text(body, section=section)):
+            try:  # the page's text came back empty or unreadable: Docling reads the HTML itself
+                md = await self.docling.to_markdown(body.encode("utf-8"), "page.html")
+            except Exception:  # nothing better: the plain text below, as before
+                md = ""
+            if not _unreadable(md):
+                return self._converted(raw, page, final, str(r.get("title", "")), md)
         if self.on_source:
             self.on_source(page, str(r.get("title", "")))
-        final = str(r.get("finalUrl") or page)
-        out = data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(str(r.get("body", "")), section=section, list_sections=True)})
+        out = data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(body, section=section, list_sections=True)})
+        self._docs_cache[raw] = out
+        return out
+
+    def _converted(self, raw: str, page: str, final: str, title: str, md: str) -> str:
+        """A document Docling converted: the same length cap as a page's text, and marked as converted by Docling."""
+        if self.on_source:
+            self.on_source(page, f"{title} (converted by Docling)".strip())
+        text = md if len(md) <= DOCS_TEXT_CHARS else f"{md[:DOCS_TEXT_CHARS]}\n\n[Cut at {DOCS_TEXT_CHARS:,} of {len(md):,} characters.]"
+        out = data_block("documentation", {"url": final, "title": title, "converted_by": "Docling", "text": text})
         self._docs_cache[raw] = out
         return out
