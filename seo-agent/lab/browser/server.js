@@ -3,6 +3,9 @@
 // trusted to each client:
 //   - every browser context refuses downloads (acceptDownloads "deny"), whatever the client asked for; Chromium's
 //     managed policy (DownloadRestrictions 3, see the Dockerfile) refuses them too;
+//   - a context the client gives no locale gets US English (D-274, LAB_BROWSER_LOCALE, default en-US): navigator.language
+//     and the Accept-Language header. The pod's internet address is in Germany (Contabo), so without it sites that
+//     pick the language from the request show German; a client that sets its own locale keeps it;
 //   - every page the browser opens, the first request to each other host, and every API request (page.request,
 //     context.request) are written to stdout as one JSON line each, so they reach Loki with the pod's logs.
 // A client connects to ws://<host>:3000/ with chromium.connect(); each connection gets a browser process of its own,
@@ -12,6 +15,7 @@ const { remote, server } = require('playwright-core/lib/coreBundle');
 
 const port = Number(process.env.LAB_BROWSER_PORT || 3000);
 const MAX_URL = 2000;
+const LOCALE = process.env.LAB_BROWSER_LOCALE || 'en-US';
 
 function log(fields) {
   process.stdout.write(JSON.stringify({ time: new Date().toISOString(), ...fields }) + '\n');
@@ -35,11 +39,13 @@ let contexts = 0;
 const newContext = server.Browser.prototype.newContext;
 server.Browser.prototype.newContext = async function (progress, options) {
   options.acceptDownloads = 'deny';
+  if (!options.locale)
+    options.locale = LOCALE;
   const context = await newContext.call(this, progress, options);
   const id = ++contexts;
   const hosts = new Set();
   let visits = 0;
-  log({ event: 'lab_browser_context', context: id, browser: this.options.name });
+  log({ event: 'lab_browser_context', context: id, browser: this.options.name, locale: options.locale });
   context.on('request', request => {
     const { url, host } = where(request.url());
     if (request.isNavigationRequest()) {

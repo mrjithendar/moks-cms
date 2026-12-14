@@ -142,7 +142,9 @@ def _browser_note(names: tuple[str, ...] | list[str]) -> str:
         " The lab also has a headless Chromium browser that can open public websites (D-259), for screenshots and UI checks: a Python Playwright "
         "script connects with `p.chromium.connect(os.environ[\"LAB_BROWSER_WS\"])` (Node: `require(\"playwright-core\")`), and with `capture=\"png\"` "
         "a screenshot saved to `os.environ[\"LAB_SCREENSHOT\"]` is the block's image: pages are 1280x720 (LAB_SCREENSHOT_VIEWPORT, Playwright's default) "
-        "and a PNG over 4 MiB is not used, so prefer the viewport to a full-page shot. Downloads are refused, and the browser cannot reach the cluster's own addresses."
+        "and a PNG over 4 MiB is not used, so prefer the viewport to a full-page shot. Downloads are refused, and the browser cannot reach the cluster's own addresses. "
+        "Pages are in US English (en-US) unless the script sets another locale, but the browser's internet address is in Germany, "
+        "so many sites (Google among them) first show a cookie notice: click its reject or accept button before the screenshot (D-274)."
     )
 
 
