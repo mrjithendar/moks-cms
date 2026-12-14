@@ -293,6 +293,41 @@ export async function cancelPublication(calendarId: string, actor: Actor, reason
 }
 
 /**
+ * D-291 (KAN-128): a calendar article unpublished in the post editor (published → draft or review) goes back to
+ * Validated, as Cancel publication does: pipeline `content_validated` with the note "Unpublished by X in the post
+ * editor. Approve or schedule it again to publish it", the stored status back to in review, `published_at` cleared and
+ * the publication cancelled (a new approval or Schedule clears it), and its published attempts marked `unpublished`, so
+ * publishing it again is not refused as a duplicate. Results and the outcome metrics count only items
+ * whose post is published, so it leaves them until it is published again. Returns the calendar ids moved.
+ */
+export async function afterPostUnpublished(postId: string, actor: Actor, opts: { db?: Db } = {}): Promise<string[]> {
+  const db = opts.db ?? (await getDb());
+  const items = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      select c.id from seo_editorial_calendar c join post p on p.id = c.post_id
+      where c.post_id = ${postId} and c.status <> 'dropped' and (c.status = 'published' or c.pipeline_state = 'published') and p.status <> 'published'`),
+  );
+  const note = `Unpublished by ${actor.label} in the post editor. Approve or schedule it again to publish it.`.slice(0, 1000);
+  for (const { id } of items) {
+    await db.execute(sql`
+      update seo_editorial_calendar set status = 'in_review', published_at = null,
+        publication_cancelled_by = ${actor.label.slice(0, 200)}, publication_cancelled_at = now(), publication_cancelled_reason = 'Unpublished in the post editor',
+        schedule_origin = 'person', publish_attempts = 0, next_publish_at = null, updated_at = now()
+      where id = ${id}`);
+    // The attempts that published it stay as history, marked so they no longer count as "already published" (the
+    // eligibility check) and their live check stops.
+    await db.execute(sql`
+      update seo_publications set error_type = 'unpublished', error = ${note}, updated_at = now()
+      where calendar_id = ${id} and status = 'published' and error_type is distinct from 'unpublished'`);
+    await clearPublishRequest(db, id);
+    await moveTo(id, "content_validated", { actor: actor.label, db, note, from: ["published"] });
+    await audit(actor, "seo.calendar.unpublished", id, { postId });
+    await sync(id, actor.label, "Unpublished in the post editor", { unpublished: true }, db);
+  }
+  return items.map((r) => String(r.id));
+}
+
+/**
  * A person retries a failed publication: the post is scheduled again two minutes from now (their retry is their
  * approval of the post as it is, as Schedule is) and the attempts start over. While a failed attempt waits for its
  * next try, retry runs it at the next tick instead.
@@ -933,7 +968,7 @@ export async function publicationSweep(now = new Date(), deps: VerifyDeps = {}):
   const due = rowsOf<{ id: string; attempts: number }>(
     await db.execute(sql`
       select id, coalesce((verification->>'attempts')::int, 0) as attempts from seo_publications
-      where status = 'published' and verification->>'state' in ('pending', 'retrying')
+      where status = 'published' and error_type is distinct from 'unpublished' and verification->>'state' in ('pending', 'retrying')
         and ((executor = 'web' and (verification->>'nextAt')::timestamptz <= ${now.toISOString()})
           or (executor = 'flow' and published_at < ${new Date(now.getTime() - FLOW_VERIFY_GRACE_MS).toISOString()}))
       order by published_at limit 5`),

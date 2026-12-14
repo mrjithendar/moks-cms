@@ -57,7 +57,8 @@ export const LIFECYCLE_LABELS: { [F in LifecycleField]: Record<StateOf<F>, strin
 
 /**
  * The allowed transitions. Retries and corrections go back (a failed draft is written again, an edited post needs a
- * new approval); the ends are final: a completed topic and a published publication never move again.
+ * new approval). The ends are final except for one person action: unpublishing the article in the post editor takes a
+ * completed topic back to in progress and a published publication to cancelled (D-291).
  */
 export const TRANSITIONS: { [F in LifecycleField]: Record<StateOf<F>, readonly StateOf<F>[]> } = {
   topic: {
@@ -65,7 +66,7 @@ export const TRANSITIONS: { [F in LifecycleField]: Record<StateOf<F>, readonly S
     validated: ["new", "scheduled", "in_progress", "completed", "cancelled"],
     scheduled: ["new", "validated", "in_progress", "completed", "cancelled"],
     in_progress: ["new", "validated", "scheduled", "completed", "cancelled"],
-    completed: [],
+    completed: ["in_progress"], // D-291: the article was unpublished in the post editor
     cancelled: ["new", "validated", "scheduled", "in_progress"],
   },
   validation: {
@@ -104,7 +105,7 @@ export const TRANSITIONS: { [F in LifecycleField]: Record<StateOf<F>, readonly S
     approved: ["not_scheduled", "planned", "awaiting_approval", "scheduled", "cancelled"],
     scheduled: ["not_scheduled", "planned", "awaiting_approval", "approved", "publishing", "failed", "cancelled"],
     publishing: ["scheduled", "awaiting_approval", "published", "failed"],
-    published: [],
+    published: ["cancelled"], // D-291: unpublished in the post editor
     failed: ["not_scheduled", "planned", "awaiting_approval", "approved", "scheduled", "publishing", "cancelled"],
     cancelled: ["not_scheduled", "planned", "awaiting_approval", "approved", "scheduled"],
   },

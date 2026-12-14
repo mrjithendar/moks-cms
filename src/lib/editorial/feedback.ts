@@ -212,7 +212,8 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
       select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path
       from seo_topic_outcomes o join seo_editorial_calendar c on c.id = o.calendar_id left join post p on p.id = o.post_id and p.deleted_at is null
       -- D-283: a deleted or trashed item, or a deleted post, is no longer counted (its row stays, so a restore brings it back).
-      where c.status <> 'dropped' and p.id is not null
+      -- D-291: nor an unpublished one, until it is published again.
+      where c.status <> 'dropped' and p.id is not null and p.status = 'published'
       order by o.published_at desc limit 500`),
   ).map(
     (r): OutcomeRow => ({
