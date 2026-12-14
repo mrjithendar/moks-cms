@@ -44,7 +44,7 @@ SKILLS = [
     row("analyst-and-reviewer", ["optimization.analyst", "optimization.reviewer"], ["category:low_ctr"]),
     row("whole-crew", ["optimization.*"], version=3),
     row("news-only", ["news.writer"]),
-    # The removed Editorial crew's agents (D-197): such a skill stays valid but reaches no run.
+    # The removed Editorial crew's agents (D-197): such a skill stays valid but reaches no optimization run.
     row("retired-editorial", ["editorial.writer", "editorial.*"]),
 ]
 
@@ -111,8 +111,18 @@ async def test_news_crew_skills_follow_the_story(monkeypatch: pytest.MonkeyPatch
 
 
 def test_run_tags_come_from_the_ml_and_search_console_signals() -> None:
-    assert not hasattr(sk, "editorial_tags")  # removed with the Editorial crew (D-197)
+    # D-284: the drafting flows' tags, as the Editorial crew had them before D-197.
+    ml = {"intent": "informational", "source": "ml", "calendarSource": "ml", "supportingQueries": ["what is a pod disruption budget", "pdb kubernetes", "pdb example"]}
+    assert sk.editorial_tags(ml) == {"intent:informational", "intent:explainer", "source:ml", "queries:many"}
     # The ML intent model's "informational" is split by the main query: what/why → explainer, otherwise how-to.
+    assert sk.editorial_tags({"intent": "informational", "title": "Rotate certificates"}) == {"intent:informational", "intent:how-to"}
+    assert sk.editorial_tags({"intent": "Tutorial", "supportingQueries": ["a", "b", " "]}, revise=True) == {"intent:how-to", "revise"}  # 2 queries: not many
+    # The source by the Calendar's rule (D-283), plus ask/promotion, which that rule shows as "ai".
+    assert sk.editorial_tags({"source": "ask", "calendarSource": "ai"}) == {"source:ai", "source:ask"}
+    assert sk.editorial_tags({"source": "promotion", "calendarSource": "ai"}) == {"source:ai", "source:promotion"}
+    assert sk.editorial_tags({"calendarSource": "measured"}) == {"source:measured"}
+    assert sk.editorial_tags({"source": "analytics"}) == {"source:analytics"}  # an older web app: no calendarSource
+    assert sk.editorial_tags({}) == set() and sk.MANY_QUERIES == 3
     assert sk.optimization_tags([{"category": "low_ctr", "categories": ["striking_distance"]}, {"category": "content_decay"}]) == {"category:low_ctr", "category:striking_distance", "category:content_decay"}
     assert sk.news_tags({"mode": "digest", "topics": ["security", "Kubernetes"], "title": "This week"}, [{"title": "Patch for CVE-2026-12345 in runc"}]) == {"mode:digest", "topic:security", "topic:kubernetes", "cve"}
     assert sk.news_tags({"title": "Istio 1.28 is generally available"}) == {"mode:single", "release"}
@@ -130,6 +140,28 @@ def test_selection_by_agent_crew_wildcard_tags_and_caps(caplog: pytest.LogCaptur
     assert sum(getattr(r, "event", None) == "crew_skill_skipped" for r in caplog.records) == 2
     big = sk.parse([row("x", ["report.analyst"], text="x" * 8000), row("y", ["report.analyst"], text="y" * 8000), row("z", ["report.analyst"], text="z" * 8000)])
     assert [s.name for s in sk.select(big, "report", "analyst", frozenset())] == ["x", "y"]  # the per-agent character cap
+
+
+def test_skills_for_the_retired_editorial_researcher_and_writer_reach_their_successors() -> None:
+    """D-284: "editorial.researcher" / "editorial.writer" (and "editorial.*") skills go to the Editorial Researcher and
+    Content Writer of the drafting flows, by their tags; the reviewer's and SEO editor's reach no run."""
+    skills = sk.parse(
+        [
+            row("how-to", ["editorial.writer"], ["intent:how-to"]),
+            row("cluster", ["editorial.writer", "editorial.seo_editor"], ["source:ml", "queries:many"]),
+            row("reader", ["editorial.writer"], ["source:ask"]),
+            row("research", ["editorial.researcher"]),
+            row("whole-old-crew", ["editorial.*"]),
+            row("reviewer-only", ["editorial.reviewer"]),
+            row("new-writer", ["editorial_intelligence.writer"], ["revise"]),
+        ]
+    )
+    names = lambda agent, tags: [s.name for s in sk.select(skills, "editorial_intelligence", agent, frozenset(tags))]  # noqa: E731
+    assert names("writer", sk.editorial_tags({"intent": "how-to", "source": "ml", "calendarSource": "ml"})) == ["how-to", "cluster", "whole-old-crew"]
+    assert names("writer", sk.editorial_tags({"source": "ask", "calendarSource": "ai"}, revise=True)) == ["reader", "whole-old-crew", "new-writer"]
+    assert names("researcher", set()) == ["research", "whole-old-crew"]
+    assert names("quality_reviewer", {"source:ml"}) == [] and names("seo_strategist", {"source:ml", "queries:many"}) == []
+    assert [s.name for s in sk.select(skills, "optimization", "writer", frozenset({"source:ask"}))] == []
 
 
 def test_malformed_rows_are_skipped_not_fatal() -> None:
@@ -180,7 +212,7 @@ def test_every_default_skill_targets_real_agents_and_tags_a_run_can_have() -> No
     crews = {"optimization": OPT_AGENTS, "promotion": PROMO_AGENTS, "report": REPORT_AGENTS, "news": NEWS_AGENTS}
     real = {f"{crew}.{a.key}" for crew, agents_ in crews.items() for a in agents_}
     retired = {f"{crew}.{a}" for crew, agents_ in sk.RETIRED_AGENTS.items() for a in agents_}
-    assert agents <= real | retired  # D-197: defaults for the removed Editorial crew reach no run (an owner decision)
+    assert agents <= real | retired  # D-197: defaults for the removed Editorial crew stay; D-284: researcher/writer ones reach their successors
     assert real <= agents, "every crew agent has at least one default skill"
-    producible = re.compile(r"^(intent:(how-to|explainer|comparison|troubleshooting|reference|commercial|informational|navigational)|source:(ml|analytics|ask|promotion|manual)|queries:many|revise|category:(low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality)|topic:[a-z0-9-]+|mode:(single|digest)|cve|release|report:(weekly|monthly))$")
+    producible = re.compile(r"^(intent:(how-to|explainer|comparison|troubleshooting|reference|commercial|informational|navigational)|source:(ml|analytics|x|news|discovery|manual|git|ai|ask|promotion|measured|editorial)|queries:many|revise|category:(low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality)|topic:[a-z0-9-]+|mode:(single|digest)|cve|release|report:(weekly|monthly))$")
     assert all(producible.match(t) for t in tags), sorted(t for t in tags if not producible.match(t))

@@ -7,7 +7,7 @@ import { personsCalendarTitle } from "../editorial/titles";
 import { PermanentJobError } from "../jobs";
 import { log } from "../log";
 import { unsafeLinks } from "../posts";
-import { isOutline } from "../seo-intel/calendar";
+import { isOutline, sourceOf } from "../seo-intel/calendar";
 import { blocksOf, linksIn, modelOutputSchema, toChanges, validateChangeSet, type Change, type Flag } from "../seo-intel/changeset";
 import { DOCUMENT_TYPE, docsFetcher, type PageFetcher } from "../seo-intel/crawler";
 import { allowedCategories, buildPrompt, DRAFT_RULES, eligibleRecommendations, getDraft, loadBase, normalize, openDraft, renumber, reserveDraft, validationContext, type ExtraTask } from "../seo-intel/drafts";
@@ -553,7 +553,9 @@ export async function calendarBrief(calendarId: string) {
   // D-280 (KAN-118): a person's title is kept as written; draft_topic_flow may not reword it (titleFixed).
   const signals = (typeof item.topic_signals === "string" ? JSON.parse(item.topic_signals) : item.topic_signals ?? null) as Record<string, unknown> | null;
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
-  return { ...brief, researchRules, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
+  // D-284: the item's source by the Calendar's one rule (D-283), for the drafting flows' source:<…> skill tag.
+  const calendarSource = sourceOf({ brief, kind: item.kind });
+  return { ...brief, researchRules, calendarSource, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }
 
 /** Each example article is cut to this many characters (two examples ≈ 7k tokens for the writer). */

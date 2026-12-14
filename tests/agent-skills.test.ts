@@ -179,6 +179,14 @@ describe("calendar brief intent from the ML intent model", () => {
     expect(await intentOf({ supportingQueries: ["pod crashloopbackoff"] })).toBeUndefined();
     expect(await intentOf({ intent: "how-to", supportingQueries: ["pod crashloopbackoff"] })).toBe("how-to");
   });
+
+  it("sends the item's source by the Calendar's rule for the source:<…> skill tag (D-284)", async () => {
+    const sourceOfItem = async (brief: object) => ((await calendarBrief(await item(brief))) as Record<string, unknown>).calendarSource;
+    expect(await sourceOfItem({ source: "ml" })).toBe("ml");
+    expect(await sourceOfItem({ source: "ask" })).toBe("ai");
+    expect(await sourceOfItem({})).toBe("measured"); // the item's kind, as the Calendar shows it
+    expect(await sourceOfItem({ source: "calendarSource-is-server-side", calendarSource: "git" })).toBe("measured");
+  });
 });
 
 describe("the Skills page", () => {
