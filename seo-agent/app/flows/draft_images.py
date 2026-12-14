@@ -89,6 +89,7 @@ class DraftImagesFlow(LabVerification, SeoFlow[DraftImagesState]):
         async with self.step("lab") as rec:
             doc: dict[str, Any] = {"body_mdx": str(src.get("body") or ""), "fact_check_flags": []}
             await self._verify_in_lab(doc, rec, log)
+            await self._check_links(doc, rec, log)  # KAN-133: its links too; a broken one is a warning
             flags = list(doc.get("fact_check_flags") or [])
             r = await self.retry(lambda: self.deps.web.git_lab_report(s.calendar_id, {"draftId": s.draft_id, "runId": s.id, "body": doc["body_mdx"], "flags": flags, "detail": dict(rec.detail), "transcript": list(doc.get("lab_transcript") or []), "evidence": list(doc.get("lab_evidence") or [])}))
             errors = sum(1 for f in flags if f.get("severity") == "error")

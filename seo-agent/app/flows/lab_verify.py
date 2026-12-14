@@ -63,8 +63,11 @@ from ..execution.lab_pool import connect_lines as pool_connect_lines
 from ..execution.lab_session import join_blocks, session_of, strip_session_tags
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
+from ..execution.links import draft_links
+from ..logs import log_fields
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
 from ..narrate import count
+from ..webapp import WebAppError
 
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
 LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
@@ -356,6 +359,19 @@ def block_transcript(
     return out
 
 
+# The start of every link-check flag's reason (KAN-133): the editor offers "Mark fixed" on these warnings
+# (LINK_CHECK_PREFIX in moks-cms src/lib/seo-intel/note-kind.ts; a test keeps the two equal).
+LINK_CHECK_PREFIX = "Link check:"
+
+
+def _reasons(skipped: list[tuple[str, str]]) -> str:
+    """Why links were left out, each reason once with how many: "2 an example in a code block, 1 localhost, ..."."""
+    seen: dict[str, int] = {}
+    for _, why in skipped:
+        seen[why] = seen.get(why, 0) + 1
+    return "; ".join(f"{n} {why}" for why, n in seen.items())
+
+
 def shell_blocks(body: str) -> int:
     """How many fenced shell blocks a draft has: what the writer could have marked for the lab."""
     return len(SHELL_FENCE_RE.findall(body))
@@ -366,6 +382,7 @@ class LabVerification:
 
     state: Any
     deps: Any
+    retry: Any  # SeoFlow.retry
 
     async def _verify_in_lab(self, doc: dict[str, Any], rec: Any, logger: logging.Logger) -> None:
         """Run `doc["body_mdx"]`'s marked commands; updates the body (captures, fence attributes removed) and
@@ -757,6 +774,66 @@ class LabVerification:
             flags.append({"claim": claim, "reason": "Negative control: the check already passes before the article's steps, so it does not show that the steps work", "severity": "warning"})
             return "check_passes_before"
         return "passed"
+
+    async def _check_links(self, doc: dict[str, Any], rec: Any, logger: logging.Logger) -> None:
+        """KAN-133: every link in `doc["body_mdx"]` is checked, by the web app's guarded fetcher with a HEAD request (or
+        a GET whose body is not read), never from the lab sandbox. A broken link or an address that does not answer is a
+        warning flag on the draft ("Link check: ..."), which a person can mark fixed. A site that refuses automated
+        checks (401/403/429) is counted, not flagged. Examples in code, localhost, reserved names and private addresses
+        are left out (app/execution/links.py)."""
+        urls, skipped = draft_links(str(doc.get("body_mdx") or ""))
+        check = getattr(self.deps.web, "check_links", None)
+        rec.detail["links"] = {"found": len(urls) + len(skipped), "checked": 0, "skipped": len(skipped)}
+        left_out = f"; {count(len(skipped), 'link')} left out ({_reasons(skipped)})" if skipped else ""
+        if not urls:
+            logger.info(f"Link check: nothing to check in this draft{left_out}", extra={"event": "link_check_nothing", "skipped": len(skipped)})
+            return
+        if check is None:
+            return
+        logger.info(
+            f"Link check started: {count(len(urls), 'link')} in this draft, checked by the web app with HEAD requests (the lab does not fetch them){left_out}",
+            extra={"event": "link_check_started", "links": len(urls), "skipped": len(skipped)},
+        )
+        try:
+            r = await self.retry(lambda: check({"urls": urls, "runId": str(getattr(self.state, "id", "") or "") or None}))
+        except WebAppError as e:
+            rec.detail["links"]["error"] = f"{e.status} {e.code}"
+            logger.warning(
+                f"Link check did not run: the web app answered {e.status} ({e.message[:200]}); {count(len(urls), 'link')} in this draft not checked",
+                extra={"event": "link_check_not_run", "links": len(urls), "status": e.status},
+            )
+            return
+        flags: list[dict[str, str]] = []
+        tally: dict[str, int] = {}
+        blocked: list[str] = []
+        for res in r.get("results") or []:
+            st = str(res.get("status") or "")
+            tally[st] = tally.get(st, 0) + 1
+            url = str(res.get("url") or "")[:300]
+            code = res.get("httpStatus")
+            if st == "broken":
+                where = f"HTTP {code}" if code else "not found"
+                flags.append({"claim": url, "reason": f"{LINK_CHECK_PREFIX} the link is broken ({where}). Fix the address or remove the link.", "severity": "warning"})
+                logger.warning(f"Link check: {url} is broken ({where})", extra={"event": "link_broken", "url": url, "http_status": code})
+            elif st == "error":
+                why = f"the server answered HTTP {code}" if code else f"no answer: {str(res.get('error') or 'request failed')[:150]}"
+                flags.append({"claim": url, "reason": f"{LINK_CHECK_PREFIX} the address did not work ({why}). It may be a wrong endpoint: check it.", "severity": "warning"})
+                logger.warning(f"Link check: {url} did not work ({why})", extra={"event": "link_unreachable", "url": url, "http_status": code})
+            elif st == "blocked":
+                blocked.append(url)
+        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + flags
+        checked = sum(n for k, n in tally.items() if k != "skipped")
+        rec.detail["links"].update({"checked": checked, **tally})
+        ok = tally.get("ok", 0) + tally.get("redirect", 0)
+        logger.log(
+            logging.WARNING if flags else logging.INFO,
+            f"Link check finished: {count(checked, 'link')} checked, {ok} working"
+            + (f" ({tally['redirect']} through a redirect)" if tally.get("redirect") else "")
+            + (f", {count(len(flags), 'warning')} on the draft for broken or unreachable links" if flags else "")
+            + (f", {count(len(blocked), 'site')} refusing automated checks, so not judged ({', '.join(blocked[:5])})" if blocked else "")
+            + (f", {tally['skipped']} not checked by the web app" if tally.get("skipped") else ""),
+            extra={"event": "link_check_finished", "checked": checked, "warnings": len(flags), "blocked": len(blocked), **log_fields(tally, "links")},
+        )
 
     def _lab_ready(self) -> bool:
         """The lab can run a command for this flow: verification is on and there is a lab to ask."""

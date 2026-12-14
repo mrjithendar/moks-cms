@@ -177,6 +177,11 @@ const settingsSchema = z.object({
       maxExternalPerRun: num(10, 2000),
       /** An external URL that was fine is re-checked after this many days. */
       recheckDays: num(1, 90),
+      /**
+       * KAN-133: a draft's links are checked this many at a time (HEAD requests from the draft check). The default, 1,
+       * is how the weekly check has always fetched: one URL after another. Each request uses the crawler's timeout.
+       */
+      draftConcurrency: num(1, 20),
     }),
   }),
   /** v2 Phase 3: compliant search-engine submission (docs/seo/SUBMISSION.md). Kill switch: SEO_SUBMISSION_ENABLED. */
@@ -304,7 +309,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
     anchorMinWords: 2,
     anchorMaxWords: 6,
     auto: { enabled: true, weekday: 2, hourUtc: 9, maxArticlesPerRun: 5, maxExternalPerArticle: 2, cooldownDays: 30 },
-    check: { enabled: true, weekday: 3, hourUtc: 4, maxExternalPerRun: 400, recheckDays: 7 },
+    check: { enabled: true, weekday: 3, hourUtc: 4, maxExternalPerRun: 400, recheckDays: 7, draftConcurrency: 1 },
   },
   submission: { indexNow: true, googleSitemap: true, urlInspection: true, inspectionDelayHours: 60 },
   keywords: { brandRegex: "jithendar", risingMinGrowth: 0.5, decliningPositions: 3, trackedAlertPositions: 3, classifyWithLlm: true, clusterSimilarity: 0.5 },

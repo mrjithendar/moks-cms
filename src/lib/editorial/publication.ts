@@ -293,7 +293,7 @@ export async function cancelPublication(calendarId: string, actor: Actor, reason
 }
 
 /**
- * D-291 (KAN-128): a calendar article unpublished in the post editor (published → draft or review) goes back to
+ * D-295 (KAN-128): a calendar article unpublished in the post editor (published → draft or review) goes back to
  * Validated, as Cancel publication does: pipeline `content_validated` with the note "Unpublished by X in the post
  * editor. Approve or schedule it again to publish it", the stored status back to in review, `published_at` cleared and
  * the publication cancelled (a new approval or Schedule clears it), and its published attempts marked `unpublished`, so

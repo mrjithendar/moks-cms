@@ -190,6 +190,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/drafts\/([^/]+)\/submit$/, (m) => cb.submit(m[1]!)],
   ["GET", /^\/gsc\/queries$/, (_m, _b, q) => cb.gscQueries(q)],
   ["POST", /^\/fetch-docs$/, (_m, b) => cb.fetchDocs(b)],
+  // KAN-133: a draft's links, checked with HEAD requests from the web app's guarded fetcher (never from the lab).
+  ["POST", /^\/editorial\/link-check$/, (_m, b) => cb.draftLinkCheck(b)],
   ["POST", /^\/weekly\/candidates$/, (_m, b) => cb.weeklyCandidates(b)],
   ["GET", /^\/calendar\/([^/]+)\/brief$/, (m) => cb.calendarBrief(m[1]!)],
 ];

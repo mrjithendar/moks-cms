@@ -144,3 +144,16 @@ caps each response at 64 KB and allows `maxExternalPerRun` (400) external URLs p
 **Fix** (posts): "Replace" or "Unlink" (keeps the text), or "Update to new URL" for moved links. Each fix is a `link_fix`
 draft change approved at once by the admin who clicked, so it gets the usual live check and one-click rollback. A post
 with another open SEO draft must be finished first. Fix pages in the page editor.
+
+### Draft link check (D-296, KAN-133)
+
+The draft check (`draft_topic_flow`'s verify step, and the lab step of a Git article in `add_images_to_draft_flow`)
+also checks every http(s) link in the draft. seo-agent collects the URLs (`seo-agent/app/execution/links.py`) and
+leaves out localhost, reserved example and private names, private and reserved IP addresses, other ports than 80/443,
+and placeholders (template marks, "your-…"), which inside code are examples. The web app checks the rest
+(`POST /internal/seo-agent/editorial/link-check`, `checkDraftLinks`): own-site URLs against the site, others with a
+HEAD request through the guarded fetcher, then a GET that never reads the body when HEAD is refused. The lab sandbox
+never fetches a link. Each request uses the crawler's `timeoutMs` and `maxRedirects`; `links.check.draftConcurrency`
+(default 1) URLs at a time; at most `maxExternalPerRun` external URLs. A broken link or an address that does not work
+is a warning on the draft, "<url>: Link check: …", which an admin can mark fixed in the editor. A 401/403/429 is
+"blocked": counted in the run log, not a warning.

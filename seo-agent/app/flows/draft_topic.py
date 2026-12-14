@@ -438,11 +438,13 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
     @listen("to_verify")
     async def verify(self) -> None:
         """The owner's fact check in the lab (content.txt, D-179): a marked command that fails is an error flag on the
-        draft, so the editorial pipeline stops the item at validation and it is not scheduled."""
+        draft, so the editorial pipeline stops the item at validation and it is not scheduled. Then every link in the
+        draft is checked (KAN-133): a broken one is a warning."""
         async with self.step("verify") as rec:
             doc = self.state.document
             if doc is not None:
                 await self._verify_in_lab(doc, rec, log)
+                await self._check_links(doc, rec, log)
                 self._check_output_provenance(doc, rec)
 
     def _check_output_provenance(self, doc: dict[str, Any], rec: Any) -> None:

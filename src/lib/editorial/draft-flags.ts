@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { type Db, getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import type { Actor } from "@/lib/posts";
+import { isLinkCheckNote } from "@/lib/seo-intel/note-kind";
 
 /**
  * A person marks an AI draft's fact-check error fixed (D-198, KAN-36).
@@ -21,6 +22,9 @@ export type DraftFlag = { code?: string; severity: string; message: string; reso
 export const blockingFlag = sql`f->>'severity' = 'error' and f->'resolved' is null`;
 
 export const isBlocking = (f: { severity: string; resolved?: unknown }) => f.severity === "error" && !f.resolved;
+
+/** A flag a person can mark fixed: a blocking error, or an open link-check warning (KAN-133), which blocks nothing. */
+export const isResolvable = (f: { severity: string; message?: string; resolved?: unknown }) => isBlocking(f) || (!f.resolved && isLinkCheckNote(String(f.message ?? "")));
 
 const words = (s: string) => (s.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(" ");
 
@@ -74,7 +78,7 @@ export async function resolveDraftFlag(
   const matches = (f: DraftFlag) => ("incomplete" in target ? f.code === "incomplete" : f.code !== "incomplete" && sameNote(f.message, target.message));
   let resolved = 0;
   const next = flags.map((f) => {
-    if (!f || typeof f !== "object" || !isBlocking(f) || !matches(f)) return f;
+    if (!f || typeof f !== "object" || !isResolvable(f) || !matches(f)) return f;
     resolved++;
     return { ...f, resolved: { by: actor.id ?? null, label: actor.label, at } };
   });

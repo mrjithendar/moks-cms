@@ -124,10 +124,21 @@ export function allowedHosts(origin: URL): Set<string> {
  * (old and Office Open XML), and a generic binary body, which a server often sends for a PDF. */
 export const DOCUMENT_TYPE = /^\s*application\/(pdf|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z.]+|octet-stream)\s*(;|$)/i;
 
-function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, string>; body: string; bytes?: Buffer; truncated: boolean }> {
+/** What a request asks for: a page (GET with its body), or only the answer's status and headers (KAN-133: a HEAD, or a
+ * GET whose body is never read: the connection is closed as soon as the headers arrive). */
+export type FetchMethod = "GET" | "HEAD" | "GET_HEADERS";
+
+function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Record<string, string> = {}, method: FetchMethod = "GET"): Promise<{ status: number; headers: Record<string, string>; body: string; bytes?: Buffer; truncated: boolean }> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === "https:" ? https : http;
-    const req = mod.request(url, { method: "GET", lookup: guardedLookup as never, headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8", ...extraHeaders }, timeout: timeoutMs }, (res) => {
+    const req = mod.request(url, { method: method === "HEAD" ? "HEAD" : "GET", lookup: guardedLookup as never, headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8", ...extraHeaders }, timeout: timeoutMs }, (res) => {
+      const headers = Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? "")]));
+      if (method !== "GET") {
+        // Status and headers only: no byte of the body is read.
+        resolve({ status: res.statusCode ?? 0, headers, body: "", truncated: false });
+        res.destroy();
+        return;
+      }
       const chunks: Buffer[] = [];
       let size = 0;
       let truncated = false;
@@ -144,7 +155,7 @@ function once(url: URL, timeoutMs: number, maxBytes: number, extraHeaders: Recor
         const raw = Buffer.concat(chunks);
         // The raw bytes are kept only for a document (a PDF, an Office file): text callers read `body`.
         const bytes = DOCUMENT_TYPE.test(String(res.headers["content-type"] ?? "")) ? raw : undefined;
-        resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v ?? "")])), body: raw.toString("utf8"), bytes, truncated });
+        resolve({ status: res.statusCode ?? 0, headers, body: raw.toString("utf8"), bytes, truncated });
       };
       res.on("end", done);
       res.on("close", done);
@@ -174,6 +185,14 @@ export function publicFetcher(opts: { timeoutMs: number; maxBytes: number; maxRe
 }
 
 /**
+ * KAN-133: the draft link check's fetcher. Any public http(s) host, the same private-address guard on every hop, and
+ * no body read: `HEAD`, or `GET_HEADERS` (a GET closed as soon as its headers arrive) for a server that refuses HEAD.
+ */
+export function linkFetcher(opts: { timeoutMs: number; maxRedirects: number }, method: Exclude<FetchMethod, "GET">): PageFetcher {
+  return hostFetcher(() => true, { ...opts, maxBytes: 0 }, ["http:", "https:"], {}, method);
+}
+
+/**
  * v3: the same guarded fetcher for the editorial crew's documentation allowlist (https only; a domain or its
  * subdomains). Every hop, redirects included, is re-checked; DNS is resolved inside the socket and private ranges refused.
  */
@@ -191,8 +210,8 @@ export function headerFetcher(domains: string[], opts: { timeoutMs: number; maxB
   return (url: string, headers: Record<string, string>) => hostFetcher((h) => allow.some((d) => h === d || h.endsWith(`.${d}`)), opts, protocols, headers)(url);
 }
 
-function hostFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: number; maxBytes: number; maxRedirects: number }, protocols = ["http:", "https:"], headers: Record<string, string> = {}): PageFetcher {
-  const hops = hopFetcher(allowed, opts, protocols, headers);
+function hostFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: number; maxBytes: number; maxRedirects: number }, protocols = ["http:", "https:"], headers: Record<string, string> = {}, method: FetchMethod = "GET"): PageFetcher {
+  const hops = hopFetcher(allowed, opts, protocols, headers, method);
   return async (start: string) => {
     const t0 = performance.now();
     const r = await hops(start);
@@ -200,7 +219,7 @@ function hostFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: numb
   };
 }
 
-function hopFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: number; maxBytes: number; maxRedirects: number }, protocols: string[], headers: Record<string, string>): PageFetcher {
+function hopFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: number; maxBytes: number; maxRedirects: number }, protocols: string[], headers: Record<string, string>, method: FetchMethod): PageFetcher {
   return async (start: string) => {
     const redirects: FetchResult["redirects"] = [];
     let current = new URL(start);
@@ -213,7 +232,7 @@ function hopFetcher(allowed: (host: string) => boolean, opts: { timeoutMs: numbe
       }
       let res;
       try {
-        res = await once(current, opts.timeoutMs, opts.maxBytes, headers);
+        res = await once(current, opts.timeoutMs, opts.maxBytes, headers, method);
       } catch (e) {
         return { url: start, finalUrl: current.href, status: 0, headers: {}, body: "", redirects, truncated: false, error: (e as { code?: string }).code === "EBLOCKED" ? (e as Error).message : `Request failed: ${(e as Error).message}`.slice(0, 200) };
       }
