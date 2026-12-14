@@ -136,8 +136,11 @@ describe("lifecycle transitions and derivation (pure)", () => {
   it("allow the documented moves, keep the ends final and explain a refused move in words", () => {
     expect(lc.canTransition("publication", "scheduled", "publishing")).toBe(true);
     expect(lc.canTransition("publication", "publishing", "published")).toBe(true);
-    for (const to of lc.PUBLICATION_STATES.filter((s) => s !== "published")) expect(lc.canTransition("publication", "published", to)).toBe(false);
-    for (const to of lc.TOPIC_STATES.filter((s) => s !== "completed")) expect(lc.canTransition("topic", "completed", to)).toBe(false);
+    for (const to of lc.PUBLICATION_STATES.filter((s) => s !== "published" && s !== "cancelled")) expect(lc.canTransition("publication", "published", to)).toBe(false);
+    for (const to of lc.TOPIC_STATES.filter((s) => s !== "completed" && s !== "in_progress")) expect(lc.canTransition("topic", "completed", to)).toBe(false);
+    // D-291: unpublishing in the post editor is the one way back from the ends.
+    expect(lc.canTransition("topic", "completed", "in_progress")).toBe(true);
+    expect(lc.TRANSITIONS.publication.published).toEqual(["cancelled"]);
     expect(lc.canTransition("publication", "not_scheduled", "published")).toBe(false); // never live without publishing
     expect(lc.canTransition("draft", "not_started", "approved")).toBe(false);
     expect(() => lc.assertTransition("publication", "published", "scheduled", "Schedule")).toThrow(lc.LifecycleError);
@@ -178,6 +181,27 @@ describe("lifecycle transitions and derivation (pure)", () => {
 });
 
 // --- Migration -------------------------------------------------------------------------------------------------------
+
+describe("migration 0094 (D-291)", () => {
+  it("sends the item unpublished before the fix back to Validated, and leaves a live one alone", async () => {
+    const text = fs.readFileSync(path.resolve(migrationsDir(), "0094_unpublished_back_to_validated.sql"), "utf8");
+    const run = async (calendarId: string) => {
+      for (const stmt of text.replaceAll("3985513c-4fcb-4db5-8a53-aa929408f5a6", calendarId).split("--> statement-breakpoint")) await db.execute(sql.raw(stmt));
+    };
+    const { id, postId } = await readyItem();
+    await posts.publishPost(ADMIN, postId, {}, {}, NOW);
+    await run(id); // still live: nothing changes
+    expect(await item(id)).toMatchObject({ status: "published", pipeline_state: "published" });
+    await db.execute(sql`update post set status = 'draft' where id = ${postId}`); // unpublished before the hook existed
+    await run(id);
+    expect(await item(id)).toMatchObject({ status: "in_review", pipeline_state: "content_validated", schedule_origin: "person" });
+    expect(await attempts(id)).toMatchObject([{ status: "published", error_type: "unpublished" }]);
+    await pipeline.editorialTick(NOW);
+    expect(await stored(id)).toMatchObject({ topic: "in_progress", publication: "cancelled" });
+    await schedule(postId);
+    expect((await stored(id)).publication).toBe("scheduled");
+  });
+});
 
 describe("migration 0078 backfill", () => {
   it("gives existing items the states the code derives, and keeps an admin's Schedule as their approval", async () => {
@@ -540,6 +564,30 @@ describe("duplicate prevention", () => {
     expect(await stored(id)).toMatchObject({ publication: "published", topic: "completed" });
     await expect(publication.approvePublication(id, ADMIN)).rejects.toBeInstanceOf(lc.LifecycleError);
     await expect(publication.cancelPublication(id, ADMIN, null)).rejects.toBeInstanceOf(lc.LifecycleError);
+  });
+
+  it("unpublishing in the post editor sends the item back to Validated; scheduling it again works as usual (D-291)", async () => {
+    const { id, postId } = await readyItem();
+    await posts.publishPost(ADMIN, postId, {}, {}, NOW);
+    expect(await item(id)).toMatchObject({ status: "published", pipeline_state: "published" });
+    await posts.updatePost(ADMIN, postId, { status: "draft" }, { reason: "unpublish" });
+    expect(await item(id)).toMatchObject({ status: "in_review", pipeline_state: "content_validated", schedule_origin: "person" });
+    expect((await item(id)).pipeline_note).toBe("Unpublished by admin@example.com in the post editor. Approve or schedule it again to publish it.");
+    const [row] = rowsOf<{ published_at: string | null }>(await db.execute(sql`select published_at from seo_editorial_calendar where id = ${id}`));
+    expect(row!.published_at).toBeNull();
+    expect(await stored(id)).toMatchObject({ topic: "in_progress", publication: "cancelled" });
+    expect(await audits("seo.calendar.unpublished")).toMatchObject([{ target: id }]);
+    // A later save of the draft changes nothing more; scheduling it again is a person's new decision.
+    await posts.updatePost(ADMIN, postId, { title: "Debugging Kubernetes DNS timeouts in EKS" });
+    expect(await audits("seo.calendar.unpublished")).toHaveLength(1);
+    expect(await attempts(id)).toMatchObject([{ status: "published", error_type: "unpublished" }]);
+    await schedule(postId);
+    expect((await stored(id)).publication).toBe("scheduled");
+    // It publishes again: a second published attempt, the first kept as history.
+    await posts.publishDuePosts(DUE);
+    expect((await post(postId)).status).toBe("published");
+    expect(await attempts(id)).toMatchObject([{ status: "published", error_type: "unpublished" }, { status: "published", error_type: null }]);
+    expect(await item(id)).toMatchObject({ status: "published", pipeline_state: "published" });
   });
 });
 

@@ -186,7 +186,7 @@ export async function publicationEligibility(
         (select count(*)::int from media_generation_job j where j.post_id = c.post_id and j.purpose = 'featured' and j.status in ('pending', 'queued', 'running', 'reviewing')) as active_cover,
         (select sp.id::text from seo_publications sp where sp.calendar_id = c.id and sp.status in ('pending', 'claimed')
           and (${opts.publicationId ?? null}::uuid is null or sp.id <> ${opts.publicationId ?? null}::uuid) limit 1) as other_publication,
-        (select count(*)::int from seo_publications sp where sp.post_id = c.post_id and sp.status = 'published') as published_elsewhere
+        (select count(*)::int from seo_publications sp where sp.post_id = c.post_id and sp.status = 'published' and sp.error_type is distinct from 'unpublished') as published_elsewhere
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
   );
   if (!item) {
