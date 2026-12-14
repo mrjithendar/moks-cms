@@ -813,3 +813,24 @@ async def test_the_lab_checks_marked_commands_and_a_failed_one_is_an_error_flag_
     assert 'verify="sandbox"' not in saved["body_mdx"]  # the fence attributes are removed once the lab has run
     errors = [f for f in saved["fact_check_flags"] if f["severity"] == "error"]
     assert len(errors) == 1 and errors[0]["claim"] == "openssl x509 --bad" and "unknown option --bad" in errors[0]["reason"]
+
+
+def test_a_focus_keyword_missing_from_the_text_falls_back_to_a_brief_keyword_the_article_uses() -> None:
+    # BuildKit (2026-12-14): a person's title (D-280) cannot carry the writer's keyword, so the draft failed twice.
+    out = writer_output(focus_keyword="vault rotation")
+    brief = {"collection": "blog", "targetKeyword": "vault rotation", "secondaryKeywords": ["cert-manager"]}
+    doc, problems = check_document(out, brief, stored_brief(), site_url=SITE, research_id=None)
+    assert not any(p.startswith("focus_keyword") for p in problems)
+    assert doc["focus_keyword"] == "cert-manager"  # in the writer's title
+    assert any("“vault rotation” is not in the title or the article" in f["claim"] for f in doc["fact_check_flags"])
+    # No keyword of the brief in the text: still a problem.
+    _, problems = check_document(out, {"collection": "blog", "targetKeyword": "vault rotation"}, stored_brief(), site_url=SITE, research_id=None)
+    assert "focus_keyword: “vault rotation” appears in neither the title nor the article" in " | ".join(problems)
+
+
+def test_a_fixed_title_without_the_keyword_tells_the_writer_to_use_it_in_the_opening() -> None:
+    brief = {"title": "Testing a multi-arch container image locally", "titleFixed": True, "targetKeyword": "test multi-arch docker image locally", "collection": "blog"}
+    notes = writer_input(brief, stored_brief(), []).notes
+    assert "“test multi-arch docker image locally” is not in the title" in notes and "first paragraph" in notes
+    with_kw = {**brief, "title": "How to test multi-arch docker image locally"}
+    assert "is not in the title" not in writer_input(with_kw, stored_brief(), []).notes

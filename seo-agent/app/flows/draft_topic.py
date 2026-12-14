@@ -117,6 +117,10 @@ def writer_input(
     if brief.get("titleFixed"):
         # D-280: a person's title is kept as written; check_document enforces it whatever the writer returns.
         notes.append(f"The title is the author's own and is kept exactly as written: “{one_line(brief.get('title'), 300)}”. Return it unchanged as the title. If you would suggest a different one, add it as an editor_note in needs_fact_check.")
+        target = one_line(brief.get("targetKeyword") or brief.get("primaryKeyword"), 100)
+        if target and target.lower() not in one_line(brief.get("title")).lower():
+            # The title cannot carry the keyword, so the article must: the draft check wants it word for word in one or the other.
+            notes.append(f"The target keyword “{target}” is not in the title, which cannot change, so write it word for word (same words, same order) in the article's first paragraph.")
     if brief.get("notes"):
         notes.append(one_line(brief["notes"], 1500))
     conflicts = [c for c in research.get("conflicts") or [] if isinstance(c, dict)]
@@ -187,6 +191,17 @@ def suggested_title_flag(title: str) -> dict[str, str]:
     return {"claim": f"Suggested title: {one_line(title, 300)}", "kind": "editor_note", "reason": FACT_CHECK_REASONS["editor_note"], "severity": "warning"}
 
 
+def keyword_in(keyword: str, title: str, body: str) -> bool:
+    """Whether a keyword appears word for word (case ignored) in the title or the article."""
+    k = keyword.lower()
+    return k in title.lower() or k in body.lower()
+
+
+def switched_keyword_flag(chosen: str, used: str) -> dict[str, str]:
+    """The writer's focus keyword was not in the title or the article, so another keyword of the brief that is became it."""
+    return {"claim": f"Focus keyword: “{one_line(chosen, 100)}” is not in the title or the article, so “{one_line(used, 100)}” (also a keyword of this topic, and in the text) is used instead", "kind": "editor_note", "reason": FACT_CHECK_REASONS["editor_note"], "severity": "warning"}
+
+
 def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[str, Any], *, site_url: str, research_id: str | None) -> tuple[dict[str, Any], list[str]]:
     """The draft's document from the writer's structured output, and the problems that block it (deterministic).
 
@@ -194,6 +209,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     text from the SEO title and meta description, the excerpt from the meta description, the canonical URL from the site
     address, and the schema.org type from the content type."""
     problems: list[str] = []
+    switched = ""
     collection = str(brief.get("collection") or ("news" if brief.get("kind") == "news" else "blog"))
     title = one_line(out.title)
     # D-280 (KAN-118): a person's title (brief.titleFixed) is never reworded: the article keeps it as written and the
@@ -223,8 +239,16 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     body = str(out.body_mdx or "").strip()
     if not body:
         problems.append("body_mdx: empty")
-    elif focus and focus.lower() not in body.lower() and focus.lower() not in title.lower():
-        problems.append(f"focus_keyword: “{focus}” appears in neither the title nor the article")
+    elif focus and not keyword_in(focus, title, body):
+        # A brief's other keyword the article does use is kept as the focus keyword (noted for the editor) rather than
+        # failing the draft: with a person's title (D-280) the title can no longer be changed to carry the writer's choice.
+        others = [one_line(k, 100) for k in [brief.get("targetKeyword"), brief.get("primaryKeyword"), *(brief.get("secondaryKeywords") or [])] if isinstance(k, str) and k.strip()]
+        found = next((k for k in others if len(k) <= FOCUS_MAX and keyword_in(k, title, body)), "")
+        if found:
+            switched = focus
+            focus = found
+        else:
+            problems.append(f"focus_keyword: “{focus}” appears in neither the title nor the article")
     excerpt = one_line(out.excerpt)
     if not DESCRIPTION[0] <= len(excerpt) <= DESCRIPTION[1]:
         excerpt = meta
@@ -267,7 +291,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         "tags": out.tags,
         "source_references": refs,
         "sources": refs,  # the web app's validator: an external link not among these is flagged
-        "fact_check_flags": ([suggested_title_flag(suggested)] if suggested else []) + fact_check_flags(out.needs_fact_check),
+        "fact_check_flags": ([suggested_title_flag(suggested)] if suggested else []) + ([switched_keyword_flag(switched, focus)] if switched else []) + fact_check_flags(out.needs_fact_check),
         "topic": {
             "original": original,
             "improved": {
