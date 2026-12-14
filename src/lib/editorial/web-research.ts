@@ -124,6 +124,18 @@ export function officialFrom(results: SearchResult[]): SearchResult | null {
   return results.find((r) => !neverOfficial(r.domain)) ?? null;
 }
 
+/**
+ * Whether a result is about the name at all: its title, description or address contains the name's first word
+ * (letters and digits only, case ignored). 2026-12-14: "KWOK" was confirmed as american-pinball.com ("News – American
+ * Pinball"), a shop both engines rank for the bare word. An empty name checks nothing.
+ */
+export function mentions(r: SearchResult, name: string): boolean {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const word = norm(name.trim().split(/\s+/)[0] ?? "");
+  if (!word) return true;
+  return [r.title, r.description, r.url, r.domain].some((t) => norm(t ?? "").includes(word));
+}
+
 /** How many of each engine's top results are compared when confirming an official site. */
 const OFFICIAL_TOP = 5;
 
@@ -131,11 +143,13 @@ const OFFICIAL_TOP = 5;
  * A vendor's official site from two engines: the first candidate (in either engine's top results, skipping sites that
  * are never official) whose site both engines show. When only one engine has usable results, its first candidate.
  */
-export function officialFromBoth(google: SearchResult[], bing: SearchResult[]): SearchResult | null {
-  const top = (rs: SearchResult[]) => rs.filter((r) => !neverOfficial(r.domain)).slice(0, OFFICIAL_TOP);
+export function officialFromBoth(google: SearchResult[], bing: SearchResult[], name = ""): SearchResult | null {
+  const usable = (rs: SearchResult[]) => rs.filter((r) => !neverOfficial(r.domain));
+  const top = (rs: SearchResult[]) => usable(rs).filter((r) => mentions(r, name)).slice(0, OFFICIAL_TOP);
   const g = top(google);
   const b = top(bing);
-  if (!g.length || !b.length) return g[0] ?? b[0] ?? null;
+  // One engine with no usable results at all: the other's first candidate (that is about the name).
+  if (!usable(google).length || !usable(bing).length) return g[0] ?? b[0] ?? null;
   const gSites = new Set(g.map((r) => siteOf(r.domain)));
   return b.find((r) => gSites.has(siteOf(r.domain))) ?? null;
 }
@@ -236,7 +250,7 @@ export async function webSearchCallback(body: unknown, deps: WebResearchDeps = {
 export async function officialSiteCallback(body: unknown, deps: WebResearchDeps = {}) {
   const b = parse(officialBody, body);
   const r = await search(b.runId, b.name, "official", deps);
-  const top = officialFromBoth(r.google, r.bing);
+  const top = officialFromBoth(r.google, r.bing, b.name);
   const site = top ? siteOf(top.domain) : null;
   await r.record({ officialSite: site, name: b.name });
   return site
