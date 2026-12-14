@@ -987,7 +987,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.get("/internal/lab/settings", dependencies=[Depends(auth)])
     async def internal_lab_settings(request: Request) -> dict[str, Any]:
-        """Settings → AI & SEO → Lab (D-264, KAN-108): the lab's tools, packages, cache contents, emulators and the
+        """Settings → AI & SEO → Lab (D-265, KAN-108): the lab's tools, packages, cache contents, emulators and the
         settings in effect, each with where it is set. Read-only; the agent token only."""
         from .lab_settings import describe as describe_lab
 

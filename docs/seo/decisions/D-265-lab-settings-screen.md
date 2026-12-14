@@ -1,4 +1,4 @@
-## D-264 Settings → AI & SEO → Lab: what the lab can run, read-only (KAN-108, 2026-12-14)
+## D-265 Settings → AI & SEO → Lab: what the lab can run, read-only (KAN-108, 2026-12-14)
 
 - **Why.** Every lab setting is an environment variable or a file in Git, and no page showed what the lab can do. The
   owner approved a read-only screen first (2026-12-14): values stay in Git, and the page says where each is set.

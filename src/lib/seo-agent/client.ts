@@ -262,7 +262,7 @@ export const agentCatalogue = (deps?: AgentDeps) => call<AgentCatalogue>("GET", 
 export type LabCacheFile = { tool: string; version: string; arch: string; sha256: string; url: string; in_r2: boolean; on_volume: boolean };
 /** A lab setting in effect (seo-agent app/lab_settings.py). `set`: the deployment gives the key; null = worked out from others. */
 export type LabSettingRow = { key: string; label: string; value: string | number | boolean; unit: string; set: boolean | null; where: string; note: string };
-/** GET /internal/lab/settings (D-264, KAN-108): what the lab can do and the settings it runs with, read-only. */
+/** GET /internal/lab/settings (D-265, KAN-108): what the lab can do and the settings it runs with, read-only. */
 export type LabSettings = {
   configured: boolean;
   configmap: string;

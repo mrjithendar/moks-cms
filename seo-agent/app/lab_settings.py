@@ -1,4 +1,4 @@
-"""What the lab can do and the settings it runs with, read-only (D-264, KAN-108): GET /internal/lab/settings, for the
+"""What the lab can do and the settings it runs with, read-only (D-265, KAN-108): GET /internal/lab/settings, for the
 admin's Settings → AI & SEO → Lab section.
 
 Every value here stays in Git: the tool list (app/data/lab_tools.toml), the Python sets (lab/python-sets.toml), the npm

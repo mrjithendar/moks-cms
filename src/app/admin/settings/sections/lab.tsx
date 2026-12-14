@@ -190,7 +190,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
 }
 
 /**
- * Settings → AI & SEO → Lab (D-264, KAN-108): what the fact-check lab can run and the settings it runs with, from the
+ * Settings → AI & SEO → Lab (D-265, KAN-108): what the fact-check lab can run and the settings it runs with, from the
  * agent's GET /internal/lab/settings. Read-only: every value is in Git (the tool lists in seo-agent/, the environment in
  * the site repository's ConfigMap seo-agent-config), and each row says where.
  */

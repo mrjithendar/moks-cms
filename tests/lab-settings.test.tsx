@@ -5,7 +5,7 @@ import type { LabSettings } from "@/lib/seo-agent/client";
 vi.mock("server-only", () => ({}));
 
 /**
- * Settings → AI & SEO → Lab (D-264, KAN-108): the agent's GET /internal/lab/settings drawn read-only, each value with
+ * Settings → AI & SEO → Lab (D-265, KAN-108): the agent's GET /internal/lab/settings drawn read-only, each value with
  * where it is set. The client sends the agent token; the section shows the agent's answer or why there is none.
  */
 const { labSettings } = await import("@/lib/seo-agent/client");
