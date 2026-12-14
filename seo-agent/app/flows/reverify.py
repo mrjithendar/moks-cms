@@ -11,6 +11,11 @@ itself is never changed or unpublished. No model is called: the only cost is clu
               through the same lab endpoint as draft_topic_flow (its slots and limits apply), one after the other.
               POST /editorial/reverify/report with each command's outcome, then the next post, until none is handed out.
 
+Golden output (D-299, KAN-134): a command handed out with `expected` (its latest good output: the last passing lab
+recording, or the output an editor accepted since) has its stdout compared with it, exactly, or by similarity only when
+SEO_LAB_EXPECT_SIMILARITY is set (KAN-125's comparison, lab_markers.compare). A difference is `drift` on a passed command:
+a warning with the new output, never a break; the web app keeps the stored output until an editor accepts the new one.
+
 Outcomes per command: `passed` (exit 0), `broken` (it ran and failed), `unchecked` (the lab could not run it: refused,
 a missing tool, a read-only path, no emulator, no pod, no answer, or the lab is down). Only `broken` flags the post.
 The schedule `reverify-published-posts` (moks-cms migration 0094) starts it every hour; only one run goes at a time.
@@ -26,7 +31,9 @@ from typing import Any, ClassVar
 from crewai.flow import persist, start
 from pydantic import Field
 
+from ..execution.evidence import STDOUT_MAX
 from ..execution.lab import LabCommandRefused, LabUnavailable, missing_commands, read_only_failure
+from ..execution.lab_markers import Expectation, compare, first_difference
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import RunState, _In
@@ -71,6 +78,21 @@ def classify(res: dict[str, Any]) -> tuple[str, str]:
     return "broken", f"exit {rc}: {err}"
 
 
+def drift(expected: str | None, res: dict[str, Any], similarity: float | None) -> str | None:
+    """How a passing run's stdout differs from the command's golden output (D-299), in words; None when it matches or
+    there is no golden output. KAN-125's comparison: exact (trailing spaces and blank edge lines ignored), or similarity
+    when the owner set SEO_LAB_EXPECT_SIMILARITY."""
+    if expected is None:
+        return None
+    stdout = str(res.get("stdout") or "")
+    exp = Expectation("exact", expected)
+    matched, _how, ratio = compare(exp, stdout, similarity)
+    if matched:
+        return None
+    below = f" (similarity {ratio}, below the {similarity} set in SEO_LAB_EXPECT_SIMILARITY)" if ratio is not None else ""
+    return f"{first_difference(exp, stdout)}{below}"
+
+
 @persist(INSTANCE_ONLY)
 class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
     FLOW: ClassVar[str] = FLOW_NAME
@@ -87,7 +109,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
                     extra={"event": "reverify_lab_off"},
                 )
                 return
-            totals = {"passed": 0, "broken": 0, "unchecked": 0}
+            totals = {"passed": 0, "broken": 0, "unchecked": 0, "drift": 0}
             broken_posts: list[str] = []
             for _ in range(MAX_POSTS_PER_RUN):
                 nxt = await self.retry(partial(self.deps.web.reverify_next, {"runId": s.id}))
@@ -116,6 +138,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         )
         results: list[dict[str, Any]] = []
         down = ""
+        similarity = getattr(self.deps.settings, "lab_expect_similarity", None)
         for i, c in enumerate(commands, 1):
             mode, command = str(c.get("mode") or "sandbox"), str(c.get("command") or "")
             item = {"evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:2000], "exitCode": None}
@@ -137,20 +160,26 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
             else:
                 outcome, why = classify(res)
                 results.append({**item, "outcome": outcome, "reason": why, "exitCode": int(res.get("exit_code", 1))})
+                golden = c.get("expected")
+                if outcome == "passed" and (diff := drift(golden if isinstance(golden, str) else None, res, similarity)):
+                    # D-299: it works but prints something else than its last good output: a warning with the new output.
+                    results[-1].update({"drift": True, "driftReason": diff[:1000], "output": str(res.get("stdout") or "")[:STDOUT_MAX]})
             r = results[-1]
             first = command.strip().splitlines()[0][:120] if command.strip() else ""
-            said = {"passed": "still works", "broken": f"broke: {r['reason']}", "unchecked": f"was not checked: {r['reason']}"}[r["outcome"]]
+            said = {"passed": f"still works, but prints something else than its last good output: {r['driftReason']}" if r.get("drift") else "still works", "broken": f"broke: {r['reason']}", "unchecked": f"was not checked: {r['reason']}"}[r["outcome"]]
             log.log(
-                logging.WARNING if r["outcome"] == "broken" else logging.INFO,
+                logging.WARNING if r["outcome"] == "broken" or r.get("drift") else logging.INFO,
                 f"Command {i} of {len(commands)} ({mode}) `{first}` {said}",
                 extra={"event": "reverify_command", "post_id": post.get("id"), "outcome": r["outcome"], "exit_code": r["exitCode"]},
             )
         counts = {k: sum(1 for r in results if r["outcome"] == k) for k in ("passed", "broken", "unchecked")}
+        counts["drift"] = sum(1 for r in results if r.get("drift"))
         note = f"The lab did not run: {down}" if down else None
         await self.retry(partial(self.deps.web.reverify_report, {"runId": s.id, "postId": post["id"], "results": results, "note": note}))
         log.log(
-            logging.WARNING if counts["broken"] else logging.INFO,
+            logging.WARNING if counts["broken"] or counts["drift"] else logging.INFO,
             f"“{title}”: {counts['passed']} still work, {counts['broken']} broke, {counts['unchecked']} not checked"
+            + (f", {counts['drift']} print{'s' if counts['drift'] == 1 else ''} something else than {'its' if counts['drift'] == 1 else 'their'} last good output (a warning: an editor accepts the new output or fixes the article)" if counts["drift"] else "")
             + (
                 ". The live post is flagged in the Calendar's Needs attention and stays published as it is"
                 if counts["broken"]

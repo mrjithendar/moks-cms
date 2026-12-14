@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { EditorialSettings } from "@/lib/editorial/policy";
-import type { BrokenPost } from "@/lib/editorial/reverify";
+import type { BrokenPost, DriftPost } from "@/lib/editorial/reverify";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
 import { PauseAutomationButton } from "./PauseAutomationButton";
 
@@ -25,6 +25,8 @@ export type AttentionInput = {
   gitUndatedHref?: string;
   /** D-291: live posts whose lab-verified commands broke at the weekly re-verification (the post itself is unchanged). */
   reverifyBroken?: BrokenPost[];
+  /** D-299: live posts whose commands still pass but printed something else than their golden output (a warning). */
+  reverifyDrift?: DriftPost[];
   policyHref: string;
   stuckHref: string;
 };
@@ -112,6 +114,33 @@ export function attentionRows(a: AttentionInput): Row[] {
               </li>
             ))}
             {broken.length > shown.length && <li>…and {broken.length - shown.length} more.</li>}
+          </ul>
+        </details>
+      ),
+    });
+  }
+  const drift = a.reverifyDrift ?? [];
+  if (drift.length > 0) {
+    const shown = drift.slice(0, 10);
+    rows.push({
+      id: "reverify-drift",
+      tone: "warning",
+      text: (
+        <>
+          {drift.length} live {s(drift.length, "post has", "posts have")} commands that still work but printed something else than their last good lab output (weekly re-verification). Check the new output in the editor: accept it, or fix the article.
+        </>
+      ),
+      action: <Link className="font-medium underline" href={drift[0]!.href}>Open {drift.length === 1 ? "it" : "the first"}</Link>,
+      detail: (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Which</summary>
+          <ul className="mt-1 space-y-1 text-xs">
+            {shown.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">
+                <Link className="font-medium underline" href={i.href}>{i.title}</Link> · {i.drift} {s(i.drift, "command prints", "commands print")} something else{i.first ? `: ${i.first}` : ""}
+              </li>
+            ))}
+            {drift.length > shown.length && <li>…and {drift.length - shown.length} more.</li>}
           </ul>
         </details>
       ),
