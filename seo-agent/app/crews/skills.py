@@ -12,10 +12,11 @@ or the ML intent model's for the item's queries), the calendar item's source, th
 classifier's topics, the report's period.
 
 The Editorial crew's agents ("editorial.*", RETIRED_AGENTS) were removed with new_article_flow (D-197). Since D-284 its
-researcher and writer have successors (SUCCESSORS): the Editorial Researcher and Content Writer of
-content_research_agent_flow and draft_topic_flow get the skills that name "editorial.researcher" / "editorial.writer"
-(or "editorial.*"), and those flows send the editorial tags again (`editorial_tags`). The reviewer and SEO editor have
-no successor in those flows: skills that name only them stay valid in the web app but reach no run.
+agents have successors (SUCCESSORS): the Editorial Researcher and Content Writer of content_research_agent_flow and
+draft_topic_flow get the skills that name "editorial.researcher" / "editorial.writer" (or "editorial.*"), and those
+flows send the editorial tags again (`editorial_tags`). Since D-287 the reviewer's go to the Editorial Quality Reviewer
+(editorial_intelligence.quality_reviewer, editorial_quality_flow) and the SEO editor's to the SEO Strategist
+(editorial_intelligence.seo_strategist, seo_strategist_flow); a tagged skill still needs its tags on that run.
 
 Skills are passed to CrewAI already activated (INSTRUCTIONS level), so CrewAI renders their full text into the agent's
 system prompt, which ClaudeCrewLLM sends as the cached system block. That means no `load_skill` tool: it would sit
@@ -47,7 +48,13 @@ RETIRED_AGENTS: dict[str, tuple[str, ...]] = {"editorial": ("researcher", "write
 # D-284: the agent that does a retired agent's job now ("<crew>.<agent>" → the retired ref). A skill that names the
 # retired agent (or "editorial.*") applies to its successor, so the shipped and admin skills for the old crew work
 # without being moved or retagged.
-SUCCESSORS: dict[str, str] = {"editorial_intelligence.researcher": "editorial.researcher", "editorial_intelligence.writer": "editorial.writer"}
+# D-287 (KAN-135): the reviewer → the Editorial Quality Reviewer, the SEO editor → the SEO Strategist.
+SUCCESSORS: dict[str, str] = {
+    "editorial_intelligence.researcher": "editorial.researcher",
+    "editorial_intelligence.writer": "editorial.writer",
+    "editorial_intelligence.quality_reviewer": "editorial.reviewer",
+    "editorial_intelligence.seo_strategist": "editorial.seo_editor",
+}
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _BLOCK_RE = re.compile(r"</?\s*skill\b", re.I)

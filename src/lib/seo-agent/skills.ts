@@ -23,7 +23,7 @@ import type { Actor } from "../posts";
  */
 
 export const CREWS = {
-  editorial: "Editorial crew (retired in D-197; since D-284 skills for its researcher and writer go to the Editorial Researcher and Content Writer)",
+  editorial: "Editorial crew (retired in D-197; its skills go to the agents that do each job now: Editorial Researcher, Content Writer (D-284), Editorial Quality Reviewer and SEO Strategist (D-287))",
   optimization: "Optimization crew (existing articles)",
   promotion: "Promotion crew (posts and article ideas)",
   report: "Report crew (weekly and monthly briefing)",
