@@ -22,7 +22,7 @@ from pathlib import Path
 
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
-from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load
+from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
 from app.lab_packages import Packages, imports_in, mirror_env, missing_modules
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF
@@ -112,12 +112,7 @@ class Installer:
                 fb = self.cat.tool(fb_name)
                 if fb is None or not self._fetch(fb):
                     continue
-                target = self.dest / fb.name if fb.install == "cache" else Path(shutil.which(fb.name) or "")
-                link = self.dest / tool.name
-                self.dest.mkdir(parents=True, exist_ok=True)
-                link.unlink(missing_ok=True)
-                link.symlink_to(target)
-                self.fallbacks.append(f"{tool.name} → {fb.name} {fb.version}")
+                self.fallbacks.append(use_fallback(tool, fb, self.dest))
                 ready.append(name)
                 break
         return ready

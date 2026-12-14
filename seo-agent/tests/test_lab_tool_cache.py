@@ -87,8 +87,12 @@ def test_the_fake_list_loads(tmp_path: Path) -> None:
     [
         (('install = "cache"\nfallbacks', 'install = "web"\nfallbacks'), "install must be one of image, cache"),
         (('fallbacks = ["alttool"]', 'fallbacks = ["nothing"]'), "fallbacks nothing are not on the list"),
-        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "none"'), "compat must be drop-in"),
-        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"'), "compat must be one of drop-in, none"),
+        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "none"'), "compat must be drop-in or rewrite"),
+        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "swap"'), "compat must be one of drop-in, rewrite, none"),
+        (('fallbacks = ["alttool"]', 'compat = "rewrite"'), "compat = rewrite needs fallbacks"),
+        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\nrewrite_args = { alttool = ["x"] }'), "rewrite_args is only for compat = rewrite"),
+        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"\nrewrite_args = { other = ["x"] }'), "rewrite_args maps a fallback"),
+        (('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"\nrewrite_args = { alttool = "x" }'), "rewrite_args maps a fallback"),
     ],
 )
 def test_the_list_refuses_bad_install_fields(tmp_path: Path, change: tuple[str, str], message: str) -> None:
@@ -220,6 +224,40 @@ def test_a_tool_that_cannot_be_installed_falls_back_and_says_so(tmp_path: Path) 
     assert (rc, out.strip()) == (0, "alttool ran x")
     assert tries == ["faketool", "faketool", "alttool"]  # two tries, then the fallback
     assert report == {"installed": ["alttool 2.0.0"], "fallbacks": ["faketool → alttool 2.0.0"], "install_errors": ["faketool 1.0.0: cache answered 502"]}
+
+
+def test_a_rewrite_fallback_runs_with_its_own_name_and_args_and_says_so(tmp_path: Path) -> None:
+    # D-256: compat = rewrite, e.g. `k3s kubectl` for kubectl: the fallback's name plus fixed arguments, then the line's own.
+    p = tmp_path / "lab_tools.toml"
+    _cat(tmp_path)
+    p.write_text(p.read_text(encoding="utf-8").replace('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"\nrewrite_args = { alttool = ["sub", "--flag=a b"] }', 1), encoding="utf-8")
+    cat = load(p)
+    assert cat.tool("faketool").rewrite_args == {"alttool": ("sub", "--flag=a b")}  # type: ignore[union-attr]
+
+    def fetch(tool, arch, cache, dest):  # type: ignore[no-untyped-def]
+        if tool.name == "faketool":
+            raise RuntimeError("cache answered 502")
+        return fetch_from_cache(tool, arch, cache, dest, download=lambda u: ALT)
+
+    (tmp_path / "scratch").mkdir()
+    inst = Installer(cat, "http://cache", "amd64", tmp_path / "scratch" / "tools", fetch=fetch)
+    rc, out, _, report = run_sandbox("faketool x 'y z'", 20, "http://cache", scratch_root=str(tmp_path / "scratch"), installer=inst)
+    assert (rc, out.strip()) == (0, "alttool ran sub --flag=a b x y z")
+    assert report["fallbacks"] == ["faketool → alttool 2.0.0 (ran with alttool sub --flag=a b instead of faketool)"]
+
+
+def test_a_rewrite_fallback_without_args_only_swaps_the_name(tmp_path: Path) -> None:
+    from app.execution.lab_tools import use_fallback
+
+    p = tmp_path / "lab_tools.toml"
+    _cat(tmp_path)
+    p.write_text(p.read_text(encoding="utf-8").replace('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"', 1), encoding="utf-8")
+    cat = load(p)
+    dest = tmp_path / "tools"
+    line = use_fallback(cat.tool("faketool"), cat.tool("alttool"), dest)  # type: ignore[arg-type]
+    assert line == "faketool → alttool 2.0.0 (ran with alttool instead of faketool)"
+    script = (dest / "faketool").read_text(encoding="utf-8")
+    assert not (dest / "faketool").is_symlink() and f"exec {dest / 'alttool'} \"$@\"" in script
 
 
 def test_without_a_cache_nothing_is_installed(tmp_path: Path) -> None:

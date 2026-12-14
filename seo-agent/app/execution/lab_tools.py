@@ -46,8 +46,9 @@ _MODULE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ARCH_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 INSTALLS = ("image", "cache")
-# How safe it is to run a fallback in a tool's place: drop-in (same command line, e.g. tofu for terraform) or none.
-COMPATS = ("drop-in", "none")
+# How safe it is to run a fallback in a tool's place: drop-in (same command line, e.g. tofu for terraform), rewrite
+# (the fallback's own name, plus fixed arguments from `rewrite_args`, in front of the line's arguments) or none.
+COMPATS = ("drop-in", "rewrite", "none")
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,8 @@ class LabTool:
     install: str = "image"
     fallbacks: tuple[str, ...] = ()
     compat: str = "none"
+    # compat = "rewrite": fixed arguments each fallback gets before the command's own (fallback name → arguments).
+    rewrite_args: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # What the project calls each architecture in its file names (x86_64, aarch64, 64bit…); empty = amd64/arm64.
     arch_names: dict[str, str] = field(default_factory=dict)
     # A runtime that is a whole folder (a JDK, Python, Zig…), D-234: the archive is unpacked into the run's tools
@@ -172,15 +175,25 @@ def load(path: Path = CATALOGUE) -> Catalogue:
         compat = t.get("compat", "drop-in" if fallbacks else "none")
         if compat not in COMPATS:
             raise ValueError(f"{where}: compat must be one of {', '.join(COMPATS)}")
-        if fallbacks and compat != "drop-in":
-            raise ValueError(f"{where}: fallbacks are run in the tool's place, so compat must be drop-in")
+        if fallbacks and compat == "none":
+            raise ValueError(f"{where}: fallbacks are run in the tool's place, so compat must be drop-in or rewrite")
+        if compat == "rewrite" and not fallbacks:
+            raise ValueError(f"{where}: compat = rewrite needs fallbacks")
+        rewrite_args = t.get("rewrite_args", {})
+        if not isinstance(rewrite_args, dict) or not all(
+            f in fallbacks and isinstance(a, list) and all(isinstance(x, str) and x for x in a) for f, a in rewrite_args.items()
+        ):
+            raise ValueError(f"{where}: rewrite_args maps a fallback's name to the arguments it gets first, e.g. {{ k3s = [\"kubectl\"] }}")
+        if rewrite_args and compat != "rewrite":
+            raise ValueError(f"{where}: rewrite_args is only for compat = rewrite")
         arch_names = t.get("arch_names", {})
         if not isinstance(arch_names, dict) or not set(arch_names) <= set(ARCHES) or not all(isinstance(v, str) and _ARCH_NAME_RE.match(v) for v in arch_names.values()):
             raise ValueError(f"{where}: arch_names maps {' and '.join(ARCHES)} to the name the download uses, e.g. x86_64")
         tools.append(
             LabTool(
                 name=name, version=t["version"], check=t["check"], url=t["url"], sha256=dict(sha), member=member,
-                install=install, fallbacks=tuple(fallbacks), compat=compat, arch_names=dict(arch_names), bin=tuple(bins),
+                install=install, fallbacks=tuple(fallbacks), compat=compat,
+                rewrite_args={f: tuple(a) for f, a in rewrite_args.items()}, arch_names=dict(arch_names), bin=tuple(bins),
             )
         )
     names = {t.name for t in tools}
@@ -194,6 +207,27 @@ def load(path: Path = CATALOGUE) -> Catalogue:
 @cache
 def catalogue() -> Catalogue:
     return load()
+
+
+def use_fallback(tool: LabTool, fb: LabTool, dest: Path) -> str:
+    """Put fallback `fb` on PATH under `tool`'s name in a run's tools folder, and return the run report's line for it.
+
+    drop-in: a link to the fallback ("terraform → tofu 1.13.11"). rewrite: a small script that runs the fallback with
+    its fixed arguments in front of the command's own, and the line says so in words the writer's fact-check shows
+    ("aws → awslocal 0.22.2 (ran with awslocal instead of aws)")."""
+    target = dest / fb.name if fb.install == "cache" else Path(shutil.which(fb.name) or fb.name)
+    link = dest / tool.name
+    dest.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    line = f"{tool.name} → {fb.name} {fb.version}"
+    if tool.compat != "rewrite":
+        link.symlink_to(target)
+        return line
+    ran_with = [fb.name, *tool.rewrite_args.get(fb.name, ())]
+    argv = " ".join(shlex.quote(a) for a in (str(target), *ran_with[1:]))
+    link.write_text(f'#!/bin/sh\n# {tool.name} is not installed: run {fb.name} in its place (compat = rewrite)\nexec {argv} "$@"\n', encoding="utf-8")
+    link.chmod(0o755)
+    return f"{line} (ran with {' '.join(ran_with)} instead of {tool.name})"
 
 
 # --- Installing (Dockerfile.lab) ---------------------------------------------------------------------------------
