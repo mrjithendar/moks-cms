@@ -53,3 +53,18 @@ describe("changed-images", () => {
     expect(images()).toEqual({ website: false, crews: false, lab: false });
   });
 });
+
+describe("every file the lab image copies releases the lab image", () => {
+  // 2026-12-14: lab_build.py (the docker shim), lab_session.py, lab_markers.py and lab_qemu.py were copied by
+  // Dockerfile.lab but missing here, so #515's shim fix released no lab image. Read the Dockerfile so a new COPY is covered.
+  it("covers each COPY source of seo-agent/Dockerfile.lab", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sources = readFileSync("seo-agent/Dockerfile.lab", "utf8")
+      .split("\n")
+      .filter((l) => /^COPY\s/.test(l) && !/--from=/.test(l))
+      .flatMap((l) => l.replace(/^COPY\s+/, "").split(/\s+/).filter((w) => w && !w.startsWith("--")).slice(0, -1))
+      .map((src) => `seo-agent/${src.replace(/\*.*$/, "x.txt").replace(/\/$/, "/x")}`);
+    expect(sources.length).toBeGreaterThan(10);
+    for (const p of sources) expect(images(p).lab, p).toBe(true);
+  });
+});
