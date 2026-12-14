@@ -23,3 +23,8 @@
   `editorial.topic.to_validation`. One that started meanwhile is left and reported.
 - **Not changed.** Other producers that write the calendar directly (Keywords → Draft new article, Ask the Blog,
   Promotion, the automatic ideas) and D-217 linking; publication's "topic validated" requirement.
+- **Follow-up: a person can add a deleted topic again.** A deleted topic keeps its row and fingerprint so discovery
+  never finds it again (D-213), and that also refused a person's add of the same title (MCP or Calendar page). Now
+  `addManualTopic` sets aside a topic deleted for good (fingerprint `readded:<id>`, row kept, audit
+  `editorial.topic.readded`) and adds it fresh; one in the trash without an article is first deleted for good, as Topics
+  → Delete forever does. One in the trash with an article is refused: restore it there.

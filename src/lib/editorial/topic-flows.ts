@@ -474,10 +474,11 @@ export async function addManualTopic(
   const db = await getDb();
   const [{ topicFingerprint }, { isNearDuplicateTitle }] = await Promise.all([import("./x-api"), import("../seo-intel/editorial")]);
   const fp = topicFingerprint(input.title);
-  const [existing] = rowsOf<{ id: string; status: string; validation_status: string }>(await db.execute(sql`select id, status, validation_status from seo_topic_candidates where fingerprint = ${fp} limit 1`));
+  let [existing] = rowsOf<{ id: string; status: string; validation_status: string }>(await db.execute(sql`select id, status, validation_status from seo_topic_candidates where fingerprint = ${fp} limit 1`));
+  if (existing && (await readdable(db, existing, actor))) existing = undefined;
   if (existing) {
-    const where = existing.status === "scheduled" ? "on the calendar" : existing.validation_status === "invalid" ? "under Topics → Invalid" : `under Topics (${existing.status}, ${existing.validation_status})`;
-    throw new CallbackError(`This topic is already ${where}: edit it there.`, 409, "conflict");
+    const where = existing.status === "scheduled" ? "on the calendar" : existing.status === "trashed" ? "in Topics → Trash with its article: restore it there" : existing.validation_status === "invalid" ? "under Topics → Invalid" : `under Topics (${existing.status}, ${existing.validation_status})`;
+    throw new CallbackError(existing.status === "trashed" ? `This topic is already ${where}.` : `This topic is already ${where}: edit it there.`, 409, "conflict");
   }
   const manual: ManualRequest = {
     by: actor.label,
@@ -503,6 +504,31 @@ export async function addManualTopic(
   if (!row) throw new CallbackError("This topic was just added: look under Topics.", 409, "conflict");
   await audit({ id: actor.id, label: actor.label }, "editorial.topic.manual", row.id, { title: input.title, targetDate: input.targetDate ?? null, invalid: reason });
   return { candidateId: row.id, status: dup ? "rejected" : "new", validationStatus: dup ? "invalid" : "new", reason };
+}
+
+/**
+ * KAN-115: a person adds again a topic they deleted. A deleted topic keeps its row (and its title's fingerprint) so
+ * discovery never finds it again (D-213), and that also refused a person's own add ("already under Topics (deleted)").
+ * When a person adds it:
+ *   - deleted for good → the old row is set aside (its fingerprint becomes `readded:<id>`; the row and its history stay)
+ *     and the topic is added fresh;
+ *   - in the trash without an article (never drafted) → it is deleted for good first, as Topics → Delete forever does
+ *     (its calendar item too), then the same;
+ *   - in the trash with an article, or anything else → refused as before: restore it from the trash instead.
+ * Returns true when the title is free now.
+ */
+async function readdable(db: Db, t: { id: string; status: string }, actor: { id: string | null; label: string }): Promise<boolean> {
+  if (t.status === "trashed") {
+    const [l] = rowsOf<{ post_id: string | null }>(await db.execute(sql`select c.post_id from seo_topic_candidates x left join seo_editorial_calendar c on c.id = x.calendar_id where x.id = ${t.id}`));
+    if (l?.post_id) return false;
+    const { deleteTopicForever } = await import("./trash");
+    await deleteTopicForever(t.id, { id: actor.id ?? "", role: "admin", label: actor.label });
+    t.status = "deleted";
+  }
+  if (t.status !== "deleted") return false;
+  const done = rowsOf<{ id: string }>(await db.execute(sql`update seo_topic_candidates set fingerprint = ${`readded:${t.id}`}, updated_at = now() where id = ${t.id} and status = 'deleted' returning id`));
+  if (done.length) await audit({ id: actor.id, label: actor.label }, "editorial.topic.readded", t.id, {});
+  return done.length > 0;
 }
 
 /**

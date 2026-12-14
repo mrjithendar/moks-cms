@@ -103,7 +103,7 @@ export async function mcpCalendarList(q: URLSearchParams) {
 async function duplicateOf(title: string, exceptId?: string): Promise<{ kind: "calendar" | "post"; id: string; title: string } | null> {
   const db = await getDb();
   const want = normalTitle(title);
-  const items = rowsOf<{ id: string; title: string }>(await db.execute(sql`select id, title from seo_editorial_calendar where status <> 'dropped' order by created_at desc limit 3000`));
+  const items = rowsOf<{ id: string; title: string }>(await db.execute(sql`select id, title from seo_editorial_calendar where status <> 'dropped' and trashed_at is null order by created_at desc limit 3000`));
   const item = items.find((r) => r.id !== exceptId && normalTitle(r.title) === want);
   if (item) return { kind: "calendar", id: item.id, title: item.title };
   const posts = rowsOf<{ id: string; title: string }>(await db.execute(sql`select id, title from post where deleted_at is null order by created_at desc limit 5000`));
