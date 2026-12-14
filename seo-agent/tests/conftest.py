@@ -380,16 +380,26 @@ class FakeWebApp:
         self.calendar_calls.append(("add", body))
         if any(i["title"].lower() == body["title"].lower() for i in items):
             raise WebAppError(409, f'This topic is already on the calendar: "{body["title"]}".', "conflict")
-        item = {"id": f"{len(items):08d}-0000-4000-8000-000000000000", "title": body["title"], "status": "approved", "phase": "unscheduled", "planned_date": None, "primary_keyword": body.get("primaryKeyword"), "notes": body.get("notes", ""), "draft": "none"}
-        items.append(item)
-        return {"created": True, "item": item}
+        # KAN-115: the topic is validated before it reaches the calendar; the answer is the topic and the run.
+        topics = self.__dict__.setdefault("topics", [])
+        if any(t["title"].lower() == body["title"].lower() for t in topics):
+            raise WebAppError(409, f'This topic is already under Topics: "{body["title"]}".', "conflict")
+        topic = {"id": f"{len(topics):08d}-0000-4000-8000-00000000000a", "title": body["title"], "validation": "validating", "reason": None, "primary_keyword": body.get("primaryKeyword"), "notes": body.get("notes", ""), "category": body.get("category")}
+        topics.append(topic)
+        return {"created": True, "topic": topic, "run_id": f"run-{len(topics)}", "note": "Added and being validated."}
 
     async def calendar_update(self, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
         items = self._calendar()
         self.calendar_calls.append(("update", {"id": item_id, **body}))
         item = next((i for i in items if i["id"] == item_id), None)
         if item is None:
-            raise WebAppError(404, "Calendar item not found.", "not_found")
+            topic = next((t for t in self.__dict__.get("topics", []) if t["id"] == item_id), None)
+            if topic is None:
+                raise WebAppError(404, "Calendar item not found.", "not_found")
+            for src, dst in (("title", "title"), ("primaryKeyword", "primary_keyword"), ("notes", "notes"), ("category", "category")):
+                if src in body:
+                    topic[dst] = body[src]
+            return {"updated": True, "changed": sorted(k for k in body if k != "actor"), "topic": topic}
         for src, dst in (("title", "title"), ("primaryKeyword", "primary_keyword"), ("notes", "notes"), ("category", "category")):
             if src in body:
                 item[dst] = body[src]

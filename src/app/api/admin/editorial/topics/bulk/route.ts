@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { getDb } from "@/db";
+import { linkedValidatable, returnLinkedForValidation } from "@/lib/editorial/calendar-topics";
 import { decideTopic } from "@/lib/editorial/ranking";
 import { deleteTopic, readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
 import { AgentError, kickoff, type FlowName } from "@/lib/seo-agent/client";
@@ -11,8 +13,9 @@ const PER_RUN = 20;
 
 /** Which selected topics each bulk action applies to; the rest are skipped and counted. */
 const APPLIES: Record<"validate" | "reject" | "delete" | "schedule", (t: TopicRow) => boolean> = {
-  // Not valid yet, or invalid (a rejected invalid topic is restored first, like Edit → Save and validate again).
-  validate: (t) => (t.status === "new" && t.validationStatus !== "valid") || (t.status === "rejected" && t.validationStatus === "invalid"),
+  // Not valid yet, or invalid (a rejected invalid topic is restored first, like Edit → Save and validate again), or a
+  // calendar topic that was never validated and whose item never started (KAN-115: it goes back to validation first).
+  validate: (t) => (t.status === "new" && t.validationStatus !== "valid") || (t.status === "rejected" && t.validationStatus === "invalid") || linkedValidatable(t),
   reject: (t) => t.status === "new",
   delete: (t) => t.stage !== "trashed", // D-220: to the trash, published ones too
   schedule: (t) => t.status === "new" && t.validationStatus === "valid" && !t.calendarId,
@@ -28,7 +31,7 @@ export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, wi
   const b = parse(z.object({ action: z.enum(["validate", "reject", "delete", "schedule"]), ids: z.array(z.string().uuid()).min(1).max(100) }), ctx.body ?? {});
   const ids = [...new Set(b.ids)];
   const { rows } = await readTopics({ ids });
-  const picked = rows.filter(APPLIES[b.action]);
+  let picked = rows.filter(APPLIES[b.action]);
   const skipped = ids.length - picked.length;
   const actor = { id: ctx.actor.id, label: ctx.actor.label };
   const failed: string[] = [];
@@ -48,8 +51,16 @@ export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, wi
     return json({ done, skipped, failed });
   }
 
-  if (!picked.length) throw new SeoApiError(b.action === "schedule" ? "None of the selected topics is valid and off the calendar: only those can be scheduled." : "None of the selected topics can be validated (only topics not valid yet, or invalid ones).", 409, "nothing_to_do");
+  if (!picked.length) throw new SeoApiError(b.action === "schedule" ? "None of the selected topics is valid and off the calendar: only those can be scheduled." : "None of the selected topics can be validated (only topics not valid yet, invalid ones, or calendar topics not validated whose draft has not started).", 409, "nothing_to_do");
   if (b.action === "validate") for (const t of picked.filter((x) => x.status === "rejected")) await decideTopic(t.id, "restore", "", actor);
+  if (b.action === "validate" && picked.some((t) => t.status === "scheduled")) {
+    // KAN-115: calendar topics go back to Topics first; one that started meanwhile is left and reported.
+    const back = await returnLinkedForValidation(picked.filter((t) => t.status === "scheduled").map((t) => t.id), actor, await getDb());
+    const left = new Set(back.skipped.map((x) => x.id));
+    for (const t of picked.filter((x) => left.has(x.id))) failed.push(`${t.improvedTitle || t.title}: ${back.skipped.find((x) => x.id === t.id)!.reason}`);
+    picked = picked.filter((t) => !left.has(t.id));
+    if (!picked.length) throw new SeoApiError(`None of the selected topics can be validated: ${failed.join("; ")}`, 409, "nothing_to_do");
+  }
   const flow: FlowName = b.action === "validate" ? "validate_calendar_topic_flow" : "schedule_topic_flow";
   const runIds: string[] = [];
   for (let i = 0; i < picked.length; i += PER_RUN) {

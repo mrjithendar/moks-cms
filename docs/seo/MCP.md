@@ -89,8 +89,8 @@ site pod, Kong spreading calls over them) each limit counts per pod. The site sh
 | `reject_draft(draft_id, reason)` | seo:review:reject | closes a draft (reversible: regenerate) |
 | `add_review_note(draft_id, note)` | seo:review:reject | a note shown in the web diff view |
 | `list_calendar(date_from?, date_to?, status?, limit?)` | seo:read | the content calendar: items planned in a date range plus the unscheduled topics, or every item with one status; titles and notes untrusted |
-| `add_calendar_topic(title, primary_keyword?, category?, notes?)` | seo:flows | adds a topic **without a date** (it appears under Unscheduled; nothing is drafted). Refused when a calendar item or a post has the same title |
-| `update_calendar_topic(item_id, title?, primary_keyword?, category?, notes?)` | seo:flows | edits the text of an item that is not published. No date, draft, post, owner or delete |
+| `add_calendar_topic(title, primary_keyword?, category?, notes?)` | seo:flows | adds a topic **without a date**, validated first like the Calendar page's Add an item (D-278): valid → on the calendar at the next free slot and drafted; invalid → Topics → Invalid. Answers with the topic and the validation run. Refused when a calendar item, a post or a topic has the same title |
+| `update_calendar_topic(item_id, title?, primary_keyword?, category?, notes?)` | seo:flows | edits the text of an item that is not published, or of a topic `add_calendar_topic` added that is not on the calendar yet (its topic id). No date, draft, post, owner or delete |
 
 | `list_posts(status?, type?, search?, limit?)` | content:read | posts newest saved first: path, title (untrusted), status, version, `editable_over_mcp`, `admin_url`; no bodies |
 | `get_post(post_id? \| path?)` | content:read | one post: metadata, status, version, body (untrusted, up to 120k characters), its AI draft's flags incl. resolved ones, `not_editable_because`, `admin_url` |

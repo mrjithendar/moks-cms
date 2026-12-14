@@ -12,13 +12,14 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}
 
 const { handleCallback } = await import("@/lib/seo-agent/internal-server");
 const { saveSeoSettings } = await import("@/lib/seo-intel/settings");
-const { normalTitle, mcpFingerprint } = await import("@/lib/seo-agent/callbacks-calendar");
+const { normalTitle } = await import("@/lib/seo-agent/callbacks-calendar");
+const cal = await import("@/lib/seo-intel/calendar");
 
 /**
  * The content calendar as the admin MCP server reaches it (src/lib/seo-agent/callbacks-calendar.ts; the tools are in
  * seo-agent/app/mcp/calendar_tools.py and tested in seo-agent/tests/test_mcp.py). What matters here: a topic is added
- * without a date and nothing is drafted, a duplicate is refused, a date cannot be sent, and every write is audit-logged
- * with the MCP client as the actor.
+ * without a date and validated before it reaches the calendar (KAN-115, tests/topic-linked-validation.test.ts), a
+ * duplicate is refused, a date cannot be sent, and every write is audit-logged with the MCP client as the actor.
  */
 const CB_TOKEN = "c".repeat(40);
 const env = { ...process.env };
@@ -43,19 +44,15 @@ describe("MCP calendar callbacks", () => {
     expect((await handleCallback("POST", "/internal/seo-agent/mcp-calendar", "Bearer wrong", { title: "A topic here", actor: "mcp:x" }, { SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
   });
 
-  it("adds a topic without a date, drafts nothing, and lists it under unscheduled", async () => {
+  it("adds a topic without a date as a topic to validate: no calendar item, no draft", async () => {
     const res = await cb("POST", "/mcp-calendar", { title: "Kong Gateway on Minikube", primaryKeyword: "kong gateway minikube", notes: "Compare with Traefik.", actor: "mcp:claude" });
     expect(res.status).toBe(200);
-    const added = res.body as { created: boolean; item: Item };
+    const added = res.body as { created: boolean; topic: { id: string; title: string; validation: string; primary_keyword: string; notes: string } };
     expect(added.created).toBe(true);
-    expect(added.item).toMatchObject({ title: "Kong Gateway on Minikube", phase: "unscheduled", planned_date: null, primary_keyword: "kong gateway minikube", notes: "Compare with Traefik." });
-    const [row] = rowsOf<{ target_date: string | null; post_id: string | null; fingerprint: string }>(await db.execute(sql`select target_date, post_id, fingerprint from seo_editorial_calendar where id = ${added.item.id}`));
-    expect(row).toMatchObject({ target_date: null, post_id: null, fingerprint: mcpFingerprint("Kong Gateway on Minikube") });
+    expect(added.topic).toMatchObject({ title: "Kong Gateway on Minikube", validation: "validating", primary_keyword: "kong gateway minikube", notes: "Compare with Traefik." });
+    expect(rowsOf(await db.execute(sql`select id from seo_editorial_calendar`))).toHaveLength(0);
     expect(rowsOf(await db.execute(sql`select id from seo_drafts`))).toHaveLength(0); // no draft, no LLM work
-    const list = (await cb("GET", "/mcp-calendar?from=2026-12-01&to=2026-12-31")).body as { total: number; unscheduled: number; items: Item[] };
-    expect(list.items.map((i) => i.id)).toContain(added.item.id);
-    expect(list.unscheduled).toBeGreaterThanOrEqual(1);
-    const audit = (await db.select().from(schema.auditLog)).filter((l) => l.action === "seo.calendar.create");
+    const audit = (await db.select().from(schema.auditLog)).filter((l) => l.action === "seo.topic.create");
     expect(audit).toHaveLength(1);
     expect(JSON.stringify(audit[0])).toContain("mcp");
   });
@@ -70,12 +67,12 @@ describe("MCP calendar callbacks", () => {
     ]) {
       expect((await cb("POST", "/mcp-calendar", body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect(rowsOf(await db.execute(sql`select id from seo_editorial_calendar`))).toHaveLength(0);
+    expect(rowsOf(await db.execute(sql`select id from seo_topic_candidates`))).toHaveLength(0);
   });
 
   it("refuses a topic that is already on the calendar or already a post, whatever the punctuation or case", async () => {
     expect(normalTitle("  Kong-Gateway: on  MINIKUBE! ")).toBe("kong gateway on minikube");
-    expect((await cb("POST", "/mcp-calendar", { title: "Kong Gateway on Minikube", actor: "mcp:x" })).status).toBe(200);
+    await cal.createItem({ title: "Kong Gateway on Minikube" });
     const again = await cb("POST", "/mcp-calendar", { title: "kong gateway: on minikube", actor: "mcp:x" });
     expect(again.status).toBe(409);
     expect(JSON.stringify(again.body)).toContain("already on the calendar");
@@ -84,11 +81,11 @@ describe("MCP calendar callbacks", () => {
     const same = await cb("POST", "/mcp-calendar", { title: p!.title.toUpperCase(), actor: "mcp:x" });
     expect(same.status).toBe(409);
     expect(JSON.stringify(same.body)).toContain("post with this title");
-    expect(rowsOf(await db.execute(sql`select id from seo_editorial_calendar`))).toHaveLength(1);
+    expect(rowsOf(await db.execute(sql`select id from seo_topic_candidates`))).toHaveLength(0);
   });
 
   it("edits a topic's text only, and never its date, post or status", async () => {
-    const added = ((await cb("POST", "/mcp-calendar", { title: "Velero backups to R2", actor: "mcp:x" })).body as { item: Item }).item;
+    const added = { id: await cal.createItem({ title: "Velero backups to R2" }) };
     const ok = await cb("POST", `/mcp-calendar/${added.id}`, { title: "Velero backups to Cloudflare R2", primaryKeyword: "velero r2", notes: "Restore test too.", category: "kubernetes", actor: "mcp:claude" });
     expect(ok.status).toBe(200);
     expect((ok.body as { changed: string[]; item: Item }).changed).toEqual(["category", "notes", "primaryKeyword", "title"]);

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { LINKED_BY, returnLinkedForValidation } from "@/lib/editorial/calendar-topics";
 import { decideTopic } from "@/lib/editorial/ranking";
 import { archiveTopic, deleteTopic } from "@/lib/editorial/topic-lifecycle";
 import { editTopic, vouchForTopic } from "@/lib/editorial/topic-flows";
@@ -78,6 +79,17 @@ export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, r
       throw e;
     }
   };
+  if (action === "validate") {
+    // KAN-115: a calendar topic never validated (e.g. added over MCP before it validated) goes back to Topics first;
+    // without this the flow found nothing it could claim.
+    const db = await getDb();
+    const [t] = rowsOf<{ status: string; selected_by: string | null }>(await db.execute(sql`select status, selected_by from seo_topic_candidates where id = ${id}`));
+    if (!t) throw new SeoApiError("Topic not found.", 404, "not_found");
+    if (t.status === "scheduled" && t.selected_by === LINKED_BY) {
+      const back = await returnLinkedForValidation([id], { id: ctx.actor.id, label: ctx.actor.label }, db);
+      if (!back.returned.length) throw new SeoApiError(back.skipped[0]?.reason ?? "This topic cannot be validated now.", 409, "conflict");
+    }
+  }
   if (action === "validate") return start("validate_calendar_topic_flow", { candidate_ids: [id], actor: ctx.actor.label }, "topic.validate");
   if (action === "override") await vouchForTopic(id, b.reason || (b.action === "edit" ? "edited and marked valid" : ""), { id: ctx.actor.id, label: ctx.actor.label });
   if (action === "schedule" || action === "override") {
