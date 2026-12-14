@@ -151,7 +151,7 @@ def run_sandbox(
     pkgs.need_modules(imports_in(command))
     pkgs.need_commands(commands_in(command))
     pkgs.need_npm_modules(npm_modules_in(command))
-    pkgs.need_brew(brew_installs_in(command))  # D-271: bottles unpack in the install time, not the command's
+    pkgs.need_brew(brew_installs_in(command))  # D-272: bottles unpack in the install time, not the command's
     ran = 0.0  # the command's own time so far
 
     def run() -> tuple[int, str, str]:

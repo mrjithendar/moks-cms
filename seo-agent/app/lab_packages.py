@@ -19,7 +19,7 @@ npm and Terraform/OpenTofu talk only to the cache.
   `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
 - npm modules (D-259): a command that loads an npm tool's `modules` entry (`require("playwright-core")`) gets that tool
   installed the same way, with its node_modules on NODE_PATH (CommonJS `require` reads it; ESM `import` does not).
-- Homebrew (D-271): every `brew install <formula…>` in the command (plain formula names only) is run once before the
+- Homebrew (D-272): every `brew install <formula…>` in the command (plain formula names only) is run once before the
   command, through the bottles-only wrapper (D-269), inside the install time. Unpacking ~11 bottles at 500m CPU ran past
   the command's own time (`brew install wget`); the command's `brew install` then finds them installed and returns fast.
 """
@@ -51,7 +51,7 @@ _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _PIN_RE = re.compile(r"Finding (?:(registry\.(?:terraform\.io|opentofu\.org))/)?([a-z0-9_-]+)/([a-z0-9_-]+) versions matching \"=?\s*(\d+\.\d+\.\d+)\"")
 
 
-# D-271: `brew install a b` at the start of a shell command (after `;`, `&&`, `|`, `(`, a newline, `then`, `do`, `else`
+# D-272: `brew install a b` at the start of a shell command (after `;`, `&&`, `|`, `(`, a newline, `then`, `do`, `else`
 # or `sudo`). The arguments stop at the next separator; a call with anything but plain formula names (a flag, a tap or
 # file, a quote, a redirect, a variable) is left to the command itself.
 _BREW_INSTALL_RE = re.compile(r"(?:^|[;&|(\n]|\b(?:then|do|else|sudo)\s)\s*brew\s+install\s+([^;&|()\n]*)")
@@ -59,7 +59,7 @@ _FORMULA_RE = re.compile(r"^[a-z0-9][a-z0-9@+._-]*$")
 
 
 def brew_installs_in(command: str) -> list[str]:
-    """The formulae the command's plain `brew install` calls name, in order, once each (D-271)."""
+    """The formulae the command's plain `brew install` calls name, in order, once each (D-272)."""
     names: list[str] = []
     for m in _BREW_INSTALL_RE.finditer(command):
         args = m.group(1).split()
@@ -350,7 +350,7 @@ class Packages:
         return False
 
     def need_brew(self, formulae: list[str]) -> bool:
-        """Pour these formulae before the command, through the bottles-only wrapper on PATH (D-269, D-271), inside the
+        """Pour these formulae before the command, through the bottles-only wrapper on PATH (D-269, D-272), inside the
         install time. Tried LAB_INSTALL_ATTEMPTS times, LAB_INSTALL_WAIT_SECONDS apart; a refusal is not tried again.
         True when something new was installed."""
         todo = [f for f in formulae if f"brew:{f}" not in self._done]
