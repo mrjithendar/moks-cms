@@ -15,8 +15,11 @@
   least two weeks old (D-41): 1.66.0 came out on 2026-12-10.
 - **server.js** is Playwright's run-server (`PlaywrightServer`, no `--unsafe`: clients cannot set launch arguments,
   `executablePath` or the sandbox) with two additions:
-  - every context refuses downloads (`acceptDownloads: "deny"`), whatever the client asks; the image also sets
-    Chromium's managed policy `DownloadRestrictions: 3` in the Chromium, Chrome and Chrome for Testing policy folders;
+  - every context refuses downloads (`acceptDownloads: "deny"`), whatever the client asks. The image also sets
+    Chromium's managed policy `DownloadRestrictions: 3` in `/etc/opt/chrome_for_testing/policies/managed`, the folder
+    Playwright's full Chromium (a Chrome for Testing build) reads; the workflow checked both CPU types.
+    `chrome-headless-shell`, which a headless launch uses by default, reads no policy folder, so the server's deny is
+    what applies there (the smoke test checks it);
   - every page the browser opens (`lab_browser_visit`), the first request to each other host (`lab_browser_host`) and
     every API request (`lab_browser_fetch`) is one JSON line on stdout, so Loki has it. Clients connect directly, so
     the server's log is the reliable one. The visited URLs are not in the run result.
