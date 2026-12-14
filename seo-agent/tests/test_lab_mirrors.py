@@ -142,6 +142,31 @@ def test_brew_serves_the_signed_package_list_then_only_bottles_it_names(tmp_path
     assert not (tmp_path / "store" / "mirrors" / "brew" / "blobs" / ysha).exists()
 
 
+def test_one_bottle_with_upstream_blocked_then_working_then_kept(tmp_path: Path) -> None:
+    """KAN-94: one bottle with the cache's upstream blocked fails cleanly (nothing kept), works once the upstream is
+    back, and is then served from the cache (and its package list from the kept copy) with the upstream blocked again."""
+    bottle = b"jq bottle"
+    sha = hashlib.sha256(bottle).hexdigest()
+    packages = json.dumps({"payload": json.dumps({"formulae": {"jq": {"bottle_checksum": sha}}}), "signatures": []}).encode()
+    pages = {
+        "https://formulae.brew.sh/api/internal/packages.x86_64_linux.jws.json": packages,
+        f"https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:{sha}": bottle,
+    }
+    lst, blob = "/brew/api/internal/packages.x86_64_linux.jws.json", f"/brew/v2/homebrew/core/jq/blobs/sha256:{sha}"
+    blocked, _ = _mirrors(tmp_path, pages, fail=True)
+    assert blocked.serve(lst, "c")[0] >= 500 and blocked.serve(blob, "c")[0] in (404, 502)  # no list, no bottle yet
+    assert not list((tmp_path / "store").rglob(sha))  # nothing half-kept
+    working, calls = _mirrors(tmp_path, pages)
+    assert _body(working.serve(lst, "c")) == packages and _body(working.serve(blob, "c")) == bottle
+    assert len(calls) == 2
+    blocked, calls = _mirrors(tmp_path, pages, fail=True)
+    r = blocked.serve(lst, "c")
+    assert (r[0], _body(r), r[3]["X-Cache"]) == (200, packages, "stale")  # the kept list
+    r = blocked.serve(blob, "c")
+    assert (r[0], _body(r)) == (200, bottle)  # the kept bottle
+    assert not [c for c in calls if "ghcr.io" in c]  # a kept bottle never goes upstream
+
+
 def test_the_runner_finds_imports_and_sets() -> None:
     sets = {"data": ("pandas", "numpy"), "boto3": ("boto3",), "gcp": ("google.cloud.storage",)}
     assert imports_in("python3 -c 'import pandas as pd; from google.cloud import storage'") == ["pandas", "google.cloud"]
