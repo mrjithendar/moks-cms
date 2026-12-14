@@ -151,7 +151,7 @@ SPECS: dict[str, FlowSpec] = {
     # run, and a person's Validate of some topics beside it (claims keep topics apart).
     "find_content_topics_flow": FlowSpec("find_content_topics_flow", FindContentTopicsFlow.create, FindContentTopicsInput, _site),
     "validate_calendar_topic_flow": FlowSpec("validate_calendar_topic_flow", ValidateCalendarTopicFlow.create, ValidateCalendarTopicInput, _topics),
-    "schedule_topic_flow": FlowSpec("schedule_topic_flow", ScheduleTopicFlow.create, ScheduleTopicInput, _site),
+    "schedule_topic_flow": FlowSpec("schedule_topic_flow", ScheduleTopicFlow.create, ScheduleTopicInput, _topics),  # KAN-117: per topic set, as validation
     # Article quality validation (D-180, app/flows/quality.py): the Visual Auditor and the Editorial Quality Reviewer of
     # one quality check run, started by the web app; one run of each per check run. They report; they never edit.
     "visual_auditor_flow": FlowSpec("visual_auditor_flow", VisualAuditorFlow.create, QualityInput, _quality_visual),

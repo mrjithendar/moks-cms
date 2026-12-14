@@ -112,3 +112,14 @@ async def test_a_person_schedules_one_topic(llm: Any) -> None:
     web = ScheduleWeb(topics=[t])
     r = await run(memory_container(settings(), llm=llm, web=web), {"candidate_ids": [t["id"]], "actor": "Jithendar"})
     assert r["outputs"]["result"]["scheduled"] == 1
+
+
+def test_a_persons_topics_get_their_own_schedule_run_while_another_is_active() -> None:
+    """KAN-117: one active run per flow + target. With target "site" a second person's valid topic got the first
+    topic's run back (existing) and was never scheduled. Each topic set now has its own target; the web commit's
+    advisory lock and claims keep concurrent runs apart. The cron run (no ids) keeps "site"."""
+    a, b = "a" * 8 + "-0000-4000-8000-" + "0" * 12, "b" * 8 + "-0000-4000-8000-" + "0" * 12
+    target = SPECS["schedule_topic_flow"].target
+    assert target({}) == "site"
+    assert target({"candidate_ids": [a]}) != target({"candidate_ids": [b]})
+    assert target({"candidate_ids": [a, b]}) == target({"candidate_ids": [b, a]}) != "site"
