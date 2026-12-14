@@ -75,6 +75,8 @@ export const DEFAULT_DOCS_ALLOWLIST = [
   "react.dev",
   "nodejs.org",
   "developer.mozilla.org",
+  "web.dev",
+  "developer.chrome.com",
   "go.dev",
   "fastapi.tiangolo.com",
   "docs.pydantic.dev",

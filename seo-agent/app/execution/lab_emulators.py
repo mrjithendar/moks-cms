@@ -29,6 +29,7 @@ _IMAGE_RE = re.compile(r"^[a-z0-9.-]+(?::\d+)?/[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha
 _ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _CPU_RE = re.compile(r"^(?:\d+m|\d+(?:\.\d+)?)$")  # Kubernetes CPU quantities: 250m, 0.5, 1
 _MEMORY_RE = re.compile(r"^\d+(?:Ki|Mi|Gi)$")
+_TAG_RE = re.compile(r"lab:emulators=([a-z0-9,_-]+)")  # as lab_pool._TAG_RE: one tag for sidecars and the pool (D-279)
 ALL = "all"  # SEO_LAB_EMULATORS=all: every emulator in the list (owner decision 2026-12-14, D-245)
 # Words that start a command in a shell line (as lab_tools.commands_in, kept here so this file stays standalone).
 _SPLIT_RE = re.compile(r"\|\||&&|[|;&\n(`]|\$\(")
@@ -54,6 +55,7 @@ class Emulator:
     patterns: tuple[str, ...] = ()
     cpu: str = ""  # requests = limits for the sidecar (D-245); SEO_LAB_EMULATOR_CPU / _MEMORY override every emulator
     memory: str = ""
+    example: str = ""  # D-279: one connect command the writer is shown; it selects this emulator (a test checks)
 
     def wanted_by(self, command: str, words: list[str]) -> bool:
         return any(c in words for c in self.commands) or any(re.search(p, command) for p in self.patterns)
@@ -108,6 +110,7 @@ def load(path: Path = LIST_FILE) -> dict[str, Emulator]:
             args=_strs(e.get("args", []), where, "args"), command=_strs(e.get("command", []), where, "command"),
             env=_env(e.get("env", {}), where, "env"), writable=writable, lab_env=_env(e.get("lab_env", {}), where, "lab_env"),
             commands=_strs(e.get("commands", []), where, "commands"), patterns=patterns, cpu=cpu, memory=memory,
+            example=str(e.get("example") or ""),
         )
     return out
 
@@ -149,7 +152,9 @@ def select(command: str, tagged: list[str] | tuple[str, ...], enabled: list[str]
     what the command scan finds; only names in `enabled` (SEO_LAB_EMULATORS) are started."""
     cat = emulators() if catalogue is None else catalogue
     words = command_words(command)
-    wanted = list(dict.fromkeys([*(n.lower() for n in tagged), *(n for n, e in cat.items() if e.wanted_by(command, words))]))
+    # D-279: `lab:emulators=name` in the command picks a sidecar too (pool names in it are the pool's, not wanted here).
+    in_command = [n for m in _TAG_RE.finditer(command or "") for n in m.group(1).split(",") if n in cat]
+    wanted = list(dict.fromkeys([*(n.lower() for n in tagged), *in_command, *(n for n, e in cat.items() if e.wanted_by(command, words))]))
     on = set(enabled)
     started = [cat[n] for n in wanted if n in cat and n in on]
     off = [n for n in wanted if n not in cat or n not in on]
@@ -195,6 +200,26 @@ def describe(enabled: list[str] | tuple[str, ...]) -> str:
     """For the writer: the emulators switched on, "" when none."""
     cat = emulators()
     return "; ".join(f"{n} ({cat[n].about})" for n in enabled if n in cat)
+
+
+ENV_VALUE_SHOWN = 48  # longer values (a connection string) are named only: the command reads them from the env
+
+
+def env_text(env: dict[str, str]) -> str:
+    """`KEY=value, …` for the writer, a long value as its name alone (D-279)."""
+    return ", ".join(f"{k}={v}" if len(v) <= ENV_VALUE_SHOWN else k for k, v in env.items())
+
+
+def connect_lines(enabled: list[str] | tuple[str, ...]) -> list[str]:
+    """For the writer, one line per switched-on emulator: its env and its connect example, from the list (D-279)."""
+    cat = emulators()
+    out = []
+    for n in enabled:
+        if n not in cat:
+            continue
+        e = cat[n]
+        out.append(f"{n} ({e.about}): env {env_text(e.lab_env)}" + (f"; e.g. `{e.example}`" if e.example else ""))
+    return out
 
 
 # --- CI: start each emulator the way the pod does and check it from the lab image --------------------------------

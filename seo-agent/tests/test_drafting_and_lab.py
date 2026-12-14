@@ -416,7 +416,8 @@ async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: p
         "Lab verification ran nothing: the writer marked no command for the lab (2 shell blocks in the draft, none marked). "
         f"It marks only safe commands the lab can run: self-contained commands using {lab_tools_catalogue().describe()}; or read-only kubectl, without internet access"
     ]
-    assert flow.state.document["fact_check_flags"] == []
+    # D-279: shell blocks and nothing verified is one warning the editor can Mark fixed.
+    assert [(f["claim"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [("No command was verified in the lab", "warning")]
 
 
 async def test_a_tool_the_lab_lacks_is_a_warning_not_a_fact_check_error(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
@@ -470,10 +471,11 @@ async def test_a_command_the_lab_cannot_write_for_is_a_warning_not_a_fact_check_
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
     await flow.verify()
     assert [(f["claim"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
+        ("No command was verified in the lab", "warning"),  # D-279
         ("sshd -t", "warning"),
         ("ssh-keygen -l -f key.pub", "error"),  # a real failure of the command is still an error
     ]
-    assert flow.state.document["fact_check_flags"][0]["reason"].startswith("Not verified: the command writes outside the lab's writable folder")
+    assert flow.state.document["fact_check_flags"][1]["reason"].startswith("Not verified: the command writes outside the lab's writable folder")
 
 
 async def test_a_lab_pod_that_never_answers_is_a_warning(web: FakeWebApp) -> None:
@@ -482,7 +484,7 @@ async def test_a_lab_pod_that_never_answers_is_a_warning(web: FakeWebApp) -> Non
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
     await flow.verify()
-    assert [(f["claim"], f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]] == [
+    assert [(f["claim"], f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"][1:]] == [
         ("sshd -t", "Not verified: the lab did not answer within 45 s", "warning"),
         ("ssh-keygen -l -f key.pub", "Not verified: the lab did not answer within 45 s", "warning"),
     ]
@@ -693,7 +695,7 @@ async def test_a_lab_pod_that_did_not_start_is_a_warning(web: FakeWebApp) -> Non
 
     flow = _lab_flow(web, TWO_COMMANDS, lab_run=lab)
     await flow.verify()
-    assert {(f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"]} == {
+    assert {(f["reason"], f["severity"]) for f in flow.state.document["fact_check_flags"] if f["claim"] != "No command was verified in the lab"} == {
         ("Not verified: the lab pod did not start in time (ephemeral lab pod did not start within 45s (pulling the lab image?))", "warning")
     }
 

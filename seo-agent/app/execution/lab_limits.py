@@ -80,15 +80,31 @@ def _local_only(words: list[str]) -> bool:
     return any(w in _LOCAL_ONLY for w in words[1:2]) or _sub(words) in _LOCAL_ONLY or any(w in ("--version", "--help", "-help", "-h") for w in words[1:])
 
 
-def needs_outside(command: str, mode: str = "sandbox") -> str | None:
+def _builds_image(words: list[str]) -> bool:
+    """`docker build`, `docker buildx build`, `docker image build`, `podman build`: what the BuildKit sidecar runs."""
+    if words[0] not in ("docker", "podman"):
+        return False
+    args = [w for w in words[1:] if not w.startswith("-")][:2]
+    return args[:1] == ["build"] or args[:2] in (["buildx", "build"], ["image", "build"])
+
+
+def _shim_probe(words: list[str]) -> bool:
+    """`docker buildx version`: the lab's docker shim answers it (D-279), like `docker version`."""
+    return words[0] in ("docker", "podman") and words[1:3] in (["buildx", "version"], ["buildx", "--version"])
+
+
+def needs_outside(command: str, mode: str = "sandbox", can_build: bool = False) -> str | None:
     """What a command needs that the lab does not have, in words, or None when the lab can try it. `k3s-ro` mode has a
-    read-only cluster, so Kubernetes reads are left to the lab's own safety rules there."""
+    read-only cluster, so Kubernetes reads are left to the lab's own safety rules there. `can_build`: the BuildKit
+    sidecar is set up (D-239), so an image build is tried in a sandbox run instead of "can't verify" (D-279)."""
     for words in _segments(command):
         name = words[0]
-        if _local_only(words):
+        if _local_only(words) or _shim_probe(words):
             continue
         sub = _sub(words)
         if name in _CONTAINER:
+            if can_build and mode == "sandbox" and _builds_image(words):
+                continue
             return DAEMON
         if name in _CLOUD:
             if any(w.startswith("--endpoint-url") for w in words) or "AWS_ENDPOINT_URL" in command:

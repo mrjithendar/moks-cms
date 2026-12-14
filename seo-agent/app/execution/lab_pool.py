@@ -79,6 +79,7 @@ class PoolEmulator:
     commands: tuple[str, ...] = ()  # command names that need it (commands_in)
     patterns: tuple[str, ...] = ()  # or text in the command that needs it
     env: dict[str, str] = field(default_factory=dict)  # {host}, {run}, {account} filled in
+    example: str = ""  # D-279: one connect command the writer is shown; it selects this emulator (a test checks)
 
 
 POOL: dict[str, PoolEmulator] = {
@@ -92,23 +93,27 @@ POOL: dict[str, PoolEmulator] = {
                 "AWS_ENDPOINT_URL": "http://{host}:4566", "AWS_ACCESS_KEY_ID": "{account}", "AWS_SECRET_ACCESS_KEY": "test",
                 "AWS_DEFAULT_REGION": "us-east-1", "AWS_REGION": "us-east-1", "LOCALSTACK_HOST": "{host}:4566",
             },
+            example='python3 -c "import boto3; s3 = boto3.client(\'s3\'); s3.create_bucket(Bucket=\'demo\'); print([b[\'Name\'] for b in s3.list_buckets()[\'Buckets\']])"',
         ),
         PoolEmulator(
             "redpanda", "lab-pool-redpanda",
             commands=("rpk", "kcat", "kafkacat", "kafka-topics", "kafka-console-producer", "kafka-console-consumer"),
             patterns=(r"\bkafka-[a-z-]+\.sh\b",),
             env={"KAFKA_BOOTSTRAP_SERVERS": "{host}:9092", "RPK_BROKERS": "{host}:9092", "LAB_TOPIC_PREFIX": "lab-{run}-"},
+            example='rpk topic create "${LAB_TOPIC_PREFIX}demo" && rpk topic list',
         ),
         PoolEmulator(
             "opensearch", "lab-pool-opensearch",
             patterns=(r"\bopensearch", r":9200\b"),
             env={"OPENSEARCH_URL": "http://{host}:9200", "ELASTICSEARCH_URL": "http://{host}:9200", "LAB_INDEX_PREFIX": "lab-{run}-"},
+            example='curl -s "$OPENSEARCH_URL/_cluster/health" | jq .status',
         ),
         PoolEmulator(
             "keycloak", "lab-pool-keycloak",
             commands=("kcadm.sh", "kcadm"),
             patterns=(r"\bkeycloak",),
             env={"KEYCLOAK_URL": "http://{host}:8080", "KEYCLOAK_REALM": "lab-{run}", "KEYCLOAK_ADMIN": "admin", "KEYCLOAK_ADMIN_PASSWORD": "admin"},
+            example='curl -s "$KEYCLOAK_URL/realms/$KEYCLOAK_REALM/.well-known/openid-configuration" | jq .issuer',
         ),
         PoolEmulator(
             "gcp-pubsub", "lab-pool-gcp",
@@ -117,11 +122,13 @@ POOL: dict[str, PoolEmulator] = {
                 "PUBSUB_EMULATOR_HOST": "{host}:8085", "PUBSUB_PROJECT_ID": "lab-{run}", "CLOUDSDK_CORE_PROJECT": "lab-{run}",
                 "CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB": "http://{host}:8085/",
             },
+            example='curl -s -X PUT "http://$PUBSUB_EMULATOR_HOST/v1/projects/$PUBSUB_PROJECT_ID/topics/demo"  # lab:emulators=gcp-pubsub',
         ),
         PoolEmulator(
             "gcp-firestore", "lab-pool-gcp",
             patterns=(r"\bgcloud\s+firestore\b", r"google\.cloud\s+import\s+firestore", r"\bfirestore\.Client\b"),
             env={"FIRESTORE_EMULATOR_HOST": "{host}:8086", "GOOGLE_CLOUD_PROJECT": "lab-{run}", "CLOUDSDK_CORE_PROJECT": "lab-{run}"},
+            example='curl -s "http://$FIRESTORE_EMULATOR_HOST/"  # lab:emulators=gcp-firestore',
         ),
         # D-240: the pool emulators D-238 left out. Test credentials only (lab/lab, admin/admin), set in their images.
         PoolEmulator(
@@ -133,12 +140,14 @@ POOL: dict[str, PoolEmulator] = {
                 "RABBITMQ_MANAGEMENT_URL": "http://{host}:15672", "RABBITMQ_VHOST": "lab-{run}",
                 "RABBITMQ_USER": "lab", "RABBITMQ_PASSWORD": "lab",
             },
+            example='curl -s -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$RABBITMQ_MANAGEMENT_URL/api/overview" | jq .rabbitmq_version',
         ),
         PoolEmulator(
             "nats", "lab-pool-nats",
             commands=("nats",),
             patterns=(r"\bnats://", r"\bimport nats\b", r":4222\b"),
             env={"NATS_URL": "nats://{host}:4222", "LAB_SUBJECT_PREFIX": "lab.{run}."},
+            example='python3 -c "import os, socket; h, p = os.environ[\'NATS_URL\'][7:].split(\':\'); print(socket.create_connection((h, int(p)), 5).recv(200))"  # lab:emulators=nats',
         ),
         PoolEmulator(
             "clickhouse", "lab-pool-clickhouse",
@@ -148,6 +157,7 @@ POOL: dict[str, PoolEmulator] = {
                 "CLICKHOUSE_HOST": "{host}", "CLICKHOUSE_PORT": "9000", "CLICKHOUSE_URL": "http://{host}:8123",
                 "CLICKHOUSE_USER": "lab", "CLICKHOUSE_PASSWORD": "lab", "CLICKHOUSE_DATABASE": "lab_{run}",
             },
+            example='curl -s "$CLICKHOUSE_URL/?user=$CLICKHOUSE_USER&password=$CLICKHOUSE_PASSWORD" --data-binary \'SELECT version()\'',
         ),
         PoolEmulator(
             "dex", "lab-pool-dex",
@@ -156,6 +166,7 @@ POOL: dict[str, PoolEmulator] = {
                 "DEX_ISSUER": "http://{host}:5556/dex", "OIDC_ISSUER": "http://{host}:5556/dex",
                 "OIDC_CLIENT_ID": "lab", "OIDC_CLIENT_SECRET": "lab", "OIDC_USERNAME": "lab@example.com", "OIDC_PASSWORD": "lab",
             },
+            example='curl -s "$DEX_ISSUER/.well-known/openid-configuration" | jq .issuer',
         ),
         PoolEmulator(
             "openldap", "lab-pool-openldap",
@@ -165,11 +176,13 @@ POOL: dict[str, PoolEmulator] = {
                 "LDAP_URI": "ldap://{host}:389", "LDAP_BASE_DN": "ou=lab-{run},dc=lab,dc=local", "LDAP_ROOT_DN": "dc=lab,dc=local",
                 "LDAP_BIND_DN": "cn=admin,dc=lab,dc=local", "LDAP_BIND_PASSWORD": "admin",
             },
+            example='h=${LDAP_URI#ldap://}; nc -zv -w 3 "${h%:*}" "${h##*:}"  # lab:emulators=openldap',
         ),
         PoolEmulator(
             "prometheus", "lab-pool-prometheus",
             patterns=(r"\$\{?PROMETHEUS_URL", r":9090\b", r"/api/v1/(query|query_range|write|otlp|series|labels)\b"),
             env={"PROMETHEUS_URL": "http://{host}:9090", "LAB_RUN_LABEL": 'lab_run="{run}"', "LAB_RUN_ID_LABEL": "{run}"},
+            example='curl -s "$PROMETHEUS_URL/api/v1/query?query=up" | jq .status',
         ),
         PoolEmulator(
             "otel-collector", "lab-pool-otel",
@@ -179,6 +192,7 @@ POOL: dict[str, PoolEmulator] = {
                 "OTEL_EXPORTER_OTLP_ENDPOINT": "http://{host}:4318", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
                 "OTEL_RESOURCE_ATTRIBUTES": "lab.run={run}", "OTEL_SERVICE_NAME": "lab-{run}",
             },
+            example='curl -s -X POST "$OTEL_EXPORTER_OTLP_ENDPOINT/v1/traces" -H \'Content-Type: application/json\' -d \'{"resourceSpans": []}\'',
         ),
         # D-259: Playwright clients connect with chromium.connect(os.environ["LAB_BROWSER_WS"]); the lab pod has no
         # browser of its own, so any Playwright command needs this one.
@@ -187,6 +201,7 @@ POOL: dict[str, PoolEmulator] = {
             commands=("playwright", "playwright-core"),
             patterns=(r"\bplaywright", r"\bLAB_BROWSER_WS\b", r"\bchromium\.connect\b"),
             env={"LAB_BROWSER_WS": "ws://{host}:3000/"},
+            example='python3 -c "import os; from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.connect(os.environ[\'LAB_BROWSER_WS\']).version)"',
         ),
     )
 }
@@ -219,6 +234,20 @@ def pool_for(command: str, enabled: tuple[str, ...] | list[str], tags: tuple[str
             continue
         if e.name in tagged or names & set(e.commands) or any(re.search(p, command, re.IGNORECASE) for p in e.patterns):
             out.append(e.name)
+    return out
+
+
+def connect_lines(names: tuple[str, ...] | list[str]) -> list[str]:
+    """For the writer, one line per enabled pool emulator: the env a run gets (the run's own names as <run>) and its
+    connect example, from POOL (D-279). The host is the Service's short name, which resolves in the lab's namespace."""
+    out = []
+    for n in names:
+        e = POOL.get(n)
+        if e is None:
+            continue
+        env = {k: v.format(host=e.service, run="<run>", account="<account id>") for k, v in e.env.items()}
+        shown = ", ".join(f"{k}={v}" if len(v) <= 48 else k for k, v in env.items())
+        out.append(f"{n}: env {shown}" + (f"; e.g. `{e.example}`" if e.example else ""))
     return out
 
 

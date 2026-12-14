@@ -32,12 +32,14 @@ from ..execution.lab import (
     read_only_failure,
     strip_verify_fence_attrs,
 )
-from ..execution.lab_emulators import describe as describe_emulators
+from ..execution.lab_build import LAB_BUILD_IMAGE, BuildSidecar
+from ..execution.lab_emulators import connect_lines as emulator_connect_lines
 from ..execution.lab_emulators import enabled_names as enabled_emulator_names
 from ..execution.lab_emulators import parse_names as parse_emulator_names
 from ..execution.lab_emulators import select as select_emulators
 from ..execution.lab_limits import named_versions, needs_outside, version_differs
 from ..execution.lab_pool import POOL, pool_for
+from ..execution.lab_pool import connect_lines as pool_connect_lines
 from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
@@ -67,6 +69,18 @@ def emulators_on() -> list[str]:
     return enabled_emulator_names(parse_emulator_names(os.environ.get("SEO_LAB_EMULATORS", "")))
 
 
+def build_on() -> bool:
+    """Whether a sandbox run that builds an image gets the BuildKit sidecar (D-239): the owner set its memory limit and
+    state size (SEO_LAB_BUILD_MEMORY_LIMIT, SEO_LAB_BUILD_STATE_SIZE); the image defaults to the GHCR copy."""
+    env = os.environ
+    return BuildSidecar(env.get("SEO_LAB_BUILD_IMAGE", "").strip() or LAB_BUILD_IMAGE, env.get("SEO_LAB_BUILD_MEMORY_LIMIT", "").strip(), env.get("SEO_LAB_BUILD_STATE_SIZE", "").strip()).enabled
+
+
+def failover_on() -> tuple[str, ...]:
+    """The lab's failover layers (SEO_LAB_FAILOVER), for the writer's build note."""
+    return tuple(x for x in (p.strip().lower() for p in os.environ.get("SEO_LAB_FAILOVER", "").split(",")) if x)
+
+
 def lab_can_run() -> str:
     """What the lab can run, from its tool list (D-158), for the run log."""
     return f"self-contained commands using {lab_tools().describe(tool_cache_on())}; or read-only kubectl, without internet access"
@@ -74,17 +88,44 @@ def lab_can_run() -> str:
 
 def lab_tag_note() -> str:
     """The writer's lab instructions. The sandbox's commands come from the lab's tool list (D-158), so the writer marks
-    only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have."""
+    only what the image has: before it, "tools like …" let it mark terraform, which the lab did not have. D-279: the
+    build part, the emulators' env and connect examples come from the live settings and the lists, not from prose."""
     return (
         "\nVerifiable commands: for up to 5 concrete, self-contained shell/CLI commands whose real output should be verified in the ephemeral lab, "
         f'add fence attributes `verify="sandbox"` (the sandbox has only these commands: {lab_tools().describe(tool_cache_on())}) or `verify="k3s-ro"` (for read-only `kubectl get`/`describe`/`explain`/`api-resources`/`version` commands), '
         'plus optional `capture="png"` (static terminal screenshot) or `capture="gif"` (at most 2 per article, for multi-step commands). Only tag commands that are safe, non-destructive and self-contained. Each tagged block runs on its own, in a new empty folder (the only writable place): files it creates use relative paths, and nothing is kept from one block to the next. '
         "The lab has no internet access: never tag a command that downloads anything (terraform init or plan with real providers, helm repo add, curl to a URL), and never tag a command whose tool is not listed. "
-        "It also has no container daemon, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run/build, aws/gcloud/az calls, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
+        "It also has no container runtime, cloud credentials, Kubernetes cluster (outside k3s-ro), remote hosts or systemd: do not tag docker run, docker compose, aws/gcloud/az calls against real accounts, kubectl get or helm install in the sandbox, ansible-playbook against hosts or systemctl; the lab marks them \"can't verify in the lab\". "
         'A verify tag only checks that a command runs. To show what a command prints, record it with capture_output and copy it into ```output evidence="ev_..."``` (D-202).'
+        + _build_note()
         + _packages_note()
         + _emulator_note()
         + _pool_note()
+    )
+
+
+def _build_note() -> str:
+    """D-279 (KAN-119): what the lab can build, from the live settings. The old note said "do not tag docker build" long
+    after the BuildKit sidecar (D-239) made builds work, so a BuildKit draft verified nothing."""
+    if not build_on():
+        return " Container images cannot be built in the lab (its BuildKit sidecar is off): do not tag docker build."
+    mirror = (
+        " Base images (FROM) come through the lab's tool cache registry mirror (docker.io, ghcr.io, quay.io, gcr.io, registry.k8s.io; D-267); a FROM from another registry fails."
+        if tool_cache_on()
+        else " The lab has no registry mirror, so only a Dockerfile whose FROM needs no download (FROM scratch) can build."
+    )
+    arm = (
+        " A --platform list may name linux/amd64 and linux/arm64: the other CPU type's RUN steps run under the cluster's qemu handlers (the binfmt set-up behind the lab's qemu failover, D-264), so they are slower; keep them short."
+        if "qemu" in failover_on()
+        else " Build for the lab node's own CPU type only (no qemu failover is set), so leave out --platform or name one platform."
+    )
+    return (
+        " Image builds work in a sandbox run (D-239): tag `docker build`, `docker buildx build --platform …` or `buildctl build` lines; a rootless BuildKit sidecar is added to any run whose command builds, "
+        "and the image stays in its cache (--load and --push are accepted and ignored: nothing is loaded or pushed). The block must write its own Dockerfile first (for example with a heredoc), because each block starts in an empty folder."
+        + mirror
+        + arm
+        + " `docker` in the lab is a BuildKit-backed shim (D-279): `docker version` and `docker buildx version` answer that, and say whether this run has BuildKit (only a command that builds gets it); "
+        "`docker run`, `docker compose`, `docker buildx create/use/ls` and every other subcommand exit with \"not available in the lab\". So do not probe with docker first and give up: tag the build itself."
     )
 
 
@@ -123,13 +164,16 @@ def _packages_note() -> str:
 
 
 def _pool_note() -> str:
-    """Shared-pool emulators (D-238) the writer may use; the sidecar note above covers only the per-run ones."""
+    """Shared-pool emulators (D-238) the writer may use; the sidecar note above covers only the per-run ones. D-279: each
+    with its env and a connect example (lab_pool.POOL), so the writer connects instead of starting one with docker."""
     names = pool_on()
     if not names:
         return ""
     return (
-        f" Shared emulators (D-238): {', '.join(names)} run once in the cluster; each run gets its own space there, deleted afterwards. "
-        "Commands that need them are found automatically; add `lab:emulators=name` in the command for others. A command verified on one is reported as verified on an emulator."
+        f" Shared emulators (D-238): {', '.join(names)} run once in the cluster; each run gets its own space there (realm, vhost, topics, database…), deleted afterwards. "
+        "A run gets one only when its command mentions it (its CLI, its env var, its URL) or carries `lab:emulators=name` (a shell comment is fine); never start one with docker. "
+        "Each sets this env in the run: " + "; ".join(pool_connect_lines(names)) + ". "
+        "A command verified on one is reported as verified on an emulator."
         + _browser_note(names)
     )
 
@@ -150,12 +194,13 @@ def _browser_note(names: tuple[str, ...] | list[str]) -> str:
 
 def _emulator_note() -> str:
     names = emulators_on()
-    about = describe_emulators(names)
-    if not about:
+    lines = emulator_connect_lines(names)
+    if not lines:
         return ""
     return (
-        f" Emulators (D-231): a sandbox command can use these local stand-ins, with fake credentials already set: {about}. "
-        'Commands that use them are found automatically (aws → moto, gsutil → fake-gcs, az storage → azurite, psql → postgres); add `emulators="name,name"` to the fence for others. '
+        " Emulators (D-231): a sandbox command can use these local stand-ins, started beside the command in its own pod with fake credentials already set. "
+        "A run gets one only when its command mentions it (its CLI, client library or env var: aws → moto, gsutil → fake-gcs, az storage → azurite, psql → postgres) or carries `lab:emulators=name` "
+        '(or the fence attribute `emulators="name,name"`); never start one with docker. Each sets this env: ' + "; ".join(lines) + ". "
         "A command verified on an emulator is reported as such, not as checked against the real service."
     )
 
@@ -180,6 +225,19 @@ def _count_run(res: dict[str, Any], on_pool: bool) -> None:
         LAB_FALLBACKS.labels("emulator", "pool_fallback").inc(len(res["pool_fallbacks"]))
     if res.get("emulator_fallbacks"):
         LAB_FALLBACKS.labels("emulator", "sidecar_to_pool").inc(len(res["emulator_fallbacks"]))
+
+
+UNVERIFIED_CLAIM = "No command was verified in the lab"
+
+
+def unverified_flag(shell: int, why: str) -> dict[str, str]:
+    """D-279 (KAN-119): the draft has shell blocks and not one ran clean in the lab. A warning, not blocking (owner,
+    2026-12-14): the editor reads the commands or Marks it fixed, like any fact-check flag (D-198)."""
+    return {
+        "claim": UNVERIFIED_CLAIM,
+        "reason": f"The draft has {count(shell, 'shell block')} and no command was verified in the lab ({why}): check the commands by hand, or regenerate the draft",
+        "severity": "warning",
+    }
 
 
 def shell_blocks(body: str) -> int:
@@ -210,6 +268,8 @@ class LabVerification:
         if not blocks:
             shell = shell_blocks(body)
             rec.detail.update({"enabled": True, "blocks": 0, "verified": 0, "shell_blocks": shell})
+            if shell:
+                doc["fact_check_flags"] = [unverified_flag(shell, "the writer marked none of them for the lab"), *(doc.get("fact_check_flags") or [])]
             logger.info(
                 "Lab verification ran nothing: the writer marked no command for the lab"
                 + (f" ({count(shell, 'shell block')} in the draft, none marked)" if shell else " (the draft has no shell block)")
@@ -226,6 +286,7 @@ class LabVerification:
             )
             return
         verified, failed, captures, refused, unverified, outside = 0, 0, 0, 0, 0, 0
+        can_build = build_on()  # D-279: with the BuildKit sidecar, a docker build line is tried, not "can't verify"
         proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
         version_flagged: set[str] = set()
         cat = lab_tools()
@@ -239,7 +300,7 @@ class LabVerification:
         for blk in blocks:
             # A cloud call an enabled pool emulator serves runs there (D-238); the result says "Verified on emulator".
             on_pool = blk.mode == "sandbox" and bool(pool_for(blk.command, pool_on()))
-            if not on_pool and (need := needs_outside(blk.command, blk.mode)):
+            if not on_pool and (need := needs_outside(blk.command, blk.mode, can_build=can_build)):
                 outside += 1
                 LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
@@ -357,6 +418,9 @@ class LabVerification:
             LAB_COMMANDS.labels("lab_unavailable").inc(unchecked)
             flags.append({"claim": "Lab verification", "reason": f"The lab did not run ({unavailable}); {count(unchecked, 'command')} in this draft not checked", "severity": "warning"})
         doc["body_mdx"] = updated_body
+        if verified == 0 and not unavailable and (shell := shell_blocks(body)):
+            # D-279: a lab-heavy draft with nothing verified must not look checked (KAN-119: BuildKit and Keycloak drafts).
+            flags.insert(0, unverified_flag(shell, f"{count(len(blocks), 'marked command')}, none passed"))
         doc["fact_check_flags"] = flags
         rec.detail.update(
             {
