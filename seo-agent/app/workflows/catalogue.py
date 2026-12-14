@@ -119,3 +119,23 @@ EDITORIAL_TOPIC_FLOWS: tuple[WorkflowDefinition, ...] = (
 
 DECLARED = (*DECLARED, *EDITORIAL_TOPIC_FLOWS)
 
+
+def _reverified_posts(_inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> dict[str, list[str]]:
+    res = outputs.get("result") if isinstance(outputs, Mapping) else None
+    ids = res.get("post_ids") if isinstance(res, Mapping) else None
+    return {"article_ids": [str(i) for i in ids or []]}
+
+
+# D-291 (KAN-131): weekly lab re-verification of published posts. One run at a time (it takes the posts one by one);
+# no model and no moks-rag: it only asks the web app and the lab. Not retried: a post it claimed is let go when the run
+# ends without a report, and the next run takes it.
+DECLARED = (
+    *DECLARED,
+    WorkflowDefinition(
+        "reverify_published_flow",
+        description="Runs a published post's lab-verified commands again, one post at a time, spread across the week. No model, no moks-rag.",
+        max_concurrent=1,
+        credentials=frozenset(),
+        subjects=_reverified_posts,
+    ),
+)

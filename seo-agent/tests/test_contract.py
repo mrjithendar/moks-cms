@@ -62,6 +62,8 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.settle_draft_images(UUID, {})
     await web.git_lab_source(UUID, {})  # D-201
     await web.git_lab_report(UUID, {})
+    await web.reverify_next({"runId": "r"})  # D-291
+    await web.reverify_report({"runId": "r", "postId": UUID, "results": []})
     # v4
     await web.run_job("gsc_sync", "2026-11-10", "schedule")
     await web.queue_next("rag_sync")  # D-171

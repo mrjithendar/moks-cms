@@ -100,6 +100,10 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // An article pushed from Git (D-201): add_images_to_draft_flow runs its marked commands in the lab first.
   ["POST", /^\/editorial\/calendar\/([^/]+)\/git-lab\/source$/, async (m, b) => (await import("../editorial/git-import")).gitLabSourceCallback(m[1]!, b)],
   ["POST", /^\/editorial\/calendar\/([^/]+)\/git-lab\/report$/, async (m, b) => (await import("../editorial/git-import")).gitLabReportCallback(m[1]!, b)],
+  // Weekly re-verification of published posts (D-291, lib/editorial/reverify.ts): the next due post and its stored
+  // lab-verified commands, then the results. The live post is never changed.
+  ["POST", /^\/editorial\/reverify\/next$/, async (_m, b) => (await import("../editorial/reverify")).reverifyNextCallback(b)],
+  ["POST", /^\/editorial\/reverify\/report$/, async (_m, b) => (await import("../editorial/reverify")).reverifyReportCallback(b)],
   // Calendar publication (D-181, lib/editorial/publication-callbacks.ts): publish_flow's calendar mode claims an
   // attempt, publishes it and checks the live page. Each step checks eligibility again; publishing is idempotent.
   ["POST", /^\/editorial\/publications\/([^/]+)\/claim$/, async (m, b) => (await import("../editorial/publication-callbacks")).publicationClaimCallback(m[1]!, b)],

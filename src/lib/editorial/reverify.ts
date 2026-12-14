@@ -1,0 +1,328 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { log } from "../log";
+import type { Actor } from "../posts";
+
+/**
+ * Weekly re-verification of published posts (D-291, KAN-131).
+ *
+ * Owner decision, 2026-12-14: the commands of each published post that passed the lab are run again once a week, one
+ * post at a time, spread across the week. No model is called: reverify_published_flow (seo-agent/app/flows/reverify.py)
+ * runs the stored commands in the lab exactly as they passed, and reports each one here.
+ *
+ * - **Which commands.** The lab recordings of the post's latest calendar draft (`seo_drafts.document.lab_evidence`,
+ *   D-202): the `verify` ones (the article's marked commands, not the writer's capture_output calls) that exited 0,
+ *   once per mode and command, and only while the command is still in the live post's text (an edit may remove it).
+ * - **When.** The schedule `reverify-published-posts` starts the flow every hour; the flow asks `/editorial/reverify/next`.
+ *   A post is due a week after its last check (never checked: due now). One due post is handed out per slot, and the slots
+ *   are a week split over the posts with commands, so 84 such posts get one every 2 hours. A person's Re-verify request
+ *   is handed out first, at any time. The flow takes posts one by one, and only one run of it goes at a time.
+ * - **A break.** A command that now fails (not one the lab could not run: a missing tool, no pod, no answer) makes the
+ *   verdict `broken`: the Calendar's Needs attention lists the post and the editor shows what broke. The live post is
+ *   never changed or unpublished. The next check that passes (weekly, or Re-verify after the post is fixed) clears it.
+ */
+
+export const REVERIFY_FLOW = "reverify_published_flow";
+export const REVERIFY_WEEK_MS = 7 * 24 * 3600 * 1000;
+
+export type ReverifyCommand = { evidenceId: string | null; mode: "sandbox" | "k3s-ro"; command: string };
+export type ReverifyResult = { evidenceId: string | null; mode: string; command: string; outcome: "passed" | "broken" | "unchecked"; reason: string; exitCode: number | null };
+export type Verdict = "passed" | "broken" | "unchecked";
+
+const firstLine = (command: string) => command.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+
+/**
+ * The commands to run again: the draft's `verify` recordings that exited 0, once per mode and command, still in the
+ * post's text. Pure.
+ */
+export function reverifyCommands(evidence: unknown, body: string): ReverifyCommand[] {
+  const list = Array.isArray(evidence) ? evidence : [];
+  const seen = new Set<string>();
+  const out: ReverifyCommand[] = [];
+  for (const e of list) {
+    if (!e || typeof e !== "object") continue;
+    const r = e as Record<string, unknown>;
+    const mode = r.mode === "k3s-ro" ? "k3s-ro" : r.mode === "sandbox" ? "sandbox" : null;
+    const command = typeof r.command === "string" ? r.command.trim() : "";
+    if (r.via !== "verify" || Number(r.exit_code) !== 0 || !mode || !command) continue;
+    const key = `${mode}\0${command}`;
+    if (seen.has(key) || !body.includes(firstLine(command))) continue;
+    seen.add(key);
+    out.push({ evidenceId: typeof r.id === "string" ? r.id : null, mode, command });
+  }
+  return out;
+}
+
+/** "35 min", "1 h 48 min", "2 days 3 h". */
+export function span(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} days ${h % 24} h` : `${d} days`;
+}
+
+export type Candidate = { postId: string; title: string; publishedAt: string | null; checkedAt: string | null; requestedAt: string | null };
+
+/**
+ * Which post a run takes now, and why (in words for the run log). Pure.
+ * A person's request first (oldest first). Otherwise one due post per slot: the slots are a week split over the
+ * `total` posts with commands, counted from the last scheduled claim. Never checked first, then the oldest check.
+ */
+export function pickNext(cands: Candidate[], total: number, now: Date, lastDueClaim: Date | null, weekMs = REVERIFY_WEEK_MS): { post: Candidate | null; requested: boolean; reason: string } {
+  const requested = cands.filter((c) => c.requestedAt).sort((a, b) => a.requestedAt!.localeCompare(b.requestedAt!));
+  if (requested.length) return { post: requested[0]!, requested: true, reason: "a person asked for it (Re-verify)" };
+  if (total === 0) return { post: null, requested: false, reason: "no published post has commands that passed the lab before" };
+  const every = weekMs / total;
+  const posts = `${total} published post${total === 1 ? "" : "s"}`;
+  if (lastDueClaim && now.getTime() - lastDueClaim.getTime() < every) {
+    return { post: null, requested: false, reason: `the next post is due in ${span(every - (now.getTime() - lastDueClaim.getTime()))}: one every ${span(every)}, so the ${posts} with lab-verified commands each get one check a week` };
+  }
+  const due = cands
+    .filter((c) => !c.checkedAt || now.getTime() - Date.parse(c.checkedAt) >= weekMs)
+    .sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? "") || (a.publishedAt ?? "").localeCompare(b.publishedAt ?? ""));
+  if (!due.length) return { post: null, requested: false, reason: `each of the ${posts} with lab-verified commands was checked in the last 7 days` };
+  const p = due[0]!;
+  return { post: p, requested: false, reason: p.checkedAt ? `its last check was ${span(now.getTime() - Date.parse(p.checkedAt))} ago` : "it was never re-verified" };
+}
+
+type PostRow = {
+  id: string;
+  title: string;
+  collection: string;
+  slug: string;
+  body: string;
+  published_at: string | Date | null;
+  calendar_id: string | null;
+  evidence: unknown;
+  run_id: string | null;
+  checked_at: string | Date | null;
+  requested_at: string | Date | null;
+  verdict: string | null;
+};
+
+const iso = (v: string | Date | null | undefined) => (v == null ? null : new Date(v).toISOString());
+
+/** Published posts whose latest calendar draft holds lab recordings, with their re-verification row. */
+async function publishedWithEvidence(db: Db, postId?: string): Promise<PostRow[]> {
+  return rowsOf<PostRow>(
+    await db.execute(sql`
+      with latest as (
+        select distinct on (d.article_id) d.article_id, d.calendar_id, d.document
+        from seo_drafts d where d.kind in ('new_article', 'git_import') and d.calendar_id is not null
+        order by d.article_id, d.created_at desc
+      )
+      select p.id, p.title, p.collection, p.slug, p.body, p.published_at, l.calendar_id, l.document -> 'lab_evidence' as evidence,
+        r.run_id, r.checked_at, r.requested_at, r.verdict
+      from post p join latest l on l.article_id = p.id
+      left join seo_post_reverify r on r.post_id = p.id
+      where p.status = 'published' and p.deleted_at is null and jsonb_typeof(l.document -> 'lab_evidence') = 'array'
+        ${postId ? sql`and p.id = ${postId}` : sql``}`),
+  );
+}
+
+const evidenceOf = (raw: unknown) => (typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw);
+
+/** A callback error for the agent; loaded on use, as git-import.ts does. */
+async function fail(message: string, status: number, code: string): Promise<never> {
+  const { CallbackError } = await import("../seo-agent/callbacks");
+  throw new CallbackError(message, status, code);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const nextSchema = z.object({ runId: z.string().min(1).max(80) });
+
+/**
+ * POST /editorial/reverify/next — the post this run checks now, claimed for it, with its commands; or `{post: null,
+ * reason}`. A claim whose run ended without a report is let go first (that post is due again at once).
+ */
+export async function reverifyNextCallback(body: unknown, now = new Date()) {
+  const p = nextSchema.safeParse(body ?? {});
+  if (!p.success) return fail("Invalid request: runId is required.", 400, "invalid");
+  const runId = p.data.runId;
+  const db = await getDb();
+  await db.execute(sql`
+    update seo_post_reverify r set run_id = null, updated_at = now(),
+      note = 'The run ' || r.run_id || ' ended without reporting, so this post was not checked then; it is due again.'
+    where r.run_id is not null and r.run_id <> ${runId}
+      and not exists (select 1 from seo_flow_runs f where f.run_id::text = r.run_id and f.status in ('queued', 'running', 'retrying'))`);
+  const rows = await publishedWithEvidence(db);
+  const withCommands = rows.map((r) => ({ r, commands: reverifyCommands(evidenceOf(r.evidence), r.body ?? "") })).filter((x) => x.commands.length > 0);
+  const [last] = rowsOf<{ at: string | Date | null }>(await db.execute(sql`select max(due_claimed_at) as at from seo_post_reverify`));
+  const free = withCommands.filter((x) => !x.r.run_id);
+  const cands: Candidate[] = free.map(({ r }) => ({ postId: r.id, title: r.title, publishedAt: iso(r.published_at), checkedAt: iso(r.checked_at), requestedAt: iso(r.requested_at) }));
+  const pick = pickNext(cands, withCommands.length, now, last?.at ? new Date(last.at) : null);
+  if (!pick.post) return { post: null, reason: pick.reason, posts: withCommands.length };
+  const chosen = free.find((x) => x.r.id === pick.post!.postId)!;
+  // The claim is conditional: a second run asking at the same moment gets nothing for this post.
+  const claimed = rowsOf<{ post_id: string }>(
+    await db.execute(sql`
+      insert into seo_post_reverify (post_id, run_id, claimed_at, due_claimed_at, commands, updated_at)
+      values (${chosen.r.id}, ${runId}, ${now.toISOString()}, ${pick.requested ? null : now.toISOString()}, ${chosen.commands.length}, now())
+      on conflict (post_id) do update set run_id = excluded.run_id, claimed_at = excluded.claimed_at,
+        due_claimed_at = coalesce(excluded.due_claimed_at, seo_post_reverify.due_claimed_at), commands = excluded.commands,
+        requested_at = null, updated_at = now()
+      where seo_post_reverify.run_id is null
+      returning post_id`),
+  );
+  if (!claimed.length) return { post: null, reason: "another run took this post at the same moment", posts: withCommands.length };
+  const r = chosen.r;
+  log.info("re-verification post handed out", { operation: "reverify", postId: r.id, runId, requested: pick.requested, commands: chosen.commands.length });
+  return {
+    post: { id: r.id, title: r.title, path: `/${r.collection}/${r.slug}`, calendarId: r.calendar_id, lastCheckedAt: iso(r.checked_at), lastVerdict: r.verdict },
+    commands: chosen.commands,
+    requested: pick.requested,
+    reason: pick.reason,
+    posts: withCommands.length,
+  };
+}
+
+const reportSchema = z.object({
+  runId: z.string().min(1).max(80),
+  postId: z.string().regex(UUID),
+  results: z
+    .array(
+      z.object({
+        evidenceId: z.string().max(80).nullable().default(null),
+        mode: z.string().max(20),
+        command: z.string().max(2000),
+        outcome: z.enum(["passed", "broken", "unchecked"]),
+        reason: z.string().max(1000).default(""),
+        exitCode: z.number().int().nullable().default(null),
+      }),
+    )
+    .max(50),
+  note: z.string().max(1000).nullable().default(null),
+});
+
+/** The verdict of one check. Nothing checked (the lab could not run them) keeps an earlier break: it says nothing new. */
+export function verdictOf(results: Pick<ReverifyResult, "outcome">[], previous: string | null): Verdict {
+  if (results.some((r) => r.outcome === "broken")) return "broken";
+  if (results.some((r) => r.outcome === "passed")) return "passed";
+  return previous === "broken" ? "broken" : "unchecked";
+}
+
+/**
+ * POST /editorial/reverify/report — the check's results. Stored on the post's row; a report from a run that does not
+ * hold the post is ignored. The live post is not touched.
+ */
+export async function reverifyReportCallback(body: unknown) {
+  const p = reportSchema.safeParse(body ?? {});
+  if (!p.success) return fail(`Invalid request: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
+  const b = p.data;
+  const db = await getDb();
+  const [row] = rowsOf<{ run_id: string | null; verdict: string | null; broken_since: string | Date | null }>(
+    await db.execute(sql`select run_id, verdict, broken_since from seo_post_reverify where post_id = ${b.postId}`),
+  );
+  if (!row || row.run_id !== b.runId) return { ok: true, ignored: true };
+  const verdict = verdictOf(b.results, row.verdict);
+  const n = (o: string) => b.results.filter((r) => r.outcome === o).length;
+  const brokenSince = verdict === "broken" ? (row.verdict === "broken" && row.broken_since ? iso(row.broken_since) : new Date().toISOString()) : null;
+  // A check that ran nothing keeps the earlier break's results: they are still what is known about the post.
+  const keepResults = verdict === "broken" && n("broken") === 0;
+  await db.execute(sql`
+    update seo_post_reverify set run_id = null, verdict = ${verdict}, checked_at = now(), last_run_id = ${b.runId},
+      ${keepResults ? sql`` : sql`commands = ${b.results.length}, passed = ${n("passed")}, broken = ${n("broken")}, unchecked = ${n("unchecked")}, results = ${JSON.stringify(b.results)}::jsonb,`}
+      note = ${b.note}, broken_since = ${brokenSince}, updated_at = now()
+    where post_id = ${b.postId}`);
+  log.info("re-verification reported", { operation: "reverify", postId: b.postId, runId: b.runId, verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked") });
+  return { ok: true, verdict };
+}
+
+export type ReverifyStatus = {
+  commands: number;
+  verdict: Verdict | null;
+  checkedAt: string | null;
+  running: boolean;
+  requestedAt: string | null;
+  brokenSince: string | null;
+  results: ReverifyResult[];
+  note: string | null;
+};
+
+/** The editor's re-verification panel for a published post, or null when it has no command to run again. */
+export async function reverifyForPost(postId: string, db?: Db): Promise<ReverifyStatus | null> {
+  db ??= await getDb();
+  const [r] = await publishedWithEvidence(db, postId);
+  const commands = r ? reverifyCommands(evidenceOf(r.evidence), r.body ?? "").length : 0;
+  const [row] = rowsOf<{ verdict: Verdict | null; checked_at: string | Date | null; run_id: string | null; requested_at: string | Date | null; broken_since: string | Date | null; results: unknown; note: string | null }>(
+    await db.execute(sql`select verdict, checked_at, run_id, requested_at, broken_since, results, note from seo_post_reverify where post_id = ${postId}`),
+  );
+  if (!commands && !row) return null;
+  const results = evidenceOf(row?.results);
+  return {
+    commands,
+    verdict: row?.verdict ?? null,
+    checkedAt: iso(row?.checked_at),
+    running: !!row?.run_id,
+    requestedAt: iso(row?.requested_at),
+    brokenSince: iso(row?.broken_since),
+    results: Array.isArray(results) ? (results as ReverifyResult[]) : [],
+    note: row?.note ?? null,
+  };
+}
+
+export class ReverifyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Re-verify (the editor's button): the post is handed to the next run first, and the flow is started now. A post with
+ * no command left to run has its row (and so any flag) removed.
+ */
+export async function requestReverify(actor: Pick<Actor, "label">, postId: string, opts: { db?: Db; kickoff?: (flow: typeof REVERIFY_FLOW, inputs: Record<string, unknown>, o: { actor?: string }) => Promise<{ run_id: string; existing: boolean }> } = {}) {
+  const db = opts.db ?? (await getDb());
+  const [post] = rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${postId} and deleted_at is null`));
+  if (!post) throw new ReverifyError("Post not found.", 404);
+  if (post.status !== "published") throw new ReverifyError("Only a published post is re-verified: a draft's commands run when it is checked.", 409);
+  const status = await reverifyForPost(postId, db);
+  if (!status?.commands) {
+    await db.execute(sql`delete from seo_post_reverify where post_id = ${postId}`);
+    return { started: false, cleared: true, message: "This post has no command that passed the lab before (or none is left in its text), so there is nothing to re-verify." };
+  }
+  await db.execute(sql`
+    insert into seo_post_reverify (post_id, requested_at, requested_by, commands, updated_at) values (${postId}, now(), ${actor.label}, ${status.commands}, now())
+    on conflict (post_id) do update set requested_at = coalesce(seo_post_reverify.requested_at, now()), requested_by = ${actor.label}, updated_at = now()`);
+  const kickoff = opts.kickoff ?? (async (flow, inputs, o) => (await import("../seo-agent/client")).kickoff(flow, inputs, o));
+  try {
+    const r = await kickoff(REVERIFY_FLOW, {}, { actor: actor.label });
+    return {
+      started: true,
+      runId: r.run_id,
+      message: r.existing
+        ? "A re-verification run is going: it takes this post before it ends, or the next hourly run does."
+        : `Re-verifying ${status.commands} command${status.commands === 1 ? "" : "s"} in the lab; this page shows the result when the run ends.`,
+    };
+  } catch (e) {
+    const { AgentError } = await import("../seo-agent/client");
+    if (!(e instanceof AgentError)) throw e;
+    log.warn("reverify flow did not start; the post waits for the next scheduled run", { operation: "reverify", postId, reason: e.message });
+    return { started: false, message: `The SEO agent did not start the run (${e.message}); the post is first in line for the next hourly run.` };
+  }
+}
+
+export type BrokenPost = { id: string; title: string; href: string; broken: number; since: string | null; first: string };
+
+/** Live posts whose last re-verification broke (the Calendar's Needs attention). */
+export async function brokenLivePosts(db?: Db): Promise<BrokenPost[]> {
+  db ??= await getDb();
+  const rows = rowsOf<{ id: string; title: string; broken: number; broken_since: string | Date | null; results: unknown }>(
+    await db.execute(sql`
+      select p.id, p.title, r.broken, r.broken_since, r.results from seo_post_reverify r
+      join post p on p.id = r.post_id and p.status = 'published' and p.deleted_at is null
+      where r.verdict = 'broken' order by r.broken_since nulls last, p.title`),
+  );
+  return rows.map((r) => {
+    const results = evidenceOf(r.results);
+    const first = (Array.isArray(results) ? (results as ReverifyResult[]) : []).find((x) => x.outcome === "broken");
+    return { id: r.id, title: r.title, href: `/admin/posts/${r.id}`, broken: Number(r.broken) || 0, since: iso(r.broken_since), first: first ? firstLine(first.command).slice(0, 120) : "" };
+  });
+}
