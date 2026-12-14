@@ -27,7 +27,7 @@ import shlex
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -39,6 +39,7 @@ from .lab_emulators import enabled_names as enabled_emulator_names
 from .lab_emulators import lab_env as emulator_lab_env
 from .lab_emulators import select as select_emulators
 from .lab_emulators import sidecar as emulator_sidecar
+from .lab_markers import Markers, expectation_after, hidden_role, parse_markers, strip_for_readers
 from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
 from .lab_qemu import arch_image, emulation_note, lab_image, other_arch
 
@@ -247,7 +248,6 @@ _ATTR_VERIFY_RE = re.compile(r'\bverify\s*=\s*"(?P<val>sandbox|k3s-ro)"')
 _ATTR_CAPTURE_RE = re.compile(r'\bcapture\s*=\s*"(?P<val>png|gif|none)"')
 _ATTR_EMULATORS_RE = re.compile(r'\bemulators\s*=\s*"(?P<val>[a-z0-9, -]*)"')  # D-231: emulators="moto,postgres"
 _ATTR_SIZE_RE = re.compile(r'\bsize\s*=\s*"(?P<val>default|large)"')  # D-288: size="large"
-_STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators|size)\s*=\s*"[^"]*"')
 
 
 class LabValidationError(ValueError):
@@ -334,19 +334,28 @@ class VerifiableBlock:
     full_match: str
     emulators: tuple[str, ...] = ()
     size: LabSize = "default"
+    markers: Markers = field(default_factory=Markers)  # KAN-125: lab="…", exit, env, cwd, timeout and the expected output after it
 
 
 def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs: int = 2) -> list[VerifiableBlock]:
-    """Find fenced code blocks tagged with `verify="sandbox"|"k3s-ro"` (capped by max_commands and max_gifs)."""
+    """Find fenced code blocks tagged with `verify="sandbox"|"k3s-ro"` (capped by max_commands and max_gifs). KAN-125:
+    hidden blocks (lab="setup|teardown|check") are not steps; a skipped block does not count toward the cap."""
     out: list[VerifiableBlock] = []
     gifs = 0
+    run = 0
     for m in _VERIFY_FENCE_RE.finditer(body_mdx or ""):
         attrs = m.group("attrs") or ""
         vm = _ATTR_VERIFY_RE.search(attrs)
-        if not vm:
+        if not vm or hidden_role(attrs):
             continue
-        if len(out) >= max_commands:
-            break
+        expect, problem = expectation_after(body_mdx, m.end())
+        markers = parse_markers(attrs, expect)
+        if problem:
+            markers = replace(markers, problems=(*markers.problems, problem))
+        if not markers.skip:
+            if run >= max_commands:
+                break
+            run += 1
         mode: LabMode = vm.group("val")  # type: ignore[assignment]
         cm = _ATTR_CAPTURE_RE.search(attrs)
         capture: CaptureMode = cm.group("val") if cm else "none"  # type: ignore[assignment]
@@ -362,17 +371,15 @@ def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs:
         emus = tuple(dict.fromkeys(n.strip() for n in em.group("val").split(",") if n.strip())) if em else ()
         sm = _ATTR_SIZE_RE.search(attrs)
         size = run_size(cmd, sm.group("val") if sm else "") if mode == "sandbox" else "default"
-        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus, size=size))
+        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus, size=size, markers=markers))
     return out
 
 
 def strip_verify_fence_attrs(body_mdx: str) -> str:
-    """Remove custom `verify="..."` and `capture="..."` attributes from code fences so rendered MDX stays clean."""
-    def _clean(m: re.Match[str]) -> str:
-        attrs = _STRIP_ATTRS_RE.sub("", m.group("attrs") or "")
-        return f"{m.group('indent')}{m.group('fence')}{m.group('lang')}{attrs}\n{m.group('code')}{m.group('indent')}{m.group('fence')}"
-
-    return _VERIFY_FENCE_RE.sub(_clean, body_mdx or "")
+    """Remove the lab's fence attributes (verify, capture, emulators and KAN-125's lab, exit, env, cwd, timeout, expect)
+    so rendered MDX stays clean, and the blocks readers never see: hidden setup/teardown/check blocks and regex
+    expectations (KAN-125)."""
+    return strip_for_readers(body_mdx)
 
 
 def build_lab_job(

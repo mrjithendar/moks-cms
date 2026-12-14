@@ -155,6 +155,7 @@ def limits(s: Settings, env: Mapping[str, str], longest_run_s: int | None) -> li
         _row("SEO_LAB_JOB_TTL_SECONDS", "Finished Job kept for", s.lab_job_ttl_s, env, unit="s"),
         _row("SEO_LAB_MAX_COMMANDS", "Commands per draft", s.lab_max_commands, env),
         _row("SEO_LAB_MAX_GIFS", "Recordings per draft", s.lab_max_gifs, env),
+        _row("SEO_LAB_EXPECT_SIMILARITY", "Expected output similarity", s.lab_expect_similarity if s.lab_expect_similarity is not None else "unset", env, note="0 to 1; unset = exact, regex and ellipsis matches only (KAN-125, no default)"),
         _row("SEO_LAB_EMULATOR_MAX_RUNS", "Runs with emulators or the large size at once", s.lab_emulator_max_runs or "no limit", env),
         _row("SEO_LAB_LARGE_CPU", "Large run CPU", s.lab_large_cpu, env, note="size=\"large\" runs (D-288)"),
         _row("SEO_LAB_LARGE_MEMORY", "Large run memory", s.lab_large_memory, env, note="size=\"large\" runs (D-288)"),

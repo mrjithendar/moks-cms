@@ -7,6 +7,7 @@ import rehypeSlug from "rehype-slug";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import { faqBlocks, type FaqBlock } from "./faq-markup";
+import { remarkLabOnlyBlocks } from "./lab-blocks";
 import { collectHeadings, demoteH1, headingAnchors, type Heading } from "./headings";
 import { remarkShortcodes } from "./shortcodes";
 import { rehypeSafeUrls } from "./safe-urls";
@@ -73,7 +74,7 @@ export async function compileMdx(source: string): Promise<CompiledMdx> {
     format: "md",
     development: false,
     // GFM: tables, strikethrough, task lists, autolinks.
-    remarkPlugins: [remarkGfm, remarkDirective, [remarkShortcodes, { onFaq: (found: Parameters<typeof faqBlocks>[0]) => void (faq = faqBlocks(found)) }]],
+    remarkPlugins: [remarkGfm, remarkDirective, remarkLabOnlyBlocks, [remarkShortcodes, { onFaq: (found: Parameters<typeof faqBlocks>[0]) => void (faq = faqBlocks(found)) }]],
     rehypePlugins: [
       demoteH1,
       rehypeSlug,

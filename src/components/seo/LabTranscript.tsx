@@ -9,6 +9,9 @@ const OUTCOME: Record<LabOutcome, [Tone, string]> = {
   failed: ["red", "Failed"],
   not_verified: ["amber", "Not verified"],
   not_run: ["gray", "Not run"],
+  skipped: ["gray", "Skipped"],
+  syntax_checked: ["amber", "Syntax checked only"],
+  output_mismatch: ["amber", "Output differs"],
 };
 
 /** Opens a block's entry and scrolls to it (a closed <details> is not opened by a #fragment in every browser). */
