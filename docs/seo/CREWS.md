@@ -97,8 +97,8 @@ article, how to cover a security advisory, channel norms for promotion posts), m
 
   | Crew | Tags | From |
   |---|---|---|
-  | Editorial | `intent:<…>` | the brief's intent: the editorial idea's, or (items without one, e.g. ML query clusters) the ML intent model's prediction for the item's queries when the model is in use and confident (`calendarBrief` → `mlIntentFor`). The model's `informational` also adds `intent:explainer` (main query starts with what/why) or `intent:how-to` |
-  | Editorial | `source:<ml\|analytics\|ask\|promotion\|manual>`, `queries:many`, `revise` | the calendar idea's source (calendar-auto, D-95), ≥ 3 supporting queries, Improve (a current draft) |
+  | Editorial (D-284: content_research_agent_flow, draft_topic_flow) | `intent:<…>` | the brief's intent: the editorial idea's, or (items without one, e.g. ML query clusters) the ML intent model's prediction for the item's queries when the model is in use and confident (`calendarBrief` → `mlIntentFor`). The model's `informational` also adds `intent:explainer` (main query starts with what/why) or `intent:how-to` |
+  | Editorial | `source:<…>`, `queries:many`, `revise` | the item's source by the Calendar's rule (`sourceOf`, D-283; `ask` and `promotion` also send `source:ask` / `source:promotion`), ≥ 3 supporting queries, Improve or Regenerate (a person's feedback) |
   | Optimization | `category:<…>` | the recommendations being implemented |
   | News | `topic:<slug>`, `mode:<single\|digest>`, `cve`, `release` | the news classifier's topics for the cluster, the job mode, a CVE id in the story, a version or release word in a story title |
   | Report | `report:<weekly\|monthly>` | the report period |

@@ -9,7 +9,7 @@ calendar and the review queue's Regenerate of a new-article draft; draft_topic_f
 (app/workflows/catalogue.py). Improve and Regenerate pass the person's `feedback`: the researcher gets it (what to check
 or add) and draft_topic_flow gets it with the item's current draft, which it then revises. The researcher is the Phase 3
 Editorial Researcher (app/agents, model tier cms-primary) with the content-research and fact-checking skills (run tags
-task:research, task:fact-check). It reads the site's own articles (vector_search, read_article), official documentation
+task:research, task:fact-check, plus the brief's editorial tags: intent, source, queries:many and revise, D-284). It reads the site's own articles (vector_search, read_article), official documentation
 (fetch_allowlisted_docs), Search Console (gsc_queries_for_topic), with web search on (D-191) Google's results
 (web_search, official_site: only official pages found that way count), and what this flow gathered first: the topic's own
 sources, the shared knowledge base (moks-rag: seo_intel and the site's articles) and the search data the DataForSEO jobs
@@ -41,6 +41,7 @@ from .. import seo_intel, site_context
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
 from ..agents.catalogue import AgentSpec, get_agent
+from ..crews.skills import editorial_tags
 from ..lab_research import call_lab_research, lab_research_on
 from ..logs import RUN_ONLY
 from ..narrate import count
@@ -52,6 +53,12 @@ from .base import SeoFlow
 log = logging.getLogger("seo_agent.flows.content_research")
 
 RESEARCH_TAGS = ("task:research", "task:fact-check")
+
+
+def run_tags(base: tuple[str, ...], brief: dict[str, Any], feedback: str | None) -> tuple[str, ...]:
+    """A drafting run's skill tags: the task kinds plus the editorial tags of its brief (D-284: intent, source,
+    queries:many, and revise for an Improve or a Regenerate, which always carry a person's feedback)."""
+    return (*base, *sorted(editorial_tags(brief, revise=bool(str(feedback or "").strip()))))
 RESEARCH_FAILED_PREFIX = "Research insufficient:"  # = RESEARCH_FAILED_PREFIX in src/lib/editorial/research.ts
 MAX_GIVEN = 20
 # What a stored research brief keeps of each list (brief_body); the researcher is told, so it writes no more than that.
@@ -402,7 +409,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
 
             reset = LAB_RESEARCH.set(ask_lab if lab_on else None)
             try:
-                r = await runner(spec, inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
+                r = await runner(spec, inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(RESEARCH_TAGS, s.brief, s.feedback))
             except AgentBudgetExceeded as e:
                 s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
                 s.outcome = "paused_budget"

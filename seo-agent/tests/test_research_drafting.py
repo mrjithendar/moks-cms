@@ -465,6 +465,28 @@ async def test_improve_and_regenerate_research_again_and_revise_the_current_draf
     assert web.drafts[DRAFT]["kind"] == "new_article" and "publish" not in [n for n, _ in web.calls]
 
 
+class TaggedWeb(RevisionWeb):
+    """An item from Ask the Blog with an intent and three supporting queries: every editorial tag has a value."""
+
+    async def calendar_brief(self, calendar_id: str) -> dict[str, Any]:
+        return {**(await super().calendar_brief(calendar_id)), "intent": "troubleshooting", "source": "ask", "calendarSource": "ai", "supportingQueries": ["cert-manager not renewing", "cert-manager renew", "certificate expired"]}
+
+
+EDITORIAL = ("intent:troubleshooting", "queries:many", "source:ai", "source:ask")
+
+
+async def test_the_researcher_and_writer_get_the_brief_s_editorial_skill_tags_and_revise_on_improve() -> None:
+    """D-284: intent, source (the Calendar's rule, plus ask), queries:many and, with a person's feedback, revise."""
+    for feedback, revise in ((None, ()), ("Add a troubleshooting section.", ("revise",))):
+        agents = Agents(researcher=[research_output()], writer=[writer_output()])
+        c = container(TaggedWeb(), agents, FakeRag())
+        await c.runner.kickoff("content_research_agent_flow", {**INPUTS, "feedback": feedback}, triggered_by="manual")
+        await settle_all(c, 3)
+        (_r, _ri, r_tags), (_w, _wi, w_tags) = agents.calls
+        assert r_tags == ("task:research", "task:fact-check", *sorted((*EDITORIAL, *revise)))
+        assert w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image", *sorted((*EDITORIAL, *revise)))
+
+
 async def test_without_feedback_the_writer_gets_no_current_draft() -> None:
     web = RevisionWeb()
     agents = Agents(researcher=[research_output()], writer=[writer_output()])

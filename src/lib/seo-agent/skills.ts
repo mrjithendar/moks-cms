@@ -23,7 +23,7 @@ import type { Actor } from "../posts";
  */
 
 export const CREWS = {
-  editorial: "Editorial crew (retired in D-197: no run uses these agents)",
+  editorial: "Editorial crew (retired in D-197; since D-284 skills for its researcher and writer go to the Editorial Researcher and Content Writer)",
   optimization: "Optimization crew (existing articles)",
   promotion: "Promotion crew (posts and article ideas)",
   report: "Report crew (weekly and monthly briefing)",
@@ -56,9 +56,9 @@ export const CREW_AGENTS: { key: string; crew: CrewId; label: string }[] = [
 export const SKILL_TAGS: { tag: string; crew: CrewId; meaning: string }[] = [
   { tag: "intent:<how-to|explainer|comparison|troubleshooting|reference>", crew: "editorial", meaning: "The brief's search intent: from the editorial idea, or from the ML intent model for the item's queries." },
   { tag: "intent:<informational|commercial|navigational>", crew: "editorial", meaning: "Intent labels of the ML intent model, when it set the brief's intent." },
-  { tag: "source:<ml|analytics|ask|promotion|manual>", crew: "editorial", meaning: "Where the calendar idea came from: ML query clusters, Google Analytics, Ask the Blog, the Promotion crew, or added by hand." },
+  { tag: "source:<ml|analytics|x|news|discovery|manual|git|ai|ask|promotion|measured|editorial>", crew: "editorial", meaning: "Where the calendar item came from, as the Calendar shows it (ai covers Ask the Blog and the Promotion crew, which also send ask or promotion)." },
   { tag: "queries:many", crew: "editorial", meaning: "The brief has three or more supporting Search Console queries." },
-  { tag: "revise", crew: "editorial", meaning: "Improve: the crew revises the item's current draft." },
+  { tag: "revise", crew: "editorial", meaning: "Improve or Regenerate: the run has a person's feedback and revises the item's draft." },
   { tag: "category:<low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality|cornerstone_stale|content_update>", crew: "optimization", meaning: "The categories of the recommendations being implemented." },
   { tag: "topic:<slug>", crew: "news", meaning: "A news topic the classifier gave the story's cluster (the topics are your categories)." },
   { tag: "mode:<single|digest>", crew: "news", meaning: "One story, or a digest of several." },

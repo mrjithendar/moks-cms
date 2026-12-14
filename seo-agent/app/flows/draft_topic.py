@@ -14,7 +14,7 @@ as a new brief of the item, and the writer writes again from it. That rewrite is
 Follows a complete content_research_agent_flow brief (app/workflows/catalogue.py); add_images_to_draft_flow follows a
 saved draft. The writer is the Phase 3 Content Writer (app/agents, model tier cms-primary) with the editorial-writing,
 seo-content-optimization, internal-linking and image-seo skills (run tags task:writing, task:seo, task:internal-linking,
-task:image). It is given only the brief's verified claims and its sources: the agent's post-processing drops any
+task:image, plus the brief's editorial tags: intent, source, queries:many and revise, D-284). It is given only the brief's verified claims and its sources: the agent's post-processing drops any
 reference to a source it was not given, and `check` drops any the brief does not have.
 
 `check` validates the structured output deterministically (lengths the CMS takes, the slug's form, the focus keyword, a
@@ -50,7 +50,7 @@ from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
 from .base import SeoFlow, log_validation
-from .content_research import RESEARCH_TAGS, researcher_spec
+from .content_research import RESEARCH_TAGS, researcher_spec, run_tags
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_verify import LabVerification, lab_tag_note
 
@@ -339,7 +339,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             sink = list(s.evidence)
             t_sink, t_lab = EVIDENCE_SINK.set(sink), LAB_CAPTURE.set(self._lab_capture if self._lab_ready() else None)
             try:
-                r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=WRITER_TAGS)
+                r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(WRITER_TAGS, s.brief, s.feedback))
             except AgentBudgetExceeded as e:
                 s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
                 s.outcome = "paused_budget"
@@ -396,7 +396,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             log.info(f"Gap check: the researcher checks {count(len(inp.questions), 'claim')} the writer could not support against official documentation", extra={"event": "gap_research_start", "claims": len(claims)})
             runner = d.extra.get("run_agent") or run_agent
             try:
-                r = await runner(researcher_spec(s.brief), inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=RESEARCH_TAGS)
+                r = await runner(researcher_spec(s.brief), inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(RESEARCH_TAGS, s.brief, s.feedback))
             except AgentBudgetExceeded as e:
                 s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
                 s.outcome = "paused_budget"

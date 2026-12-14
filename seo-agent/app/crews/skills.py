@@ -7,9 +7,15 @@ skills at GET /internal/seo-agent/skills: the shipped defaults (which an admin m
 Which skills a run gets is decided here, in code, never by the model. A skill names its agents ("optimization.editor",
 or "news.*" for a whole crew) and, optionally, tags: without tags it applies to every run of its agents; with tags,
 when the run has any one of them. Each crew derives its run's tags from the ML and Search Console signals it already
-carries (`optimization_tags`, `news_tags`, `report_tags`): the recommendation categories, the news classifier's
-topics, the report's period. The Editorial crew's agents ("editorial.*", RETIRED_AGENTS) were removed with
-new_article_flow (D-197): skills that name them stay valid in the web app but reach no run.
+carries (`editorial_tags`, `optimization_tags`, `news_tags`, `report_tags`): the brief's intent (the editorial idea's,
+or the ML intent model's for the item's queries), the calendar item's source, the recommendation categories, the news
+classifier's topics, the report's period.
+
+The Editorial crew's agents ("editorial.*", RETIRED_AGENTS) were removed with new_article_flow (D-197). Since D-284 its
+researcher and writer have successors (SUCCESSORS): the Editorial Researcher and Content Writer of
+content_research_agent_flow and draft_topic_flow get the skills that name "editorial.researcher" / "editorial.writer"
+(or "editorial.*"), and those flows send the editorial tags again (`editorial_tags`). The reviewer and SEO editor have
+no successor in those flows: skills that name only them stay valid in the web app but reach no run.
 
 Skills are passed to CrewAI already activated (INSTRUCTIONS level), so CrewAI renders their full text into the agent's
 system prompt, which ClaudeCrewLLM sends as the cached system block. That means no `load_skill` tool: it would sit
@@ -38,6 +44,10 @@ log = logging.getLogger("seo_agent.crews")
 # The agents of crews removed from the code (D-197: the Editorial crew). Skills may still name them (the web app's
 # defaults and an admin's own); no run has them, so such a skill reaches nobody.
 RETIRED_AGENTS: dict[str, tuple[str, ...]] = {"editorial": ("researcher", "writer", "reviewer", "seo_editor")}
+# D-284: the agent that does a retired agent's job now ("<crew>.<agent>" → the retired ref). A skill that names the
+# retired agent (or "editorial.*") applies to its successor, so the shipped and admin skills for the old crew work
+# without being moved or retagged.
+SUCCESSORS: dict[str, str] = {"editorial_intelligence.researcher": "editorial.researcher", "editorial_intelligence.writer": "editorial.writer"}
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _BLOCK_RE = re.compile(r"</?\s*skill\b", re.I)
@@ -71,7 +81,10 @@ class AgentSkill:
         return f"{self.name}@{self.version}" if self.source == "registry" else f"{self.name}@v{self.version}"
 
     def applies(self, crew: str, agent: str, tags: frozenset[str]) -> bool:
-        if f"{crew}.{agent}" not in self.agents and f"{crew}.*" not in self.agents:
+        refs = {f"{crew}.{agent}", f"{crew}.*"}
+        if old := SUCCESSORS.get(f"{crew}.{agent}"):
+            refs |= {old, f"{old.split('.', 1)[0]}.*"}
+        if not refs.intersection(self.agents):
             return False
         return not self.tags or any(t in tags for t in self.tags)
 
@@ -146,6 +159,44 @@ def _v(value: Any) -> str:
     return re.sub(r"[^a-z0-9_.-]+", "-", str(value).strip().lower()).strip("-")[:61]
 
 
+_INTENT_ALIASES = {"how-to": "how-to", "howto": "how-to", "how to": "how-to", "tutorial": "how-to"}
+_EXPLAIN_RE = re.compile(r"^\s*(what|why)\b", re.I)
+# The brief sources that sourceOf (D-283) shows as "ai": skills may name them (source:ask, source:promotion).
+AI_SOURCES = ("ask", "promotion")  # = AI_SOURCE_KEYS in src/lib/editorial/source-sql.ts
+MANY_QUERIES = 3  # queries:many: the threshold the Editorial crew used before D-197 (editorial_tags, ≥ 3)
+
+
+def editorial_tags(brief: Mapping[str, Any], *, revise: bool = False) -> set[str]:
+    """The tags of a drafting run (content_research_agent_flow, draft_topic_flow; D-284, as the Editorial crew had them
+    before D-197):
+    - intent:<…>: the brief's intent (the web app fills in the ML intent model's for an item without one); the model's
+      "informational" also gives intent:explainer (main query or title starts with what/why) or intent:how-to;
+    - source:<…>: the calendar item's source by the one rule the Calendar shows (`calendarSource`, sourceOf in
+      src/lib/seo-intel/calendar.ts, D-283), plus the brief's own source when it is more specific (ask, promotion:
+      both are "ai" by that rule), so skills tagged either way apply;
+    - queries:many: MANY_QUERIES or more supporting queries;
+    - revise: an Improve or a Regenerate (the run has a person's feedback)."""
+    tags: set[str] = set()
+    raw = str(brief.get("intent") or "").strip().lower()
+    intent = _INTENT_ALIASES.get(raw, _v(raw))
+    queries = [str(q).strip() for q in (brief.get("supportingQueries") or []) if str(q).strip()]
+    if intent:
+        tags.add(f"intent:{intent}")
+        if intent == "informational":
+            # The ML intent model does not split "how to do X" from "what is X"; the main query (or title) does.
+            main = queries[0] if queries else str(brief.get("title") or "")
+            tags.add("intent:explainer" if _EXPLAIN_RE.match(main) else "intent:how-to")
+    raw_source = _v(brief.get("source") or "")
+    source = _v(brief.get("calendarSource") or "") or raw_source  # an older web app sends no calendarSource
+    if source:
+        tags.add(f"source:{source}")
+    if raw_source in AI_SOURCES:
+        tags.add(f"source:{raw_source}")
+    if len(queries) >= MANY_QUERIES:
+        tags.add("queries:many")
+    if revise:
+        tags.add("revise")
+    return tags
 
 
 def optimization_tags(recommendations: Iterable[Mapping[str, Any]]) -> set[str]:
