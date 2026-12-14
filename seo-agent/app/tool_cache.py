@@ -269,7 +269,7 @@ def make_handler(cache: ToolCache, mirrors: Mirrors | None = None) -> type[BaseH
                 self._send(200, b"ok\n")
                 return
             if self.path == "/manifest":
-                # The mirrors it serves and the files it skips now, for Settings → AI & SEO → Lab (D-265); the R2 copy
+                # The mirrors it serves and the files it skips now, for Settings → AI & SEO → Lab (D-266); the R2 copy
                 # of the manifest (write_manifest) stays the files only.
                 doc = {**cache.manifest(), "mirrors": sorted(mirrors.enabled) if mirrors is not None else [], "skipped": cache.skipped()}
                 self._send(200, json.dumps(doc, indent=1).encode() + b"\n", "application/json")
