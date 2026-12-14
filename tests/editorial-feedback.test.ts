@@ -111,7 +111,7 @@ describe("calendar article outcomes (D-156)", () => {
     expect(await outcome(b.id)).toBeDefined();
   });
 
-  it("leaves an unpublished article out of Results until it is published again (D-291)", async () => {
+  it("leaves an unpublished article out of Results until it is published again (D-295)", async () => {
     const a = await published("Still live", "2027-03-01T09:00:00Z");
     const b = await published("Unpublished in the editor", "2027-03-01T09:00:00Z");
     await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"));

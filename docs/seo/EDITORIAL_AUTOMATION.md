@@ -119,7 +119,7 @@ asked, executor (`flow` = publish_flow, `web` = the web app), status pending →
 cancelled with `error_type` (publish, lost, ineligible, duplicate, cancelled), its eligibility at the time, the public
 URL and post version, the live check. Unique indexes allow one attempt in progress per item and one published row per
 post, so two replicas, a retried request or a second flow can never publish twice. A published row whose post was
-later unpublished in the editor is marked `error_type = unpublished` (D-291): it stays as history, no longer counts as
+later unpublished in the editor is marked `error_type = unpublished` (D-295): it stays as history, no longer counts as
 "already published" or holds that index, and its live check stops.
 
 - **Dispatch.** The tick records a pending attempt (10-minute lease) and starts publish_flow
@@ -146,7 +146,7 @@ a change skipped the allowed transitions, e.g. after a manual database fix):
 - asset: pending, generating, generated, auditing, verified, needs_attention, failed;
 - publication: not_scheduled, planned, awaiting_approval, approved, scheduled, publishing, published, failed, cancelled.
 
-**Unpublished in the post editor** (D-291, KAN-128). A save that takes a published calendar post off the site (to
+**Unpublished in the post editor** (D-295, KAN-128). A save that takes a published calendar post off the site (to
 draft or review) sends its item back to Validated, as Cancel publication does: `pipeline_state` `content_validated`
 with the note "Unpublished by X in the post editor. Approve or schedule it again to publish it", status in review,
 `published_at` cleared, the publication cancelled (topic in progress, publication cancelled; the only moves out of
