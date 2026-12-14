@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, MutableMapping
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from app.execution import lab_pool
 from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
@@ -26,6 +29,69 @@ from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTo
 from app.lab_packages import Packages, brew_installs_in, imports_in, mirror_env, missing_modules, npm_modules_in
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF; owner kept it for browser screenshots (D-268)
+
+_TRACEPARENT = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+MAX_STEPS = 60  # step spans sent back with the result (seo-agent caps them again)
+_CURRENT: RunLog | None = None  # main()'s log, for run_sandbox and _post_callback when they are not given one
+
+
+class RunLog:
+    """The lab pod's own log (D-274): one JSON line per step on stdout, which Loki collects, each with a plain-English
+    `msg`, the lab run id seo-agent logs too, and the trace id of seo-agent's lab.run trace (TRACEPARENT), so Grafana
+    links a pod line to its trace. Never a secret, a token or the command's output: the command text only after
+    redact_terminal_output, and only its first 300 characters.
+
+    It also keeps the run's steps (installs, command runs, capture, emulators) with their times; they go back to
+    seo-agent with the result, which records them as child spans of the run's attempt (the lab image has no
+    OpenTelemetry SDK and no route to the collector)."""
+
+    def __init__(self, environ: MutableMapping[str, str] | None = None, out: Any = None) -> None:
+        env = os.environ if environ is None else environ
+        self.run_id = re.sub(r"[^A-Za-z0-9_.-]", "", env.get("LAB_RUN_ID", ""))[:40]
+        self.job = re.sub(r"[^A-Za-z0-9_.-]", "", env.get("HOSTNAME", ""))[:63]
+        m = _TRACEPARENT.match(env.get("TRACEPARENT", "").strip().lower())
+        self.trace_id, self.span_id = (m.group(1), m.group(2)) if m and m.group(1) != "0" * 32 else ("", "")
+        self.out = out
+        self.steps: list[dict[str, Any]] = []
+        self.install_s = 0.0
+        self.command_s = 0.0
+        self.installs_ok = 0
+        self.installs_failed = 0
+        self.t0 = time.monotonic()
+
+    def emit(self, event: str, msg: str, level: str = "info", **fields: Any) -> None:
+        line: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "level": level, "event": event, "msg": msg}
+        for k, v in (("lab_run_id", self.run_id), ("job", self.job), ("trace_id", self.trace_id), ("span_id", self.span_id)):
+            if v:
+                line[k] = v
+        line.update({k: v for k, v in fields.items() if v is not None and v != "" and v != [] and v != {}})
+        try:
+            print(json.dumps(line, ensure_ascii=False, default=str), file=self.out or sys.stdout, flush=True)
+        except (OSError, ValueError):  # a log line must never fail the run
+            pass
+
+    def step(self, name: str, start_ns: int, attrs: dict[str, Any], error: str = "") -> None:
+        """One finished step (a child span in seo-agent's trace)."""
+        if len(self.steps) >= MAX_STEPS:
+            return
+        clean = {k: (v if isinstance(v, (bool, int, float)) else str(v)[:300]) for k, v in attrs.items() if v is not None}
+        self.steps.append({"name": name, "start_ns": start_ns, "end_ns": time.time_ns(), "attrs": clean, **({"error": error[:200]} if error else {})})
+
+    def install(self, what: str, ok: bool, seconds: float, attempt: int = 1, reason: str = "") -> None:
+        """Installer/Packages on_install hook: one line and one step per install attempt."""
+        self.install_s += seconds
+        reason = redact_terminal_output(reason).strip().replace("\n", " ")[-300:] if reason else ""
+        if ok:
+            self.installs_ok += 1
+            msg = f"installed {what} from the lab tool cache in {seconds:.1f} s" + (f" (attempt {attempt})" if attempt > 1 else "")
+        else:
+            self.installs_failed += 0 if reason.endswith("(trying again)") else 1
+            msg = f"could not install {what} from the lab tool cache (attempt {attempt}, {seconds:.1f} s): {reason or 'failed'}"
+        self.emit("lab_install", msg, "info" if ok else "warning", what=what, ok=ok, source="tool cache", attempt=attempt, seconds=round(seconds, 2), reason=reason or None)
+        self.step("lab.install", time.time_ns() - int(seconds * 1e9), {"lab.install.what": what, "lab.install.ok": ok, "lab.install.attempt": attempt}, "" if ok else reason)
+
+    def elapsed(self) -> float:
+        return round(time.monotonic() - self.t0, 2)
 
 
 # The lab pod's root filesystem is read-only; only /tmp (an emptyDir) can be written. A sandbox command starts in a
@@ -62,6 +128,12 @@ class Installer:
         self.errors: list[str] = []
         self._done: set[str] = set()
         self.clock: InstallClock | None = None  # the installs' own time (D-254); run_sandbox sets it
+        # D-274: told about every install attempt as it ends (what, ok, seconds, attempt, reason), for the pod's log.
+        self.on_install: Callable[[str, bool, float, int, str], None] | None = None
+
+    def _note(self, what: str, ok: bool, t0: float, attempt: int, reason: str = "") -> None:
+        if self.on_install is not None:
+            self.on_install(what, ok, time.monotonic() - t0, attempt, reason)
 
     def _out_of_time(self, tool: LabTool) -> bool:
         if self.clock is None or self.clock.left() > 0:
@@ -73,23 +145,30 @@ class Installer:
         if tool.install == "image":
             return shutil.which(tool.name) is not None
         last = ""
+        what = f"{tool.name} {tool.version}"
         for n in range(self.attempts):
+            t0 = time.monotonic()
             if self._out_of_time(tool):
+                self._note(what, False, t0, n + 1, self.errors[-1])
                 return False
             try:
                 if self.fetch is fetch_from_cache:  # the real download stops when the install time is over
                     fetch_from_cache(tool, self.arch, self.cache_url, self.dest, clock=self.clock)
                 else:
                     self.fetch(tool, self.arch, self.cache_url, self.dest)
-                self.installed.append(f"{tool.name} {tool.version}")
+                self.installed.append(what)
+                self._note(what, True, t0, n + 1)
                 return True
             except CacheSkipped as e:  # the cache already knows the download fails: no point trying again now
                 last = f"skipped by the tool cache: {str(e)[:200]}"
+                self._note(what, False, t0, n + 1, last)
                 break
             except Exception as e:
                 if self._out_of_time(tool):
+                    self._note(what, False, t0, n + 1, self.errors[-1])
                     return False
                 last = str(e)[:200]
+                self._note(what, False, t0, n + 1, last + (" (trying again)" if n + 1 < self.attempts else ""))
                 if n + 1 < self.attempts and self.wait_s:
                     time.sleep(self.wait_s)
         self.errors.append(f"{tool.name} {tool.version}: {last}")
@@ -121,6 +200,30 @@ class Installer:
         return {"installed": self.installed, "fallbacks": self.fallbacks, "install_errors": self.errors}
 
 
+def _timed_command(log: RunLog | None, attempt: int, call: Callable[[], tuple[int, str, str]], timeout_s: float) -> tuple[int, str, str]:
+    """Run the command with a start line and an end line (exit code, seconds, timed out); never its output."""
+    if log is None:
+        return call()
+    log.emit("lab_command_started", f"running the command (run {attempt}, at most {int(timeout_s)} s)", attempt=attempt, timeout_s=int(timeout_s))
+    start_ns, t0 = time.time_ns(), time.monotonic()
+    try:
+        rc, out, err = call()
+    except subprocess.TimeoutExpired:
+        secs = time.monotonic() - t0
+        log.command_s += secs
+        log.emit("lab_command_finished", f"the command did not finish within {int(timeout_s)} s and was stopped", "warning", attempt=attempt, exit_code=124, seconds=round(secs, 2), timed_out=True)
+        log.step("lab.command", start_ns, {"lab.command.attempt": attempt, "lab.exit_code": 124, "lab.timed_out": True}, "timed out")
+        raise
+    secs = time.monotonic() - t0
+    log.command_s += secs
+    log.emit(
+        "lab_command_finished", f"the command finished with exit code {rc} in {secs:.1f} s", "info" if rc == 0 else "warning",
+        attempt=attempt, exit_code=rc, seconds=round(secs, 2), timed_out=False, stdout_bytes=len(out or ""), stderr_bytes=len(err or ""),
+    )
+    log.step("lab.command", start_ns, {"lab.command.attempt": attempt, "lab.exit_code": rc, "lab.timed_out": False}, "" if rc == 0 else f"exit code {rc}")
+    return rc, out, err
+
+
 def _arch() -> str:
     machine = os.uname().machine
     return "arm64" if machine in ("aarch64", "arm64") else "amd64"
@@ -128,7 +231,7 @@ def _arch() -> str:
 
 def run_sandbox(
     command: str, timeout_s: int, cache_url: str, scratch_root: str = SCRATCH_ROOT, installer: Installer | None = None, packages: Packages | None = None,
-    install_timeout_s: float = 0, clock: Callable[[], float] = time.monotonic,
+    install_timeout_s: float = 0, clock: Callable[[], float] = time.monotonic, log: RunLog | None = None,
 ) -> tuple[int, str, str, dict[str, list[str]]]:
     """Install what the command needs from the tool cache, run it, and when bash still says a listed cache tool is
     missing (exit 127: the scan missed it), install that and run once more.
@@ -136,8 +239,9 @@ def run_sandbox(
     D-254 (KAN-94): installs have their own time, `install_timeout_s` (LAB_INSTALL_TIMEOUT_SECONDS, the pod start
     time; 0 = the command's time), both passes together. The command gets its whole `timeout_s`, shared by its two
     runs; install time is never taken out of it."""
+    log = log or _CURRENT
     if not cache_url:
-        rc, out, err = _run_command("sandbox", command, timeout_s, scratch_root)
+        rc, out, err = _timed_command(log, 1, lambda: _run_command("sandbox", command, timeout_s, scratch_root), timeout_s)
         return rc, out, err, {}
     dest = Path(scratch_root) / "tools"
     inst = installer or Installer(
@@ -147,6 +251,8 @@ def run_sandbox(
     pkgs = packages or Packages(cache_url, _arch(), Path(scratch_root))
     installs = InstallClock(install_timeout_s or timeout_s, clock)
     inst.clock = pkgs.clock = installs
+    if log is not None:
+        inst.on_install = pkgs.on_install = log.install
     inst.need(commands_in(command))
     pkgs.need_modules(imports_in(command))
     pkgs.need_commands(commands_in(command))
@@ -165,7 +271,7 @@ def run_sandbox(
         bins = os.pathsep.join([str(dest), *(f"{p}/bin" for p in pkgs.python_paths), *pkgs.npm_bins])
         t0 = clock()
         try:
-            return _run_command("sandbox", command, left, scratch_root, bins, env)
+            return _timed_command(log, 2 if ran else 1, lambda: _run_command("sandbox", command, left, scratch_root, bins, env), left)
         finally:
             ran += clock() - t0
 
@@ -179,6 +285,8 @@ def run_sandbox(
         again = pkgs.need_modules(missing_modules(err)) or again
         again = pkgs.need_providers(command, out + "\n" + err) or again  # the pinned version is in stdout
     if again:
+        if log is not None:
+            log.emit("lab_command_retry", f"running the command once more: it failed with exit code {rc} and the lab installed what it was missing")
         rc, out, err = run()
     report = inst.report()
     report["installed"] = [*report["installed"], *pkgs.installed]
@@ -324,7 +432,8 @@ _CALLBACK_GONE = (401, 403, 404)
 
 
 def _post_callback(
-    url: str, token: str, payload: dict[str, object], *, attempts: int = 4, pause_s: float = 3.0, opener=None, sleep=time.sleep
+    url: str, token: str, payload: dict[str, object], *, attempts: int = 4, pause_s: float = 3.0, opener=None, sleep=time.sleep,
+    log: RunLog | None = None,
 ) -> bool:
     """POST the result. True = delivered; False = seo-agent restarted and nobody is waiting (one JSON line logged).
     5xx answers and connection errors are retried (seo-agent may be mid-rollout); anything else is raised."""
@@ -332,6 +441,7 @@ def _post_callback(
     if not url.startswith(("http://", "https://")):
         raise ValueError(f"Unsupported callback scheme: {url}")
     opener = opener or urllib.request.urlopen
+    log = log or _CURRENT
     for attempt in range(1, attempts + 1):
         req = urllib.request.Request(  # noqa: S310
             url,
@@ -342,16 +452,30 @@ def _post_callback(
         try:
             with opener(req, timeout=15) as resp:
                 resp.read()
+            if log is not None:
+                log.emit("lab_result_sent", f"sent the result to seo-agent ({len(data) // 1024} KiB, try {attempt})", attempt=attempt, bytes=len(data))
             return True
         except urllib.error.HTTPError as e:
             if e.code in _CALLBACK_GONE:
-                print(json.dumps({"event": "lab_callback_unclaimed", "status": e.code, "message": "seo-agent restarted during this run; nobody is waiting for this result"}), flush=True)
+                gone = "seo-agent restarted during this run; nobody is waiting for this result"
+                if log is not None:  # the event name and its `message` stay as before D-274 (dashboards may use them)
+                    log.emit("lab_callback_unclaimed", gone, "warning", status=e.code, message=gone)
+                else:
+                    print(json.dumps({"event": "lab_callback_unclaimed", "status": e.code, "message": gone}), flush=True)
                 return False
             if e.code < 500 or attempt == attempts:
+                if log is not None:
+                    log.emit("lab_result_not_sent", f"seo-agent refused the result with HTTP {e.code}", "error", status=e.code, attempt=attempt)
                 raise
-        except (urllib.error.URLError, OSError):
+            if log is not None:
+                log.emit("lab_result_retry", f"seo-agent answered HTTP {e.code}; trying again in {pause_s:.0f} s", "warning", status=e.code, attempt=attempt)
+        except (urllib.error.URLError, OSError) as e:
             if attempt == attempts:
+                if log is not None:
+                    log.emit("lab_result_not_sent", f"could not reach seo-agent to send the result after {attempts} tries ({type(e).__name__})", "error", attempt=attempt)
                 raise
+            if log is not None:
+                log.emit("lab_result_retry", f"could not reach seo-agent ({type(e).__name__}); trying again in {pause_s:.0f} s", "warning", attempt=attempt)
         sleep(pause_s)
     return False
 
@@ -400,15 +524,59 @@ def pool_takes_over(spec: str, ready: list[str], errors: list[str], shadow_json:
     return left, [f"{n} → the shared pool ({', '.join(sorted(shadow[n]))})" for n in took]
 
 
+def _verdict(payload: dict[str, object]) -> str:
+    """In words for lab_run_finished. 124 = the command ran past its time (the runner's own exit code for that)."""
+    code = payload.get("exit_code")
+    return "passed" if code == 0 else "timed out" if code == 124 else "failed"
+
+
+def _start_line(log: RunLog, mode: str, command: str, capture: str, timeout_s: int) -> None:
+    """lab_run_started: what this run is for and what it was given (emulators, the shared pool, the build sidecar)."""
+    purpose = os.environ.get("LAB_PURPOSE", "").strip()[:200]
+    why = [w for w in os.environ.get("LAB_WHY", "").split("; ") if w.strip()]
+    shown = redact_terminal_output(command).replace("\n", " ")
+    if mode == "research":
+        what = "a research question"
+        shown = ""  # the prompt is long and holds the editors' question; its length only
+    else:
+        what = f"a {mode} command"
+    msg = f"lab run started: {what}" + (f" for {purpose}" if purpose else "") + (f"; it has {', '.join(why)}" if why else "")
+    log.emit(
+        "lab_run_started", msg, mode=mode, purpose=purpose, run_hint=os.environ.get("LAB_RUN_HINT", "").strip()[:60], capture=capture,
+        command=shown[:300] or None, command_chars=len(command), timeout_s=timeout_s, install_timeout_s=int(float(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 0)) or None,
+        node=os.environ.get("LAB_NODE_NAME", "").strip()[:100], arch=_arch(), given=why, image_build=os.environ.get("GIT_SHA", "")[:40],
+    )
+
+
 def main() -> int:
+    global _CURRENT
+    _CURRENT = RunLog()
+    try:
+        return _main(_CURRENT)
+    finally:
+        _CURRENT = None
+
+
+def _main(log: RunLog) -> int:
     mode = os.environ.get("LAB_MODE", "sandbox").strip()
     command = os.environ.get("LAB_COMMAND", "").strip()
     capture = os.environ.get("LAB_CAPTURE", "none").strip().lower()
     callback_url = os.environ.get("LAB_CALLBACK_URL", "").strip()
     callback_token = os.environ.get("LAB_CALLBACK_TOKEN", "").strip()
     timeout_s = max(5, min(120, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
+    # The run's trace context is for this runner's log lines, not the command: a reader's shell has no TRACEPARENT.
+    os.environ.pop("TRACEPARENT", None)
+    _start_line(log, mode, command, capture, timeout_s if mode != "research" else max(5, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
     if mode == "research":  # D-232: its own time limit (the owner's), not the command cap
+        start_ns = time.time_ns()
         answer = run_research(command, max(5, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
+        cli: dict[str, Any] = answer["cli"] if isinstance(answer.get("cli"), dict) else {}  # type: ignore[assignment]
+        log.step("lab.research", start_ns, {"lab.exit_code": answer.get("exit_code"), "lab.research.turns": cli.get("num_turns")}, "" if answer.get("exit_code") == 0 else "research failed")
+        log.emit(
+            "lab_research_finished", f"the research run ended with exit code {answer.get('exit_code')} after {log.elapsed():.1f} s" + (f", {cli.get('num_turns')} turns" if cli and cli.get("num_turns") else ""),
+            exit_code=answer.get("exit_code"), seconds=log.elapsed(), timed_out=bool(answer.get("timed_out")) or None,
+        )
+        answer["steps"] = log.steps
         if callback_url and callback_token:
             _post_callback(callback_url, callback_token, answer)
         return 0
@@ -422,34 +590,52 @@ def main() -> int:
         os.environ["LAB_SCREENSHOT_VIEWPORT"] = SCREENSHOT_VIEWPORT
     try:
         if mode == "sandbox" and os.environ.get("LAB_EMULATORS", "").strip():
+            start_ns, t0 = time.time_ns(), time.monotonic()
             ready, emu_errors = wait_for_emulators(os.environ["LAB_EMULATORS"], float(os.environ.get("LAB_EMULATOR_WAIT_SECONDS") or 60))
             emu_errors, took = pool_takes_over(os.environ["LAB_EMULATORS"], ready, emu_errors, os.environ.get("LAB_POOL_FALLBACK", ""), os.environ)
             payload.update({k: v for k, v in (("emulators", ready), ("emulator_errors", emu_errors), ("emulator_fallbacks", took)) if v})
+            waited = time.monotonic() - t0
+            log.emit(
+                "lab_emulators_ready", f"emulator sidecars answering after {waited:.1f} s: {', '.join(ready) or 'none'}" + (f"; not answering: {'; '.join(emu_errors)}" if emu_errors else ""),
+                "info" if not emu_errors else "warning", ready=ready, errors=emu_errors, seconds=round(waited, 2),
+            )
+            for t in took:
+                log.emit("lab_emulator_fallback", f"a sidecar did not answer, so the shared pool takes over: {t}", "warning", fallback=t)
+            log.step("lab.emulators", start_ns, {"lab.emulators.ready": ",".join(ready), "lab.emulators.failed": len(emu_errors)}, "; ".join(emu_errors)[:200])
         if mode == "sandbox":
             # D-238: the shared emulator pool. This run's own space is made before the command and deleted after it,
             # whatever the command did; a failure is reported, never hidden and never fatal.
             pool = [n for n in os.environ.get("LAB_POOL", "").split(",") if n]
             pool_errors = lab_pool.setup(pool, dict(os.environ)) if pool else []
+            if pool:
+                log.emit("lab_pool_setup", f"set up this run's space on the shared emulator pool: {', '.join(pool)}" + (f" (problems: {'; '.join(pool_errors)})" if pool_errors else ""), "info" if not pool_errors else "warning", pool=pool, errors=pool_errors)
             try:
                 rc, stdout, stderr, installs = run_sandbox(
                     command, timeout_s, os.environ.get("LAB_TOOL_CACHE_URL", "").strip(), install_timeout_s=float(os.environ.get("LAB_INSTALL_TIMEOUT_SECONDS") or 0),
                 )
             finally:
-                pool_errors += lab_pool.cleanup(pool, dict(os.environ)) if pool else []
+                cleaned = lab_pool.cleanup(pool, dict(os.environ)) if pool else []
+                pool_errors += cleaned
+                if cleaned:
+                    log.emit("lab_pool_cleanup_failed", f"could not clean this run's space on the shared emulator pool: {'; '.join(cleaned)}", "warning", errors=cleaned)
             payload.update({k: v for k, v in installs.items() if v})
+            for fb in installs.get("fallbacks") or []:
+                log.emit("lab_install_fallback", f"used a drop-in fallback for a tool: {fb}", "warning", fallback=fb)
             if pool:  # beside the sidecars that answered, not in their place
                 payload["emulators"] = list(dict.fromkeys([*(payload.get("emulators") or []), *pool]))  # type: ignore[misc]
             if pool_errors:
                 payload["emulator_errors"] = [*(payload.get("emulator_errors") or []), *pool_errors]  # type: ignore[misc]
         else:
-            rc, stdout, stderr = _run_command(mode, command, timeout_s)
+            rc, stdout, stderr = _timed_command(log, 1, lambda: _run_command(mode, command, timeout_s), timeout_s)
         red_out = redact_terminal_output(stdout)[:12_000]
         red_err = redact_terminal_output(stderr)[:4_000]
         payload.update({"exit_code": rc, "stdout": red_out, "stderr": red_err})
         combined = (red_out + ("\n" + red_err if red_err else "")).strip()
+        source = ""
         if capture == "png" and mode == "sandbox" and (raw := _saved_screenshot(shot)):
             payload["media_mime"] = "image/png"
             payload["media_b64"] = base64.b64encode(raw).decode("ascii")
+            source = "the screenshot the command saved"
         elif capture in ("png", "gif") and combined:
             with tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp") as tmp:
                 workdir = Path(tmp)
@@ -458,15 +644,34 @@ def main() -> int:
                     if raw:
                         payload["media_mime"] = "image/gif"
                         payload["media_b64"] = base64.b64encode(raw).decode("ascii")
+                        source = "an animated picture of the terminal"
                 if not payload["media_b64"]:
                     raw = _render_png(redact_terminal_output(command), combined, workdir)
                     if raw:
                         payload["media_mime"] = "image/png"
                         payload["media_b64"] = base64.b64encode(raw).decode("ascii")
+                        source = "a picture of the terminal"
+        if capture in ("png", "gif"):
+            if payload["media_b64"]:
+                size = len(base64.b64decode(str(payload["media_b64"])))
+                log.emit("lab_capture_saved", f"saved the {capture} capture: {source}, {size // 1024} KiB", kind=str(payload["media_mime"]), source=source, bytes=size)
+            else:
+                log.emit("lab_capture_missing", f"no {capture} capture: " + ("the command printed nothing" if not combined else "the picture could not be made or was over 4 MiB"), "warning")
     except (LabValidationError, subprocess.TimeoutExpired, OSError) as e:
         payload["stderr"] = redact_terminal_output(str(e))[:2000]
         payload["exit_code"] = 124 if isinstance(e, subprocess.TimeoutExpired) else 2
+        log.emit("lab_run_error", f"the run stopped early: {type(e).__name__}: {redact_terminal_output(str(e))[:200]}", "error", error=type(e).__name__)
 
+    payload["timing"] = {"install_s": round(log.install_s, 2), "command_s": round(log.command_s, 2), "total_s": log.elapsed()}
+    payload["steps"] = log.steps
+    log.emit(
+        "lab_run_finished",
+        f"lab run finished: {_verdict(payload)} with exit code {payload['exit_code']} in {log.elapsed():.1f} s "
+        f"(installs {log.install_s:.1f} s, command {log.command_s:.1f} s)",
+        "info" if payload["exit_code"] == 0 else "warning",
+        exit_code=payload["exit_code"], verdict=_verdict(payload), seconds=log.elapsed(), install_s=round(log.install_s, 2), command_s=round(log.command_s, 2),
+        installed=log.installs_ok, install_failures=log.installs_failed,
+    )
     if callback_url and callback_token and _post_callback(callback_url, callback_token, payload) is False:
         return int(payload["exit_code"])  # type: ignore[call-overload]
     return 0

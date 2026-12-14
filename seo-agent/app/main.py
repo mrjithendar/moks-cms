@@ -177,6 +177,7 @@ class LabRunBody(BaseModel):
     capture: CaptureMode = "none"
     run_hint: str = Field(default="", max_length=60)
     emulators: list[str] = Field(default_factory=list, max_length=10)  # D-231: the writer's emulators="…" tag
+    purpose: str = Field(default="", max_length=200)  # D-274: what the run is for, in words, for its logs
 
 
 class LabResearchBody(BaseModel):
@@ -979,7 +980,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         if c.lab is None:
             raise HTTPException(503, "ephemeral lab verification is not configured")
         try:
-            return await c.lab.run(mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint, emulators=body.emulators)
+            return await c.lab.run(
+                mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint, emulators=body.emulators,
+                purpose=body.purpose, traceparent=request.headers.get("traceparent"),
+            )
         except LabValidationError as e:
             raise HTTPException(422, str(e)) from e
 
@@ -1009,7 +1013,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         if missing:
             raise HTTPException(503, f"the lab's research mode is off until these are set: {', '.join(missing)}")
         try:
-            return await c.lab.research(question=body.question, run_id=body.run_id, run_hint=body.run_hint)
+            return await c.lab.research(question=body.question, run_id=body.run_id, run_hint=body.run_hint, traceparent=request.headers.get("traceparent"))
         except LabValidationError as e:
             raise HTTPException(503, str(e)) from e
 

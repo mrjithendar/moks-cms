@@ -69,8 +69,18 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(out, ensure_ascii=False, default=str)
 
 
+# D-274: client libraries that log every request at INFO. httpx wrote one "HTTP Request: GET https://10.43.0.1/..." line
+# per Kubernetes API poll (the lab manager checks its pods every second), which buried the lab's own lines. They log
+# warnings and errors still; LOG_LEVEL=DEBUG brings their request lines back.
+QUIET_LOGGERS = ("httpx", "httpcore")
+
+
 def configure_logging() -> None:
     """Root logger → stderr as JSON lines, at LOG_LEVEL (default INFO). Does nothing if logging is already set up."""
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), handlers=[handler])
+    level = os.environ.get("LOG_LEVEL", "INFO").upper()
+    logging.basicConfig(level=level, handlers=[handler])
+    if level != "DEBUG":
+        for name in QUIET_LOGGERS:
+            logging.getLogger(name).setLevel(logging.WARNING)

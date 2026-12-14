@@ -657,7 +657,7 @@ async def test_the_lab_command_time_starts_when_the_pod_does(tmp_path) -> None:
 
     mgr = LabManager(Kube(), namespace="jithendar", sandbox_template_path=_lab_template(tmp_path), k3s_ro_template_path="", callback_base_url="http://cb", timeout_s=1, start_timeout_s=5)  # type: ignore[arg-type]
     orig = LabManager._wait_started
-    LabManager._wait_started = lambda self, name, fut, poll_s=0.01: orig(self, name, fut, poll_s)  # type: ignore[method-assign]
+    LabManager._wait_started = lambda self, name, fut, poll_s=0.01, **kw: orig(self, name, fut, poll_s, **kw)  # type: ignore[method-assign]
     try:
         res = await mgr.run(mode="sandbox", command="echo ok")
     finally:

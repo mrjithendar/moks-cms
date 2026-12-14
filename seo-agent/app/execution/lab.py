@@ -24,7 +24,9 @@ import os
 import re
 import secrets
 import shlex
+import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -63,6 +65,66 @@ LAB_STARTER_LABEL = "seo-agent/lab-starter"
 _LABEL_VALUE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")
 
 _LAB_RUN_TOKEN_CONTEXT = b"seo-agent/internal/lab/run v1"
+
+# D-274: the lab run being handled in this task (run id, purpose, what it was given, where it ran), so every log line
+# about it carries the same lab_run_id as the pod's own lines, and its spans can be annotated.
+_RUN: ContextVar[dict[str, Any] | None] = ContextVar("lab_run", default=None)
+_STEP_NAME = re.compile(r"^lab\.[a-z_]{1,30}$")
+_ATTR_KEY = re.compile(r"^lab\.[a-z_.]{1,60}$")
+
+
+def _ev(level: int, event: str, msg: str, **fields: Any) -> None:
+    """One lab log line: a plain-English msg, an event name, this run's lab_run_id, and fields that are set."""
+    run = _RUN.get()
+    extra: dict[str, Any] = {"event": event}
+    if run:
+        extra["lab_run_id"] = run["run_id"]
+        if run.get("job") and "job" not in fields:
+            extra["job"] = run["job"]
+    extra.update({k: v for k, v in fields.items() if v is not None and v != "" and v != [] and v != {}})
+    log.log(level, msg, extra=extra)
+
+
+def record_steps(steps: Any, floor_ns: int, *, now_ns: int | None = None) -> int:
+    """The lab pod's steps (installs, command runs, capture, emulators: lab_runner.RunLog) as child spans of the current
+    span (the run's lab.attempt). The pod is untrusted: only lab.* names and lab.* scalar attributes, at most 60 steps,
+    times kept inside the attempt. Returns how many spans were recorded."""
+    if not isinstance(steps, list):
+        return 0
+    from opentelemetry import trace
+
+    tracer = trace.get_tracer("seo-agent")
+    end_cap = now_ns or time.time_ns()
+    n = 0
+    for st in steps[:60]:
+        if not isinstance(st, dict) or not _STEP_NAME.match(str(st.get("name") or "")):
+            continue
+        try:
+            start = min(max(int(st.get("start_ns") or 0), floor_ns), end_cap)
+            end = min(max(int(st.get("end_ns") or 0), start), end_cap)
+        except (TypeError, ValueError):
+            continue
+        raw: dict[str, Any] = st["attrs"] if isinstance(st.get("attrs"), dict) else {}
+        attrs = {
+            k: (v if isinstance(v, (bool, int, float)) else str(v)[:300])
+            for k, v in list(raw.items())[:12]
+            if isinstance(k, str) and _ATTR_KEY.match(k) and isinstance(v, (bool, int, float, str))
+        }
+        sp = tracer.start_span(str(st["name"]), start_time=start, attributes=attrs)
+        if st.get("error"):
+            sp.set_status(trace.Status(trace.StatusCode.ERROR, str(st["error"])[:200]))
+        sp.end(end_time=end)
+        n += 1
+    return n
+
+
+def _verdict(res: dict[str, Any]) -> str:
+    if res.get("not_started"):
+        return "did not start"
+    if res.get("timed_out"):
+        return "no answer from the lab pod"
+    code = res.get("exit_code")
+    return "passed" if code == 0 else "timed out" if code == 124 else "failed"
 
 
 def starter_callback_base(service_base_url: str, pod_ip: str) -> str:
@@ -313,6 +375,7 @@ def build_lab_job(
     emulator_memory: str = "",
     emulator_wait_s: int = 0,
     starter: str = "",
+    run_env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
@@ -394,6 +457,9 @@ def build_lab_job(
         }
         if shadow:
             env_map["LAB_POOL_FALLBACK"] = {"name": "LAB_POOL_FALLBACK", "value": json.dumps(shadow, sort_keys=True)}
+        # D-274: what the run is for and its trace (LAB_RUN_ID, LAB_PURPOSE, LAB_RUN_HINT, LAB_WHY, TRACEPARENT), for the
+        # runner's log lines. Set ones only.
+        env_map.update({k: {"name": k, "value": v} for k, v in (run_env or {}).items() if v})
         c["env"] = list(env_map.values())
     if mode == "sandbox":
         add_linuxbrew_volume(pod_spec)
@@ -652,21 +718,43 @@ class LabManager:
                 return {"service": service, "ready": False, "waited_s": limit_s}
             await asyncio.sleep(self._wake_poll_s)
 
-    async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0) -> PodStart:
+    async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0, image: str = "") -> PodStart:
         """Wait until the lab container starts (or the answer already came), at most start_timeout_s. Stops early when
-        the pod cannot be scheduled or its image cannot be pulled."""
+        the pod cannot be scheduled or its image cannot be pulled. Logs lab_pod_scheduled once the pod has a node and
+        lab_pod_started once its container runs (D-274); the polls themselves are not logged."""
         loop = asyncio.get_running_loop()
-        end = loop.time() + self.start_timeout_s
+        began = loop.time()
+        end = began + self.start_timeout_s
         last = PodStart("waiting")
+        placed = False
+
+        def seen(p: PodStart) -> None:
+            nonlocal placed
+            if p.node and not placed:
+                placed = True
+                run = _RUN.get()
+                if run is not None:
+                    run["node"] = p.node
+                _ev(logging.INFO, "lab_pod_scheduled", f"lab pod {job_name} placed on node {p.node}", job=job_name, node=p.node, image=image, seconds=round(loop.time() - began, 2))
+
+        def started(p: PodStart) -> PodStart:
+            seen(p)
+            secs = round(loop.time() - began, 2)
+            _ev(logging.INFO, "lab_pod_started", f"lab pod {job_name} started on node {p.node or '?'} after {secs} s", job=job_name, node=p.node, start_s=secs, image_id=p.image_id)
+            return p
+
         while not fut.done():
             last = await _pod_start(self.kube, self.namespace, job_name)
-            if last.state in ("started", "unknown", "unschedulable", "pull_failed"):
+            seen(last)
+            if last.state == "started":
+                return started(last)
+            if last.state in ("unknown", "unschedulable", "pull_failed"):
                 return last
             left = end - loop.time()
             if left <= 0:
                 return last
             await asyncio.wait({fut}, timeout=min(poll_s, left))
-        return PodStart("started", last.node, last.image_id)
+        return started(PodStart("started", last.node, last.image_id))
 
     def submit_callback(self, job_id: str, token: str, payload: dict[str, Any]) -> bool:
         pending = self._pending.get(job_id)
@@ -676,30 +764,85 @@ class LabManager:
             pending.future.set_result(payload)
         return True
 
-    async def run(self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+    async def run(
+        self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = (),
+        purpose: str = "", traceparent: str | None = None,
+    ) -> dict[str, Any]:
+        """One lab run: a lab.run span (the caller's traceparent as parent, D-274), lab_run_started and lab_run_finished
+        (or lab_run_not_started) log lines with one lab_run_id, which the pod's own lines carry too."""
+        from ..tracing import annotate, span
+
         # D-259: names in the `emulators` list that are pool emulators (browser…) wake the pool; the rest are sidecars.
         asked = [n.strip().lower() for n in emulators if n.strip()]
         pool_tags = tuple(n for n in asked if n in POOL) if mode == "sandbox" else ()
         chosen, off = select_emulators(command, [n for n in asked if n not in POOL], self.emulators_enabled) if mode == "sandbox" else ([], [])
         off = [*off, *(n for n in pool_tags if n not in self.pool_emulators)]
+        pool = pool_for(command, self.pool_emulators, pool_tags) if mode == "sandbox" else []
+        why = [f"the {e.name} emulator sidecar ({'the writer tagged it' if e.name in asked else 'the command uses it'})" for e in chosen]
+        why += [f"the shared pool's {n} ({'the writer tagged it' if n in pool_tags else 'the command uses it'})" for n in pool]
+        if mode == "sandbox" and self.build_sidecar and self.build_sidecar.enabled and needs_build(command):
+            why.append("the container build sidecar (the command builds an image)")
+        purpose = " ".join(purpose.split())[:200] or (f"run {run_hint}" if run_hint else "")
+        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why}
+        started = time.monotonic()
+        token = _RUN.set(run)
+        try:
+            with span("lab.run", {"lab.mode": mode, "lab.run_id": run["run_id"], "lab.purpose": purpose, "lab.capture": capture}, parent=traceparent):
+                shown = redact_terminal_output(command).replace("\n", " ")[:200]
+                _ev(
+                    logging.INFO, "lab_run_started",
+                    f"lab run started: a {mode} command" + (f" for {purpose}" if purpose else "") + (f"; it gets {', '.join(why)}" if why else ""),
+                    mode=mode, purpose=purpose, run_hint=run_hint[:60], capture=capture, command=shown, given=why, emulators_off=off,
+                )
+                res = await self._run_slots(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+                if off:
+                    res["emulators_off"] = off
+                timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
+                secs = round(time.monotonic() - started, 2)
+                layer = (res.get("failover") or [""])[0]
+                annotate({
+                    "lab.exit_code": res.get("exit_code"), "lab.verdict": _verdict(res), "lab.node": run.get("node"), "lab.job": run.get("job"),
+                    "lab.install_seconds": timing.get("install_s"), "lab.command_seconds": timing.get("command_s"), "lab.seconds": secs,
+                    "lab.failover_layer": layer or None, "lab.installed": len(res.get("installed") or []) or None,
+                }, error=None if res.get("exit_code") == 0 else _verdict(res))
+                if res.get("not_started"):
+                    _ev(
+                        logging.WARNING, "lab_run_not_started", f"lab run did not start: {res.get('stderr')}",
+                        mode=mode, purpose=purpose, why=str(res.get("stderr") or "")[:300], seconds=secs, failover_tried=res.get("failover_tried"),
+                    )
+                else:
+                    installs = len(res.get("installed") or [])
+                    _ev(
+                        logging.INFO if res.get("exit_code") == 0 else logging.WARNING, "lab_run_finished",
+                        f"lab run finished: {_verdict(res)} (exit code {res.get('exit_code')}) in {secs:.1f} s"
+                        + (f"; installs {timing.get('install_s')} s ({installs} installed), command {timing.get('command_s')} s" if timing else "")
+                        + (f"; on node {run['node']}" if run.get("node") else "") + (f"; after failover to {layer}" if layer else ""),
+                        mode=mode, purpose=purpose, exit_code=res.get("exit_code"), verdict=_verdict(res), seconds=secs, node=run.get("node"),
+                        install_s=timing.get("install_s"), command_s=timing.get("command_s"), installed=installs or None,
+                        install_errors=len(res.get("install_errors") or []) or None, failover=layer or None,
+                    )
+                return res
+        finally:
+            _RUN.reset(token)
+
+    async def _run_slots(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...]) -> dict[str, Any]:
         if not chosen or self._emulator_slots is None:
-            res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
-        else:
-            try:  # wait for a free emulator slot no longer than a pod may take to start
-                await asyncio.wait_for(self._emulator_slots.acquire(), timeout=self.start_timeout_s)
-            except TimeoutError:
-                names = ", ".join(e.name for e in chosen)
-                return {
-                    "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
-                    "stderr": f"every emulator slot was busy for {self.start_timeout_s}s (SEO_LAB_EMULATOR_MAX_RUNS); needed {names}",
-                }
-            try:
-                res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
-            finally:
-                self._emulator_slots.release()
-        if off:
-            res["emulators_off"] = off
-        return res
+            return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+        names = ", ".join(e.name for e in chosen)
+        if self._emulator_slots.locked():
+            _ev(logging.INFO, "lab_slot_wait", f"waiting for a free emulator slot (all busy, SEO_LAB_EMULATOR_MAX_RUNS) for {names}", slot="emulator")
+        try:  # wait for a free emulator slot no longer than a pod may take to start
+            await asyncio.wait_for(self._emulator_slots.acquire(), timeout=self.start_timeout_s)
+        except TimeoutError:
+            _ev(logging.WARNING, "lab_slot_busy", f"every emulator slot stayed busy for {self.start_timeout_s} s; the run does not start", slot="emulator")
+            return {
+                "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
+                "stderr": f"every emulator slot was busy for {self.start_timeout_s}s (SEO_LAB_EMULATOR_MAX_RUNS); needed {names}",
+            }
+        try:
+            return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
+        finally:
+            self._emulator_slots.release()
 
     async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...] = ()) -> dict[str, Any]:
         if mode == "k3s-ro":
@@ -715,9 +858,12 @@ class LabManager:
         pool = pool_for(command, self.pool_emulators, pool_tags) if mode == "sandbox" else []
         if "browser" not in pool or self._browser_slots is None:
             return await self._run_pool(template, mode, command, capture, run_hint, chosen, pool, pool_tags)
+        if self._browser_slots.locked():
+            _ev(logging.INFO, "lab_slot_wait", "waiting for a free lab browser slot (all busy, SEO_LAB_BROWSER_MAX_PARALLEL)", slot="browser")
         try:  # D-268: over the cap a run waits for a browser slot, no longer than a pod may take to start
             await asyncio.wait_for(self._browser_slots.acquire(), timeout=self.start_timeout_s)
         except TimeoutError:
+            _ev(logging.WARNING, "lab_slot_busy", f"every lab browser slot stayed busy for {self.start_timeout_s} s; the run does not start", slot="browser")
             return {
                 "exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True,
                 "stderr": f"every browser slot was busy for {self.start_timeout_s}s (SEO_LAB_BROWSER_MAX_PARALLEL); the command needs the lab browser",
@@ -747,10 +893,16 @@ class LabManager:
             waits = await asyncio.gather(*(w for w in (cache_wake, pool_wake) if w is not None))
             wake = waits.pop(0) if cache_wake is not None else None
             pool_woke = waits.pop(0) if pool_wake is not None else None
-            if wake is not None and not wake["ready"]:
-                log.warning(f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer")
-            if pool_woke and not all(w["ready"] for w in pool_woke.values()):
-                log.warning(f"lab pool not ready after {self.pool_wake_s}s: {[s for s, w in pool_woke.items() if not w['ready']]}")
+            if wake is not None:
+                if not wake["ready"]:
+                    _ev(logging.WARNING, "lab_pool_wake", f"lab tool cache not ready after {self.tool_cache_wake_s}s; running without waiting longer", service="tool_cache", ready=False, waited_s=wake["waited_s"])
+                else:
+                    _ev(logging.INFO, "lab_pool_wake", f"lab tool cache ready after {wake['waited_s']} s", service="tool_cache", ready=True, waited_s=wake["waited_s"])
+            for svc, w in (pool_woke or {}).items():
+                if w["ready"]:
+                    _ev(logging.INFO, "lab_pool_wake", f"shared emulator pool {svc} ready after {w['waited_s']} s", service=svc, ready=True, waited_s=w["waited_s"])
+                else:
+                    _ev(logging.WARNING, "lab_pool_wake", f"lab pool not ready after {self.pool_wake_s}s: {svc}", service=svc, ready=False, waited_s=w["waited_s"])
             # D-251: a primary that did not wake in time hands its run to its fallback, if that one wakes.
             fallbacks: frozenset[str] = frozenset()
             fallen = [n for n in pool if n in FALLBACKS and pool_woke and not pool_woke[POOL[n].service]["ready"]]
@@ -759,10 +911,17 @@ class LabManager:
                 for k in fb_services:
                     self._demand[k] = self._demand.get(k, 0) + 1
                 held += fb_services
-                log.info(f"lab pool: waking fallbacks {fb_services} for {fallen}")
+                _ev(logging.INFO, "lab_pool_fallback", f"lab pool: waking fallbacks {fb_services} for {fallen}", fallen=fallen, fallbacks=fb_services)
                 fb_woke = await self._wake_pool(fb_services)
                 pool_woke = {**(pool_woke or {}), **fb_woke}
                 fallbacks = frozenset(n for n in fallen if fb_woke[FALLBACKS[n].service]["ready"])
+                for n in fallen:
+                    ok = n in fallbacks
+                    _ev(
+                        logging.INFO if ok else logging.WARNING, "lab_pool_fallback",
+                        f"the shared pool's {n} did not wake, so {FALLBACKS[n].name} runs the command" if ok else f"neither the shared pool's {n} nor its fallback {FALLBACKS[n].name} woke",
+                        emulator=n, fallback=FALLBACKS[n].name, ready=ok,
+                    )
             result = await self._run_with_failover(template, mode, command, capture, run_hint, chosen, pool_fallbacks=fallbacks, pool_tags=pool_tags)
             if wake is not None:
                 result["tool_cache_wake"] = wake
@@ -828,7 +987,7 @@ class LabManager:
                     continue
                 image = self._good_image
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
-            log.info(f"lab pod did not start ({result.get('stderr')}); failover: {label}")
+            _ev(logging.INFO, "lab_failover", f"lab pod did not start ({result.get('stderr')}); failover: {label}", layer=layer, label=label)
             # qemu: any node of the host's CPU type, the failed one too ("same node"); never a real node of the guest's.
             result, start = await self._attempt(
                 template, mode, command, capture, run_hint, avoid_nodes=() if emulate else tuple(avoid_nodes),
@@ -847,10 +1006,27 @@ class LabManager:
         *, avoid_nodes: tuple[str, ...] = (), avoid_arch: str = "", image: str = "", chosen: list[Emulator] | None = None,
         pool_fallbacks: frozenset[str] = frozenset(), pool_tags: tuple[str, ...] = (), emulate: str = "",
     ) -> tuple[dict[str, Any], PodStart]:
+        from ..tracing import span
+
         chosen = chosen or []
         job_id = secrets.token_hex(6)
         hint = re.sub(r"[^a-z0-9-]", "", run_hint.lower())[:18].strip("-")
         name = f"seo-lab-{hint + '-' if hint else ''}{job_id}"[:57]
+        attrs = {"lab.job": name, "lab.mode": mode, "lab.image": image or "the template's", **({"lab.emulate": emulate} if emulate else {})}
+        with span("lab.attempt", attrs):
+            return await self._attempt_job(
+                template, mode, command, capture, job_id, name, avoid_nodes=avoid_nodes, avoid_arch=avoid_arch, image=image, chosen=chosen,
+                pool_fallbacks=pool_fallbacks, pool_tags=pool_tags, emulate=emulate,
+            )
+
+    async def _attempt_job(
+        self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, job_id: str, name: str,
+        *, avoid_nodes: tuple[str, ...], avoid_arch: str, image: str, chosen: list[Emulator], pool_fallbacks: frozenset[str],
+        pool_tags: tuple[str, ...], emulate: str,
+    ) -> tuple[dict[str, Any], PodStart]:
+        run = _RUN.get() or {}
+        if run:
+            run["job"] = name
         token = secrets.token_urlsafe(32)
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
@@ -890,20 +1066,28 @@ class LabManager:
             emulator_memory=self.emulator_memory,
             emulator_wait_s=self.start_timeout_s,
             starter=self.starter,
+            run_env=self._run_env(run),
         )
         start = PodStart("unknown")
+        attempt_ns = time.time_ns()
         try:
             await self.kube.create_job(self.namespace, job)
+            _ev(logging.INFO, "lab_job_created", f"created lab Job {name} (waits up to {self.start_timeout_s} s for its pod to start)", job=name, image=_job_image(job), avoid_nodes=list(avoid_nodes), avoid_arch=avoid_arch, emulate=emulate)
             # The command's time starts when the lab container does, not while the node pulls a new lab image (a
             # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
-            start = await self._wait_started(name, fut)
+            start = await self._wait_started(name, fut, image=_job_image(job))
             if start.state not in ("started", "unknown"):
                 why = {
                     "unschedulable": f"no node can take the lab pod ({start.detail})",
                     "pull_failed": f"the node{' ' + start.node if start.node else ''} could not pull the lab image ({start.detail})",
                 }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image{' or the emulator images' if chosen else ''}?)")
+                _ev(logging.WARNING, "lab_pod_not_started", f"lab pod {name} did not start: {why}", job=name, state=start.state, node=start.node, why=why)
                 return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why}, start
             result = await asyncio.wait_for(fut, timeout=waited)
+            try:  # the pod's steps as child spans of this attempt; never fails the run
+                record_steps(result.pop("steps", None), attempt_ns)
+            except Exception:  # noqa: S110
+                pass
             # Re-redact defensively on the manager side before returning to the flow runner.
             result["stdout"] = redact_terminal_output(str(result.get("stdout") or ""))[:12_000]
             result["stderr"] = redact_terminal_output(str(result.get("stderr") or ""))[:4_000]
@@ -918,13 +1102,25 @@ class LabManager:
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
+            _ev(logging.WARNING, "lab_no_answer", f"lab pod {name} sent no result within {waited} s", job=name, waited_s=waited)
             return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {waited}s" + (f" ({install_s}s for installs, {runner_s}s for the command)" if install_s else ""), "media_mime": None, "media_b64": None, "timed_out": True}, start
         finally:
             self._pending.pop(job_id, None)
             try:
                 await self.kube.delete_job(self.namespace, name)
             except Exception as e:  # best effort; ttlSecondsAfterFinished also cleans up
-                log.warning(f"could not delete ephemeral lab job {name}: {e}")
+                log.warning(f"could not delete ephemeral lab job {name}: {e}", extra={"event": "lab_job_delete_failed", "job": name})
+
+    @staticmethod
+    def _run_env(run: dict[str, Any]) -> dict[str, str]:
+        """D-274: the env the runner's log lines need: run id, purpose, run hint, what the run was given, the trace."""
+        from ..tracing import inject
+
+        tp = inject({}).get("traceparent", "")
+        return {
+            "LAB_RUN_ID": str(run.get("run_id") or ""), "LAB_PURPOSE": str(run.get("purpose") or ""), "LAB_RUN_HINT": str(run.get("run_hint") or ""),
+            "LAB_WHY": "; ".join(run.get("why") or []), "TRACEPARENT": tp,
+        }
 
 
     def research_job(self, job_id: str, token: str) -> Any:
@@ -934,9 +1130,31 @@ class LabManager:
             return None
         return job
 
-    async def research(self, *, question: str, run_id: str, run_hint: str = "") -> dict[str, Any]:
+    async def research(self, *, question: str, run_id: str, run_hint: str = "", traceparent: str | None = None) -> dict[str, Any]:
         """Research one question with the Claude Code CLI in a lab pod (D-232). Raises LabValidationError while the mode
-        is not set up. Returns app.lab_research.shape_result."""
+        is not set up. Returns app.lab_research.shape_result. D-274: a lab.research span (the caller's traceparent as
+        parent) and lab_research_started / lab_research_finished log lines with the pod's lab_run_id."""
+        from ..tracing import annotate, span
+
+        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": f"a research question for flow run {run_id}" if run_id else "a research question", "run_hint": run_hint[:60], "why": []}
+        token = _RUN.set(run)
+        started = time.monotonic()
+        try:
+            with span("lab.research", {"lab.mode": "research", "lab.run_id": run["run_id"], "lab.purpose": run["purpose"]}, parent=traceparent):
+                _ev(logging.INFO, "lab_research_started", f"lab run started: {run['purpose']}", mode="research", purpose=run["purpose"], question_chars=len(question))
+                out = await self._research_job(question=question, run_id=run_id, run_hint=run_hint, run=run)
+                secs = round(time.monotonic() - started, 2)
+                annotate({"lab.status": out.get("status"), "lab.exit_code": out.get("exit_code"), "lab.node": run.get("node"), "lab.seconds": secs, "lab.turns": out.get("turns")})
+                _ev(
+                    logging.INFO if out.get("status") == "answered" else logging.WARNING, "lab_research_finished",
+                    f"lab research run finished: {out.get('status')} in {secs:.1f} s" + (f", {out.get('turns')} turns" if out.get("turns") else ""),
+                    status=out.get("status"), exit_code=out.get("exit_code"), seconds=secs, turns=out.get("turns"), node=run.get("node"),
+                )
+                return out
+        finally:
+            _RUN.reset(token)
+
+    async def _research_job(self, *, question: str, run_id: str, run_hint: str, run: dict[str, Any]) -> dict[str, Any]:
         from ..lab_research import ResearchJob, research_prompt, shape_result
 
         if self.research_template is None or self.research_tools is None:
@@ -951,6 +1169,7 @@ class LabManager:
         job_id = secrets.token_hex(6)
         hint = re.sub(r"[^a-z0-9-]", "", run_hint.lower())[:14].strip("-")
         name = f"seo-lab-research-{hint + '-' if hint else ''}{job_id}"[:57]
+        run["job"] = name
         token = secrets.token_urlsafe(32)
         read: dict[str, str] = {}
 
@@ -983,14 +1202,21 @@ class LabManager:
                 "ANTHROPIC_MODEL": self.research_model,
             },
             starter=self.starter,
+            run_env=self._run_env(run),
         )
+        attempt_ns = time.time_ns()
         try:
             await self.kube.create_job(self.namespace, job)
-            if (await self._wait_started(name, fut)).state not in ("started", "unknown"):
+            _ev(logging.INFO, "lab_job_created", f"created lab research Job {name}", job=name, image=_job_image(job))
+            if (await self._wait_started(name, fut, image=_job_image(job))).state not in ("started", "unknown"):
                 payload: dict[str, Any] = {"exit_code": 124, "timed_out": True, "stderr": f"the research pod did not start within {self.start_timeout_s}s"}
             else:
                 try:
                     payload = await asyncio.wait_for(fut, timeout=timeout + 20)
+                    try:
+                        record_steps(payload.pop("steps", None), attempt_ns)
+                    except Exception:  # noqa: S110 - a span never fails the run
+                        pass
                 except TimeoutError:
                     payload = {"exit_code": 124, "timed_out": True, "stderr": f"the research run did not answer within {timeout}s"}
             return shape_result(payload, job_state)
@@ -1055,6 +1281,14 @@ async def _pod_start(kube: Any, namespace: str, job_name: str) -> PodStart:
             if cond.get("type") == "PodScheduled" and cond.get("status") == "False" and cond.get("reason") == "Unschedulable":
                 return PodStart("unschedulable", node, "", str(cond.get("message") or "")[:150])
     return out
+
+
+def _job_image(job: dict[str, Any]) -> str:
+    """The lab container's image in a Job built by build_lab_job."""
+    for c in ((job.get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []:
+        if c.get("name") == LAB_CONTAINER:
+            return str(c.get("image") or "")
+    return ""
 
 
 def load_template_lab(path: str) -> dict[str, Any]:
