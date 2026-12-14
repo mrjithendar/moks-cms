@@ -151,7 +151,7 @@ def limits(s: Settings, env: Mapping[str, str], longest_run_s: int | None) -> li
         _row("SEO_LAB_TOOL_CACHE_WAKE_SECONDS", "Tool cache wake", s.lab_tool_cache_wake_s, env, unit="s", note="0 = always on, no wait"),
         _row("SEO_LAB_POOL_WAKE_SECONDS", "Emulator pool wake", s.lab_pool_wake_s, env, unit="s", note="0 = always on, no wait"),
         _row("SEO_LAB_BROWSER_MAX_PARALLEL", "Browser runs at once", s.lab_browser_max_parallel or "no limit", env, note="over it a run waits up to the start timeout (D-268)"),
-        _row("SEO_LAB_FAILOVER", "Failover order", ", ".join(s.lab_failover) or "off", env, note="node, arch, digest"),
+        _row("SEO_LAB_FAILOVER", "Failover order", ", ".join(s.lab_failover) or "off", env, note="node, arch, digest, qemu (D-233, D-264)"),
         _row("SEO_LAB_JOB_TTL_SECONDS", "Finished Job kept for", s.lab_job_ttl_s, env, unit="s"),
         _row("SEO_LAB_MAX_COMMANDS", "Commands per draft", s.lab_max_commands, env),
         _row("SEO_LAB_MAX_GIFS", "Recordings per draft", s.lab_max_gifs, env),

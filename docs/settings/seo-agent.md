@@ -276,6 +276,56 @@ Per content flow (`news_jobs` row; edited at Console → Flows → Content flows
 
 ---
 
+## 12. Lab (sandbox runs, tool cache, emulators, BuildKit, research)
+
+Added 2026-12-14 (KAN-121). Env only, read once at pod start (`config.py` `load_settings`), never in the admin
+registry; Settings → Lab (D-266, `app/lab_settings.py`) shows the value in effect and whether the deployment sets it.
+"Owner" is the value jithendar.com sets (CM = `seo-agent-config` in `kubernetes/seo-agent-40-seo-agent.yaml`; the tool
+cache's own env is in `kubernetes/seo-agent-45-lab-tool-cache.yaml`; sizes in ConfigMap `seo-agent-lab-jobs` in the
+same file as the CM). Checked live against the running pods on 2026-12-14: every value below matched.
+
+| Name/key | What | Code default | Owner value (where) | Decision |
+|---|---|---|---|---|
+| SEO_LAB_VERIFICATION_ENABLED | Lab fact-check of draft commands | false | true (CM) | first lab (no decision file) |
+| SEO_LAB_MANAGER_URL, SEO_LAB_CALLBACK_BASE_URL | Where flows ask for a run; where the lab pod sends its result | "" | the seo-agent Service (CM) | first lab (no decision file) |
+| SEO_LAB_SANDBOX_JOB_TEMPLATE, SEO_LAB_K3S_RO_JOB_TEMPLATE, SEO_LAB_RESEARCH_JOB_TEMPLATE | Job templates (sandbox, read-only kubectl, research) | "" | `/etc/seo-agent/lab-templates/*.yaml` (CM `seo-agent-lab-jobs`) | first lab, D-232 |
+| Sandbox pod CPU / memory | Limits of the lab container in a sandbox run | — | 1 CPU / 512Mi (`seo-agent-lab-jobs` sandbox-job.yaml) | D-273 |
+| SEO_LAB_JOB_TIMEOUT_SECONDS | The command's own time | 45 (5-180) | not set | first lab (no decision file) |
+| SEO_LAB_START_TIMEOUT_SECONDS | Pod start (pull, sidecars) before the command's time | 0 = job timeout | 180 (CM) | D-226 |
+| SEO_LAB_INSTALL_TIMEOUT_SECONDS | Installs' own time (Python sets, npm tools, providers, brew) | 0 = start timeout while the cache is on | 300 (CM) | D-254, D-273 |
+| SEO_LAB_INSTALL_ATTEMPTS | Tries per install | 1 | 2 (CM) | D-225 (owner values KAN-91) |
+| SEO_LAB_INSTALL_WAIT_SECONDS | Wait between tries | 0 | 10 (CM) | D-225 (owner values KAN-91) |
+| SEO_LAB_FAILOVER | What to try when a pod does not start: node, arch, digest, qemu | "" = none | node,digest,qemu (CM) | D-233, D-264 |
+| SEO_LAB_JOB_TTL_SECONDS | Finished lab Job kept for | 60 (10-600) | not set | first lab (no decision file) |
+| SEO_LAB_MAX_COMMANDS, SEO_LAB_MAX_GIFS | Commands and recordings per draft | 5 (1-15), 2 (0-5) | not set | first lab (no decision file) |
+| SEO_LAB_TOOL_CACHE_URL | The tool cache; empty = off | "" | lab-tool-cache Service (CM) | D-225 |
+| SEO_LAB_TOOL_CACHE_WAKE_SECONDS | Wait for a cache scaled to zero; 0 = always on | 0 | not set (cache always on) | D-237 |
+| LAB_TOOL_CACHE_MIRRORS | Package mirrors in the cache | "" | pypi,npm,terraform,apt,registry,brew (tool cache env) | D-235, D-244, D-256, D-263, D-267 |
+| LAB_TOOL_CACHE_SKIP_SECONDS | A download that keeps failing is skipped this long | 0 = never skips | 300 (tool cache env) | D-229 (KAN-91) |
+| LAB_TOOL_CACHE_R2_* | Second copy of every tool in R2 (Secret `lab-tool-cache-r2`, optional) | off | Secret (owner) | D-236 |
+| SEO_LAB_POOL_EMULATORS | Shared emulator pool names | "" = off | every pool emulator but localstack, plus browser (CM) | D-238, D-243, D-259 |
+| SEO_LAB_POOL_WAKE_SECONDS | Wait for a pool emulator scaled to zero | 0 | 240 (CM) | D-245 |
+| SEO_LAB_BROWSER_MAX_PARALLEL | Runs using the pool browser at once; over it a run waits up to the start timeout | 0 = no cap | 2 (CM) | D-268 |
+| Screenshot size and viewport | A PNG or GIF over 4 MiB is not used; browser pages at 1280×720 unless the script sets its own | 4 MiB, 1280x720 (`lab_runner.py` MAX_MEDIA_BYTES, SCREENSHOT_VIEWPORT) | code | D-268 |
+| LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD | The browser's US proxy (Secret `lab-browser-proxy`, optional) | off | Secret written by k8s-deployments "Lab US proxy" | D-275, D-277 |
+| SEO_LAB_EMULATORS | Emulator sidecars a run may get | "" = none | all (CM) | D-231, D-245 |
+| SEO_LAB_EMULATOR_CPU, SEO_LAB_EMULATOR_MEMORY | One size for every sidecar | "" = per emulator | not set | D-231 |
+| SEO_LAB_EMULATOR_MAX_RUNS | Runs with sidecars at once | 0 = no limit | 4 (CM) | D-245 |
+| SEO_LAB_BUILD_IMAGE | BuildKit sidecar image | the GHCR pin in `execution/lab_build.py` | not set | D-239, D-251 |
+| SEO_LAB_BUILD_MEMORY_LIMIT, SEO_LAB_BUILD_STATE_SIZE | BuildKit on when both are set | "" = off | 1Gi, 2Gi (CM) | D-239, D-262, D-271 |
+| SEO_LAB_BUILD_CPU_LIMIT | BuildKit CPU | "" | not set | D-239 |
+| Docker shim | `docker version`, `docker buildx version`, `docker build`/`buildx build --platform …` as `buildctl build` | code (`lab/docker-build`) | always on PATH | D-279 |
+| Homebrew | Bottles from homebrew/core only; `--build-from-source` and taps refused | code (`Dockerfile.lab` wrapper) | — | D-263, D-269, D-272 |
+| Python sets | Lock files in `lab/python-sets.toml`; ml, onnx, torch, sentence-transformers kept; no scapy or impacket | code | — | D-235, D-258, D-270 (KAN-91) |
+| SEO_LAB_RESEARCH_LLM_BASE_URL | LiteLLM for research runs | "" | litellm.rag (CM) | D-232 |
+| SEO_LAB_RESEARCH_MODEL | Research model alias (the lab key's) | "" | cms-claude-sonnet-latest (CM) | D-232 (KAN-97) |
+| SEO_LAB_RESEARCH_MAX_TURNS, SEO_LAB_RESEARCH_TIMEOUT_SECONDS | Research turns and time; research is off until all three are set | "" | 20, 600 (CM) | D-232 (KAN-97) |
+| SEO_LAB_RESEARCH_CREW | The Editorial Researcher may start research runs | false | true (CM) | D-232 (KAN-91) |
+| SEO_RESEARCH_DOCLING_URL, SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS | Docling for PDFs and Office files in research fetches | "", — | docling-serve.rag, 180 (CM) | D-265 (KAN-109) |
+| Lab logs and traces | One JSON line per step with `lab_run_id`, `lab.run` / `lab.attempt` spans | code | — | D-274 |
+
+---
+
 ## Flags
 
 ### F1. Two places for one knob: 17 ConfigMap keys are also admin settings, and the admin wins
@@ -438,7 +488,8 @@ row's `draft_concurrency` has no bound in the agent model (`news/config.py:220`)
 | Reports | 4 |
 | Integrations | 11 |
 | Runtime & observability | 16 |
-| Total | 172 |
+| Lab (added 2026-12-14) | 37 |
+| Total | 209 |
 
 Rows sometimes group several keys (for example the 9 quality gates, or the 4 CREWAI_* flags), so the number of
 individual knobs is higher than the row count. 35 rows are admin-registry fields (agent-limits 10, embeddings 4,
