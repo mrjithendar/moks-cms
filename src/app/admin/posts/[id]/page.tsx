@@ -5,6 +5,7 @@ import { getDb, schema } from "@/db";
 import { actorOf } from "@/lib/admin";
 import { getCategories } from "@/lib/categories";
 import { outputBlocksForPost } from "@/lib/editorial/output-actions";
+import { reverifyForPost } from "@/lib/editorial/reverify";
 import { generationOptions } from "@/lib/media-gen/options";
 import { rowToForm } from "@/lib/post-form";
 import { getPostRow, PostError } from "@/lib/posts";
@@ -14,6 +15,7 @@ import { requireRole } from "@/lib/session";
 import { PostEditor } from "../PostEditor";
 import { CrewNotes } from "./CrewNotes";
 import { OutputBlocks } from "./OutputBlocks";
+import { ReverifyPanel } from "./ReverifyPanel";
 
 export const metadata = { title: "Edit post" };
 
@@ -29,7 +31,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
   });
   if (row.deletedAt) notFound();
   const db = await getDb();
-  const [categories, imageGeneration, autosave, [author], notes, outputs] = await Promise.all([
+  const [categories, imageGeneration, autosave, [author], notes, outputs, reverify] = await Promise.all([
     getCategories(),
     generationOptions(),
     getAutosave(actor, "post", id),
@@ -37,6 +39,8 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
     row.status === "published" ? null : crewNotesForPost(id),
     // D-206: command output blocks of an AI draft and their lab recordings; acting on them is for admins.
     row.status === "published" || user.role !== "admin" ? null : outputBlocksForPost(actor, id),
+    // D-291: a live post's weekly lab re-verification and its Re-verify button; admins only.
+    row.status === "published" && user.role === "admin" ? reverifyForPost(id) : null,
   ]);
   return (
     <>
@@ -46,6 +50,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
         </p>
       )}
       {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
+      {reverify && <ReverifyPanel postId={row.id} status={reverify} />}
       {outputs && <OutputBlocks postId={row.id} version={row.version} blocks={outputs} />}
       <PostEditor
         id={row.id}

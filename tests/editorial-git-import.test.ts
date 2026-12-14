@@ -272,6 +272,15 @@ describe("the lab check of an article pushed from Git (D-201)", () => {
     expect(labBlockForFlag(d.flags[0]!.message, t)).toBe(1);
   });
 
+  it("keeps the lab's recordings on the draft, for the weekly re-verification once it is live (D-291)", async () => {
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    const evidence = [{ id: "ev_1", via: "verify", mode: "sandbox", command: "kubectl get certificate -A", exit_code: 0, stdout: "", stderr: "" }];
+    await git.gitLabReportCallback(calendarId, { ...report(draftId, "run-1", []), evidence });
+    const d = rowsOf<{ document: { lab_evidence: unknown[] } }>(await db.execute(sql`select document from seo_drafts where id = ${draftId}`))[0]!;
+    expect(d.document.lab_evidence).toEqual(evidence);
+  });
+
   it("leaves the body as it is when the post was edited while the commands ran", async () => {
     const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
     await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });

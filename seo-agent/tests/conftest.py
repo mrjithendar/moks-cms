@@ -100,6 +100,9 @@ class FakeWebApp:
     # A Git article's lab check (D-201): the body the web app hands over (None: not a Git article), then the reports.
     git_lab_body: str | None = None
     git_lab_reports: list[dict[str, Any]] = field(default_factory=list)
+    # D-291: what /editorial/reverify/next answers, in order (then {"post": None}); the reports sent.
+    reverify_answers: list[dict[str, Any]] = field(default_factory=list)
+    reverify_reports: list[dict[str, Any]] = field(default_factory=list)
     # D-181 calendar publications: attempt id -> {"status", "eligible", "attempt", "calendarId", "run"}. The web app checks
     # eligibility at the claim and grants it only while the post is eligible; a published attempt replays its result.
     publications: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -318,6 +321,15 @@ class FakeWebApp:
         self.git_lab_reports.append(body)
         self.git_lab_body = None
         return {"bodyUpdated": True, "flags": len(body.get("flags") or [])}
+
+    async def reverify_next(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("reverify_next", body))
+        return self.reverify_answers.pop(0) if self.reverify_answers else {"post": None, "reason": "nothing is due"}
+
+    async def reverify_report(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("reverify_report", body))
+        self.reverify_reports.append(body)
+        return {"ok": True}
 
     async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("settle_images", (calendar_id, body)))

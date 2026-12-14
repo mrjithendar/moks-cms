@@ -537,7 +537,8 @@ class LabVerification:
         tracing.inject(headers)
         what = f"command block {blk.index}" if getattr(blk, "full_match", "") else "a capture_output call"
         draft = getattr(self.state, "draft_id", "") or ""
-        purpose = f"{what}{f' of draft {draft}' if draft else ''} in flow run {self.state.id}"[:200]
+        # D-291: a caller with its own words for the run (reverify_published_flow) sets blk.purpose.
+        purpose = (getattr(blk, "purpose", "") or f"{what}{f' of draft {draft}' if draft else ''} in flow run {self.state.id}")[:200]
         try:
             # One start wait per try: the first and each failover layer (D-233), plus the installs' own time, which
             # is the start time too (D-254).

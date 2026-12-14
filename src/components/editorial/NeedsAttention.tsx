@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { EditorialSettings } from "@/lib/editorial/policy";
+import type { BrokenPost } from "@/lib/editorial/reverify";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
 import { PauseAutomationButton } from "./PauseAutomationButton";
 
@@ -22,6 +23,8 @@ export type AttentionInput = {
    */
   gitUndated?: { id: string; title: string; href: string }[];
   gitUndatedHref?: string;
+  /** D-291: live posts whose lab-verified commands broke at the weekly re-verification (the post itself is unchanged). */
+  reverifyBroken?: BrokenPost[];
   policyHref: string;
   stuckHref: string;
 };
@@ -82,6 +85,33 @@ export function attentionRows(a: AttentionInput): Row[] {
               </li>
             ))}
             {a.stuck.length > shown.length && <li>…and {a.stuck.length - shown.length} more on the Pipeline.</li>}
+          </ul>
+        </details>
+      ),
+    });
+  }
+  const broken = a.reverifyBroken ?? [];
+  if (broken.length > 0) {
+    const shown = broken.slice(0, 10);
+    rows.push({
+      id: "reverify",
+      tone: "danger",
+      text: (
+        <>
+          {broken.length} live {s(broken.length, "post has", "posts have")} commands that passed the lab before and fail now (weekly re-verification). {s(broken.length, "It stays", "They stay")} published and unchanged: fix the article, then press Re-verify in the editor.
+        </>
+      ),
+      action: <Link className="font-medium underline" href={broken[0]!.href}>Open {broken.length === 1 ? "it" : "the first"}</Link>,
+      detail: (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Which</summary>
+          <ul className="mt-1 space-y-1 text-xs">
+            {shown.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">
+                <Link className="font-medium underline" href={i.href}>{i.title}</Link> · {i.broken} {s(i.broken, "command", "commands")} broke{i.first ? `: ${i.first}` : ""}
+              </li>
+            ))}
+            {broken.length > shown.length && <li>…and {broken.length - shown.length} more.</li>}
           </ul>
         </details>
       ),
