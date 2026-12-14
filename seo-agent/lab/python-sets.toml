@@ -7,8 +7,19 @@
 # Not here, waiting on owner decisions: the ml set (torch, scikit-learn, scipy, onnxruntime; size), sentence-
 # transformers (needs torch), Playwright and its browsers (size), scapy and impacket (security set).
 
-[sets.cloud]
-modules = ["boto3", "botocore", "google.cloud.storage", "google.cloud.compute_v1", "azure.identity", "azure.mgmt.compute", "azure.storage.blob", "oci", "hcloud", "cloudflare", "libcloud"]
+# Cloud SDKs, one small set per provider (D-258): one `cloud` set for all of them made `import boto3` install every SDK
+# and run past the lab's install time. The oci SDK is in the oci set below (oci-cli pins it).
+[sets.boto3]  # apart from the aws set: AWS CLI v1 pins its own dependencies
+modules = ["boto3", "botocore"]
+
+[sets.gcp]
+modules = ["google.cloud.storage", "google.cloud.compute_v1"]
+
+[sets.azure-sdk]  # the Python SDK; the azure set below is the az CLI
+modules = ["azure.identity", "azure.mgmt.compute", "azure.storage.blob"]
+
+[sets.cloud-apis]
+modules = ["hcloud", "cloudflare", "libcloud"]
 
 [sets.devops]
 modules = ["ansible", "molecule", "testinfra", "pulumi", "hvac"]
@@ -40,8 +51,8 @@ commands = ["sam"]
 modules = []
 commands = ["az"]
 
-[sets.oci]
-modules = []
+[sets.oci]  # oci-cli and the oci SDK it pins
+modules = ["oci"]
 commands = ["oci"]
 
 [sets.linode]

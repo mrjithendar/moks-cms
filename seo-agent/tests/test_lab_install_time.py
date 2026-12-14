@@ -126,9 +126,9 @@ def test_a_python_set_install_past_the_install_time_says_so(tmp_path: Path, monk
         raise subprocess.TimeoutExpired(argv, kw["timeout"])
 
     monkeypatch.setattr(subprocess, "run", slow)
-    assert pkgs._run("python set cloud", ["pip"], 600) is None
+    assert pkgs._run("python set gcp", ["pip"], 600) is None
     assert seen == [180.0]  # at most what is left of the install time, not the set's own 600 s
-    assert pkgs.errors == ["installing python set cloud took longer than 180 s (the lab's install time, SEO_LAB_START_TIMEOUT_SECONDS)"]
+    assert pkgs.errors == ["installing python set gcp took longer than 180 s (the lab's install time, SEO_LAB_START_TIMEOUT_SECONDS)"]
     clock.t += 181
     assert pkgs._run("npm tool wrangler", ["npm"], 600) is None and len(seen) == 1  # no time left: not started
     assert pkgs.errors[-1].startswith("installing npm tool wrangler took longer than 180 s")

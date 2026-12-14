@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from app.lab_packages import Packages, imports_in, load_npm_tools, load_set_commands, mirror_env, missing_modules, set_for
+from app.lab_packages import Packages, imports_in, load_npm_tools, load_set_commands, load_sets, mirror_env, missing_modules, set_for
 from app.tool_mirrors import Mirrors, lock_names
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,12 +36,27 @@ def _body(r: tuple) -> bytes:
 
 def test_every_set_has_a_lock_with_hashes_and_its_modules_are_listed() -> None:
     raw = (ROOT / "lab" / "python-sets.toml").read_text(encoding="utf-8")
-    for name in ("cloud", "devops", "data", "ai", "web", "security"):
+    for name in ("boto3", "gcp", "azure-sdk", "cloud-apis", "devops", "data", "ai", "web", "security"):
         assert f"[sets.{name}]" in raw
         lock = (SETS / f"{name}.txt").read_text(encoding="utf-8")
         assert "--hash=sha256:" in lock and (SETS / f"{name}.in").is_file()
     assert "torch" not in lock_names(SETS) and "scapy" not in lock_names(SETS)  # owner decisions, not added
     assert {"boto3", "pandas", "anthropic", "cryptography"} <= lock_names(SETS)
+    assert not (SETS / "cloud.txt").exists()  # split per provider (D-258)
+
+
+def test_each_cloud_sdk_import_installs_only_its_own_set(tmp_path: Path) -> None:
+    (tmp_path / "python-sets.toml").write_bytes((ROOT / "lab" / "python-sets.toml").read_bytes())  # laid out as in the image
+    for lock in SETS.glob("*.txt"):
+        (tmp_path / lock.name).write_bytes(lock.read_bytes())
+    sets = load_sets(tmp_path)
+    want = {"boto3": "boto3", "botocore": "boto3", "google.cloud.storage": "gcp", "google.cloud.compute_v1": "gcp", "google.cloud": "gcp",
+            "azure.identity": "azure-sdk", "azure.mgmt.compute": "azure-sdk", "azure.storage.blob": "azure-sdk", "oci": "oci",
+            "hcloud": "cloud-apis", "cloudflare": "cloud-apis", "libcloud": "cloud-apis"}
+    assert {m: set_for(m, sets) for m in want} == want
+    names = {s: set(re.findall(r"(?m)^([a-z0-9][a-z0-9._-]*)==", (SETS / f"{s}.txt").read_text(encoding="utf-8"))) for s in ("boto3", "gcp", "azure-sdk", "cloud-apis", "oci")}
+    assert "google-cloud-storage" not in names["boto3"] and "boto3" not in names["gcp"] and "oci" in names["oci"]
+    assert "boto3" not in names["azure-sdk"] | names["cloud-apis"] and {"hcloud", "cloudflare", "apache-libcloud"} <= names["cloud-apis"]
 
 
 def test_a_mirror_is_off_until_named(tmp_path: Path) -> None:
@@ -103,9 +119,9 @@ def test_brew_bottles_are_only_formula_bottles_with_that_sha256(tmp_path: Path) 
 
 
 def test_the_runner_finds_imports_and_sets() -> None:
-    sets = {"data": ("pandas", "numpy"), "cloud": ("boto3", "google.cloud.storage")}
+    sets = {"data": ("pandas", "numpy"), "boto3": ("boto3",), "gcp": ("google.cloud.storage",)}
     assert imports_in("python3 -c 'import pandas as pd; from google.cloud import storage'") == ["pandas", "google.cloud"]
-    assert [set_for(m, sets) for m in ("pandas.io", "google.cloud", "boto3", "flask")] == ["data", "cloud", "cloud", None]
+    assert [set_for(m, sets) for m in ("pandas.io", "google.cloud", "boto3", "flask")] == ["data", "gcp", "boto3", None]
     assert missing_modules("ModuleNotFoundError: No module named 'numpy'") == ["numpy"]
 
 
