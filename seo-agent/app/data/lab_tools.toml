@@ -75,7 +75,7 @@ sha256 = { amd64 = "99130257232466f5f88f078959bf61c7e337e3200c3cc1b7552f70802a17
 # (app/tool_cache.py, SEO_LAB_TOOL_CACHE_URL), which downloads only this URL and checks the sha256; the run checks it
 # again. With the cache off, the writer is not offered these tools. `fallbacks` run in the tool's place when it cannot
 # be installed, and the draft gets a warning naming the fallback. `compat` says how: "drop-in" (default; the same
-# command line) or "rewrite" (D-256: the fallback's own name, with `rewrite_args = { <fallback> = ["arg", …] }` put in
+# command line) or "rewrite" (D-257: the fallback's own name, with `rewrite_args = { <fallback> = ["arg", …] }` put in
 # front of the line's arguments; the warning says "ran with <fallback> instead of <tool>"). A fallback is a tool on this
 # list, so it too needs the project's published sha256 for both architectures.
 

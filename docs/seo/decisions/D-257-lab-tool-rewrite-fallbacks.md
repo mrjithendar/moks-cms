@@ -1,4 +1,4 @@
-## D-256 Lab tool fallbacks can rewrite the command (compat = rewrite) (2026-12-14)
+## D-257 Lab tool fallbacks can rewrite the command (compat = rewrite) (2026-12-14)
 
 - **Why.** D-225 allowed only drop-in fallbacks (terraform → tofu: same command line). A fallback that needs the
   command changed, such as `k3s kubectl` for `kubectl` or `awslocal` for `aws`, could not be listed.

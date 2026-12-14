@@ -227,7 +227,7 @@ def test_a_tool_that_cannot_be_installed_falls_back_and_says_so(tmp_path: Path) 
 
 
 def test_a_rewrite_fallback_runs_with_its_own_name_and_args_and_says_so(tmp_path: Path) -> None:
-    # D-256: compat = rewrite, e.g. `k3s kubectl` for kubectl: the fallback's name plus fixed arguments, then the line's own.
+    # D-257: compat = rewrite, e.g. `k3s kubectl` for kubectl: the fallback's name plus fixed arguments, then the line's own.
     p = tmp_path / "lab_tools.toml"
     _cat(tmp_path)
     p.write_text(p.read_text(encoding="utf-8").replace('fallbacks = ["alttool"]', 'fallbacks = ["alttool"]\ncompat = "rewrite"\nrewrite_args = { alttool = ["sub", "--flag=a b"] }', 1), encoding="utf-8")
