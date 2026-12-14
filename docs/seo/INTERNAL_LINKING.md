@@ -145,7 +145,7 @@ caps each response at 64 KB and allows `maxExternalPerRun` (400) external URLs p
 draft change approved at once by the admin who clicked, so it gets the usual live check and one-click rollback. A post
 with another open SEO draft must be finished first. Fix pages in the page editor.
 
-### Draft link check (D-288, KAN-133)
+### Draft link check (D-296, KAN-133)
 
 The draft check (`draft_topic_flow`'s verify step, and the lab step of a Git article in `add_images_to_draft_flow`)
 also checks every http(s) link in the draft. seo-agent collects the URLs (`seo-agent/app/execution/links.py`) and

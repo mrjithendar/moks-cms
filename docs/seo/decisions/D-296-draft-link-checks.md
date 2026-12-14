@@ -1,4 +1,4 @@
-## D-288 The draft check checks every link with HEAD requests, outside the lab; a broken one is a warning (KAN-133, 2026-12-14)
+## D-296 The draft check checks every link with HEAD requests, outside the lab; a broken one is a warning (KAN-133, 2026-12-14)
 
 - **Context.** KAN-133 (epic KAN-124): drafts went to review with links nobody had opened. The lab sandbox could fetch
   them, but its egress is locked down on purpose. Owner, 2026-12-14: seo-agent checks every URL in a draft, not the

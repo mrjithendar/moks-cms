@@ -1,4 +1,4 @@
-## Draft link checks with HEAD requests from seo-agent (D-288, KAN-133, 2026-12-14)
+## Draft link checks with HEAD requests from seo-agent (D-296, KAN-133, 2026-12-14)
 
 - seo-agent: `app/execution/links.py` (new) collects a draft's URLs and leaves out examples, reserved names and private
   addresses; `LabVerification._check_links` (`app/flows/lab_verify.py`) runs in `draft_topic_flow`'s verify step and
