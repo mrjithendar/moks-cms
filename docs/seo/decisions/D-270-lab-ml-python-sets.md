@@ -22,4 +22,10 @@
   PEP 658). Still the `pypi` mirror (no new LAB_TOOL_CACHE_MIRRORS name); the lab runner's pip command is unchanged.
 - **Sizes and times.** Measured on a Mac (pip into `--target`, wheels local): ml 4.8 s, onnx 1.9 s, torch 11 s,
   sentence-transformers 22 s; the `data` set took 8 s there and ~70 s of install in a live sandbox, so live is about
-  9× slower. Live times are in the progress file.
+  9× slower.
+- **Live (2026-12-14, sandbox on x86_64, run time from request to answer, pod start included).**
+  `import sklearn, torch` 156 s (cold cache) and 198 s (new lab image pulled first): `1.9.1 2.15.0+cpu`. torch alone
+  147 s (the container ran 140 s: install plus import). ml alone 64 s, onnx alone 42 s. sentence-transformers did not
+  fit: "installing python set sentence-transformers took longer than 180 s". torch fits with little room; the
+  sentence-transformers set needs a longer install time or more CPU for the sandbox (owner numbers, unchanged here).
+  torch warns "Failed to initialize NumPy" when numpy is not imported too; `import numpy` installs the `data` set.

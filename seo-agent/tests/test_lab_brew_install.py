@@ -1,4 +1,4 @@
-"""`brew install` runs in the install time, before the command (D-271, KAN-94). Unpacking ~11 bottles at 500m CPU ran
+"""`brew install` runs in the install time, before the command (D-272, KAN-94). Unpacking ~11 bottles at 500m CPU ran
 past the command's own 50 s (`brew install wget`, `brew install yq k9s`); the cache served the bottles in seconds."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-## D-271 Lab: `brew install` runs in the install time, before the command (KAN-94, 2026-12-14)
+## D-272 Lab: `brew install` runs in the install time, before the command (KAN-94, 2026-12-14)
 
 - **Problem.** A sandbox command's `brew install` ran inside the command's own 50 s, at 500m CPU. The tool cache
   serves the bottles in seconds; unpacking them is the slow part. `brew install jq` and `brew install yq` passed, but

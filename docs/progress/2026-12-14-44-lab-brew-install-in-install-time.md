@@ -1,4 +1,4 @@
-## Lab: `brew install` in the install time (D-271, 2026-12-14)
+## Lab: `brew install` in the install time (D-272, 2026-12-14)
 
 - `brew install wget` and `brew install yq k9s` timed out in the command's 50 s: unpacking the bottles at 500m CPU
   took longer than the command's time, while the cache served them in seconds.
