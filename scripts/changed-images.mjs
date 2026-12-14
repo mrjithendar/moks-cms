@@ -35,7 +35,7 @@ const LAB_SHARED = [
   /^seo-agent\/app\/lab_runner\.py$/,
   /^seo-agent\/app\/lab_packages\.py$/,
   /^seo-agent\/app\/tool_mirrors_(apt|registry)\.py$/,
-  /^seo-agent\/app\/execution\/(lab|lab_tools|lab_pool|lab_emulators|lab_session|lab_qemu|lab_markers|lab_build|jobs|kube)\.py$/,
+  /^seo-agent\/app\/execution\/(lab|lab_tools|lab_pool|lab_emulators|lab_session|lab_qemu|lab_markers|lab_build|lab_vcluster|jobs|kube)\.py$/,
   /^seo-agent\/app\/data\/lab_(tools|emulators)\.toml$/,
   /^seo-agent\/app\/tools\/__init__\.py$/,
 ];
