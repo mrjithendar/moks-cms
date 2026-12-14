@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from app.execution.lab import build_lab_job
@@ -156,3 +158,37 @@ def test_without_a_tool_cache_buildkit_has_no_mirror_config() -> None:
     copy, bk = pod["initContainers"][0], pod["initContainers"][1]
     assert copy["command"][0] == "cp" and "env" not in copy
     assert "--config" not in bk["args"]
+
+
+def test_a_dockerfile_from_stdin_is_supported() -> None:
+    # 2026-12-14 BuildKit draft: `docker buildx build … -f- . <<'EOF'` failed with "option -f- is not supported".
+    from app.execution.lab_build import STDIN_DIR
+
+    for argv in (
+        ["buildx", "build", "--platform", "linux/amd64,linux/arm64", "--progress=plain", "-t", "demo-app:test", "-f-", "."],
+        ["build", "-f", "-", "."],
+        ["build", "--file=-", "."],
+    ):
+        out = docker_to_buildctl(argv)
+        assert isinstance(out, list), out
+        assert "context=." in out and f"dockerfile={STDIN_DIR}" in out and not any(w.startswith("filename=") for w in out)
+    out = docker_to_buildctl(["build", "-"])  # stdin is the Dockerfile, no context
+    assert isinstance(out, list) and f"context={STDIN_DIR}" in out and f"dockerfile={STDIN_DIR}" in out
+    out = docker_to_buildctl(["build", "-tdemo:test", "-fdocker/App.dockerfile", "."])
+    assert isinstance(out, list) and "dockerfile=docker" in out and "filename=App.dockerfile" in out
+
+
+def test_the_shim_writes_a_stdin_dockerfile_to_a_folder(monkeypatch: Any, tmp_path: Any) -> None:
+    import io
+    import os
+
+    from app.execution import lab_build
+
+    ran: list[list[str]] = []
+    monkeypatch.setenv("BUILDKIT_HOST", "tcp://127.0.0.1:1234")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr("sys.stdin", io.StringIO("FROM debian:bookworm-slim\n"))
+    monkeypatch.setattr(os, "execvp", lambda exe, argv: ran.append(argv))
+    assert lab_build.main(["buildx", "build", "-f-", "."]) == 0
+    folder = next(w.split("=", 1)[1] for w in ran[0] if w.startswith("dockerfile="))
+    assert folder.startswith(str(tmp_path)) and open(os.path.join(folder, "Dockerfile")).read() == "FROM debian:bookworm-slim\n"

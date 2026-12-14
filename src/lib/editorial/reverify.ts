@@ -4,6 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import type { Actor } from "../posts";
+import { LAB_COMMAND_MAX } from "./lab-transcript";
 
 /**
  * Weekly re-verification of published posts (D-291, KAN-131).
@@ -188,7 +189,7 @@ const reportSchema = z.object({
       z.object({
         evidenceId: z.string().max(80).nullable().default(null),
         mode: z.string().max(20),
-        command: z.string().max(2000),
+        command: z.string().max(LAB_COMMAND_MAX),
         outcome: z.enum(["passed", "broken", "unchecked"]),
         reason: z.string().max(1000).default(""),
         exitCode: z.number().int().nullable().default(null),

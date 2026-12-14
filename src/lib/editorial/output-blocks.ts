@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LAB_COMMAND_MAX } from "./lab-transcript";
 
 /**
  * Command output blocks in an article and the lab recordings behind them (D-202 check, D-206 editor actions, KAN-47).
@@ -161,7 +162,7 @@ export function recordingEntry(input: { via: string; mode: string; command: stri
   const stdout = (input.stdout ?? "").slice(0, 12_000);
   const stderr = (input.stderr ?? "").slice(0, 4_000);
   const digest = createHash("sha256").update(`${input.mode}\0${input.command}\0${input.stdout ?? ""}\0${input.stderr ?? ""}\0${capturedAt}`).digest("hex").slice(0, 12);
-  return { id: `ev_${digest}`, via: input.via, mode: input.mode, command: input.command.slice(0, 2000), exit_code: input.exitCode, stdout, stderr, captured_at: capturedAt, run_id: input.runId ?? null };
+  return { id: `ev_${digest}`, via: input.via, mode: input.mode, command: input.command.slice(0, LAB_COMMAND_MAX), exit_code: input.exitCode, stdout, stderr, captured_at: capturedAt, run_id: input.runId ?? null };
 }
 
 /** The fence that shows a recording, as the writer is told to write it. */

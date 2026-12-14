@@ -26,6 +26,7 @@ from typing import Any, ClassVar
 from crewai.flow import persist, start
 from pydantic import Field
 
+from ..execution.evidence import LAB_COMMAND_MAX
 from ..execution.lab import LabCommandRefused, LabUnavailable, missing_commands, read_only_failure
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
@@ -118,7 +119,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         down = ""
         for i, c in enumerate(commands, 1):
             mode, command = str(c.get("mode") or "sandbox"), str(c.get("command") or "")
-            item = {"evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:2000], "exitCode": None}
+            item = {"evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:LAB_COMMAND_MAX], "exitCode": None}
             if down:
                 results.append({**item, "outcome": "unchecked", "reason": f"the lab did not run ({down})"})
                 continue

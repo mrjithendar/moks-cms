@@ -63,6 +63,8 @@ _BUILDKITD_CMD = 'mkdir -p "$0" && chgrp "$(id -g)" "$0" && chmod g-s "$0" && ex
 
 _BUILDERS = {"docker", "podman", "buildctl"}
 _VALUE_OPTS = {"-f", "--file", "--build-arg", "--target", "--platform", "-t", "--tag", "--label", "--cache-from", "--cache-to", "--output", "-o", "--progress", "--network", "--secret", "--ssh"}
+_SHORT_VALUE_OPTS = {"-f", "-t", "-o"}
+STDIN_DIR = "<stdin>"  # stands for the folder main() writes a Dockerfile read from stdin into
 _FLAG_OPTS = {"--pull", "--load", "--push", "-q", "--quiet", "--rm", "--force-rm"}
 
 
@@ -184,6 +186,8 @@ def docker_to_buildctl(argv: list[str]) -> list[str] | str:
     while i < len(args):
         a = args[i]
         key, eq, inline = a.partition("=") if a.startswith("--") else (a, "", "")
+        if not a.startswith("--") and len(a) > 2 and a[:2] in _SHORT_VALUE_OPTS:
+            key, eq, inline = a[:2], "=", a[2:]  # -f- , -tdemo:test: a short option with its value attached
         if key in _VALUE_OPTS:
             if eq:
                 val = inline
@@ -205,14 +209,21 @@ def docker_to_buildctl(argv: list[str]) -> list[str] | str:
             opts += ["--no-cache"]
         elif key in _FLAG_OPTS:
             pass
-        elif a.startswith("-"):
+        elif a.startswith("-") and a != "-":
             return f"docker build option {key} is not supported in the lab"
         else:
             context = a
         i += 1
     if not context:
         return "docker build needs a context (for example `.`)"
-    df_dir, df_name = (posixpath.dirname(dockerfile) or ".", posixpath.basename(dockerfile)) if dockerfile else (context, "Dockerfile")
+    if context == "-":
+        # `docker build - < Dockerfile`: stdin is the Dockerfile and there is no context.
+        context, dockerfile = STDIN_DIR, "-"
+    if dockerfile == "-":
+        # `-f-` / `-f -` / `--file=-`: the Dockerfile comes from stdin (often a heredoc); main() writes it to STDIN_DIR.
+        df_dir, df_name = STDIN_DIR, "Dockerfile"
+    else:
+        df_dir, df_name = (posixpath.dirname(dockerfile) or ".", posixpath.basename(dockerfile)) if dockerfile else (context, "Dockerfile")
     cmd = ["buildctl", "build", "--frontend", "dockerfile.v0", "--local", f"context={context}", "--local", f"dockerfile={df_dir}"]
     if df_name != "Dockerfile":
         cmd += ["--opt", f"filename={df_name}"]
@@ -286,6 +297,13 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("BUILDKIT_HOST"):
         print("lab: docker build needs the lab's BuildKit sidecar, which this run does not have (it is off, or the command was not seen as a build)", file=sys.stderr)
         return 125
+    if any(STDIN_DIR in w for w in out):
+        import tempfile
+
+        folder = tempfile.mkdtemp(prefix="lab-dockerfile-", dir=os.environ.get("TMPDIR") or "/tmp")  # noqa: S108 - the pod's emptyDir
+        with open(os.path.join(folder, "Dockerfile"), "w", encoding="utf-8") as fh:
+            fh.write(sys.stdin.read())
+        out = [w.replace(STDIN_DIR, folder) for w in out]
     ignored = [w for w in argv if w.split("=", 1)[0] in ("--load", "--push", "--output", "-o")]
     if ignored:
         print(f"lab: {', '.join(ignored)} ignored: the image is built and stays in BuildKit's cache; nothing is loaded or pushed", file=sys.stderr)
