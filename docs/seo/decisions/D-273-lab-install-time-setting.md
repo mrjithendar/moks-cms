@@ -1,4 +1,4 @@
-# D-273: Lab installs get their own time setting, SEO_LAB_INSTALL_TIMEOUT_SECONDS (2026-12-14)
+## D-273 Lab installs get their own time setting, SEO_LAB_INSTALL_TIMEOUT_SECONDS (2026-12-14)
 
 - **Context.** D-254 gave installs from the tool cache (Python sets, npm tools, providers, brew) their own time, equal
   to the pod start time (`SEO_LAB_START_TIMEOUT_SECONDS`, 180 s). The `sentence-transformers` set (D-270: 1.4 GB
