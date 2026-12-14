@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from ..execution.evidence import STDERR_MAX, STDOUT_MAX, evidence_entry
+from ..execution.evidence import LAB_COMMAND_MAX, STDERR_MAX, STDOUT_MAX, evidence_entry
 from ..execution.lab import (
     LARGE_CPU,
     LARGE_MEMORY,
@@ -330,7 +330,7 @@ def block_transcript(
     for i, blk in enumerate(blocks):
         own = flags[starts[i] : starts[i + 1] if i + 1 < len(starts) else len(flags)] if i < len(starts) else []
         res, wall = ran.get(blk.index, (None, 0.0))
-        entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:2000]}
+        entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:LAB_COMMAND_MAX]}
         # KAN-125: a block's markers decide its outcome (skipped, syntax_checked, output_mismatch, a should_fail pass).
         marked = (outcomes or {}).get(blk.index)
         if res is None:
@@ -896,7 +896,7 @@ class LabVerification:
             except ValueError:
                 got = None
             d = got.get("detail") if isinstance(got, dict) else None
-            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over 2,000 characters)
+            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over LAB_COMMAND_MAX characters)
                 d = d[0].get("msg")
             detail = str(d or "")[:200]
         if r.status_code == 422:

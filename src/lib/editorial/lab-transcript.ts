@@ -8,7 +8,7 @@
 /** The lab manager's own output caps (seo-agent execution/lab.py, evidence.py): nothing longer is kept. */
 export const LAB_STDOUT_MAX = 12_000;
 export const LAB_STDERR_MAX = 4_000;
-export const LAB_COMMAND_MAX = 2_000;
+export const LAB_COMMAND_MAX = 8_000; // owner 2026-12-14 (was 2,000): a session's blocks go to the lab as one command
 
 /** KAN-125: a block's markers add skipped (lab="skip"), syntax_checked (lab="no_run") and output_mismatch (expect=…). */
 export type LabOutcome = "passed" | "failed" | "not_verified" | "not_run" | "skipped" | "syntax_checked" | "output_mismatch";

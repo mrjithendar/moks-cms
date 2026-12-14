@@ -21,6 +21,9 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
+# The longest lab command (one block, or a session's blocks sent as one run), owner 2026-12-14 (was 2,000).
+LAB_COMMAND_MAX = 8000
+
 # Set by a drafting flow around its writer's run (app/flows/draft_topic.py); ToolContext keeps both when it is built, so
 # capture_output records into this run's list and asks this run's lab. None: the tool refuses (no lab for this run).
 EVIDENCE_SINK: ContextVar[list[dict[str, Any]] | None] = ContextVar("evidence_sink", default=None)
@@ -56,7 +59,7 @@ def evidence_entry(*, via: str, mode: str, command: str, result: dict[str, Any],
         "id": f"ev_{digest}",
         "via": via,
         "mode": mode,
-        "command": command[:2000],
+        "command": command[:LAB_COMMAND_MAX],
         "exit_code": int(result.get("exit_code", 1)),
         "stdout": stdout[:STDOUT_MAX],
         "stderr": stderr[:STDERR_MAX],
