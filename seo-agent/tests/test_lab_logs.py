@@ -49,7 +49,7 @@ def test_every_pod_line_has_the_run_id_and_trace_id() -> None:
     log = lab_runner.RunLog({"LAB_RUN_ID": "abc123", "TRACEPARENT": TP, "HOSTNAME": "seo-lab-x-abc"}, out=out)
     log.emit("lab_run_started", "lab run started", mode="sandbox", empty="")
     line = _lines(out.getvalue())[0]
-    assert line["lab_run_id"] == "abc123" and line["trace_id"] == TRACE and line["span_id"] == PARENT and line["job"] == "seo-lab-x-abc"
+    assert line["lab_run_id"] == "abc123" and line["trace_id"] == TRACE and line["span_id"] == PARENT and line["pod"] == "seo-lab-x-abc"
     assert line["msg"] == "lab run started" and "empty" not in line
 
 

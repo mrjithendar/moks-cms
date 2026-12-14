@@ -48,7 +48,7 @@ class RunLog:
     def __init__(self, environ: MutableMapping[str, str] | None = None, out: Any = None) -> None:
         env = os.environ if environ is None else environ
         self.run_id = re.sub(r"[^A-Za-z0-9_.-]", "", env.get("LAB_RUN_ID", ""))[:40]
-        self.job = re.sub(r"[^A-Za-z0-9_.-]", "", env.get("HOSTNAME", ""))[:63]
+        self.pod = re.sub(r"[^A-Za-z0-9_.-]", "", env.get("HOSTNAME", ""))[:63]
         m = _TRACEPARENT.match(env.get("TRACEPARENT", "").strip().lower())
         self.trace_id, self.span_id = (m.group(1), m.group(2)) if m and m.group(1) != "0" * 32 else ("", "")
         self.out = out
@@ -61,7 +61,7 @@ class RunLog:
 
     def emit(self, event: str, msg: str, level: str = "info", **fields: Any) -> None:
         line: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "level": level, "event": event, "msg": msg}
-        for k, v in (("lab_run_id", self.run_id), ("job", self.job), ("trace_id", self.trace_id), ("span_id", self.span_id)):
+        for k, v in (("lab_run_id", self.run_id), ("pod", self.pod), ("trace_id", self.trace_id), ("span_id", self.span_id)):
             if v:
                 line[k] = v
         line.update({k: v for k, v in fields.items() if v is not None and v != "" and v != [] and v != {}})
