@@ -30,7 +30,7 @@ function SettingsTable({ rows, configmap }: { rows: LabSettingRow[]; configmap: 
             <span className="text-fg">{r.label}</span>
             {r.note && <span className="block text-xs text-fg-subtle">{r.note}</span>}
           </td>
-          <td className={`${td} tabular-nums [overflow-wrap:anywhere]`}>{value(r)}</td>
+          <td className={`${td} tabular-nums min-w-40 [overflow-wrap:anywhere]`}>{value(r)}</td>
           <td className={td}>
             {r.set === null ? (
               <span className="text-xs text-fg-subtle">worked out from the others</span>
@@ -134,8 +134,8 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
           {sets.items.map((s) => (
             <tr key={s.name}>
               <td className={td}><span className="text-fg">{s.name}</span></td>
-              <td className={`${td} [overflow-wrap:anywhere]`}>{s.modules.join(", ") || "—"}</td>
-              <td className={`${td} [overflow-wrap:anywhere]`}>{s.commands.join(", ") || "—"}</td>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{s.modules.join(", ") || "—"}</td>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{s.commands.join(", ") || "—"}</td>
             </tr>
           ))}
         </Table>
@@ -146,7 +146,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
             <tr key={t.name}>
               <td className={td}><span className="text-fg">{t.name}</span></td>
               <td className={td}>{t.package || "—"}</td>
-              <td className={`${td} [overflow-wrap:anywhere]`}>{[...t.commands, ...t.modules].join(", ") || "—"}</td>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{[...t.commands, ...t.modules].join(", ") || "—"}</td>
             </tr>
           ))}
         </Table>
