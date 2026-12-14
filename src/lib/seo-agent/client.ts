@@ -258,6 +258,32 @@ export type AgentDefinition = {
 export type AgentCatalogue = { crews: { key: string; name: string; description: string; agents: string[] }[]; agents: AgentDefinition[]; skills_available: boolean };
 export const agentCatalogue = (deps?: AgentDeps) => call<AgentCatalogue>("GET", "/agents", undefined, deps, 8_000);
 
+/** One file the lab's tool cache keeps (its GET /manifest, D-236). */
+export type LabCacheFile = { tool: string; version: string; arch: string; sha256: string; url: string; in_r2: boolean; on_volume: boolean };
+/** A lab setting in effect (seo-agent app/lab_settings.py). `set`: the deployment gives the key; null = worked out from others. */
+export type LabSettingRow = { key: string; label: string; value: string | number | boolean; unit: string; set: boolean | null; where: string; note: string };
+/** GET /internal/lab/settings (D-264, KAN-108): what the lab can do and the settings it runs with, read-only. */
+export type LabSettings = {
+  configured: boolean;
+  configmap: string;
+  tools: { source: string; base_commands: string[]; python_modules: string[]; items: { name: string; version: string; install: string; fallbacks: string[]; compat: string; provides: string[] }[] };
+  python_sets: { source: string; items: { name: string; modules: string[]; commands: string[] }[] };
+  npm_tools: { source: string; items: { name: string; package: string; commands: string[]; modules: string[] }[] };
+  cache: {
+    url: string;
+    mirrors_setting: { key: string; where: string };
+    manifest: { updated?: string; files?: LabCacheFile[]; mirrors?: string[]; skipped?: Record<string, string> } | null;
+    error: string | null;
+  };
+  emulators: {
+    pool: { source: string; setting: string; items: { name: string; service: string; enabled: boolean; demand: number; fallback: { name: string; service: string; demand: number } | null }[] };
+    sidecars: { source: string; setting: string; items: { name: string; about: string; enabled: boolean; cpu: string; memory: string }[]; error: string | null };
+    demand: Record<string, number>;
+  };
+  settings: LabSettingRow[];
+};
+export const labSettings = (deps?: AgentDeps) => call<LabSettings>("GET", "/internal/lab/settings", undefined, deps, 8_000);
+
 /** The skill registry (D-177): versioned SKILL.md packages in the agent's image. Text is never edited from the admin. */
 export type RegistrySkill = {
   name: string;

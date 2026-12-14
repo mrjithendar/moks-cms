@@ -984,6 +984,17 @@ def create_app(container: Container | None = None) -> FastAPI:
         only, no secrets; reachable from the keda namespace only (jithendar.com NetworkPolicy)."""
         c = ctr(request)
         return c.lab.demand() if c.lab is not None else {"tool_cache": 0, "emulator_pool": 0}
+
+    @app.get("/internal/lab/settings", dependencies=[Depends(auth)])
+    async def internal_lab_settings(request: Request) -> dict[str, Any]:
+        """Settings → AI & SEO → Lab (D-264, KAN-108): the lab's tools, packages, cache contents, emulators and the
+        settings in effect, each with where it is set. Read-only; the agent token only."""
+        from .lab_settings import describe as describe_lab
+
+        c = ctr(request)
+        demand = c.lab.demand() if c.lab is not None else {}
+        return await describe_lab(c.settings, configured=c.lab is not None, demand=demand, longest_run_s=c.lab.longest_run_s if c.lab is not None else None, env=os.environ)
+
     @app.post("/internal/lab/research", dependencies=[Depends(lab_auth)])
     async def internal_lab_research(body: LabResearchBody, request: Request) -> dict[str, Any]:
         c = ctr(request)

@@ -16,6 +16,7 @@ import { EmailProviderSection, EmailTestSection } from "./email";
 import { MailchimpSection, NewsletterSection, WebPushSection } from "./follow";
 import { AppearanceSection, SiteSection } from "./general";
 import IndexNowSection from "./indexnow";
+import LabSection from "./lab";
 import LiteLlmSection from "./litellm";
 import InvoicesSection from "./invoices";
 import MediaAltTextSection from "./media-alt-text";
@@ -112,6 +113,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   verification: { render: runtimeSection("verification"), ownHeading: true },
   indexnow: { render: IndexNowSection, ownHeading: true },
   rag: { render: RagSection, ownHeading: true },
+  lab: { render: LabSection },
 
   // Email & notifications
   "email-sender": { render: EmailSenderSection, ownHeading: true },
