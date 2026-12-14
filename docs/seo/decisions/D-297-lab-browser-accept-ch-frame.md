@@ -1,4 +1,4 @@
-## D-288 Lab browser: Chromium without the ACCEPT_CH frame (KAN-114, 2026-12-14)
+## D-297 Lab browser: Chromium without the ACCEPT_CH frame (KAN-114, 2026-12-14)
 
 - **Why.** Through the US proxy (D-277), Chromium never loaded www.google.com, youtube.com, go.dev or
   fonts.googleapis.com: the page waited until its timeout, while Bing, Wikipedia and chromium.org loaded in about a
@@ -18,3 +18,5 @@
   fails the image's smoke test instead of hanging on Google again. Chromium's command line cannot be read from a
   client (`Browser.getBrowserCommandLine` needs `--enable-automation`; `chrome://version` is not served).
 - **Deploy.** New browser image; jithendar.com pins its digest.
+
+_Renumbered from D-288 on 2026-12-14: #502 (large run size) took D-288 at the same time. The comments in `seo-agent/lab/browser/server.js` still say D-288; they mean this decision._
