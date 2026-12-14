@@ -55,6 +55,16 @@ def load_sets(sets_dir: Path = SETS_DIR) -> dict[str, tuple[str, ...]]:
     return {name: tuple(s.get("modules") or ()) for name, s in (raw.get("sets") or {}).items() if (sets_dir / f"{name}.txt").is_file()}
 
 
+def load_set_carries(sets_dir: Path = SETS_DIR) -> dict[str, tuple[str, ...]]:
+    """Set → modules its lock also holds without installing it for them (`carries`, D-270): the sentence-transformers
+    set carries torch, so `import sentence_transformers, torch` installs that set only, not the torch set as well."""
+    path = sets_dir / "python-sets.toml"
+    if not path.is_file():
+        return {}
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {name: tuple(s.get("carries") or ()) for name, s in (raw.get("sets") or {}).items() if s.get("carries")}
+
+
 def load_set_commands(sets_dir: Path = SETS_DIR) -> dict[str, str]:
     """Command name → the Python set that provides it (sets with a lock file only)."""
     path = sets_dir / "python-sets.toml"
@@ -242,6 +252,7 @@ class Packages:
         self.cache, self.arch, self.scratch, self.sets_dir, self.python = cache_url.rstrip("/"), arch, scratch, sets_dir, python
         self.npm_dir, self.npm = npm_dir, npm
         self.sets = load_sets(sets_dir)
+        self.carries = load_set_carries(sets_dir)
         self.set_commands = load_set_commands(sets_dir)
         self.npm_tools = load_npm_tools(npm_dir)
         self.npm_modules = load_npm_modules(npm_dir)
@@ -319,7 +330,13 @@ class Packages:
 
     def need_modules(self, modules: list[str]) -> bool:
         """Install the sets holding these modules. True when something new was installed."""
-        return self._install_sets([n for n in (set_for(m, self.sets) for m in modules) if n])
+        wanted = {m: n for m in modules if (n := set_for(m, self.sets))}
+        chosen = set(wanted.values()) | {s for s in self.sets if f"python set {s}" in self.installed}
+
+        def carried(module: str, own: str) -> bool:  # another chosen set's lock already holds it
+            return any(module == c or module.startswith(c + ".") for s in chosen if s != own for c in self.carries.get(s, ()))
+
+        return self._install_sets([n for m, n in wanted.items() if not carried(m, n)])
 
     def _install_sets(self, names: list[str]) -> bool:
         new = False

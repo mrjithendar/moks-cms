@@ -40,7 +40,7 @@ def test_every_set_has_a_lock_with_hashes_and_its_modules_are_listed() -> None:
         assert f"[sets.{name}]" in raw
         lock = (SETS / f"{name}.txt").read_text(encoding="utf-8")
         assert "--hash=sha256:" in lock and (SETS / f"{name}.in").is_file()
-    assert "torch" not in lock_names(SETS) and "scapy" not in lock_names(SETS)  # owner decisions, not added
+    assert "scapy" not in lock_names(SETS) and "impacket" not in lock_names(SETS)  # left out by owner decision (KAN-91)
     assert {"boto3", "pandas", "anthropic", "cryptography"} <= lock_names(SETS)
     assert not (SETS / "cloud.txt").exists()  # split per provider (D-258)
 

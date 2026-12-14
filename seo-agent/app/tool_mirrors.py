@@ -7,6 +7,10 @@ for lab image builds (/v2/..., D-267) in app/tool_mirrors_registry.py.
     GET /pypi/simple/<name>/                         PyPI's index page, file links pointed at the cache; only
                                                      packages named in a Python set's lock file (lab/sets/*.txt)
     GET /pypi/files/packages/<..>/<file>             the file from files.pythonhosted.org (pip checks the lock's hash)
+    GET /pypi/pytorch/whl/cpu/<file>                 a file from the PyTorch CPU index (D-270): a package a lock pins
+                                                     with a `+cpu` version (torch) gets that index's page at
+                                                     /pypi/simple/<name>/ instead of PyPI's, its links pointed here.
+                                                     CPU-only wheels: PyPI's Linux torch pulls ~3 GB of CUDA libraries
     GET /npm/<name>                                  npm's package document, tarball links pointed at the cache
     GET /npm/<name>/-/<file>.tgz                     the tarball (npm checks the lock's integrity)
     GET /terraform/<host>/<ns>/<type>/versions       the registry's version list (registry.terraform.io,
@@ -71,6 +75,10 @@ _BREW_OCI = re.compile(
 _SHA256_HEX = re.compile(rb"[0-9a-f]{64}")
 BREW_MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)==", re.M)
+_LOCK_CPU_LINE = re.compile(r"^([A-Za-z0-9._-]+)==[^\s;]+\+cpu\b", re.M)  # `torch==2.15.0+cpu`: from the PyTorch CPU index
+PYTORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+_PYTORCH_FILE = re.compile(r"^/pypi/pytorch/whl/cpu/(?P<file>(?:[A-Za-z0-9._!+-]|%2[bB])+\.whl)(?P<meta>\.metadata)?$")
+_PYTORCH_HOSTS = (b"https://download-r2.pytorch.org/whl/", b"https://download.pytorch.org/whl/")
 
 Response = tuple[int, bytes | Path, str, dict[str, str]]  # a Path body is a kept file, sent from disk in pieces
 Fetched = tuple[int, bytes, dict[str, str]]  # (200 or 304, body, the site's validators: ETag, Last-Modified)
@@ -88,6 +96,21 @@ def lock_names(sets_dir: Path) -> set[str]:
     for f in sorted(sets_dir.glob("*.txt")) if sets_dir.is_dir() else []:
         names |= {_normalize(n) for n in _LOCK_LINE.findall(f.read_text(encoding="utf-8"))}
     return names
+
+
+def pytorch_cpu_names(sets_dir: Path) -> set[str]:
+    """Packages a lock pins with a `+cpu` version: the PyPI mirror serves them from the PyTorch CPU index (D-270)."""
+    names: set[str] = set()
+    for f in sorted(sets_dir.glob("*.txt")) if sets_dir.is_dir() else []:
+        names |= {_normalize(n) for n in _LOCK_CPU_LINE.findall(f.read_text(encoding="utf-8"))}
+    return names
+
+
+def _pytorch_links(page: bytes) -> bytes:
+    """The PyTorch index page with its file links pointed at the cache."""
+    for host in _PYTORCH_HOSTS:
+        page = page.replace(host, b"/pypi/pytorch/whl/")
+    return page
 
 
 def _get(url: str, headers: dict[str, str] | None = None) -> bytes:
@@ -162,6 +185,7 @@ class Mirrors:
                 return hashlib.sha256(data).hexdigest()
         self.get_to = get_to or _get_to
         self.allowed_pypi = lock_names(sets_dir)
+        self.pytorch_cpu = pytorch_cpu_names(sets_dir)
         self._brew_shas: dict[str, tuple[int, frozenset[bytes]]] = {}  # kept package list → (mtime_ns, its sha256s)
         self.apt = AptMirror(self.root, get, self._file, self._document, **({"verify": apt_verify} if apt_verify else {}))
         self.registry = RegistryMirror(self.root, self._file, **({"open_url": registry_open} if registry_open else {}))
@@ -304,8 +328,12 @@ class Mirrors:
             name = _normalize(m["name"])
             if name not in self.allowed_pypi:
                 return 404, f"{name} is in no Python set's lock file\n".encode(), "text/plain", {}
+            if name in self.pytorch_cpu:
+                return self._document(f"pypi/pytorch/simple/{name}.html", f"{PYTORCH_CPU_INDEX}/{name}/", _pytorch_links, "text/html")
             rewrite = lambda b: b.replace(b"https://files.pythonhosted.org/", b"/pypi/files/")  # noqa: E731
             return self._document(f"pypi/simple/{name}.html", f"https://pypi.org/simple/{name}/", rewrite, "text/html")
+        if m := _PYTORCH_FILE.match(path):
+            return self._pytorch_file(m["file"], m["meta"] or "")
         if m := _PYPI_FILE.match(path):
             fname = m["path"].rsplit("/", 1)[1]
             project = _normalize(re.split(r"-\d", fname, maxsplit=1)[0])
@@ -316,6 +344,26 @@ class Mirrors:
             sha = re.search(rb"/" + re.escape(m["path"].encode()) + rb"#sha256=([0-9a-f]{64})", page)
             return self._file(f"pypi/files/{m['path']}", f"https://files.pythonhosted.org/{m['path']}", sha.group(1).decode() if sha else "")
         return 404, b"not a PyPI mirror path\n", "text/plain", {}
+
+    def _pytorch_file(self, file: str, meta: str = "") -> Response:
+        """A wheel (or its `.metadata`, PEP 658) from the PyTorch CPU index, for a package a lock pins with `+cpu`. The
+        kept index page gives the wheel's URL and sha256; without a kept page it comes from download-r2.pytorch.org
+        unchecked here (pip checks the lock's hash, and the page's metadata hash)."""
+        name = urllib.parse.unquote(file)
+        project = _normalize(re.split(r"-\d", name, maxsplit=1)[0])
+        if project not in self.pytorch_cpu:
+            return 404, f"{name} is in no Python set's lock file as a +cpu build\n".encode(), "text/plain", {}
+        quoted = name.replace("+", "%2B").encode()
+        kept = self._kept_upstream(f"pypi/pytorch/simple/{project}.html")
+        page = kept[1] if kept is not None else b""
+        url, sha = f"https://download-r2.pytorch.org/whl/cpu/{quoted.decode()}", ""
+        for spelled in (quoted, name.encode()):
+            if found := re.search(rb"(https://download(?:-r2)?\.pytorch\.org/whl/(?:[A-Za-z0-9._-]+/)*)" + re.escape(spelled) + rb"#sha256=([0-9a-f]{64})", page):
+                url, sha = found.group(1).decode() + spelled.decode(), found.group(2).decode()
+                break
+        if meta:  # pip checks it against the page's data-dist-info-metadata hash
+            return self._file(f"pypi/pytorch/files/{name}{meta}", url + meta)
+        return self._file(f"pypi/pytorch/files/{name}", url, sha)
 
     def _npm(self, path: str, host: str) -> Response:
         if m := _NPM_TGZ.match(path):
