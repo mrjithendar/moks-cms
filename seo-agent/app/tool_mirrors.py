@@ -1,7 +1,7 @@
 """Package mirrors in the lab's tool cache (D-235, KAN-94): PyPI for the Python sets, npm, Terraform/OpenTofu
 providers and Homebrew bottles. The lab pod stays offline; only the cache fetches, only from these sites, and each mirror
-is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, brew; empty = all off, the owner's
-"approved sites" decision).
+is off until named in LAB_TOOL_CACHE_MIRRORS (comma list: pypi, npm, terraform, brew, apt; empty = all off, the owner's
+"approved sites" decision). The apt mirror (D-256) is in app/tool_mirrors_apt.py.
 
     GET /pypi/simple/<name>/                         PyPI's index page, file links pointed at the cache; only
                                                      packages named in a Python set's lock file (lab/sets/*.txt)
@@ -22,6 +22,11 @@ There is no freshness time: every request still asks the site. If the site is do
 (X-Cache: stale). Package files (wheels, tarballs, provider zips, bottles)
 are streamed to disk while hashing and sent from disk in pieces, never held whole in memory (as the tool cache, D-240):
 wrangler's workerd tarball is 52 MB, and the cache's memory limit is 1 GiB with runs in parallel. Standard library only.
+
+Package files also get the cache tools' second copy in R2 (D-256, as D-236): read volume → R2 → site, kept at
+`lab-tool-cache/sha256/<sha256>`. A file whose sha256 the request does not say (npm tarballs, PyPI files the kept index
+page gives no hash for) also gets a pointer `lab-tool-cache/mirrors/<path>` holding its sha256, so the next empty volume
+finds it. Nothing happens until the R2 settings exist (app/tool_cache_r2.py).
 """
 
 from __future__ import annotations
@@ -38,7 +43,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-MIRRORS = ("pypi", "npm", "terraform", "brew")
+from app.tool_cache_r2 import R2Copy
+from app.tool_mirrors_apt import AptMirror
+
+MIRRORS = ("pypi", "npm", "terraform", "brew", "apt")
 TF_HOSTS = ("registry.terraform.io", "registry.opentofu.org")
 
 _PYPI_SIMPLE = re.compile(r"^/pypi/simple/(?P<name>[A-Za-z0-9._-]+)/?$")
@@ -127,8 +135,10 @@ class Mirrors:
         get: Callable[..., bytes] = _get,
         get_to: Callable[..., str] | None = None,
         fetch: Callable[..., Fetched] | None = None,
+        r2: R2Copy | None = None,
+        apt_verify: Callable[[bytes, bytes], bool] | None = None,
     ):
-        self.root, self.enabled, self.get = root / "mirrors", enabled, get
+        self.root, self.enabled, self.get, self.r2 = root / "mirrors", enabled, get, r2
         if fetch is None and get is not _get:  # tests hand in `get` (bytes): a site without validators, always 200
             def fetch(url: str, headers: dict[str, str] | None = None) -> Fetched:
                 return 200, get(url, headers), {}
@@ -140,6 +150,7 @@ class Mirrors:
                 return hashlib.sha256(data).hexdigest()
         self.get_to = get_to or _get_to
         self.allowed_pypi = lock_names(sets_dir)
+        self.apt = AptMirror(self.root, get, self._file, self._document, **({"verify": apt_verify} if apt_verify else {}))
 
     def handles(self, path: str) -> bool:
         return path.split("/", 2)[1] in MIRRORS if path.startswith("/") and path.count("/") >= 2 else False
@@ -180,6 +191,8 @@ class Mirrors:
         if path.is_file() and (not sha256 or _sha256_file(path) == sha256):
             return 200, path, "application/octet-stream", {"X-Cache": "cache"}
         path.parent.mkdir(parents=True, exist_ok=True)
+        if self.r2 is not None and self._from_r2(rel, path, sha256):
+            return 200, path, "application/octet-stream", {"X-Cache": "r2"}
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".part-", delete=False) as tmp:
             try:
                 got = self.get_to(url, tmp, headers)
@@ -191,7 +204,39 @@ class Mirrors:
             os.unlink(tmp.name)
             return 502, f"{url} has sha256 {got}, expected {sha256}\n".encode(), "text/plain", {}
         os.replace(tmp.name, path)
+        self._to_r2(rel, path, got, pointer=not sha256)
         return 200, path, "application/octet-stream", {"X-Cache": "download", "X-Sha256": got}
+
+    # --- the second copy in R2 (D-256) ------------------------------------------------------------------------------
+
+    def _from_r2(self, rel: str, path: Path, sha256: str) -> bool:
+        """Fill `path` from R2: by the known sha256, else by the pointer an earlier download left. Best effort."""
+        assert self.r2 is not None
+        try:
+            want = sha256 or self.r2.get_pointer(rel)
+            if not want:
+                return False
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".part-", delete=False) as tmp:
+                found = self.r2.get_to(want, tmp)
+            if found and _sha256_file(Path(tmp.name)) == want:
+                os.replace(tmp.name, path)
+                return True
+            os.unlink(tmp.name)
+        except Exception as e:  # R2 down: the site is the next option
+            print(json.dumps({"event": "tool_cache_r2_failed", "op": "get", "path": rel[:200], "error": str(e)[:300]}), flush=True)
+        return False
+
+    def _to_r2(self, rel: str, path: Path, sha256: str, pointer: bool) -> None:
+        """Write the file's second copy once (its key is its sha256), and the pointer when the path does not carry it."""
+        if self.r2 is None:
+            return
+        try:
+            if not self.r2.has(sha256):
+                self.r2.put_file(sha256, path)
+            if pointer:
+                self.r2.put_pointer(rel, sha256)
+        except Exception as e:
+            print(json.dumps({"event": "tool_cache_r2_failed", "op": "put", "path": rel[:200], "error": str(e)[:300]}), flush=True)
 
     def _document(self, rel: str, url: str, rewrite: Callable[[bytes], bytes], ctype: str, headers: dict[str, str] | None = None) -> Response:
         """A changing document (index page, package document): the site's copy is kept with its ETag and Last-Modified
@@ -246,7 +291,10 @@ class Mirrors:
             project = _normalize(re.split(r"-\d", fname, maxsplit=1)[0])
             if project not in self.allowed_pypi:
                 return 404, f"{fname} is in no Python set's lock file\n".encode(), "text/plain", {}
-            return self._file(f"pypi/files/{m['path']}", f"https://files.pythonhosted.org/{m['path']}")
+            kept = self._kept_upstream(f"pypi/simple/{project}.html")  # the index page's #sha256= for this file, when kept
+            page = kept[1] if kept is not None else (self._kept(f"pypi/simple/{project}.html") or b"")
+            sha = re.search(rb"/" + re.escape(m["path"].encode()) + rb"#sha256=([0-9a-f]{64})", page)
+            return self._file(f"pypi/files/{m['path']}", f"https://files.pythonhosted.org/{m['path']}", sha.group(1).decode() if sha else "")
         return 404, b"not a PyPI mirror path\n", "text/plain", {}
 
     def _npm(self, path: str, host: str) -> Response:
@@ -288,3 +336,6 @@ class Mirrors:
                 return 404, b"no homebrew/core bottle of that formula has that sha256\n", "text/plain", {}
             return self._file(f"brew/bottles/{m['name']}/{m['sha']}", url, m["sha"], {"Authorization": "Bearer QQ=="})
         return 404, b"not a Homebrew mirror path\n", "text/plain", {}
+
+    def _apt(self, path: str, host: str) -> Response:
+        return self.apt.serve(path)
