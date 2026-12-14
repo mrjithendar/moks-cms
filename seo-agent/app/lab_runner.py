@@ -224,6 +224,57 @@ def _timed_command(log: RunLog | None, attempt: int, call: Callable[[], tuple[in
     return rc, out, err
 
 
+# How often the install step asks the tool cache's /healthz while it waits for it (D-276): every second, as the
+# agent's own wake does (D-237). The wait itself has no number of its own: it is bounded by the install time.
+CACHE_POLL_S = 1.0
+
+
+def _cache_answers(cache_url: str, timeout_s: float) -> str:
+    """'' when the cache's /healthz answers 200 (its readiness probe path); otherwise why not, in a few words."""
+    try:
+        with urllib.request.urlopen(f"{cache_url.rstrip('/')}/healthz", timeout=timeout_s) as r:  # noqa: S310 - the cache's in-cluster URL
+            return "" if r.status == 200 else f"HTTP {r.status}"
+    except urllib.error.HTTPError as e:  # a 503 from the mesh while the cache pod is replaced
+        return f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return str(getattr(e, "reason", "") or e)[:200] or type(e).__name__
+
+
+def wait_for_cache(
+    cache_url: str, clock: InstallClock, log: RunLog | None = None, check: Callable[[str, float], str] = _cache_answers,
+    sleep: Callable[[float], None] = time.sleep, now: Callable[[], float] = time.monotonic,
+) -> str:
+    """Wait until the tool cache answers before anything installs from it (D-276). The cache is one pod with an RWO
+    volume, recreated (strategy Recreate) on every release and restart; while no pod is ready pip, npm and brew get
+    nothing from the mirror and pip says "from versions: none". Asks /healthz every CACHE_POLL_S, for at most what is
+    left of the install time (LAB_INSTALL_TIMEOUT_SECONDS, D-254/D-273), which the wait uses up. '' when the cache
+    answered; otherwise the plain-English error for the run."""
+    t0 = now()
+    start_ns = time.time_ns()
+    why = check(cache_url, clock.timeout(CACHE_POLL_S))
+    if not why:
+        return ""
+    if log is not None:
+        log.emit("lab_install_wait", f"lab_install waiting for the tool cache at {cache_url}: it did not answer ({why})", "warning", url=cache_url, seconds=0.0, reason=why)
+    while clock.left() > 0:
+        sleep(max(0.0, min(CACHE_POLL_S, clock.left())))
+        if clock.left() <= 0:
+            break
+        why = check(cache_url, clock.timeout(CACHE_POLL_S))
+        if not why:
+            waited = now() - t0
+            if log is not None:
+                log.emit("lab_install_wait", f"lab_install waited {waited:.1f} s for the tool cache at {cache_url}; it answers now", url=cache_url, seconds=round(waited, 2), ready=True)
+                log.step("lab.tool_cache_wait", start_ns, {"lab.tool_cache.ready": True, "lab.tool_cache.waited_s": round(waited, 2)})
+            return ""
+    waited = now() - t0
+    error = f"the tool cache at {cache_url} did not answer for {int(waited)} s (last: {why}); nothing could be installed"
+    if log is not None:
+        log.emit("lab_install_wait", f"lab_install gave up waiting: {error}", "error", url=cache_url, seconds=round(waited, 2), ready=False, reason=why)
+        log.step("lab.tool_cache_wait", start_ns, {"lab.tool_cache.ready": False, "lab.tool_cache.waited_s": round(waited, 2)}, error)
+    return error
+
+
 def _arch() -> str:
     machine = os.uname().machine
     return "arm64" if machine in ("aarch64", "arm64") else "amd64"
@@ -251,6 +302,9 @@ def run_sandbox(
     pkgs = packages or Packages(cache_url, _arch(), Path(scratch_root))
     installs = InstallClock(install_timeout_s or timeout_s, clock)
     inst.clock = pkgs.clock = installs
+    # D-276: nothing installs (and the command's own pip/npm/brew do not start) until the cache answers.
+    if cache_error := wait_for_cache(cache_url, installs, log):
+        return 1, "", f"[lab] {cache_error}", {"installed": [], "fallbacks": [], "install_errors": [cache_error]}
     if log is not None:
         inst.on_install = pkgs.on_install = log.install
     inst.need(commands_in(command))

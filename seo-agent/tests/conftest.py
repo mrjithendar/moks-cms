@@ -627,3 +627,12 @@ def retriever() -> MemoryRetriever:
 
 
 os.environ.setdefault("SEO_LLM_PRICES_JSON", "")
+
+
+@pytest.fixture(autouse=True)
+def _tool_cache_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """run_sandbox waits for the tool cache's /healthz before installing (D-276). Tests use made-up cache URLs, so the
+    cache answers at once here; tests/test_lab_cache_wait.py tests the wait itself."""
+    import app.lab_runner
+
+    monkeypatch.setattr(app.lab_runner, "wait_for_cache", lambda *_a, **_k: "")
