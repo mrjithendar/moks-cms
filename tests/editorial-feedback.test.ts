@@ -93,6 +93,34 @@ describe("calendar article outcomes (D-156)", () => {
     expect(await outcome(b.id)).toBeUndefined();
   });
 
+  it("records the Calendar's source for an item with none, and leaves deleted items and posts out of Results (D-283)", async () => {
+    const a = await published("An editorial idea with no source", "2027-03-01T09:00:00Z", null);
+    const b = await published("A reader question", "2027-03-01T09:00:00Z", null);
+    const c = await published("A post deleted later", "2027-03-01T09:00:00Z", null);
+    await db.execute(sql`update seo_editorial_calendar set brief = brief - 'source' where id = ${a.id}`);
+    await db.execute(sql`update seo_editorial_calendar set brief = brief || '{"source":"ask"}'::jsonb where id = ${b.id}`);
+    await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"));
+    expect((await outcome(a.id))!.source).toBe("editorial");
+    expect((await outcome(b.id))!.source).toBe("ai");
+    expect((await outcome(c.id))!.source).toBe("manual");
+    await db.execute(sql`update post set deleted_at = now() where id = ${c.postId}`);
+    await db.execute(sql`update seo_editorial_calendar set status = 'dropped' where id = ${b.id}`);
+    const s = await feedback.feedbackSummary();
+    expect(s.rows.map((r) => r.calendarId)).toEqual([a.id]);
+    // The rows stay, so a restore brings them back.
+    expect(await outcome(b.id)).toBeDefined();
+  });
+
+  it("the SQL source rule is the Calendar's sourceOf for every brief source and kind (D-283)", async () => {
+    const { calendarSourceSql } = await import("@/lib/editorial/source-sql");
+    for (const kind of ["editorial_idea", "measured"])
+      for (const source of [undefined, "", "ml", "analytics", "x", "news", "discovery", "ask", "promotion", "manual", "git", "something-else"]) {
+        const brief = source === undefined ? {} : { source };
+        const [r] = rowsOf<{ s: string }>(await db.execute(sql`select ${calendarSourceSql("c")} as s from (select ${JSON.stringify(brief)}::jsonb as brief, ${kind}::text as kind) c`));
+        expect([kind, source, r!.s]).toEqual([kind, source, cal.sourceOf({ brief, kind })]);
+      }
+  });
+
   it("summarises by source and category, compares predicted with measured, and renders the Results view", async () => {
     const a = await published("Article one about storage", "2027-03-01T09:00:00Z");
     const b = await published("Article two about manual work", "2027-03-01T09:00:00Z", null);

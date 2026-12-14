@@ -8,6 +8,7 @@ import { recordEditorialOutcomeWindow } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { addDays } from "../seo-intel/sqlutil";
 import { TOPIC_FACTORS, TOPIC_WEIGHTS, type TopicFactor } from "./ranking-policy";
+import { calendarSourceSql } from "./source-sql";
 
 /**
  * The SEO feedback loop (D-156). Every published editorial calendar article gets a `seo_topic_outcomes` row: what was
@@ -86,7 +87,7 @@ export async function captureTopicOutcomes(now = new Date(), db?: Db): Promise<{
       insert into seo_topic_outcomes (calendar_id, candidate_id, post_id, published_at, category, source, source_kinds, factors, predicted, method)
       select c.id,
         case when (c.brief->'topic'->>'candidateId') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (c.brief->'topic'->>'candidateId')::uuid end,
-        p.id, p.published_at, coalesce(p.category, c.category), nullif(c.brief->>'source', ''),
+        p.id, p.published_at, coalesce(p.category, c.category), ${calendarSourceSql("c")},
         coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(c.brief->'topic'->'sourceKinds') = 'array' then c.brief->'topic'->'sourceKinds' else '[]'::jsonb end)), '{}'::text[]),
         case when jsonb_typeof(c.brief->'topic'->'factors') = 'object' then c.brief->'topic'->'factors' end,
         case when jsonb_typeof(c.brief->'topic'->'score') = 'number' then (c.brief->'topic'->>'score')::float8 end,
@@ -210,6 +211,8 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
     await db.execute(sql`
       select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path
       from seo_topic_outcomes o join seo_editorial_calendar c on c.id = o.calendar_id left join post p on p.id = o.post_id and p.deleted_at is null
+      -- D-283: a deleted or trashed item, or a deleted post, is no longer counted (its row stays, so a restore brings it back).
+      where c.status <> 'dropped' and p.id is not null
       order by o.published_at desc limit 500`),
   ).map(
     (r): OutcomeRow => ({
