@@ -1,23 +1,79 @@
-#!/bin/sh
-# Lab Homebrew (D-263). Homebrew is read-only in the image at /opt/linuxbrew (its portable Ruby included). Bottles pour
-# only into the standard prefix, /home/linuxbrew/.linuxbrew, which in a sandbox run is a writable emptyDir
+#!/bin/bash
+# Lab Homebrew (D-263, D-269). Homebrew is read-only in the image at /opt/linuxbrew (its portable Ruby included). Bottles
+# pour only into the standard prefix, /home/linuxbrew/.linuxbrew, which in a sandbox run is a writable emptyDir
 # (app/execution/lab.py). brew wants its repository writable too, so the first `brew` of a run lays out the standard
 # Linux tree there in links: Homebrew/ is a real folder whose entries point into /opt/linuxbrew, and bin/brew points at
-# Homebrew/bin/brew. After that `brew` on PATH is that link (Dockerfile.lab puts the prefix's bin first, as
-# `brew shellenv` would). Nothing is copied.
+# Homebrew/bin/brew. Nothing is copied. This script is first on PATH (/opt/lab-brew/bin), ahead of the prefix's bin.
+#
+# The owner's rule (D-269, KAN-91): any formula in homebrew/core, bottles only, never built from source. So install,
+# reinstall and upgrade refuse the flags that build, other taps, casks and formula files, and a formula (or one of
+# its dependencies) with no bottle for this CPU is refused before brew starts, with a clear error.
 repo=/opt/linuxbrew
 prefix=/home/linuxbrew/.linuxbrew
-if [ ! -e "$prefix/bin/brew" ]; then
+real="$prefix/bin/brew"
+if [ ! -e "$real" ]; then
   if ! {
     mkdir -p "$prefix/bin" "$prefix/Homebrew/bin" &&
       for f in "$repo"/* "$repo"/.[!.]*; do
         [ -e "$f" ] && [ "${f##*/}" != bin ] && { ln -sfn "$f" "$prefix/Homebrew/${f##*/}" || exit 1; }
       done &&
       ln -sfn "$repo/bin/brew" "$prefix/Homebrew/bin/brew" &&
-      ln -sfn ../Homebrew/bin/brew "$prefix/bin/brew"
+      ln -sfn ../Homebrew/bin/brew "$real"
   } 2>/dev/null; then
     echo "brew: $prefix is not writable here; Homebrew works in sandbox lab runs" >&2
     exit 1
   fi
 fi
-exec "$prefix/bin/brew" "$@"
+unset HOMEBREW_NO_INSTALL_FROM_API HOMEBREW_BUILD_FROM_SOURCE
+
+refuse() {
+  echo "brew: $1. The lab installs bottles from homebrew/core only and never builds from source (D-269)." >&2
+  exit 1
+}
+
+cmd=""
+for a in "$@"; do
+  case "$a" in -*) ;; *) cmd="$a"; break ;; esac
+done
+case "$cmd" in
+  tap | untap | tap-new | extract | create | edit | bottle | test-bot)
+    refuse "\`brew $cmd\` is not available"
+    ;;
+  install | reinstall | upgrade)
+    names=()
+    seen=""
+    for a in "$@"; do
+      if [ -z "$seen" ] && [ "$a" = "$cmd" ]; then seen=1; continue; fi
+      case "$a" in
+        -s | --build-from-source | -H | --HEAD | --head | --build-bottle | --bottle-arch=* | -i | --interactive | \
+          --debug-symbols | --cc=* | --cc | -g | --git | --keep-tmp)
+          refuse "$a is not allowed"
+          ;;
+        --cask | --casks) refuse "casks are not available" ;;
+        -*) ;;
+        homebrew/core/*) names+=("${a#homebrew/core/}") ;;
+        */* | *.rb) refuse "$a is not a homebrew/core formula" ;;
+        *) names+=("$a") ;;
+      esac
+    done
+    if [ "${#names[@]}" -gt 0 ]; then
+      case "$(uname -m)" in aarch64 | arm64) tag=arm64_linux ;; *) tag=x86_64_linux ;; esac
+      # The formulae and their runtime dependencies (recursive). An unknown name is left to brew's own error.
+      if deps="$("$real" deps --formula "${names[@]}" 2>/dev/null)"; then
+        # shellcheck disable=SC2086 # one dependency name per word
+        missing="$("$real" info --json=v2 --formula "${names[@]}" $deps 2>/dev/null | /usr/bin/python3 -c '
+import json, sys
+tag = sys.argv[1]
+for f in json.load(sys.stdin).get("formulae", []):
+    files = (((f.get("bottle") or {}).get("stable") or {}).get("files") or {})
+    if tag not in files and "all" not in files:
+        print(f["name"])
+' "$tag")" || missing=""
+        if [ -n "$missing" ]; then
+          refuse "no $tag bottle for: $(echo "$missing" | tr '\n' ' ' | sed 's/ $//')"
+        fi
+      fi
+    fi
+    ;;
+esac
+exec "$real" "$@"

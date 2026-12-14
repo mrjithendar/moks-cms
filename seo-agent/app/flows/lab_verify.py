@@ -109,7 +109,7 @@ def _packages_note() -> str:
     if not tool_cache_on():
         return ""
     # D-263: Homebrew is in the image; its bottles come through the tool cache's brew mirror.
-    brew = " Homebrew is installed too: `brew install <formula>` works in the sandbox (bottles come from the lab's tool cache), so a command may install what it needs that way."
+    brew = " Homebrew is installed too: `brew install <formula>` works in the sandbox for homebrew/core formulae with a Linux bottle (D-269: bottles from the lab's tool cache, never built from source, no other taps or casks), so a command may install what it needs that way."
     modules, commands = lab_packages()
     if not modules and not commands:
         return brew
