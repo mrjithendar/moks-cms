@@ -7,6 +7,7 @@ import asyncio
 import inspect
 import json
 import re
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -250,3 +251,17 @@ def test_other_postprocessors() -> None:
     assets = [s.VisualAsset(name=n, media_type="image/png", data=b"x") for n in ("cover", "diagram")]
     va = AGENTS["visual_auditor"].postprocess(s.VisualAuditOutput(audits=[s.AssetAudit(name="diagram", verdict="pass"), s.AssetAudit(name="extra", verdict="pass")]), s.VisualAuditInput(assets=assets), Seen())  # type: ignore[misc]
     assert [(a.name, a.verdict) for a in va.audits] == [("cover", "fix"), ("diagram", "pass")]
+
+
+async def test_a_redirected_page_counts_as_seen_under_both_addresses() -> None:
+    # 2026-12-14 KWOK: cncf.io redirected to www.cncf.io; the researcher cited the address the answer showed, which was
+    # not recorded, so all 13 facts lost their source.
+    class Redirecting(FakeWebApp):
+        async def fetch_docs(self, url: str, run_id: str | None = None) -> dict[str, Any]:
+            return {"status": 200, "finalUrl": "https://www.kubernetes.io/docs/x/", "title": "X", "body": "<main><p>text</p></main>"}
+
+    seen: list[str] = []
+    ctx = ToolContext(Redirecting(), MemoryRetriever(), ("kubernetes.io",), on_source=lambda u, _t: seen.append(u))
+    out = await ctx.fetch_allowlisted_docs("https://kubernetes.io/docs/x/")
+    assert "www.kubernetes.io/docs/x/" in out
+    assert {catalogue_mod.norm(u) for u in seen} == {"https://kubernetes.io/docs/x", "https://www.kubernetes.io/docs/x"}
