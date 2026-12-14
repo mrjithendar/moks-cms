@@ -55,6 +55,22 @@ LabMode = Literal["sandbox", "k3s-ro"]
 # command from a draft, so it is not a LabMode and /internal/lab/run cannot ask for it).
 LabJobMode = Literal["sandbox", "k3s-ro", "research"]
 CaptureMode = Literal["none", "png", "gif"]
+# D-288 (KAN-130): a sandbox run's size. `default` keeps the template's resources (1 CPU / 512Mi, request 100m);
+# `large` replaces the lab container's limits with SEO_LAB_LARGE_CPU / SEO_LAB_LARGE_MEMORY (owner 2026-12-14: 2 / 2Gi)
+# and takes one of the run slots (SEO_LAB_EMULATOR_MAX_RUNS) like a run with emulators.
+LabSize = Literal["default", "large"]
+LARGE_CPU = "2"
+LARGE_MEMORY = "2Gi"
+_SIZE_TAG_RE = re.compile(r"lab:size=(default|large)\b")
+
+
+def run_size(command: str, asked: str = "") -> LabSize:
+    """The size a run gets: `large` when asked (the fence attribute `size="large"`, the API's `size`) or tagged with
+    `lab:size=large` in the command (a shell comment is fine); else `default`."""
+    if asked == "large" or any(m.group(1) == "large" for m in _SIZE_TAG_RE.finditer(command or "")):
+        return "large"
+    return "default"
+
 
 LAB_CONTAINER = "lab"
 LAB_ROLE_LABEL = "seo-agent/lab-mode"
@@ -230,7 +246,8 @@ _VERIFY_FENCE_RE = re.compile(
 _ATTR_VERIFY_RE = re.compile(r'\bverify\s*=\s*"(?P<val>sandbox|k3s-ro)"')
 _ATTR_CAPTURE_RE = re.compile(r'\bcapture\s*=\s*"(?P<val>png|gif|none)"')
 _ATTR_EMULATORS_RE = re.compile(r'\bemulators\s*=\s*"(?P<val>[a-z0-9, -]*)"')  # D-231: emulators="moto,postgres"
-_STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators)\s*=\s*"[^"]*"')
+_ATTR_SIZE_RE = re.compile(r'\bsize\s*=\s*"(?P<val>default|large)"')  # D-288: size="large"
+_STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators|size)\s*=\s*"[^"]*"')
 
 
 class LabValidationError(ValueError):
@@ -316,6 +333,7 @@ class VerifiableBlock:
     command: str
     full_match: str
     emulators: tuple[str, ...] = ()
+    size: LabSize = "default"
 
 
 def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs: int = 2) -> list[VerifiableBlock]:
@@ -342,7 +360,9 @@ def extract_verifiable_blocks(body_mdx: str, *, max_commands: int = 5, max_gifs:
             continue
         em = _ATTR_EMULATORS_RE.search(attrs)
         emus = tuple(dict.fromkeys(n.strip() for n in em.group("val").split(",") if n.strip())) if em else ()
-        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus))
+        sm = _ATTR_SIZE_RE.search(attrs)
+        size = run_size(cmd, sm.group("val") if sm else "") if mode == "sandbox" else "default"
+        out.append(VerifiableBlock(index=len(out) + 1, lang=m.group("lang") or "bash", mode=mode, capture=capture, command=cmd, full_match=m.group(0), emulators=emus, size=size))
     return out
 
 
@@ -384,6 +404,7 @@ def build_lab_job(
     emulator_wait_s: int = 0,
     starter: str = "",
     run_env: dict[str, str] | None = None,
+    limits: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build a single-shot ephemeral Kubernetes Job in `namespace` (`jithendar`) for one lab verification.
 
@@ -423,6 +444,9 @@ def build_lab_job(
     for c in pod_spec.get("containers") or []:
         if c.get("name") != LAB_CONTAINER:
             continue
+        if limits and mode == "sandbox":  # D-288: the large size replaces the lab container's limits; requests stay
+            res = c.setdefault("resources", {})
+            res["limits"] = {**(res.get("limits") or {}), **limits}
         if image:
             c["image"] = image
         elif "image" in c:
@@ -538,6 +562,8 @@ class LabManager:
         emulator_cpu: str = "",
         emulator_memory: str = "",
         emulator_max_runs: int = 0,
+        large_cpu: str = LARGE_CPU,
+        large_memory: str = LARGE_MEMORY,
         research_template_path: str = "",
         research_tools: Callable[[str, Callable[[str, str], None]], Any] | None = None,
         rag: Any = None,
@@ -585,6 +611,8 @@ class LabManager:
         self.emulators_enabled = enabled_emulator_names(list(emulators_enabled))
         self.emulator_cpu, self.emulator_memory = emulator_cpu, emulator_memory
         self._emulator_slots = asyncio.Semaphore(emulator_max_runs) if emulator_max_runs > 0 else None
+        # D-288 (KAN-130): the large size's lab container limits; a large run takes one of the run slots above.
+        self.large_limits = {k: v for k, v in (("cpu", large_cpu.strip()), ("memory", large_memory.strip())) if v}
         self._pending: dict[str, _PendingLab] = {}
         self._node_arch: dict[str, str] = {}  # node → CPU type, from runs that started (D-233)
         self._good_image = ""  # the image digest of the last run that started
@@ -774,7 +802,7 @@ class LabManager:
 
     async def run(
         self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = (),
-        purpose: str = "", traceparent: str | None = None,
+        purpose: str = "", traceparent: str | None = None, size: str = "",
     ) -> dict[str, Any]:
         """One lab run: a lab.run span (the caller's traceparent as parent, D-274), lab_run_started and lab_run_finished
         (or lab_run_not_started) log lines with one lab_run_id, which the pod's own lines carry too."""
@@ -790,8 +818,11 @@ class LabManager:
         why += [f"the shared pool's {n} ({'the writer tagged it' if n in pool_tags else 'the command uses it'})" for n in pool]
         if mode == "sandbox" and self.build_sidecar and self.build_sidecar.enabled and needs_build(command):
             why.append("the container build sidecar (the command builds an image)")
+        sized: LabSize = run_size(command, size) if mode == "sandbox" else "default"
+        if sized == "large":
+            why.append(f"the large size ({self.large_limits.get('cpu', '?')} CPU, {self.large_limits.get('memory', '?')} memory)")
         purpose = " ".join(purpose.split())[:200] or (f"run {run_hint}" if run_hint else "")
-        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why}
+        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why, "size": sized}
         started = time.monotonic()
         token = _RUN.set(run)
         try:
@@ -800,11 +831,13 @@ class LabManager:
                 _ev(
                     logging.INFO, "lab_run_started",
                     f"lab run started: a {mode} command" + (f" for {purpose}" if purpose else "") + (f"; it gets {', '.join(why)}" if why else ""),
-                    mode=mode, purpose=purpose, run_hint=run_hint[:60], capture=capture, command=shown, given=why, emulators_off=off,
+                    mode=mode, purpose=purpose, run_hint=run_hint[:60], capture=capture, command=shown, given=why, emulators_off=off, size=sized,
                 )
                 res = await self._run_slots(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
                 if off:
                     res["emulators_off"] = off
+                if sized == "large":
+                    res["size"] = sized
                 timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
                 secs = round(time.monotonic() - started, 2)
                 layer = (res.get("failover") or [""])[0]
@@ -834,9 +867,11 @@ class LabManager:
             _RUN.reset(token)
 
     async def _run_slots(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...]) -> dict[str, Any]:
-        if not chosen or self._emulator_slots is None:
+        large = ((_RUN.get() or {}).get("size")) == "large"
+        if not (chosen or large) or self._emulator_slots is None:
             return await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
-        names = ", ".join(e.name for e in chosen)
+        # D-288: a large run takes a run slot too (one slot, with or without emulators).
+        names = ", ".join([*(e.name for e in chosen), *(["the large size"] if large else [])])
         if self._emulator_slots.locked():
             _ev(logging.INFO, "lab_slot_wait", f"waiting for a free emulator slot (all busy, SEO_LAB_EMULATOR_MAX_RUNS) for {names}", slot="emulator")
         try:  # wait for a free emulator slot no longer than a pod may take to start
@@ -1075,6 +1110,7 @@ class LabManager:
             emulator_wait_s=self.start_timeout_s,
             starter=self.starter,
             run_env=self._run_env(run),
+            limits=self.large_limits if run.get("size") == "large" and mode == "sandbox" else None,
         )
         start = PodStart("unknown")
         attempt_ns = time.time_ns()

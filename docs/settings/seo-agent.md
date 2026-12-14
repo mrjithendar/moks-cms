@@ -310,7 +310,8 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD | The browser's US proxy (Secret `lab-browser-proxy`, optional) | off | Secret written by k8s-deployments "Lab US proxy" | D-275, D-277 |
 | SEO_LAB_EMULATORS | Emulator sidecars a run may get | "" = none | all (CM) | D-231, D-245 |
 | SEO_LAB_EMULATOR_CPU, SEO_LAB_EMULATOR_MEMORY | One size for every sidecar | "" = per emulator | not set | D-231 |
-| SEO_LAB_EMULATOR_MAX_RUNS | Runs with sidecars at once | 0 = no limit | 4 (CM) | D-245 |
+| SEO_LAB_EMULATOR_MAX_RUNS | Runs with sidecars or the large size at once (the run slots) | 0 = no limit | 4 (CM) | D-245, D-288 |
+| SEO_LAB_LARGE_CPU, SEO_LAB_LARGE_MEMORY | Lab container limits of a large run (`size="large"`, `lab:size=large`); requests stay the template's | 2, 2Gi (owner values) | not set | D-288 (KAN-130) |
 | SEO_LAB_BUILD_IMAGE | BuildKit sidecar image | the GHCR pin in `execution/lab_build.py` | not set | D-239, D-251 |
 | SEO_LAB_BUILD_MEMORY_LIMIT, SEO_LAB_BUILD_STATE_SIZE | BuildKit on when both are set | "" = off | 1Gi, 2Gi (CM) | D-239, D-262, D-271 |
 | SEO_LAB_BUILD_CPU_LIMIT | BuildKit CPU | "" | not set | D-239 |

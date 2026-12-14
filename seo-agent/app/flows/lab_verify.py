@@ -24,6 +24,8 @@ from typing import Any
 
 from ..execution.evidence import STDERR_MAX, STDOUT_MAX, evidence_entry
 from ..execution.lab import (
+    LARGE_CPU,
+    LARGE_MEMORY,
     LabCommandRefused,
     LabUnavailable,
     extract_verifiable_blocks,
@@ -31,6 +33,7 @@ from ..execution.lab import (
     missing_commands,
     pool_wait_s,
     read_only_failure,
+    run_size,
     strip_verify_fence_attrs,
 )
 from ..execution.lab_build import LAB_BUILD_IMAGE, BuildSidecar
@@ -102,6 +105,17 @@ def lab_tag_note() -> str:
         + _packages_note()
         + _emulator_note()
         + _pool_note()
+        + _size_note()
+    )
+
+
+def _size_note() -> str:
+    """D-288 (KAN-130): the large run size, from the live settings."""
+    cpu = os.environ.get("SEO_LAB_LARGE_CPU", "").strip() or LARGE_CPU
+    memory = os.environ.get("SEO_LAB_LARGE_MEMORY", "").strip() or LARGE_MEMORY
+    return (
+        f' A sandbox run gets 1 CPU and 512 MiB by default. A block that needs more (a JVM, a big build, many processes) may ask for the large size, {cpu} CPU and {memory} memory: '
+        'the fence attribute `size="large"` or `lab:size=large` in the command (a shell comment is fine). Ask only when the block needs it: large runs share a small number of run slots.'
     )
 
 
@@ -535,15 +549,16 @@ class LabVerification:
             if "browser" in pool and (getattr(st, "lab_browser_max_parallel", 0) or 0) > 0:
                 pool_wait += start  # D-268: a run over the browser cap waits up to a start for a slot
             # D-231: a run with sidecar emulators waits up to a start for an emulator slot (SEO_LAB_EMULATOR_MAX_RUNS).
+            # D-288: a large run waits for the same slot.
             if blk.mode == "sandbox" and (getattr(st, "lab_emulator_max_runs", 0) or 0) > 0:
                 tagged = [n for n in (getattr(blk, "emulators", ()) or ()) if n not in POOL]
-                if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0]:
+                if select_emulators(blk.command, tagged, tuple(getattr(st, "lab_emulators", ()) or ()))[0] or run_size(blk.command, getattr(blk, "size", "")) == "large":
                     pool_wait += start
             install = getattr(st, "lab_install_timeout_s", 0) or start  # D-273: the installs' own time
             async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ())},
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": run_size(blk.command, getattr(blk, "size", ""))},
                     headers=headers,
                 )
         except httpx.HTTPError as e:

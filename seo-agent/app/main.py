@@ -178,6 +178,7 @@ class LabRunBody(BaseModel):
     run_hint: str = Field(default="", max_length=60)
     emulators: list[str] = Field(default_factory=list, max_length=10)  # D-231: the writer's emulators="…" tag
     purpose: str = Field(default="", max_length=200)  # D-274: what the run is for, in words, for its logs
+    size: Literal["default", "large"] = "default"  # D-288: the writer's size="large" / lab:size=large
 
 
 class LabResearchBody(BaseModel):
@@ -555,6 +556,8 @@ async def _start_execution(c: Container) -> None:
                 emulator_cpu=s.lab_emulator_cpu,
                 emulator_memory=s.lab_emulator_memory,
                 emulator_max_runs=s.lab_emulator_max_runs,
+                large_cpu=s.lab_large_cpu,
+                large_memory=s.lab_large_memory,
                 # D-232: the research mode; it refuses to run until the owner's settings are all set.
                 research_template_path=s.lab_research_job_template,
                 research_tools=lambda run_id, on_source: ToolContext(c.deps.web, c.index, s.docs_allowlist, on_source, run_id=run_id, docling=docling),
@@ -982,7 +985,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         try:
             return await c.lab.run(
                 mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint, emulators=body.emulators,
-                purpose=body.purpose, traceparent=request.headers.get("traceparent"),
+                purpose=body.purpose, traceparent=request.headers.get("traceparent"), size=body.size,
             )
         except LabValidationError as e:
             raise HTTPException(422, str(e)) from e

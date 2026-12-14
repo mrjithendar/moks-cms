@@ -13,6 +13,8 @@ import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 
+from .execution.lab import LARGE_CPU as LAB_LARGE_CPU
+from .execution.lab import LARGE_MEMORY as LAB_LARGE_MEMORY
 from .execution.lab_build import LAB_BUILD_IMAGE
 from .execution.lab_emulators import parse_names as parse_emulator_names
 
@@ -296,6 +298,11 @@ class Settings:
     lab_emulator_cpu: str = ""
     lab_emulator_memory: str = ""
     lab_emulator_max_runs: int = 0
+    # D-288 (KAN-130): the large run size's lab container limits (owner 2026-12-14: 2 CPU / 2 GiB). A run or block asks
+    # for it (size="large", lab:size=large); it takes one of the SEO_LAB_EMULATOR_MAX_RUNS slots. Default runs keep the
+    # sandbox template's resources.
+    lab_large_cpu: str = LAB_LARGE_CPU
+    lab_large_memory: str = LAB_LARGE_MEMORY
     # D-232 (KAN-97): the lab's research mode (Claude Code CLI in a lab pod, models through LiteLLM with a lab-only key
     # the owner creates, research tools served by this agent). Every value is the owner's; until all are set the mode
     # refuses to run (lab_research_missing). The key itself is never here: the research Job template reads it from a
@@ -563,6 +570,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_emulator_cpu=env.get("SEO_LAB_EMULATOR_CPU", "").strip(),
         lab_emulator_memory=env.get("SEO_LAB_EMULATOR_MEMORY", "").strip(),
         lab_emulator_max_runs=max(0, _int("SEO_LAB_EMULATOR_MAX_RUNS", Settings.lab_emulator_max_runs, env)),
+        lab_large_cpu=env.get("SEO_LAB_LARGE_CPU", "").strip() or Settings.lab_large_cpu,
+        lab_large_memory=env.get("SEO_LAB_LARGE_MEMORY", "").strip() or Settings.lab_large_memory,
         lab_research_job_template=env.get("SEO_LAB_RESEARCH_JOB_TEMPLATE", "").strip(),
         lab_research_llm_base_url=env.get("SEO_LAB_RESEARCH_LLM_BASE_URL", "").strip().rstrip("/"),
         lab_research_model=env.get("SEO_LAB_RESEARCH_MODEL", "").strip(),
