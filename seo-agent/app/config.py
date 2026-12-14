@@ -87,6 +87,7 @@ DEFAULT_DOCS_ALLOWLIST = (
     "letsencrypt.org",
     "datatracker.ietf.org",
     "www.freedesktop.org",
+    "sigs.k8s.io",  # Kubernetes SIG projects: kwok, kind, cluster-api, kustomize, gateway-api (2026-12-14)
     "systemd.io",
     "docs.kernel.org",
     "www.gnu.org",
