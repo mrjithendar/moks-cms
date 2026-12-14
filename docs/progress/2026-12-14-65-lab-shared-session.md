@@ -1,4 +1,4 @@
-## Lab shared session, captured values and background blocks (D-290, KAN-126, 2026-12-14)
+## Lab shared session, captured values and background blocks (D-293, KAN-126, 2026-12-14)
 
 - `seo-agent/app/execution/lab_session.py` (new): `lab:` session tags, `Session` (env and folder carried over through
   an EXIT trap, `lab:export` captures, background blocks, readiness waits, clean-up), join/split of a session's blocks,

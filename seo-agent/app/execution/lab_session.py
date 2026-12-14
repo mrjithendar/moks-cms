@@ -1,4 +1,4 @@
-"""Shared shell session across a draft's lab blocks, captured values and background blocks (KAN-126, D-290).
+"""Shared shell session across a draft's lab blocks, captured values and background blocks (KAN-126, D-293).
 
 Before this, every `verify="sandbox"` block ran alone: its own pod, a fresh shell in a new empty folder, so an article
 whose second block uses what the first one exported, or calls a server the first one started, could not be verified.

@@ -1,4 +1,4 @@
-## D-290 Lab blocks share a shell session, capture values and run servers in the background (KAN-126, 2026-12-14)
+## D-293 Lab blocks share a shell session, capture values and run servers in the background (KAN-126, 2026-12-14)
 
 - **Context.** Every `verify="sandbox"` block ran alone: its own lab pod, a fresh shell in a new empty folder. An
   article whose second block uses a variable the first exported, or calls a server the first started, could not be
