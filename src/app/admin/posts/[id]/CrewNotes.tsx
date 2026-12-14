@@ -5,12 +5,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/form";
 import { labBlockAnchor } from "@/lib/editorial/lab-transcript";
 import type { CrewNote } from "@/lib/seo-intel/handoff";
-import { noteText, splitNotes } from "@/lib/seo-intel/note-kind";
+import { isLinkCheckNote, noteText, splitNotes } from "@/lib/seo-intel/note-kind";
 
 type Props = {
   postId: string;
   notes: { flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null; draftId?: string };
-  /** Admins only: marking an error fixed lets the article through validation (D-198). */
+  /** Admins only: marking an error fixed lets the article through validation (D-198); a link-check warning (KAN-133) can be marked fixed too. */
   canResolve: boolean;
 };
 
@@ -27,7 +27,8 @@ export function CrewNotes({ postId, notes, canResolve }: Props) {
   const { check, writer } = splitNotes(notes.flags.map((f, i) => ({ ...f, i })));
   const total = check.length + (notes.incomplete ? 1 : 0);
   const resolve = async (key: string, body: { message: string } | { incomplete: true }) => {
-    if (!window.confirm("Mark this fixed? Do it only after correcting the article: it no longer blocks validation or scheduling.")) return;
+    const warning = "message" in body && isLinkCheckNote(body.message) && !notes.flags.some((f) => f.message === body.message && f.severity === "error");
+    if (!window.confirm(warning ? "Mark this link fixed? Do it after correcting or removing the link in the article." : "Mark this fixed? Do it only after correcting the article: it no longer blocks validation or scheduling.")) return;
     setBusy(key);
     setError(null);
     try {
@@ -81,7 +82,7 @@ export function CrewNotes({ postId, notes, canResolve }: Props) {
                 {f.labBlock !== undefined && notes.draftId && (
                   <a className="ml-1 whitespace-nowrap underline" href={`/admin/review/${notes.draftId}#${labBlockAnchor(f.labBlock)}`}>Lab transcript (block {f.labBlock})</a>
                 )}
-                {f.severity === "error" && fixButton(`f${f.i}`, { message: f.message })}
+                {(f.severity === "error" || isLinkCheckNote(f.message)) && fixButton(`f${f.i}`, { message: f.message })}
               </>
             )}
           </li>

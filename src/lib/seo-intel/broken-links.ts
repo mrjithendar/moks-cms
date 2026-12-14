@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import type { Actor } from "../posts";
 import { blocksOf, linksIn, rewriteLink, validateChangeSet, type Change } from "./changeset";
-import { publicFetcher, type PageFetcher } from "./crawler";
+import { isBlockedLiteral, linkFetcher, publicFetcher, type PageFetcher } from "./crawler";
 import { DraftError, loadBase, openDraft, renumber, reserveDraft, validationContext } from "./drafts";
 import { approveDraft } from "./publish";
 import type { SeoSettings } from "./settings";
@@ -94,6 +94,71 @@ async function checkExternal(url: string, fetcher: PageFetcher): Promise<{ statu
   if (r.status === 404 || r.status === 410) return { status: "broken", httpStatus: r.status };
   if ([401, 403, 429, 999].includes(r.status)) return { status: "blocked", httpStatus: r.status };
   return { status: "error", httpStatus: r.status, error: r.error?.slice(0, 300) ?? `HTTP ${r.status}` };
+}
+
+/** One answer of the draft link check (KAN-133). `blocked` is the soft result: the site refuses automated checks
+ * (401/403/429/999), so the link is not judged. `skipped`: not a public address, or past the per-check cap. */
+export type DraftLinkResult = { url: string; status: LinkStatus; httpStatus?: number; finalUrl?: string; error?: string; method?: "HEAD" | "GET" };
+
+/** Status codes that mean "this server does not answer HEAD", so a GET (headers only) is tried instead. */
+const NO_HEAD = new Set([400, 403, 404, 405, 501]);
+
+/**
+ * KAN-133: the links of a draft, which seo-agent's draft check sends (it collects them and leaves out examples).
+ * Each URL once: an own-site URL against the site itself (checkInternal), any other with a HEAD request through the
+ * guarded public fetcher (private addresses refused on every hop), then, when the server answers HEAD with an error, a
+ * GET whose body is never read. Settings, none new except the number at a time: the crawler's timeout and redirect limit,
+ * the weekly check's cap on external URLs, and `links.check.draftConcurrency`. Nothing is stored.
+ */
+export async function checkDraftLinks(db: Db, urls: string[], s: SeoSettings, fetchers?: { head: PageFetcher; get: PageFetcher }): Promise<DraftLinkResult[]> {
+  const opts = { timeoutMs: s.crawler.timeoutMs, maxRedirects: s.crawler.maxRedirects };
+  const head = fetchers?.head ?? linkFetcher(opts, "HEAD");
+  const get = fetchers?.get ?? linkFetcher(opts, "GET_HEADERS");
+  const seen = new Set<string>();
+  const jobs: (() => Promise<DraftLinkResult>)[] = [];
+  let external = 0;
+  for (const url of urls) {
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const n = normalizeLink(url);
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* normalizeLink already said null */
+    }
+    if (!n || isBlockedLiteral(host)) {
+      jobs.push(async () => ({ url, status: "skipped", error: "not a public http(s) address" }));
+      continue;
+    }
+    if (n.internal) {
+      jobs.push(async () => ({ url, ...(await checkInternal(db, n.key)) }));
+      continue;
+    }
+    if (++external > s.links.check.maxExternalPerRun) {
+      jobs.push(async () => ({ url, status: "skipped", error: `more than ${s.links.check.maxExternalPerRun} external links (links.check.maxExternalPerRun)` }));
+      continue;
+    }
+    jobs.push(async () => {
+      const first = await checkExternal(url, head);
+      if (first.status === "error" || (first.httpStatus !== undefined && NO_HEAD.has(first.httpStatus))) {
+        const again = await checkExternal(url, get);
+        // A GET that could not be made either keeps the HEAD's answer when that one had a status.
+        if (!(again.status === "error" && !again.httpStatus && first.httpStatus)) return { url, ...again, method: "GET" };
+      }
+      return { url, ...first, method: "HEAD" };
+    });
+  }
+  const out: DraftLinkResult[] = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      out[i] = await jobs[i]!().catch((e: Error) => ({ url: [...seen][i]!, status: "error" as const, error: e.message.slice(0, 300) }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(s.links.check.draftConcurrency, jobs.length)) }, worker));
+  return out;
 }
 
 export type CheckResult = { checked: number; internal: number; external: number; broken: number; deferred: number };

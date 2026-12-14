@@ -103,6 +103,8 @@ class FakeWebApp:
     # D-291: what /editorial/reverify/next answers, in order (then {"post": None}); the reports sent.
     reverify_answers: list[dict[str, Any]] = field(default_factory=list)
     reverify_reports: list[dict[str, Any]] = field(default_factory=list)
+    # KAN-133: POST /editorial/link-check answers by URL (status, httpStatus...); any other URL is "ok".
+    link_answers: dict[str, dict[str, Any]] = field(default_factory=dict)
     # D-181 calendar publications: attempt id -> {"status", "eligible", "attempt", "calendarId", "run"}. The web app checks
     # eligibility at the claim and grants it only while the post is eligible; a published attempt replays its result.
     publications: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -241,6 +243,10 @@ class FakeWebApp:
         if url in self.docs:
             return {"status": 200, "finalUrl": url, "title": "Docs", "body": self.docs[url]}
         return {"status": 404, "error": "not found"}
+
+    async def check_links(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("check_links", body))
+        return {"results": [{"url": u, "status": "ok", "httpStatus": 200, **self.link_answers.get(u, {})} for u in body["urls"]]}
 
     async def weekly_candidates(self, limit: int) -> dict[str, Any]:
         # Shaped like the web app's weeklyCandidates (src/lib/seo-agent/callbacks.ts): `created` is also a LogRecord

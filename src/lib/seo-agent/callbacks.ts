@@ -452,6 +452,22 @@ export async function fetchDocs(body: unknown, fetcher?: PageFetcher) {
 }
 
 /**
+ * POST /editorial/link-check — KAN-133: the draft check in seo-agent (lab_verify.py `_check_links`) sends the URLs of a
+ * draft; each is checked with a HEAD request (or a GET whose body is not read) through the guarded public fetcher
+ * (broken-links.ts checkDraftLinks). The lab sandbox never fetches them: its egress stays shut.
+ */
+export async function draftLinkCheck(body: unknown) {
+  const b = parse(z.object({ urls: z.array(z.string().min(1).max(2000)).max(2000), runId: z.string().min(1).max(80).optional() }), body);
+  const { checkDraftLinks } = await import("../seo-intel/broken-links");
+  const s = await getSeoSettings();
+  const results = await checkDraftLinks(await getDb(), b.urls, s);
+  const counts: Record<string, number> = {};
+  for (const r of results) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  log.info("draft link check", { operation: "draft_link_check", runId: b.runId, urls: results.length, ...counts });
+  return { results, settings: { timeoutMs: s.crawler.timeoutMs, maxRedirects: s.crawler.maxRedirects, concurrency: s.links.check.draftConcurrency } };
+}
+
+/**
  * POST /weekly/candidates — weekly_recommendations' prepare step: freshness (queue a Search Console sync when the
  * data is stale), v1 rules + scoring, then the top N published articles with eligible recommendations and **no open
  * draft**, each with a draft reserved for its graph run.
