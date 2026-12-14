@@ -8,6 +8,12 @@ npm and Terraform/OpenTofu talk only to the cache.
   is fetched from the cache into a filesystem mirror (TF_CLI_CONFIG_FILE) and the command runs once more. Version
   constraints in the configuration are not read: an article pinning an older provider gets the newest.
 - npm: NPM_CONFIG_REGISTRY points at the cache.
+- apt (D-256): APT_CONFIG points apt at the cache's apt mirror with lists and archives under the scratch folder. The
+  pod runs as non-root on a read-only root, so dpkg cannot install: BASH_ENV defines an `apt-get`/`apt` function whose
+  `install` runs `apt-get install --download-only` (dependencies resolved against the image's dpkg status) and unpacks
+  each .deb with `dpkg-deb -x` into <scratch>/apt-root, then puts its bin folders on PATH and its lib folders on
+  LD_LIBRARY_PATH. No maintainer scripts run. With the mirror off, apt gets the cache's "apt mirror is off" 404 (the pod
+  has no other route anyway).
 - Command-line tools (D-245): a command that runs a set's `commands` entry (`aws`, `az`, `ansible-lint`…) gets that set
   installed first; a command that runs an npm tool's command (`wrangler`, `cdk`, `gemini`…, lab/npm/npm-tools.toml) gets
   `npm ci --ignore-scripts` from its committed lock (every package's sha512) into the run's scratch folder.
@@ -26,6 +32,7 @@ import urllib.request
 from pathlib import Path
 
 from app.execution.lab_tools import InstallClock
+from app.tool_mirrors_apt import ARCHIVES
 
 SETS_DIR = Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets")
 NPM_TOOLS_DIR = Path(os.environ.get("LAB_NPM_TOOLS_DIR") or "/opt/lab-npm")
@@ -85,7 +92,7 @@ def cache_host(cache_url: str) -> str:
 
 
 def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
-    """Environment that points pip, npm and Terraform/OpenTofu at the cache."""
+    """Environment that points pip, npm, Terraform/OpenTofu and apt at the cache."""
     cache = cache_url.rstrip("/")
     tf_mirror = scratch / "tf-mirror"
     rc = scratch / "terraformrc"
@@ -98,7 +105,87 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
         "NPM_CONFIG_REGISTRY": f"{cache}/npm/",
         "NPM_CONFIG_CACHE": str(scratch / "npm-cache"),
         "TF_CLI_CONFIG_FILE": str(rc),
+        **apt_env(cache, scratch),
     }
+
+
+UBUNTU_SOURCES = Path("/etc/apt/sources.list.d/ubuntu.sources")
+
+APT_SHELL = r"""# Lab apt (D-256): `apt-get install` unpacks into $LAB_APT_ROOT; a non-root pod cannot run dpkg.
+sudo() {  # `sudo apt-get install` reaches the function below; other commands run as they would without it
+  local -a args=("$@"); while [ "${#args[@]}" -gt 0 ] && [ "${args[0]#-}" != "${args[0]}" ]; do args=("${args[@]:1}"); done
+  case "${args[0]}" in apt-get|apt) "${args[@]}" ;; *) if command -v sudo >/dev/null 2>&1; then command sudo "$@"; else "$@"; fi ;; esac
+}
+apt-get() {
+  local a skip=0 inst=0 deb; local -a pkgs=()
+  for a in "$@"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$a" in -o|-t|-c|--option|--target-release|--config-file) skip=1 ;; install) inst=1 ;; -*) ;; *) [ "$inst" = 1 ] && pkgs+=("$a") ;; esac
+  done
+  if [ "$inst" != 1 ]; then command apt-get "$@"; return; fi
+  [ "${#pkgs[@]}" -gt 0 ] || return 0
+  ls "$LAB_APT_DIR"/lists/*_Packages* >/dev/null 2>&1 || command apt-get -q update || return
+  rm -f "$LAB_APT_DIR"/archives/*.deb
+  command apt-get -q -y --download-only install "${pkgs[@]}" || return
+  for deb in "$LAB_APT_DIR"/archives/*.deb; do
+    [ -e "$deb" ] || continue
+    dpkg-deb -x "$deb" "$LAB_APT_ROOT" || return
+  done
+  local r="$LAB_APT_ROOT" t; t="$(uname -m)-linux-gnu"
+  export PATH="$r/usr/local/bin:$r/usr/bin:$r/usr/sbin:$r/bin:$r/sbin:$PATH"
+  export LD_LIBRARY_PATH="$r/usr/lib/$t:$r/lib/$t:$r/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  echo "lab: unpacked ${pkgs[*]} into $r (no maintainer scripts: the lab runs as non-root)" >&2
+}
+apt() { case "$1" in install|update|download|source) apt-get "$@" ;; *) command apt "$@" ;; esac; }
+"""
+
+
+def _apt_sources(cache: str, sources: Path = UBUNTU_SOURCES) -> str:
+    """The image's Ubuntu sources (deb822) with every URI moved to the cache's apt mirror; suites, components and
+    Signed-By stay, so apt checks the archive's signatures with the image's keyring."""
+    out: list[str] = []
+    stanzas = sources.read_text(encoding="utf-8").split("\n\n") if sources.is_file() else []
+    for stanza in stanzas:
+        fields = dict(line.split(":", 1) for line in stanza.splitlines() if ":" in line and not line.startswith(("#", " ")))
+        fields = {k.strip(): v.strip() for k, v in fields.items()}
+        if "deb" not in fields.get("Types", "").split():
+            continue
+        uris = []
+        for uri in fields.get("URIs", "").split():
+            parts = urllib.parse.urlsplit(uri)
+            root = parts.path.strip("/")
+            if root not in ("ubuntu", "ubuntu-ports"):
+                continue
+            host = parts.hostname or ""
+            if ARCHIVES.get(host) != root:  # a build-time mirror (Dockerfile.lab: azure, kernel.org): the archive it copies
+                host = "ports.ubuntu.com" if root == "ubuntu-ports" else ("security.ubuntu.com" if "security" in host else "archive.ubuntu.com")
+            uris.append(f"{cache}/apt/{host}/{root}/")
+        if not uris:
+            continue
+        lines = ["Types: deb", f"URIs: {' '.join(dict.fromkeys(uris))}", f"Suites: {fields.get('Suites', '')}", f"Components: {fields.get('Components', '')}"]
+        if fields.get("Signed-By"):
+            lines.append(f"Signed-By: {fields['Signed-By']}")
+        out.append("\n".join(lines))
+    return "\n\n".join(out) + "\n"
+
+
+def apt_env(cache: str, scratch: Path, sources: Path = UBUNTU_SOURCES) -> dict[str, str]:
+    """APT_CONFIG and BASH_ENV for apt through the cache (files written once per scratch folder)."""
+    d = scratch / "apt"
+    conf = d / "apt.conf"
+    if not conf.exists():
+        for sub in ("lists/partial", "archives/partial", "cache", "sources.list.d", "log"):
+            (d / sub).mkdir(parents=True, exist_ok=True)
+        (d / "sources.list").write_text("", encoding="utf-8")
+        (d / "sources.list.d" / "lab-cache.sources").write_text(_apt_sources(cache, sources), encoding="utf-8")
+        (d / "lab-apt.sh").write_text(APT_SHELL, encoding="utf-8")
+        conf.write_text("".join(f'{k} "{v}";\n' for k, v in {
+            "Dir::Etc::SourceList": d / "sources.list", "Dir::Etc::SourceParts": d / "sources.list.d",
+            "Dir::State::Lists": d / "lists", "Dir::State::extended_states": d / "extended_states",
+            "Dir::Cache": d / "cache", "Dir::Cache::Archives": d / "archives", "Dir::Cache::pkgcache": "", "Dir::Cache::srcpkgcache": "",
+            "Dir::Log": d / "log", "Debug::NoLocking": "true", "Acquire::Languages": "none",
+        }.items()), encoding="utf-8")
+    return {"APT_CONFIG": str(conf), "BASH_ENV": str(d / "lab-apt.sh"), "LAB_APT_DIR": str(d), "LAB_APT_ROOT": str(scratch / "apt-root")}
 
 
 class Packages:

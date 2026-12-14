@@ -35,6 +35,11 @@ def sha_key(sha256: str) -> str:
     return f"{PREFIX}sha256/{sha256}"
 
 
+def pointer_key(rel: str) -> str:
+    """A mirror file's path → its sha256 (D-256), for files whose request does not carry the hash."""
+    return f"{PREFIX}mirrors/{rel}"
+
+
 def _sign(key: bytes, msg: str) -> bytes:
     return hmac.new(key, msg.encode(), hashlib.sha256).digest()
 
@@ -100,6 +105,14 @@ class R2Copy:
     def put_file(self, sha256: str, path: Path) -> None:
         """Send the file from disk; its sha256 (the key) is the signed payload hash, so it is never read whole."""
         self._request("PUT", sha_key(sha256), content_type="application/octet-stream", file=path, file_sha256=sha256)
+
+    def get_pointer(self, rel: str) -> str:
+        status, data = self._request("GET", pointer_key(rel))
+        sha = data.decode("ascii", "replace").strip() if status == 200 else ""
+        return sha if len(sha) == 64 and all(c in "0123456789abcdef" for c in sha) else ""
+
+    def put_pointer(self, rel: str, sha256: str) -> None:
+        self._request("PUT", pointer_key(rel), sha256.encode(), "text/plain")
 
     def put_manifest(self, data: bytes) -> None:
         self._request("PUT", MANIFEST_KEY, data, "application/json")

@@ -335,7 +335,7 @@ def main() -> int:
     cat = load()
     r2 = from_env()
     cache = ToolCache(cat, root, skip_s=float(os.environ.get("LAB_TOOL_CACHE_SKIP_SECONDS") or 0), r2=r2)
-    mirrors = Mirrors(root, enabled_from_env(), Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets"))
+    mirrors = Mirrors(root, enabled_from_env(), Path(os.environ.get("LAB_PYTHON_SETS_DIR") or "/opt/lab-python/sets"), r2=r2)
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(cache, mirrors))  # noqa: S104 - a cluster Service in front
     _log("tool_cache_ready", port=port, dir=str(root), tools=[t.name for t in cat.cache_tools()], r2_copy=r2 is not None, mirrors=sorted(mirrors.enabled))
     if (os.environ.get("LAB_TOOL_CACHE_PREFETCH") or "1").strip() != "0":
