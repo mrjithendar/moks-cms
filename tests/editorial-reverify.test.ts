@@ -61,7 +61,7 @@ describe("which commands run again", () => {
     expect(rv.reverifyCommands("nope", BODY)).toEqual([]);
   });
 
-  it("since D-299: a session's blocks with their recipe, in block order, with the blocks a passing one needs (KAN-138)", () => {
+  it("since D-301: a session's blocks with their recipe, in block order, with the blocks a passing one needs (KAN-138)", () => {
     const body = "```bash\nmkdir app && cd app\nexport NAME=lab\n```\n\n```bash\nfalse-ish step\n```\n\n```bash\necho \"hi $NAME\"\n```\n\n```bash\nhelm lint .\n```\n";
     const lab = (block: number, session: string | null, outcome: string) => ({ block, session, outcome, lang: "bash", attrs: 'verify="sandbox"', expect: null, setup: [], teardown: [] });
     const evidence = [
@@ -146,7 +146,7 @@ describe("the flow's callbacks", () => {
     expect(await rv.brokenLivePosts(db)).toEqual([]);
   });
 
-  it("keeps each result's block and session, and Needs attention shows the line readers see (D-299)", async () => {
+  it("keeps each result's block and session, and Needs attention shows the line readers see (D-301)", async () => {
     const postId = await livePost("Session post", [ev("cmctl version --client", { lab: { block: 1, session: "s", outcome: "passed" } })]);
     await rv.reverifyNextCallback({ runId: "run-s" });
     const results = [{ evidenceId: "ev_1", mode: "sandbox", command: "# lab:session=s\ncmctl version --client", outcome: "broken", reason: "exit 1", exitCode: 1, block: 1, session: "s" }];
@@ -212,5 +212,61 @@ describe("Needs attention (D-212)", () => {
     expect(html).toContain("It stays published and unchanged");
     expect(html).toContain('href="/admin/posts/p1"');
     expect(html).toContain("kubectl get certificate -A");
+  });
+});
+
+describe("golden output (D-299, KAN-134)", () => {
+  it("is the latest good recording of each command, or an output accepted after it", () => {
+    const evidence = [
+      ev("cmctl version --client", { id: "ev_a", stdout: "v1.15\n", captured_at: "2026-12-01T00:00:00Z" }),
+      ev("cmctl version --client", { id: "ev_b", stdout: "v1.16\n", captured_at: "2026-12-02T00:00:00Z" }),
+      // ran and passed, but missed its expected output (KAN-125): not a good output
+      ev("cmctl version --client", { id: "ev_c", stdout: "garbage\n", captured_at: "2026-12-03T00:00:00Z", output_mismatch: true }),
+      ev("kubectl get certificate -A", { id: "ev_k", mode: "k3s-ro", stdout: "", captured_at: "2026-12-01T00:00:00Z", output_mismatch: true }),
+    ];
+    const [cm, kc] = rv.reverifyCommands(evidence, BODY);
+    expect(cm).toMatchObject({ evidenceId: "ev_b", expected: "v1.16\n", expectedFrom: "lab", expectedAt: "2026-12-02T00:00:00Z" });
+    expect(kc).toMatchObject({ evidenceId: "ev_k", expected: null, expectedFrom: null });
+    const key = rv.goldenKey("sandbox", "cmctl version --client");
+    // Accepted after the recording: it wins. A newer passing lab run replaces an accepted output.
+    expect(rv.reverifyCommands(evidence, BODY, { [key]: { output: "v1.17\n", acceptedAt: "2026-12-10T00:00:00Z", acceptedBy: "a" } })[0]).toMatchObject({ expected: "v1.17\n", expectedFrom: "accepted" });
+    expect(rv.reverifyCommands(evidence, BODY, { [key]: { output: "v1.14\n", acceptedAt: "2026-12-01T12:00:00Z", acceptedBy: "a" } })[0]).toMatchObject({ expected: "v1.16\n", expectedFrom: "lab" });
+  });
+
+  it("stores drift as a warning, lists it in Needs attention, and Accept new output replaces the golden output", async () => {
+    const postId = await livePost("Rotating certificates", [ev("cmctl version --client", { stdout: "v1.15\n" })]);
+    const next = await rv.reverifyNextCallback({ runId: "run-1" });
+    expect(next.commands?.[0]).toMatchObject({ expected: "v1.15\n", expectedFrom: "lab" });
+    const drifted = { evidenceId: "ev_1", mode: "sandbox", command: "cmctl version --client", outcome: "passed", reason: "exit 0", exitCode: 0, drift: true, driftReason: "line 1: expected “v1.15”, got “v1.16”", output: "v1.16\n" };
+    expect(await rv.reverifyReportCallback({ runId: "run-1", postId, results: [drifted] })).toMatchObject({ verdict: "passed" });
+    expect(await row(postId)).toMatchObject({ verdict: "passed", drift: 1, broken: 0 });
+    expect(await rv.brokenLivePosts(db)).toEqual([]);
+    expect(await rv.driftLivePosts(db)).toEqual([{ id: postId, title: "Rotating certificates", href: `/admin/posts/${postId}`, drift: 1, first: "cmctl version --client" }]);
+    const status = (await rv.reverifyForPost(postId, db))!;
+    expect(status.drift).toBe(1);
+    expect(status.results[0]).toMatchObject({ drift: true, output: "v1.16\n" });
+    expect(reverifyLine(status)).toMatch(/but 1 printed something else than its last good output/);
+
+    await expect(rv.acceptReverifyOutput({ label: "a" }, postId, { mode: "sandbox", command: "helm version" }, db)).rejects.toThrow(/nothing to accept/);
+    expect(await rv.acceptReverifyOutput({ label: "admin@example.com" }, postId, { mode: "sandbox", command: "cmctl version --client" }, db)).toMatchObject({ accepted: true, drift: 0 });
+    const r = (await row(postId))!;
+    expect(r.drift).toBe(0);
+    expect((r.golden as Record<string, { output: string; acceptedBy: string }>)[rv.goldenKey("sandbox", "cmctl version --client")]).toMatchObject({ output: "v1.16\n", acceptedBy: "admin@example.com" });
+    expect(await rv.driftLivePosts(db)).toEqual([]);
+    // The next check compares with the accepted output.
+    await db.execute(sql`update seo_post_reverify set requested_at = now() where post_id = ${postId}`);
+    expect((await rv.reverifyNextCallback({ runId: "run-2" })).commands?.[0]).toMatchObject({ expected: "v1.16\n", expectedFrom: "accepted" });
+    // A drift reported on a command that broke is not kept.
+    await rv.reverifyReportCallback({ runId: "run-2", postId, results: [{ ...drifted, outcome: "broken", reason: "exit 1" }] });
+    expect(await row(postId)).toMatchObject({ verdict: "broken", drift: 0 });
+  });
+
+  it("is a warning row in Needs attention", () => {
+    const base = { settings: { ...DEFAULT_EDITORIAL_SETTINGS, policy: "approval" as const }, failed: 0, stuck: [] as StuckItem[], stuckAfterHours: null, pastDue: 0, pastDueHref: "?", readyToReview: 0, policyHref: "/p", stuckHref: "/s" };
+    const reverifyDrift = [{ id: "p1", title: "Rotating certificates", href: "/admin/posts/p1", drift: 2, first: "cmctl version --client" }];
+    expect(attentionRows({ ...base, reverifyDrift })).toEqual([expect.objectContaining({ id: "reverify-drift", tone: "warning" })]);
+    const html = renderToStaticMarkup(NeedsAttention({ ...base, reverifyDrift })!);
+    expect(html).toContain("1 live post has commands that still work but printed something else than their last good lab output");
+    expect(html).toContain("2 commands print something else: cmctl version --client");
   });
 });

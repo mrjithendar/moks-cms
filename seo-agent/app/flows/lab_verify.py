@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from ..execution.evidence import STDERR_MAX, STDOUT_MAX, evidence_entry
+from ..execution.evidence import LAB_COMMAND_MAX, STDERR_MAX, STDOUT_MAX, evidence_entry
 from ..execution.lab import (
     LARGE_CPU,
     LARGE_MEMORY,
@@ -311,7 +311,7 @@ _VERIFY_ATTR_RE = re.compile(r'\bverify\s*=\s*"')
 
 
 def recording_recipe(blk: Any, hidden: dict[str, list[str]]) -> dict[str, Any]:
-    """D-299 (KAN-138): what the weekly re-verification needs to run a block again as this lab ran it, kept on its
+    """D-301 (KAN-138): what the weekly re-verification needs to run a block again as this lab ran it, kept on its
     recording (`lab`): its place among the draft's marked blocks, its session (KAN-126), its fence's lab attributes
     (KAN-125 markers; `capture` left out, a re-run takes no screenshot), the expected output after it, and the draft's
     hidden setup and teardown. `outcome` (the block's transcript outcome) is added once the block is judged."""
@@ -336,7 +336,7 @@ def _fence(lang: str, attrs: str, code: str) -> str:
 
 
 def body_from_recordings(recordings: list[dict[str, Any]]) -> str:
-    """D-299: an article body whose marked blocks are these recordings' blocks (each with a `lab` recipe), in the order
+    """D-301: an article body whose marked blocks are these recordings' blocks (each with a `lab` recipe), in the order
     given, with their markers, expected output and the hidden setup and teardown, so `_verify_in_lab` runs them as the
     draft lab did: a session's blocks together in one shell. Block i of the body is recordings[i - 1]."""
     parts: list[str] = []
@@ -380,7 +380,7 @@ def block_transcript(
     for i, blk in enumerate(blocks):
         own = flags[starts[i] : starts[i + 1] if i + 1 < len(starts) else len(flags)] if i < len(starts) else []
         res, wall = ran.get(blk.index, (None, 0.0))
-        entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:2000]}
+        entry: dict[str, Any] = {"block": blk.index, "mode": blk.mode, "command": str(blk.command)[:LAB_COMMAND_MAX]}
         # KAN-125: a block's markers decide its outcome (skipped, syntax_checked, output_mismatch, a should_fail pass).
         marked = (outcomes or {}).get(blk.index)
         if res is None:
@@ -492,7 +492,7 @@ class LabVerification:
         starts: list[int] = []  # KAN-127: where each block's flags begin, for its transcript entry
         ran: dict[int, tuple[dict[str, Any], float]] = {}
         sessions: dict[int, Any] = {}  # KAN-126: each session block's result (or the error its session run raised)
-        recorded: dict[int, dict[str, Any]] = {}  # D-299: each block's recording, given its outcome after the transcript
+        recorded: dict[int, dict[str, Any]] = {}  # D-301: each block's recording, given its outcome after the transcript
         for blk in blocks:
             starts.append(len(flags))
             mk: Markers = getattr(blk, "markers", None) or Markers()
@@ -566,7 +566,7 @@ class LabVerification:
             if not res.get("timed_out"):
                 # D-202: what the lab printed is a recording the article's output blocks may copy.
                 entry = evidence_entry(via="verify", mode=blk.mode, command=blk.command, result=res, run_id=str(getattr(s, "id", "") or "") or None)
-                entry["lab"] = recording_recipe(blk, hidden)  # D-299: enough to run it again as it ran here
+                entry["lab"] = recording_recipe(blk, hidden)  # D-301: enough to run it again as it ran here
                 recorded[blk.index] = entry
                 doc.setdefault("lab_evidence", []).append(entry)
             stderr = str(res.get("stderr") or "")
@@ -622,6 +622,7 @@ class LabVerification:
                 LAB_COMMANDS.labels("output_mismatch").inc()
                 if entry is not None:
                     entry["expected_output"] = mk.expect.text
+                    entry["output_mismatch"] = True  # D-299: not a good output, so never a command's golden output
                 ratio = f" (similarity {got[2]}, below the {similarity} set in SEO_LAB_EXPECT_SIMILARITY)" if got[2] is not None else ""
                 flags.append({"claim": blk.command[:200], "reason": f'Output does not match its expected output (expect="{mk.expect.mode}"): {first_difference(mk.expect, str(res.get("stdout") or ""))}{ratio}', "severity": "warning"})
             elif ok:
@@ -917,7 +918,7 @@ class LabVerification:
         tracing.inject(headers)
         what = f"command block {blk.index}" if getattr(blk, "full_match", "") else "a capture_output call"
         draft = getattr(self.state, "draft_id", "") or ""
-        # D-299: re-verification runs a live post's blocks through _verify_in_lab, so the run names the post.
+        # D-301: re-verification runs a live post's blocks through _verify_in_lab, so the run names the post.
         live = getattr(self.state, "live_post_id", "") or ""
         of = f" of draft {draft}" if draft else f" of the live post {live} (re-verifying)" if live else ""
         # D-291: a caller with its own words for the run (reverify_published_flow) sets blk.purpose.
@@ -954,7 +955,7 @@ class LabVerification:
             except ValueError:
                 got = None
             d = got.get("detail") if isinstance(got, dict) else None
-            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over 2,000 characters)
+            if isinstance(d, list) and d and isinstance(d[0], dict):  # FastAPI's own validation error (e.g. a command over LAB_COMMAND_MAX characters)
                 d = d[0].get("msg")
             detail = str(d or "")[:200]
         if r.status_code == 422:

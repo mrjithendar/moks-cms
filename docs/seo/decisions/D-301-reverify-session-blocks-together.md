@@ -1,4 +1,4 @@
-## D-299 Weekly re-verification runs a post's session blocks together, as the draft lab did (2026-12-14)
+## D-301 Weekly re-verification runs a post's session blocks together, as the draft lab did (2026-12-14)
 
 - **Context.** `reverify_published_flow` (D-291, KAN-131) ran each recorded passing `verify` command on its own. Since
   KAN-126 (D-293) blocks tagged `# lab:session=NAME` share one shell (exports, the working folder, background

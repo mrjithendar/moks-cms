@@ -1,4 +1,4 @@
-"""D-299 (KAN-138): the weekly re-verification runs a post's `# lab:session=NAME` blocks together, as the draft lab ran
+"""D-301 (KAN-138): the weekly re-verification runs a post's `# lab:session=NAME` blocks together, as the draft lab ran
 them, with their KAN-125 markers; older recordings still run one at a time, and the run log says so.
 
 REAL: the draft lab (_verify_in_lab), the lab runner (lab_runner.run_sandbox, a local bash), the re-verification flow.
@@ -70,7 +70,7 @@ async def test_a_session_s_blocks_run_together_again_and_each_is_reported(web: F
 
 
 async def test_the_same_recordings_run_alone_are_what_broke_before(web: FakeWebApp, tmp_path: Path) -> None:
-    """The gap D-299 closes: block 3 on its own has no app folder to stand in."""
+    """The gap D-301 closes: block 3 on its own has no app folder to stand in."""
     cmds = [{k: v for k, v in c.items() if k != "lab"} for c in await _drafted(web, SESSION, tmp_path)]
     web.reverify_answers = [{"post": POST, "commands": cmds, "reason": "x"}]
     flow = _flow(web, _local_lab(tmp_path, []))
@@ -145,8 +145,8 @@ async def test_older_recordings_run_one_at_a_time_and_the_log_says_so(web: FakeW
         await flow.reverify()
     [report] = web.reverify_reports
     assert [r["outcome"] for r in report["results"]] == ["passed", "broken"]
-    assert "recorded before D-299" in caplog.text and "each runs on its own, as before" in caplog.text
-    assert "recorded before D-299" in report["note"] and "(demo)" in report["note"]
+    assert "recorded before D-301" in caplog.text and "each runs on its own, as before" in caplog.text
+    assert "recorded before D-301" in report["note"] and "(demo)" in report["note"]
 
 
 @pytest.mark.parametrize(

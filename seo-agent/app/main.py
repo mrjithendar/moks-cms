@@ -76,6 +76,7 @@ from .crews.promotion import PromotionCrew
 from .crews.report import ReportCrew
 from .docling import DoclingClient
 from .embeddings import HashEmbeddings
+from .execution.evidence import LAB_COMMAND_MAX
 from .execution.kube import Kube, KubeError
 from .execution.lab import CaptureMode, LabManager, LabMode, LabValidationError, lab_run_token
 from .execution.lab_build import BuildSidecar
@@ -173,7 +174,7 @@ class LabRunBody(BaseModel):
     parameter and every call was refused with 422."""
 
     mode: LabMode = "sandbox"
-    command: str = Field(min_length=1, max_length=2000)
+    command: str = Field(min_length=1, max_length=LAB_COMMAND_MAX)
     capture: CaptureMode = "none"
     run_hint: str = Field(default="", max_length=60)
     emulators: list[str] = Field(default_factory=list, max_length=10)  # D-231: the writer's emulators="…" tag

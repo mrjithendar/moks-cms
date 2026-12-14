@@ -11,12 +11,17 @@ itself is never changed or unpublished. No model is called: the only cost is clu
               through the same lab endpoint as draft_topic_flow (its slots and limits apply), one after the other.
               POST /editorial/reverify/report with each command's outcome, then the next post, until none is handed out.
 
-D-299 (KAN-138): a recording made since D-299 carries its block's recipe (`lab`: block order, `# lab:session=NAME`,
+D-301 (KAN-138): a recording made since D-301 carries its block's recipe (`lab`: block order, `# lab:session=NAME`,
 the KAN-125 markers, expected output, hidden setup and teardown). Such a post's blocks run through the draft lab's own
 code (LabVerification._verify_in_lab on a body rebuilt from the recordings), so a session's blocks share one shell
 again and should_fail, exit codes, expected output, setup and teardown mean what they meant in the draft; each block is
 reported on its own. Older recordings lack the recipe: their commands run one at a time, as before, and the run log
 says so.
+
+Golden output (D-299, KAN-134): a command handed out with `expected` (its latest good output: the last passing lab
+recording, or the output an editor accepted since) has its stdout compared with it, exactly, or by similarity only when
+SEO_LAB_EXPECT_SIMILARITY is set (KAN-125's comparison, lab_markers.compare). A difference is `drift` on a passed command:
+a warning with the new output, never a break; the web app keeps the stored output until an editor accepts the new one.
 
 Outcomes per command: `passed` (exit 0), `broken` (it ran and failed), `unchecked` (the lab could not run it: refused,
 a missing tool, a read-only path, no emulator, no pod, no answer, or the lab is down). Only `broken` flags the post.
@@ -33,7 +38,9 @@ from typing import Any, ClassVar
 from crewai.flow import persist, start
 from pydantic import Field
 
+from ..execution.evidence import LAB_COMMAND_MAX, STDOUT_MAX
 from ..execution.lab import LabCommandRefused, LabUnavailable, missing_commands, read_only_failure
+from ..execution.lab_markers import Expectation, compare, first_difference
 from ..execution.lab_session import session_of, strip_session_tags
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
@@ -54,7 +61,7 @@ class ReverifyInput(_In):
 
 class ReverifyState(RunState):
     slot: str | None = None
-    live_post_id: str = ""  # the post whose blocks run now: the lab run's purpose names it (D-299)
+    live_post_id: str = ""  # the post whose blocks run now: the lab run's purpose names it (D-301)
     post_ids: list[str] = Field(default_factory=list)
     result: dict[str, Any] = Field(default_factory=dict)
 
@@ -81,7 +88,7 @@ def classify(res: dict[str, Any]) -> tuple[str, str]:
 
 
 def has_recipe(c: dict[str, Any]) -> bool:
-    """A recording made since D-299: it says which block of the draft it was (and so its session and markers)."""
+    """A recording made since D-301: it says which block of the draft it was (and so its session and markers)."""
     lab = c.get("lab")
     return isinstance(lab, dict) and isinstance(lab.get("block"), int) and not isinstance(lab.get("block"), bool)
 
@@ -106,6 +113,21 @@ def from_transcript(t: dict[str, Any] | None, down: str = "") -> tuple[str, str]
     return "unchecked", notes or f"the lab did not judge it ({o or 'no result'})"
 
 
+def drift(expected: str | None, res: dict[str, Any], similarity: float | None) -> str | None:
+    """How a passing run's stdout differs from the command's golden output (D-299), in words; None when it matches or
+    there is no golden output. KAN-125's comparison: exact (trailing spaces and blank edge lines ignored), or similarity
+    when the owner set SEO_LAB_EXPECT_SIMILARITY."""
+    if expected is None:
+        return None
+    stdout = str(res.get("stdout") or "")
+    exp = Expectation("exact", expected)
+    matched, _how, ratio = compare(exp, stdout, similarity)
+    if matched:
+        return None
+    below = f" (similarity {ratio}, below the {similarity} set in SEO_LAB_EXPECT_SIMILARITY)" if ratio is not None else ""
+    return f"{first_difference(exp, stdout)}{below}"
+
+
 @persist(INSTANCE_ONLY)
 class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
     FLOW: ClassVar[str] = FLOW_NAME
@@ -122,7 +144,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
                     extra={"event": "reverify_lab_off"},
                 )
                 return
-            totals = {"passed": 0, "broken": 0, "unchecked": 0}
+            totals = {"passed": 0, "broken": 0, "unchecked": 0, "drift": 0}
             broken_posts: list[str] = []
             for _ in range(MAX_POSTS_PER_RUN):
                 nxt = await self.retry(partial(self.deps.web.reverify_next, {"runId": s.id}))
@@ -143,7 +165,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
 
     async def _post(self, post: dict[str, Any], commands: list[dict[str, Any]], reason: str) -> dict[str, int]:
         """Runs one post's commands in the lab and reports them: blocks with a recipe as the draft lab ran them
-        (sessions together, D-299), older recordings one at a time."""
+        (sessions together, D-301), older recordings one at a time."""
         s = self.state
         title, path = str(post.get("title") or "")[:120], str(post.get("path") or "")
         drafted = [c for c in commands if has_recipe(c)]
@@ -166,7 +188,7 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         if alone:
             sessions = sorted({sess for c in alone if (sess := session_of(str(c.get("command") or "")))})
             older = (
-                f"{count(len(alone), 'command')} of this post {'was' if len(alone) == 1 else 'were'} recorded before D-299, without the block order, "
+                f"{count(len(alone), 'command')} of this post {'was' if len(alone) == 1 else 'were'} recorded before D-301, without the block order, "
                 "session and markers of its block, so each runs on its own, as before"
                 + (f"; a command that needs an earlier block of its session ({', '.join(sessions)[:120]}) may show as broken" if sessions else "")
                 + ". A new draft or Git import of the post records them in full"
@@ -179,11 +201,13 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         if down:
             notes.insert(0, f"The lab did not run: {down}")
         counts = {k: sum(1 for r in results if r["outcome"] == k) for k in ("passed", "broken", "unchecked")}
+        counts["drift"] = sum(1 for r in results if r.get("drift"))
         note = ". ".join(notes)[:1000] or None
         await self.retry(partial(self.deps.web.reverify_report, {"runId": s.id, "postId": post["id"], "results": results, "note": note}))
         log.log(
-            logging.WARNING if counts["broken"] else logging.INFO,
+            logging.WARNING if counts["broken"] or counts["drift"] else logging.INFO,
             f"“{title}”: {counts['passed']} still work, {counts['broken']} broke, {counts['unchecked']} not checked"
+            + (f", {counts['drift']} print{'s' if counts['drift'] == 1 else ''} something else than {'its' if counts['drift'] == 1 else 'their'} last good output (a warning: an editor accepts the new output or fixes the article)" if counts["drift"] else "")
             + (
                 ". The live post is flagged in the Calendar's Needs attention and stays published as it is"
                 if counts["broken"]
@@ -194,11 +218,12 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         return counts
 
     async def _as_drafted(self, post: dict[str, Any], commands: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
-        """D-299: the post's recorded blocks run through the draft lab's code (_verify_in_lab) on a body rebuilt from
+        """D-301: the post's recorded blocks run through the draft lab's code (_verify_in_lab) on a body rebuilt from
         their recipes, in their draft order: a session's blocks in one shell, with their markers, expected output,
         setup and teardown. One result per block, and what stopped the lab ('' when it ran)."""
         s = self.state
         recs = sorted(commands, key=lambda c: int(c["lab"]["block"]))
+        similarity = getattr(self.deps.settings, "lab_expect_similarity", None)
         doc: dict[str, Any] = {"body_mdx": body_from_recordings(recs), "fact_check_flags": []}
         rec = SimpleNamespace(detail={})
         s.live_post_id = str(post.get("id") or "")
@@ -216,19 +241,24 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
             rc = t.get("exit_code") if t else None
             sess = c["lab"].get("session")
             results.append({
-                "evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:2000], "outcome": outcome, "reason": why[:1000],
+                "evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:LAB_COMMAND_MAX], "outcome": outcome, "reason": why[:1000],
                 "exitCode": rc if isinstance(rc, int) else None, "block": int(c["lab"]["block"]), "session": str(sess)[:40] if sess else None,
             })
+            golden = c.get("expected")
+            if outcome == "passed" and t and (diff := drift(golden if isinstance(golden, str) else None, {"stdout": t.get("stdout")}, similarity)):
+                # D-299 (KAN-134): it works but prints something else than its last good output: a warning with the new output.
+                results[-1].update({"drift": True, "driftReason": diff[:1000], "output": str(t.get("stdout") or "")[:STDOUT_MAX]})
             self._say(post, i, len(recs), results[-1], f"block {c['lab']['block']}" + (f", session {sess}" if sess else ""))
         return results, down
 
     async def _one_by_one(self, post: dict[str, Any], commands: list[dict[str, Any]], done: int, total: int, down: str) -> tuple[list[dict[str, Any]], str]:
-        """Older recordings (before D-299): each command on its own, as it passed, one after the other."""
+        """Older recordings (before D-301): each command on its own, as it passed, one after the other."""
         s = self.state
         results: list[dict[str, Any]] = []
+        similarity = getattr(self.deps.settings, "lab_expect_similarity", None)
         for i, c in enumerate(commands, done + 1):
             mode, command = str(c.get("mode") or "sandbox"), str(c.get("command") or "")
-            item = {"evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:2000], "exitCode": None}
+            item = {"evidenceId": c.get("evidenceId"), "mode": mode, "command": command[:LAB_COMMAND_MAX], "exitCode": None}
             if down:
                 results.append({**item, "outcome": "unchecked", "reason": f"the lab did not run ({down})"})
                 self._say(post, i, total, results[-1], mode)
@@ -248,6 +278,10 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
             else:
                 outcome, why = classify(res)
                 results.append({**item, "outcome": outcome, "reason": why, "exitCode": int(res.get("exit_code", 1))})
+                golden = c.get("expected")
+                if outcome == "passed" and (diff := drift(golden if isinstance(golden, str) else None, res, similarity)):
+                    # D-299 (KAN-134): it works but prints something else than its last good output: a warning with the new output.
+                    results[-1].update({"drift": True, "driftReason": diff[:1000], "output": str(res.get("stdout") or "")[:STDOUT_MAX]})
             self._say(post, i, total, results[-1], mode)
         return results, down
 
@@ -257,8 +291,10 @@ class ReverifyPublishedFlow(LabVerification, SeoFlow[ReverifyState]):
         said = {"passed": "still works", "broken": f"broke: {r['reason']}", "unchecked": f"was not checked: {r['reason']}"}[r["outcome"]]
         if r["outcome"] == "passed" and r["reason"] and not str(r["reason"]).startswith("exit 0"):
             said = f"still works ({r['reason'][:300]})"
+        if r.get("drift"):
+            said = f"still works, but prints something else than its last good output: {r['driftReason']}"
         log.log(
-            logging.WARNING if r["outcome"] == "broken" else logging.INFO,
+            logging.WARNING if r["outcome"] == "broken" or r.get("drift") else logging.INFO,
             f"Command {i} of {n} ({where}) `{first}` {said}",
             extra={"event": "reverify_command", "post_id": post.get("id"), "outcome": r["outcome"], "exit_code": r["exitCode"], "block": r.get("block"), "session": r.get("session")},
         )

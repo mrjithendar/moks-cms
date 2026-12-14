@@ -187,6 +187,9 @@ async def test_draft_flags_report_each_outcome(web: FakeWebApp) -> None:
     assert reasons["echo other"][1] == "warning" and "does not match its expected output" in reasons["echo other"][0]
     assert reasons["exit 0"] == ("Ephemeral lab (sandbox) exited 0, but the block expects exit 2: it succeeded", "error")
     assert "echo match" not in reasons and "false-but-ok" not in reasons  # verified: no flag
+    # D-299: a mismatched recording is marked, so it never becomes the command's golden output; a matched one is not.
+    marked = {e["command"]: e.get("output_mismatch") for e in doc["lab_evidence"] if e.get("expected_output")}
+    assert marked == {"echo other": True, "echo match": None}
     assert not any(c.startswith("Negative control") for c in reasons)  # the control passed
     # Every sandbox step got the hidden setup; the negative control ran the steps between its two checks.
     assert all("export X=1" in b.command for b in sent if "no_run" not in b.command)
