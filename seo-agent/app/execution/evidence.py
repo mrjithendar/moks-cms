@@ -40,6 +40,10 @@ OUTPUT_LANGS = frozenset({"output", "console", "shell-session", "terminal"})
 # A fence in one of these right after a shell block (blank lines between at most) is that command's output.
 PLAIN_LANGS = frozenset({"", "text", "plaintext", "txt"})
 ELISION = frozenset({"...", "…", "[...]", "[…]"})
+# The most of a lab run's output a recording keeps: the lab manager's own caps (execution/lab.py), reused by the
+# per-block transcript (KAN-127) so no new size is set.
+STDOUT_MAX = 12_000
+STDERR_MAX = 4_000
 
 
 def evidence_entry(*, via: str, mode: str, command: str, result: dict[str, Any], run_id: str | None) -> dict[str, Any]:
@@ -54,8 +58,8 @@ def evidence_entry(*, via: str, mode: str, command: str, result: dict[str, Any],
         "mode": mode,
         "command": command[:2000],
         "exit_code": int(result.get("exit_code", 1)),
-        "stdout": stdout[:12_000],
-        "stderr": stderr[:4_000],
+        "stdout": stdout[:STDOUT_MAX],
+        "stderr": stderr[:STDERR_MAX],
         "captured_at": captured_at,
         "run_id": run_id,
     }

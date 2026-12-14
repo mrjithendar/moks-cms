@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/form";
+import { labBlockAnchor } from "@/lib/editorial/lab-transcript";
 import type { CrewNote } from "@/lib/seo-intel/handoff";
 import { noteText, splitNotes } from "@/lib/seo-intel/note-kind";
 
 type Props = {
   postId: string;
-  notes: { flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null };
+  notes: { flags: CrewNote[]; incomplete: string | null; incompleteBlocks: boolean; incompleteFixedBy: string | null; draftId?: string };
   /** Admins only: marking an error fixed lets the article through validation (D-198). */
   canResolve: boolean;
 };
@@ -77,6 +78,9 @@ export function CrewNotes({ postId, notes, canResolve }: Props) {
               <>
                 {f.severity === "error" ? <strong>Must fix: </strong> : null}
                 {f.message}
+                {f.labBlock !== undefined && notes.draftId && (
+                  <a className="ml-1 whitespace-nowrap underline" href={`/admin/review/${notes.draftId}#${labBlockAnchor(f.labBlock)}`}>Lab transcript (block {f.labBlock})</a>
+                )}
                 {f.severity === "error" && fixButton(`f${f.i}`, { message: f.message })}
               </>
             )}

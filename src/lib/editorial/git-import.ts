@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
+import { labBlockOf, labBlockRaw, type LabBlockRaw } from "./lab-transcript";
 import type { Actor } from "../posts";
 
 /**
@@ -59,7 +60,10 @@ export type GitLab = {
   at?: string;
   note?: string;
   detail?: Record<string, unknown>;
+  /** KAN-127: what each marked block printed (lab-transcript.ts), shown on the Review page. */
+  transcript?: LabBlockRaw[];
 };
+
 
 const pendingLab = (version: number): GitLab => ({ status: "pending", since: new Date().toISOString(), version });
 
@@ -273,6 +277,8 @@ const reportSchema = z.object({
   body: z.string().max(400_000),
   flags: z.array(z.object({ claim: z.string().max(2000).default(""), reason: z.string().max(4000).default(""), severity: z.string().max(20).default("warning") })).max(200).default([]),
   detail: z.record(z.string(), z.unknown()).default({}),
+  // KAN-127: one entry per marked block; checked and capped to the lab's own output limits before it is stored.
+  transcript: z.array(z.unknown()).max(200).default([]),
 });
 
 /**
@@ -297,7 +303,8 @@ export async function gitLabReportCallback(calendarId: string, body: unknown) {
     message: `${f.claim.slice(0, 160)}: ${f.reason.slice(0, 500)}`,
     source: "lab",
   }));
-  await setLab(db, r.id, { ...lab, status: "done", runId: b.runId, at: new Date().toISOString(), detail: b.detail }, flags);
+  const transcript = b.transcript.map(labBlockOf).filter((x) => x !== null).map(labBlockRaw);
+  await setLab(db, r.id, { ...lab, status: "done", runId: b.runId, at: new Date().toISOString(), detail: b.detail, transcript }, flags);
   let bodyUpdated = false;
   if (b.body.trim() && b.body !== r.body && ["draft", "review"].includes(r.status)) {
     const [{ updatePost, ConflictError }, { automationActor }] = await Promise.all([import("../posts"), import("./pipeline")]);

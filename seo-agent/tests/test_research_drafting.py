@@ -752,6 +752,8 @@ async def test_an_article_pushed_from_git_has_its_marked_commands_run_before_its
     assert report["draftId"] == DRAFT and 'verify="' not in report["body"]
     assert [f["severity"] for f in report["flags"]] == ["error"] and "unknown flag --bad" in report["flags"][0]["reason"]
     assert report["detail"]["verified"] == 1 and report["detail"]["failed"] == 1
+    # KAN-127: the per-block transcript goes with the report, so the Review page shows why block 2 failed.
+    assert [(t["block"], t["outcome"], t["exit_code"], t["stderr"]) for t in report["transcript"]] == [(1, "passed", 0, ""), (2, "failed", 2, "unknown flag --bad")]
 
 
 async def test_a_draft_that_is_not_from_git_has_no_lab_step_in_the_images_flow() -> None:
