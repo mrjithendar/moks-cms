@@ -1,6 +1,8 @@
 """The few Kubernetes API calls the execution manager makes, with its pod's ServiceAccount token (no client library).
 
-Its Role allows, in the runs namespace only: jobs create, get, list, delete; pods get, list. Nothing else is called."""
+Its Role allows, in the runs namespace only: jobs create, get, list, delete; pods get, list. D-302 (KAN-130): in the lab's
+vCluster namespace (moks-lab) only, Role seo-agent-vcluster: services, secrets and deployments create, get, list,
+delete; pods get, list (the generic *_object calls below). Nothing else is called."""
 
 from __future__ import annotations
 
@@ -90,3 +92,29 @@ class Kube:
     async def list_pods(self, namespace: str, selector: str) -> list[dict[str, Any]]:
         out = await self._request("GET", f"/api/v1/namespaces/{namespace}/pods", params={"labelSelector": selector})
         return list(out.get("items") or [])
+
+    # D-302 (KAN-130): the run's vCluster objects in the lab's own namespace. `api` is "/api/v1" or "/apis/apps/v1".
+    async def create_object(self, api: str, plural: str, namespace: str, obj: dict[str, Any]) -> dict[str, Any]:
+        """Create the object; the API's answer (with its uid)."""
+        return await self._request("POST", f"{api}/namespaces/{namespace}/{plural}", json=obj)
+
+    async def get_object(self, api: str, plural: str, namespace: str, name: str) -> dict[str, Any] | None:
+        """One object, or None when it does not exist (404)."""
+        try:
+            return await self._request("GET", f"{api}/namespaces/{namespace}/{plural}/{name}")
+        except KubeError as e:
+            if e.status == 404:
+                return None
+            raise
+
+    async def list_objects(self, api: str, plural: str, namespace: str, selector: str) -> list[dict[str, Any]]:
+        out = await self._request("GET", f"{api}/namespaces/{namespace}/{plural}", params={"labelSelector": selector})
+        return list(out.get("items") or [])
+
+    async def delete_object(self, api: str, plural: str, namespace: str, name: str) -> None:
+        """Delete the object; what it owns goes with it (Background). Already gone is fine."""
+        try:
+            await self._request("DELETE", f"{api}/namespaces/{namespace}/{plural}/{name}", params={"propagationPolicy": "Background"})
+        except KubeError as e:
+            if e.status != 404:
+                raise

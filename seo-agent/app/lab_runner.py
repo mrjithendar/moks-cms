@@ -658,6 +658,23 @@ def main() -> int:
         _CURRENT = None
 
 
+def use_kubeconfig(environ: MutableMapping[str, str], scratch_root: str = SCRATCH_ROOT) -> str:
+    """D-302 (KAN-130): the run's own cluster. LAB_KUBECONFIG (the vCluster's kubeconfig, from the manager) is written to
+    a file only this user can read, KUBECONFIG points at it, and LAB_KUBECONFIG leaves the environment, so the command
+    sees what a reader's shell has. Returns the file's path, or "" when the run has no cluster."""
+    config = environ.pop("LAB_KUBECONFIG", "")
+    if not config.strip():
+        return ""
+    folder = Path(scratch_root) / ".lab-kube"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = folder / "config"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(config)
+    environ["KUBECONFIG"] = str(path)
+    return str(path)
+
+
 def _main(log: RunLog) -> int:
     mode = os.environ.get("LAB_MODE", "sandbox").strip()
     command = os.environ.get("LAB_COMMAND", "").strip()
@@ -682,6 +699,10 @@ def _main(log: RunLog) -> int:
             _post_callback(callback_url, callback_token, answer)
         return 0
 
+    if mode == "sandbox" and use_kubeconfig(os.environ):
+        log.emit("lab_vcluster_kubeconfig", "the run has its own Kubernetes cluster (vCluster): KUBECONFIG is set")
+    else:
+        os.environ.pop("LAB_KUBECONFIG", None)
     payload: dict[str, object] = {"exit_code": 1, "stdout": "", "stderr": "", "media_mime": None, "media_b64": None}
     # Where it ran, so the manager learns each node's CPU type for its failover (D-233).
     payload.update({"node": os.environ.get("LAB_NODE_NAME", "").strip()[:100], "arch": _arch()})

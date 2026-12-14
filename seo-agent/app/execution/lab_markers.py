@@ -39,7 +39,7 @@ _TIMEOUT_ATTR_RE = re.compile(r'\btimeout\s*=\s*"(?P<val>[^"]*)"')
 _EXPECT_ATTR_RE = re.compile(r'\bexpect\s*=\s*"(?P<val>[^"]*)"')
 _VERIFY_ATTR_RE = re.compile(r'\bverify\s*=\s*"')
 # Every attribute the lab reads; none of them is for readers.
-STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators|size|lab|exit|env|cwd|timeout|expect)\s*=\s*"[^"]*"')
+STRIP_ATTRS_RE = re.compile(r'\s+(?:verify|capture|emulators|size|cluster|lab|exit|env|cwd|timeout|expect)\s*=\s*"[^"]*"')
 
 FLAGS = frozenset({"skip", "ignore", "no_run", "should_fail"})
 HIDDEN = frozenset({"setup", "teardown", "check"})

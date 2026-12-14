@@ -37,3 +37,11 @@ buildkit-v0.35.2-rootless docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706f
 # build is the DaemonSet's sleeping container (it runs only when the node can run arm64 under qemu).
 binfmt-qemu-v10.2.3       docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 busybox-1.38.0            docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+# KAN-130 (D-302): the throwaway vCluster per lab run (vCluster v0.38.0, "k8s" distro) in namespace moks-lab. jithendar.com
+# kubernetes/seo-agent-40-seo-agent.yaml (template vcluster.yaml) names these copies: the syncer, the Kubernetes 1.36
+# control plane binaries (copied by an init container), the CoreDNS vCluster v0.38.0 runs for Kubernetes 1.36, and the
+# alpine vCluster's pod sync uses to rewrite /etc/hosts.
+vcluster-oss-0.38.0       ghcr.io/loft-sh/vcluster-oss:0.38.0@sha256:d8214360f7c1c62eabce0f15ca39d5a701b95bfb82b4a4bc0e9233f591e7f3d4
+vcluster-kubernetes-v1.36.6 ghcr.io/loft-sh/kubernetes:v1.36.6@sha256:967b956bd407adcacc5e6323bb20346c58e190d8a292cc63dea7cef60b5e9cbc
+coredns-1.14.2            docker.io/coredns/coredns:1.14.2@sha256:e7e6440cfd1e919280958f5b5a6ab2b184d385bba774c12ad2a9e1e4183f90d9
+alpine-3.20               docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc

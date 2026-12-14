@@ -93,10 +93,11 @@ def _shim_probe(words: list[str]) -> bool:
     return words[0] in ("docker", "podman") and words[1:3] in (["buildx", "version"], ["buildx", "--version"])
 
 
-def needs_outside(command: str, mode: str = "sandbox", can_build: bool = False) -> str | None:
+def needs_outside(command: str, mode: str = "sandbox", can_build: bool = False, has_cluster: bool = False) -> str | None:
     """What a command needs that the lab does not have, in words, or None when the lab can try it. `k3s-ro` mode has a
     read-only cluster, so Kubernetes reads are left to the lab's own safety rules there. `can_build`: the BuildKit
-    sidecar is set up (D-239), so an image build is tried in a sandbox run instead of "can't verify" (D-279)."""
+    sidecar is set up (D-239), so an image build is tried in a sandbox run instead of "can't verify" (D-279).
+    `has_cluster`: the sandbox run gets a throwaway cluster of its own (vCluster, D-302), so kubectl and helm are tried."""
     for words in _segments(command):
         name = words[0]
         if _local_only(words) or _shim_probe(words):
@@ -120,7 +121,7 @@ def needs_outside(command: str, mode: str = "sandbox", can_build: bool = False) 
             return HOSTS
         if name in _SYSTEMD:
             return SYSTEMD
-        if name in _K8S_OFFLINE and mode != "k3s-ro":
+        if name in _K8S_OFFLINE and mode != "k3s-ro" and not (has_cluster and mode == "sandbox"):
             if name == "kubectl" and ("--dry-run=client" in words or "--client" in words):
                 continue
             if sub not in _K8S_OFFLINE[name]:
