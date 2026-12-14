@@ -118,7 +118,7 @@ def cache_host(cache_url: str) -> str:
 
 
 def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
-    """Environment that points pip, npm, Terraform/OpenTofu and apt at the cache."""
+    """Environment that points pip, npm, Terraform/OpenTofu, apt and Homebrew at the cache."""
     cache = cache_url.rstrip("/")
     tf_mirror = scratch / "tf-mirror"
     tf_mirror.mkdir(parents=True, exist_ok=True)  # an empty mirror says "no versions", not "lstat … no such file"
@@ -135,6 +135,24 @@ def mirror_env(cache_url: str, scratch: Path) -> dict[str, str]:
         "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
         "TF_CLI_CONFIG_FILE": str(rc),
         **apt_env(cache, scratch),
+        **brew_env(cache, scratch),
+    }
+
+
+def brew_env(cache: str, scratch: Path) -> dict[str, str]:
+    """Homebrew through the cache (D-263): the signed package list from the brew mirror, and bottles and their
+    manifests through it as a ghcr.io proxy, never ghcr.io itself (NO_FALLBACK). Its download cache, temp and logs go
+    in the run's scratch folder. Dockerfile.lab sets the rest (no auto-update, no analytics, no GitHub API)."""
+    d = scratch / "brew"
+    for sub in ("cache", "tmp", "logs"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    return {
+        "HOMEBREW_API_DOMAIN": f"{cache}/brew/api",
+        "HOMEBREW_ARTIFACT_DOMAIN": f"{cache}/brew",
+        "HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK": "1",
+        "HOMEBREW_CACHE": str(d / "cache"),
+        "HOMEBREW_TEMP": str(d / "tmp"),
+        "HOMEBREW_LOGS": str(d / "logs"),
     }
 
 

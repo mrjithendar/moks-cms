@@ -108,14 +108,38 @@ def test_provider_zips_are_refused_unless_the_registry_sha256_matches(tmp_path: 
     assert m.serve("/terraform/evil.example/hashicorp/null/versions", "c")[0] == 404
 
 
-def test_brew_bottles_are_only_formula_bottles_with_that_sha256(tmp_path: Path) -> None:
-    bottle = b"bottle"
-    sha = hashlib.sha256(bottle).hexdigest()
-    formula = json.dumps({"bottle": {"stable": {"files": {"x86_64_linux": {"url": "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha, "sha256": sha}}}}}).encode()
-    m, _ = _mirrors(tmp_path, {"https://formulae.brew.sh/api/formula/jq.json": formula, "https://ghcr.io/v2/homebrew/core/jq/blobs/sha256:" + sha: bottle})
-    r = m.serve(f"/brew/bottles/jq/{sha}", "c")
+def test_brew_serves_the_signed_package_list_then_only_bottles_it_names(tmp_path: Path) -> None:
+    """D-263: brew 7 reads internal/packages.<tag>.jws.json, then fetches bottles and manifests through the mirror as an
+    OCI proxy of ghcr.io. A sha256 the kept list does not name is refused; a file with another sha256 is not kept."""
+    bottle, manifest, dep = b"jq bottle", b'{"manifest": 1}', b"openssl bottle"
+    sha, msha, dsha = (hashlib.sha256(b).hexdigest() for b in (bottle, manifest, dep))
+    ysha = hashlib.sha256(b"yq bottle").hexdigest()
+    payload = json.dumps({"formulae": {"jq": {"bottle_checksum": sha, "bottle_manifest_checksum": msha}, "openssl@3": {"bottle_checksum": dsha}, "yq": {"bottle_checksum": ysha}}})
+    packages = json.dumps({"payload": payload, "signatures": []}).encode()
+    ghcr = "https://ghcr.io/v2/homebrew/core/"
+    pages = {
+        "https://formulae.brew.sh/api/internal/packages.x86_64_linux.jws.json": packages,
+        f"{ghcr}jq/blobs/sha256:{sha}": bottle,
+        f"{ghcr}jq/manifests/sha256:{msha}": manifest,
+        f"{ghcr}openssl/3/blobs/sha256:{dsha}": dep,
+        f"{ghcr}yq/blobs/sha256:{ysha}": b"not the bottle",
+    }
+    m, calls = _mirrors(tmp_path, pages)
+    assert m.serve(f"/brew/v2/homebrew/core/jq/blobs/sha256:{sha}", "c")[0] == 404  # no package list kept yet
+    r = m.serve("/brew/api/internal/packages.x86_64_linux.jws.json", "c")
+    assert (r[0], _body(r)) == (200, packages)  # unchanged: brew checks Homebrew's signature itself
+    r = m.serve(f"/brew/v2/homebrew/core/jq/blobs/sha256:{sha}", "c")
     assert (r[0], _body(r)) == (200, bottle)
-    assert m.serve(f"/brew/bottles/jq/{'1' * 64}", "c")[0] == 404
+    r = m.serve(f"/brew/v2/homebrew/core/jq/manifests/sha256%3A{msha}", "c")
+    assert (r[0], _body(r), r[2]) == (200, manifest, "application/vnd.oci.image.manifest.v1+json")
+    assert _body(m.serve(f"/brew/v2/homebrew/core/openssl/3/blobs/sha256:{dsha}", "c")) == dep  # openssl@3's image
+    assert m.serve(f"/brew/v2/homebrew/core/jq/blobs/sha256:{'1' * 64}", "c")[0] == 404
+    assert m.serve("/brew/v2/homebrew/core/jq/manifests/1.8.2", "c")[0] == 404  # tags move: digests only
+    assert m.serve("/brew/v2/homebrew/core/../../x/blobs/sha256:" + sha, "c")[0] == 404
+    n = len(calls)
+    assert _body(m.serve(f"/brew/v2/homebrew/core/jq/blobs/sha256:{sha}", "c")) == bottle and len(calls) == n  # kept
+    assert m.serve(f"/brew/v2/homebrew/core/yq/blobs/sha256:{ysha}", "c")[0] == 502  # a listed sha256, another file
+    assert not (tmp_path / "store" / "mirrors" / "brew" / "blobs" / ysha).exists()
 
 
 def test_the_runner_finds_imports_and_sets() -> None:
@@ -130,6 +154,9 @@ def test_mirror_env_points_pip_npm_and_terraform_at_the_cache(tmp_path: Path) ->
     assert env["PIP_INDEX_URL"] == "http://cache:8080/pypi/simple/" and env["NPM_CONFIG_REGISTRY"] == "http://cache:8080/npm/"
     assert env["PIP_TRUSTED_HOST"] == "cache"  # pip ignores a plain-HTTP index otherwise
     assert f'path = "{tmp_path / "tf-mirror"}"' in Path(env["TF_CLI_CONFIG_FILE"]).read_text(encoding="utf-8")
+    # D-263: Homebrew's package list and bottles only through the cache, never ghcr.io; its files in the scratch folder
+    assert (env["HOMEBREW_API_DOMAIN"], env["HOMEBREW_ARTIFACT_DOMAIN"], env["HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK"]) == ("http://cache:8080/brew/api", "http://cache:8080/brew", "1")
+    assert all(Path(env[k]).is_dir() and Path(env[k]).is_relative_to(tmp_path) for k in ("HOMEBREW_CACHE", "HOMEBREW_TEMP", "HOMEBREW_LOGS"))
 
 
 def test_a_set_installs_with_require_hashes_from_the_cache(tmp_path: Path) -> None:

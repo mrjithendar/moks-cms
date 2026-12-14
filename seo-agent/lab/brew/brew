@@ -1,0 +1,23 @@
+#!/bin/sh
+# Lab Homebrew (D-263). Homebrew is read-only in the image at /opt/linuxbrew (its portable Ruby included). Bottles pour
+# only into the standard prefix, /home/linuxbrew/.linuxbrew, which in a sandbox run is a writable emptyDir
+# (app/execution/lab.py). brew wants its repository writable too, so the first `brew` of a run lays out the standard
+# Linux tree there in links: Homebrew/ is a real folder whose entries point into /opt/linuxbrew, and bin/brew points at
+# Homebrew/bin/brew. After that `brew` on PATH is that link (Dockerfile.lab puts the prefix's bin first, as
+# `brew shellenv` would). Nothing is copied.
+repo=/opt/linuxbrew
+prefix=/home/linuxbrew/.linuxbrew
+if [ ! -e "$prefix/bin/brew" ]; then
+  if ! {
+    mkdir -p "$prefix/bin" "$prefix/Homebrew/bin" &&
+      for f in "$repo"/* "$repo"/.[!.]*; do
+        [ -e "$f" ] && [ "${f##*/}" != bin ] && { ln -sfn "$f" "$prefix/Homebrew/${f##*/}" || exit 1; }
+      done &&
+      ln -sfn "$repo/bin/brew" "$prefix/Homebrew/bin/brew" &&
+      ln -sfn ../Homebrew/bin/brew "$prefix/bin/brew"
+  } 2>/dev/null; then
+    echo "brew: $prefix is not writable here; Homebrew works in sandbox lab runs" >&2
+    exit 1
+  fi
+fi
+exec "$prefix/bin/brew" "$@"

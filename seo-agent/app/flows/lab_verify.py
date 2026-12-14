@@ -108,15 +108,17 @@ def _packages_note() -> str:
     modules, and an article's `import boto3` looked unverifiable although the lab installs that set on demand."""
     if not tool_cache_on():
         return ""
+    # D-263: Homebrew is in the image; its bottles come through the tool cache's brew mirror.
+    brew = " Homebrew is installed too: `brew install <formula>` works in the sandbox (bottles come from the lab's tool cache), so a command may install what it needs that way."
     modules, commands = lab_packages()
     if not modules and not commands:
-        return ""
+        return brew
     parts = []
     if modules:
         parts.append(f"python3 can also import {', '.join(modules)}")
     if commands:
         parts.append(f"these commands are also installed when a command runs them: {', '.join(commands)}")
-    return f" Installed on demand from the lab's tool cache (D-235, D-244): {'; '.join(parts)}."
+    return f" Installed on demand from the lab's tool cache (D-235, D-244): {'; '.join(parts)}." + brew
 
 
 def _pool_note() -> str:
