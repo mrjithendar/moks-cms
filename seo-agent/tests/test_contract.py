@@ -48,6 +48,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.gsc_queries(topic="istio")
     await web.fetch_docs("https://kubernetes.io/")
     await web.fetch_docs("https://openai.com/", run_id="r")
+    await web.check_links({"urls": ["https://kubernetes.io/"], "runId": "r"})
     await web.weekly_candidates(5)
     await web.plan_links(UUID, [])
     await web.calendar_brief(UUID)

@@ -66,6 +66,7 @@ class WebApp(Protocol):
     async def gsc_queries(self, *, topic: str | None = None, article_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]: ...
     # KAN-109: documents=True (research mode with Docling) returns a PDF or Office file whole, base64, under "document".
     async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]: ...
+    async def check_links(self, body: dict[str, Any]) -> dict[str, Any]: ...
     # D-191: the researcher's live Google searches (DataForSEO), recorded for the run.
     async def web_search(self, run_id: str, query: str) -> dict[str, Any]: ...
     async def official_site(self, run_id: str, name: str) -> dict[str, Any]: ...
@@ -289,6 +290,12 @@ class HttpWebApp:
 
     async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]:
         return await self._req("POST", "/fetch-docs", json={"url": url, **({"runId": run_id} if run_id else {}), **({"documents": True} if documents else {})})
+
+    async def check_links(self, body: dict[str, Any]) -> dict[str, Any]:
+        """KAN-133: a draft's links, each checked by the web app with a HEAD request. The answer takes as long as the
+        links do (the admin's crawler timeout per request, links.check.draftConcurrency at a time), so only the
+        connection has a time limit here; the flow run's own time limit bounds the rest."""
+        return await self._req("POST", "/editorial/link-check", json=body, timeout=httpx.Timeout(None, connect=WEBAPP_TIMEOUT_S))
 
     async def web_search(self, run_id: str, query: str) -> dict[str, Any]:
         return await self._req("POST", "/editorial/research/web-search", json={"runId": run_id, "query": query}, timeout=60)

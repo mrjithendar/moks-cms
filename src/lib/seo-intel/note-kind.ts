@@ -42,3 +42,14 @@ export function isWriterNote(n: Note): boolean {
 export function splitNotes<T extends Note>(notes: T[]): { check: T[]; writer: T[] } {
   return { check: notes.filter((n) => !isWriterNote(n)), writer: notes.filter(isWriterNote) };
 }
+
+/**
+ * KAN-133: the start of every link-check flag's reason (LINK_CHECK_PREFIX in seo-agent/app/flows/lab_verify.py; a test
+ * keeps the two equal). The message is "<url>: Link check: <what happened>". These are warnings that a person can still
+ * mark fixed, so the editor stops listing a link once it is corrected.
+ */
+export const LINK_CHECK_PREFIX = "Link check:";
+
+export function isLinkCheckNote(message: string): boolean {
+  return message.includes(`: ${LINK_CHECK_PREFIX} `);
+}

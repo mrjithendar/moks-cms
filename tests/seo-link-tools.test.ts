@@ -126,3 +126,41 @@ describe("broken-link checker", () => {
     await expect(BL.fixBrokenLink(db, s, admin, ids.source!, "https://flaky.example/", "ftp://x")).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe("draft link check (KAN-133)", () => {
+  it("HEAD first, a headers-only GET when HEAD is refused, blocked sites apart, own-site links against the site", async () => {
+    const { db, s } = await setup({ live: `Live article. ${filler(200)}` });
+    const asked: string[] = [];
+    const answer = (method: string) => async (url: string) => {
+      asked.push(`${method} ${url}`);
+      const status = url.includes("gone.") ? 404 : url.includes("bot-wall.") ? 403 : url.includes("no-head.") && method === "HEAD" ? 405 : url.includes("down.") ? 0 : 200;
+      return { url, finalUrl: url, status, headers: {}, body: "", redirects: [], truncated: false, ...(status === 0 ? { error: "Request failed: getaddrinfo ENOTFOUND down.example" } : {}) };
+    };
+    const urls = ["https://ok.example/", "https://gone.example/x", "https://bot-wall.example/", "https://no-head.example/", "https://down.example/", "https://jithendar.com/blog/live", "https://jithendar.com/blog/missing", "http://10.0.0.5/admin", "https://ok.example/"];
+    const r = await BL.checkDraftLinks(db, urls, { ...s, links: { ...s.links, check: { ...s.links.check, draftConcurrency: 3 } } }, { head: answer("HEAD"), get: answer("GET") });
+    const by = Object.fromEntries(r.map((x) => [x.url, x]));
+    expect(r).toHaveLength(8); // the repeat is checked once
+    expect(by["https://ok.example/"]).toMatchObject({ status: "ok", method: "HEAD" });
+    expect(by["https://gone.example/x"]).toMatchObject({ status: "broken", httpStatus: 404, method: "GET" }); // a 404 on HEAD is confirmed with GET
+    expect(by["https://bot-wall.example/"]).toMatchObject({ status: "blocked", httpStatus: 403 });
+    expect(by["https://no-head.example/"]).toMatchObject({ status: "ok", method: "GET" });
+    expect(by["https://down.example/"]).toMatchObject({ status: "error" });
+    expect(by["https://jithendar.com/blog/live"]).toMatchObject({ status: "ok" });
+    expect(by["https://jithendar.com/blog/missing"]).toMatchObject({ status: "broken", httpStatus: 404 });
+    expect(by["http://10.0.0.5/admin"]).toMatchObject({ status: "skipped" });
+    expect(asked.some((a) => a.includes("10.0.0.5") || a.includes("jithendar.com"))).toBe(false);
+    expect(asked.filter((a) => a === "HEAD https://ok.example/")).toHaveLength(1);
+  });
+
+  it("the link-check note text is the one seo-agent writes, and only it gets Mark fixed among warnings", async () => {
+    const { LINK_CHECK_PREFIX, isLinkCheckNote } = await import("@/lib/seo-intel/note-kind");
+    const fs = await import("node:fs");
+    expect(fs.readFileSync("seo-agent/app/flows/lab_verify.py", "utf8")).toContain(`LINK_CHECK_PREFIX = "${LINK_CHECK_PREFIX}"`);
+    expect(isLinkCheckNote("https://gone.example/x: Link check: the link is broken (HTTP 404). Fix the address or remove the link.")).toBe(true);
+    expect(isLinkCheckNote("A long sentence.")).toBe(false);
+    const { isResolvable } = await import("@/lib/editorial/draft-flags");
+    expect(isResolvable({ severity: "warning", message: "https://gone.example/x: Link check: the link is broken (HTTP 404)." })).toBe(true);
+    expect(isResolvable({ severity: "warning", message: "A long sentence." })).toBe(false);
+    expect(isResolvable({ severity: "warning", message: "https://gone.example/x: Link check: x", resolved: { by: "a", label: "a", at: "t" } })).toBe(false);
+  });
+});
