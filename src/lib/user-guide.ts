@@ -890,7 +890,7 @@ const guides: GuideEntry[] = [
       "- Ask the Blog: the reader assistant's switch, who may use it, its limits and wording.",
       "- MCP (one section since November 2026; it was MCP and MCP access): what a connected assistant can and cannot do, the two servers and whether each is on, how to connect Claude, the connected clients with Revoke, then the servers' settings: their switches (they apply at once: a server that is off answers 503), rate limits and the host names they answer to (these apply when the SEO agent restarts). No setting can add a tool or let a client approve, publish or submit content.",
       "Editorial → Settings:",
-      "- Data sources: which Google properties are read, how far back and how long data is kept; DataForSEO for search volume, difficulty, live rankings and backlinks; X topic spikes for daily post-count jumps on X that feed unscheduled editorial calendar ideas.",
+      "- Data sources (one section until D-154, now split): which Google properties are read, how far back and how long data is kept are in Settings → Integrations → Search Console & GA4; DataForSEO for search volume, difficulty, live rankings and backlinks is Settings → Integrations → DataForSEO; X topic spikes for daily post-count jumps on X that feed unscheduled editorial calendar ideas are in Editorial Settings → X topic spikes.",
       "- Schedules: when the web worker runs each job (UTC; weekday 0 = Sunday). While the SEO agent is on, the jobs its flows own run as flows on their own schedules instead (AI & automation → Flows → Schedules).",
       "- Scoring & rules: the weights and thresholds that find and rank recommendations.",
       "- Content & links: keyword opportunities, internal-linking limits and search-engine submission.",

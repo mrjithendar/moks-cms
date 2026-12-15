@@ -111,7 +111,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
             </Field>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={s.x.useSpikeTopics} onChange={(e) => setS({ ...s, x: { ...s.x, useSpikeTopics: e.target.checked } })} />
-              Also search the X topic spikes topics (Data sources)
+              Also search the X topic spikes topics (the X topic spikes section of these settings)
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
               {n("postsPerQuery", "Posts read per search", "Empty: X's minimum, 10.", 10, 100)}
@@ -145,7 +145,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
         <Card>
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-fg">DataForSEO keyword ideas</legend>
-            <Field label="Seed keywords" htmlFor="td-seeds" optional hint="One per line. DataForSEO Labs suggests related keywords with their search volume and difficulty (Live, about $0.01 a request plus $0.0001 per idea, within the monthly DataForSEO budget in Settings → Data sources). Empty: DataForSEO is not asked. Set an interval below. Changing the seed keywords makes DataForSEO eligible on the next scheduled run, subject to budget and retry backoff.">
+            <Field label="Seed keywords" htmlFor="td-seeds" optional hint="One per line. DataForSEO Labs suggests related keywords with their search volume and difficulty (Live, about $0.01 a request plus $0.0001 per idea, within the monthly DataForSEO budget in Settings → Integrations → DataForSEO). Empty: DataForSEO is not asked. Set an interval below. Changing the seed keywords makes DataForSEO eligible on the next scheduled run, subject to budget and retry backoff.">
               <Textarea id="td-seeds" rows={3} value={seeds} onChange={(e) => setSeeds(e.target.value)} placeholder={"kubernetes operator\nterraform modules"} />
             </Field>
             {n("maxIdeas", "Ideas per request", "Empty: DataForSEO's own default (up to 700).", 1, 1000)}

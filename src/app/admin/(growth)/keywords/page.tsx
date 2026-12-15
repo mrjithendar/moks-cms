@@ -60,7 +60,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
     <>
       <AdminHeader
         title="Keyword opportunities"
-        description="From your Search Console data; anonymised queries are not included, so totals are partial. Volume and keyword difficulty (KD) come from DataForSEO when it is configured (Settings → Data sources) and show — otherwise."
+        description="From your Search Console data; anonymised queries are not included, so totals are partial. Volume and keyword difficulty (KD) come from DataForSEO when it is configured (Settings → Integrations → DataForSEO) and show — otherwise."
       />
       <PageViewPicker group={keywordViewGroup(p.view)} current={p.view} filters={base} />
       <div className="mb-4 min-w-0">

@@ -84,7 +84,7 @@ export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
             <span>
               Let the researcher search Google for sources
               <span className="block text-fg-muted">
-                On: during research, the Editorial Researcher searches Google (DataForSEO, so every search counts against the DataForSEO monthly budget in Settings → Data sources) and may read any page in its results, besides the built-in documentation sites. It confirms a vendor&apos;s official site by asking Google for the vendor&apos;s name (the first result that is not Wikipedia, social media, code hosting or a Q&amp;A site). Only official sources it finds this way count towards the minimums above: the documentation sites and confirmed vendor sites; blogs and news sites it found can be read but are not counted. Off: it reads only the documentation sites, as before. Needs DataForSEO switched on with its credentials.
+                On: during research, the Editorial Researcher searches Google (DataForSEO, so every search counts against the DataForSEO monthly budget in Settings → Integrations → DataForSEO) and may read any page in its results, besides the built-in documentation sites. It confirms a vendor&apos;s official site by asking Google for the vendor&apos;s name (the first result that is not Wikipedia, social media, code hosting or a Q&amp;A site). Only official sources it finds this way count towards the minimums above: the documentation sites and confirmed vendor sites; blogs and news sites it found can be read but are not counted. Off: it reads only the documentation sites, as before. Needs DataForSEO switched on with its credentials.
               </span>
             </span>
           </label>
