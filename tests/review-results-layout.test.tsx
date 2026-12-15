@@ -94,7 +94,7 @@ describe("Calendar → Review (2026-12-15)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("draws the queue as a table with one column per fact and keeps every link", () => {
+  it("draws the queue as one vertical card per draft with its options below, no table (D-330)", () => {
     const html = renderToStaticMarkup(
       <ReviewQueue
         items={[
@@ -104,9 +104,9 @@ describe("Calendar → Review (2026-12-15)", () => {
         ]}
       />,
     );
-    const heads = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ""));
-    expect(heads).toEqual(["", "Title", "Kind", "Status", "Priority", "Changes", "Updated", "Action"]);
-    expect(html.match(/<tr>/g)).toHaveLength(4); // the header row and three drafts
+    expect(html).not.toContain("<table");
+    expect(html.match(/data-facts=""/g)).toHaveLength(3); // one card per draft
+    expect(html.match(/Open to review/g)).toHaveLength(3);
     for (const id of ["d1", "d2", "d3"]) expect(html).toContain(`href="/admin/review/${id}"`);
     expect(html).toContain("Optimisation");
     expect(html).toContain("New article");
@@ -114,7 +114,6 @@ describe("Calendar → Review (2026-12-15)", () => {
     expect(html).toContain("Cloud desk");
     expect(html).toContain("3 changes");
     expect(html).toContain("Generating…");
-    expect(html).toContain('role="region"'); // scrolls sideways inside its frame on a narrow screen
     // Drafts being written cannot be ticked; the others can.
     expect(html).toContain('aria-label="Select Kubernetes upgrades"');
     expect(html).not.toContain('aria-label="Select New article on MCP"');

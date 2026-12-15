@@ -465,3 +465,8 @@ section header, and below `lg` a category select plus a row of section pills.
 - **Plan dashboard.** Under the plan, "This week/month at a glance" counts the dated items on show (Dated, Published,
   Still to come, Past their date), each day's published and planned items, the items by status, category and source,
   and the days from today on with nothing planned. Real counts of the same items the plan draws; no estimates.
+- **Discovery runs expand in place.** A run's details (sources asked, before/after validation, reasons) open inside
+  its own row of the Runs list (Details / Close), not in a panel above it. The Runs list is one row per run with its
+  counts on a wrapping line instead of a 12-column table. Empty sections read as one quiet line; Discovery stages folds.
+- **Review as vertical cards.** Each draft is one card: title and address, then kind, status, priority, changes and
+  updated in one row, then the note (clamped, Show more), then its options. No table, no sideways scrolling.
