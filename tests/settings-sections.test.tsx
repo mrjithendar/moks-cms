@@ -17,8 +17,8 @@ const { OldTabLinks } = await import("@/components/admin/OldTabLinks");
 
 /**
  * The two settings layouts and the unsaved-changes guard they share: the settings workspaces
- * (components/editorial/WorkspaceNav: Admin settings and Editorial calendar → Settings, a vertical list of groups
- * whose sections the server draws one after the other, D-166/D-169) and Appearance (components/admin/SettingsSections:
+ * (components/editorial/WorkspaceNav: Admin settings, one select of groups and one of the open group's sections,
+ * which the server draws one after the other, D-166/D-169/D-305) and Appearance (components/admin/SettingsSections:
  * every section kept in the browser).
  */
 const SECTIONS = [
@@ -32,8 +32,7 @@ let root: Root;
 /** Whether the layout itself stopped the last click on a link (the unsaved-changes question was answered "stay"). */
 let stopped: boolean | null = null;
 const confirm = vi.fn(() => true);
-const links = () => [...container.querySelectorAll<HTMLAnchorElement>("nav ul a")];
-const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("nav ul button")];
+const links = () => [...container.querySelectorAll<HTMLAnchorElement>("nav a")];
 const select = () => container.querySelector<HTMLSelectElement>("nav select")!;
 function choose(value: string) {
   act(() => {
@@ -71,7 +70,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a settings workspace: groups in a vertical list, each group's sections drawn by the server", () => {
+describe("a settings workspace: groups and sections chosen from selects, each group's sections drawn by the server", () => {
   const PARTS = [{ id: "site", label: "Site & people" }];
   const GROUPS = [
     { id: "general", label: "General", icon: "settings" as const, part: "site", href: "/admin/settings/general" },
@@ -82,7 +81,6 @@ describe("a settings workspace: groups in a vertical list, each group's sections
     { id: "sign-in", label: "Sign-in & registration", href: "#section-sign-in" },
     { id: "avatars", label: "Profile pictures", href: "#section-avatars" },
   ];
-  const listLinks = () => [...container.querySelectorAll<HTMLAnchorElement>("nav > div:last-child a")];
   const render = (dirty = false, extra: ReactNode = null) =>
     act(() =>
       root.render(
@@ -93,51 +91,49 @@ describe("a settings workspace: groups in a vertical list, each group's sections
       ),
     );
 
-  it("lists every group, the open one with its sections as links to where each is drawn, and one select on a narrow screen", () => {
+  const sectionSelect = () => container.querySelectorAll<HTMLSelectElement>("nav select")[1]!;
+
+  it("is one select of the groups and one of the open group's sections, with no side list or tabs (D-305)", () => {
     render();
-    expect(listLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/settings/general", "/admin/settings/access", "#section-sign-in", "#section-avatars", "/admin/settings/email"]);
-    expect(listLinks().map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
+    expect(container.querySelectorAll("nav a")).toHaveLength(0);
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
     expect(select().value).toBe("access");
     expect([...select().options].map((o) => o.textContent)).toEqual(["General", "Users & access", "Email & notifications"]);
-    // No pills or tabs: a narrow screen has the select only.
-    expect(container.querySelectorAll("nav > label a")).toHaveLength(0);
-    expect(container.querySelector("nav > label select")).not.toBeNull();
+    // No section in the address: the section select asks where to go.
+    expect([...sectionSelect().options].map((o) => o.value)).toEqual(["", "sign-in", "avatars"]);
+    expect(sectionSelect().value).toBe("");
     expect(container.querySelector("#field-one")).not.toBeNull();
   });
 
-  it("the select opens the chosen group", () => {
+  it("the select opens the chosen group; the section select moves to the section on the page", () => {
     render();
     choose("email");
     expect(push).toHaveBeenCalledWith("/admin/settings/email");
     choose("access"); // the open one: nothing to do
     expect(push).toHaveBeenCalledTimes(1);
+    act(() => {
+      sectionSelect().value = "avatars";
+      sectionSelect().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(window.location.hash).toBe("#section-avatars");
+    expect(sectionSelect().value).toBe("avatars");
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before leaving a group with unsaved changes, by link and by select; staying keeps the group", () => {
+  it("asks before leaving a group with unsaved changes; staying keeps the group, and a section of the open group never asks", () => {
     confirm.mockReturnValue(false);
     render(true);
-    act(() => {
-      listLinks()[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
-    expect(confirm).toHaveBeenCalledWith(LEAVE_QUESTION);
-    expect(stopped).toBe(true);
     choose("email");
+    expect(confirm).toHaveBeenCalledWith(LEAVE_QUESTION);
     expect(push).not.toHaveBeenCalled();
-    // The open group's own link, and the links to its sections, never ask.
     confirm.mockClear();
-    for (const i of [1, 3]) {
-      act(() => {
-        listLinks()[i]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-      });
-    }
+    act(() => {
+      sectionSelect().value = "avatars";
+      sectionSelect().dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(confirm).not.toHaveBeenCalled();
-    expect(stopped).toBe(false);
     // Agreeing to leave goes on.
     confirm.mockReturnValue(true);
-    act(() => {
-      listLinks()[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
-    expect(stopped).toBe(false);
     choose("email");
     expect(push).toHaveBeenCalledWith("/admin/settings/email");
   });
@@ -200,13 +196,14 @@ describe("sections kept in the browser (Appearance)", () => {
     expect(open()).toBe("general");
   });
 
-  it("is a list of buttons: choosing one shows it and writes it to the address without loading the page", () => {
+  it("is one select: choosing a section shows it and writes it to the address without loading the page (D-305)", () => {
     act(() => root.render(<Editor />));
     expect(links()).toEqual([]);
+    expect(container.querySelectorAll("nav button")).toHaveLength(0);
     expect(new URL(window.location.href).searchParams.get("section")).toBe("general");
-    act(() => buttons()[2]!.click());
+    expect([...select().options].map((o) => o.textContent)).toEqual(["General", "Typography & colours (2 to fix)", "Revision history"]);
+    choose("history");
     expect(open()).toBe("history");
-    expect(buttons().map((b) => b.getAttribute("aria-current"))).toEqual([null, null, "page"]);
     expect(new URL(window.location.href).searchParams.get("section")).toBe("history");
     expect(push).not.toHaveBeenCalled();
     choose("theme");

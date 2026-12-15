@@ -8,8 +8,8 @@ import { settingsHref } from "@/lib/settings-areas";
  * GET /api/admin/capabilities all ask `moduleStates()`, so nothing decides by a hard-coded flag whether a module's
  * menu is drawn.
  *
- * One module today, the SEO agent (seo-agent/, its own image moks-cms-runner and Deployment, D-114, D-117): AI & automation,
- * Keywords and SEO tools are its menus. It is
+ * One module today, the SEO agent (seo-agent/, its own image moks-cms-runner and Deployment, D-114, D-117): SEO
+ * intelligence and AI & automation are its menus (D-305). It is
  * - installed when an endpoint is set for it (SEO_AGENT_URL, or the one saved under Editorial → Settings) or one was
  *   found by discovery and answers, and SEO_ORCHESTRATOR is not "legacy";
  * - available when it answers now (lib/seo-agent/endpoint.ts agentStatus, cached 30–60 s per process).
@@ -47,8 +47,8 @@ const MODULES: ModuleDef[] = [
   {
     id: "seo-agent",
     label: "SEO agent",
-    // AI & automation (Admin settings), and Keywords and SEO tools (Editorial calendar), D-164.
-    menuGroups: ["ai", "keywords", "seo"],
+    // SEO intelligence and AI & automation (lib/admin-menu.ts MENU_GROUPS, D-305).
+    menuGroups: ["seo", "ai"],
     setupHref: SEO_AGENT_SETUP,
     detect: async (deps) => {
       let s: AgentStatus;

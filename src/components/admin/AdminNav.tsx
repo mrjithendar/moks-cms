@@ -8,17 +8,6 @@ import { arrangeMenu, currentOf, filterMenu, MAX_PINS, NAV_PREFS_COOKIE, writeNa
 import { MenuGlyph } from "./menu-icons";
 
 export type { NavItem };
-/** Where the open group was kept before D-211 (now in the preferences cookie); read once so nobody loses their choice. */
-export const NAV_STORE_KEY = "admin-nav-open-v3";
-
-const GROUPS = [
-  { id: "editorial", label: "Editorial", icon: "editorial", from: ["calendar"] },
-  { id: "content", label: "Content", icon: "posts", from: ["posts", "pages", "media", "comments"] },
-  { id: "insights", label: "SEO & Insights", icon: "insights", from: ["keywords", "seo"] },
-  { id: "automation", label: "Automation", icon: "ai", from: ["ai"] },
-  { id: "operations", label: "Operations", icon: "tools", from: ["tools", "practice"] },
-  { id: "settings", label: "Settings", icon: "settings", from: ["settings", "users", "billing", "appearance"] },
-] satisfies { id: string; label: string; icon: MenuIconName; from: string[] }[];
 
 const ROW = "flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const IDLE = "text-fg-muted hover:bg-surface-sunken hover:text-fg";
@@ -42,59 +31,37 @@ function rowsOf(nav: HTMLElement): HTMLElement[] {
   return [...nav.querySelectorAll<HTMLElement>("[data-nav-row]")].filter((el) => el.getClientRects().length > 0 && !el.closest("[hidden]"));
 }
 
+/**
+ * The admin sidebar (D-305): the five groups of lib/admin-menu.ts as an accordion (one group open at a time), each a list
+ * of direct links. Above them, a filter and the pages a person pinned. No item opens to children and there is no second
+ * level: a page's own views are chosen on the page.
+ */
 export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]; role?: string; account?: ReactNode; prefs?: NavPrefs }) {
   const pathname = usePathname();
   const query = useSearchParams();
   const router = useRouter();
   const menu = arrangeMenu(items);
   const all = menu.groups.flatMap((group) => group.items);
-  const current = currentOf(menu.help ? [...all, menu.help] : all, pathname, query);
-  // The item whose children hold the current page (Editorial → Settings → an area) opens with it.
-  const currentParent = all.find((item) => item.children?.some((child) => child === current))?.href;
-  const dashboard = all.find((item) => item.href === "/admin");
-  const groups = GROUPS.map((group) => ({
-    ...group,
-    items: menu.groups.filter((entry) => group.from.includes(entry.id) || (group.id === "operations" && entry.id.startsWith("more-"))).flatMap((entry) => entry.items),
-  })).filter((group) => group.items.length > 0);
-  const activeGroup = groups.find((group) => group.items.some((item) => item === current || item.children?.includes(current!)))?.id;
+  const current = currentOf(all, pathname, query);
+  const groups = menu.groups;
+  const activeGroup = groups.find((group) => group.items.some((item) => item === current))?.id;
   const address = `${pathname} ${current?.href ?? ""}`;
   const [previousAddress, setPreviousAddress] = useState(address);
   const [expanded, setExpanded] = useState<string | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [pins, setPins] = useState(prefs?.pins ?? []);
-  const [openItems, setOpenItems] = useState<string[]>(prefs?.open ?? []);
-  // An item holding the current page that the person closed anyway (until the next page).
-  const [closedParent, setClosedParent] = useState<string | null>(null);
   // The groups a person may open: a choice kept in the cookie that names none of them counts as none.
   const savedGroup = prefs?.group === null || groups.some((group) => group.id === prefs?.group) ? prefs?.group : undefined;
-  const choices = useRef<NavPrefs>({ rail: prefs?.rail ?? false, pins: prefs?.pins ?? [], sections: prefs?.sections, group: savedGroup, open: prefs?.open });
+  const choices = useRef<NavPrefs>({ rail: prefs?.rail ?? false, pins: prefs?.pins ?? [], group: savedGroup });
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   // The group holding the current page, else the one the person left open (cookie), else none.
   const selectedGroup = expanded === undefined ? (activeGroup ?? savedGroup ?? null) : expanded;
 
-  useEffect(() => {
-    // Before D-211 the open group was kept in this browser's storage: carry it over to the cookie once.
-    try {
-      const saved = localStorage.getItem(NAV_STORE_KEY);
-      if (saved === null) return;
-      localStorage.removeItem(NAV_STORE_KEY);
-      if (savedGroup !== undefined || !groups.some((group) => group.id === saved)) return;
-      choices.current = { ...choices.current, group: saved };
-      savePrefs(choices.current);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- apply the carried-over choice after hydration
-      if (!activeGroup) setExpanded(saved);
-    } catch {
-      // The sidebar still works with storage disabled.
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
-  }, []);
-
   if (address !== previousAddress) {
     setPreviousAddress(address);
     setExpanded(undefined);
-    setClosedParent(null);
     setOpen(false);
     setSearch("");
   }
@@ -119,24 +86,13 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
     remember({ group: next });
   }
 
-  const itemOpen = (href: string) => openItems.includes(href) || currentParent === href;
-  const shownItem = (href: string) => itemOpen(href) && closedParent !== href;
-  function toggleItem(href: string, open = !shownItem(href)) {
-    // Closing the item that holds the current page closes it for now; the next page opens it again.
-    const next = open ? [...new Set([...openItems, href])] : openItems.filter((h) => h !== href);
-    setOpenItems(next);
-    if (!open && currentParent === href) setClosedParent(href);
-    else if (open) setClosedParent(null);
-    remember({ open: next });
-  }
-
   function togglePin(href: string) {
     const next = pins.includes(href) ? pins.filter((pin) => pin !== href) : [...pins, href].slice(-MAX_PINS);
     setPins(next);
     remember({ pins: next });
   }
 
-  /** Up and down move between the rows; right opens a group or an item with children, left closes it (or goes to its parent). */
+  /** Up and down move between the rows; right opens a group, left closes it (or goes to the group from one of its pages). */
   function onArrow(event: KeyboardEvent<HTMLElement>) {
     if (!["ArrowDown", "ArrowUp", "Home", "End", "ArrowRight", "ArrowLeft"].includes(event.key)) return;
     const target = event.target as HTMLElement;
@@ -146,9 +102,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       const open = event.key === "ArrowRight";
       const group = target.getAttribute("data-nav-group");
-      const item = target.getAttribute("data-nav-item");
       if (group) toggleGroup(group, open);
-      else if (item) toggleItem(item, open);
       else {
         const owner = target.closest("ul")?.previousElementSibling as HTMLElement | null;
         if (open || !owner?.hasAttribute("data-nav-row")) return;
@@ -180,24 +134,6 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
       )}
     </div>
   );
-
-  /** An item with children (Editorial → Settings): a button that opens its list, not a link of its own. */
-  const parent = (item: MenuEntry) => {
-    const shown = shownItem(item.href);
-    const id = `admin-nav-item-${item.href.replace(/[^a-z0-9]+/gi, "-")}`;
-    const holdsCurrent = currentParent === item.href;
-    return (
-      <>
-        <button type="button" data-nav-row data-nav-item={item.href} aria-expanded={shown} aria-controls={id} onClick={() => toggleItem(item.href)} className={`${ROW} ${holdsCurrent && !shown ? ACTIVE : IDLE}`}>
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.title}</span>
-          <ChevronDown className={`h-4 w-4 shrink-0 ${shown ? "rotate-180" : ""}`} />
-        </button>
-        <ul id={id} data-nav-children hidden={!shown} aria-label={item.title} className="ml-3 border-l border-line pl-2">
-          {item.children!.map((child) => <li key={child.href}>{entry(child)}</li>)}
-        </ul>
-      </>
-    );
-  };
 
   return (
     <aside className="border-b border-line bg-canvas md:sticky md:top-chrome md:h-[calc(100dvh-var(--spacing-chrome))] md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
@@ -238,7 +174,6 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
           ) : <p role="status" className="px-3 py-2 text-sm text-fg-subtle">No page matches “{search.trim()}”.</p>
         ) : (
           <ul className="space-y-1">
-            {dashboard && <li>{entry(dashboard, { icon: "dashboard" })}</li>}
             {pinned.map((item) => <li key={item.href}>{entry(item, { label: item.label, icon: "pin", pin: true })}</li>)}
             {groups.map((group) => {
               const shown = selectedGroup === group.id;
@@ -252,12 +187,11 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                     <ChevronDown className={`h-4 w-4 shrink-0 ${shown ? "rotate-180" : ""}`} />
                   </button>
                   <ul id={id} hidden={!shown} className="ml-5 border-l border-line pl-2">
-                    {group.items.map((item) => <li key={item.href}>{item.children?.length ? parent(item) : entry(item, { pin: true })}</li>)}
+                    {group.items.map((item) => <li key={item.href}>{entry(item, { pin: true })}</li>)}
                   </ul>
                 </li>
               );
             })}
-            {menu.help && <li>{entry(menu.help, { label: "Help", icon: "help" })}</li>}
           </ul>
         )}
         {account && <div className="mt-4 border-t border-line p-3 text-sm">{account}</div>}

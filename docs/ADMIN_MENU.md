@@ -19,7 +19,46 @@ stays separate"): **Editorial calendar** (called **Editorial** since D-211; open
 every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
 was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
 
-## What a person sees
+## The menu since 2026-12-15 (D-305, admin redesign phase 2)
+
+The owner's spec "MOKS-CMS — Admin Navigation and Editorial Workspace Redesign" (approved 2026-12-15) replaces the two
+parts, the entries with submenus, the third level and every second sidebar with **five groups of direct links**. The
+sections further down describe the menu before D-305 and are kept as history.
+
+- **One level.** A group heading opens and closes its links (one group open at a time; the group holding the current
+  page opens itself). No link has sub-items, no page has a row of tabs, and no page has a second list beside it.
+- **Calendar is one link.** Its views (Topics, Topic discovery, Pipeline, Results, Review queue, Promotion) are one
+  **Calendar view** select above those pages (`src/lib/calendar-views.ts`, `components/editorial/CalendarViewPicker.tsx`,
+  drawn by `components/seo/SeoShell.tsx`). The review badge is on Calendar. Spec phases 3–4 bring them into one
+  Calendar workspace; until then every page keeps its address, so no redirect was needed in this phase.
+- **Editorial settings is one link.** Its ten areas are one **Settings area** select above the area
+  (`components/editorial/SettingsAreaFrame.tsx`).
+- **Where a page's own sections were a side list** (Admin settings' groups and their sections, the SEO pages' views,
+  the Appearance editor and the other sectioned settings forms) they are now one or two selects above the content, at
+  every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
+  its address (`data-href`).
+- **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
+  placeholder entries.
+- **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
+  `items`); authors see Dashboard, User manual, Posts, Pages, Media, Categories, Tags, Comments, Profile, API keys and
+  Python practice, and Administration is called **Your account** for them.
+
+| Group | Links (in order) |
+|---|---|
+| Overview | Dashboard, User manual |
+| Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
+| SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Content audit, Internal links, Content analytics, Search performance, Visitor analytics, Page insights, AI visibility, Reports, Redirects |
+| AI & automation (SEO agent module) | Overview (CrewAI console), Workflows, Flows, Crews, Agents, Skills, Executions, CrewAI reports, Categories, Import & export, ML models, Article index, AI settings |
+| Administration | Appearance, Users & access, Profile, API keys, Privacy requests, Integrations, Notifications, Security, Payments, Invoices, Backup & restore, Audit logs, System health, Cache, Data sync, Export & import, Database, Python practice, Settings |
+
+Pages that left the menu and where they are now: New post, New page and Generate media from their list pages; the
+keyword views from the Keywords page's select; the Appearance sections (Menus, Homepage, Typography & colours, Hire me
+page) from the Appearance editor's select; the other Admin settings groups from the settings page's select; the
+Calendar views and Editorial settings areas as above. Messages and Bookings are in Editorial after Comments, Python
+practice in Administration, Payments and Invoices in Administration, Redirects in SEO intelligence, the user manual in
+Overview (owner's answers, 2026-12-15).
+
+## Before D-305: what a person saw (history)
 
 Two part headings, each opening and closing the groups under it. A person's choice is kept in the preferences cookie
 (`admin_nav`, `sections`), so the server draws the menu as it was left; the part holding the current page is always
@@ -131,30 +170,28 @@ the editor once it is live), the Comments, Messages and Review queue counts, **C
 | Concern | File |
 |---|---|
 | Which pages a person may see, and the badge counts | `src/app/admin/layout.tsx` (the `items` list) |
-| Where each page sits: part, entry, order, short name, sub-heading | `src/lib/admin-menu.ts` (`MENU_SECTIONS`, `MENU_GROUPS`, `MENU_PLACES`, `arrangeMenu`) |
+| Where each page sits: group, order, short name | `src/lib/admin-menu.ts` (`MENU_GROUPS`, `MENU_PLACES`, `SETTINGS_IN_MENU`, `arrangeMenu`) |
 | Content settings live in the calendar | `src/lib/settings-areas.ts` (`CALENDAR_SETTINGS_CATEGORIES`, `settingsHref`, `calendarSettingsTarget`) |
-| Current page, filter, preferences cookie | `src/lib/admin-menu.ts` (`currentOf`, `menuQuery`, `filterMenu`, `readNavPrefs`) |
-| Items that expand to a third level (Settings ▸ areas) | `src/lib/admin-menu.ts` (`MENU_CHILDREN`), areas from `src/lib/content-settings.ts` |
+| Current page (and pages that count as another link's, `MENU_HOMES`), filter, preferences cookie | `src/lib/admin-menu.ts` (`currentOf`, `filterMenu`, `readNavPrefs`) |
+| The Calendar's views and the Editorial settings areas | `src/lib/calendar-views.ts`, `src/components/admin/PagePicker.tsx` |
 | The sidebar | `src/components/admin/AdminNav.tsx` (`AdminSidebar`), icons in `menu-icons.tsx` |
-| Tests | `tests/admin-nav.test.tsx` |
+| Tests | `tests/admin-nav.test.tsx`, `tests/calendar-views.test.tsx` |
 
 **Adding a page:** add it to `items` in the layout (role, badge) and give it a place in `MENU_PLACES` (its group says
-which part it is in). A content or SEO page belongs in Editorial, never in Admin settings
-(`tests/admin-nav.test.tsx` checks the obvious ones). A page without a place is not lost: it shows in an entry named
-after its `section`, at the end of Admin settings, and
+which of the five it is in). A page without a place is not lost: it shows in a group named after its `section`, at
+the end of the menu, and
 `tests/admin-nav.test.tsx` fails until it has a place. `tests/user-guide.test.ts` still requires a guide entry for it.
 
 **What is remembered, and where:**
 
-- Which entries are open: `localStorage` (`admin-nav-open-v2`), applied after the page loads, as before.
-- The narrow menu and the pins: one cookie, `admin_nav`, path `/admin`, one year, `SameSite=Lax`, set by the browser
+- The narrow menu, the pins and the open group: one cookie, `admin_nav`, path `/admin`, one year, `SameSite=Lax`, set by the browser
   when a person changes them. The layout reads it, so the sidebar is drawn the way it was left (a preference kept
   only in `localStorage` would make the sidebar jump after every page load). It holds
-  `{"rail":true,"pins":["/admin/posts"]}` and nothing about the person; `readNavPrefs` drops anything unexpected.
+  `{"rail":true,"pins":["/admin/posts"],"group":"editorial"}` and nothing about the person; `readNavPrefs` drops anything unexpected.
   It is not sent to `/api/*` or to public pages.
 
-The current page is the menu link with the longest matching path; a link with a query (`?section=theme`) matches only
-that page and query, and then wins over the plain link to the same page.
+The current page is the menu link with the longest matching path (no menu link has a query since D-305); a page listed
+in `MENU_HOMES` (the review queue, promotion, the Library's record pages, `/admin/settings`) marks the link it belongs to.
 
 **One catalogue, and AI & SEO as a module (2026-11-24, D-100).** Flows and Crews are one list each (search, categories,
 tags, on/off, last run, sort, pages), with the same filter bar and the same actions for every row. AI & SEO is drawn
@@ -163,8 +200,9 @@ show a set-up notice otherwise, and the agent is set up under Settings → Edito
 
 ## Editorial → Settings (D-211, replacing D-166's workspace)
 
-Every content setting, in ten **areas**. The menu's **Settings ▸** item lists them (a third level of the sidebar, its
-open state in the `admin_nav` cookie with the open group); the page has no navigation of its own. Before D-211 (D-166)
+Every content setting, in ten **areas**. Since D-305 the menu's **Editorial settings** link opens the first area and
+a **Settings area** select above the page chooses the others (from D-211 to D-305 the menu's Settings ▸ item listed
+them as a third level). Before D-211 (D-166)
 the page had a vertical list of ten groups beside the open group's sections.
 
 - **Areas** (`src/lib/content-settings.ts`, `CONTENT_SETTINGS_GROUPS`, the one list): the editorial headings

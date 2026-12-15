@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CalendarViewPicker } from "@/components/editorial/CalendarViewPicker";
 import { SEO_GROUPS, type SectionIcon } from "./sections";
 
 /**
  * SEO pages are ordinary CMS admin pages (navigation is the main admin sidebar). This keeps the ⌘K / Ctrl+K command
  * palette (sections, settings, articles, keywords) and the Dashboard's Search & traffic view controls (date range +
- * comparison toggle as URL params, Search Console property, sync-status pill).
+ * comparison toggle as URL params, Search Console property, sync-status pill). On the Calendar's pages it draws the
+ * Calendar view select (D-305: the menu has one Calendar item with no sub-items).
  */
 export type SyncPill = { state: "ok" | "stale" | "error" | "disconnected" | "never_synced"; label: string; detail: string };
 
@@ -147,6 +149,7 @@ export function SeoShell({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div className="min-w-0">
+      <CalendarViewPicker />
       {children}
       <Palette open={palette} onClose={() => setPalette(false)} />
     </div>

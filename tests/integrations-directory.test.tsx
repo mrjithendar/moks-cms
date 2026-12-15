@@ -174,7 +174,7 @@ describe("states, tests and pages", () => {
 
   it("draws the directory: every group, unavailable ones as Not available, Test only where a live check exists, no secret", async () => {
     const html = await page("integrations");
-    expect(html).toMatch(/aria-current="page"[^>]*>.*?Integrations<\/span>/);
+    expect(html).toMatch(/<option [^>]*selected=""[^>]*>Integrations<\/option>/); // the open group in the settings select (D-305)
     for (const g of areas.SETTINGS_SUBGROUPS.integrations) expect(html, g.id).toContain(g.label.replace("&", "&amp;"));
     for (const i of catalogue.INTEGRATIONS_CATALOGUE) expect(html, i.id).toContain(`id="integration-${i.id}"`);
     for (const i of catalogue.INTEGRATIONS_CATALOGUE) expect(html, i.id).toContain(i.name.replace("&", "&amp;"));

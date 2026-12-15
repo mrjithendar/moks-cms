@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import type { SessionUser } from "@/lib/session";
+import { CONTENT_SETTINGS_GROUPS } from "@/lib/content-settings";
 import { freshDb } from "./db-helpers";
 import { fakeR2 } from "./fake-r2";
 
@@ -199,13 +200,16 @@ describe("calendar filters and workspace navigation", () => {
     expect(connected).not.toContain("No calendar is connected");
   });
 
-  it("Settings is one area at a time, chosen in the menu: collapsible panels, no navigation or tabs of its own (D-211)", async () => {
+  it("Settings is one area at a time, chosen from one select: collapsible panels, no side list or tabs (D-211, D-305)", async () => {
     const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain('aria-label="Editorial calendar views"');
     expect(html).not.toContain('aria-label="Content settings"');
     expect(html).not.toContain('role="tablist"');
-    expect(html.match(/<nav /g) ?? []).toHaveLength(1); // the breadcrumbs only
+    expect(html.match(/<nav /g) ?? []).toHaveLength(2); // the breadcrumbs and the area select
+    const areas = html.match(/<nav aria-label="Settings area"[\s\S]*?<\/nav>/)![0];
+    expect([...areas.matchAll(/<option [^>]*data-href="([^"]+)"/g)].map((m) => m[1])).toEqual(CONTENT_SETTINGS_GROUPS.map((g) => `/admin/calendar/settings?group=${g.id}`));
+    expect(areas).toMatch(/<option value="calendar"[^>]*selected=""/);
     // It opens on Calendar & connections: the connected calendar, then the editorial time zone.
     expect(html).toMatch(/<h1[^>]*>Calendar &amp; connections<\/h1>/);
     expect(html).toMatch(/id="section-connected-calendar"[\s\S]*id="section-editorial-time-zone"/);
@@ -257,10 +261,12 @@ describe("calendar filters and workspace navigation", () => {
     expect(profiles.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
   });
 
-  it("SEO is one workspace: a vertical list of keyword views and content tools, filters above each list, no rows of tabs (D-168)", async () => {
+  it("SEO is one workspace: one select of keyword views and content tools, filters above each list, no rows of tabs (D-168)", async () => {
     const nav = (html: string) => html.match(/<nav aria-label="SEO"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
-    const listed = (html: string) => [...nav(html).split("lg:block")[1]!.matchAll(/<a [^>]*href="([^"]+)"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)<\/span>/g)].map((m) => [m[2]!.replace("&amp;", "&"), m[1]!.replace(/&amp;/g, "&")]);
-    const current = (html: string) => nav(html).match(/aria-current="page"[^>]*>[\s\S]*?<span class="min-w-0[^"]*">([^<]+)</)?.[1];
+    // One select (D-305: no side list): each option carries where it goes, so switching keeps the filters.
+    const options = (html: string) => [...nav(html).matchAll(/<option ([^>]*)>([^<]+)<\/option>/g)].map((m) => ({ attrs: m[1]!, label: m[2]!.replace("&amp;", "&") }));
+    const listed = (html: string) => options(html).map((o) => [o.label, o.attrs.match(/data-href="([^"]+)"/)![1]!.replace(/&amp;/g, "&")] as const);
+    const current = (html: string) => options(html).find((o) => /selected=""/.test(o.attrs))?.label;
     const noRows = (html: string, name: string) => {
       expect(html, name).not.toContain('aria-label="Editorial calendar views"');
       expect(html, name).not.toContain('aria-label="Editorial calendar SEO"');
