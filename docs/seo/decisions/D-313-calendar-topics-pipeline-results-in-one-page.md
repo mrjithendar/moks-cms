@@ -1,4 +1,4 @@
-# D-313: Topics, Pipeline and Results are part of the one Calendar page
+## D-313 Calendar: Topics, Pipeline and Results are part of the one Calendar page (admin redesign phase 4 follow-up, 2026-12-15)
 
 - **Why.** The redesign spec (phase 4) asks for one Calendar page with sections and row details, no tabs and no
   sub-items. After D-306 the Calendar page had the workspace, but Topics, Pipeline and Results were still separate pages

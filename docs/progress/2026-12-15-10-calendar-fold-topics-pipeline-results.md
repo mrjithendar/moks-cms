@@ -1,4 +1,4 @@
-# Calendar: Topics, Pipeline and Results in the one page (D-313)
+## Calendar: Topics, Pipeline and Results in the one page (D-313, admin redesign phase 4 follow-up, 2026-12-15)
 
 - **What.** Editorial → Calendar now holds what Topics, Pipeline and Results showed: topics are the list's filters,
   each item's pipeline is a part of its row details, and Results is a collapsed section under the list. The three old
