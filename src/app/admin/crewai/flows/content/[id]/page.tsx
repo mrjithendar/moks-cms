@@ -7,6 +7,7 @@ import { AdminHeader } from "@/components/admin/ui";
 import { JobEditor, type JobForm } from "@/components/news/JobEditor";
 import { jobConfigSchema } from "@/lib/news/schema";
 import { getJob, jobVersions, listProfiles, listSources, listTopics } from "@/lib/news/service";
+import { getPublishedConfig } from "@/lib/site-config/store";
 
 export const metadata = { title: "Content flow" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,12 +23,13 @@ export default async function ContentFlowPage({ params }: { params: Promise<{ id
   const job = isNew ? null : await getJob(id);
   if (!isNew && !job) notFound();
   const db = await getDb();
-  const [sources, topics, writing, image, versions] = await Promise.all([listSources(), listTopics(), listProfiles("writing"), listProfiles("image"), job ? jobVersions(id) : Promise.resolve([])]);
+  const [sources, topics, writing, image, versions, published] = await Promise.all([listSources(), listTopics(), listProfiles("writing"), listProfiles("image"), job ? jobVersions(id) : Promise.resolve([]), getPublishedConfig()]);
+  const siteTimeZone = published.config.general.timezone;
   const categories = rowsOf<{ slug: string; label: string }>(await db.execute(sql`select slug, label from category order by sort, slug`));
   const keys = (rows: Record<string, unknown>[]) => [...new Map(rows.map((r) => [String(r.key), { value: String(r.key), label: `${String(r.name)} (${String(r.key)})` }])).values()];
   const initial: JobForm = job
     ? { name: job.name, description: job.description, enabled: job.enabled, cron: job.cron, timezone: job.timezone, mode: job.mode, writing_profile_key: job.writing_profile_key, image_profile_key: job.image_profile_key, review_priority: job.review_priority, config: job.config as unknown as JobForm["config"] }
-    : { name: "", description: "", enabled: false, cron: "0 7 * * *", timezone: "Asia/Kolkata", mode: "single_stories", writing_profile_key: "news-default", image_profile_key: "cover-template", review_priority: 50, config: jobConfigSchema.parse({}) as unknown as JobForm["config"] };
+    : { name: "", description: "", enabled: false, cron: "0 7 * * *", timezone: siteTimeZone, mode: "single_stories", writing_profile_key: "news-default", image_profile_key: "cover-template", review_priority: 50, config: jobConfigSchema.parse({}) as unknown as JobForm["config"] };
   return (
     <>
       <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
@@ -45,6 +47,7 @@ export default async function ContentFlowPage({ params }: { params: Promise<{ id
         categories={categories.map((c) => ({ value: c.slug, label: c.label }))}
         writingKeys={keys(writing)}
         imageKeys={keys(image)}
+        siteTimeZone={siteTimeZone}
       />
     </>
   );

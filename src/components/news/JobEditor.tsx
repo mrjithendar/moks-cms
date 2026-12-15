@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { SiteTimeZone } from "@/components/admin/SiteTimeZone";
 import { Alert, Button, Input, Select, Textarea } from "@/components/ui/form";
 import { AliasPicker } from "@/components/seo/AliasPicker";
 import { MAX_DEFAULT_CATEGORIES } from "@/lib/news/limits";
@@ -53,7 +54,7 @@ function cronHint(expr: string): string | null {
   return expr.trim().split(/\s+/).length === 5 || expr.startsWith("@") ? null : "Five fields: minute hour day-of-month month day-of-week (e.g. 0 7 * * 1-5).";
 }
 
-export function JobEditor({ id, initial, versions, sources, topics, categories, writingKeys, imageKeys }: { id: string | null; initial: JobForm; versions: Version[]; sources: Opt[]; topics: Opt[]; categories: Opt[]; writingKeys: Opt[]; imageKeys: Opt[] }) {
+export function JobEditor({ id, initial, versions, sources, topics, categories, writingKeys, imageKeys, siteTimeZone }: { id: string | null; initial: JobForm; versions: Version[]; sources: Opt[]; topics: Opt[]; categories: Opt[]; writingKeys: Opt[]; imageKeys: Opt[]; siteTimeZone: string }) {
   const router = useRouter();
   const [tab, setTab] = useState<(typeof TABS)[number]>("General");
   const [f, setF] = useState<JobForm>(initial);
@@ -257,7 +258,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
             <>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Cron" hint={cronHint(f.cron) ?? "minute hour day month weekday, in the flow's time zone"}><Input value={f.cron} onChange={(e) => set("cron", e.target.value)} className="font-mono" /></Field>
-                <Field label="Time zone"><Input value={f.timezone} onChange={(e) => set("timezone", e.target.value)} /></Field>
+                <SiteTimeZone id="job-timezone" value={f.timezone} site={siteTimeZone} onChange={(z) => set("timezone", z)} />
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 {num("Max articles per run", Number(c.max_articles_per_run), (n) => setC("max_articles_per_run", n), { min: 0, max: 20 })}

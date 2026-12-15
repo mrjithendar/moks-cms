@@ -383,7 +383,7 @@ const guides: GuideEntry[] = [
       "Click a section's name to open or close it. Under each form its name, what it does and what it is set to now. Type in Search settings to show only the sections and forms that match, with the matching forms marked.",
       "Each form saves on its own with its Save button. A form with changes you have not saved says so, and so does its section's header; Cancel changes puts back what is saved. Leaving the page with unsaved changes asks first.",
       "The publishing form is in two places, one half each: Publishing holds the policy, approval and emergency pause, and Ranking and Scheduling holds the publication slots, daily and weekly limits and preparation lead. Saving one half keeps the other as it is saved.",
-      "Not here: the site's time zone is in site.json; credentials, notification recipients and delivery are in Administration (Integrations, Email & notifications); the lab's limits are in AI settings. Old links (to an area, like ?group=discovery) open the section those settings are in now.",
+      "Not here: the site's time zone is changed in Appearance → General → Dates (schedules and content flows use it too); credentials, notification recipients and delivery are in Administration (Integrations, Email & notifications); the lab's limits are in AI settings. Old links (to an area, like ?group=discovery) open the section those settings are in now.",
     ],
   },
   {
@@ -1150,8 +1150,8 @@ const guides: GuideEntry[] = [
     body: [
       "AI & automation → Flows → Schedules lists when the built-in flows and your custom flows run (from 2026-11-21 to 2026-11-23 the system jobs on the Jobs page). A content flow's own time is set in that content flow.",
       "Each schedule starts one flow at the times its cron expression gives, in its time zone, with the inputs you set (for example report-monthly runs the Report flow with period monthly on the 2nd at 08:00 UTC). One dispatcher checks them and the content flows every minute and starts what is due; the run's trigger is Schedule and it names the schedule (schedule:report-monthly).",
-      "- New schedule: a name, the flow, a cron expression (minute hour day month weekday, for example 0 7 * * 1 for Mondays at 07:00), a time zone and the inputs. The next three times are shown in your own time as you type.",
-      "- Edit changes the time, time zone, inputs or description. Pause stops a schedule without losing it; Resume starts it again. A new or changed schedule never runs at once for a time that has already passed: its first run is the next time due.",
+      "- New schedule: a name, the flow, a cron expression (minute hour day month weekday, for example 0 7 * * 1 for Mondays at 07:00) and the inputs. It runs in the site's time zone, which is changed only in Appearance → General → Dates. The next three times are shown in your own time as you type.",
+      "- Edit changes the time, inputs or description. A schedule saved earlier in another time zone keeps it, so its runs do not move, until you choose Use the site's time zone. Pause stops a schedule without losing it; Resume starts it again. A new or changed schedule never runs at once for a time that has already passed: its first run is the next time due.",
       "- Run now starts the flow at once with the schedule's inputs, as a manual run in your name; the schedule's times do not change.",
       "- The fifteen built-in schedules (Search Console and GA4 syncs, the audit, weekly recommendations, reports, reindex, the ML models, content flow housekeeping and training, promotion) can be edited, paused and reset to their shipped time, not deleted. Schedules you add can be deleted.",
       "- Last shows how the latest start went: started (with a link to the run), previous run still going (the flow was busy, as before), or not started with the reason (for example inputs the flow refused).",

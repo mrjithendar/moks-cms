@@ -6,6 +6,7 @@ import { NewScheduleButton, ScheduleRowActions, type FlowOption } from "@/compon
 import { agentFlows } from "@/lib/crewai/catalogue";
 import { flowInfo, SCHEDULABLE_FLOWS } from "@/lib/crewai/flows";
 import { describeCron, hasSchedules, listSchedules, type Schedule } from "@/lib/crewai/schedules";
+import { getPublishedConfig } from "@/lib/site-config/store";
 
 const LAST: Record<string, string> = { starting: "starting", started: "started", already_running: "previous run still going", failed: "not started" };
 
@@ -32,7 +33,8 @@ function Last({ s }: { s: Schedule }) {
  */
 export async function FlowSchedules({ flow }: { flow?: string | null }) {
   const ready = await hasSchedules().catch(() => false);
-  const [schedules, agent] = await Promise.all([ready ? listSchedules() : Promise.resolve([]), agentFlows()]);
+  const [schedules, agent, published] = await Promise.all([ready ? listSchedules() : Promise.resolve([]), agentFlows(), getPublishedConfig()]);
+  const site = published.config.general.timezone;
   const flows: FlowOption[] = SCHEDULABLE_FLOWS.map((n) => ({ name: n, label: flowInfo(n).label, schema: agent?.get(n)?.inputs_schema ?? null }));
   const shown = flow ? schedules.filter((s) => s.flow === flow) : schedules;
   const paused = schedules.filter((s) => !s.enabled).length;
@@ -49,7 +51,7 @@ export async function FlowSchedules({ flow }: { flow?: string | null }) {
               {flow && <> Showing {flowInfo(flow).label} only · <Link href="/admin/crewai/schedules" className="underline">show all</Link>.</>}
               {" "}Nothing runs unless the dispatcher CronJob is deployed (<code>seo-flow-dispatcher</code>, every minute).
             </p>
-            <NewScheduleButton flows={flows} />
+            <NewScheduleButton flows={flows} site={site} />
           </div>
       {/* Only the Schedule column wraps; the others stay on one line so a row is as tall as its description. */}
       <Table head={<tr><th className={th}>Schedule</th><th className={th}>When</th><th className={th}>Next</th><th className={th}>Last</th><th className={th}><span className="sr-only">Actions</span></th></tr>}>
@@ -74,7 +76,7 @@ export async function FlowSchedules({ flow }: { flow?: string | null }) {
             <td className={`${td} whitespace-nowrap`}>{s.nextAt ? <Ago iso={s.nextAt} /> : <span className="text-xs text-fg-subtle">{s.enabled ? "—" : "paused"}</span>}</td>
             <td className={td}><Last s={s} /></td>
             <td className={`${td} w-px text-right`}>
-              <ScheduleRowActions schedule={{ id: s.id, name: s.name, flow: s.flow, description: s.description, cron: s.cron, timezone: s.timezone, inputs: s.inputs, enabled: s.enabled, builtin: s.builtin, defaults: s.defaults }} flows={flows} agentOn={Boolean(agent)} />
+              <ScheduleRowActions schedule={{ id: s.id, name: s.name, flow: s.flow, description: s.description, cron: s.cron, timezone: s.timezone, inputs: s.inputs, enabled: s.enabled, builtin: s.builtin, defaults: s.defaults }} flows={flows} agentOn={Boolean(agent)} site={site} />
             </td>
           </tr>
         ))}

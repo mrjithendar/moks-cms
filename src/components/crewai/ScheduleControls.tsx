@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
+import { SiteTimeZone } from "@/components/admin/SiteTimeZone";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { cronError, nextFire } from "@/lib/news/cron";
 import type { JsonSchema } from "@/lib/seo-agent/client";
@@ -13,7 +14,6 @@ export type FlowOption = { name: string; label: string; schema: JsonSchema | nul
 
 type ApiError = { error?: string; issues?: string[]; reference?: string };
 const message = (d: ApiError) => [d.error ?? "Something went wrong.", ...(d.issues ?? [])].join(" ") + (d.reference ? ` (ref ${d.reference})` : "");
-const ZONES = ["Etc/UTC", "Asia/Kolkata", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Australia/Sydney"];
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: ApiError & Record<string, unknown> }> {
   try {
@@ -43,13 +43,13 @@ function Preview({ cron, timezone }: { cron: string; timezone: string }) {
   return <span>Next: {next.map((d) => fmt.format(d)).join(" · ") || "none within a year"} (your time)</span>;
 }
 
-function ScheduleDialog({ open, onClose, flows, current }: { open: boolean; onClose: () => void; flows: FlowOption[]; current: ScheduleView | null }) {
+function ScheduleDialog({ open, onClose, flows, current, site }: { open: boolean; onClose: () => void; flows: FlowOption[]; current: ScheduleView | null; site: string }) {
   const router = useRouter();
   const [name, setName] = useState(current?.name ?? "");
   const [flow, setFlow] = useState(current?.flow ?? flows[0]?.name ?? "");
   const [description, setDescription] = useState(current?.description ?? "");
   const [cron, setCron] = useState(current?.cron ?? "0 6 * * *");
-  const [timezone, setTimezone] = useState(current?.timezone ?? "Etc/UTC");
+  const [timezone, setTimezone] = useState(current?.timezone ?? site);
   const [inputs, setInputs] = useState<Record<string, unknown>>(current?.inputs ?? {});
   const [enabled, setEnabled] = useState(current?.enabled ?? true);
   const [busy, setBusy] = useState(false);
@@ -113,10 +113,7 @@ function ScheduleDialog({ open, onClose, flows, current }: { open: boolean; onCl
           <Field label="Cron expression" htmlFor="sched-cron" hint="minute hour day month weekday, e.g. 0 7 * * 1 (Mondays 07:00)">
             <Input id="sched-cron" value={cron} onChange={(e) => setCron(e.target.value)} className="font-mono" spellCheck={false} />
           </Field>
-          <Field label="Time zone" htmlFor="sched-tz" hint="An IANA name, e.g. Etc/UTC or Asia/Kolkata">
-            <Input id="sched-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} list="sched-zones" spellCheck={false} />
-            <datalist id="sched-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
-          </Field>
+          <SiteTimeZone id="sched-tz" value={timezone} site={site} onChange={setTimezone} />
         </div>
         <p className="text-sm text-fg-muted" aria-live="polite"><Preview cron={cron} timezone={timezone} /></p>
         <fieldset className="space-y-2 rounded-lg border border-line p-3">
@@ -141,19 +138,19 @@ function ScheduleDialog({ open, onClose, flows, current }: { open: boolean; onCl
   );
 }
 
-export function NewScheduleButton({ flows }: { flows: FlowOption[] }) {
+export function NewScheduleButton({ flows, site }: { flows: FlowOption[]; site: string }) {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(0);
   return (
     <>
       <Button type="button" size="sm" onClick={() => { setKey((k) => k + 1); setOpen(true); }}>New schedule</Button>
-      {open && <ScheduleDialog key={key} open={open} onClose={() => setOpen(false)} flows={flows} current={null} />}
+      {open && <ScheduleDialog key={key} open={open} onClose={() => setOpen(false)} flows={flows} current={null} site={site} />}
     </>
   );
 }
 
 /** Edit, Pause / Resume, Run now, Reset (built-in) and Delete (an admin's own) for one schedule. */
-export function ScheduleRowActions({ schedule, flows, agentOn }: { schedule: ScheduleView; flows: FlowOption[]; agentOn: boolean }) {
+export function ScheduleRowActions({ schedule, flows, agentOn, site }: { schedule: ScheduleView; flows: FlowOption[]; agentOn: boolean; site: string }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -190,7 +187,7 @@ export function ScheduleRowActions({ schedule, flows, agentOn }: { schedule: Sch
         )}
       </div>
       {note && <p role="status" className={`max-w-xs text-right text-xs ${note.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{note.text}</p>}
-      {editing && <ScheduleDialog open={editing} onClose={() => setEditing(false)} flows={flows} current={schedule} />}
+      {editing && <ScheduleDialog open={editing} onClose={() => setEditing(false)} flows={flows} current={schedule} site={site} />}
     </div>
   );
 }
