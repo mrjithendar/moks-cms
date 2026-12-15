@@ -148,7 +148,7 @@ export function AskBlogSettingsCard({ initial, defaults, envEnabled, status, rec
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Chat button" htmlFor="ask-launcher">
               <Select id="ask-launcher" value={s.sitewide.launcher} disabled={!s.sitewide.enabled} onChange={(e) => setSitewide("launcher", e.target.value as AskSettings["sitewide"]["launcher"])}>
-                <option value="pill">Icon and button label (shrinks to the icon after scrolling)</option>
+                <option value="pill">Icon and button label (icon only on phones and after scrolling)</option>
                 <option value="icon">Round icon only</option>
               </Select>
             </Field>
@@ -167,7 +167,7 @@ export function AskBlogSettingsCard({ initial, defaults, envEnabled, status, rec
               Article pages
             </label>
           </div>
-          <p className="text-sm text-fg-subtle">With the chat on every page, the card&apos;s button opens the same chat. Without it, the card expands into the chat in place.</p>
+          <p className="text-sm text-fg-subtle">With the chat on every page, the card is not shown where the corner button is (Ask the Blog is offered once per page). Without it, or where the button is hidden, the card expands into the chat in place.</p>
         </fieldset>
 
         <fieldset className="space-y-3">

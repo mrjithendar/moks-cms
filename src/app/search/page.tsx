@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/Container";
 import { PageHeader } from "@/components/PageHeader";
+import { askForSearch } from "@/components/ask/AskBlog";
+import { getCategories } from "@/lib/categories";
+import { getPublishedContent, publishedTags } from "@/lib/content";
 import { absoluteUrl } from "@/config/site";
 import { SEARCH_PAGE } from "@/lib/pages/listings";
 import { pageMeta } from "@/lib/seo/metadata";
@@ -21,12 +24,31 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function SearchPage() {
+type Props = { searchParams: Promise<{ q?: string | string[] }> };
+
+/**
+ * Search (D-333): a shareable /search?q=… link fills the box and shows its results; an empty box suggests topics,
+ * popular tags and recent posts; when nothing matches, Ask the Blog is offered (if it is on).
+ */
+export default async function SearchPage({ searchParams }: Props) {
+  const raw = (await searchParams).q;
+  const q = (Array.isArray(raw) ? raw[0] : raw)?.slice(0, 200) ?? "";
+  const [categories, tags, recent, ask] = await Promise.all([
+    getCategories(),
+    publishedTags().catch(() => []),
+    getPublishedContent().catch(() => []),
+    askForSearch(),
+  ]);
+  const suggestions = {
+    topics: categories.map((c) => ({ label: c.label, href: `/category/${c.slug}` })),
+    tags: tags.slice(0, 8).map((t) => t.label),
+    recent: recent.slice(0, 5).map((a) => ({ title: a.frontmatter.title, path: a.path })),
+  };
   return (
     <>
-      <PageHeader title="Search" description="Find articles, news and projects by title, topic or tag." eyebrow="Archive" narrow />
-      <Container narrow className="py-12">
-        <SearchBox />
+      <PageHeader compact title="Search" description="Find articles, news and projects by title, topic or tag." narrow />
+      <Container narrow className="py-6 sm:py-10">
+        <SearchBox initialQuery={q} suggestions={suggestions} ask={ask} />
       </Container>
     </>
   );

@@ -54,6 +54,23 @@ export function hireCtaVisible(h: HireMe): boolean {
   return h.enabled && h.availability !== "unavailable";
 }
 
+/** The category slugs listed in Hire me → Call to action in articles (comma or space separated, case ignored). */
+export function hireCtaCategories(h: HireMe): string[] {
+  return h.articleCta.categories
+    .split(/[\s,]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Whether the "Work with me" box shows at the end of an article in `category` (D-333): the box is on, has text, work
+ * is being taken, and the category is in the list. An empty list shows it on no article.
+ */
+export function hireCtaShownFor(h: HireMe, category: string): boolean {
+  if (!hireCtaVisible(h) || !h.articleCta.enabled || !h.articleCta.text) return false;
+  return hireCtaCategories(h).includes(category.toLowerCase());
+}
+
 export const AVAILABILITY_LABEL: Record<HireMe["availability"], string> = {
   available: "Available for new work",
   limited: "Limited availability",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { newsletterSignupAction, pushSubscribeAction, pushUnsubscribeAction } from "@/app/_actions/follow";
 import { Turnstile } from "@/components/Turnstile";
 import { authClient } from "@/lib/auth-client";
@@ -22,11 +22,25 @@ function pushSupported() {
 }
 
 /**
- * "Get new posts": an email box (Mailchimp, double opt-in) and a browser notification switch. The Turnstile script is
+ * "Get new posts": an email box (Mailchimp, double opt-in) and a browser notification switch, and, when the server
+ * passes `ask`, the Ask the Blog card in the same box ("Follow and ask", D-333). A browser that cannot get
+ * notifications (iPhone Safari tabs) sees no notification offer; with no email form either, only the Ask part is
+ * shown, or nothing at all. The Turnstile script is
  * loaded only once the reader starts typing an address, so reading an article loads no third-party script. The
  * service worker is registered only when the reader turns notifications on (or already had them on).
  */
-export function FollowForm({ siteKey, pushKey, placement = "article" }: { siteKey: string | null; pushKey: string | null; placement?: "article" | "home" }) {
+export function FollowForm({
+  siteKey,
+  pushKey,
+  placement = "article",
+  ask = null,
+}: {
+  siteKey: string | null;
+  pushKey: string | null;
+  placement?: "article" | "home";
+  /** The embedded Ask the Blog card, rendered on the server (AskLauncher with `embedded`). */
+  ask?: ReactNode;
+}) {
   const { data: session } = authClient.useSession();
   const signedIn = Boolean(session?.user);
   const [engaged, setEngaged] = useState(false);
@@ -110,12 +124,17 @@ export function FollowForm({ siteKey, pushKey, placement = "article" }: { siteKe
     });
   }
 
-  const showPush = pushKey && push !== "unsupported";
+  // Until the browser has been checked ("loading") the notification offer is not shown, so a browser that cannot get
+  // notifications never sees a box that empties itself.
+  const showPush = Boolean(pushKey) && push !== "unsupported" && push !== "loading";
+  const follow = Boolean(siteKey) || showPush;
+  if (!follow && !ask) return null;
+  const title = follow && ask ? "Follow and ask" : follow ? "Get new posts" : "Ask the Blog";
 
   return (
-    <section aria-labelledby="follow-title" className={`mt-12 rounded-2xl border border-line bg-surface-muted p-4 sm:p-6 ${placement === "home" ? "mb-12" : ""}`}>
+    <section aria-labelledby="follow-title" className={`rounded-2xl border border-line bg-surface-muted p-4 sm:p-6 ${placement === "home" ? "" : "mt-12"}`}>
       <h2 id="follow-title" className="text-lg font-semibold text-fg">
-        Get new posts
+        {title}
       </h2>
       {siteKey && (
         <form onSubmit={signup} className="mt-4 space-y-3">
@@ -147,16 +166,19 @@ export function FollowForm({ siteKey, pushKey, placement = "article" }: { siteKe
       {showPush && (
         <div className="mt-4 space-y-3">
           <p className="text-sm text-fg-muted">
-            {push === "blocked" ? "Notifications are blocked for this site in your browser's settings." : "Or get a browser notification when a new post goes live."}
+            {push === "blocked"
+              ? "Notifications are blocked for this site in your browser's settings."
+              : `${siteKey ? "Or get" : "Get"} a browser notification when a new post goes live.`}
           </p>
           {push !== "blocked" && (
-            <Button type="button" variant="secondary" onClick={togglePush} disabled={pending || push === "loading"}>
+            <Button type="button" variant="secondary" onClick={togglePush} disabled={pending}>
               {push === "on" ? "Turn off notifications" : "Notify me in this browser"}
             </Button>
           )}
           {pushNote && <Alert tone={pushNote.ok ? "success" : "error"}>{pushNote.text}</Alert>}
         </div>
       )}
+      {ask && <div className={follow ? "mt-5 border-t border-line pt-5" : "mt-3"}>{ask}</div>}
     </section>
   );
 }

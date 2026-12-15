@@ -44,25 +44,35 @@ function Kicker({ article, cats, display }: { article: Article; cats: Cats; disp
   );
 }
 
-/** Whole card is one link target (title link stretched), keeping a single accessible name. */
+/**
+ * Whole card is one link target (title link stretched), keeping a single accessible name; a visible focus ring goes
+ * round the whole card when its link has keyboard focus. On phones the card is a compact row with a small thumbnail
+ * beside the title instead of a full-width cover (D-333).
+ */
 export function ArticleCard({ article, cats, headingLevel = 2, display = DEFAULT_DISPLAY }: { article: Article; cats: Cats; headingLevel?: 2 | 3; display?: CardDisplay }) {
   const fm = article.frontmatter;
   const Heading = headingLevel === 2 ? "h2" : "h3";
   if (display.layout === "list") return <ArticleRow article={article} cats={cats} Heading={Heading} display={display} />;
   return (
-    <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong">
+    <article className={`group relative h-full overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong ${FOCUS_RING} ${display.coverAspect !== "none" ? "max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_5.5rem] max-sm:gap-3 max-sm:p-4" : ""} sm:flex sm:flex-col`}>
       {display.coverAspect !== "none" && (
-        <CoverImage article={article} category={cats.get(fm.category)} aspect={display.coverAspect} sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw" className="border-b border-line" />
+        <CoverImage
+          article={article}
+          category={cats.get(fm.category)}
+          aspect={display.coverAspect}
+          sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 88px"
+          className="border-line max-sm:col-start-2 max-sm:row-start-1 max-sm:aspect-square! max-sm:self-start max-sm:rounded-lg max-sm:border sm:border-b"
+        />
       )}
-      <div className="flex flex-1 flex-col gap-3 p-5">
+      <div className={`flex flex-1 flex-col gap-2 sm:gap-3 sm:p-5 ${display.coverAspect !== "none" ? "max-sm:col-start-1 max-sm:row-start-1" : "p-4"}`}>
         <Kicker article={article} cats={cats} display={display} />
         <div className="flex-1">
-          <Heading className="text-lg font-semibold leading-snug tracking-tight text-fg [overflow-wrap:anywhere]">
+          <Heading className="text-base font-semibold leading-snug tracking-tight text-fg [overflow-wrap:anywhere] sm:text-lg">
             <Link href={article.path} className="after:absolute after:inset-0 after:rounded-xl group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 focus-visible:outline-none group-has-[:focus-visible]:underline">
               {fm.title}
             </Link>
           </Heading>
-          {display.excerptLines > 0 && <p className={`mt-2 ${CLAMP[display.excerptLines]} text-[0.9375rem] leading-6 text-fg-muted`}>{fm.description}</p>}
+          {display.excerptLines > 0 && <p className={`mt-1.5 ${CLAMP[display.excerptLines]} text-[0.9375rem] leading-6 text-fg-muted max-sm:line-clamp-2 max-sm:text-sm sm:mt-2`}>{fm.description}</p>}
         </div>
         <Meta article={article} display={display} />
       </div>
@@ -70,23 +80,26 @@ export function ArticleCard({ article, cats, headingLevel = 2, display = DEFAULT
   );
 }
 
+/** Keyboard focus on a card's (stretched) title link outlines the whole card. */
+const FOCUS_RING = "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent";
+
 /** List layout: a compact row with a small cover beside the text (stacked on phones). */
 function ArticleRow({ article, cats, Heading, display }: { article: Article; cats: Cats; Heading: "h2" | "h3"; display: CardDisplay }) {
   const fm = article.frontmatter;
   return (
-    <article className="group relative grid gap-4 border-b border-line py-6 first:pt-0 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-6">
+    <article className={`group relative grid border-b border-line py-5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-6 sm:py-6 ${FOCUS_RING} ${display.coverAspect !== "none" ? "grid-cols-[minmax(0,1fr)_5.5rem] gap-3" : "gap-4"}`}>
       <div className="min-w-0 space-y-2.5">
         <Kicker article={article} cats={cats} display={display} />
-        <Heading className="text-xl font-semibold leading-snug tracking-tight text-fg [overflow-wrap:anywhere]">
+        <Heading className="text-lg font-semibold leading-snug tracking-tight text-fg [overflow-wrap:anywhere] sm:text-xl">
           <Link href={article.path} className="after:absolute after:inset-0 group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 focus-visible:outline-none group-has-[:focus-visible]:underline">
             {fm.title}
           </Link>
         </Heading>
-        {display.excerptLines > 0 && <p className={`${CLAMP[display.excerptLines]} text-[0.9375rem] leading-6 text-fg-muted`}>{fm.description}</p>}
+        {display.excerptLines > 0 && <p className={`${CLAMP[display.excerptLines]} text-[0.9375rem] leading-6 text-fg-muted max-sm:line-clamp-2 max-sm:text-sm`}>{fm.description}</p>}
         <Meta article={article} display={display} />
       </div>
       {display.coverAspect !== "none" && (
-        <CoverImage article={article} category={cats.get(fm.category)} aspect={display.coverAspect} sizes="(min-width: 640px) 192px, 100vw" className="order-first rounded-lg border border-line sm:order-none" />
+        <CoverImage article={article} category={cats.get(fm.category)} aspect={display.coverAspect} sizes="(min-width: 640px) 192px, 88px" className="self-start rounded-lg border border-line max-sm:aspect-square!" />
       )}
     </article>
   );
@@ -97,24 +110,24 @@ export function FeaturedArticle({ article, cats, headingLevel = 3, display = DEF
   const fm = article.frontmatter;
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
-    <article className="group relative grid overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <article className={`group relative grid overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] ${FOCUS_RING}`}>
       <CoverImage
         article={article}
         category={cats.get(fm.category)}
         sizes="(min-width: 1024px) 640px, 100vw"
         priority
         aspect={display.coverAspect === "none" ? "16/9" : display.coverAspect}
-        className="border-b border-line lg:aspect-auto! lg:h-full lg:min-h-[320px] lg:border-b-0 lg:border-r"
+        className="border-b border-line max-sm:aspect-[2/1]! lg:aspect-auto! lg:h-full lg:min-h-[320px] lg:border-b-0 lg:border-r"
       />
-      <div className="flex flex-col p-6 sm:p-8">
+      <div className="flex flex-col p-4 sm:p-8">
         <Kicker article={article} cats={cats} display={display} />
-        <Heading className="mt-4 text-2xl font-semibold leading-tight tracking-tight text-fg sm:text-[1.75rem] [overflow-wrap:anywhere]">
+        <Heading className="mt-2 text-xl sm:mt-4 sm:text-2xl font-semibold leading-tight tracking-tight text-fg sm:text-[1.75rem] [overflow-wrap:anywhere]">
           <Link href={article.path} className="after:absolute after:inset-0 after:rounded-xl group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 focus-visible:outline-none group-has-[:focus-visible]:underline">
             {fm.title}
           </Link>
         </Heading>
-        <p className="mt-3 text-base leading-7 text-fg-muted">{fm.description}</p>
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-6">
+        <p className="mt-3 line-clamp-2 text-base leading-7 text-fg-muted sm:line-clamp-none">{fm.description}</p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-3 sm:pt-6">
           <Meta article={article} display={display} />
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-text" aria-hidden="true">
             Read article <ArrowRight className="h-4 w-4" />
@@ -131,11 +144,14 @@ export async function ArticleList({
   emptyText,
   headingLevel = 2,
   layout,
+  phoneLimit,
 }: {
   articles: Article[];
   emptyText: string;
   headingLevel?: 2 | 3;
   layout?: "grid" | "list";
+  /** Phones show only the first `phoneLimit` items (the rest from sm up), e.g. 4 of the home page's 7 latest posts. */
+  phoneLimit?: number;
 }) {
   if (articles.length === 0) return <EmptyState text={emptyText} />;
   const [cats, { config }] = await Promise.all([getCategoryMap(), getSiteConfig()]);
@@ -143,8 +159,8 @@ export async function ArticleList({
   if (display.layout === "list") {
     return (
       <ul>
-        {articles.map((a) => (
-          <li key={a.path}>
+        {articles.map((a, i) => (
+          <li key={a.path} className={phoneLimit !== undefined && i >= phoneLimit ? "max-sm:hidden" : undefined}>
             <ArticleCard article={a} cats={cats} headingLevel={headingLevel} display={display} />
           </li>
         ))}
@@ -152,9 +168,9 @@ export async function ArticleList({
     );
   }
   return (
-    <ul className={`grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2 lg:gap-6 ${display.columns === 3 ? "lg:grid-cols-3" : ""}`}>
-      {articles.map((a) => (
-        <li key={a.path}>
+    <ul className={`grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 sm:gap-5 lg:gap-6 ${display.columns === 3 ? "lg:grid-cols-3" : ""}`}>
+      {articles.map((a, i) => (
+        <li key={a.path} className={phoneLimit !== undefined && i >= phoneLimit ? "max-sm:hidden" : undefined}>
           <ArticleCard article={a} cats={cats} headingLevel={headingLevel} display={display} />
         </li>
       ))}

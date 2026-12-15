@@ -49,9 +49,17 @@ export function GuideDiagram({ d, eager = false }: { d: NonNullable<GuideEntry["
   return (
     <figure className="mt-4">
       {/* The SVG carries its draw.io source: open it in draw.io (app.diagrams.net) to edit. */}
-      <a href={src} target="_blank" rel="noopener" className="block overflow-x-auto rounded-lg border border-line bg-white p-2">
+      {/* Dark mode (D-333): the diagram is drawn light (color-scheme: light) and inverted with its hues kept, so it
+          sits on a dark background instead of a bright white box. Printing keeps the light drawing. */}
+      <a href={src} target="_blank" rel="noopener" className="block overflow-x-auto rounded-lg border border-line bg-white p-2 dark:bg-surface print:bg-white">
         {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, no optimisation needed */}
-        <img src={src} alt={d.alt} loading={eager ? "eager" : "lazy"} className="h-auto min-w-[640px] max-w-full" />
+        <img
+          src={src}
+          alt={d.alt}
+          loading={eager ? "eager" : "lazy"}
+          style={{ colorScheme: "light" }}
+          className="h-auto min-w-[640px] max-w-full dark:invert-[0.92] dark:hue-rotate-180 print:filter-none"
+        />
       </a>
       <figcaption className="mt-1 text-xs text-fg-subtle">Diagram (draw.io). Select it to open full size.</figcaption>
     </figure>

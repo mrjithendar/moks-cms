@@ -283,6 +283,11 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Price from (0 = on request) / Per", "The offer's starting price and unit."),
       r("Booking link for this offer (optional)"),
       r("Show it", "The call to action under articles, with its Text."),
+      r(
+        "Hire me box: show on these categories",
+        "Category slugs, separated by commas (as in /category/<slug>), whose articles show the box. Empty: no article shows it.",
+        "aws-cloud, kubernetes, devops-sre, ai-engineering, ai-agents",
+      ),
     ],
   },
   {

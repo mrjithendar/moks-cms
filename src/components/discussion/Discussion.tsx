@@ -10,7 +10,7 @@ import {
   postCommentAction,
   reportCommentAction,
 } from "@/app/_actions/comments";
-import { Alert, Button, buttonClass, Spinner } from "@/components/ui/form";
+import { Alert, Button, Spinner } from "@/components/ui/form";
 import { authClient } from "@/lib/auth-client";
 import type { CommentPage, CommentSort, CommentView } from "@/lib/comment-types";
 import { loginHref } from "@/lib/safe-next";
@@ -241,12 +241,13 @@ export function Discussion({ postId, path, initial, timeZone }: { postId: string
               {state.requireApproval && <p className="mt-3 text-xs text-fg-subtle">Comments from readers appear after a moderator approves them.</p>}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-muted p-4 sm:p-5">
-              <p className="text-sm text-fg-muted">Join the discussion. Sign in to comment, reply and like.</p>
-              <Link href={signInHref("comments")} className={buttonClass("primary", "md")}>
+            // A plain link, not a box (D-333): the discussion below is the point, not the sign-in.
+            <p className="text-[0.9375rem] text-fg-muted">
+              <Link href={signInHref("comments")} className="link font-semibold">
                 Sign in to comment
               </Link>
-            </div>
+              , reply and like.
+            </p>
           ))}
         {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       </div>

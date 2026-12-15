@@ -29,7 +29,7 @@ function savedThread(): boolean {
  * - The panel and its streaming code are a separate chunk, prefetched on hover/focus and loaded on the first open.
  * - Desktop: a non-modal panel above the launcher; the reader can keep scrolling the article. Phone: a full-screen
  *   modal sheet; the rest of the page is made inert and following a source closes it.
- * - Inline cards (AskBlog with sitewide on) open this panel through the OPEN_EVENT window event.
+ * - The search page's "Ask the Blog" (when nothing matches) opens this panel through the OPEN_EVENT window event.
  */
 export function AskDock({ config, launcher, hideOn }: Props) {
   const pathname = usePathname() || "/";
@@ -162,12 +162,13 @@ export function AskDock({ config, launcher, hideOn }: Props) {
           aria-controls={open ? "ask-blog-panel" : undefined}
           aria-label={open ? "Close Ask the Blog" : icon ? config.copy.button : undefined}
           title={icon && !open ? config.copy.button : undefined}
-          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-40 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-accent font-semibold text-on-accent shadow-lg transition-[background-color,width,padding] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${icon || open ? "w-12" : "pl-4 pr-5 text-sm"}`}
+          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-40 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-accent font-semibold text-on-accent shadow-lg transition-[background-color,width,padding] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${icon || open ? "w-12" : "w-12 text-sm sm:w-auto sm:pl-4 sm:pr-5"}`}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <path d={open ? "M6 6l12 12M18 6L6 18" : "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"} />
           </svg>
-          {!icon && !open && <span>{config.copy.button}</span>}
+          {/* Icon only on phones (D-333): the label stays as the button's name for assistive technology. */}
+          {!icon && !open && <span className="max-sm:sr-only">{config.copy.button}</span>}
           {dot && !open && <span aria-hidden="true" className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-accent bg-on-accent" />}
           {dot && !open && <span className="sr-only"> (your conversation is kept)</span>}
         </button>

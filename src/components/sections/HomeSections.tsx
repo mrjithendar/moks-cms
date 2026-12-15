@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ArticleList, FeaturedArticle } from "@/components/ArticleList";
 import { Container } from "@/components/Container";
 import { ArrowRight, CheckBadge, GitHubIcon, LinkedInIcon, LinkIcon, PencilIcon, RssIcon, SparkIcon } from "@/components/icons";
@@ -17,7 +17,7 @@ import { socialLabel } from "@/lib/social-label";
 type Of<T extends Section["type"]> = Extract<Section, { type: T }>;
 type Ctx = { config: SiteConfig; articles: Article[] };
 
-const PAD = { sm: "py-8 sm:py-10", md: "py-12 sm:py-16", lg: "py-16 sm:py-24" };
+const PAD = { sm: "py-6 sm:py-10", md: "py-9 sm:py-16", lg: "py-12 sm:py-24" };
 const BG = { none: "", muted: "bg-surface-muted border-y border-line", accent: "bg-accent-soft border-y border-line" };
 
 function Shell({ s, label, children, bleed = false }: { s: Section; label: string; children: ReactNode; bleed?: boolean }) {
@@ -34,7 +34,7 @@ function Shell({ s, label, children, bleed = false }: { s: Section; label: strin
 function Heading({ s, title, description, action }: { s: Section; title: string; description?: string; action?: ReactNode }) {
   if (!title && !description && !action) return null;
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+    <div className="mb-4 flex flex-col gap-2 sm:mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
       <div className="max-w-2xl">
         {title && (
           <h2 id={`${s.id}-title`} className="text-heading font-semibold text-fg">
@@ -120,7 +120,9 @@ async function StartHere({ items }: { items: Article[] }) {
   );
 }
 
-const HERO_HEIGHT = { sm: "min-h-[18rem]", md: "min-h-[24rem] sm:min-h-[28rem]", lg: "min-h-[28rem] sm:min-h-[36rem]" };
+const HERO_HEIGHT = { sm: "min-h-[14rem] sm:min-h-[18rem]", md: "min-h-[18rem] sm:min-h-[28rem]", lg: "min-h-[20rem] sm:min-h-[36rem]" };
+/** The introduction is tighter on phones (D-333), so the first article starts on the first screen. */
+const HERO_PAD = { sm: "py-6 sm:py-10", md: "py-7 sm:py-16", lg: "py-8 sm:py-24" };
 
 function Hero({ s, ctx }: { s: Of<"hero">; ctx: Ctx }) {
   const banner = s.layout === "banner" && !!s.image.desktop;
@@ -132,12 +134,12 @@ function Hero({ s, ctx }: { s: Of<"hero">; ctx: Ctx }) {
   const text = (
     <div className={`max-w-5xl ${center ? "mx-auto text-center" : ""}`}>
       {s.eyebrow && <p className="eyebrow">{s.eyebrow}</p>}
-      <h1 id={`${s.id}-title`} className={`text-display font-bold text-fg text-balance ${s.eyebrow ? "mt-4" : ""}`}>
+      <h1 id={`${s.id}-title`} className={`text-[1.75rem] leading-tight font-bold text-fg text-balance sm:text-display ${s.eyebrow ? "mt-2 sm:mt-4" : ""}`}>
         {s.heading} {s.highlight && <span className="text-accent-text">{s.highlight}</span>}
       </h1>
-      {s.subtitle && <p className={`mt-5 max-w-3xl text-[1.0625rem] leading-relaxed text-fg-muted text-pretty sm:text-lg ${center ? "mx-auto" : ""}`}>{s.subtitle}</p>}
+      {s.subtitle && <p className={`mt-3 line-clamp-3 max-w-3xl text-base leading-relaxed text-fg-muted text-pretty sm:mt-5 sm:line-clamp-none sm:text-lg ${center ? "mx-auto" : ""}`}>{s.subtitle}</p>}
       {(s.primary.href || s.secondary.href || s.tertiary.href) && (
-        <div className={`mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 sm:gap-x-3 ${center ? "justify-center" : ""}`}>
+        <div className={`mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 sm:mt-8 sm:gap-x-3 sm:gap-y-3 ${center ? "justify-center" : ""}`}>
           <ButtonLink href={s.primary.href} label={s.primary.label} variant="primary" />
           {s.secondary.href && s.secondary.label && (
             <>
@@ -155,7 +157,7 @@ function Hero({ s, ctx }: { s: Of<"hero">; ctx: Ctx }) {
   return (
     <section
       aria-labelledby={`${s.id}-title`}
-      className={`relative isolate border-b border-line ${banner ? `chrome-inverse flex items-center ${HERO_HEIGHT[s.image.height]}` : ""} ${PAD[s.spacing]} ${BG[s.background]}`}
+      className={`relative isolate border-b border-line ${banner ? `chrome-inverse flex items-center ${HERO_HEIGHT[s.image.height]}` : ""} ${HERO_PAD[s.spacing]} ${BG[s.background]}`}
       style={banner ? ({ "--chrome-ink": "#ffffff", "--chrome-ink-contrast": "#111317" } as React.CSSProperties) : undefined}
     >
       {banner && <BannerBackground banner={s.image} priority />}
@@ -188,6 +190,9 @@ function Hero({ s, ctx }: { s: Of<"hero">; ctx: Ctx }) {
   );
 }
 
+/** Phones show the first 4 of "Latest" (D-333); from sm up all of them (the section's own count). */
+const PHONE_LATEST = 4;
+
 async function Latest({ s, ctx }: { s: Of<"latest">; ctx: Ctx }) {
   // Pinned posts of these collections first, then the newest (D-128).
   const items = (await homeListing(s.collections, ctx.config.blog.listing.maxPinned)).slice(0, s.count);
@@ -216,10 +221,10 @@ async function Latest({ s, ctx }: { s: Of<"latest">; ctx: Ctx }) {
       ) : s.layout === "featured-grid" ? (
         <div className="space-y-5 lg:space-y-6">
           <FeaturedArticle article={items[0]!} cats={await getCategoryMap()} display={ctx.config.blog.listing} />
-          {items.length > 1 && <ArticleList articles={items.slice(1)} emptyText="" headingLevel={3} layout="grid" />}
+          {items.length > 1 && <ArticleList articles={items.slice(1)} emptyText="" headingLevel={3} layout="grid" phoneLimit={PHONE_LATEST - 1} />}
         </div>
       ) : (
-        <ArticleList articles={items} emptyText="" headingLevel={3} layout={s.layout} />
+        <ArticleList articles={items} emptyText="" headingLevel={3} layout={s.layout} phoneLimit={PHONE_LATEST} />
       )}
     </Shell>
   );
@@ -358,11 +363,14 @@ function TextBlock({ s }: { s: Of<"text"> }) {
 }
 
 /** Server-side registry of approved homepage sections. Unknown types cannot exist (validated schema). */
-export async function HomeSections({ config }: { config: SiteConfig }) {
+export async function HomeSections({ config, afterLatest }: { config: SiteConfig; afterLatest?: ReactNode }) {
   const articles = await getPublishedContent();
   const visible = config.homepage.sections.filter((s) => !s.hidden);
   const ctx: Ctx = { config, articles };
   const hasHero = visible.some((s) => s.type === "hero");
+  // "Get new posts" (and Ask the Blog) right after the first "Latest" list (D-333), else at the end.
+  const firstLatest = visible.find((s) => s.type === "latest")?.id;
+  const after = afterLatest ? <Container>{afterLatest}</Container> : null;
   return (
     <>
       {/* Every page needs one h1; without a visible introduction it is the site name, for assistive technology. */}
@@ -372,7 +380,14 @@ export async function HomeSections({ config }: { config: SiteConfig }) {
           case "hero":
             return <Hero key={s.id} s={s} ctx={ctx} />;
           case "latest":
-            return <Latest key={s.id} s={s} ctx={ctx} />;
+            return s.id === firstLatest && after ? (
+              <Fragment key={s.id}>
+                <Latest s={s} ctx={ctx} />
+                {after}
+              </Fragment>
+            ) : (
+              <Latest key={s.id} s={s} ctx={ctx} />
+            );
           case "featured":
             return <Featured key={s.id} s={s} ctx={ctx} />;
           case "topics":
@@ -389,6 +404,7 @@ export async function HomeSections({ config }: { config: SiteConfig }) {
             return <TextBlock key={s.id} s={s} />;
         }
       })}
+      {!firstLatest && after && <div className="py-12">{after}</div>}
     </>
   );
 }

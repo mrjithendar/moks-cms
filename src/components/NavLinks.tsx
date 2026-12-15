@@ -170,7 +170,7 @@ export function NavLinks({
           </ul>
         )}
         {showSearch && (
-          <Link href="/search" aria-label="Search" aria-current={pathname === "/search" ? "page" : undefined} className={`${iconButton} hidden sm:inline-flex ${cta ? "" : "lg:w-44 lg:justify-start lg:gap-2 lg:border lg:border-line lg:px-3 lg:text-sm lg:text-fg-subtle"}`}>
+          <Link href="/search" aria-label="Search" aria-current={pathname === "/search" ? "page" : undefined} className={`${iconButton} ${cta ? "" : "lg:w-44 lg:justify-start lg:gap-2 lg:border lg:border-line lg:px-3 lg:text-sm lg:text-fg-subtle"}`}>
             <SearchIcon className="h-[18px] w-[18px]" />
             <span className={cta ? "sr-only" : "hidden lg:inline"}>Search</span>
           </Link>

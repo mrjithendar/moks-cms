@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Container } from "@/components/Container";
 import { JsonLd } from "@/components/JsonLd";
-import { ArrowRight, CheckBadge, GitHubIcon, LinkedInIcon } from "@/components/icons";
+import { ArrowRight, CheckBadge, ChevronDown, GitHubIcon, LinkedInIcon } from "@/components/icons";
 import { BookingLink } from "@/components/hire/BookingLink";
 import { EnquiryForm } from "@/components/hire/EnquiryForm";
 import { PaidCall } from "@/components/hire/PaidCall";
@@ -73,23 +73,25 @@ export default async function HireMePage() {
   return (
     <>
       <JsonLd data={ld} />
-      <section className="border-b border-line bg-surface-muted py-section">
+      {/* Shorter page (D-333): the contact buttons sit right under the headline, the enquiry form comes before the
+          background (skills and experience, folded away). */}
+      <section className="border-b border-line bg-surface-muted py-8 sm:py-section">
         <Container>
           <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-sm font-medium text-fg">
             <span className={`h-2 w-2 rounded-full ${DOT[h.availability]}`} aria-hidden="true" />
             {AVAILABILITY_LABEL[h.availability]}
           </p>
-          <h1 className="mt-5 max-w-4xl text-display font-semibold tracking-tight text-fg">{h.headline}</h1>
-          {h.intro && <p className="mt-5 max-w-3xl text-lg text-fg-muted">{h.intro}</p>}
-          {h.availabilityNote && <p className="mt-3 max-w-3xl text-fg-muted">{h.availabilityNote}</p>}
-          <div className="mt-8 flex flex-wrap gap-3">
+          <h1 className="mt-4 max-w-4xl text-[1.75rem] leading-tight font-semibold tracking-tight text-fg sm:mt-5 sm:text-display">{h.headline}</h1>
+          <div className="mt-5 flex flex-wrap gap-3 sm:mt-6">
             {booking && h.availability !== "unavailable" && (
               <BookingLink href={booking} kind="intro" embed={embedFor(booking)} className={primary}>Book an intro call <ArrowRight className="h-4 w-4" /></BookingLink>
             )}
             {paid && <a href="#paid-call" className={secondary}>Book a paid call</a>}
             <a href="#enquiry" className={booking ? secondary : primary}>Send an enquiry</a>
           </div>
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-muted">
+          {h.intro && <p className="mt-6 max-w-3xl text-base text-fg-muted sm:text-lg">{h.intro}</p>}
+          {h.availabilityNote && <p className="mt-3 max-w-3xl text-fg-muted">{h.availabilityNote}</p>}
+          <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-muted">
             <li><strong className="text-fg">{PROFILE.yearsExperience} years</strong> in cloud and platform engineering</li>
             {CERTIFICATIONS.map((c) => <li key={c.name} className="inline-flex items-center gap-1.5"><CheckBadge className="h-4 w-4 text-accent-text" />{c.name}</li>)}
             <li>Based in {PROFILE.location}, working remotely</li>
@@ -149,41 +151,6 @@ export default async function HireMePage() {
         </Container>
       </section>
 
-      <section aria-labelledby="skills" className="border-y border-line bg-surface-muted py-section">
-        <Container>
-          <h2 id="skills" className="text-heading font-semibold text-fg">Skills</h2>
-          <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2">
-            {SKILLS.map((s) => (
-              <div key={s.group}>
-                <h3 className="font-semibold text-fg">{s.group}</h3>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {s.items.map((i) => <li key={i} className="rounded-full border border-line bg-surface px-3 py-1 text-sm text-fg">{i}</li>)}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Container>
-      </section>
-
-      <section aria-labelledby="experience" className="py-section">
-        <Container narrow>
-          <h2 id="experience" className="text-heading font-semibold text-fg">Experience</h2>
-          <ol className="mt-6 space-y-4 border-l border-line pl-6">
-            {EXPERIENCE.map((e) => (
-              <li key={`${e.org}-${e.from}`}>
-                <p className="font-semibold text-fg">{e.role} · {e.org}</p>
-                <p className="text-sm text-fg-subtle">{e.place} · {e.from} – {e.to}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-6 flex flex-wrap gap-4 text-sm">
-            <a href={PROFILE.linkedin} rel="noopener me" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline"><LinkedInIcon className="h-4 w-4" /> LinkedIn</a>
-            <a href={PROFILE.github} rel="noopener me" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline"><GitHubIcon className="h-4 w-4" /> GitHub</a>
-            <Link href="/about" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline">About me <ArrowRight className="h-4 w-4" /></Link>
-          </p>
-        </Container>
-      </section>
-
       <section aria-labelledby="process" className="border-y border-line bg-surface-muted py-section">
         <Container>
           <h2 id="process" className="text-heading font-semibold text-fg">How it works</h2>
@@ -208,6 +175,46 @@ export default async function HireMePage() {
           <div className="mt-6 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-8">
             <EnquiryForm siteKey={siteKey} responseTime={h.responseTime} />
           </div>
+        </Container>
+      </section>
+      <section aria-labelledby="background" className="border-t border-line bg-surface-muted py-section">
+        <Container narrow>
+          <h2 id="background" className="text-heading font-semibold text-fg">Background</h2>
+          <details className="group mt-6 rounded-xl border border-line bg-surface">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 font-semibold text-fg [&::-webkit-details-marker]:hidden">
+              Skills
+              <ChevronDown className="h-4 w-4 text-fg-subtle transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 border-t border-line p-4 md:grid-cols-2">
+              {SKILLS.map((s) => (
+                <div key={s.group}>
+                  <h3 className="font-semibold text-fg">{s.group}</h3>
+                  <ul className="mt-3 flex flex-wrap gap-2">
+                    {s.items.map((i) => <li key={i} className="rounded-full border border-line bg-surface px-3 py-1 text-sm text-fg">{i}</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </details>
+          <details className="group mt-3 rounded-xl border border-line bg-surface">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 font-semibold text-fg [&::-webkit-details-marker]:hidden">
+              Experience
+              <ChevronDown className="h-4 w-4 text-fg-subtle transition-transform group-open:rotate-180" />
+            </summary>
+            <ol className="space-y-4 border-t border-line p-4 pl-6">
+              {EXPERIENCE.map((e) => (
+                <li key={`${e.org}-${e.from}`}>
+                  <p className="font-semibold text-fg">{e.role} · {e.org}</p>
+                  <p className="text-sm text-fg-subtle">{e.place} · {e.from} – {e.to}</p>
+                </li>
+              ))}
+            </ol>
+          </details>
+          <p className="mt-6 flex flex-wrap gap-4 text-sm">
+            <a href={PROFILE.linkedin} rel="noopener me" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline"><LinkedInIcon className="h-4 w-4" /> LinkedIn</a>
+            <a href={PROFILE.github} rel="noopener me" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline"><GitHubIcon className="h-4 w-4" /> GitHub</a>
+            <Link href="/about" className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline">About me <ArrowRight className="h-4 w-4" /></Link>
+          </p>
         </Container>
       </section>
     </>
