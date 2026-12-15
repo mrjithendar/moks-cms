@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
 
 /**
- * D-192: the items stuck past the owner's threshold (Editorial → Settings → Publishing & approval → Stuck items), oldest first, each
+ * D-192: the items stuck past the owner's threshold (Editorial → Editorial Settings → Editorial Notifications → Stuck items), oldest first, each
  * with its step, how long, the reason and a link. Nothing is drawn while the threshold is off or nothing is stuck.
  */
 export function StuckItemsBanner({ items, afterHours, settingsHref }: { items: StuckItem[]; afterHours: number | null; settingsHref: string }) {

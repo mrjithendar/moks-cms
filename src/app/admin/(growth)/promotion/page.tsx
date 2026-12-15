@@ -175,7 +175,7 @@ function IdeaCard({ idea }: { idea: Idea }) {
 
 export default async function PromotionPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  // The Settings tab moved to Editorial → Settings → Promotion (2026-11-26).
+  // The Settings tab moved to Editorial → Editorial Settings → Publishing → Promotion (2026-11-26).
   if (sp.tab === "settings") redirect(settingsHref("promotion"));
   const tab: Tab = TABS.some(([t]) => t === sp.tab) ? (sp.tab as Tab) : "strategies";
   const ideaStatus = sp.show === "dismissed" || sp.show === "sent" ? sp.show : undefined;

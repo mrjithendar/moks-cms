@@ -31,8 +31,8 @@ sections further down describe the menu before D-305 and are kept as history.
   **Calendar view** select above those pages (`src/lib/calendar-views.ts`, `components/editorial/CalendarViewPicker.tsx`,
   drawn by `components/seo/SeoShell.tsx`). The review badge is on Calendar. Spec phases 3–4 bring them into one
   Calendar workspace; until then every page keeps its address, so no redirect was needed in this phase.
-- **Editorial settings is one link.** Its ten areas are one **Settings area** select above the area
-  (`components/editorial/SettingsAreaFrame.tsx`).
+- **Editorial settings is one link** to one page of expandable sections with a search box (D-310, below); until D-310
+  its ten areas were a **Settings area** select above the area.
 - **Where a page's own sections were a side list** (Admin settings' groups and their sections, the SEO pages' views,
   the Appearance editor and the other sectioned settings forms) they are now one or two selects above the content, at
   every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
@@ -198,48 +198,52 @@ tags, on/off, last run, sort, pages), with the same filter bar and the same acti
 only while the SEO agent module is set up (`lib/modules.ts`, `menuForModules` in `app/admin/layout.tsx`); its pages
 show a set-up notice otherwise, and the agent is set up under Settings → Editorial calendar → Connection.
 
-## Editorial → Settings (D-211, replacing D-166's workspace)
+## Editorial → Editorial settings (D-310, admin redesign phase 6; replacing D-211's ten areas)
 
-Every content setting, in ten **areas**. Since D-305 the menu's **Editorial settings** link opens the first area and
-a **Settings area** select above the page chooses the others (from D-211 to D-305 the menu's Settings ▸ item listed
-them as a third level). Before D-211 (D-166)
-the page had a vertical list of ten groups beside the open group's sections.
+One full-width page at `/admin/calendar/settings` (the menu's **Editorial settings** link), with every content
+setting in the sections of the owner's redesign brief, vertically stacked and expandable, and one search box. No
+tabs, no select of areas, no second list (D-211's ten areas and D-305's Settings area select are gone).
 
-- **Areas** (`src/lib/content-settings.ts`, `CONTENT_SETTINGS_GROUPS`, the one list): the editorial headings
-  (`SETTINGS_SUBGROUPS.editorial`) map to areas (`AREA_OF_SUBGROUP`), with media and quality sections moved by id
-  (`SECTION_AREA`). A new section of either content category appears in its area by itself; a test fails if a
-  content setting has no area or two. Sections are only regrouped: no setting was added, removed or changed.
-- **Page:** a header with the area's name, what it holds, "Last changed by X on date" (from the audit log, for the
-  areas whose saves are recorded there: `audit` on each area; nothing for Reports & history and Library), and a
-  search box over the area's panels. Each section is a collapsible panel (`components/editorial/SettingsPanels.tsx`):
-  the first open, the others collapsed; a collapsed header shows a one-line summary of its values
-  (`lib/editorial/settings-summaries.ts`, eight sections; the others their description). A panel shows "Unsaved
-  changes" while one of its forms is edited, with **Cancel changes** (puts the form back); Save is each section's own
-  button; a saved form's message shows in its panel.
-- **Addresses:** `/admin/calendar/settings?group=<area>` opens an area; `?section=<id>` (what `settingsHref()` and
-  every form's redirect use) opens the area holding it, opens and scrolls to its panel and shows the saved message
-  there. Old names redirect: `?group=` / `?tab=` with a D-159 or D-166 group (`generation` → `writing`,
-  `sources|topics|profiles` → `library`, `connect` → `calendar`), `/admin/settings/editorial|content` (as before) and
-  `/admin/calendar/connect` (→ `?group=calendar`, keeping its query; the calendar OAuth callback comes back there).
-- **Library:** cards for Content sources, Topic categories (was "Content topics") and Writing & image profiles (was
-  "Profiles & playground"); each keeps its own address (`/admin/content/sources|topics|profiles`) and is drawn in
-  the same frame (`components/editorial/SettingsAreaFrame.tsx`), named under Settings → Library.
+- **Sections** (`src/lib/editorial-settings.ts`, `EDITORIAL_SETTINGS_SECTIONS`, the one list): each holds entries,
+  either a registry section (`lib/settings-areas.ts`, categories `editorial` and `content`, drawn by its render in
+  `app/admin/settings/sections`) or a panel drawn by the page (time zone, connected calendar, the publishing form's
+  two halves, links to the record pages). A test fails if a content setting has no place or two.
+- **Page** (`app/admin/(growth)/calendar/settings/page.tsx`, `components/editorial/EditorialSettingsSections.tsx`):
+  a header with "Last changed by X on date" (audit log), the service status, then the sections, all closed unless the
+  address names one. Under each form its name, description and "Now:" summary; a form being edited shows "Unsaved
+  changes" (and its section's header too) with **Cancel changes**; each form saves with its own button and its
+  message shows under it. The search shows only matching sections and forms, matching forms outlined.
+- **Publishing form split:** Publishing holds the policy, approval and pause; Ranking and Scheduling holds the slots,
+  limits and preparation lead (`EditorialPublishingCard` `part`). Each half reads the saved document just before it
+  saves and replaces only its own fields.
+- **Addresses:** `?open=<section>` opens a section; `?section=<registry id>` (what `settingsHref()` and every form's
+  redirect use) opens the section holding it, scrolls to it and shows the saved message there; D-211's `?group=<area>`
+  and older `?group=` / `?tab=` ids open the section the area's settings are in now (`OLD_AREAS`); the calendar OAuth
+  callback (`?group=calendar&connected=` / `&error=`) opens General with its message. `/admin/calendar/connect` and
+  `/admin/settings/editorial|content` still redirect here.
+- **Record pages:** Content sources, Topic categories and Writing & image profiles keep their addresses; they are
+  linked from Content Sources, Content Types and Content Writing and drawn in `SettingsAreaFrame` under Editorial
+  settings.
 
-| Area | `?group=` | Sections (lib/settings-areas.ts ids) or pages | Before D-211 |
-|---|---|---|---|
-| Calendar & connections | `calendar` | Connected calendar (was `/admin/calendar/connect`), Editorial time zone (read only, from site.json) | Connected calendar page |
-| Topic discovery | `discovery` | `topic-discovery`, `x-topic-spikes`, `content-fetching` | Topic discovery |
-| Validation & planning | `planning` | `topics`, `topic-ranking`, `topic-validation` | Editorial planning |
-| Research & writing | `writing` | `research-checks`, `ai`, `quality-review` | Article generation (first two), Publishing (`quality-review`) |
-| Images & media | `media` | `media-generation`, `draft-images`, `media-limits`, `media-ai-label`, `media-alt-text` | Article generation |
-| Publishing & approval | `publishing` | `editorial-publishing`, `stuck-alerts` | Publishing & scheduling |
-| Promotion | `promotion` | `promotion` | Promotion |
-| Reports & history | `reports` | `reports`, `editorial-history` | Reports & history |
-| Content defaults | `content` | `content-structure`, `members`, `comments`, `title-templates` | Content & publishing |
-| Library | `library` | pages `/admin/content/sources`, `/admin/content/topics`, `/admin/content/profiles` | Content sources, Content topics, Profiles & playground |
+| Section | Entries (registry ids, or panels) | Was in (D-211 area) |
+|---|---|---|
+| General | panel time zone, panel connected calendar, `editorial-history` | Calendar & connections; Reports & history |
+| Content Types | `content-structure`, link Topic categories | Content defaults; Library |
+| Content Sources | link Content sources, `content-fetching` | Library; Topic discovery |
+| Topic Discovery | `topic-discovery`, `x-topic-spikes`, `topics` | Topic discovery; Validation & planning |
+| Topic Validation | `topic-validation` | Validation & planning |
+| Ranking and Scheduling | `topic-ranking`, panel publication slots and limits | Validation & planning; Publishing & approval |
+| Content Writing | `ai`, link Writing & image profiles | Research & writing; Library |
+| Research | `research-checks` | Research & writing |
+| Images | `media-generation`, `draft-images`, `media-limits`, `media-ai-label`, `media-alt-text` | Images & media |
+| Quality Controls | `quality-review` | Research & writing |
+| Publishing | panel publishing policy and approval, `members`, `title-templates`, `promotion` | Publishing & approval; Content defaults; Promotion |
+| Comments | `comments` | Content defaults |
+| Editorial Notifications | `stuck-alerts`, `reports` | Publishing & approval; Reports & history |
 
-The SEO agent's sections are listed only while the agent is set up, as before; an area with nothing else says why it
-is empty.
+The SEO agent's sections are listed only while the agent is set up, as before, with one notice when some are hidden.
+The brief's Diagrams and Lab Verification sections have no setting yet and are not drawn (no placeholders); see D-310
+for the settings still to build.
 
 ## Editorial → SEO (D-168)
 

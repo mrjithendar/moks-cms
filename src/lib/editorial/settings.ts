@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
 
 /**
- * Editorial automation settings (D-148; Editorial → Settings → Publishing & approval → Publishing and scheduling): one JSON document
+ * Editorial automation settings (D-148; Editorial → Editorial Settings → Publishing → Publishing policy and approval (the slots and limits are in Ranking and Scheduling → Publication slots and limits)): one JSON document
  * in the `setting` table (key "editorial_automation"), read from the database on every call (two replicas).
  *
  * - `policy`: what happens to a calendar item once its draft and images pass validation. null (never chosen) behaves

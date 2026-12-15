@@ -15,7 +15,7 @@ import type { GateFailure, QualityGate, QualityRun, StoredCheck } from "./types"
  * - `approval`: a person approved that same run (approve.ts). Approval of older content does not carry over.
  * - `status`: "not_run" (no run yet), "running", "stale" (the post or its images changed since the run), "blocked" or
  *   "passed".
- * - `required`: the gate is switched on (Editorial → Settings → Research & writing → Quality review), or the item came from Git
+ * - `required`: the gate is switched on (Editorial → Editorial Settings → Quality Controls → Quality review), or the item came from Git
  *   (D-199: always checked).
  */
 

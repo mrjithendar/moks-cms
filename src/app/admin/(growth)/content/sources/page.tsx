@@ -9,7 +9,7 @@ import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Content sources" };
 
-/** Editorial → Settings → Library → Content sources: the feeds and APIs every crew job can write from (news or any other content). How they are fetched is in Editorial → Settings → Topic discovery → Content fetching. */
+/** Editorial → Editorial Settings → Content Sources → Content sources: the feeds and APIs every crew job can write from (news or any other content). How they are fetched is in Editorial → Editorial Settings → Content Sources → Content fetching. */
 export default async function ContentSourcesPage() {
   const [sources, suggestions] = await Promise.all([listSources(), credibilitySuggestions()]);
   return (
@@ -23,7 +23,7 @@ export default async function ContentSourcesPage() {
       }
       description="Feeds and official APIs content flows read, for news and for any other content. Fetched through the site's SSRF-safe fetcher, robots.txt honoured, paywalled hosts refused (docs/news/SOURCES.md).">
       <SourcesManager sources={JSON.parse(JSON.stringify(sources)) as SourceRow[]} suggestions={suggestions as { id: string; name: string; current: number; suggested: number; basis: string }[]} />
-      <SettingsElsewhere href={settingsHref("content-fetching")}>how the sources are fetched (timeouts, limits, intervals) is in Editorial → Settings → Topic discovery → Content fetching.</SettingsElsewhere>
+      <SettingsElsewhere href={settingsHref("content-fetching")}>how the sources are fetched (timeouts, limits, intervals) is in Editorial → Editorial Settings → Content Sources → Content fetching.</SettingsElsewhere>
     </SettingsAreaFrame>
   );
 }

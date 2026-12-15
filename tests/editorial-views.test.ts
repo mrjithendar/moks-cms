@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import type { SessionUser } from "@/lib/session";
-import { CONTENT_SETTINGS_GROUPS } from "@/lib/content-settings";
 import { freshDb } from "./db-helpers";
 import { fakeR2 } from "./fake-r2";
 
@@ -200,31 +199,34 @@ describe("calendar filters and workspace navigation", () => {
     expect(connected).not.toContain("No calendar is connected");
   });
 
-  it("Settings is one area at a time, chosen from one select: collapsible panels, no side list or tabs (D-211, D-305)", async () => {
+  it("Editorial settings is one page of expandable sections with one search box: no area select, side list or tabs (D-310)", async () => {
     const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain('aria-label="Editorial calendar views"');
     expect(html).not.toContain('aria-label="Content settings"');
+    expect(html).not.toContain('aria-label="Settings area"');
     expect(html).not.toContain('role="tablist"');
-    expect(html.match(/<nav /g) ?? []).toHaveLength(2); // the breadcrumbs and the area select
-    const areas = html.match(/<nav aria-label="Settings area"[\s\S]*?<\/nav>/)![0];
-    expect([...areas.matchAll(/<option [^>]*data-href="([^"]+)"/g)].map((m) => m[1])).toEqual(CONTENT_SETTINGS_GROUPS.map((g) => `/admin/calendar/settings?group=${g.id}`));
-    expect(areas).toMatch(/<option value="calendar"[^>]*selected=""/);
-    // It opens on Calendar & connections: the connected calendar, then the editorial time zone.
-    expect(html).toMatch(/<h1[^>]*>Calendar &amp; connections<\/h1>/);
-    expect(html).toMatch(/id="section-connected-calendar"[\s\S]*id="section-editorial-time-zone"/);
-    expect(html).toContain('type="search"'); // the area's search box
-    // Images & media: its sections each in a panel.
+    expect(html.match(/<nav /g) ?? []).toHaveLength(1); // the breadcrumbs only
+    expect(html).toMatch(/<h1[^>]*>Editorial Settings<\/h1>/);
+    expect(html).toContain('type="search"'); // one search box for the page
+    // Every section of the spec, in order, all closed when the address names none; General holds the calendar and time zone.
+    const sections = [...html.matchAll(/<section id="editorial-settings-([^"]+)"[^>]*><button type="button" aria-expanded="(true|false)"/g)];
+    // (Without the SEO agent, a section holding only the agent's settings is left out.)
+    const order = ["general", "content-types", "content-sources", "topic-discovery", "topic-validation", "ranking-scheduling", "content-writing", "research", "images", "quality", "publishing", "comments", "notifications"];
+    const drawn = sections.map((m) => m[1]!);
+    expect(drawn).toEqual(order.filter((id) => drawn.includes(id)));
+    for (const id of ["general", "content-types", "ranking-scheduling", "images", "publishing", "comments"]) expect(drawn, id).toContain(id);
+    expect(sections.every((m) => m[2] === "false")).toBe(true);
+    expect(html).toMatch(/id="editorial-time-zone"[\s\S]*id="editorial-connected-calendar"/);
+    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(html, label).toContain(label);
+    // An old area address opens its section now.
     const media = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "media" }) }));
-    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(media, label).toContain(label);
-    expect(media).toContain('id="section-media-limits"');
-    // An agent-only area says why it is empty.
-    const discovery = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "discovery" }) }));
-    expect(discovery).toContain("belongs to the SEO agent, which is not set up.");
-    // ?section= opens its area and its panel, and shows a saved form's message there, once.
+    expect(media).toMatch(/<section id="editorial-settings-images"[^>]*><button type="button" aria-expanded="true"/);
+    // Agent-only sections are left out with one notice when the agent is not set up.
+    expect(html).toContain("which is not set up");
+    // ?section= opens its section and shows a saved form's message under that form, once.
     const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "content", section: "comments", ok: "Comments saved." }) }));
-    expect(content).toMatch(/<h1[^>]*>Content defaults<\/h1>/);
-    const comments = content.match(/<section id="section-comments"[\s\S]*?<\/section>/)![0];
+    const comments = content.match(/<section id="editorial-settings-comments"[\s\S]*?<\/section>/)![0];
     expect(comments).toMatch(/aria-expanded="true"/);
     expect(comments).toContain("Comments saved.");
     expect(content.split("Comments saved.")).toHaveLength(2);

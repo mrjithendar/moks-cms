@@ -6,7 +6,7 @@ import { getSeoSettings } from "./settings";
 
 /**
  * Notifications through the site's existing mail service (src/lib/mail.ts). Nothing is sent unless a recipient is
- * configured (Editorial → Settings → Research & writing → AI & drafts → digest recipients) and an email provider is set up (Admin → Settings → Integrations → Email delivery).
+ * configured (Editorial → Editorial Settings → Content Writing → AI & drafts → digest recipients) and an email provider is set up (Admin → Settings → Integrations → Email delivery).
  */
 type Deps = { send?: (to: string, subject: string, text: string) => Promise<boolean>; mailReady?: () => Promise<boolean> };
 
