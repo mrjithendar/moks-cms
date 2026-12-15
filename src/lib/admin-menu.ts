@@ -86,8 +86,13 @@ export const HELP_HREF = "/admin/user-manual";
 
 /** Every page in the menu: its group, and (by position here) its order within the group. */
 export const MENU_PLACES: [href: string, place: Place][] = [
+  // Overview (D-320): the Dashboard with Search & traffic under it, the User manual (its guides) with FAQs and the
+  // Settings reference under it.
   ["/admin", { group: "overview", title: "Dashboard" }],
+  ["/admin/traffic", { group: "overview", title: "Search & traffic", parent: "/admin" }],
   [HELP_HREF, { group: "overview", title: "User manual" }],
+  ["/admin/user-manual/faq", { group: "overview", title: "FAQs", parent: HELP_HREF }],
+  ["/admin/user-manual/settings-reference", { group: "overview", title: "Settings reference", parent: HELP_HREF }],
 
   // The Calendar (the content list) and its sub-pages, drawn under it (D-315).
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],

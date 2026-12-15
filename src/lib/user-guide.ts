@@ -53,7 +53,7 @@ const guides: GuideEntry[] = [
     body: [
       "Moks CMS runs the whole publication from one admin: writing and publishing, search and audience data, AI drafting, comments and enquiries, site design and operations.",
       "The main menu has five groups of direct links: Overview, Editorial, SEO intelligence, AI & automation and Administration. A group heading opens and closes its links, one group at a time, and the group of the page you are on opens by itself. A link's own pages are drawn indented right under it and are always shown (for example Calendar's Planner and Discovery, or System health's Audit logs and Cache). No page has a row of tabs or a second list beside it: where a page has views or sections that are not pages of their own, you choose them from a select at the top of the page.",
-      "- Overview: Dashboard and User manual (this manual).",
+      "- Overview: Dashboard, with Search & traffic under it (admins), and User manual (this manual's guides), with FAQs and Settings reference (admins) under it.",
       "- Editorial: Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources and Editorial settings. The Calendar's Topics, Topic discovery, Pipeline, Results, Review queue and Promotion are chosen from Calendar view at the top of those pages. Editorial settings is one page holding every content setting, in sections you open one at a time or find with its search box: General, Content Types, Content Sources, Topic Discovery, Topic Validation, Ranking and Scheduling, Content Writing, Research, Images, Quality Controls, Publishing, Comments and Editorial Notifications. It links to Content sources, Topic categories and Writing & image profiles.",
       "- SEO intelligence (while the SEO agent is set up): Keywords (its views, such as Striking distance, Content gaps and Cannibalization, are a select on the page), Content opportunities, Rank tracking, Backlinks, Site audit, Content audit, Internal links, Content analytics, Search performance, Visitor analytics, Page insights, AI visibility, Reports and Redirects.",
       "- AI & automation (while the SEO agent is set up): Overview (the CrewAI console), Workflows, Flows, Crews, Agents, Skills, Executions, CrewAI reports, Categories, Import & export, ML models, Article index and AI settings.",
@@ -102,11 +102,11 @@ const guides: GuideEntry[] = [
     summary: "Browse the contents, search, read a guide on its own page and print the manual.",
     keywords: ["search", "filter", "manual", "documentation", "docs", "faq", "contents", "print", "pdf", "navigation", "breadcrumbs"],
     body: [
-      "The manual's home lists every guide by category, the FAQ and the settings reference. The contents on the left (under Contents on a phone) list every guide and question; each opens on its own page, which has its own address to bookmark or share.",
+      "The manual's home (Overview → User manual) lists every guide by category. FAQs, under it in the menu, lists the frequently asked questions, and Settings reference (admins) every setting. The contents on the left (under Contents on a phone) list every guide and question; each opens on its own page, which has its own address to bookmark or share.",
       "A guide's page shows where you are (User manual, the category, the guide), who the page is for, an On this page list, the text and its diagram, where the page is in the admin, the settings of that page with their defaults, related guides, and links to the previous and next page in reading order.",
       "Print / Save as PDF on a guide prints that guide without the menus. Printable manual on the home opens the whole manual on one page, with a contents list, for printing or saving as a PDF.",
-      "Type in the search box to match titles, summaries, text and common synonyms (for example “publish”, “backup” or “password”); a suggestion opens that guide. Choose an area to narrow the list, or switch between Guides, FAQ and Settings.",
-      "Settings lists every setting and option of the CMS with what it does and its default value, from Appearance to the SEO agent and MCP scopes, each under the page that holds it.",
+      "Type in the search box to match titles, summaries, text and common synonyms (for example “publish”, “backup” or “password”); a suggestion opens that guide. Each page searches its own kind: the home its guides, FAQs its questions, Settings reference its settings. Choose an area to narrow the list. On the public manual (/user-manual) all three are on one page: switch between Guides, FAQ and Settings there.",
+      "Settings reference lists every setting and option of the CMS with what it does and its default value, from Appearance to the SEO agent and MCP scopes, each under the page that holds it.",
       "Each article links to the admin page it describes. The address bar keeps your search and filters, so you can bookmark or share a view of the guide.",
     ],
   },
@@ -548,6 +548,24 @@ const guides: GuideEntry[] = [
   },
 
   // Insights
+  {
+    id: "search-traffic",
+    kind: "guide",
+    section: "Insights",
+    title: "Search & traffic",
+    summary: "Search Console and GA4 at a glance: key metrics, trends, top movers and what to set up.",
+    href: "/admin/traffic",
+    adminOnly: true,
+    keywords: ["dashboard", "overview", "seo overview", "search console", "ga4", "traffic", "clicks", "impressions", "trends", "period", "compare", "health score", "top movers"],
+    body: [
+      "Search & traffic (Overview → Dashboard → Search & traffic) shows Search Console and Google Analytics 4 for the site at a glance. It used to be the end of the Dashboard.",
+      "- The bar at the top chooses the period (last 7, 28 or 90 days) and Compare to previous, shows the Search Console property and the sync status (it opens Data sync), and Jump to… (⌘K) opens any page, setting, article or keyword. The address keeps the period, so a view can be bookmarked or shared.",
+      "- Until your data is connected, a setup checklist says what to do next.",
+      "- Health score, the review queue's drafts waiting for you, and the pages whose clicks moved most.",
+      "- Key metrics: each figure with its source, period, last sync and change against the previous period. Search Console clicks and GA4 sessions are different measurements and are never added together.",
+      "- Trends: organic clicks, impressions, CTR and average position per day, with the previous period dashed when you compare.",
+    ],
+  },
   {
     id: "search-performance",
     kind: "guide",
@@ -1505,6 +1523,7 @@ const faqs: GuideEntry[] = [
     "- Add new post, Add new page and Generate media are buttons on Posts, Pages and Media. Keyword views are a select on Keywords. Menus, Homepage, Typography & colours and the Hire me page are sections of Appearance, chosen from its select.",
     "- Integrations, Notifications, Security and AI settings are menu links; every other group of Admin settings is chosen from the select at the top of Settings.",
     "- Messages and Bookings are in Editorial after Comments; Payments, Invoices and Python practice are in Administration; Redirects is in SEO intelligence; the User manual is in Overview.",
+    "- Search & traffic, which closed the Dashboard, is a page of its own under Dashboard; the manual's FAQs and Settings reference are pages under User manual.",
     "Pin the pages you use most (the star beside each): they are then listed first.",
   ], { href: "/admin", keywords: ["menu", "moved", "missing", "where", "find", "sidebar", "navigation", "reorganised", "ai & seo", "admin settings", "editorial calendar", "keywords"] }),
   faq("faq-privacy-request", "Site settings", "Someone asked me to delete (or send them) their data. What do I do?", [
@@ -1673,8 +1692,11 @@ export const GUIDE: GuideEntry[] = [...guides, ...faqs];
  */
 export const GUIDE_ADMIN_BASE = "/admin/user-manual";
 export const GUIDE_PUBLIC_BASE = "/user-manual";
-/** Path segments under the manual that are pages of their own, so no entry may use them as its id. */
-export const GUIDE_RESERVED_IDS: readonly string[] = ["print"];
+/**
+ * Path segments under the manual that are pages of their own, so no entry may use them as its id: the printable manual
+ * (both copies), and the admin's FAQs and Settings reference (D-320).
+ */
+export const GUIDE_RESERVED_IDS: readonly string[] = ["print", "faq", "settings-reference"];
 
 export const guideArticlePath = (base: string, id: string) => `${base}/${id}`;
 

@@ -50,12 +50,12 @@ sections further down describe the menu before D-305 and are kept as history.
 - **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
   placeholder entries.
 - **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
-  `items`); authors see Dashboard, User manual, Posts, Pages, Media, Categories, Tags, Comments, Profile, API keys and
+  `items`); authors see Dashboard, User manual, FAQs, Posts, Pages, Media, Categories, Tags, Comments, Profile, API keys and
   Python practice, and Administration is called **Your account** for them.
 
 | Group | Links (in order) |
 |---|---|
-| Overview | Dashboard, User manual |
+| Overview | Dashboard (with Search & traffic under it), User manual (with FAQs and Settings reference under it) |
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
 | SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Internal links, AI visibility, Reports, Redirects |
 | AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings |
@@ -81,6 +81,22 @@ Overview (owner's answers, 2026-12-15).
   pages under it; Administration is still called **Your account** for them.
 - Tests: `tests/admin-nav.test.tsx` (every parent exists, is in the same group and is one level deep; sub-entries
   follow their parent directly).
+
+### Overview sub-items (D-320)
+
+- **Dashboard → Search & traffic** (`/admin/traffic`, admins). The Search Console / GA4 block that closed the Dashboard
+  is a page of its own with the same parts (`components/seo/merged/SeoOverview.tsx`): the period / compare / property /
+  sync bar (`?range`, `?start`, `?end`, `?compare`), source banners, setup checklist, health score, review queue and
+  top movers, Key metrics and Trends. The Dashboard keeps its welcome header, widgets, security card and panels. Like
+  the block, the page needs no module. `/admin?range=…` (any of those four keys, an admin's Dashboard) and the old SEO
+  overview `/admin/seo` redirect to it, query kept.
+- **User manual → FAQs** (`/admin/user-manual/faq`, every staff role) **and Settings reference**
+  (`/admin/user-manual/settings-reference`, admins). The manual's home shows the guides only; each page searches and
+  filters by category its own kind (`GuideBrowser`'s `only`), with no Guides / FAQ / Settings chips. The home's old
+  `?kind=faq` and `?kind=settings` redirect there with `q` and `area` (an author's `?kind=settings` stays on the home);
+  `?kind=guide` and `?kind=all` stay on the home. `faq` and `settings-reference` are reserved guide ids
+  (`GUIDE_RESERVED_IDS`), like `print`. The public manual (`/user-manual`) is unchanged: one page with the chips.
+- Addresses: `src/lib/overview-addresses.ts`. Tests: `tests/admin-submenus-overview.test.tsx`.
 
 ## Before D-305: what a person saw (history)
 

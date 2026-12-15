@@ -38,9 +38,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // the group of a page that file does not know yet. Pages that are views of another page (the
   // keyword views, the sections of Appearance, the other settings categories) are chosen on that page, not here.
   const items: NavItem[] = [
-    // Overview.
+    // Overview (D-320): Search & traffic (admins, as it was on the Dashboard) under the Dashboard; FAQs and the
+    // Settings reference (admins, as before) under the User manual.
     { href: "/admin", label: "Dashboard", section: "Overview" },
+    ...(isAdmin ? [{ href: "/admin/traffic", label: "Search & traffic", section: "Overview" }] : []),
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
+    { href: "/admin/user-manual/faq", label: "FAQs", section: "Overview" },
+    ...(isAdmin ? [{ href: "/admin/user-manual/settings-reference", label: "Settings reference", section: "Overview" }] : []),
     // Editorial: planning, writing and publishing content. The Calendar and its sub-pages (D-315); the review queue's
     // badge counts the drafts waiting in it.
     ...(isAdmin

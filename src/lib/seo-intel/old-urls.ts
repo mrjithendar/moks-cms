@@ -1,6 +1,6 @@
-/** Old /admin/seo/* paths → their CMS pages (D-86). */
+/** Old /admin/seo/* paths → their CMS pages (D-86). The SEO overview is Dashboard → Search & traffic since D-320. */
 const MOVED: Record<string, string> = {
-  "": "/admin",
+  "": "/admin/traffic",
   settings: "/admin/settings/editorial",
   "settings/mcp": "/admin/settings/ai-seo?section=mcp",
   pages: "/admin/page-insights",

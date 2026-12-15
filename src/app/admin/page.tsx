@@ -1,13 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { LocalTime } from "@/components/LocalTime";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
 import { dashboardData } from "@/lib/dashboard";
+import { dashboardTrafficAddress } from "@/lib/overview-addresses";
 import { requireRole } from "@/lib/session";
-import { SeoOverview } from "@/components/seo/merged/SeoOverview";
-import { shellData } from "@/components/seo/merged/shell-data";
-import { SeoViewControls } from "@/components/seo/SeoShell";
 
 export const metadata = { title: "Dashboard" };
 
@@ -40,10 +39,12 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-fg-subtle">{children}</p>;
 
-export default async function AdminDashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function AdminDashboard({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireRole("admin", "author");
-  const sp = await searchParams;
-  const shell = user.role === "admin" ? await shellData() : null;
+  // Search & traffic is a page of its own since D-320 (Dashboard → Search & traffic): its old address, the Dashboard
+  // with the period in the query (`/admin?range=90&compare=1`), opens it with the same view.
+  const moved = user.role === "admin" ? dashboardTrafficAddress(await searchParams) : null;
+  if (moved) redirect(moved);
   const d = await dashboardData(user);
   const c = d.counts;
   const s = d.site;
@@ -210,18 +211,6 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
           </Panel>
         )}
       </div>
-      {shell && (
-        <section aria-label="Search and traffic">
-          <SeoOverview
-            sp={sp}
-            controls={
-              <Suspense>
-                <SeoViewControls property={shell.property} sync={shell.sync} />
-              </Suspense>
-            }
-          />
-        </section>
-      )}
     </>
   );
 }

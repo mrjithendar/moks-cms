@@ -2,20 +2,25 @@
 
 The CMS documents itself: guides in plain words, an FAQ, draw.io diagrams and a reference of every setting with its
 default. Admins, authors and read-only demo accounts open it from **Admin → User manual** (`/admin/user-manual`); authors see
-only the parts about pages they can use. It is searchable (title, text, synonyms), filterable by area and by kind
-(Guides, FAQ, Settings), and the address bar keeps the view (`?q=&area=&kind=`).
+only the parts about pages they can use. It is searchable (title, text, synonyms) and filterable by area, and the
+address bar keeps the view (`?q=&area=`). In the admin each kind is its own page (D-320): the home shows the guides,
+and **FAQs** and **Settings reference** (admins) are its sub-items in the menu; each searches its own kind. The public
+copy is one page with every kind and a Guides / FAQ / Settings switch (`?kind=`).
 
 **Layout (since 2026-11-15).** The manual is a small documentation site of its own, in both copies:
 
 | Page | Admin | Public | What it shows |
 |---|---|---|---|
-| Home | `/admin/user-manual` | `/user-manual` | Contents tree, search, guides as cards by category, the FAQ, the settings reference |
+| Home | `/admin/user-manual` | `/user-manual` | Contents tree, search, guides as cards by category; on the public copy also the FAQ and the settings reference |
+| FAQs | `/admin/user-manual/faq` | (on the home) | Contents tree, search, the frequently asked questions (D-320; `/admin/user-manual?kind=faq` redirects here) |
+| Settings reference | `/admin/user-manual/settings-reference` (admins) | (on the home) | Contents tree, search, every setting with its default, sections open (D-320; `?kind=settings` redirects here) |
 | An entry | `/admin/user-manual/<id>` | `/user-manual/<id>` | Breadcrumbs, title, who it is for, On this page, the text, diagram, where the page is in the admin, the settings of that page, related entries, previous / next |
 | Print | `/admin/user-manual/print` | `/user-manual/print` | The whole manual on one page with a contents list, for printing or saving as a PDF |
 
 - The contents tree (`GuideSidebar`) is rendered on the server and needs no JavaScript: categories are `<details>`,
   the page being read is marked and its category is open. On phones and tablets it folds away under **Contents**.
-- `<id>` is the entry's `id` in `src/lib/user-guide.ts`. `print` is reserved (`GUIDE_RESERVED_IDS`); the test fails
+- `<id>` is the entry's `id` in `src/lib/user-guide.ts`. `print`, `faq` and `settings-reference` are reserved
+  (`GUIDE_RESERVED_IDS`); the test fails
   when an id is not a plain slug or collides with a page of the manual.
 - Reading order is the order of the contents (`guideReadingOrder`): categories as in `GUIDE_SECTIONS`, in each one its
   guides, then its questions. Previous / next and "Page n of m" follow it.

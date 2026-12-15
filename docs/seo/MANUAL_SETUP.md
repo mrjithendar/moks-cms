@@ -1,6 +1,6 @@
 # SEO intelligence platform: manual setup
 
-Steps only a person can do. Until they are done, the admin Dashboard's Search & traffic view and Admin → Settings → Editorial calendar → Search Console & GA4 show **Disconnected** and no Google data is fetched.
+Steps only a person can do. Until they are done, the admin's Search & traffic page (Overview → Dashboard → Search & traffic) and Admin → Settings → Editorial calendar → Search Console & GA4 show **Disconnected** and no Google data is fetched.
 
 ## 1. Google Cloud project and APIs
 1. https://console.cloud.google.com → select or create a project (e.g. `jithendar-seo`). No billing is needed for these
