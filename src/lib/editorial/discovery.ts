@@ -563,6 +563,12 @@ const sourceOutcome = z.object({
   found: z.number().int().min(0).default(0),
   error: z.string().max(500).nullable().optional(),
   note: z.string().max(600).nullable().optional(),
+  /**
+   * D-340: news only — when the run read the stories (before it asked for those since the last read, with a small
+   * overlap). The next run reads from here, not from when this one finished, so a story ingested by a concurrent run
+   * between the read and the finish is not skipped. Without it (an older agent), the finish time, as before.
+   */
+  readAt: z.iso.datetime({ offset: true }).optional(),
 });
 const finishBody = z.object({
   seedRefreshId: z.uuid().optional(),
@@ -630,10 +636,13 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
       // Do not advance news.last_success_at on an empty run (e.g., no news_sources due): discoveryPlan uses it as `since`,
       // so advancing it when nothing was consumed could skip clusters created concurrently or with older published_at.
       const advanceSuccess = o.status === "succeeded" || (o.status === "empty" && k !== "news");
+      const readAt = o.readAt && Date.parse(o.readAt) < now.getTime() ? new Date(o.readAt).toISOString() : now.toISOString();
+      const successAt = advanceSuccess ? readAt : null;
+      // A run that read earlier and finished later never moves the cursor back (greatest() ignores a null).
       await tx.execute(sql`
         insert into seo_discovery_sources (source, last_attempt_at, last_success_at, last_status, last_error, last_note, last_found, last_run_id, consecutive_failures, next_due_at, updated_at)
-        values (${k}, ${now.toISOString()}::timestamptz, ${advanceSuccess ? now.toISOString() : null}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
-        on conflict (source) do update set last_attempt_at = excluded.last_attempt_at, last_success_at = coalesce(excluded.last_success_at, seo_discovery_sources.last_success_at),
+        values (${k}, ${now.toISOString()}::timestamptz, ${successAt}::timestamptz, ${o.status}, ${o.error ?? null}, ${o.note ?? null}, ${o.found}, ${b.runId}, ${next.failures}, ${next.nextDueAt}::timestamptz, now())
+        on conflict (source) do update set last_attempt_at = excluded.last_attempt_at, last_success_at = greatest(excluded.last_success_at, seo_discovery_sources.last_success_at),
           last_status = excluded.last_status, last_error = excluded.last_error, last_note = excluded.last_note, last_found = excluded.last_found, last_run_id = excluded.last_run_id,
           consecutive_failures = excluded.consecutive_failures, next_due_at = excluded.next_due_at, updated_at = now()`);
     }

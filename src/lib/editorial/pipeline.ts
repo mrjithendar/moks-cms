@@ -52,6 +52,12 @@ export const PIPELINE_STATES = [
 ] as const;
 export type PipelineState = (typeof PIPELINE_STATES)[number];
 
+/**
+ * States an item can still move out of by automation. Published and cancelled are ends: only a person's own action
+ * (unpublish, schedule again) leaves them, so an automated step that finishes late never moves such an item back (D-340).
+ */
+export const OPEN_STATES: PipelineState[] = PIPELINE_STATES.filter((s) => s !== "published" && s !== "cancelled");
+
 export const FAILED_STATES: ReadonlySet<PipelineState> = new Set(["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"]);
 
 export const STATE_LABELS: Record<PipelineState, string> = {
@@ -311,17 +317,17 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, 
   if (active > 0) return noteOn(db, item.id, `Waiting for ${active} image job${active === 1 ? "" : "s"}.`);
   const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
   if (cover?.featured ?? item.featured) {
-    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: imagesNote(settled), detail: settled.images.length ? { images: settled.images.map((i) => ({ kind: i.kind, section: i.target.heading, status: i.status, mediaId: i.mediaId ?? null })) } : undefined });
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: OPEN_STATES, note: imagesNote(settled), detail: settled.images.length ? { images: settled.images.map((i) => ({ kind: i.kind, section: i.target.heading, status: i.status, mediaId: i.mediaId ?? null })) } : undefined });
     return;
   }
   const last = jobs?.failed_featured ?? null;
   if (jobs?.any_featured && last && !["completed"].includes(last)) {
-    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be generated: ${last}`.slice(0, 500) });
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `The cover image could not be generated: ${last}`.slice(0, 500) });
     return;
   }
   if (jobs?.any_featured) {
     // The cover job finished but kept no image (nothing attached): treat as a failure a person can retry.
-    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: "The cover image job finished without a kept image." });
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: "The cover image job finished without a kept image." });
     return;
   }
   // No cover job yet (a draft from before D-148, one written into a post by hand, or one handed off while images were held).
@@ -332,7 +338,7 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, 
     await createJob({ kind: "person", actor: await actor() }, simpleRequest(defaultPrompt(post?.title ?? item.title, post?.description ?? ""), null, { purpose: "featured", postId: item.post_id }));
     await noteOn(db, item.id, "Cover image requested.");
   } catch (err) {
-    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
+    await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `The cover image could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
   }
 }
 
@@ -373,18 +379,18 @@ async function checkDraftImages(db: Db, item: Pick<ReadyRow, "id" | "post_id">, 
   const [cover] = rowsOf<{ featured: boolean }>(await db.execute(sql`select (featured_image is not null) as featured from post where id = ${item.post_id}`));
   const detail = { draftId: draft.id, images: settled.images.map((i) => ({ id: i.id, assetType: i.assetType, position: i.position, status: i.status, mediaId: i.mediaId })) };
   if (cover?.featured) {
-    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, note: draftImagesNote(settled.images), detail });
+    await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: OPEN_STATES, note: draftImagesNote(settled.images), detail });
     return;
   }
   const featured = settled.images.find((i) => i.assetType === "featured_image");
-  await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, note: `The cover image could not be generated: ${featured?.note ?? "no cover was planned"}`.slice(0, 500), detail });
+  await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `The cover image could not be generated: ${featured?.note ?? "no cover was planned"}`.slice(0, 500), detail });
 }
 
 /** Content: the same checks as publishing, no fact-check errors and no outline left (eligibility.ts contentIssues, also run before publishing). */
 async function validate(db: Db, item: ReadyRow): Promise<void> {
   const issues = await contentIssues(db, item.post_id, item.id);
-  if (issues.length) await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: issues.join(" · ").slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
-  else await moveTo(item.id, "content_validated", { actor: AUTOMATION, db, note: null });
+  if (issues.length) await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: issues.join(" · ").slice(0, 1000), detail: { issues: issues.slice(0, 20) } });
+  else await moveTo(item.id, "content_validated", { actor: AUTOMATION, db, from: OPEN_STATES, note: null });
 }
 
 /**
@@ -474,7 +480,7 @@ async function scheduleAutomatically(db: Db, item: ReadyRow, settings: Editorial
     await publishPost(actor, item.post_id, { publishedAt: when.toISOString() }, {}, now);
   } catch (e) {
     if (e instanceof PostError) {
-      await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: `Not scheduled: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000) });
+      await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `Not scheduled: ${[e.message, ...(e.issues ?? [])].join(" · ")}`.slice(0, 1000) });
       return;
     }
     throw e;
@@ -484,7 +490,7 @@ async function scheduleAutomatically(db: Db, item: ReadyRow, settings: Editorial
     update seo_editorial_calendar set target_date = ${local.date}::date, target_time = ${local.time}::time, schedule_origin = 'automation',
       scheduled_by = null, schedule_note = null, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now()
     where id = ${item.id}`);
-  await moveTo(item.id, "scheduled", { actor: AUTOMATION, db, note: null, detail: { publishAt: when.toISOString(), ...(moved ? { movedItem: moved.id } : {}) } });
+  await moveTo(item.id, "scheduled", { actor: AUTOMATION, db, from: OPEN_STATES, note: null, detail: { publishAt: when.toISOString(), ...(moved ? { movedItem: moved.id } : {}) } });
   await audit({ id: null, label: AUTOMATION }, "seo.calendar.auto_schedule", item.id, { postId: item.post_id, publishAt: when.toISOString(), policy: "auto", ...(moved ? { movedItem: moved.id, movedTo: moved.to?.toISOString() ?? null } : {}) });
 }
 

@@ -75,8 +75,15 @@ export async function runDueJobs(
   const db = await getDb();
   const lockMs = opts.lockMs ?? JOB_LOCK_MS;
   const renewMs = opts.renewMs ?? JOB_RENEW_MS;
-  // A worker that died mid-job leaves it "running"; hand it back after its lock expires.
-  await db.execute(sql`update job set status = 'queued' where status = 'running' and locked_until < ${now.toISOString()}`);
+  // A worker that died mid-job leaves it "running"; hand it back after its lock expires. A job whose every attempt
+  // killed its worker ends failed with that reason once its attempts are used up, instead of looping forever (D-340).
+  await db.execute(sql`
+    update job set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
+      finished_at = case when attempts >= max_attempts then ${now.toISOString()}::timestamptz else finished_at end,
+      last_error = case when attempts >= max_attempts
+        then 'The worker stopped while running this job (its lock expired) on each of ' || attempts || ' attempts; queue it again once the cause is fixed.'
+        else last_error end
+    where status = 'running' and locked_until < ${now.toISOString()}`);
   const result = { done: 0, retried: 0, failed: 0 };
   for (let i = 0; i < limit; i++) {
     const job = await claimNext(db, now, lockMs, opts, opts.flowRunId ?? null);

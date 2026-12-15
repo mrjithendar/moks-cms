@@ -11,7 +11,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 await import("@/lib/seo-intel/handlers");
 const { runSeoJob, dueSlots } = await import("@/lib/seo-intel/jobs");
 const { DEFAULT_SEO_SETTINGS, saveSeoSettings } = await import("@/lib/seo-intel/settings");
-const { readSerp, monthSpend, backlinkOverview, DfsClient, DataForSeoError } = await import("@/lib/seo-intel/dataforseo");
+const { readSerp, monthSpend, backlinkOverview, DfsClient, DfsBudgetLedger, DataForSeoError } = await import("@/lib/seo-intel/dataforseo");
 const { keywordTable, parseKwParams } = await import("@/lib/seo-intel/keywords");
 
 const ENV = { SITE_URL: "https://jithendar.com", DATAFORSEO_LOGIN: "login", DATAFORSEO_PASSWORD: "pw" };
@@ -91,6 +91,47 @@ describe("DataForSEO jobs", () => {
     await db.execute(sql`insert into seo_tracked_keywords (query) values ('gitops tutorial'), ('argo cd sync waves')`);
   });
   afterEach(() => setDbForTests(undefined));
+
+  it("concurrent runs cannot both spend the same remaining budget, and a dead run's hold stops counting (D-340)", async () => {
+    const creds = { login: "l", password: "p" };
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const calls: string[] = [];
+    // Each request costs 0.01 but may cost up to 0.02 (the estimate); the month's budget is 0.035.
+    const slow = (async (url: string) => {
+      calls.push(url);
+      await gate;
+      return Response.json({ status_code: 20000, cost: 0.01, tasks: [{ status_code: 20000, cost: 0.01, result: [{}] }] });
+    }) as unknown as typeof fetch;
+    const la = new DfsBudgetLedger(db, 0.035, "a", NOW);
+    const lb = new DfsBudgetLedger(db, 0.035, "b", NOW);
+    const a = new DfsClient(creds, await la.left(), slow, la);
+    const b = new DfsClient(creds, await lb.left(), slow, lb);
+    expect(a.remaining).toBeCloseTo(0.035);
+    expect(b.remaining).toBeCloseTo(0.035);
+    const first = a.post("x", {}, 0.02);
+    const second = b.post("x", {}, 0.02);
+    await expect(second).rejects.toMatchObject({ code: "budget" });
+    open();
+    await first;
+    expect(calls).toHaveLength(1);
+    // A's hold now covers only what it really spent, so B fits again; a third run does not.
+    await b.post("x", {}, 0.02);
+    const lc = new DfsBudgetLedger(db, 0.035, "c", NOW);
+    expect(await lc.left()).toBeCloseTo(0.015);
+    await expect(new DfsClient(creds, await lc.left(), slow, lc).post("x", {}, 0.02)).rejects.toMatchObject({ code: "budget" });
+    // The spend lands on job rows; released holds stop counting, so nothing is counted twice.
+    await db.execute(sql`insert into seo_sync_jobs (job_type, trigger, status, started_at, correlation_id, detail) values ('serp_ranks', 'manual', 'succeeded', ${NOW.toISOString()}::timestamptz, 'run-ab', '{"costUsd": 0.02}'::jsonb)`);
+    await la.release(a.spent);
+    await lb.release(b.spent);
+    expect(await lc.left()).toBeCloseTo(0.015);
+    // A process that died mid-request leaves a hold; once it expires it no longer blocks the budget.
+    const dead = new DfsBudgetLedger(db, 0.035, "dead", NOW);
+    expect(await dead.reserve(0, 0.01)).toBeCloseTo(0.015);
+    expect(await lc.left()).toBeCloseTo(0.005);
+    await db.execute(sql`update dataforseo_budget_holds set expires_at = now() - interval '1 minute' where id = ${dead.id}`);
+    expect(await lc.left()).toBeCloseTo(0.015);
+  });
 
   it("skips without credentials or while switched off, and schedules nothing while off", async () => {
     await saveSeoSettings(settingsInput(), "admin");

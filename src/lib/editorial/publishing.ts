@@ -4,7 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
 import { updatePost } from "../posts";
-import { AUTOMATION, automationActor, MAX_PUBLISH_ATTEMPTS, moveTo, publishBackoffMs } from "./pipeline";
+import { AUTOMATION, automationActor, MAX_PUBLISH_ATTEMPTS, moveTo, OPEN_STATES, publishBackoffMs } from "./pipeline";
 
 /**
  * The calendar side of the publish tick (posts.ts publishDuePosts). Which due posts are calendar posts, what happens to
@@ -62,6 +62,6 @@ export async function calendarPublishFailed(item: DueCalendarItem, error: unknow
     update seo_editorial_calendar set publish_attempts = ${attempts}, next_publish_at = null, last_publish_error = ${message},
       schedule_origin = case when schedule_origin = 'automation' then null else schedule_origin end
     where id = ${item.id}`);
-  await moveTo(item.id, "publish_failed", { actor: AUTOMATION, db, note: `Publishing failed ${attempts} times: ${message}`.slice(0, 1000) });
+  await moveTo(item.id, "publish_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `Publishing failed ${attempts} times: ${message}`.slice(0, 1000) });
   await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_failed", item.id, { postId: item.postId, attempts, error: message });
 }

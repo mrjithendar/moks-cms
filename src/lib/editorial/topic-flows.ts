@@ -580,9 +580,17 @@ export async function editTopic(id: string, input: { title: string; description:
 
 // --- Scheduling -----------------------------------------------------------------------------------------------------
 
+/** D-340: a topic whose scheduling failed waits this long before it is tried again, doubling with each failure in a row. */
+export const SCHEDULE_RETRY_BASE_MINUTES = 15;
+export const SCHEDULE_RETRY_MAX_MINUTES = 24 * 60;
+export const scheduleRetryMinutes = (failures: number) => Math.min(SCHEDULE_RETRY_MAX_MINUTES, SCHEDULE_RETRY_BASE_MINUTES * 2 ** Math.max(0, failures - 1));
+
 function schedulable(now: Date) {
   const lease = new Date(now.getTime() - SCHEDULE_LEASE_MINUTES * 60_000).toISOString();
-  return sql`t.status = 'new' and t.validation_status = 'valid' and t.calendar_id is null and (t.schedule_claimed_by is null or t.schedule_claimed_at < ${lease}::timestamptz)`;
+  // D-340: a topic that failed to schedule waits out its back-off, so it never keeps the other valid topics off the
+  // calendar run after run (with one topic per run, the top-ranked one failing every time used to block them all).
+  return sql`t.status = 'new' and t.validation_status = 'valid' and t.calendar_id is null and (t.schedule_claimed_by is null or t.schedule_claimed_at < ${lease}::timestamptz)
+    and (t.schedule_retry_at is null or t.schedule_retry_at <= ${now.toISOString()}::timestamptz)`;
 }
 
 /**
@@ -814,7 +822,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         if (!calendarId) throw new Error("the calendar entry could not be created");
         await tx.execute(sql`
           update seo_topic_candidates set status = 'scheduled', calendar_id = ${calendarId}, scheduled_for = ${slot.toISOString()}::timestamptz, planned_at = now(), decided_at = now(),
-            selected_by = 'schedule_topic_flow', schedule_claimed_by = null, schedule_claimed_at = null, updated_at = now()
+            selected_by = 'schedule_topic_flow', schedule_claimed_by = null, schedule_claimed_at = null, schedule_failures = 0, schedule_retry_at = null, schedule_error = null, updated_at = now()
           where id = ${id}`);
         return { slot, calendarId, targetDate, targetTime } as const;
       });
@@ -826,9 +834,23 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
       }
     } catch (err) {
-      await release(id).catch(() => {});
-      log.warn("topic not scheduled", { operation: "editorial_schedule", err });
-      noSlot.push({ candidateId: id, reason: `Not scheduled: ${(err as Error).message}`.slice(0, 300) });
+      // A database error's own words, not the failed statement and its parameters (Drizzle wraps it as the cause).
+      const e = err as { message?: string; cause?: { message?: string } };
+      const message = `Not scheduled: ${e.cause?.message ?? e.message ?? String(err)}`.slice(0, 300);
+      // D-340: the failure is recorded with a back-off (the claim released in the same statement), so the next run
+      // takes the next valid topic instead of failing on this one again; the topic keeps the reason.
+      const [f] = await db
+        .execute(sql`
+          update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null, schedule_failures = schedule_failures + 1, schedule_error = ${message},
+            schedule_retry_at = ${now.toISOString()}::timestamptz + make_interval(mins => least(${SCHEDULE_RETRY_MAX_MINUTES}, ${SCHEDULE_RETRY_BASE_MINUTES} * power(2, schedule_failures)::int)), updated_at = now()
+          where id = ${id} and schedule_claimed_by = ${runId} returning schedule_failures`)
+        .then((x) => rowsOf<{ schedule_failures: number }>(x))
+        .catch(async () => {
+          await release(id).catch(() => {});
+          return [];
+        });
+      log.warn("topic not scheduled; it is tried again after a back-off", { operation: "editorial_schedule", outcome: "failed", failures: f?.schedule_failures ?? null, err });
+      noSlot.push({ candidateId: id, reason: message });
     }
   }
   log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });

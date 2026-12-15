@@ -72,6 +72,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     # Calendar publication (D-181): publish_flow's calendar mode
     await web.claim_publication(UUID, UUID)
     await web.publish_publication(UUID)
+    await web.publish_publication(UUID, "run-1")  # D-340: the run that holds the claim
     await web.verify_publication(UUID, 1, False)
     await web.reconcile_drafts(2100)  # the sweep's drafts left generating without a run
     await web.reject_draft(UUID, "r", "admin")

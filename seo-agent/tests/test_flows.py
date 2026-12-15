@@ -245,6 +245,25 @@ async def test_publish_flow_retries_a_lost_publish_and_gets_the_same_result(llm,
     assert done["outputs"]["outcome"] == "published" and web.published == [f"publication:{PUB}"]
 
 
+async def test_publish_flow_recovers_a_claim_whose_answer_was_lost(llm, web) -> None:
+    # D-340: the claim went through but its answer was lost; the retried claim from the same run is told it holds it.
+    web.lose_claim_response = 1
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB)
+    done = await c.runner.wait((await publication.start(c.runner, PUB))["run_id"], 30)
+    assert done["outputs"]["outcome"] == "published" and web.published == [f"publication:{PUB}"]
+    assert [x[0] for x in web.calls].count("claim_publication") == 2
+
+
+async def test_publish_flow_cannot_publish_an_attempt_another_run_holds(llm, web) -> None:
+    # D-340: an attempt claimed by another run is refused to this one, and nothing is published.
+    c = container(llm, web, FakeOptimizationCrew())
+    web.add_publication(PUB, status="claimed")
+    web.publications[PUB]["run"] = "another-run"
+    done = await c.runner.wait((await publication.start(c.runner, PUB))["run_id"], 30)
+    assert done["outputs"]["outcome"] == "publish_refused" and web.published == []
+
+
 async def test_a_failed_live_check_ends_the_calendar_run_failed_and_alerts(llm, web) -> None:
     web.verify_states = ["failed", "failed", "failed"]
     c = container(llm, web, FakeOptimizationCrew())

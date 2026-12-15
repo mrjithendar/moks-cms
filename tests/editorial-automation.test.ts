@@ -172,6 +172,18 @@ describe("editorial pipeline", () => {
     expect(events.map((e) => e.state)).toEqual(["content_validated", "images_generated", "article_drafted", "calendar_created"]);
   });
 
+  it("an automated step that finishes late never moves a cancelled or published item back (D-340)", async () => {
+    const { id } = await draftedItem();
+    await pipeline.moveTo(id, "cancelled", { actor: "test", note: "Cancelled by a person." });
+    // A late draft hand-off or image/validation step only moves items that are still open.
+    expect(await pipeline.moveTo(id, "article_drafted", { actor: "seo-agent", from: pipeline.OPEN_STATES })).toBe(false);
+    await pipeline.editorialTick(NOW);
+    expect((await state(id)).pipeline_state).toBe("cancelled");
+    expect(pipeline.OPEN_STATES).not.toContain("published");
+    expect(pipeline.OPEN_STATES).not.toContain("cancelled");
+    expect(pipeline.OPEN_STATES).toContain("scheduled");
+  });
+
   it("waits for running image jobs, and reports a failed cover", async () => {
     const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00", withCover: false });
     await db.execute(sql`insert into media_generation_job (kind, status, purpose, title, prompt, post_id, request, brief) values ('image', 'running', 'featured', 'Cover', 'x', ${postId}, '{}'::jsonb, '{}'::jsonb)`);

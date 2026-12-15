@@ -158,6 +158,7 @@ def _cast(k: str) -> str:
 class RunStore(Protocol):
     async def create(self, row: dict[str, Any]) -> dict[str, Any]: ...
     async def update(self, run_id: str, **fields: Any) -> None: ...
+    async def finish(self, run_id: str, **fields: Any) -> bool: ...
     async def get(self, run_id: str) -> dict[str, Any] | None: ...
     async def list_runs(self, *, flow: str | None = None, status: str | None = None, draft_id: str | None = None, limit: int = 20, before: str | None = None) -> list[dict[str, Any]]: ...
     async def count_status(self, status: str) -> int: ...
@@ -243,6 +244,18 @@ class PgRunStore:
         sets = ", ".join(f"{k} = %({k})s" + _cast(k) for k in f)
         async with self.pool.connection() as c:
             await c.execute(f"update seo_flow_runs set {sets}, updated_at = now() where run_id = %(run_id)s", {"run_id": run_id, **f})  # noqa: S608
+
+    async def finish(self, run_id: str, **fields: Any) -> bool:
+        """Records a run's end only while it is still going (D-340): a run another agent cancelled or ended keeps that
+        end, so a late finish can neither overwrite a cancel nor end a run twice. False when it had ended already."""
+        f = await self._fields(fields)
+        sets = ", ".join(f"{k} = %({k})s" + _cast(k) for k in f)
+        async with self.pool.connection() as c:
+            cur = await c.execute(
+                f"update seo_flow_runs set {sets}, updated_at = now() where run_id = %(run_id)s and status in ('queued', 'running', 'retrying') returning run_id",  # noqa: S608
+                {"run_id": run_id, **f},
+            )
+            return await cur.fetchone() is not None
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         async with self.pool.connection() as c:
@@ -434,6 +447,13 @@ class MemoryRunStore:
         if run_id in self.rows:
             self.rows[run_id].update({k: (_jsonable(v) if k in _JSON else v) for k, v in fields.items() if k in _COLS})
             self.rows[run_id]["updated_at"] = self.clock()
+
+    async def finish(self, run_id: str, **fields: Any) -> bool:
+        r = self.rows.get(run_id)
+        if r is None or r["status"] not in ACTIVE:
+            return False
+        await self.update(run_id, **fields)
+        return True
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         return self.rows.get(run_id)
@@ -1202,7 +1222,17 @@ class FlowRunner:
         wants = engine and self._wants_events(flow, status)
         if wants:
             fields["events_pending"] = True  # in the same UPDATE as the end (app/workflows/events.py)
-        await self.store.update(run_id, **fields)
+        if not await self.store.finish(run_id, **fields):
+            # Cancelled or ended by another agent meanwhile (D-340): that end stands and was counted there.
+            ended = str((await self.store.get(run_id) or {}).get("status") or "")
+            log.info(
+                f"Run had already ended {ended.replace('_', ' ') or 'elsewhere'}; this {status.replace('_', ' ')} end was not recorded",
+                extra={"event": "flow_end_superseded", "flow": flow, "run_id": run_id, "status": status, "recorded_status": ended or None},
+            )
+            history = getattr(self.deps, "history", None)
+            if history is not None and ended:
+                await history.run_finished(run_id, ended)
+            return
         metrics.FLOW_RUNS.labels(flow=metrics.flow_label(flow), status=status).inc()
         outcome = (st or {}).get("outcome")
         tokens, cost = fields.get("tokens", 0), round(float(fields.get("cost_usd", 0.0)), 6)
@@ -1264,13 +1294,9 @@ class FlowRunner:
                 waiting = True
                 slot = await asyncio.wait_for(self._acquire_slot(spec.name, wf.max_concurrent), limit)
                 waiting = False
-            if not claim:
-                fields: dict[str, Any] = {"status": "running"}
-                if await self._engine():
-                    now = datetime.now(UTC)
-                    fields.update(running_at=now, claimed_at=now)
-                await self.store.update(run_id, **fields)
-            elif not await self.store.claim(run_id):
+            # Queued → running only while still queued (D-340): a run cancelled while it waited for its lock or slot
+            # stays cancelled instead of starting anyway.
+            if not await self.store.claim(run_id):
                 return  # cancelled (or claimed) since it was read
             self._attempt_started[run_id] = datetime.now(UTC)
             CURRENT_RUN_ID.set(run_id)  # this task's context only; CrewAI's step tasks inherit it
