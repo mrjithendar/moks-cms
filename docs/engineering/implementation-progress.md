@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-15 20:20 UTC.
+Last updated: 2026-12-15 20:30 UTC.
 
 ## Summary
 
@@ -30,7 +30,7 @@ Last updated: 2026-12-15 20:20 UTC.
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
 | 02 | Editorial workflow reliability | In progress | #574, #577, #578 |
-| 03 | Unified editorial calendar | In progress | None yet |
+| 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
 | 06 | Intelligent editorial scheduling | Not started | None |
@@ -142,13 +142,18 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   planner, unified list, expandable details, discovery activity, performance); Editorial Settings as a full-width
   page; redirects from old addresses; no tabs, no secondary sidebar, no nested Calendar navigation; screenshots from
   375 to 1920 px.
-- **Completed requirements:** None merged yet.
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** #580 (merged 20:21 UTC): one Calendar entry with nothing under it; Review queue,
+  Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
+  the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
+  addresses, with their query (from the PR description; not yet checked in production).
+- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run (the PR says neither was
+  run: no browser in its workspace).
+- **Related PR numbers:** #580
+- **Commit SHA:** 7f480909
+- **Tests executed:** Recorded in #580: full Vitest run, `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint,
+  build.
+- **CI status:** #580's PR checks passed (runs 49636470106, 49636469828).
+- **Deployment status:** Release run 49638410344 in progress at 20:30 UTC.
 - **Production verification:** None
 - **Remaining risks:** Admin menu files are also changed by UI work in another channel; conflicts to resolve at merge.
 - **Owner decisions required:** None recorded
