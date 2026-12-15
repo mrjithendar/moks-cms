@@ -2,7 +2,7 @@ import Link from "@/components/admin/AdminLink";
 import { Card, Table, td, th } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { RunStatusIcon } from "@/components/crewai/RunStatusIcon";
-import { NewScheduleButton, ScheduleRowActions, type FlowOption } from "@/components/crewai/ScheduleControls";
+import { NewScheduleButton, ScheduleRow, type FlowOption } from "@/components/crewai/ScheduleControls";
 import { agentFlows } from "@/lib/crewai/catalogue";
 import { flowInfo, SCHEDULABLE_FLOWS } from "@/lib/crewai/flows";
 import { describeCron, hasSchedules, listSchedules, type Schedule } from "@/lib/crewai/schedules";
@@ -56,7 +56,7 @@ export async function FlowSchedules({ flow }: { flow?: string | null }) {
       {/* Only the Schedule column wraps; the others stay on one line so a row is as tall as its description. */}
       <Table head={<tr><th className={th}>Schedule</th><th className={th}>When</th><th className={th}>Next</th><th className={th}>Last</th><th className={th}><span className="sr-only">Actions</span></th></tr>}>
         {shown.map((s) => (
-          <tr key={s.id} className={s.enabled ? "" : "opacity-70"}>
+          <ScheduleRow key={s.id} className={s.enabled ? "" : "opacity-70"} schedule={{ id: s.id, name: s.name, flow: s.flow, description: s.description, cron: s.cron, timezone: s.timezone, inputs: s.inputs, enabled: s.enabled, builtin: s.builtin, defaults: s.defaults }} flows={flows} agentOn={Boolean(agent)} site={site}>
             <td className={`${td} min-w-56`}>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-fg">{s.name}</span>
@@ -75,10 +75,7 @@ export async function FlowSchedules({ flow }: { flow?: string | null }) {
             </td>
             <td className={`${td} whitespace-nowrap`}>{s.nextAt ? <Ago iso={s.nextAt} /> : <span className="text-xs text-fg-subtle">{s.enabled ? "—" : "paused"}</span>}</td>
             <td className={td}><Last s={s} /></td>
-            <td className={`${td} w-px text-right`}>
-              <ScheduleRowActions schedule={{ id: s.id, name: s.name, flow: s.flow, description: s.description, cron: s.cron, timezone: s.timezone, inputs: s.inputs, enabled: s.enabled, builtin: s.builtin, defaults: s.defaults }} flows={flows} agentOn={Boolean(agent)} site={site} />
-            </td>
-          </tr>
+          </ScheduleRow>
         ))}
       </Table>
         </>

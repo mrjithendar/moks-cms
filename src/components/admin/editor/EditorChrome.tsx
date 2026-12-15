@@ -58,6 +58,19 @@ export function Panel({ title, open = false, children }: { title: string; open?:
   );
 }
 
+/**
+ * One part of a grouped settings panel (the post editor's Publishing, SEO, Media and Advanced, D-332): a small heading
+ * over its fields, a line between parts.
+ */
+export function PanelPart({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-4 border-t border-line pt-4 first:border-t-0 first:pt-0">
+      <h3 className="text-sm font-semibold text-fg-muted">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
 export type SaveState =
   | { kind: "saved"; at?: string; message?: string }
   | { kind: "saving" }

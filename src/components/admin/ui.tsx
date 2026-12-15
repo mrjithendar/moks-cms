@@ -2,31 +2,49 @@ import Link from "@/components/admin/AdminLink";
 import type { HTMLAttributes, ReactNode } from "react";
 
 /**
- * The top of an admin page: its name, one or two sentences on what it is for, and its main actions (beside the name
- * from `lg`, below it on tablets and phones, where the admin menu takes the room; they wrap onto more lines rather
- * than push the page sideways). `breadcrumbs`: the pages above this one (Settings / Users & access), drawn above the
- * name; they wrap, never widen the page.
+ * The pages above this one, as every admin page draws them (D-332: one style; some pages drew their own before):
+ * small links, each followed by a slash, that wrap rather than widen the page.
  */
-export function AdminHeader({ title, description, actions, breadcrumbs }: { title: string; description?: ReactNode; actions?: ReactNode; breadcrumbs?: { href: string; label: string }[] }) {
+export function Breadcrumbs({ items, className = "mb-1.5" }: { items: { href: string; label: string }[]; className?: string }) {
+  if (items.length === 0) return null;
+  return (
+    <nav aria-label="Breadcrumb" className={className}>
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-fg-muted">
+        {items.map((b) => (
+          <li key={b.href} className="flex min-w-0 items-center gap-1.5">
+            <Link href={b.href} className="inline-flex min-h-8 items-center font-medium hover:text-fg hover:underline">
+              {b.label}
+            </Link>
+            <span aria-hidden="true" className="text-fg-subtle">/</span>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+/**
+ * The top of an admin page: its name, one sentence on what it is for, and its main actions (beside the name from `lg`,
+ * below it on tablets and phones, where the admin menu takes the room; they wrap onto more lines rather than push the
+ * page sideways). `breadcrumbs`: the pages above this one (Settings / Users & access), drawn above the name.
+ * `about` (D-332): what a reader needs only once, such as how the page works, the settings behind it, limits in effect
+ * or a migration it needs, folded under a "How this works" line so the description stays one sentence.
+ */
+export function AdminHeader({ title, description, actions, breadcrumbs, about }: { title: string; description?: ReactNode; actions?: ReactNode; breadcrumbs?: { href: string; label: string }[]; about?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-line pb-4 sm:mb-8 sm:gap-4 sm:pb-6 lg:flex-row lg:items-end lg:justify-between">
       <div className="min-w-0">
-        {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="mb-1.5">
-            <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-fg-subtle">
-              {breadcrumbs.map((b) => (
-                <li key={b.href} className="flex min-w-0 items-center gap-1.5">
-                  <Link href={b.href} className="font-medium hover:text-fg hover:underline">
-                    {b.label}
-                  </Link>
-                  <span aria-hidden="true">/</span>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        )}
+        {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
         <h1 className="text-2xl font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{title}</h1>
         {description && <p className="mt-1.5 max-w-2xl text-[0.9375rem] leading-6 text-fg-muted">{description}</p>}
+        {about && (
+          <details className="group mt-2 max-w-3xl text-sm text-fg-muted">
+            <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 font-medium text-accent-text hover:underline">
+              How this works <span aria-hidden="true" className="transition-transform group-open:rotate-180">⌄</span>
+            </summary>
+            <div className="mt-1.5 space-y-2 leading-6">{about}</div>
+          </details>
+        )}
       </div>
       {actions && <div className="flex min-w-0 flex-wrap gap-2 lg:justify-end">{actions}</div>}
     </div>

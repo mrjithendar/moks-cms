@@ -107,7 +107,8 @@ describe("one session lookup per request", () => {
 
 describe("long admin lists do not preload a page per row", () => {
   it.each([
-    ["src/app/admin/posts/BulkPosts.tsx", 2],
+    ["src/app/admin/posts/BulkPosts.tsx", 1], // a row's Edit is in RowActions since D-332
+    ["src/components/admin/RowActions.tsx", 1],
     ["src/app/admin/posts/page.tsx", 2], // the status tabs are menu entries since D-322
     ["src/app/admin/(growth)/calendar/page.tsx", 4],
     ["src/components/editorial/workspace/WeeklyPlanner.tsx", 4],

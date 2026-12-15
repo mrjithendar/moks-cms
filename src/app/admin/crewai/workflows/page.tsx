@@ -1,4 +1,3 @@
-import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { WorkflowBoard } from "@/components/crewai/WorkflowBoard";
 import { workflowBoard } from "@/lib/editorial/workflows";
@@ -15,10 +14,8 @@ export default async function WorkflowsPage() {
   const board = await workflowBoard();
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-        <Link href="/admin/crewai/flows" className="hover:underline">Flows</Link>
-      </nav>
       <AdminHeader
+        breadcrumbs={[{ href: "/admin/crewai/flows", label: "Flows" }]}
         title="Editorial workflows"
         description="From topic discovery to publication and performance: when each last ran and how it went, when it runs next, and what failed. Run, retry or cancel here; open a run for its steps, logs and agents."
       />

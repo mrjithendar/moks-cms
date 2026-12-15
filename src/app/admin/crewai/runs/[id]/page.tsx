@@ -1,7 +1,7 @@
 import Link from "@/components/admin/AdminLink";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { Card, Table, td, th } from "@/components/admin/ui";
+import { Breadcrumbs, Card, Table, td, th } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { AutoRefresh } from "@/components/crewai/AutoRefresh";
 import { ContentRunPanel } from "@/components/crewai/ContentRunPanel";
@@ -156,9 +156,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
     // An old content flow run whose flow run is gone: what the content run kept, with its own log.
     return (
       <>
-        <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-          <Link href="/admin/crewai/runs" className="hover:underline">Runs</Link>
-        </nav>
+        <Breadcrumbs items={[{ href: "/admin/crewai/runs", label: "Runs" }]} className="mb-3" />
         <h1 className="mb-4 flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight text-fg"><RunStatusIcon status={String(content.run.status)} size={24} />{String(content.run.job_name ?? "Content flow run")}</h1>
         <p className="mb-6 text-sm text-fg-muted">Started <LocalTime iso={String(content.run.started_at)} /> · {String(content.run.trigger)}. The flow run of this content run is no longer kept.</p>
         <ContentRunPanel id={id} detail={content} logs={await contentRunLogs(id, 0)} />
@@ -180,11 +178,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
   return (
     <>
       <AutoRefresh active={live} seconds={5} />
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-        <Link href="/admin/crewai/runs" className="hover:underline">Runs</Link>
-        <span className="mx-1.5 text-fg-subtle">/</span>
-        {contentId && contentName ? <Link href={`/admin/crewai/runs?content=${contentId}`} className="hover:underline">{contentName}</Link> : <Link href={`/admin/crewai/runs?flow=${run.flow}`} className="hover:underline">{info.label}</Link>}
-      </nav>
+      <Breadcrumbs items={[{ href: "/admin/crewai/runs", label: "Runs" }, contentId && contentName ? { href: `/admin/crewai/runs?content=${contentId}`, label: contentName } : { href: `/admin/crewai/runs?flow=${run.flow}`, label: info.label }]} className="mb-3" />
       <header className="mb-6 flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-semibold tracking-tight text-fg">

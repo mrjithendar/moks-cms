@@ -32,12 +32,7 @@ export default async function ContentFlowPage({ params }: { params: Promise<{ id
     : { name: "", description: "", enabled: false, cron: "0 7 * * *", timezone: siteTimeZone, mode: "single_stories", writing_profile_key: "news-default", image_profile_key: "cover-template", review_priority: 50, config: jobConfigSchema.parse({}) as unknown as JobForm["config"] };
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-        <Link href="/admin/crewai/flows" className="hover:underline">Flows</Link>
-        <span className="mx-1.5 text-fg-subtle">/</span>
-        <Link href="/admin/crewai/flows?kind=content" className="hover:underline">Content flows</Link>
-      </nav>
-      <AdminHeader title={job ? job.name : "New content flow"} description={job ? <>Content flow, version {job.version}. Every save creates a new version; runs record the version they used. <Link href={`/admin/crewai/runs?content=${job.id}`} className="underline">Runs of this flow</Link></> : "A content flow finds stories or ideas in your content sources, ranks them and drafts for your review. Start it disabled, try a dry run, then enable it."} />
+      <AdminHeader breadcrumbs={[{ href: "/admin/crewai/flows", label: "Flows" }, { href: "/admin/crewai/flows?kind=content", label: "Content flows" }]} title={job ? job.name : "New content flow"} description={job ? <>Content flow, version {job.version}. Every save creates a new version; runs record the version they used. <Link href={`/admin/crewai/runs?content=${job.id}`} className="underline">Runs of this flow</Link></> : "A content flow finds stories or ideas in your content sources, ranks them and drafts for your review. Start it disabled, try a dry run, then enable it."} />
       <JobEditor
         id={job?.id ?? null}
         initial={initial}

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input, Textarea } from "@/components/ui/form";
 import { POLICY_LABELS, PUBLISHING_POLICIES, type EditorialSettings, type PublishingPolicy } from "@/lib/editorial/policy";
 
 const POLICY_HELP: Record<PublishingPolicy, string> = {
@@ -219,9 +220,7 @@ export function EditorialPublishingCard({ initial, timeZone, part }: { initial: 
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : part === "schedule" ? "Save slots and limits" : part === "policy" ? "Save publishing policy" : "Save publishing settings"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : part === "schedule" ? "Save slots and limits" : part === "policy" ? "Save publishing policy" : "Save publishing settings"} what="publishing" busy={busy} />
     </form>
   );
 }

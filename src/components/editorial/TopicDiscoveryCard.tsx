@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, StatusPill } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
-import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input, Textarea } from "@/components/ui/form";
 import { DISCOVERY_SOURCE_LABELS, DISCOVERY_SOURCES, X_ENDPOINTS, X_ENDPOINT_LABELS, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XCapabilityState } from "@/lib/editorial/discovery-policy";
 
 const STATE_LABEL: Record<XCapabilityState, string> = {
@@ -196,9 +197,7 @@ export function TopicDiscoveryCard({ initial, capabilities, xTokenSet, timeZone,
             ) : null}
           </Alert>
         )}
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save topic discovery"}
-        </Button>
+        <SaveBar label={busy ? "Saving…" : "Save topic discovery"} what="topic discovery" busy={busy} />
       </form>
 
       <Card>

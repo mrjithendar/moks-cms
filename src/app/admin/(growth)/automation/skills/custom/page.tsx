@@ -1,4 +1,3 @@
-import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { SkillsManager } from "@/components/seo/SkillsManager";
 import { CREW_AGENTS, CREWS, LIMITS, listSkills, SKILL_TAGS, specCrewAgents } from "@/lib/seo-agent/skills";
@@ -17,10 +16,8 @@ export default async function YourSkillsPage() {
   const agents = [...CREW_AGENTS, ...spec.flatMap((c) => c.agents.map((a) => ({ key: a.key, crew: c.crew, label: a.label })))];
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-        <Link href="/admin/automation/skills" className="hover:underline">Skills</Link>
-      </nav>
       <AdminHeader
+        breadcrumbs={[{ href: "/admin/automation/skills", label: "Skills" }]}
         title="Your skills"
         description="Writing and checking guidance the crews load into each agent's instructions. Default skills ship with the site: edit, disable or reset them. Add your own for any agent. Tags choose when a skill applies, from the signals each run already has (the ML intent model and query clusters, Search Console, Google Analytics, the news classifier); a skill without tags applies to every run of its agents. Changes apply from the next run."
       />

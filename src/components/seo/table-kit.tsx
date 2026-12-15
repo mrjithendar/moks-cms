@@ -149,12 +149,12 @@ export function FilterChips({ labels }: { labels: Record<string, string> }) {
     <ul aria-label="Active filters" className="mb-3 flex flex-wrap gap-2">
       {active.map(([k]) => (
         <li key={k}>
-          <Link href={without(k)} className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-surface-muted px-3 text-xs text-fg hover:border-line-strong">
+          <Link href={without(k)} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-line bg-surface-muted px-3.5 text-sm text-fg hover:border-line-strong">
             {labels[k]} <span aria-hidden="true">✕</span><span className="sr-only"> remove filter</span>
           </Link>
         </li>
       ))}
-      <li><Link href={pathname + (sp.get("view") ? `?view=${sp.get("view")}` : "")} className="inline-flex min-h-8 items-center px-2 text-xs text-fg-muted underline">Clear all</Link></li>
+      <li><Link href={pathname + (sp.get("view") ? `?view=${sp.get("view")}` : "")} className="inline-flex min-h-10 items-center px-2 text-sm text-fg-muted underline">Clear all</Link></li>
     </ul>
   );
 }

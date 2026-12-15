@@ -34,13 +34,33 @@ export function SourcesManager({ sources, suggestions }: { sources: SourceRow[];
     const { id, ...body } = s;
     return run(() => api(id ? `/api/admin/news/sources/${id}` : "/api/admin/news/sources", id ? "PUT" : "POST", { ...body, terms_note: body.terms_note || null }), "Saved.").then(() => setEdit(null));
   };
+  // The form opens in place (D-332): a new source's under Add source, a source's own inside its card.
+  const editForm = (e: typeof blank & { id?: string }) => (
+    <section aria-labelledby={`edit-${e.id ?? "new"}`} className="mt-3 space-y-4 rounded-xl border border-line bg-surface-muted p-4">
+      <h2 id={`edit-${e.id ?? "new"}`} className="text-sm font-semibold">{e.id ? "Edit source" : "New source"}</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Name"><Input value={e.name} onChange={(x) => setEdit({ ...e, name: x.target.value })} /></Field>
+        <Field label="Type" hint="Prefer RSS/Atom or an official API. html_allowlisted reads one page and is for pages without a feed.">
+          <Select value={e.type} onChange={(x) => setEdit({ ...e, type: x.target.value })}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
+        </Field>
+        <Field label="URL (https)"><Input value={e.url} onChange={(x) => setEdit({ ...e, url: x.target.value })} /></Field>
+        <Field label="Topic hints"><Input value={e.topic_hints.join(", ")} onChange={(x) => setEdit({ ...e, topic_hints: x.target.value.split(",").map((y) => y.trim()).filter(Boolean) })} /></Field>
+        <Field label="Credibility (0–1)"><Input type="number" min={0} max={1} step={0.05} value={e.credibility} onChange={(x) => setEdit({ ...e, credibility: Number(x.target.value) })} /></Field>
+        <Field label="Fetch interval (minutes)"><Input type="number" min={5} max={10080} value={e.fetch_interval_minutes} onChange={(x) => setEdit({ ...e, fetch_interval_minutes: Number(x.target.value) })} /></Field>
+      </div>
+      <Field label="Terms / licence note" hint="What the source's terms allow (docs/news/SOURCES.md). Paywalled hosts are refused."><Textarea rows={2} value={e.terms_note} onChange={(x) => setEdit({ ...e, terms_note: x.target.value })} /></Field>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={e.enabled} onChange={(x) => setEdit({ ...e, enabled: x.target.checked })} /> Enabled</label>
+      <div className="flex gap-2"><Button disabled={busy} onClick={() => save(e)}>Save</Button><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
+    </section>
+  );
   const toBody = (s: SourceRow) => ({ id: s.id, name: s.name, type: s.type, url: s.url, topic_hints: s.topic_hints, credibility: s.credibility, fetch_interval_minutes: s.fetch_interval_minutes, enabled: s.enabled, terms_note: s.terms_note ?? "" });
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setEdit({ ...blank })}>Add source</Button>
+        <Button aria-expanded={Boolean(edit && !edit.id)} onClick={() => setEdit(edit && !edit.id ? null : { ...blank })}>Add source</Button>
         <Button variant="secondary" disabled={busy} onClick={() => run(() => api("/api/admin/news/sources", "POST", { action: "import_starters" }), "Starter sources imported (disabled). Review each one's terms, then enable it.")}>Import starter sources</Button>
       </div>
+      {edit && !edit.id && editForm(edit)}
       {msg && <Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert>}
       {suggestions.length > 0 && (
         <section aria-labelledby="sugg" className="rounded-xl border border-line p-4">
@@ -59,30 +79,12 @@ export function SourcesManager({ sources, suggestions }: { sources: SourceRow[];
           </ul>
         </section>
       )}
-      {edit && (
-        <section aria-labelledby="edit" className="space-y-4 rounded-xl border border-line p-4">
-          <h2 id="edit" className="text-sm font-semibold">{edit.id ? "Edit source" : "New source"}</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-            <Field label="Type" hint="Prefer RSS/Atom or an official API. html_allowlisted reads one page and is for pages without a feed.">
-              <Select value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
-            </Field>
-            <Field label="URL (https)"><Input value={edit.url} onChange={(e) => setEdit({ ...edit, url: e.target.value })} /></Field>
-            <Field label="Topic hints"><Input value={edit.topic_hints.join(", ")} onChange={(e) => setEdit({ ...edit, topic_hints: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} /></Field>
-            <Field label="Credibility (0–1)"><Input type="number" min={0} max={1} step={0.05} value={edit.credibility} onChange={(e) => setEdit({ ...edit, credibility: Number(e.target.value) })} /></Field>
-            <Field label="Fetch interval (minutes)"><Input type="number" min={5} max={10080} value={edit.fetch_interval_minutes} onChange={(e) => setEdit({ ...edit, fetch_interval_minutes: Number(e.target.value) })} /></Field>
-          </div>
-          <Field label="Terms / licence note" hint="What the source's terms allow (docs/news/SOURCES.md). Paywalled hosts are refused."><Textarea rows={2} value={edit.terms_note} onChange={(e) => setEdit({ ...edit, terms_note: e.target.value })} /></Field>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.enabled} onChange={(e) => setEdit({ ...edit, enabled: e.target.checked })} /> Enabled</label>
-          <div className="flex gap-2"><Button disabled={busy} onClick={() => save(edit)}>Save</Button><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
-        </section>
-      )}
       <ul className="grid gap-3 lg:grid-cols-2">
         {sources.map((s) => {
           const errRate = s.fetch_count ? s.error_count / s.fetch_count : 0;
           const failing = s.consecutive_errors > 0;
           return (
-            <li key={s.id} className={`rounded-xl border p-4 text-sm ${failing ? "border-red-300 dark:border-red-500/40" : "border-line"}`}>
+            <li key={s.id} className={`rounded-xl border p-4 text-sm ${failing ? "border-danger-line" : "border-line"} ${edit?.id === s.id ? "lg:col-span-2" : ""}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold text-fg">{s.name} {!s.enabled && <span className="text-xs font-normal text-fg-subtle">(disabled)</span>}</p>
@@ -100,11 +102,12 @@ export function SourcesManager({ sources, suggestions }: { sources: SourceRow[];
               </dl>
               {s.last_status && s.last_status !== "ok" && <p className={`mt-2 text-xs ${failing ? "text-red-700 dark:text-red-300" : "text-fg-subtle"} [overflow-wrap:anywhere]`}>{s.last_status}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setEdit(toBody(s))}>Edit</Button>
+                <Button size="sm" variant="secondary" aria-expanded={edit?.id === s.id} onClick={() => setEdit(edit?.id === s.id ? null : toBody(s))}>Edit</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => api(`/api/admin/news/sources/${s.id}`, "POST"), "Fetch started; see Run history.")}>Test now</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ ...toBody(s), enabled: !s.enabled })}>{s.enabled ? "Disable" : "Enable"}</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => window.confirm(`Delete ${s.name}?`) && run(() => api(`/api/admin/news/sources/${s.id}`, "DELETE"), "Deleted.")}>Delete</Button>
               </div>
+              {edit?.id === s.id && editForm(edit)}
             </li>
           );
         })}

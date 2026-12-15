@@ -11,11 +11,11 @@ import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import { ReadinessChecklist, type ChecklistData } from "@/components/editorial/ReadinessChecklist";
 import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
-import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
+import { autoHideClass, editorBarOffset, Panel, PanelPart, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { PublishChecklistDialog, SeoAnalysisPanel } from "@/components/admin/editor/SeoAnalysis";
 import { useLiveAnalysis } from "@/components/admin/editor/useLiveAnalysis";
-import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Alert, Button, buttonClass, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import { isoToIstInput, istInputToIso } from "@/lib/ist";
 import { sourcesToText, textToSources } from "@/lib/source-lines";
@@ -109,7 +109,6 @@ export function PostEditor({
   const [recovery, setRecovery] = useState<Autosaved>(() => (autosaved && !same(autosaved.value, initial) ? autosaved : null));
   const [localDismissed, setLocalDismissed] = useState(false);
   const [openedAt] = useState(() => Date.now());
-  const [sidebar, setSidebar] = useState(false);
   const [focus, setFocus] = useState(false);
   const [preview, setPreview] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
@@ -295,7 +294,7 @@ export function PostEditor({
               void commit(primaryIntent);
             }} disabled={state.kind === "saving" || (primaryIntent === "publish" && Boolean(readiness?.blockedForEditor))}>{primary}</Button>
           </span>
-          <Button type="button" variant="ghost" onClick={() => setSidebar((s) => !s)} aria-expanded={sidebar} aria-controls="post-settings" className="xl:hidden">Settings</Button>
+          {!focus && <a href="#post-settings" className={`${buttonClass("ghost")} xl:hidden`}>Settings ↓</a>}
         </div>
       </div>
 
@@ -361,182 +360,181 @@ export function PostEditor({
           <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
         </div>
 
+        {/* Below xl the settings follow the body in the page (an overlay until D-332), in four groups instead of eleven boxes. */}
         <aside id="post-settings" aria-label="Post settings"
-          className={`${sidebar ? "fixed inset-0 z-50 overflow-y-auto bg-white p-4 dark:bg-surface-dark" : "hidden"} ${focus ? "" : "xl:static xl:block xl:bg-transparent xl:p-0"} space-y-3 xl:sticky xl:top-[calc(var(--spacing-chrome)+2rem)] xl:max-h-[calc(100dvh-var(--spacing-chrome)-3rem)] xl:self-start xl:overflow-y-auto`}>
-          <div className="flex items-center justify-between xl:hidden">
-            <h2 className="font-semibold text-fg">Post settings</h2>
-            <Button type="button" variant="ghost" onClick={() => setSidebar(false)} aria-label="Close settings">✕</Button>
-          </div>
+          className={`${focus ? "hidden" : ""} space-y-3 xl:sticky xl:top-[calc(var(--spacing-chrome)+2rem)] xl:max-h-[calc(100dvh-var(--spacing-chrome)-3rem)] xl:self-start xl:overflow-y-auto`}>
+          <h2 className="pt-2 text-lg font-semibold text-fg xl:sr-only">Post settings</h2>
 
-          <Panel title="Status & publishing" open>
-            <p className="text-sm">Status: <strong className="capitalize">{committed.status}</strong>{isScheduled && committed.publishedAt ? <> for <LocalTime iso={committed.publishedAt} /></> : ""}</p>
-            <Field label="Publish date & time (India Standard Time)" htmlFor="publishedAt" hint="Leave empty to publish now. A future time schedules the post; the server publishes it at that time.">
-              <Input id="publishedAt" type="datetime-local" value={isoToIstInput(v.publishedAt)} onChange={(e) => set("publishedAt", istInputToIso(e.target.value))} />
-            </Field>
-            {!isLive && (
-              <Field label="Workflow" htmlFor="status">
-                <Select id="status" value={v.status === "review" ? "review" : "draft"} onChange={(e) => set("status", e.target.value as PostFormValue["status"])}>
-                  <option value="draft">Draft</option>
-                  <option value="review">Ready for review</option>
+          <Panel title="Publishing" open>
+            <PanelPart title="Status & publishing">
+              <p className="text-sm">Status: <strong className="capitalize">{committed.status}</strong>{isScheduled && committed.publishedAt ? <> for <LocalTime iso={committed.publishedAt} /></> : ""}</p>
+              <Field label="Publish date & time (India Standard Time)" htmlFor="publishedAt" hint="Leave empty to publish now. A future time schedules the post; the server publishes it at that time.">
+                <Input id="publishedAt" type="datetime-local" value={isoToIstInput(v.publishedAt)} onChange={(e) => set("publishedAt", istInputToIso(e.target.value))} />
+              </Field>
+              {!isLive && (
+                <Field label="Workflow" htmlFor="status">
+                  <Select id="status" value={v.status === "review" ? "review" : "draft"} onChange={(e) => set("status", e.target.value as PostFormValue["status"])}>
+                    <option value="draft">Draft</option>
+                    <option value="review">Ready for review</option>
+                  </Select>
+                </Field>
+              )}
+              {isLive && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-0.5" checked={substantive} onChange={(e) => setSubstantive(e.target.checked)} />
+                  <span>Substantive update (shows “Updated” with the current time — do not use for typo fixes)</span>
+                </label>
+              )}
+              {v.updatedAt && <p className="text-xs text-slate-500">Last substantive update: <LocalTime iso={v.updatedAt} /></p>}
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={v.pinned} disabled={!canPin} onChange={(e) => { const on = e.target.checked; setV((p) => ({ ...p, pinned: on, pinnedUntil: on ? p.pinnedUntil : null })); }} />
+                <span>Pin to the top: listed first on the homepage and on its section and topic pages, most recently pinned first. Feeds and sitemaps keep date order.{canPin ? "" : " Only admins can pin or unpin."}</span>
+              </label>
+              {v.pinned && (
+                <Field label="Pinned until (India Standard Time)" optional htmlFor="pinnedUntil" hint="Leave empty to keep it pinned until you unpin it. After this time it is listed by date again.">
+                  <Input id="pinnedUntil" type="datetime-local" disabled={!canPin} value={isoToIstInput(v.pinnedUntil)} onChange={(e) => set("pinnedUntil", istInputToIso(e.target.value))} />
+                </Field>
+              )}
+              {v.pinned && v.pinnedUntil && v.pinnedUntil === committed.pinnedUntil && Date.parse(v.pinnedUntil) <= openedAt && (
+                <p className="text-xs text-slate-500">The pin ended on <LocalTime iso={v.pinnedUntil} />: the post is listed by date again.{canPin ? " Set a later end or clear it to pin it again, or unpin it." : ""}</p>
+              )}
+              {(isLive || isScheduled) && <Button type="button" variant="ghost" onClick={() => window.confirm("Switch to draft? The post is removed from the site.") && commit("unpublish")}>Switch to draft</Button>}
+              {isLive && <Link href={publicPath} target="_blank" className="block text-sm font-semibold underline">View post ↗</Link>}
+              <p className="text-xs text-slate-500">Author: {authorName}</p>
+            </PanelPart>
+            <PanelPart title="Excerpt">
+              <Field label="Summary" htmlFor="description" hint={`${summaryCount(v.description)}. Shown on cards, in feeds and as the default search snippet.`}>
+                <Textarea id="description" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.description} onChange={(e) => set("description", e.target.value)} />
+              </Field>
+            </PanelPart>
+            <PanelPart title="Categories & tags">
+              <Field label="Section" htmlFor="collection">
+                <Select id="collection" value={v.collection} onChange={(e) => {
+                  const c = e.target.value as PostFormValue["collection"];
+                  setV((p) => ({ ...p, collection: c, contentType: TYPES[c].some((t) => t.value === p.contentType) ? p.contentType : TYPES[c][0]!.value }));
+                }}>
+                  <option value="blog">Articles</option>
+                  <option value="news">News</option>
+                  <option value="projects">Projects</option>
                 </Select>
               </Field>
-            )}
-            {isLive && (
+              <Field label="Type" htmlFor="contentType">
+                <Select id="contentType" value={v.contentType} onChange={(e) => set("contentType", e.target.value)}>
+                  {TYPES[v.collection].map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </Select>
+              </Field>
+              <Field label="Category" htmlFor="category">
+                <Select id="category" value={v.category} onChange={(e) => set("category", e.target.value)}>
+                  {categories.map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}
+                </Select>
+              </Field>
+              <Field label="Tags" htmlFor="tags" hint="Comma separated. Use a few precise tags.">
+                <Input id="tags" value={v.tags.join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} />
+              </Field>
+            </PanelPart>
+            <PanelPart title="Access">
               <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-0.5" checked={substantive} onChange={(e) => setSubstantive(e.target.checked)} />
-                <span>Substantive update (shows “Updated” with the current time — do not use for typo fixes)</span>
+                <input type="checkbox" className="mt-0.5" checked={v.membersOnly} onChange={(e) => set("membersOnly", e.target.checked)} />
+                <span>Members only: readers must sign in or create an account to read the whole article</span>
               </label>
-            )}
-            {v.updatedAt && <p className="text-xs text-slate-500">Last substantive update: <LocalTime iso={v.updatedAt} /></p>}
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5" checked={v.pinned} disabled={!canPin} onChange={(e) => { const on = e.target.checked; setV((p) => ({ ...p, pinned: on, pinnedUntil: on ? p.pinnedUntil : null })); }} />
-              <span>Pin to the top: listed first on the homepage and on its section and topic pages, most recently pinned first. Feeds and sitemaps keep date order.{canPin ? "" : " Only admins can pin or unpin."}</span>
-            </label>
-            {v.pinned && (
-              <Field label="Pinned until (India Standard Time)" optional htmlFor="pinnedUntil" hint="Leave empty to keep it pinned until you unpin it. After this time it is listed by date again.">
-                <Input id="pinnedUntil" type="datetime-local" disabled={!canPin} value={isoToIstInput(v.pinnedUntil)} onChange={(e) => set("pinnedUntil", istInputToIso(e.target.value))} />
+              {v.membersOnly && (
+                <Field label="Public preview (%)" optional htmlFor="previewPercent" hint="How much of this article signed-out readers can read (5–95). Empty uses the site default from Admin → Users → Members-only articles. The cut falls between paragraphs.">
+                  <Input
+                    id="previewPercent"
+                    type="number"
+                    min={5}
+                    max={95}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="Site default"
+                    value={v.previewPercent ?? ""}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      set("previewPercent", e.target.value.trim() === "" || !Number.isFinite(n) ? null : n);
+                    }}
+                  />
+                </Field>
+              )}
+            </PanelPart>
+          </Panel>
+
+          <Panel title="SEO" open>
+            <PanelPart title="Search appearance">
+              <SearchPreview url={`jithendar.com${publicPath}`} title={v.seoTitle || v.title} description={v.seoDescription || v.description} />
+              <Field label="SEO title (optional)" htmlFor="seoTitle" hint={`${seoTitleCount(v.seoTitle)}. Defaults to the post title.`}>
+                <Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={SEO_TITLE_MAX} onChange={(e) => set("seoTitle", e.target.value || null)} />
               </Field>
+              <SeoSuggest field="seoTitle" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoTitle} onPick={(t) => set("seoTitle", t)} />
+              <Field label="Meta description" optional htmlFor="seoDescription" hint={`${metaDescriptionCount(v.seoDescription)}. Shown in search results; defaults to the summary.`}>
+                <Textarea id="seoDescription" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
+              </Field>
+              <SeoSuggest field="seoDescription" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoDescription} onPick={(t) => set("seoDescription", t)} />
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} />
+                <span>Hide from search engines (noindex; left out of sitemaps)</span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={v.cornerstone === true} onChange={(e) => set("cornerstone", e.target.checked)} />
+                <span>Cornerstone article: one of the site&apos;s key articles. Internal linking prefers it as a target, and you are reminded when it has not had a substantive update for a while. Readers do not see this.</span>
+              </label>
+              <Field label="Canonical URL override" htmlFor="canonical" hint="Only when this post was first published elsewhere and should credit that URL. Leave empty otherwise.">
+                <Input id="canonical" type="url" value={v.canonicalUrl ?? ""} onChange={(e) => set("canonicalUrl", e.target.value || null)} placeholder="https://…" />
+              </Field>
+              <CustomJsonLdField value={v.customJsonLd ?? null} onChange={(x) => set("customJsonLd", x)} path={publicPath} canonical={v.canonicalUrl} />
+            </PanelPart>
+            <PanelPart title="SEO & readability">
+              <SeoAnalysisPanel analysis={analysis} keyphrase={v.focusKeyphrase} onKeyphraseChange={(k) => set("focusKeyphrase", k)} />
+            </PanelPart>
+            {id && (
+              <PanelPart title="Link suggestions">
+                <LinkSuggestions postId={id} body={v.body} onApply={(next) => { set("body", next); setEditorKey((k) => k + 1); }} />
+            </PanelPart>
             )}
-            {v.pinned && v.pinnedUntil && v.pinnedUntil === committed.pinnedUntil && Date.parse(v.pinnedUntil) <= openedAt && (
-              <p className="text-xs text-slate-500">The pin ended on <LocalTime iso={v.pinnedUntil} />: the post is listed by date again.{canPin ? " Set a later end or clear it to pin it again, or unpin it." : ""}</p>
-            )}
-            {(isLive || isScheduled) && <Button type="button" variant="ghost" onClick={() => window.confirm("Switch to draft? The post is removed from the site.") && commit("unpublish")}>Switch to draft</Button>}
-            {isLive && <Link href={publicPath} target="_blank" className="block text-sm font-semibold underline">View post ↗</Link>}
-            <p className="text-xs text-slate-500">Author: {authorName}</p>
           </Panel>
 
-          {id && (
-            <Panel title="Link suggestions">
-              <LinkSuggestions postId={id} body={v.body} onApply={(next) => { set("body", next); setEditorKey((k) => k + 1); }} />
-            </Panel>
-          )}
-
-          <Panel title="Featured image" open>
-            <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, topics: [categories.find((c) => c.slug === v.category)?.label ?? "", ...v.tags.slice(0, 3)], sections: sectionHeadings(v.body), body: v.body }} />
+          <Panel title="Media" open>
+            <PanelPart title="Featured image">
+              <CoverImagePicker value={v.featuredImage} onChange={(img) => set("featuredImage", img)} context={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description, topics: [categories.find((c) => c.slug === v.category)?.label ?? "", ...v.tags.slice(0, 3)], sections: sectionHeadings(v.body), body: v.body }} />
+            </PanelPart>
+            <PanelPart title="Social sharing">
+              <SocialPreview title={v.socialTitle || v.seoTitle || v.title} description={v.socialDescription || v.seoDescription || v.description} image={(v.socialImage ?? v.featuredImage)?.src} />
+              <Field label="Social title (optional)" htmlFor="socialTitle"><Input id="socialTitle" value={v.socialTitle ?? ""} maxLength={110} onChange={(e) => set("socialTitle", e.target.value || null)} /></Field>
+              <Field label="Social description (optional)" htmlFor="socialDescription"><Textarea id="socialDescription" rows={2} maxLength={200} value={v.socialDescription ?? ""} onChange={(e) => set("socialDescription", e.target.value || null)} /></Field>
+              <CoverImagePicker label="Social image (optional; defaults to the featured image)" value={v.socialImage} onChange={(img) => set("socialImage", img)} context={context} />
+            </PanelPart>
           </Panel>
 
-          <Panel title="Excerpt" open>
-            <Field label="Summary" htmlFor="description" hint={`${summaryCount(v.description)}. Shown on cards, in feeds and as the default search snippet.`}>
-              <Textarea id="description" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.description} onChange={(e) => set("description", e.target.value)} />
-            </Field>
-          </Panel>
-
-          <Panel title="Categories & tags">
-            <Field label="Section" htmlFor="collection">
-              <Select id="collection" value={v.collection} onChange={(e) => {
-                const c = e.target.value as PostFormValue["collection"];
-                setV((p) => ({ ...p, collection: c, contentType: TYPES[c].some((t) => t.value === p.contentType) ? p.contentType : TYPES[c][0]!.value }));
-              }}>
-                <option value="blog">Articles</option>
-                <option value="news">News</option>
-                <option value="projects">Projects</option>
-              </Select>
-            </Field>
-            <Field label="Type" htmlFor="contentType">
-              <Select id="contentType" value={v.contentType} onChange={(e) => set("contentType", e.target.value)}>
-                {TYPES[v.collection].map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </Select>
-            </Field>
-            <Field label="Category" htmlFor="category">
-              <Select id="category" value={v.category} onChange={(e) => set("category", e.target.value)}>
-                {categories.map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}
-              </Select>
-            </Field>
-            <Field label="Tags" htmlFor="tags" hint="Comma separated. Use a few precise tags.">
-              <Input id="tags" value={v.tags.join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} />
-            </Field>
-          </Panel>
-
-          <Panel title="Access">
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5" checked={v.membersOnly} onChange={(e) => set("membersOnly", e.target.checked)} />
-              <span>Members only: readers must sign in or create an account to read the whole article</span>
-            </label>
-            {v.membersOnly && (
-              <Field label="Public preview (%)" optional htmlFor="previewPercent" hint="How much of this article signed-out readers can read (5–95). Empty uses the site default from Admin → Users → Members-only articles. The cut falls between paragraphs.">
-                <Input
-                  id="previewPercent"
-                  type="number"
-                  min={5}
-                  max={95}
-                  step={1}
-                  inputMode="numeric"
-                  placeholder="Site default"
-                  value={v.previewPercent ?? ""}
-                  onChange={(e) => {
-                    const n = Math.round(Number(e.target.value));
-                    set("previewPercent", e.target.value.trim() === "" || !Number.isFinite(n) ? null : n);
+          <Panel title="Advanced">
+            <PanelPart title="Sources, related & sponsorship">
+              <Field label="Sources" htmlFor="sources" hint="One per line: Title | https://url | Publisher (the publisher can be left out). Required for News and Curated summaries.">
+                <Textarea id="sources" rows={4} value={sources} onChange={(e) => setSources(e.target.value)} className="font-mono text-xs" />
+              </Field>
+              <Field label="Related posts" htmlFor="related" hint="One per line, e.g. blog/github-actions-authenticate-minikube">
+                <Textarea id="related" rows={2} value={v.related.join("\n")} className="font-mono text-xs" onChange={(e) => set("related", e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))} />
+              </Field>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.sponsored} onChange={(e) => set("sponsored", e.target.checked)} /> Sponsored content</label>
+              {v.sponsored && <Field label="Sponsor" htmlFor="sponsor"><Input id="sponsor" value={v.sponsor ?? ""} onChange={(e) => set("sponsor", e.target.value)} /></Field>}
+            </PanelPart>
+            {id && (
+              <PanelPart title="Revisions">
+                <RevisionsPanel
+                  list={() => listPostRevisionsAction(id)}
+                  load={async (revId) => {
+                    if (dirty && !window.confirm("Load this revision into the editor? Your current unsaved changes are replaced (they stay in the autosave copy).")) return;
+                    // The pin is placement, not content (D-128): loading an older revision keeps the current one.
+                    load({ ...(await loadPostRevisionAction(id, revId)), pinned: v.pinned, pinnedUntil: v.pinnedUntil });
+                    setState({ kind: "saved", message: "Revision loaded. Save to make it the current version; history is kept." });
                   }}
+                  preview={async (revId) => loadPostRevisionAction(id, revId)}
+                  kind="post"
                 />
-              </Field>
+            </PanelPart>
             )}
           </Panel>
-
-          <Panel title="Search appearance" open>
-            <SearchPreview url={`jithendar.com${publicPath}`} title={v.seoTitle || v.title} description={v.seoDescription || v.description} />
-            <Field label="SEO title (optional)" htmlFor="seoTitle" hint={`${seoTitleCount(v.seoTitle)}. Defaults to the post title.`}>
-              <Input id="seoTitle" value={v.seoTitle ?? ""} maxLength={SEO_TITLE_MAX} onChange={(e) => set("seoTitle", e.target.value || null)} />
-            </Field>
-            <SeoSuggest field="seoTitle" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoTitle} onPick={(t) => set("seoTitle", t)} />
-            <Field label="Meta description" optional htmlFor="seoDescription" hint={`${metaDescriptionCount(v.seoDescription)}. Shown in search results; defaults to the summary.`}>
-              <Textarea id="seoDescription" rows={3} maxLength={DESCRIPTION_LENGTH.max} value={v.seoDescription ?? ""} onChange={(e) => set("seoDescription", e.target.value || null)} />
-            </Field>
-            <SeoSuggest field="seoDescription" kind="post" id={id} title={v.title} summary={v.description} body={v.body} current={v.seoDescription} onPick={(t) => set("seoDescription", t)} />
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5" checked={v.noindex} onChange={(e) => set("noindex", e.target.checked)} />
-              <span>Hide from search engines (noindex; left out of sitemaps)</span>
-            </label>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5" checked={v.cornerstone === true} onChange={(e) => set("cornerstone", e.target.checked)} />
-              <span>Cornerstone article: one of the site&apos;s key articles. Internal linking prefers it as a target, and you are reminded when it has not had a substantive update for a while. Readers do not see this.</span>
-            </label>
-            <Field label="Canonical URL override" htmlFor="canonical" hint="Only when this post was first published elsewhere and should credit that URL. Leave empty otherwise.">
-              <Input id="canonical" type="url" value={v.canonicalUrl ?? ""} onChange={(e) => set("canonicalUrl", e.target.value || null)} placeholder="https://…" />
-            </Field>
-            <CustomJsonLdField value={v.customJsonLd ?? null} onChange={(x) => set("customJsonLd", x)} path={publicPath} canonical={v.canonicalUrl} />
-          </Panel>
-
-          <Panel title="SEO & readability" open>
-            <SeoAnalysisPanel analysis={analysis} keyphrase={v.focusKeyphrase} onKeyphraseChange={(k) => set("focusKeyphrase", k)} />
-          </Panel>
-
-          <Panel title="Social sharing">
-            <SocialPreview title={v.socialTitle || v.seoTitle || v.title} description={v.socialDescription || v.seoDescription || v.description} image={(v.socialImage ?? v.featuredImage)?.src} />
-            <Field label="Social title (optional)" htmlFor="socialTitle"><Input id="socialTitle" value={v.socialTitle ?? ""} maxLength={110} onChange={(e) => set("socialTitle", e.target.value || null)} /></Field>
-            <Field label="Social description (optional)" htmlFor="socialDescription"><Textarea id="socialDescription" rows={2} maxLength={200} value={v.socialDescription ?? ""} onChange={(e) => set("socialDescription", e.target.value || null)} /></Field>
-            <CoverImagePicker label="Social image (optional; defaults to the featured image)" value={v.socialImage} onChange={(img) => set("socialImage", img)} context={context} />
-          </Panel>
-
-          <Panel title="Sources, related & sponsorship">
-            <Field label="Sources" htmlFor="sources" hint="One per line: Title | https://url | Publisher (the publisher can be left out). Required for News and Curated summaries.">
-              <Textarea id="sources" rows={4} value={sources} onChange={(e) => setSources(e.target.value)} className="font-mono text-xs" />
-            </Field>
-            <Field label="Related posts" htmlFor="related" hint="One per line, e.g. blog/github-actions-authenticate-minikube">
-              <Textarea id="related" rows={2} value={v.related.join("\n")} className="font-mono text-xs" onChange={(e) => set("related", e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))} />
-            </Field>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.sponsored} onChange={(e) => set("sponsored", e.target.checked)} /> Sponsored content</label>
-            {v.sponsored && <Field label="Sponsor" htmlFor="sponsor"><Input id="sponsor" value={v.sponsor ?? ""} onChange={(e) => set("sponsor", e.target.value)} /></Field>}
-          </Panel>
-
-          {id && (
-            <Panel title="Revisions">
-              <RevisionsPanel
-                list={() => listPostRevisionsAction(id)}
-                load={async (revId) => {
-                  if (dirty && !window.confirm("Load this revision into the editor? Your current unsaved changes are replaced (they stay in the autosave copy).")) return;
-                  // The pin is placement, not content (D-128): loading an older revision keeps the current one.
-                  load({ ...(await loadPostRevisionAction(id, revId)), pinned: v.pinned, pinnedUntil: v.pinnedUntil });
-                  setState({ kind: "saved", message: "Revision loaded. Save to make it the current version; history is kept." });
-                }}
-                preview={async (revId) => loadPostRevisionAction(id, revId)}
-                kind="post"
-              />
-            </Panel>
-          )}
 
           {id && (
             <div className="pt-2">
-              <Button type="button" variant="danger" onClick={trash} className="w-full">Move to trash</Button>
+            <Button type="button" variant="danger" onClick={trash} className="w-full">Move to trash</Button>
             </div>
           )}
         </aside>

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input, Select } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input, Select } from "@/components/ui/form";
 
 type Settings = { enabled: boolean; demand: { minImpressions: number | null; minSearchVolume: number | null; whenNoData: "pass" | "reject" } };
 
@@ -94,9 +95,7 @@ export function TopicValidationCard({ initial }: { initial: Settings }) {
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save topic validation"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : "Save topic validation"} what="topic validation" busy={busy} />
     </form>
   );
 }

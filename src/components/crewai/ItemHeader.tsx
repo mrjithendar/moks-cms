@@ -1,5 +1,6 @@
 import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
+import { Breadcrumbs } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import type { CatalogItem, Category } from "@/lib/crewai/catalog-shared";
 import { CatalogActions } from "./CatalogActions";
@@ -13,11 +14,7 @@ export function ItemHeader({ item, categories, facts, extra }: { item: CatalogIt
   const list = item.kind === "crew" ? "/admin/crewai/crews" : "/admin/crewai/flows";
   return (
     <header className="mb-6 space-y-3">
-      <nav aria-label="Breadcrumb" className="text-sm text-fg-muted">
-        <Link href={list} className="hover:underline">{item.kind === "crew" ? "Crews" : "Flows"}</Link>
-        <span className="mx-1.5 text-fg-subtle">/</span>
-        <span className="text-fg-subtle">{item.key}</span>
-      </nav>
+      <Breadcrumbs items={[{ href: list, label: item.kind === "crew" ? "Crews" : "Flows" }]} className="" />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-3">

@@ -26,7 +26,13 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
     <>
       <AdminHeader
         title="Internal linking"
-        description={`A weekly job adds and publishes links on its own (${s.links.auto.enabled ? `on: up to ${s.links.auto.maxArticlesPerRun} articles a week, ≤ ${s.links.auto.maxExternalPerArticle} nofollow docs links each` : "off"}); other link changes are reviewed in drafts. Limits: ≤ ${L.maxNewPerDraft} new links per draft, total ≤ 1 per ${L.wordsPerLink} words, ≥ ${L.minWordsBetween} words apart, ≤ ${L.maxInboundPerTargetPerRun} new inbound per target per week, relevance ≥ ${L.minRelevance}. Never in headings, code, captions, the first sentence or existing links. Tune them in Settings (docs/seo/INTERNAL_LINKING.md).`}
+        description={`How the site's articles link to each other, and the link changes waiting for review. Automatic weekly linking is ${s.links.auto.enabled ? "on" : "off"}.`}
+        about={
+          <>
+            <p>{`A weekly job adds and publishes links on its own (${s.links.auto.enabled ? `on: up to ${s.links.auto.maxArticlesPerRun} articles a week, ≤ ${s.links.auto.maxExternalPerArticle} nofollow docs links each` : "off"}); other link changes are reviewed in drafts.`}</p>
+            <p>{`Limits: ≤ ${L.maxNewPerDraft} new links per draft, total ≤ 1 per ${L.wordsPerLink} words, ≥ ${L.minWordsBetween} words apart, ≤ ${L.maxInboundPerTargetPerRun} new inbound per target per week, relevance ≥ ${L.minRelevance}. Never in headings, code, captions, the first sentence or existing links. Tune them in Settings (docs/seo/INTERNAL_LINKING.md).`}</p>
+          </>
+        }
       />
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         {[["Published articles", r.rows.length], ["Orphans (no inbound)", r.orphans.length], ["Over the density cap", r.overLinked.length], ["Pending link changes", r.pending.filter((p) => p.change.decision === "pending").length]].map(([label, n]) => (

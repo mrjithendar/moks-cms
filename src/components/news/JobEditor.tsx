@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { SiteTimeZone } from "@/components/admin/SiteTimeZone";
 import { Alert, Button, Input, Select, Textarea } from "@/components/ui/form";
 import { AliasPicker } from "@/components/seo/AliasPicker";
@@ -31,7 +31,6 @@ export type JobForm = { name: string; description: string; enabled: boolean; cro
 type Version = { version: number; diff: { path: string; before: unknown; after: unknown }[]; note: string | null; created_by: string | null; created_at: string };
 type Opt = { value: string; label: string };
 
-const TABS = ["General", "Sources", "Selection & ML", "Writing", "Quality", "Images", "Categories", "Schedule & limits", "Budget", "Review"] as const;
 /** The quality gates a content flow may set for itself (lib/news/schema.ts qualitySchema); empty = the shared value. */
 const QUALITY_FIELDS: [key: string, label: string, step: number][] = [
   ["max_ngram_overlap", "Max 8-gram overlap per paragraph", 0.01],
@@ -56,7 +55,6 @@ function cronHint(expr: string): string | null {
 
 export function JobEditor({ id, initial, versions, sources, topics, categories, writingKeys, imageKeys, siteTimeZone }: { id: string | null; initial: JobForm; versions: Version[]; sources: Opt[]; topics: Opt[]; categories: Opt[]; writingKeys: Opt[]; imageKeys: Opt[]; siteTimeZone: string }) {
   const router = useRouter();
-  const [tab, setTab] = useState<(typeof TABS)[number]>("General");
   const [f, setF] = useState<JobForm>(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -129,15 +127,9 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div>
-        <div role="tablist" aria-label="Content flow settings" className="mb-6 flex flex-wrap gap-1">
-          {TABS.map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium ${tab === t ? "bg-accent text-white" : "bg-surface-muted text-fg-muted hover:text-fg"}`}>
-              {t}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" className="space-y-5">
-          {tab === "General" && (
+        {/* The settings as expandable sections, one after the other (tabs until D-332: no tabs in Admin). */}
+        <div className="space-y-3">
+          <JobSection title="General" open>
             <>
               <Field label="Name"><Input value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={120} /></Field>
               <Field label="Description"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} rows={3} /></Field>
@@ -149,7 +141,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
               </Field>
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium text-fg">Starts from</legend>
-                {([["sources", "Content sources", "Feeds and APIs (Content sources tab), ranked and drafted by the News Desk crew."], ["ideas", "Content ideas", "Promotion's ideas that have an audience, matched to this flow's keywords and topics; each goes on the editorial calendar and the Editorial crew writes it."]] as const).map(([k, label, hint]) => {
+                {([["sources", "Content sources", "Feeds and APIs (Editorial settings → Sources), ranked and drafted by the News Desk crew."], ["ideas", "Content ideas", "Promotion's ideas that have an audience, matched to this flow's keywords and topics; each goes on the editorial calendar and the Editorial crew writes it."]] as const).map(([k, label, hint]) => {
                   const intake = c.intake ?? ["sources"];
                   const on = intake.includes(k);
                   return (
@@ -170,14 +162,14 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
               </Field>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Enabled (runs on its schedule)</label>
             </>
-          )}
-          {tab === "Sources" && (
+          </JobSection>
+          <JobSection title="Sources">
             <>
               <p className="text-sm text-fg-muted">No selection = every enabled source. Sources are fetched once per interval and shared by all content flows.</p>
               {checks("source_ids", sources, "No content sources yet (Editorial → Editorial Settings → Discovery → Content Sources → Content sources).")}
             </>
-          )}
-          {tab === "Selection & ML" && (
+          </JobSection>
+          <JobSection title="Selection & ML">
             <>
               <Field label="Include keywords" hint="Comma or newline separated. A story must match one (if any are set)."><Textarea rows={2} value={c.include_keywords.join(", ")} onChange={(e) => setC("include_keywords", list(e.target.value))} /></Field>
               <Field label="Exclude keywords"><Textarea rows={2} value={c.exclude_keywords.join(", ")} onChange={(e) => setC("exclude_keywords", list(e.target.value))} /></Field>
@@ -208,8 +200,8 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
                 </div>
               </details>
             </>
-          )}
-          {tab === "Writing" && (
+          </JobSection>
+          <JobSection title="Writing">
             <>
               <Field label="Writing profile"><Select value={f.writing_profile_key} onChange={(e) => set("writing_profile_key", e.target.value)}>{writingKeys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</Select></Field>
               {num("Pin profile version (0 = active)", Number(c.writing_profile_version ?? 0), (n) => setC("writing_profile_version", n > 0 ? n : null), { min: 0 })}
@@ -229,8 +221,8 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
                 </div>
               </details>
             </>
-          )}
-          {tab === "Images" && (
+          </JobSection>
+          <JobSection title="Images">
             <>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={c.image.enabled} onChange={(e) => setNested("image", "enabled", e.target.checked)} /> Generate a cover image</label>
               <Field label="Image profile"><Select value={f.image_profile_key} onChange={(e) => set("image_profile_key", e.target.value)}>{imageKeys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</Select></Field>
@@ -243,18 +235,18 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
               </Field>
               {num("Variants (0 = profile default)", Number(c.image.variants ?? 0), (n) => setNested("image", "variants", n > 0 ? n : null), { min: 0, max: 4 })}
             </>
-          )}
-          {tab === "Categories" && (
+          </JobSection>
+          <JobSection title="Categories">
             <>
               <p className="text-sm text-fg-muted">
-                Used when the classifier has no confident category. Topics map to these CMS categories (Topics tab). The writer is offered at most 3: the
+                Used when the classifier has no confident category. Topics map to these CMS categories (Editorial settings → Categories). The writer is offered at most 3: the
                 topic&apos;s category first, then these in the order you ticked them; the article is filed under the one it puts first. Up to{" "}
                 {MAX_DEFAULT_CATEGORIES}; {c.default_categories.length} ticked.
               </p>
               {checks("default_categories", categories, "No categories.", MAX_DEFAULT_CATEGORIES)}
             </>
-          )}
-          {tab === "Schedule & limits" && (
+          </JobSection>
+          <JobSection title="Schedule & limits">
             <>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Cron" hint={cronHint(f.cron) ?? "minute hour day month weekday, in the flow's time zone"}><Input value={f.cron} onChange={(e) => set("cron", e.target.value)} className="font-mono" /></Field>
@@ -269,8 +261,8 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
               </div>
               <Field label="Publishing slots (HH:MM, flow time zone)" hint="“Schedule” in review offers the next of these."><Input value={c.publishing_slots.join(", ")} onChange={(e) => setC("publishing_slots", list(e.target.value))} /></Field>
             </>
-          )}
-          {tab === "Quality" && (
+          </JobSection>
+          <JobSection title="Quality">
             <>
               <p className="text-sm text-fg-muted">Every draft this flow writes is checked against these before it reaches the review queue. Leave a field empty to use the shared value (Editorial → Settings → AI &amp; drafts → Quality gates).</p>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -295,21 +287,21 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
                 })}
               </div>
             </>
-          )}
-          {tab === "Budget" && (
+          </JobSection>
+          <JobSection title="Budget">
             <div className="grid gap-4 sm:grid-cols-2">
               {num("Images per day (USD)", Number(c.budget.image_daily_usd), (n) => setNested("budget", "image_daily_usd", n), { min: 0, max: 100, step: 0.05 })}
               {num("Images per month (USD)", Number(c.budget.image_monthly_usd), (n) => setNested("budget", "image_monthly_usd", n), { min: 0, max: 1000, step: 0.5 })}
               {num("Tokens per draft (crew cap)", Number(c.budget.max_tokens_per_draft), (n) => setNested("budget", "max_tokens_per_draft", n), { min: 10_000, max: 400_000, step: 1000 })}
               <p className="text-sm text-fg-subtle sm:col-span-2">These are image caps and a token limit per draft. LLM spend has no cap per flow: LiteLLM&apos;s budgets apply (Settings → Integrations → LiteLLM), and a run stops as “paused (budget)” when LiteLLM refuses a call for its budget or an image cap is reached. The global image caps (Settings) apply too.</p>
             </div>
-          )}
-          {tab === "Review" && (
+          </JobSection>
+          <JobSection title="Review">
             <>
               {num("Review priority (0–100)", f.review_priority, (n) => set("review_priority", n), { min: 0, max: 100, hint: "Sorts this flow's drafts higher or lower in the review queue (together with score and freshness)." })}
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(c.notify)} onChange={(e) => setC("notify", e.target.checked)} /> Email a summary after each run (when SEO alert recipients and email are configured)</label>
             </>
-          )}
+          </JobSection>
         </div>
         <div className="sticky bottom-0 mt-8 flex flex-wrap items-center gap-3 border-t border-line bg-surface py-4">
           <Button onClick={save} loading={busy} disabled={!changedCount && Boolean(id)}>{id ? "Save new version" : "Create content flow"}</Button>
@@ -355,6 +347,19 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
         </aside>
       )}
     </div>
+  );
+}
+
+/** One part of a content flow's settings: an expandable section (General starts open). */
+function JobSection({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group rounded-xl border border-line bg-surface">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 text-base font-semibold text-fg hover:bg-surface-muted">
+        {title}
+        <span aria-hidden="true" className="text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
+      </summary>
+      <div className="space-y-5 border-t border-line px-4 pb-5 pt-4">{children}</div>
+    </details>
   );
 }
 
