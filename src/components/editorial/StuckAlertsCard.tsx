@@ -7,7 +7,7 @@ import { Alert, Button, Field, Input } from "@/components/ui/form";
 import { STUCK_AFTER_HOURS_MAX, STUCK_AFTER_HOURS_MIN, type StuckSettings } from "@/lib/editorial/stuck-policy";
 
 /**
- * Editorial → Settings → Publishing & approval → Stuck items (D-192): after how many hours an item sitting in a failed or a waiting
+ * Editorial → Editorial Settings → Editorial Notifications → Stuck items (D-192): after how many hours an item sitting in a failed or a waiting
  * step is listed on the calendar and its Pipeline, and whether the alert recipients are emailed. Both start off.
  */
 export function StuckAlertsCard({ initial, recipients }: { initial: StuckSettings; recipients: number }) {

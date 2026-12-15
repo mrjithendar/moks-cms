@@ -14,12 +14,37 @@ const POLICY_HELP: Record<PublishingPolicy, string> = {
 
 const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
+/** The fields of each half of the form (D-310): Publishing → policy and approval; Ranking and Scheduling → slots and limits. */
+export type PublishingPart = "policy" | "schedule";
+
 /**
- * Editorial → Settings → Publishing & approval → Publishing and scheduling (D-148): the publishing policy (never chosen: nothing is
- * scheduled automatically), the emergency pause, the publishing limits and times, and the preparation lead. Every
- * number starts empty; empty means no limit. Saved through PUT /api/admin/editorial/settings (admins, audit-logged).
+ * The saved document with one half of the form replaced: the other half is taken from what is saved now, read just
+ * before the save, so saving one half never puts back an older value of the other.
  */
-export function EditorialPublishingCard({ initial, timeZone }: { initial: EditorialSettings; timeZone: string }) {
+export function mergePublishingPart(saved: EditorialSettings, part: PublishingPart, mine: Partial<EditorialSettings>): Record<string, unknown> {
+  const base = {
+    policy: saved.policy,
+    requireApproval: saved.requireApproval,
+    paused: saved.paused,
+    pauseReason: saved.pauseReason,
+    pauseStopsWork: saved.pauseStopsWork,
+    limits: saved.limits,
+    times: saved.times,
+    preparation: saved.preparation,
+  };
+  if (part === "policy") return { ...base, policy: mine.policy ?? null, requireApproval: mine.requireApproval ?? base.requireApproval, paused: mine.paused ?? base.paused, pauseReason: mine.pauseReason ?? base.pauseReason, pauseStopsWork: mine.pauseStopsWork ?? base.pauseStopsWork };
+  return { ...base, limits: mine.limits ?? base.limits, times: mine.times ?? base.times, preparation: mine.preparation ?? base.preparation };
+}
+
+/**
+ * The publishing policy (never chosen: nothing is scheduled automatically), the emergency pause, the publishing limits
+ * and times, and the preparation lead (D-148). Every number starts empty; empty means no limit. Saved through PUT
+ * /api/admin/editorial/settings (admins, audit-logged). `part` (D-310, Editorial Settings): draw and save one half only,
+ * policy and pause (Publishing) or slots and limits (Ranking and Scheduling); without it, the whole form.
+ */
+export function EditorialPublishingCard({ initial, timeZone, part }: { initial: EditorialSettings; timeZone: string; part?: PublishingPart }) {
+  const showPolicy = part !== "schedule";
+  const showSchedule = part !== "policy";
   const router = useRouter();
   const [policy, setPolicy] = useState<PublishingPolicy | null>(initial.policy);
   const [requireApproval, setRequireApproval] = useState(initial.requireApproval);
@@ -39,7 +64,7 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
     setBusy(true);
     setMsg(null);
     try {
-      const body = {
+      const whole = {
         policy,
         requireApproval,
         paused,
@@ -52,6 +77,16 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
           .filter(Boolean),
         preparation: { leadHours: numberOrNull(lead) },
       };
+      let body: Record<string, unknown> = whole;
+      if (part) {
+        const now = await fetch("/api/admin/editorial/settings", { cache: "no-store" });
+        const data = (await now.json().catch(() => ({}))) as { settings?: EditorialSettings };
+        if (!now.ok || !data.settings) {
+          setMsg({ ok: false, text: `Could not read the saved settings (${now.status}); nothing was saved.` });
+          return;
+        }
+        body = mergePublishingPart(data.settings, part, whole);
+      }
       const res = await fetch("/api/admin/editorial/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) {
@@ -69,6 +104,8 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
 
   return (
     <form onSubmit={save} className="space-y-6">
+      {showPolicy && (
+      <>
       <Card>
         <fieldset className="space-y-3">
           <legend className="text-base font-semibold text-fg">Publishing policy</legend>
@@ -131,7 +168,11 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
           )}
         </fieldset>
       </Card>
+      </>
+      )}
 
+      {showSchedule && (
+      <>
       <Card>
         <fieldset className="space-y-4">
           <legend className="text-base font-semibold text-fg">Publishing limits and times</legend>
@@ -163,6 +204,8 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
           </Field>
         </fieldset>
       </Card>
+      </>
+      )}
 
       {msg && (
         <Alert tone={msg.ok ? "success" : "error"}>
@@ -177,7 +220,7 @@ export function EditorialPublishingCard({ initial, timeZone }: { initial: Editor
         </Alert>
       )}
       <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save publishing settings"}
+        {busy ? "Saving…" : part === "schedule" ? "Save slots and limits" : part === "policy" ? "Save publishing policy" : "Save publishing settings"}
       </Button>
     </form>
   );

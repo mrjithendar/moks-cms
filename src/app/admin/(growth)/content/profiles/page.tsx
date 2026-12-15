@@ -10,7 +10,7 @@ import { listJobs, listProfiles } from "@/lib/news/service";
 export const metadata = { title: "Writing & image profiles" };
 
 /**
- * Editorial → Settings → Library → Writing & image profiles: the writing profiles (with the A/B playground), then the image
+ * Editorial → Editorial Settings → Content Writing → Writing & image profiles: the writing profiles (with the A/B playground), then the image
  * profiles, each with the content flows that write with them (D-166: one after the other instead of two tabs).
  */
 export default async function ContentProfilesPage() {

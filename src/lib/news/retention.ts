@@ -6,7 +6,7 @@ import type { NewsSettings } from "./schema";
 const DAY = 86_400_000;
 
 /**
- * Content flow run logs and unused source items past the news settings' retention (Editorial → Settings → Library → Content sources → Fetching
+ * Content flow run logs and unused source items past the news settings' retention (Editorial → Editorial Settings → Content Sources → Content sources → Fetching
  * "Keep unused source items", → Content flow run logs "Keep content flow run logs").
  *
  * news_dispatch_flow's daily housekeeping did this (agent `app/news/store.py` `prune`) until the flow was removed in

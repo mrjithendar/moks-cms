@@ -315,40 +315,48 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(areas.calendarSettingsTarget("editorial", { section: "editorial-publishing", ok: "Saved." })).toBe("/admin/calendar/settings?section=editorial-publishing&ok=Saved.");
     expect(areas.calendarSettingsTarget("content", { tab: "x" })).toBe("/admin/calendar/settings?group=content&tab=x");
     expect(areas.calendarSettingsTarget("integrations", {})).toBeNull();
-    // Every content section is drawn once, in a collapsible panel of its area on Editorial → Settings (D-211): the
-    // asked one open, its title once (a section that draws its own heading keeps it, the panel's title is no heading).
+    // Editorial Settings (D-310) is one page: every content section is drawn once, in the section of the page that
+    // holds it; the asked one's section is open, its title once (a form that draws its own heading keeps it, the
+    // entry's title is then no heading), and no heading or element id is drawn twice.
     const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
     const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
-    const { groupOfSection } = await import("@/lib/content-settings");
+    const { sectionOfSetting, editorialSectionAnchor, SPLIT_SECTIONS } = await import("@/lib/editorial-settings");
     const esc = (t: string) => t.replace("&", "&amp;").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category))) {
-      const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: groupOfSection(s.id)!.id, section: s.id }) }));
-      const own = Boolean(SECTION_RENDERS[s.id]!.ownHeading);
-      expect(html.match(new RegExp(`<h3 class="text-base font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the panel's heading`).toHaveLength(own ? 0 : 1);
-      const headings = [...html.matchAll(/<h[23][^>]*>([^<]+)<\/h[23]>/g)].map((m) => m[1]!);
-      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${s.id}: headings drawn twice`).toEqual([]);
-      expect(html, s.id).toMatch(new RegExp(`<section id="section-${s.id}"[^>]*><button type="button" aria-expanded="true"`));
-      expect(html.match(new RegExp(`id="section-${s.id}"`, "g")), s.id).toHaveLength(1);
-      const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
-      expect(ids.filter((id, i) => ids.indexOf(id) !== i), `${s.id}: element ids used twice`).toEqual([]);
+    const whole = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+    // (Per level: the page's section "Images" holds the image model list's own "Images" column, one level down.)
+    for (const level of ["h2", "h3"]) {
+      const headings = [...whole.matchAll(new RegExp(`<${level}[^>]*>([^<]+)</${level}>`, "g"))].map((m) => m[1]!);
+      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${level} headings drawn twice`).toEqual([]);
     }
-    // An area opens with its first panel open and the others collapsed, each collapsed header showing a summary.
+    const ids = [...whole.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i), "element ids used twice").toEqual([]);
+    expect(whole).not.toContain('role="tablist"');
+    // Nothing named: every section starts closed.
+    expect([...whole.matchAll(/<section id="editorial-settings-[^"]+"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]).every((x) => x === "false")).toBe(true);
+    for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category) && !(x.id in SPLIT_SECTIONS))) {
+      const own = Boolean(SECTION_RENDERS[s.id]!.ownHeading);
+      expect(whole.match(new RegExp(`<h3 class="text-sm font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the entry's heading`).toHaveLength(own ? 0 : 1);
+      expect(whole.match(new RegExp(`id="section-${s.id}"`, "g")), s.id).toHaveLength(1);
+    }
+    for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category))) {
+      const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ section: s.id, ok: "Saved." }) }));
+      const anchor = editorialSectionAnchor(sectionOfSetting(s.id)!.id);
+      expect(html, s.id).toMatch(new RegExp(`<section id="${anchor}"[^>]*><button type="button" aria-expanded="true"`));
+      expect(html.match(/Saved\./g), `${s.id}: the saved message once`).toHaveLength(1);
+    }
+    // An old area address opens the section its settings are in now, and the record pages are linked.
     const discovery = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "discovery" }) }));
-    const states = [...discovery.matchAll(/<section id="section-[^"]+"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]);
-    expect(states[0]).toBe("true");
-    expect(states.slice(1).every((x) => x === "false")).toBe(true);
-    // Calendar & connections holds the connected calendar (once its own page, /admin/calendar/connect).
-    const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar" }) }));
-    expect(calendar).toContain('id="section-connected-calendar"');
-    expect(calendar).toContain('id="section-editorial-time-zone"');
-    // Library lists its record pages.
-    const library = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "library" }) }));
-    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) expect(library).toContain(`href="${href}"`);
-    // Old group and tab names open their new area, keeping the rest of the address.
+    expect(discovery).toMatch(/<section id="editorial-settings-topic-discovery"[^>]*><button type="button" aria-expanded="true"/);
+    expect(discovery).toMatch(/<section id="editorial-settings-general"[^>]*><button type="button" aria-expanded="false"/);
+    const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar", connected: "google" }) }));
+    expect(calendar).toContain('id="editorial-connected-calendar"');
+    expect(calendar).toContain('id="editorial-time-zone"');
+    expect(calendar).toContain("Connected. Now pick which calendar to use");
+    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) expect(whole).toContain(`href="${href}"`);
+    // A section of another category opens in Admin settings.
     redirects.length = 0;
-    await expect(Calendar({ searchParams: Promise.resolve({ group: "sources" }) })).rejects.toThrow("NEXT_REDIRECT");
-    await expect(Calendar({ searchParams: Promise.resolve({ tab: "generation", ok: "Saved." }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/calendar/settings?group=library", "/admin/calendar/settings?ok=Saved.&group=writing"]);
+    await expect(Calendar({ searchParams: Promise.resolve({ section: "llm" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects[0]).toContain("/admin/settings/");
     // The old Connected calendar page sends its query (an OAuth result) to Calendar & connections.
     redirects.length = 0;
     const Connect = (await import("@/app/admin/(growth)/calendar/connect/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;

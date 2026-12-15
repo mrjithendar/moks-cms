@@ -10,7 +10,7 @@ type Settings = { enabled: boolean; demand: { minImpressions: number | null; min
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial → Settings → Validation & planning → Topic validation (D-161, D-178): validate_calendar_topic_flow's Editorial Strategist
+ * Editorial → Editorial Settings → Topic Validation → Topic validation (D-161, D-178): validate_calendar_topic_flow's Editorial Strategist
  * validates every new topic; these rules can turn a valid verdict into a Content audit suggestion on an existing article
  * (two or more competing articles: Technical SEO), and reject a topic below the owner's demand minimum.
  */
