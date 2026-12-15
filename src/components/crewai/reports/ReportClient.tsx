@@ -118,7 +118,7 @@ export function ReportActions({ id, status, files, kind, canEmail }: { id: strin
         {kind === "console" && ["failed", "cancelled"].includes(status) && <Button size="sm" loading={busy === "retry"} onClick={() => act("retry", async () => { await call(base, "POST", { action: "retry" }); router.refresh(); })}>Retry</Button>}
         {kind === "console" && <Button size="sm" variant="ghost" loading={busy === "again"} onClick={() => act("again", async () => { const r = await call(base, "POST", { action: "regenerate" }); router.push(`/admin/crewai/reports/${r.id}`); })}>Generate again</Button>}
         {kind === "console" && <Link className={buttonClass("ghost", "sm")} href={`/admin/crewai/reports/new?from=${id}`}>Edit and generate</Link>}
-        <Button size="sm" variant="ghost" className="text-danger" loading={busy === "delete"} onClick={() => { if (window.confirm("Delete this report and its files? This cannot be undone.")) void act("delete", async () => { await call(base, "DELETE"); router.push("/admin/crewai/reports"); }); }}>Delete</Button>
+        <Button size="sm" variant="ghost" className="text-danger" loading={busy === "delete"} onClick={() => { if (window.confirm("Delete this report and its files? This cannot be undone.")) void act("delete", async () => { await call(base, "DELETE"); router.push("/admin/reports"); }); }}>Delete</Button>
       </div>
       {error && <Alert>{error}</Alert>}
       {emailOpen && <EmailDialog id={id} onSent={() => router.refresh()} />}

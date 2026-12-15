@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, StatusPill } from "@/components/admin/ui";
-import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { FilterBar } from "@/components/seo/FilterBar";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { RecommendationItem } from "@/components/seo/RecommendationItem";
@@ -33,7 +33,7 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         description="Rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations (when enabled) are labelled and must be verified."
         actions={<ApiButton url="/api/admin/seo/recommendations/generate" label="Generate now" variant="primary" />}
       />
-      <SeoWorkspace current="recommendations">
+      <PageViewPicker group="opportunities" current="recommendations" />
       {/* Status and category narrow the list (D-168: a filter bar, not another row of tabs). */}
       <FilterBar
         label="Filter recommendations"
@@ -71,6 +71,8 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
                     );
                   })()}
                   <p className="mt-2 text-sm"><strong>Proposed action:</strong> {r.proposedAction}</p>
+                  {/* SEO → Calendar (D-312): a query with no page of its own yet is a topic to plan, as Keywords → Plan in calendar. */}
+                  {r.query && !r.articleId && <p className="mt-1 text-sm"><Link className="link" href={`/admin/calendar?keyword=${encodeURIComponent(r.query)}#add-calendar-item`}>Plan in calendar</Link></p>}
                   <p className="mt-1 text-sm text-fg-muted"><strong>Expected impact (qualitative):</strong> {r.expectedImpact}</p>
                   {r.aiExplanation && (
                     <div className="mt-3 rounded-lg border border-line bg-surface-muted p-3 text-sm">
@@ -93,7 +95,6 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         </ol>
       )}
       <Pager total={d.total} limit={25} offset={Number(sp.offset) || 0} base={base} />
-      </SeoWorkspace>
     </>
   );
 }

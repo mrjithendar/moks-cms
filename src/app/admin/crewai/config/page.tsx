@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { Ago } from "@/components/crewai/Ago";
 import { BundleTransfer } from "@/components/crewai/config/BundleTransfer";
 import { ConfigStatus, syncLabel } from "@/components/crewai/config/ConfigStatus";
@@ -43,6 +44,7 @@ export default async function CrewaiConfigPage({ searchParams }: { searchParams:
           </>
         }
       />
+      <PageViewPicker group="ai-settings" current="config" />
       {!ready && <Card className="mb-6"><p className="text-sm text-fg-muted">Import and export work once database migration 0042 is applied (the web app applies it when it starts).</p></Card>}
       <div className="space-y-6">
         <section id="overview" className="scroll-mt-24">

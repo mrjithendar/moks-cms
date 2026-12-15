@@ -274,42 +274,49 @@ describe("calendar filters and workspace navigation", () => {
     expect(profiles.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
   });
 
-  it("SEO is one workspace: one select of keyword views and content tools, filters above each list, no rows of tabs (D-168)", async () => {
-    const nav = (html: string) => html.match(/<nav aria-label="SEO"[^>]*>([\s\S]*?)<\/nav>/)![1]!;
-    // One select (D-305: no side list): each option carries where it goes, so switching keeps the filters.
-    const options = (html: string) => [...nav(html).matchAll(/<option ([^>]*)>([^<]+)<\/option>/g)].map((m) => ({ attrs: m[1]!, label: m[2]!.replace("&amp;", "&") }));
-    const listed = (html: string) => options(html).map((o) => [o.label, o.attrs.match(/data-href="([^"]+)"/)![1]!.replace(/&amp;/g, "&")] as const);
-    const current = (html: string) => options(html).find((o) => /selected=""/.test(o.attrs))?.label;
+  it("SEO pages that show one resource in different ways are views of one menu entry, picked in one select above the page; no tabs, no second sidebar (D-312)", async () => {
+    /** The view select of a page: its label, its options (label → address) and the selected one. */
+    const picker = (html: string) => {
+      const m = html.match(/<nav aria-label="([^"]+)" class="mb-6 min-w-0">([\s\S]*?)<\/nav>/);
+      if (!m) return null;
+      const options = [...m[2]!.matchAll(/<option ([^>]*)>([^<]+)<\/option>/g)].map((o) => ({ attrs: o[1]!, label: o[2]!.replace(/&amp;/g, "&") }));
+      return {
+        label: m[1]!,
+        options: options.map((o) => [o.label, o.attrs.match(/data-href="([^"]+)"/)![1]!.replace(/&amp;/g, "&")] as const),
+        current: options.find((o) => o.attrs.includes("selected"))?.label,
+      };
+    };
     const noRows = (html: string, name: string) => {
-      expect(html, name).not.toContain('aria-label="Editorial calendar views"');
-      expect(html, name).not.toContain('aria-label="Editorial calendar SEO"');
-      expect(html, name).not.toContain('aria-label="Opportunity views"');
-      expect(html, name).not.toContain('aria-label="Content tabs"');
-      expect(html.match(/<nav /g), name).toHaveLength(1); // the SEO workspace list
+      for (const label of ["Editorial calendar views", "Editorial calendar SEO", "Opportunity views", "Content tabs", "SEO"]) expect(html, name).not.toContain(`aria-label="${label}"`);
+      expect(html, name).not.toContain('role="tablist"');
+      expect(html, name).not.toContain("lg:grid-cols-[13rem_minmax(0,1fr)]"); // no side list beside the page
     };
 
-    // Keywords: the views are the list; the open one heads the page; switching keeps the filters, drops page and sort.
+    // Keywords: its seven views in the select; the open one heads the page; switching keeps the filters, drops page and sort.
     const Keywords = (await import("@/app/admin/(growth)/keywords/page")).default as unknown as Page;
     const kw = renderToStaticMarkup(await Keywords({ searchParams: Promise.resolve({ view: "striking", days: "90", q: "kubernetes", offset: "50", sort: "gap:asc" }) }));
     noRows(kw, "keywords");
-    expect(listed(kw).map(([l]) => l)).toEqual(["All queries", "Striking distance", "Low CTR", "Rising", "New", "Lost / declining", "Cannibalization", "Content gaps", "Tracked keywords", "Recommendations", "Content audit", "Internal linking", "Content analytics"]);
-    expect(current(kw)).toBe("Striking distance");
+    const kp = picker(kw)!;
+    expect(kp.label).toBe("Keywords");
+    expect(kp.options.map(([l]) => l)).toEqual(["All queries", "Striking distance", "Low CTR", "Rising", "New", "Lost / declining", "Cannibalization"]);
+    expect(kp.current).toBe("Striking distance");
     expect(kw).toMatch(/<h2[^>]*>Striking distance<\/h2>/);
     expect(kw).toContain("Positions 4–20, sorted by click gap");
-    const hrefs = Object.fromEntries(listed(kw));
-    expect(hrefs["All queries"]).toBe("/admin/keywords?days=90&q=kubernetes");
-    expect(hrefs["Content gaps"]).toBe("/admin/keywords?days=90&q=kubernetes&view=gaps");
-    expect(hrefs["Recommendations"]).toBe("/admin/recommendations");
-    // Every filter, Apply, Saved views and Export CSV are still there; on a phone the list is a select.
+    expect(Object.fromEntries(kp.options)["All queries"]).toBe("/admin/keywords?days=90&q=kubernetes");
     for (const f of ["Period", "Contains", "Position", "Impr. ≥", "Intent", "Cluster", "Device", "Country", "Brand", ">Apply<", "Export CSV"]) expect(kw, f).toContain(f);
     expect(kw).toContain('name="view" value="striking"');
-    expect(nav(kw).match(/<option /g)).toHaveLength(13);
+
+    // Content gaps is a view of Content opportunities, with Recommendations.
+    const gaps = picker(renderToStaticMarkup(await Keywords({ searchParams: Promise.resolve({ view: "gaps" }) })))!;
+    expect(gaps.label).toBe("Content opportunities");
+    expect(gaps.options).toEqual([["Recommendations", "/admin/recommendations"], ["Content gaps", "/admin/keywords?view=gaps"]]);
+    expect(gaps.current).toBe("Content gaps");
 
     // Recommendations: status and category as a filter bar of chips, Generate now kept.
     const Recs = (await import("@/app/admin/(growth)/recommendations/page")).default as unknown as Page;
     const recs = renderToStaticMarkup(await Recs({ searchParams: Promise.resolve({ status: "approved", category: "low_ctr" }) }));
     noRows(recs, "recommendations");
-    expect(current(recs)).toBe("Recommendations");
+    expect(picker(recs)!.current).toBe("Recommendations");
     expect(recs).toContain("Generate now");
     const bar = recs.match(/<div role="group" aria-label="Filter recommendations"[\s\S]*?<\/ul><\/div><\/div>/)![0];
     expect([...bar.matchAll(/<ul aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Status", "Category"]);
@@ -317,20 +324,26 @@ describe("calendar filters and workspace navigation", () => {
     expect(bar).toMatch(/href="\?status=approved&amp;category=low_ctr"[^>]*aria-current="true"|aria-current="true"[^>]*>[\s\S]*?Approved/);
     expect((bar.match(/aria-current="true"/g) ?? []).length).toBe(2); // one status, one category
 
-    // Content audit: articles or news as a filter, not tabs.
+    // Content audit: a view of Site audit; articles or news as a filter, not tabs.
     const Audit = (await import("@/app/admin/(growth)/content-audit/page")).default as unknown as Page;
     const audit = renderToStaticMarkup(await Audit({ searchParams: Promise.resolve({ tab: "news" }) }));
     noRows(audit, "audit");
-    expect(current(audit)).toBe("Content audit");
+    const ap = picker(audit)!;
+    expect(ap.label).toBe("Site audit");
+    expect(ap.options.map(([l]) => l)).toEqual(["Technical health", "Content audit", "Page insights"]);
+    expect(ap.current).toBe("Content audit");
     expect(audit).toMatch(/aria-label="Filter the content audit"[\s\S]*?aria-current="true"[^>]*><span class="min-w-0 truncate">News</);
 
-    // The other pages sit in the same workspace.
-    for (const [mod, name] of [["keywords/tracked", "Tracked keywords"], ["links", "Internal linking"], ["content/analytics", "Content analytics"]] as const) {
+    // Content analytics is a view of Reports; Rank tracking and Internal links are menu entries of their own (no select).
+    const Analytics = (await import("@/app/admin/(growth)/content/analytics/page")).default as unknown as Page;
+    const an = picker(renderToStaticMarkup(await Analytics({ searchParams: Promise.resolve({}) })))!;
+    expect(an.label).toBe("Reports");
+    expect(an.current).toBe("Content analytics");
+    for (const mod of ["keywords/tracked", "links"] as const) {
       const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/${mod}/page`)).default as unknown as Page;
       const html = renderToStaticMarkup(await P({ searchParams: Promise.resolve({}) }));
-      expect(html, mod).not.toContain('aria-label="Editorial calendar views"');
-      expect(current(html), mod).toBe(name);
-      expect(html, mod).not.toContain('aria-label="Editorial calendar SEO"');
+      noRows(html, mod);
+      expect(picker(html), mod).toBeNull();
     }
   });
 });

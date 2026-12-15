@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/ui";
-import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { FilterBar } from "@/components/seo/FilterBar";
 import { MetricCell } from "@/components/seo/MetricCell";
 import { Empty, fmtInt } from "@/components/seo/ui";
@@ -23,7 +23,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <AdminHeader title="Content audit" description="Every published article, weakest audit first. Hover, tap or focus any number for the issues behind it. Word count and keyword density are not scored (they are not ranking factors)." />
-      <SeoWorkspace current="audit">
+      <PageViewPicker group="site-audit" current="content-audit" />
       {/* Articles or news: a filter of the list (D-168), not another row of tabs. `?tab=` is kept as the address. */}
       <FilterBar
         label="Filter the content audit"
@@ -73,7 +73,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           </div>
         </>
       )}
-      </SeoWorkspace>
     </>
   );
 }

@@ -44,4 +44,3 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 ## Kept on purpose
 
 - `src/lib/content/links.ts`: used only by tests, on purpose (the broken-link check runs in `npm test`).
-- `src/lib/seo-intel/performance/reports.ts`: used only by tests until a Reports page reads it (Phase 7).

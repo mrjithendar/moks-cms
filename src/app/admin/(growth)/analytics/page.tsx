@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { BarList, TrendLine } from "@/components/seo/Charts";
 import { Empty, FilterBar, fmtInt, fmtPct, Section, SourceBanner } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
@@ -14,6 +15,7 @@ export default async function VisitorAnalyticsPage({ searchParams }: { searchPar
   return (
     <>
       <AdminHeader title="Visitor analytics" description={`Google Analytics 4, ${d.period.start} – ${d.period.end}. ${d.note}`} />
+      <PageViewPicker group="reports" current="analytics" />
       <SourceBanner status={d.status} />
       <FilterBar f={f} show={["range", "page", "category", "device", "country"]} categories={categories} countries={opts.countries} />
       <div className="grid gap-6 lg:grid-cols-2">

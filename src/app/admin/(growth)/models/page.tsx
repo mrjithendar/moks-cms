@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { ModelOverride } from "@/components/seo/ModelOverride";
 import { fmtWhen, Section } from "@/components/seo/ui";
@@ -78,6 +79,7 @@ export default async function ModelsPage() {
         description="Models trained weekly by the SEO agent (seo_ml_flow). A model is used only when it beats its rule on held-out data (and, where noted, after your review); otherwise, or when its output is older than 14 days, the site uses the rule. Every number on the site says which one made it."
         actions={<ApiButton url="/api/admin/seo/models/run" label="Run now" confirm="Start seo_ml_flow now? It trains every model (a few minutes, no Claude calls unless you asked for label suggestions)." />}
       />
+      <PageViewPicker group="ai-settings" current="models" />
       {!migrated && <Card className="mb-6"><p className="text-sm text-fg-muted">Migration 0019 is not applied yet: every feature uses its rule.</p></Card>}
       <Section title="Labelling tasks for you" description="Your labels are the ground truth the clustering and intent models are judged against.">
         <Card>

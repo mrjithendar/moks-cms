@@ -25,7 +25,7 @@ export default async function NewReportPage({ searchParams }: { searchParams: Pr
   const flowLabel = (f: { key: string; label: string }) => (f.key === "news_job_flow" ? "Content flows" : f.key === "custom_flow" ? "Custom flows (made in the admin)" : f.label);
   return (
     <>
-      <AdminHeader title="New report" description={<>Choose the dates and what the report covers. It is built in the background, analysed by the Report crew and stored in R2; its page follows the progress. <Link className="link" href="/admin/crewai/reports">All reports</Link></>} />
+      <AdminHeader title="New report" description={<>Choose the dates and what the report covers. It is built in the background, analysed by the Report crew and stored in R2; its page follows the progress. <Link className="link" href="/admin/reports">All reports</Link></>} />
       <Card>
         <ReportForm
           defaults={defaults}

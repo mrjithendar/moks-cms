@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { askState } from "@/lib/seo-agent/ask-settings";
@@ -13,11 +13,12 @@ import { KeywordTable } from "@/components/seo/KeywordTable";
 import { FilterChips, SavedViews } from "@/components/seo/table-kit";
 import { Empty, Pager, Section } from "@/components/seo/ui";
 import { cannibalization, clusterSummary, contentGaps, INTENTS, keywordTable, parseKwParams, sparklines } from "@/lib/seo-intel/keywords";
+import { keywordViewGroup } from "@/lib/page-views";
 import { KEYWORD_VIEWS } from "@/lib/seo-workspace";
 
 export const metadata = { title: "Keywords" };
 
-/** Each view's name and what it shows (lib/seo-workspace.ts: they are the SEO workspace's list, D-168). */
+/** Each view's name and what it shows (lib/seo-workspace.ts); which menu entry it belongs to is lib/page-views.ts (D-312). */
 const VIEW = new Map(KEYWORD_VIEWS.map((v) => [v.id, v]));
 const CHIP: Record<string, (v: string) => string> = {
   posMin: (v) => `Position ≥ ${v}`, posMax: (v) => `Position ≤ ${v}`, imprMin: (v) => `Impressions ≥ ${v}`, intent: (v) => `Intent: ${v}`, cluster: (v) => `Cluster #${v}`,
@@ -61,8 +62,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
         title="Keyword opportunities"
         description="From your Search Console data; anonymised queries are not included, so totals are partial. Volume and keyword difficulty (KD) come from DataForSEO when it is configured (Settings → Data sources) and show — otherwise."
       />
-      {/* The views are the SEO workspace's list (D-168): switching keeps these filters. */}
-      <SeoWorkspace current={`view-${p.view}`} filters={base}>
+      <PageViewPicker group={keywordViewGroup(p.view)} current={p.view} filters={base} />
       <div className="mb-4 min-w-0">
         <h2 className="text-xl font-semibold tracking-tight text-fg">{VIEW.get(p.view)!.label}</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{VIEW.get(p.view)!.description}</p>
@@ -167,7 +167,6 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
           ) : <Empty>No unanswered reader questions{" "}(Ask the Blog is {askOn ? "on" : "off"}).</Empty>}
         </Section>
       )}
-      </SeoWorkspace>
     </>
   );
 }
