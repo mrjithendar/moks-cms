@@ -53,7 +53,7 @@ other than the homepage (other pages are edited in Admin → Pages).
   listings and article pages. Theme, header metrics and media options compile to CSS custom properties
   (`src/lib/site-config/css.ts`) from validated values only. Fonts are declared with `next/font`
   (self-hosted, latin, `font-display: swap`, none preloaded, so a reader downloads only the faces the theme uses;
-  "System font" and "System monospace" download nothing). Background images use `next/image` (responsive
+  "System font" and "System monospace" download nothing; jithendar.com uses them since migration 0098, D-324). Background images use `next/image` (responsive
   AVIF/WebP from the existing pipeline, desktop + optional mobile crop as one `<picture>`, so only one downloads). Structured data never depends on visual options.
 - **Preview**: "Preview" opens `/api/admin/appearance/preview?path=…`, which checks the admin session,
   stores a one-hour token (existing `preview` table) and sets it in an HttpOnly cookie. Real pages then

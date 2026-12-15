@@ -43,11 +43,20 @@ export async function register() {
   const localWorker = !process.env.DATABASE_URL && process.env.E2E_WORKER === "1" && process.env.APP_ENV !== "production";
   if (!process.env.DATABASE_URL && !localWorker) return;
   const { getDb } = await import("./db");
-  const { migrateDb } = await import("./db/migrate");
+  const { migrateDb, changesAppearance } = await import("./db/migrate");
   const { withSpan } = await import("./lib/trace");
   const started = Date.now();
   const applied = await withSpan("startup.migrate", {}, async () => migrateDb(await getDb()));
   log.info("database ready", { migrationsApplied: applied, ms: Date.now() - started });
+
+  // A migration that changes the published appearance (0098: system fonts, D-324) counts as a publish: every replica
+  // drops its cached settings and pages, and Cloudflare's copies go too, as Admin → Appearance → Publish does.
+  if (changesAppearance(applied)) {
+    const [{ broadcastInvalidate }, { queueCdnPurge }] = await Promise.all([import("./lib/cache-bus"), import("./lib/cdn-purge")]);
+    broadcastInvalidate("settings");
+    queueCdnPurge({ everything: true });
+    log.info("appearance changed by a migration: caches cleared", { event: "appearance_migration_purge", migrations: applied });
+  }
 
   // Python practice catalog (content/python-practice/catalog.generated.json): new and changed problems.
   const { ensurePracticeSeeded } = await import("./lib/practice/seed");

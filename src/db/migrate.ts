@@ -11,6 +11,14 @@ export function migrationsDir(): string {
   return process.env.MIGRATIONS_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "src", "db", "migrations");
 }
 
+/** Migrations that change the published appearance: the server that applies one clears the caches (instrumentation.ts). */
+const APPEARANCE_MIGRATIONS = new Set(["0098_system_fonts.sql"]);
+
+/** True when one of the migrations just applied changed the published appearance (D-324). */
+export function changesAppearance(applied: readonly string[]): boolean {
+  return applied.some((f) => APPEARANCE_MIGRATIONS.has(f));
+}
+
 /** The .sql files in `dir`, in the order they are applied (by name). */
 export function migrationFiles(dir: string = migrationsDir()): string[] {
   return fs
