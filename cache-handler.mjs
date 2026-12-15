@@ -41,6 +41,7 @@ const MAX_BYTES = Math.max(1, Number(process.env.PAGE_CACHE_MAX_MB || 256)) * 10
 
 /** Shared layer. Prefix of every key in the shared Valkey (its own instance: nothing else uses it). */
 export const SHARED_PREFIX = "jc:page:";
+// page-cache.ts SHARED_GEN_KEY (the worker's bump) names the same key.
 const GEN_KEY = `${SHARED_PREFIX}gen`;
 /** A shared lookup that takes longer is a miss: rendering is the fallback, never a slow page. */
 const SHARED_TIMEOUT_MS = Math.max(20, Number(process.env.PAGE_CACHE_SHARED_TIMEOUT_MS || 150));

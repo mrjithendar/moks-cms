@@ -60,8 +60,45 @@ export function clearPageCache(opts: { remote?: boolean } = {}) {
   const now = Date.now();
   s.clearedAt = now;
   if (opts.remote) s.remoteClearAt = now;
-  else void s.shared?.ops?.bump();
+  else if (s.shared?.ops) void s.shared.ops.bump();
+  else void bumpWithoutHandler();
   for (const l of listeners) l();
+}
+
+/** cache-handler.mjs GEN_KEY: the shared page cache's generation. */
+const SHARED_GEN_KEY = "jc:page:gen";
+let bumpClient: Promise<{ incr(key: string): Promise<number> } | null> | null = null;
+
+/**
+ * A change made in a process that never loads cache-handler.mjs (the worker: scheduled posts, flows) still has to
+ * make every shared copy stale, or a pod that starts later would take copies rendered before it. One small connection,
+ * opened on the first such change; the web pods clear their memory over the bus as before. Never throws.
+ */
+async function bumpWithoutHandler() {
+  const url = process.env.PAGE_CACHE_REDIS_URL?.trim();
+  if (!url) return;
+  bumpClient ??= (async () => {
+    try {
+      const { Redis } = await import("ioredis");
+      const c = new Redis(url, {
+        connectionName: `jithendar-com:pagecache-bump:${process.env.HOSTNAME ?? "local"}`,
+        maxRetriesPerRequest: 1,
+        connectTimeout: 2000,
+        commandTimeout: 2000,
+      });
+      c.on("error", () => {}); // a failed bump is logged below; reconnects keep trying
+      return c;
+    } catch {
+      return null;
+    }
+  })();
+  const c = await bumpClient;
+  if (!c) return;
+  try {
+    await c.incr(SHARED_GEN_KEY);
+  } catch (err) {
+    console.warn(JSON.stringify({ level: "warn", msg: "page cache: shared generation not moved", error: String(err) }));
+  }
 }
 
 /** Called after every clear, e.g. to schedule the warm-up. */
