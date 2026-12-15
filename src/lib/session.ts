@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getAuth, ROLES, type Role } from "./auth";
 import { demoDeniedTarget, isReadRequest } from "./demo";
 
@@ -9,7 +10,13 @@ import { demoDeniedTarget, isReadRequest } from "./demo";
  */
 export type SessionUser = { id: string; name: string; email: string; role: Role; emailVerified: boolean; image: string | null; sessionCreatedAt: Date; demo?: true };
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+/**
+ * The signed-in user, read once per request: the admin layout, a route group's layout (app/admin/(growth)) and the page
+ * each ask, and React's `cache` lets them share one session lookup instead of three (it does not outlive the request).
+ */
+export const getSessionUser = cache(readSessionUser);
+
+async function readSessionUser(): Promise<SessionUser | null> {
   const auth = await getAuth();
   const h = await headers();
   const session = await auth.api.getSession({ headers: h });

@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AgentLlmStatus } from "@/lib/seo-agent/client";
+
+vi.mock("server-only", () => ({}));
+
+/**
+ * Admin pages answer quickly (2026-12-15): the budget banner's LiteLLM check is kept for a minute and streamed on its
+ * own, the menu badges are counted at most every few seconds, the session is read once per request, and long lists
+ * do not preload a page for every row.
+ */
+
+const read = (p: string) => readFileSync(path.resolve(import.meta.dirname, "..", p), "utf8");
+const status = (spend: number): AgentLlmStatus => ({
+  gateway: "litellm",
+  configured: true,
+  base_url: null,
+  aliases: { default: null, fast: null },
+  healthy: true,
+  checked_at: "",
+  keys: [],
+  team: { alias: "site", spend_usd: spend, max_budget_usd: 10, budget_duration: null, budget_reset_at: null, models: [] },
+  models: [],
+  errors: [],
+} as unknown as AgentLlmStatus);
+
+describe("the budget banner's LiteLLM check", () => {
+  afterEach(async () => (await import("@/lib/seo-agent/llm-status-cache")).clearLlmStatusCache());
+
+  it("asks the agent once a minute, however many pages ask", async () => {
+    const { cachedLlmStatus } = await import("@/lib/seo-agent/llm-status-cache");
+    let t = 0;
+    const load = vi.fn(async () => status(1));
+    const [a, b] = await Promise.all([cachedLlmStatus({ load, now: () => t }), cachedLlmStatus({ load, now: () => t })]);
+    expect(a?.team?.spend_usd).toBe(1);
+    expect(b?.team?.spend_usd).toBe(1);
+    t = 30_000;
+    await cachedLlmStatus({ load, now: () => t });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers at once with the kept answer after a minute, and refreshes it in the background", async () => {
+    const { cachedLlmStatus } = await import("@/lib/seo-agent/llm-status-cache");
+    let t = 0;
+    let spend = 1;
+    const load = vi.fn(async () => status(spend));
+    await cachedLlmStatus({ load, now: () => t });
+    t = 61_000;
+    spend = 2;
+    expect((await cachedLlmStatus({ load, now: () => t }))?.team?.spend_usd).toBe(1);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await cachedLlmStatus({ load, now: () => t }))?.team?.spend_usd).toBe(2);
+  });
+
+  it("does not hold a page while the agent is slow, and keeps a failure for the minute", async () => {
+    const { cachedLlmStatus } = await import("@/lib/seo-agent/llm-status-cache");
+    const slow = vi.fn(() => new Promise<AgentLlmStatus>(() => {}));
+    expect(await cachedLlmStatus({ load: slow, waitMs: 5 })).toBeNull();
+    (await import("@/lib/seo-agent/llm-status-cache")).clearLlmStatusCache();
+    const failing = vi.fn(async () => {
+      throw new Error("no answer");
+    });
+    expect(await cachedLlmStatus({ load: failing })).toBeNull();
+    expect(await cachedLlmStatus({ load: failing })).toBeNull();
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it("is streamed in its own Suspense boundary, so the page never waits for it", () => {
+    const layout = read("src/app/admin/(growth)/layout.tsx");
+    expect(layout).toMatch(/<Suspense fallback=\{null\}>\s*<LlmBudgetBanner \/>\s*<\/Suspense>/);
+    expect(read("src/components/seo/LlmBudgetBanner.tsx")).not.toContain("getLlmStatus(");
+  });
+});
+
+describe("the admin menu's badges", () => {
+  afterEach(async () => (await import("@/lib/admin-badges")).clearAdminBadges());
+
+  it("are counted once for every request in a few seconds", async () => {
+    const { adminBadges } = await import("@/lib/admin-badges");
+    let t = 0;
+    const counter = vi.fn(async () => ({ comments: { pending: 2, reported: 1 }, unreadMessages: 3, review: 4 }));
+    const all = await Promise.all([1, 2, 3].map(() => adminBadges({ counter, now: () => t })));
+    expect(all.every((b) => b.review === 4)).toBe(true);
+    t = 9_000;
+    await adminBadges({ counter, now: () => t });
+    expect(counter).toHaveBeenCalledTimes(1);
+    t = 11_000;
+    await adminBadges({ counter, now: () => t });
+    expect(counter).toHaveBeenCalledTimes(2);
+  });
+
+  it("are what the admin layout draws, not queries of its own", () => {
+    const layout = read("src/app/admin/layout.tsx");
+    expect(layout).toContain("adminBadges()");
+    expect(layout).not.toContain("moderationCounts(");
+    expect(layout).not.toContain("reviewCount(");
+  });
+});
+
+describe("one session lookup per request", () => {
+  it("shares getSessionUser across the layouts and the page", () => {
+    expect(read("src/lib/session.ts")).toMatch(/export const getSessionUser = cache\(/);
+  });
+});
+
+describe("long admin lists do not preload a page per row", () => {
+  it.each([
+    ["src/app/admin/posts/BulkPosts.tsx", 2],
+    ["src/app/admin/posts/page.tsx", 3],
+    ["src/app/admin/(growth)/calendar/page.tsx", 4],
+    ["src/components/editorial/workspace/WeeklyPlanner.tsx", 4],
+    ["src/components/editorial/DiscoveryActivity.tsx", 2],
+  ])("%s", (file, n) => {
+    expect(read(file).match(/<Link prefetch=\{false\}/g)?.length ?? 0).toBeGreaterThanOrEqual(n);
+  });
+});

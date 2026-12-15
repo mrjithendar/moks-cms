@@ -91,7 +91,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       )}
       <nav aria-label="Filter by status" className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 text-sm">
         {STATUSES.map(([value, label]) => (
-          <Link key={value} href={href({ status: value, page: undefined })} aria-current={status === value ? "page" : undefined}
+          <Link prefetch={false} key={value} href={href({ status: value, page: undefined })} aria-current={status === value ? "page" : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 font-medium ${status === value ? "bg-fg text-canvas" : "text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-white/5"}`}>
             {label} <span className="opacity-60">({value ? (counts[value] ?? 0) : allCount})</span>
           </Link>
@@ -131,9 +131,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       />
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-between gap-4 text-sm">
-          {page > 1 ? <Link href={href({ page: String(page - 1) })} className="rounded-lg px-3 py-2 font-medium underline">← Newer</Link> : <span />}
+          {page > 1 ? <Link prefetch={false} href={href({ page: String(page - 1) })} className="rounded-lg px-3 py-2 font-medium underline">← Newer</Link> : <span />}
           <span className="text-slate-500">Page {page} of {pages}</span>
-          {page < pages ? <Link href={href({ page: String(page + 1) })} className="rounded-lg px-3 py-2 font-medium underline">Older →</Link> : <span />}
+          {page < pages ? <Link prefetch={false} href={href({ page: String(page + 1) })} className="rounded-lg px-3 py-2 font-medium underline">Older →</Link> : <span />}
         </nav>
       )}
     </>

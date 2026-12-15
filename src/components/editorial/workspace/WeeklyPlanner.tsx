@@ -135,13 +135,13 @@ export function WeeklyPlanner({
       </div>
         <div id="planner-body" className="mt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Link className={buttonClass("secondary", "sm")} href={href({ week: prev })} scroll={false} aria-label={view === "week" ? "Previous week" : "Previous month"}>
+            <Link prefetch={false} className={buttonClass("secondary", "sm")} href={href({ week: prev })} scroll={false} aria-label={view === "week" ? "Previous week" : "Previous month"}>
               ‹ Previous
             </Link>
-            <Link className={buttonClass("secondary", "sm")} href={href({ week: today })} scroll={false}>
+            <Link prefetch={false} className={buttonClass("secondary", "sm")} href={href({ week: today })} scroll={false}>
               Today
             </Link>
-            <Link className={buttonClass("secondary", "sm")} href={href({ week: next })} scroll={false} aria-label={view === "week" ? "Next week" : "Next month"}>
+            <Link prefetch={false} className={buttonClass("secondary", "sm")} href={href({ week: next })} scroll={false} aria-label={view === "week" ? "Next week" : "Next month"}>
               Next ›
             </Link>
             <label className="flex items-center gap-1 text-xs text-fg-muted">
@@ -218,7 +218,7 @@ export function WeeklyPlanner({
                           }}
                           className={`rounded-md border border-line bg-surface px-2 py-1 text-xs ${i.movable ? "cursor-grab" : ""} ${busy === i.key ? "opacity-50" : ""}`}
                         >
-                          <Link href={i.href} scroll={false} className="block font-medium text-fg hover:underline [overflow-wrap:anywhere]">
+                          <Link prefetch={false} href={i.href} scroll={false} className="block font-medium text-fg hover:underline [overflow-wrap:anywhere]">
                             {i.title}
                           </Link>
                           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-fg-subtle">

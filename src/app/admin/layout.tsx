@@ -1,4 +1,3 @@
-import { count, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -8,10 +7,8 @@ import { AdminSidebar } from "@/components/admin/AdminNav";
 import { AdminScrollTop } from "@/components/admin/AdminScrollTop";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Alert } from "@/components/ui/form";
-import { getDb, schema } from "@/db";
-import { reviewCount } from "@/lib/admin-bar-server";
+import { adminBadges } from "@/lib/admin-badges";
 import { NAV_PREFS_COOKIE, readNavPrefs, SETTINGS_IN_MENU, type NavItem } from "@/lib/admin-menu";
-import { moderationCounts } from "@/lib/comments";
 import { menuForModules, moduleStates } from "@/lib/modules";
 import { settingsCategoryHref, settingsMenuItems } from "@/lib/settings-areas";
 import { requireRole } from "@/lib/session";
@@ -24,16 +21,17 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const user = await requireRole("admin", "author");
-  const db = await getDb();
   const isAdmin = user.role === "admin";
-  const [comments, [unread], review, jar, modules] = await Promise.all([
-    moderationCounts(),
-    db.select({ n: count() }).from(schema.contactMessage).where(eq(schema.contactMessage.status, "new")),
-    isAdmin ? reviewCount(db) : 0,
+  // The badges are counted at most every few seconds per process (lib/admin-badges.ts), not on every page and preload.
+  const [badges, jar, modules] = await Promise.all([
+    adminBadges(),
     cookies(),
     // Which optional modules are set up (lib/modules.ts): AI & SEO is drawn only while the SEO agent is.
     isAdmin ? moduleStates().catch(() => []) : [],
   ]);
+  const comments = badges.comments;
+  const unread = { n: badges.unreadMessages };
+  const review = isAdmin ? badges.review : 0;
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
   // (its group, order and short name) is in lib/admin-menu.ts (D-305: five groups of direct links); `section` is only

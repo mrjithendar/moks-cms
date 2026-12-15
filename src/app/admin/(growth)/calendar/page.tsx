@@ -397,7 +397,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                           />
                         </td>
                         <td className="min-w-0 py-2.5 pr-4">
-                          <Link href={rowHref(r.key, isOpen)} scroll={false} className="font-medium text-fg [overflow-wrap:anywhere] hover:underline">
+                          <Link prefetch={false} href={rowHref(r.key, isOpen)} scroll={false} className="font-medium text-fg [overflow-wrap:anywhere] hover:underline">
                             {r.title}
                           </Link>
                           {meta.length > 0 && <p className="mt-0.5 text-xs text-fg-subtle" data-meta="">{meta.join(" · ")}</p>}
@@ -415,7 +415,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                         {showScheduled && <td className="hidden whitespace-nowrap py-2.5 pr-4 text-fg-muted sm:table-cell">{fmtDay(r)}</td>}
                         <td className="hidden whitespace-nowrap py-2.5 pr-4 text-fg-muted xl:table-cell">{fmtUpdated(r.updatedAt, tz)}</td>
                         <td className="py-2 pr-3 text-right">
-                          <Link href={rowHref(r.key, isOpen)} scroll={false} className={buttonClass("ghost", "sm")} aria-label={`${isOpen ? "Close" : "Open"} the details of “${r.title}”`}>
+                          <Link prefetch={false} href={rowHref(r.key, isOpen)} scroll={false} className={buttonClass("ghost", "sm")} aria-label={`${isOpen ? "Close" : "Open"} the details of “${r.title}”`}>
                             {isOpen ? "Close" : "Details"}
                           </Link>
                         </td>
@@ -440,7 +440,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         {page.pages > 1 && (
           <nav aria-label="Pages" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             {page.page > 1 && (
-              <Link className={buttonClass("secondary", "sm")} href={href({ page: page.page === 2 ? null : String(page.page - 1) })}>
+              <Link prefetch={false} className={buttonClass("secondary", "sm")} href={href({ page: page.page === 2 ? null : String(page.page - 1) })}>
                 ‹ Previous
               </Link>
             )}
@@ -448,7 +448,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               Page {page.page} of {page.pages}
             </span>
             {page.page < page.pages && (
-              <Link className={buttonClass("secondary", "sm")} href={href({ page: String(page.page + 1) })}>
+              <Link prefetch={false} className={buttonClass("secondary", "sm")} href={href({ page: String(page.page + 1) })}>
                 Next ›
               </Link>
             )}

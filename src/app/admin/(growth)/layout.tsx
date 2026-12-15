@@ -16,7 +16,10 @@ export default async function GrowthLayout({ children }: { children: ReactNode }
   return (
     <Suspense>
       <SeoShell>
-        <LlmBudgetBanner />
+        {/* Its own boundary: the page streams without waiting for the banner's LiteLLM check. */}
+        <Suspense fallback={null}>
+          <LlmBudgetBanner />
+        </Suspense>
         {children}
       </SeoShell>
     </Suspense>
