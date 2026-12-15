@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { IntegrationDirectoryView, type DirectoryCard, type DirectoryGroup, type OpenConfiguration } from "@/components/admin/IntegrationDirectory";
 import { absoluteUrl } from "@/config/site";

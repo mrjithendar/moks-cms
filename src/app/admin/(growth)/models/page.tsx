@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { ModelOverride } from "@/components/seo/ModelOverride";

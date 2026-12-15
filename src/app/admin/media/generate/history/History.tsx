@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useState } from "react";
 import { isActive, mediaApi, STATUS_LABEL, duration, type JobListItem } from "@/components/admin/media-gen/client";
 import { Card } from "@/components/admin/ui";

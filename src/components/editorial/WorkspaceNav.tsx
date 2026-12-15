@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { UnsavedChangesBoundary, useMayLeave } from "@/components/admin/SettingsSections";

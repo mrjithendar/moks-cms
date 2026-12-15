@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { BLANK_FLOW, CustomFlowEditor } from "@/components/crewai/CustomFlowEditor";
 import { builderOptions } from "@/lib/crewai/builder-options";

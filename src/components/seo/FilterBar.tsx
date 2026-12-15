@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 
 export type FilterOption = { label: string; href: string; active: boolean; count?: number };
 

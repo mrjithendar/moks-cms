@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { AgentLlmStatus } from "@/lib/seo-agent/client";
 import { cachedLlmStatus } from "@/lib/seo-agent/llm-status-cache";
 

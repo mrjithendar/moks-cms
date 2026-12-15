@@ -116,3 +116,34 @@ describe("long admin lists do not preload a page per row", () => {
     expect(read(file).match(/<Link prefetch=\{false\}/g)?.length ?? 0).toBeGreaterThanOrEqual(n);
   });
 });
+
+describe("admin links preload nothing by default", () => {
+  it("the admin link turns preloading off unless a caller asks for it", () => {
+    const src = read("src/components/admin/AdminLink.tsx");
+    expect(src).toMatch(/prefetch=\{prefetch \?\? false\}/);
+  });
+
+  it("no admin page or admin component imports next/link directly", async () => {
+    const { readdirSync, statSync } = await import("node:fs");
+    const root = path.resolve(import.meta.dirname, "..");
+    const walk = (dir: string): string[] =>
+      readdirSync(path.join(root, dir)).flatMap((f) => {
+        const p = path.join(dir, f);
+        return statSync(path.join(root, p)).isDirectory() ? walk(p) : /\.tsx?$/.test(f) ? [p] : [];
+      });
+    const dirs = ["src/app/admin", "src/components/admin", "src/components/editorial", "src/components/seo", "src/components/crewai", "src/components/news"];
+    const direct = dirs.flatMap(walk).filter((f) => !f.endsWith("AdminLink.tsx") && /from "next\/link"/.test(read(f)));
+    expect(direct).toEqual([]);
+  });
+});
+
+describe("Discovery lists the newest runs first and the rest on request", () => {
+  it("caps the activity list and the funnel's run table", () => {
+    const activity = read("src/components/editorial/DiscoveryActivity.tsx");
+    expect(activity).toMatch(/a\.executions\.slice\(0, ACTIVITY_LIST_LIMIT\)/);
+    expect(activity).toContain("Show all {n(a.executions.length)} runs");
+    const funnel = read("src/components/editorial/workspace/DiscoverySection.tsx");
+    expect(funnel).toMatch(/all\.slice\(0, RUNS_TABLE_LIMIT\)/);
+    expect(funnel).toContain("Show all {n(all.length)} runs");
+  });
+});

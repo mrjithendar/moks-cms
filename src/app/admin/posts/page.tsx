@@ -1,6 +1,6 @@
 import { and, count, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { LocalTime } from "@/components/LocalTime";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";

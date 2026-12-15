@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Card } from "@/components/admin/ui";
 import { HealthScore } from "@/components/seo/HealthScore";
 import { SyncedCharts } from "@/components/seo/SyncedCharts";

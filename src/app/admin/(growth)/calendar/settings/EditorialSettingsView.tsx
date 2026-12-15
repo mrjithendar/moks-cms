@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { Flash } from "@/components/admin/Flash";

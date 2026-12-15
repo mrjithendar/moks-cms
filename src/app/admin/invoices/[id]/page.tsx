@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { notFound, redirect } from "next/navigation";
 import { CopyLink } from "@/components/CopyLink";
 import { LocalTime } from "@/components/LocalTime";

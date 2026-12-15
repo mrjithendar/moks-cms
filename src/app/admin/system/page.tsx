@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { CHECK_GROUPS, systemChecks, type Check } from "@/lib/health";
 import { requireRole } from "@/lib/session";

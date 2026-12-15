@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { SkillsManager } from "@/components/seo/SkillsManager";
 import { CREW_AGENTS, CREWS, LIMITS, listSkills, SKILL_TAGS, specCrewAgents } from "@/lib/seo-agent/skills";

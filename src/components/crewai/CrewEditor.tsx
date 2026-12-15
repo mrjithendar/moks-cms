@@ -1,7 +1,7 @@
 "use client";
 
 import { diffWords } from "diff";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button, Input, Select, Textarea } from "@/components/ui/form";

@@ -19,7 +19,7 @@ export const PIPELINE_GROUP_STATUS: Record<string, string> = {
 };
 
 /** The Discovery funnel's own keys on the Calendar page (D-314): the period in days and one run. */
-export const DISCOVERY_KEYS = { days: "ddays", run: "drun" } as const;
+export const DISCOVERY_KEYS = { days: "ddays", run: "drun", all: "dall" } as const;
 
 /** The review section's own keys (D-314): which drafts it shows (was the queue's tabs) and its filters. */
 export const REVIEW_KEYS = { show: "vshow", q: "vq", status: "vstatus", kind: "vkind", type: "vtype", priority: "vpriority", age: "vage", sort: "vsort" } as const;

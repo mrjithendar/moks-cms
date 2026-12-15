@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { RunStep } from "@/lib/crewai/runs";
 import { Facts } from "./Facts";
 import { RunStatusIcon } from "./RunStatusIcon";

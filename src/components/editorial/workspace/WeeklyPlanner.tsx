@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { PILL_TONES } from "@/components/admin/ui";

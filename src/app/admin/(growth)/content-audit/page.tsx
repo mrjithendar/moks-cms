@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { FilterBar } from "@/components/seo/FilterBar";
 import { MetricCell } from "@/components/seo/MetricCell";

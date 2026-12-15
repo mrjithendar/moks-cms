@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import { AdminHeader } from "@/components/admin/ui";
 import { GuideBrowser } from "@/components/guide/GuideBrowser";

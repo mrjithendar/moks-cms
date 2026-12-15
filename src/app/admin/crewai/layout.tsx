@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { ModuleGate } from "@/components/admin/ModuleGate";
 import { hasRunHistory } from "@/lib/crewai/runs";

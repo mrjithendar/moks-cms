@@ -4,7 +4,7 @@ import { LocalTime } from "@/components/LocalTime";
 import { LinkSuggestions } from "@/components/seo/LinkSuggestions";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";

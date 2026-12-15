@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import { LocalTime } from "@/components/LocalTime";
 import { RuntimeSettings } from "@/components/admin/RuntimeSettings";

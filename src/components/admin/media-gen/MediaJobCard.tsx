@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useState } from "react";
 import { saveGeneratedAlt } from "@/app/admin/_actions/shared";
 import { Alert, Button, Field, Input, Spinner } from "@/components/ui/form";

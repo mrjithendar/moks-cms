@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { formatDuration, formatTokens, formatUsd, percent } from "@/lib/crewai/format";

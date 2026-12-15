@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { settingsHref } from "@/lib/settings-areas";
 import { SeoArea } from "./seo-area";
 

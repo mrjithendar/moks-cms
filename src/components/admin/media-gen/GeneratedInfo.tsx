@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useState } from "react";
 import { LocalTime } from "@/components/LocalTime";
 import { Button } from "@/components/ui/form";

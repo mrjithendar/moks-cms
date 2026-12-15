@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { SectionHeading, SeeAlso } from "@/components/admin/SettingsParts";
 import { Card, StatusPill } from "@/components/admin/ui";
 import { Alert, Button, Field, Input, Select } from "@/components/ui/form";

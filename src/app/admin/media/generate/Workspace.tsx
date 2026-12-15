@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useCallback, useState } from "react";
 import { isActive, mediaApi, useCapabilities, useJob, type JobView, type OutputView } from "@/components/admin/media-gen/client";
 import { canSubmit, GenerationForm, initialValues, requestBody, withPurpose, type FormValues } from "@/components/admin/media-gen/GenerationForm";

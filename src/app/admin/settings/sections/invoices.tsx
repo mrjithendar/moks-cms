@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Readiness } from "@/app/admin/invoices/parts";
 import { SectionHeading, SeeAlso } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";

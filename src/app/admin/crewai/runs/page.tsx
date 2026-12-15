@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Suspense } from "react";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { RuntimeSettings } from "@/components/admin/RuntimeSettings";
 import { SeeAlso } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";
