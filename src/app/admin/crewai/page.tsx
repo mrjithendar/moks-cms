@@ -9,7 +9,9 @@ import { repoSummary } from "@/lib/crewai/bundle/repo";
 import { syncStatus } from "@/lib/crewai/bundle/sync";
 import { BACKGROUND_FLOWS, flowInfo, STATUS_LABELS } from "@/lib/crewai/flows";
 import { formatDuration, formatTokens, formatUsd, healthOf, percent, runDurationMs } from "@/lib/crewai/format";
-import { overview, type FlowHealth, type Overview } from "@/lib/crewai/runs";
+import { hasRunHistory, overview, type FlowHealth, type Overview } from "@/lib/crewai/runs";
+import { agentStatus } from "@/lib/seo-agent/endpoint";
+import { settingsHref } from "@/lib/settings-areas";
 
 /**
  * "CrewAI console · Admin" in the browser tab. The console layout's "%s · CrewAI console · Admin" applies to the pages
@@ -110,7 +112,13 @@ function FlowTable({ flows }: { flows: FlowHealth[] }) {
 
 /** Overview: what runs now, how the last day and week went, each flow's health, and recent failures. */
 export default async function CrewaiOverviewPage() {
-  const [o, config, repo] = await Promise.all([overview(), syncStatus().catch(() => null), repoSummary().catch(() => null)]);
+  const [o, config, repo, agent, history] = await Promise.all([
+    overview(),
+    syncStatus().catch(() => null),
+    repoSummary().catch(() => null),
+    agentStatus().catch(() => ({ enabled: false, version: null, reason: "Status unavailable." })),
+    hasRunHistory().catch(() => false),
+  ]);
   const finished7 = o.week.succeeded + o.week.failed;
   return (
     <>
@@ -129,6 +137,17 @@ export default async function CrewaiOverviewPage() {
         }
         actions={<Link href="/admin/crewai/runs" className={buttonClass("primary", "sm")}>All runs</Link>}
       />
+      {!agent.enabled && (
+        <p role="status" className="mb-6 rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
+          The SEO agent is off ({agent.reason}). Run history stays readable; re-running and cancelling need the agent.{" "}
+          <Link className="font-medium underline" href={settingsHref("seo-agent")}>Set it up in Settings</Link>
+        </p>
+      )}
+      {!history && (
+        <p role="status" className="mb-6 rounded-lg border border-line bg-surface-muted p-3 text-sm text-fg-muted">
+          Step lists, logs and transcripts appear once database migration 0036 is applied (the web app applies it when it starts) and the agent has its grants (<code>seo-agent/scripts/db-role.sql</code>, when it uses its own role). Runs are listed meanwhile.
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Runs, last 24 hours" value={o.day.runs} hint={`${o.day.succeeded} succeeded · ${o.day.failed} failed · ${o.day.active} running`} />
         <Stat label="Success rate, 7 days" value={percent(o.week.succeeded, finished7)} hint={`of ${finished7} finished runs`} />
@@ -141,8 +160,8 @@ export default async function CrewaiOverviewPage() {
             <h2 className="text-sm font-semibold text-fg">Configuration</h2>
             <p className="flex flex-wrap gap-3 text-xs">
               <Link href="/admin/crewai/config" className="text-fg-muted hover:underline">Overview and sync</Link>
-              <Link href="/admin/crewai/config?tab=repository" className="text-fg-muted hover:underline">Edit in Git</Link>
-              <Link href="/admin/crewai/config?tab=history" className="text-fg-muted hover:underline">History</Link>
+              <Link href="/admin/crewai/config#repository" className="text-fg-muted hover:underline">Edit in Git</Link>
+              <Link href="/admin/crewai/config#history" className="text-fg-muted hover:underline">History</Link>
               {repo?.webUrl && <a href={repo.webUrl} target="_blank" rel="noreferrer" className="text-fg-muted hover:underline">{repo.repo}/{repo.path} ↗</a>}
             </p>
           </div>

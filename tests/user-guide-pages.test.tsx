@@ -74,7 +74,7 @@ describe("article page", () => {
     // The admin page it describes, as a link; its settings with their defaults.
     expect(links).toContain(e.href);
     expect(text).toContain("Backup schedule");
-    expect(text).toMatch(/Retention<span[^>]*>retention<\/span><\/td><td[^>]*>Backups kept\.<\/td><td[^>]*>14<\/td>/);
+    expect(text).toMatch(/Retention<span[^>]*>retention<\/span><\/td><td[^>]*>Backups kept\.<\/td><td[^>]*>(<span[^>]*>Default: <\/span>)?14<\/td>/);
     // Previous and next in reading order.
     const { previous, next } = guideNeighbours(GUIDE, "backups");
     expect(links).toContain(`${GUIDE_ADMIN_BASE}/${previous!.id}`);

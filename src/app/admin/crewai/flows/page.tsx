@@ -1,9 +1,8 @@
-import Link from "@/components/admin/AdminLink";
+import { HeaderActions } from "@/components/admin/HeaderActions";
 import { AdminHeader } from "@/components/admin/ui";
 import { CatalogFilters } from "@/components/crewai/CatalogFilters";
 import { CatalogList } from "@/components/crewai/CatalogList";
 import { OldWorkflowsAnchor } from "@/components/crewai/OldWorkflowsAnchor";
-import { buttonClass } from "@/components/ui/form";
 import { listCatalog, listCategories, parseFilter } from "@/lib/crewai/catalog";
 import { agentFlows, syncAgentFlows } from "@/lib/crewai/catalogue";
 
@@ -32,12 +31,14 @@ export default async function CrewaiFlowsPage({ searchParams }: { searchParams?:
         description="Every flow: what it runs, when, and how its last runs went."
         about="Open a flow to edit its steps, settings and schedule, test it or start it with Run with parameters. Duplicate any flow to build a new one around it. Executions lists every run; Schedules says when each flow starts."
         actions={
-          <>
-            <Link href="/admin/crewai/runs" className={buttonClass("ghost")}>Executions</Link>
-            <Link href="/admin/crewai/schedules" className={buttonClass("ghost")}>Schedules</Link>
-            <Link href="/admin/crewai/flows/content/new" className={buttonClass("secondary")}>New content flow</Link>
-            <Link href="/admin/crewai/flows/new" className={buttonClass("primary")}>New flow</Link>
-          </>
+          <HeaderActions
+            primary={{ label: "New flow", href: "/admin/crewai/flows/new" }}
+            more={[
+              { label: "Executions", href: "/admin/crewai/runs" },
+              { label: "Schedules", href: "/admin/crewai/schedules" },
+              { label: "New content flow", href: "/admin/crewai/flows/content/new", variant: "secondary" },
+            ]}
+          />
         }
       />
       <OldWorkflowsAnchor />

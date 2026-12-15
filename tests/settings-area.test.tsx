@@ -242,9 +242,10 @@ describe("the Settings pages (one workspace, D-169)", () => {
       expect(sections.length, where).toBeGreaterThan(0);
       for (const s of sections) expect(html, `${where} draws ${s.id}`).toContain(`id="section-${s.id}"`);
       for (const s of SETTINGS_SECTIONS.filter((x) => x.category === c.id && !sections.includes(x))) expect(html, `${where} does not draw ${s.id}`).not.toContain(`id="section-${s.id}"`);
-      // The page's title once; a section's title from the page only when it has none of its own and is not alone.
+      // The page's title once (the page header's since D-337, or the one section's own); a section's title from the page
+      // only when it has none of its own and is not alone.
       const title = part ? areas.settingsPart(c.id, part)!.label : c.label;
-      expect(html.match(new RegExp(`<h2[^>]*>${esc(title)}</h2>`, "g")) ?? [], where).toHaveLength(1);
+      expect(html.match(new RegExp(`<h[12][^>]*>${esc(title)}</h[12]>`, "g")) ?? [], where).toHaveLength(1);
       const headings = [...html.matchAll(/<h[23][^>]*>([^<]+)<\/h[23]>/g)].map((m) => m[1]!);
       expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${where}: headings drawn twice`).toEqual([]);
       for (const s of sections) {
@@ -280,8 +281,8 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(main).toMatch(/<optgroup label="SEO rules"><option value="scoring" data-href="\/admin\/settings\/ai-seo\/seo-rules\?section=scoring">/);
     expect(seo).toContain('<option value="scoring" data-href="#section-scoring">');
     expect(seo).toContain('<option value="mcp" data-href="/admin/settings/ai-seo?section=mcp">');
-    // The page's own name and what it holds, under the category's name.
-    expect(seo).toMatch(/AI &amp; SEO<\/p><h2[^>]*>SEO rules<\/h2>/);
+    // The page's own name and what it holds, under a link to the category (the page header, D-337).
+    expect(seo).toMatch(/href="\/admin\/settings\/ai-seo"[^>]*>AI &amp; SEO<\/a>.*<h1[^>]*>SEO rules<\/h1>/s);
   });
 
   it("send a section of AI & SEO asked on another of its pages to its own page, keeping a saved form's message (D-317)", async () => {
@@ -311,7 +312,9 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(list).toContain('id="integration-cloudflare"');
     expect(list).not.toContain('id="section-cloudflare"');
     expect(list).toContain('href="/admin/settings/integrations?section=cloudflare"');
-    for (const g of areas.SETTINGS_SUBGROUPS.integrations) expect(list, g.id).toContain(`href="#integrations-${g.id}"`);
+    // No Section select of the groups (D-337): the directory's own Group select, in the same picker box, lists them.
+    expect(list).not.toContain("Go to a section");
+    for (const g of areas.SETTINGS_SUBGROUPS.integrations) expect(list, g.id).toContain(`<option value="${g.id}">`);
     const cf = await page("integrations", "cloudflare");
     const row = cf.slice(cf.indexOf('id="integration-cloudflare"'));
     expect(row.indexOf('id="section-cloudflare"')).toBeGreaterThan(0);

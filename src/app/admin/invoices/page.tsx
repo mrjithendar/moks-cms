@@ -36,7 +36,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Fla
       <Flash ok={sp.ok} error={sp.error} />
       <Readiness ready={ready} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Waiting for payment" value={summary.counts.sent} hint={sums(summary.outstanding)} />
         <Stat label="Overdue" value={summary.overdue} hint={summary.overdue > 0 ? "Past the due date and not paid" : "Nothing is late"} />
         <Stat label="Paid" value={summary.counts.paid} hint={sums(summary.paid)} />
@@ -49,7 +49,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Fla
             key={f}
             href={f === "all" ? "/admin/invoices" : `/admin/invoices?status=${f}`}
             aria-current={f === filter ? "page" : undefined}
-            className={`rounded-full px-3 py-1 text-sm font-medium ${f === filter ? "bg-fg text-canvas" : "border border-line text-fg-muted hover:bg-surface-sunken"}`}
+            className={`inline-flex min-h-10 items-center rounded-full px-3 py-1 text-sm font-medium sm:min-h-8 ${f === filter ? "bg-fg text-canvas" : "border border-line text-fg-muted hover:bg-surface-sunken"}`}
           >
             {FILTER_LABEL[f]}
           </Link>
