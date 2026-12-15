@@ -94,8 +94,25 @@ _STEP_NAME = re.compile(r"^lab\.[a-z_]{1,30}$")
 _ATTR_KEY = re.compile(r"^lab\.[a-z_.]{1,60}$")
 
 
+# KAN-136 (owner 2026-12-15): a lab log line's free-text msg and purpose stay free text in Loki, at most this many
+# characters each; longer ones end in LOG_TEXT_MARK so a reader sees they were cut.
+LOG_TEXT_MAX = 500
+LOG_TEXT_MARK = "…"
+
+
+def cap_log_text(text: Any) -> Any:
+    """`text` cut to LOG_TEXT_MAX characters (the last one LOG_TEXT_MARK); anything not a string as given."""
+    if not isinstance(text, str) or len(text) <= LOG_TEXT_MAX:
+        return text
+    return text[: LOG_TEXT_MAX - len(LOG_TEXT_MARK)] + LOG_TEXT_MARK
+
+
 def _ev(level: int, event: str, msg: str, **fields: Any) -> None:
-    """One lab log line: a plain-English msg, an event name, this run's lab_run_id, and fields that are set."""
+    """One lab log line: a plain-English msg, an event name, this run's lab_run_id, and fields that are set. msg and
+    purpose are capped at LOG_TEXT_MAX characters (KAN-136)."""
+    msg = cap_log_text(msg)
+    if "purpose" in fields:
+        fields["purpose"] = cap_log_text(fields["purpose"])
     run = _RUN.get()
     extra: dict[str, Any] = {"event": event}
     if run:
