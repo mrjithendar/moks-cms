@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { PhoneSort } from "@/components/admin/PhoneSort";
 import { Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ResultsScatter } from "@/components/editorial/ResultsScatter";
@@ -62,9 +63,10 @@ function exportHref(q: ResultsQuery) {
   return `/api/admin/editorial/results/export${s ? `?${s}` : ""}`;
 }
 
-/** Every number of a window, for its hover title. */
-const windowTitle = (w: OutcomeWindow) =>
-  [`${dayLabel(w.start)} – ${dayLabel(w.end)}`, `${n(w.clicks)} clicks`, `${n(w.impressions)} impressions`, w.position !== null ? `position ${n(w.position, 1)}` : "", w.sessions !== null ? `${n(w.sessions)} sessions` : ""].filter(Boolean).join(" · ");
+/** Every number of a window: its hover title, and the lines a tap opens under the number (D-335: a phone has no hover). */
+const windowParts = (w: OutcomeWindow) =>
+  [`${dayLabel(w.start)} – ${dayLabel(w.end)}`, `${n(w.clicks)} clicks`, `${n(w.impressions)} impressions`, w.position !== null ? `position ${n(w.position, 1)}` : "", w.sessions !== null ? `${n(w.sessions)} sessions` : ""].filter(Boolean);
+const windowTitle = (w: OutcomeWindow) => windowParts(w).join(" · ");
 
 function WindowCell({ row, k, metric, today }: { row: OutcomeRow; k: WindowKey; metric: ResultMetric; today: string }) {
   const s = windowStatus(row, k, today);
@@ -73,9 +75,16 @@ function WindowCell({ row, k, metric, today }: { row: OutcomeRow; k: WindowKey; 
   const w = row[k]!;
   const v = metricOf(w, metric);
   return (
-    <span className="whitespace-nowrap tabular-nums text-fg" title={windowTitle(w)}>
-      {v === null ? <span className="text-fg-subtle">{metric === "sessions" ? "no GA4" : "—"}</span> : metric === "position" ? n(v, 1) : n(v)}
-    </span>
+    <details className="group">
+      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center whitespace-nowrap tabular-nums text-fg underline decoration-dotted underline-offset-4" title={windowTitle(w)}>
+        {v === null ? <span className="text-fg-subtle">{metric === "sessions" ? "no GA4" : "—"}</span> : metric === "position" ? n(v, 1) : n(v)}
+      </summary>
+      <span className="mt-1 block min-w-36 space-y-0.5 text-xs text-fg-muted">
+        {windowParts(w).map((part) => (
+          <span key={part} className="block">{part}</span>
+        ))}
+      </span>
+    </details>
   );
 }
 
@@ -253,7 +262,15 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                     ))}
                   </nav>
                 </div>
+                <PhoneSort
+                  name={RESULTS_KEYS.sort}
+                  current={q.sort}
+                  options={[["published", "Published"], ["title", "Article"], ["predicted", "Predicted"], ...WINDOWS.map((w) => [w.key, w.label] as const)]}
+                  keep={[...new URLSearchParams(hrefOf(q, {}, keep).split("?")[1] ?? "").entries()]}
+                  className=""
+                />
                 <Table
+                  stack="grid"
                   head={
                     <tr>
                       <SortHeader q={q} keep={keep} sort="title" label="Article" />
@@ -265,7 +282,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                 >
                   {v.rows.map((r) => (
                     <tr key={r.calendarId} id={`result-${r.calendarId}`} className="scroll-mt-24 target:bg-accent-soft">
-                      <td className={`${td} min-w-64 [overflow-wrap:anywhere]`}>
+                      <td className={`${td} sm:min-w-64 [overflow-wrap:anywhere]`}>
                         {r.path ? (
                           <Link className="font-medium text-fg underline" href={r.path}>
                             {r.title}
@@ -295,7 +312,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                     </tr>
                   ))}
                 </Table>
-                <p className="text-xs text-fg-subtle">Hover a number for the whole window: its dates, clicks, impressions, position and sessions. The CSV export has every number.</p>
+                <p className="text-xs text-fg-subtle">Tap or click a number for the whole window: its dates, clicks, impressions, position and sessions. The CSV export has every number.</p>
               </section>
 
               {(v.bySource.length > 1 || v.byCategory.length > 1) && (

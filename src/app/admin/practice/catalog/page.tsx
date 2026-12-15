@@ -73,9 +73,13 @@ function RoleFields({ r }: { r?: RoleRow }) {
       <Field label="Order" htmlFor={`o-${id}`}><Input id={`o-${id}`} name="sort" type="number" defaultValue={r?.sort ?? 100} /></Field>
       <fieldset className="sm:col-span-2">
         <legend className="text-sm font-medium text-fg">Difficulty mix (%)</legend>
-        <div className="mt-2 grid grid-cols-5 gap-2">
+        {/* D-335: on a phone one labelled row per level (five 55px boxes side by side before), from 640px five columns. */}
+        <div className="mt-2 grid gap-2 sm:grid-cols-5">
           {DIFFICULTIES.map((d) => (
-            <label key={d} className="text-xs text-fg-muted">{DIFFICULTY_INFO[d].label}<Input name={`mix_${d}`} type="number" min={0} max={100} defaultValue={r?.difficultyMix[d] ?? 0} /></label>
+            <label key={d} className="flex items-center justify-between gap-3 text-sm text-fg-muted sm:block sm:text-xs">
+              <span>{DIFFICULTY_INFO[d].label}</span>
+              <Input name={`mix_${d}`} type="number" inputMode="numeric" min={0} max={100} defaultValue={r?.difficultyMix[d] ?? 0} className="max-sm:w-28" />
+            </label>
           ))}
         </div>
       </fieldset>
@@ -124,12 +128,27 @@ export default async function CatalogAdmin({ searchParams }: { searchParams: Fla
           <h2 className="font-semibold text-fg">Topics ({topics.length})</h2>
           <div className="mt-4 space-y-2">
             {[...topics, null].map((t) => (
-              <form key={t?.slug ?? "new"} action={topicAction} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_6rem_auto]">
-                <Input name="slug" defaultValue={t?.slug} placeholder="slug" aria-label="Slug" required readOnly={Boolean(t)} />
-                <Input name="name" defaultValue={t?.name} placeholder="Name" aria-label="Name" required />
-                <Select name="area" defaultValue={t?.area ?? "fundamentals"} aria-label="Skill area">{Object.entries(SKILL_AREAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
-                <Input name="sort" type="number" defaultValue={t?.sort ?? 100} aria-label="Order" />
-                <Button type="submit" variant={t ? "secondary" : "primary"} size="sm">{t ? "Save" : "Add"}</Button>
+              // D-335: on a phone each topic is a small card of labelled fields (the labels are hidden from 640px,
+              // where the fields are one row).
+              <form key={t?.slug ?? "new"} action={topicAction} aria-label={t ? `Topic ${t.name}` : "Add a topic"} className="grid items-end gap-2 max-sm:grid-cols-2 max-sm:rounded-lg max-sm:border max-sm:border-line max-sm:p-3 sm:grid-cols-[1fr_1fr_1fr_6rem_auto]">
+                {!t && <p className="col-span-2 text-sm font-medium text-fg sm:hidden">Add a topic</p>}
+                <label className="grid gap-1 text-xs font-medium text-fg-muted">
+                  <span className="sm:sr-only">Slug</span>
+                  <Input name="slug" defaultValue={t?.slug} placeholder="slug" required readOnly={Boolean(t)} />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-fg-muted">
+                  <span className="sm:sr-only">Name</span>
+                  <Input name="name" defaultValue={t?.name} placeholder="Name" required />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-fg-muted">
+                  <span className="sm:sr-only">Skill area</span>
+                  <Select name="area" defaultValue={t?.area ?? "fundamentals"}>{Object.entries(SKILL_AREAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-fg-muted">
+                  <span className="sm:sr-only">Order</span>
+                  <Input name="sort" type="number" inputMode="numeric" defaultValue={t?.sort ?? 100} />
+                </label>
+                <Button type="submit" variant={t ? "secondary" : "primary"} size="sm" className="max-sm:col-span-2">{t ? "Save" : "Add"}</Button>
               </form>
             ))}
           </div>

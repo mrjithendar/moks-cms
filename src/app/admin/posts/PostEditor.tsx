@@ -6,12 +6,12 @@ import { LinkSuggestions } from "@/components/seo/LinkSuggestions";
 import dynamic from "next/dynamic";
 import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import { ReadinessChecklist, type ChecklistData } from "@/components/editorial/ReadinessChecklist";
 import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { CustomJsonLdField } from "@/components/admin/editor/CustomJsonLdField";
-import { autoHideClass, editorBarOffset, Panel, PanelPart, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
+import { autoHideClass, editorBarOffset, Panel, PanelPart, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, SocialPreview, useAutoHideBar, useBarHeight, useWideEditor, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { PublishChecklistDialog, SeoAnalysisPanel } from "@/components/admin/editor/SeoAnalysis";
 import { useLiveAnalysis } from "@/components/admin/editor/useLiveAnalysis";
@@ -79,7 +79,14 @@ export function PostEditor({
   categories,
   imageGeneration,
   canPin = false,
+  notes,
 }: {
+  /**
+   * What the crew and the checks say about this post (AI draft notes, lab re-verification, command output blocks; the
+   * edit page passes them). With the readiness checklist they head the settings column on a wide screen, and sit
+   * under the title on a phone or tablet instead of pushing the title a screen down (D-335).
+   */
+  notes?: ReactNode;
   id: string | null;
   initial: PostFormValue;
   version?: number;
@@ -271,13 +278,21 @@ export function PostEditor({
   }
 
   const barHidden = useAutoHideBar();
+  const [barRef, barHeight] = useBarHeight<HTMLDivElement>();
+  const wide = useWideEditor() && !focus;
+  const checks = (id && !isLive) || notes ? (
+    <div className="space-y-3 [&>*]:!mb-0">
+      {id && !isLive && <ReadinessChecklist query={{ postId: id }} mode={futureDate ? "schedule" : "publish_now"} onLoad={setReadiness} reloadKey={version} />}
+      {notes}
+    </div>
+  ) : null;
   const primary = isLive ? "Update" : futureDate ? (isScheduled ? "Update schedule" : "Schedule…") : "Publish";
   const primaryIntent: SaveIntent = isLive ? "save" : "publish";
 
   return (
-    <div data-editor-focus={focus || undefined} className={focus ? "fixed inset-0 z-50 overflow-y-auto bg-canvas" : ""} style={editorBarOffset(barHidden)}>
+    <div data-editor-focus={focus || undefined} className={focus ? "fixed inset-0 z-50 overflow-y-auto bg-canvas" : ""} style={editorBarOffset(barHidden, barHeight)}>
       {/* Top bar (slides away while scrolling down, back on scroll up) */}
-      <div className={`sticky top-chrome z-20 -mx-4 mb-6 flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-2 sm:mx-0 sm:rounded-b-xl sm:border sm:border-t-0 sm:px-3 [[data-editor-focus]_&]:top-0 ${focus ? "mx-0" : ""} ${autoHideClass(barHidden)}`}>
+      <div ref={barRef} className={`sticky top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px))] z-20 -mx-4 mb-6 flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-2 sm:mx-0 sm:rounded-b-xl sm:border sm:border-t-0 sm:px-3 [[data-editor-focus]_&]:top-0 ${focus ? "mx-0" : ""} ${autoHideClass(barHidden)}`}>
         <Link href="/admin/posts" className="inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-fg-muted hover:bg-surface-sunken hover:text-fg"
           onClick={(e) => { if (dirty && !window.confirm("You have unsaved changes. Leave anyway? (They are autosaved as a recovery copy.)")) e.preventDefault(); }}>
           ← Posts
@@ -300,7 +315,6 @@ export function PostEditor({
 
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-8 ${focus ? "mx-auto max-w-3xl px-4 pb-16" : "xl:grid-cols-[minmax(0,1fr)_340px]"}`}>
         <div className="min-w-0 space-y-4">
-          {id && !isLive && <ReadinessChecklist query={{ postId: id }} mode={futureDate ? "schedule" : "publish_now"} onLoad={setReadiness} reloadKey={version} />}
           {recovery && (
             <Alert tone="info">
               You have autosaved changes from <LocalTime iso={recovery.savedAt} />{recovery.baseVersion < version ? ", based on an older version of this post" : ""}.{" "}
@@ -356,6 +370,7 @@ export function PostEditor({
             {!SLUG.test(v.slug) ? <span className="text-red-600">lowercase letters, numbers and hyphens</span> : slugAvailable === false ? <span className="text-red-600">already used</span> : null}
             {isLive && committed.slug !== v.slug && <span className="text-warning">The old URL will redirect here.</span>}
           </div>
+          {!wide && checks}
 
           <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={context} generate={{ ...imageGeneration, postId: id, title: v.title, summary: v.description }} />
         </div>
@@ -364,6 +379,7 @@ export function PostEditor({
         <aside id="post-settings" aria-label="Post settings"
           className={`${focus ? "hidden" : ""} space-y-3 xl:sticky xl:top-[calc(var(--spacing-chrome)+2rem)] xl:max-h-[calc(100dvh-var(--spacing-chrome)-3rem)] xl:self-start xl:overflow-y-auto`}>
           <h2 className="pt-2 text-lg font-semibold text-fg xl:sr-only">Post settings</h2>
+          {wide && checks}
 
           <Panel title="Publishing" open>
             <PanelPart title="Status & publishing">

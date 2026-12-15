@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { FilterFold } from "@/components/admin/FilterFold";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { EmailButton } from "@/components/crewai/reports/EmailButton";
 import { ReportStatus } from "@/components/crewai/reports/ReportClient";
@@ -44,27 +45,54 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
   const filtered = Object.values(f).some(Boolean);
   const select = "min-h-9 max-w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
   const label = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-fg-muted";
+  const typeName = (t: string) => (t === "briefing" ? "Weekly / monthly briefing" : (PRESETS[t as keyof typeof PRESETS] ?? t));
+  const active = [
+    ...(f.q ? [{ label: `Contains “${f.q}”`, href: keep({ q: "" }) }] : []),
+    ...(f.category ? [{ label: `Category: ${CATEGORIES.find((c) => c.key === f.category)?.label ?? f.category}`, href: keep({ category: "" }) }] : []),
+    ...(f.status ? [{ label: `Status: ${f.status}`, href: keep({ status: "" }) }] : []),
+    ...(f.type ? [{ label: `Type: ${typeName(f.type)}`, href: keep({ type: "" }) }] : []),
+    ...(f.from ? [{ label: `Made from ${f.from}`, href: keep({ from: "" }) }] : []),
+    ...(f.to ? [{ label: `Made until ${f.to}`, href: keep({ to: "" }) }] : []),
+  ];
+  const emailLine = (
+    <>
+      Email: {mail ? "configured" : <>not configured (<Link className="link" href="/admin/settings/integrations?section=email">Settings → Integrations → Email delivery</Link>): nothing is sent until it is</>}.
+      {" "}Briefings are sent automatically {s.reports.emailEnabled && s.reports.recipients.length ? `to ${s.reports.recipients.join(", ")}` : "to nobody (switch email on and add recipients)"}.
+      {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Publishing → Editorial Notifications → Reports</Link>.
+    </>
+  );
   return (
     <>
+      {/* D-335: one main button and a menu of the others (four buttons filled a phone's first screen), the email
+          details under "How this works" unless email is not set up, the filters folded on a phone. */}
       <AdminHeader
         title="Reports"
         description="Every report of the site, and the briefings it emails."
-        about="The weekly (last full Monday–Sunday) and monthly briefings compare with the previous period; a new report covers any dates and parts of the site, with the AI analysis, costs and an action plan. All are stored in R2 and downloaded through short-lived links."
+        about={<>
+          <p>The weekly (last full Monday–Sunday) and monthly briefings compare with the previous period; a new report covers any dates and parts of the site, with the AI analysis, costs and an action plan. All are stored in R2 and downloaded through short-lived links.</p>
+          {mail && <p>{emailLine}</p>}
+        </>}
         actions={<>
-          <Link className={buttonClass("primary", "sm")} href="/admin/crewai/reports/new?email=1">Generate and email</Link>
-          <Link className={buttonClass("secondary", "sm")} href="/admin/crewai/reports/new">New report</Link>
-          <ApiButton url="/api/admin/seo/reports/generate" body={{ type: "weekly" }} label="Weekly briefing" />
-          <ApiButton url="/api/admin/seo/reports/generate" body={{ type: "monthly" }} label="Monthly briefing" />
+          <Link className={buttonClass("primary", "sm")} href="/admin/crewai/reports/new">New report</Link>
+          <details className="group relative">
+            <summary className={`${buttonClass("secondary", "sm")} list-none cursor-pointer`}>
+              More <span aria-hidden="true" className="ml-1 transition-transform group-open:rotate-180">⌄</span>
+            </summary>
+            <div role="group" aria-label="More report actions" className="mt-2 grid w-64 max-w-[calc(100vw-2rem)] gap-1 rounded-xl border border-line bg-surface p-2 shadow-lg sm:absolute sm:right-0 sm:z-30 sm:mt-1">
+              <Link className={`${buttonClass("ghost", "sm")} justify-start`} href="/admin/crewai/reports/new?email=1">Generate and email</Link>
+              <ApiButton url="/api/admin/seo/reports/generate" body={{ type: "weekly" }} label="Weekly briefing now" variant="ghost" />
+              <ApiButton url="/api/admin/seo/reports/generate" body={{ type: "monthly" }} label="Monthly briefing now" variant="ghost" />
+            </div>
+          </details>
         </>}
       />
-      <Card className="mb-6">
-        <p className="text-sm">
-          Email: {mail ? "configured" : <>not configured (<Link className="link" href="/admin/settings/integrations?section=email">Settings → Integrations → Email delivery</Link>): nothing is sent until it is</>}.
-          {" "}Briefings are sent automatically {s.reports.emailEnabled && s.reports.recipients.length ? `to ${s.reports.recipients.join(", ")}` : "to nobody (switch email on and add recipients)"}.
-          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Publishing → Editorial Notifications → Reports</Link>.
-        </p>
-      </Card>
-      <Card className="mb-6 !p-4">
+      {!mail && (
+        <Card className="mb-6 border-warning-line bg-warning-soft">
+          <p className="text-sm text-warning-strong">{emailLine}</p>
+        </Card>
+      )}
+      <FilterFold active={active} clearHref="/admin/reports">
+      <Card className="!p-4">
         <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter reports">
           <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">Search<input type="search" name="q" defaultValue={f.q} placeholder="Title" className={select} /></label>
           <label className={label}>Category<select name="category" defaultValue={f.category} className={select}><option value="">Any category</option>{CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
@@ -76,9 +104,10 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
           {filtered && <Link className={buttonClass("ghost", "sm")} href="/admin/reports">Clear</Link>}
         </form>
       </Card>
+      </FilterFold>
       {items.length ? (
         <>
-          <Table head={<tr><th className={th}>Report</th><th className={th}>Status</th><th className={th}>Dates</th><th className={th}>Made</th><th className={th}>Time</th><th className={th}>Files</th><th className={th}>Email</th></tr>}>
+          <Table stack="grid" head={<tr><th className={th}>Report</th><th className={th}>Status</th><th className={th}>Dates</th><th className={th}>Made</th><th className={th}>Time</th><th className={th}>Files</th><th className={th}>Email</th></tr>}>
             {items.map((r) => (
               <tr key={r.id}>
                 <td className={td}>
@@ -89,15 +118,15 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
                   </span>
                 </td>
                 <td className={td}><ReportStatus status={r.status} />{r.status === "running" && r.progress.percent ? <span className="ml-1 text-xs text-fg-subtle">{r.progress.percent}%</span> : null}</td>
-                <td className={`${td} whitespace-nowrap`}>{r.start} – {r.end}<span className="block text-xs text-fg-subtle">{r.kind === "briefing" ? `${r.preset} briefing (${r.createdBy ? "manual" : "schedule"})` : (PRESETS[r.preset as keyof typeof PRESETS] ?? r.preset)}</span></td>
+                <td data-phone-wide="" className={`${td} whitespace-nowrap`}>{r.start} – {r.end}<span className="block text-xs text-fg-subtle">{r.kind === "briefing" ? `${r.preset} briefing (${r.createdBy ? "manual" : "schedule"})` : (PRESETS[r.preset as keyof typeof PRESETS] ?? r.preset)}</span></td>
                 <td className={`${td} whitespace-nowrap`}>{fmtWhen(r.createdAt)}<span className="block text-xs text-fg-subtle">{r.createdBy ?? "schedule"}</span></td>
                 <td className={`${td} whitespace-nowrap`}>{duration(r.durationMs)}{r.llmCostUsd > 0 && <span className="block text-xs text-fg-subtle">LLM ${r.llmCostUsd.toFixed(r.llmCostUsd < 0.01 ? 4 : 2)}</span>}</td>
-                <td className={`${td} whitespace-nowrap`}>
+                <td data-phone-wide="" className={`${td} whitespace-nowrap`}>
                   {r.files.pdf ? <a className="underline" href={`/api/admin/crewai/reports/${r.id}/download?format=pdf`}>PDF</a> : <span className="text-fg-subtle">No PDF</span>}
                   {r.kind === "briefing" ? <> · <a className="underline" href={`/api/admin/seo/reports/${r.id}/csv`}>CSV</a></> : r.files.csv ? <> · <a className="underline" href={`/api/admin/crewai/reports/${r.id}/download?format=csv`}>CSV</a></> : null}
                   {r.bytes > 0 && <span className="block text-xs text-fg-subtle">{Object.keys(r.files).length} file(s) · {kb(r.bytes)}{r.summarized ? " · summary checked" : ""}</span>}
                 </td>
-                <td className={td}>
+                <td data-phone-wide="" className={td}>
                   {r.status === "completed" ? <EmailButton id={r.id} /> : <span className="text-xs text-fg-subtle">when finished</span>}
                   {r.emailedAt && <span className="mt-1 block text-xs text-fg-subtle">Last sent {fmtWhen(r.emailedAt)}</span>}
                 </td>

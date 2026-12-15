@@ -697,7 +697,7 @@ export function BlockEditor({
         </div>
       )}
       <div className="rounded-xl border border-line bg-surface">
-        <div className="z-10 flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-2 py-1.5 transition-[top] duration-200 motion-reduce:transition-none sm:sticky sm:top-[calc(var(--spacing-chrome)+var(--editor-bar,3.8rem))] [[data-editor-focus]_&]:sm:top-[var(--editor-bar,3.8rem)]">
+        <div className="z-10 flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-2 py-1.5 transition-[top] duration-200 motion-reduce:transition-none sticky top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px)+var(--editor-bar,3.8rem))] [[data-editor-focus]_&]:top-[var(--editor-bar,3.8rem)]">
           {/* One toggle between the two editing modes, not tabs (no tabs in Admin, D-332). */}
           <button type="button" aria-pressed={mode === "source"} onClick={() => switchTo(mode === "visual" ? "source" : "visual")}
             title={mode === "visual" ? "Edit the Markdown source" : "Back to the visual editor (press again)"}

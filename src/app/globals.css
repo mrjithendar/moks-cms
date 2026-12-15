@@ -296,6 +296,39 @@ dd {
     font-weight: 500;
     color: var(--color-fg);
   }
+  /* Phase 3 (D-335): a column a phone card leaves out (`data-phone-hide`: in the row's details or not needed on a
+     phone), and a cell that leads the card without its column's name (`data-phone-lead`: the row's name when a
+     checkbox comes first). */
+  [data-admin-shell] table[data-stack] > tbody > tr > [data-phone-hide] {
+    display: none;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > [data-phone-lead]::before {
+    content: none !important;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > [data-phone-lead] {
+    font-weight: 500;
+    color: var(--color-fg);
+  }
+  /* A table of figures (`Table stack="grid"`): the row's name across the card, its numbers three to a line under it,
+     so a nine-column row is a card of four short lines rather than nine. `data-phone-wide` gives a cell the whole line. */
+  [data-admin-shell] table[data-stack="grid"] > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    column-gap: 0.75rem;
+  }
+  [data-admin-shell] table[data-stack="grid"] > tbody > tr > :is(td, th):is(:first-child, [data-phone-wide], [colspan]) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Below 768px the admin Menu bar (AdminNav) sticks under the site header, 44px and its 1px border. What else sticks in
+   an admin page (the editor's action bar and toolbar, the Appearance bar) adds this so it stays under the Menu bar
+   instead of sliding beneath it (UI plan phase 3, D-335). */
+@media (max-width: 767.98px) {
+  [data-admin-shell] {
+    --admin-menu-bar: calc(2.75rem + 1px);
+  }
 }
 
 /* --- Shared component classes (used where a React component would be overkill) ------------- */

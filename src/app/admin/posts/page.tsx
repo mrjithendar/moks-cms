@@ -95,9 +95,13 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           ...(cornerstone ? [{ label: "Cornerstone only", href: href({ cornerstone: "", page: "" }) }] : []),
         ]}
       >
-        <form className="grid gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
+        {/* On a phone (D-335): the search box and its button on one row, the two selects side by side under it. */}
+        <form className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
           {(status || view === "all") && <input type="hidden" name="status" value={status || "all"} />}
-          <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" />
+          <div className="col-span-2 flex gap-2 sm:contents">
+            <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" className="min-w-0 flex-1" />
+            <button type="submit" className="min-h-11 shrink-0 rounded-xl border border-line-strong px-4 text-sm font-semibold sm:order-last">Search</button>
+          </div>
           <Select name="collection" defaultValue={collection} aria-label="Section">
             <option value="">All sections</option>
             <option value="blog">Articles</option>
@@ -108,7 +112,6 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             <option value="">All posts</option>
             <option value="1">Cornerstone only</option>
           </Select>
-          <button type="submit" className="min-h-11 rounded-xl border border-line-strong px-4 text-sm font-semibold">Search</button>
         </form>
       </FilterFold>
       <BulkPosts
@@ -131,7 +134,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-between gap-4 text-sm">
           {page > 1 ? <Link prefetch={false} href={href({ page: String(page - 1) })} className="rounded-lg px-3 py-2 font-medium underline">← Newer</Link> : <span />}
-          <span className="text-slate-500">Page {page} of {pages}</span>
+          <span className="text-fg-muted">Page {page} of {pages}</span>
           {page < pages ? <Link prefetch={false} href={href({ page: String(page + 1) })} className="rounded-lg px-3 py-2 font-medium underline">Older →</Link> : <span />}
         </nav>
       )}

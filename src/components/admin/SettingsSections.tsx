@@ -259,8 +259,9 @@ function SectionList({
       </span>
     ) : null;
 
-  // Appearance's draft bar is sticky at the top from sm only (at the bottom of the screen on a phone, D-332).
-  const headerTop = hasStickyToolbar ? "top-chrome sm:top-[calc(var(--spacing-chrome)+4rem)]" : "top-chrome";
+  // Under a sticky toolbar from sm (Appearance passes stickyHeader={false} since D-335, its one bar naming the section);
+  // on a phone under the admin Menu bar.
+  const headerTop = hasStickyToolbar ? "top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px))] sm:top-[calc(var(--spacing-chrome)+4rem)]" : "top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px))]";
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">

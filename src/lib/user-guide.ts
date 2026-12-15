@@ -62,10 +62,10 @@ const guides: GuideEntry[] = [
       "Use the pin beside a page to keep a direct link near the top of the main menu.",
       "The Dashboard greets you with the number of items that need attention across the publication.",
       "On a phone, the Menu button at the top shows the current page and opens the same list.",
-      "On a phone, a list's filters (Posts, Media, Audit logs, Keywords and Content gaps) fold behind a Filters button that says how many are active; tap it to open them in place. Each active filter shows as a chip under it: tap the chip's ✕ to remove that filter, or Clear all. On a wider screen the filters stay open.",
+      "On a phone, a list's filters (Posts, Bulk SEO editing, Media, Audit logs, Reports, Keywords and Content gaps) fold behind a Filters button that says how many are active; tap it to open them in place. Each active filter shows as a chip under it: tap the chip's ✕ to remove that filter, or Clear all. On a wider screen the filters stay open.",
       "On a phone, a row of the Posts list with three or more actions shows one More button that opens them in place.",
       "Under some page titles (the CrewAI console, Flows, Backlinks, Internal links and Reports), How this works opens the longer explanation of the page.",
-      "Settings, Editorial settings and Appearance show a bar at the bottom of the screen with Unsaved changes and Save once you change something and the Save button is out of view. Leaving the page with unsaved changes asks first.",
+      "Settings and Editorial settings show a bar at the bottom of the screen with Unsaved changes and Save once you change something and the Save button is out of view. Leaving the page with unsaved changes asks first.",
     ],
   },
   {
@@ -165,7 +165,7 @@ const guides: GuideEntry[] = [
       "- Duplicate a block: Ctrl/⌘ Shift D",
       "- Delete a block: Alt Shift Backspace",
       "Images come from the media library or are uploaded by choosing, dropping or pasting. Alt text is required. The featured image can be chosen, uploaded or generated, with a focal point.",
-      "The post's settings are in four groups: Publishing (Status & publishing, Excerpt, Categories & tags, Access), SEO (Search appearance, SEO & readability, Link suggestions), Media (Featured image, Social sharing) and Advanced (Sources, related & sponsorship, Revisions). On a wide screen they sit beside the text; on a phone or tablet they follow the text on the same page, and Settings ↓ in the top bar jumps down to them. A page's settings work the same way.",
+      "The post's settings are in four groups: Publishing (Status & publishing, Excerpt, Categories & tags, Access), SEO (Search appearance, SEO & readability, Link suggestions), Media (Featured image, Social sharing) and Advanced (Sources, related & sponsorship, Revisions). On a wide screen they sit beside the text; on a phone or tablet they follow the text on the same page, and Settings ↓ in the top bar jumps down to them. The readiness checks and the AI draft notes (with lab re-verification and command output blocks) head the settings on a wide screen and sit right under the title on a phone or tablet. On a phone the formatting toolbar stays in view under the top bar while you write, and Preview opens at phone width. A page's settings work the same way.",
     ],
   },
   {
@@ -697,8 +697,8 @@ const guides: GuideEntry[] = [
     adminOnly: true,
     keywords: ["report", "reports", "weekly", "monthly", "csv", "pdf", "export", "print", "email", "send", "recipients", "attachment", "delivery", "history"],
     body: [
-      "Reports lists the weekly (last full Monday–Sunday) and monthly SEO briefings and every report made with New report, newest first, 25 to a page (Newer and Older): its status, dates and type, who made it and when, how long it took and its LLM cost, its files and Email…. Search by title and filter by Category, Status, Type and the dates it was made (Made from, Made until); Clear shows them all again. The other reports of the site, Visitor analytics and Content analytics, are its sub-entries (Search performance is now part of Search & traffic), drawn under it in the menu. A briefing compares with the previous period and can be opened, printed, exported as CSV or downloaded as a PDF once the Report crew has made one. Weekly briefing and Monthly briefing make one now.",
-      "- Generate and email opens the report form with Email ticked: choose the dates and what to cover, the recipients and whether to attach the PDF. The emails go out when the report is ready.",
+      "Reports lists the weekly (last full Monday–Sunday) and monthly SEO briefings and every report made with New report, newest first, 25 to a page (Newer and Older): its status, dates and type, who made it and when, how long it took and its LLM cost, its files and Email…. Search by title and filter by Category, Status, Type and the dates it was made (Made from, Made until); Clear shows them all again. The other reports of the site, Visitor analytics and Content analytics, are its sub-entries (Search performance is now part of Search & traffic), drawn under it in the menu. A briefing compares with the previous period and can be opened, printed, exported as CSV or downloaded as a PDF once the Report crew has made one. Weekly briefing now and Monthly briefing now, under More beside New report, make one now. On a phone the filters fold under one Filters button, the filters in use are chips under it, and each report is a card.",
+      "- Generate and email (under More) opens the report form with Email ticked: choose the dates and what to cover, the recipients and whether to attach the PDF. The emails go out when the report is ready.",
       "- Email… on a finished report: tick the configured recipients and add others, choose Attach the PDF when it fits, and open Preview to see the email exactly as it will be sent (title, period, executive summary, key findings, critical recommendations and the download link). Send queues one email per recipient.",
       "- A PDF that is too large for the email provider (Settings → Reports: largest PDF, 0 = the provider's own limit) is never attached: the email carries a signed download link instead, valid for the hours set in Settings → Reports (0 = 7 days, the most Cloudflare R2 allows). Every email also links to the report in the admin, which needs an admin sign-in.",
       "- Strategy and performance audits (an expandable section near the end) lists what the SEO strategy and Content performance audit flows found: as of which day, over how many days, their status, how many recommendations they proposed (reviewed in Recommendations) and a link to the run.",
@@ -792,7 +792,7 @@ const guides: GuideEntry[] = [
     body: [
       "Change the public site without code: general details, branding (logos, favicon, share image), header, navigation menus, footer, typography and colours (with live contrast ratios), the homepage sections, blog listings and the Hire me page.",
       "Homepage → Introduction: the main button is the one call to action drawn as a filled button; the third link (and the second, on phones) is a text link, so a phone's first screen reaches the articles. With the text-only layout, left-aligned, “Start here” articles (up to four, picked like hand-picked articles) are listed beside the introduction on wide screens. Topics with fewer than three articles say “New topic” instead of a count.",
-      "Changes go into a private draft that you preview on the real pages, then publish explicitly. The draft's bar (Discard, Preview and Publish) stays at the top of the screen as you scroll, and on a phone at the bottom. History lets you roll back, and settings can be exported and imported. Navigation's Menu to edit select chooses which menu you are editing.",
+      "Changes go into a private draft that you preview on the real pages, then publish explicitly. One bar, naming the section you are editing with the draft's state and Discard, Preview and Publish, stays at the top of the screen as you scroll, on a phone too. On a phone Preview opens at phone width. History lets you roll back, and settings can be exported and imported. Navigation's Menu to edit select chooses which menu you are editing.",
       "General also holds the site's identity and turns comments, reader sign-up, the contact form, the public user guide and maintenance mode on or off. Settings → General shows these as readers see them now and links here to change them; Settings → Appearance & theme lists the editor's parts.",
       "SEO & integrations holds the homepage title, the title separator and the title and description templates for each type of page, with a search-result preview of each.",
     ],
@@ -1292,9 +1292,10 @@ const guides: GuideEntry[] = [
     adminOnly: true,
     keywords: ["users", "accounts", "invite", "create user", "add user", "password", "ban", "delete", "role", "demo"],
     body: [
-      "- Invite demo users: enter an email; the person gets a link to choose a password (valid 72 hours, Resend invite sends a new one). Needs email set up.",
-      "- Add a user with a password: create an account of any role with a password you choose. No email is sent; share the password yourself.",
-      "- Change a role in the table and press Save; the person is signed out so the new role applies at once.",
+      "- The list of users comes first; Invite demo user and Add user with a password, above it, open their forms in place.",
+      "- Invite demo user: enter an email; the person gets a link to choose a password (valid 72 hours, Resend invite sends a new one). Needs email set up.",
+      "- Add user with a password: create an account of any role with a password you choose. No email is sent; share the password yourself.",
+      "- Change a role in the list and press Save (on a phone each user is a card); the person is signed out so the new role applies at once.",
       "- Ban signs a user out and blocks sign-in; Delete removes the account and its comments (not possible while they still own posts). When a person asks you to delete their data, use Privacy requests → Erase instead: it keeps their comments, signed \"Former member\", and keeps invoices and payments for tax law.",
       "- Members-only articles (how much of a members-only post signed-out readers see; a post can set its own share in the editor) and Profile pictures (upload limits for readers' pictures) are in Settings → Users & access; the page links there.",
     ],
@@ -1454,7 +1455,7 @@ const guides: GuideEntry[] = [
     href: "/admin/audit",
     adminOnly: true,
     keywords: ["audit", "history", "log", "security", "sign-in", "login attempts", "who changed"],
-    body: ["Every change made from the admin or the API, and every sign-in (successful, failed, rate-limited or blocked by the bot check), with the client IP and browser. Filter it to find who changed what and when."],
+    body: ["Every change made from the admin or the API, and every sign-in (successful, failed, rate-limited or blocked by the bot check), with the client IP and browser. Filter it to find who changed what and when.", "At the top, Security, last 24 hours counts failed, rate-limited, blocked and successful sign-ins (on a phone as one sentence) and lists any pattern that needs a look; the addresses and accounts with the most failures fold under Where the failures came from."],
   },
 
   // Account
@@ -1587,7 +1588,7 @@ const faqs: GuideEntry[] = [
     "Backlinks come from DataForSEO's own crawl, not Google's, so their counts differ. Read both as trends.",
   ], { href: "/admin/backlinks", adminOnly: true, keywords: ["backlinks", "different", "mismatch"] }),
   faq("faq-add-user", "Site settings", "How do I add a user?", [
-    "Admin → Users. Either invite a demo user by email (they choose their own password), or use “Add a user with a password” to create an account of any role with a password you set and share yourself.",
+    "Admin → Users. Either invite a demo user by email (they choose their own password), or use “Add user with a password” to create an account of any role with a password you set and share yourself.",
   ], { href: "/admin/users", adminOnly: true, keywords: ["add user", "create user", "invite", "new account", "password"] }),
   faq("faq-invite-expired", "Site settings", "A demo invitation link expired. What now?", [
     "Press Resend invite on that user's row in Admin → Users for a new 72-hour link, or the person can use Forgot password on the sign-in page.",

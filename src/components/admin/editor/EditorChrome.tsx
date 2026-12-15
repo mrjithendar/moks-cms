@@ -2,7 +2,7 @@
 
 import { formatLocal, LocalTime } from "@/components/LocalTime";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPreviewAction } from "@/app/admin/_actions/shared";
 import { Button } from "@/components/ui/form";
 import type { PreviewKind } from "@/lib/preview";
@@ -39,8 +39,38 @@ export function useAutoHideBar(): boolean {
   return hidden;
 }
 
-/** Height the formatting toolbar leaves for the action bar above it (0 while the bar is hidden). */
-export const editorBarOffset = (hidden: boolean) => ({ "--editor-bar": hidden ? "0rem" : "3.8rem" }) as React.CSSProperties;
+/**
+ * Height the formatting toolbar leaves for the action bar above it (0 while the bar is hidden). `measured` is the bar's
+ * real height (useBarHeight): on a phone its buttons wrap onto two lines, and the toolbar, sticky there too since
+ * D-335, would otherwise slide under it.
+ */
+export const editorBarOffset = (hidden: boolean, measured?: number | null) =>
+  ({ "--editor-bar": hidden ? "0rem" : measured ? `${measured}px` : "3.8rem" }) as React.CSSProperties;
+
+/** The action bar's height as drawn, kept current as its buttons wrap or unwrap (D-335). */
+export function useBarHeight<T extends HTMLElement>(): [RefObject<T | null>, number | null] {
+  const ref = useRef<T>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => setHeight(Math.round(el.getBoundingClientRect().height)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, height];
+}
+
+const WIDE = "(min-width: 1280px)";
+const subscribeWide = (onChange: () => void) => {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+/** True where the editor's settings are a column beside the text (xl); false on phones, tablets and the server. */
+export function useWideEditor(): boolean {
+  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
+}
 
 /** Classes that slide the action bar out of view; it comes back as soon as anything in it gets keyboard focus. */
 export const autoHideClass = (hidden: boolean) =>
@@ -192,6 +222,8 @@ export function PreviewDialog({ open, onClose, kind, payload }: { open: boolean;
     if (open) {
       setToken(null);
       setError(null);
+      // On a phone the preview opens at phone width (D-335): a desktop-wide page there is a sideways scroll.
+      if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 639.98px)").matches) setDevice("mobile");
     }
   }
   useEffect(() => {
@@ -224,7 +256,7 @@ export function PreviewDialog({ open, onClose, kind, payload }: { open: boolean;
       {!token && !error && <p className="text-sm text-slate-500">Rendering…</p>}
       {token && (
         <div className="overflow-x-auto rounded-xl border border-line bg-slate-100 p-2 dark:bg-black/30">
-          <iframe title={`Preview at ${width}px`} src={`/preview/${token}`} style={{ width }} className="mx-auto block h-[70dvh] max-w-none rounded-lg border-0 bg-white" />
+          <iframe title={`Preview at ${width}px`} src={`/preview/${token}`} style={{ width: device === "mobile" ? `min(${width}px, 100%)` : width }} className="mx-auto block h-[70dvh] max-w-none rounded-lg border-0 bg-white" />
         </div>
       )}
     </Dialog>

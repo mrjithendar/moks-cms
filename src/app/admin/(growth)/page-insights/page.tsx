@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { PhoneSort } from "@/components/admin/PhoneSort";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { Empty, FilterBar, fmtInt, fmtPct, fmtPos, Pager, Section } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
@@ -18,13 +19,14 @@ export default async function PageIntelligencePage({ searchParams }: { searchPar
     <>
       <AdminHeader title="Page insights" description={`Every page with Search Console data, joined with GA4 landing-page sessions and the CMS article. ${d.period.start} – ${d.period.end}.`} />
       <FilterBar f={f} show={["range", "page", "category", "device", "searchType"]} categories={categories} />
-      <p className="mb-3 flex flex-wrap gap-2 text-sm text-fg-subtle">Sort: {SORTS.map(([k, l]) => <Link key={k} href={sortLink(k)} aria-current={f.sort === k ? "true" : undefined} className={f.sort === k ? "font-semibold text-fg" : "underline"}>{l}</Link>)}</p>
+      <PhoneSort options={SORTS} current={f.sort} keep={[...base.entries()].filter(([k]) => k !== "offset")} />
+      <p className="mb-3 flex flex-wrap gap-2 text-sm text-fg-subtle max-sm:hidden">Sort: {SORTS.map(([k, l]) => <Link key={k} href={sortLink(k)} aria-current={f.sort === k ? "true" : undefined} className={f.sort === k ? "font-semibold text-fg" : "underline"}>{l}</Link>)}</p>
       <Section title={`${d.total} pages`}>
         {d.rows.length ? (
-          <Table head={<tr><th className={th}>Page</th><th className={th}>Clicks</th><th className={th}>Change</th><th className={th}>Impr.</th><th className={th}>CTR</th><th className={th}>Pos.</th><th className={th}>GA4 sessions</th><th className={th}>Engagement</th><th className={th}>Open recs</th></tr>}>
+          <Table stack="grid" head={<tr><th className={th}>Page</th><th className={th}>Clicks</th><th className={th}>Change</th><th className={th}>Impr.</th><th className={th}>CTR</th><th className={th}>Pos.</th><th className={th}>GA4 sessions</th><th className={th}>Engagement</th><th className={th}>Open recs</th></tr>}>
             {d.rows.map((r) => (
               <tr key={r.page}>
-                <td className={`${td} max-w-xs min-w-56 [overflow-wrap:anywhere]`}>
+                <td className={`${td} sm:max-w-xs sm:min-w-56 [overflow-wrap:anywhere]`}>
                   {r.articleId ? <Link className="underline" href={`/admin/posts/${r.articleId}/insights`}>{r.title}</Link> : r.page}
                   {r.category && <span className="block text-xs text-fg-subtle">{r.category}</span>}
                 </td>

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
+import { RowActions } from "@/components/admin/RowActions";
 import { deletePageAction, restorePageAction, trashPageAction } from "./actions";
 
-export function PageRowActions({ slug, trash }: { slug: string; trash: boolean }) {
+/** A page's own actions in the Pages list: a line of links from 640px, one "More" button on a phone (RowActions, D-335). */
+export function PageRowActions({ slug, title, trash }: { slug: string; title: string; trash: boolean }) {
   const router = useRouter();
   async function run(action: (s: string) => Promise<{ ok: boolean; error?: string }>, confirm: string) {
     if (!window.confirm(confirm)) return;
@@ -13,19 +14,20 @@ export function PageRowActions({ slug, trash }: { slug: string; trash: boolean }
     router.refresh();
   }
   return (
-    <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
-      {trash ? (
-        <>
-          <button type="button" className="font-semibold text-accent-text underline" onClick={() => run(restorePageAction, `Restore /${slug}?`)}>Restore</button>
-          <button type="button" className="font-semibold text-red-600 underline" onClick={() => run(deletePageAction, `Permanently delete /${slug}? This cannot be undone.`)}>Delete permanently</button>
-        </>
-      ) : (
-        <>
-          <Link href={`/admin/pages/${slug}`} className="font-semibold underline">Edit</Link>
-          <a href={`/${slug}`} target="_blank" rel="noopener" className="font-semibold underline">View ↗</a>
-          <button type="button" className="font-semibold text-red-600 underline" onClick={() => run(trashPageAction, `Move /${slug} to the trash? Its URL returns “not found” until restored.`)}>Trash</button>
-        </>
-      )}
-    </div>
+    <RowActions
+      name={title}
+      actions={
+        trash
+          ? [
+              { label: "Restore", onClick: () => void run(restorePageAction, `Restore /${slug}?`) },
+              { label: "Delete permanently", danger: true, onClick: () => void run(deletePageAction, `Permanently delete /${slug}? This cannot be undone.`) },
+            ]
+          : [
+              { label: "Edit", href: `/admin/pages/${slug}` },
+              { label: "View ↗", href: `/${slug}`, external: true },
+              { label: "Trash", danger: true, onClick: () => void run(trashPageAction, `Move /${slug} to the trash? Its URL returns “not found” until restored.`) },
+            ]
+      }
+    />
   );
 }

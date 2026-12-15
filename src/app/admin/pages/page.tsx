@@ -39,9 +39,9 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <form className="ml-auto flex gap-2">
+        <form className="flex w-full gap-2 sm:ml-auto sm:w-auto">
           {trash && <input type="hidden" name="view" value="trash" />}
-          <input name="q" defaultValue={q} placeholder="Search pages" aria-label="Search pages" className="min-h-10 rounded-xl border border-line-strong bg-surface px-3 text-sm" />
+          <input name="q" defaultValue={q} placeholder="Search pages" aria-label="Search pages" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-3 text-sm" />
         </form>
       </div>
       <Table head={<tr><th className={th}>Page</th><th className={th}>URL</th><th className={th}>Order</th><th className={th}>{trash ? "Trashed" : "Last saved"}</th></tr>}>
@@ -50,12 +50,12 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         )}
         {pages.map((p) => (
           <tr key={p.slug}>
-            <td className={`${td} min-w-48`}>
+            <td className={`${td} sm:min-w-48`}>
               {trash ? <span className="font-medium">{p.title}</span> : <Link href={`/admin/pages/${p.slug}`} className="font-medium text-fg hover:underline">{p.title}</Link>}
-              <PageRowActions slug={p.slug} trash={trash} />
+              <PageRowActions slug={p.slug} title={p.title} trash={trash} />
             </td>
             <td className={`${td} font-mono text-xs`}>/{p.slug}</td>
-            <td className={td}>{p.sortOrder}</td>
+            <td data-phone-hide="" className={td}>{p.sortOrder}</td>
             <td className={`${td} whitespace-nowrap`}>{<LocalTime iso={(p.deletedAt ?? p.savedAt).toISOString()} />}</td>
           </tr>
         ))}

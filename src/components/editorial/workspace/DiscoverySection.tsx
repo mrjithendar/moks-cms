@@ -236,7 +236,31 @@ function RunsTable({ runs: all, tz, keep, showAll, selected }: { runs: FunnelRun
                     {r.trigger === "schedule" ? ", scheduled" : ", started by hand"}
                   </span>
                 </div>
-                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
+                {/* On a phone (D-335) a run's card shows what it found, how many were new and how many were valid; the
+                    other counts fold under "More counts". */}
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:hidden">
+                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <Figure label="Found" value={f ? n(f.raw) : "—"} />
+                    <Figure label="New" value={f ? n(f.created) : n(r.totals.created)} />
+                    <Figure label="Valid" value={n(r.valid)} />
+                    <span>{!f ? <span className="text-xs text-fg-subtle">Funnel not recorded</span> : r.unaccounted ? <Pill tone="danger">Off by {n(Math.abs(r.unaccounted))}</Pill> : <Pill tone="success">Adds up</Pill>}</span>
+                  </div>
+                  <details className="group">
+                    <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 text-sm font-medium text-accent-text">
+                      More counts <span aria-hidden="true" className="transition-transform group-open:rotate-180">⌄</span>
+                    </summary>
+                    <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      <Figure label="Duplicates" value={f ? n(f.exactDuplicates + f.semanticDuplicates) : "—"} />
+                      <Figure label="Seen before" value={f ? n(f.seenBefore) : n(r.totals.updated)} />
+                      <Figure label="Already covered" value={f ? n(f.alreadyCovered) : "—"} />
+                      <Figure label="Unusable" value={f ? n(f.unusable + f.noDemand) : "—"} />
+                      <Figure label="Turned down" value={n(down)} />
+                      <Figure label="Scheduled" value={n(r.outcomes.scheduled)} />
+                      <Figure label="Backlog" value={n(r.outcomes.valid_backlog)} />
+                    </div>
+                  </details>
+                </div>
+                <div className="hidden min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1 sm:flex">
                   <Figure label="Raw" value={f ? n(f.raw) : "—"} />
                   <Figure label="Duplicates" value={f ? n(f.exactDuplicates + f.semanticDuplicates) : "—"} title="Exact and semantic duplicates in the run" />
                   <Figure label="Seen before" value={f ? n(f.seenBefore) : n(r.totals.updated)} />

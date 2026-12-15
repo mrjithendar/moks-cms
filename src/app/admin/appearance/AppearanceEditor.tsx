@@ -224,18 +224,29 @@ export function AppearanceEditor({
 
   return (
     <EditorContext.Provider value={api}>
-      <div className="space-y-6 pb-28 sm:pb-0">
+      <div className="space-y-6">
         <h1 className="text-xl font-semibold tracking-tight text-fg">Appearance</h1>
-        {/* The draft's state and its actions: a bar fixed to the bottom of the screen on a phone, where a thumb reaches it
-            and it hides no field (D-332), sticky under the admin chrome from sm. */}
-        <div data-save-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur-md sm:sticky sm:inset-x-auto sm:bottom-auto sm:top-chrome sm:z-20 sm:rounded-xl sm:border sm:pb-3 sm:shadow-xs">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        {/* One bar (D-335): the section being edited, the draft's state and its actions, sticky under the admin chrome
+            (and under the Menu bar on a phone) at every width. Before, a phone had this bar fixed at the bottom and the
+            section's own sticky header at the top, which together covered about 200px of the fields. */}
+        <div data-save-bar className="sticky top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px))] z-20 -mx-4 border-b border-line bg-canvas/95 px-4 py-2 shadow-xs backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border sm:py-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <div className="min-w-0 flex-1">
+              <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">
+                <span className="truncate">{current.label}</span>
+                {sectionIssues(current.id) > 0 && (
+                  <span className="shrink-0 rounded-full bg-danger-muted px-1.5 py-0.5 text-xs font-semibold text-danger-strong">
+                    {sectionIssues(current.id)}
+                    <span className="sr-only"> problems</span>
+                  </span>
+                )}
+              </p>
               <SaveStatus state={state} issues={issues.length} changes={changes.length} />
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={discard} disabled={changes.length === 0 && state === "saved"}>
-                Discard draft
+            <div className="flex shrink-0 flex-wrap justify-end gap-1.5 sm:gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={discard} disabled={changes.length === 0 && state === "saved"} aria-label="Discard draft">
+                <span className="sm:hidden">Discard</span>
+                <span className="max-sm:hidden">Discard draft</span>
               </Button>
               <Button
                 type="button"
@@ -310,6 +321,7 @@ export function AppearanceEditor({
           }))}
           current={section}
           onSelect={(id) => setSection(id as SectionId)}
+          stickyHeader={false}
           hasStickyToolbar
         >
             <h2 className="sr-only">{current.label}</h2>
@@ -370,6 +382,12 @@ function SaveStatus({ state, issues, changes }: { state: SaveState; issues: numb
 /** The real site, rendered with the draft (admin-only preview cookie), at phone, tablet and desktop widths. */
 function PreviewDialog({ open, onClose, paths }: { open: boolean; onClose: () => void; paths: { path: string; label: string }[] }) {
   const [device, setDevice] = useState<(typeof DEVICES)[number]["id"]>("desktop");
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    // On a phone the preview opens at phone width (D-335): a desktop-wide page there is a sideways scroll.
+    if (open && typeof window !== "undefined" && window.matchMedia?.("(max-width: 639.98px)").matches) setDevice("phone");
+  }
   const [path, setPath] = useState(paths[0]?.path ?? "/");
   const [nonce, setNonce] = useState(0);
   const width = DEVICES.find((d) => d.id === device)!.width;
@@ -417,7 +435,7 @@ function PreviewDialog({ open, onClose, paths }: { open: boolean; onClose: () =>
       <p className="mb-3 text-sm text-fg-subtle">Only you can see this preview; it is never cached or indexed. Links inside the preview keep showing the draft until you close it.</p>
       {open && (
         <div className="overflow-x-auto rounded-xl border border-line bg-surface-sunken p-2">
-          <iframe key={src} title={`Draft preview at ${width}px`} src={src} style={{ width }} className="mx-auto block h-[65dvh] max-w-none rounded-lg border-0 bg-white" />
+          <iframe key={src} title={`Draft preview at ${width}px`} src={src} style={{ width: device === "phone" ? `min(${width}px, 100%)` : width }} className="mx-auto block h-[65dvh] max-w-none rounded-lg border-0 bg-white" />
         </div>
       )}
     </Dialog>

@@ -49,10 +49,16 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
           <Link className="underline" href={`/admin/posts/${row.id}/insights`}>Search insights and AI proposals</Link>
         </p>
       )}
-      {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
-      {reverify && <ReverifyPanel postId={row.id} status={reverify} />}
-      {outputs && <OutputBlocks postId={row.id} version={row.version} blocks={outputs} />}
       <PostEditor
+        notes={
+          (notes && (notes.incomplete || notes.flags.length > 0)) || reverify || outputs ? (
+            <>
+              {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
+              {reverify && <ReverifyPanel postId={row.id} status={reverify} />}
+              {outputs && <OutputBlocks postId={row.id} version={row.version} blocks={outputs} />}
+            </>
+          ) : undefined
+        }
         id={row.id}
         initial={rowToForm(row)}
         version={row.version}
