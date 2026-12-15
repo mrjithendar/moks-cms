@@ -6,6 +6,6 @@ visitors until its warm-up ends, so the gentle pace only lengthens each rolling 
 
 - `src/lib/warm.ts`: with `PAGE_WARMUP_READY_GATE=true` the start-up pass runs 2 pages at a time with no rest; passes
   after a cache clear (pod in service) stay gentle. Without the variable nothing changes.
-- CI rollout: `rollout-update.py --timeout` 5m → 15m and the job 20 → 40 minutes, because each web pod now joins only
+- CI rollout: `rollout-update.py --timeout` 5m → 25m and the job 20 → 60 minutes, because each web pod now joins only
   once warm (KEDA keeps 2-8; maxSurge 1, maxUnavailable 0).
 - Tests: `tests/page-cache.test.ts` (2 at a time; the switch).

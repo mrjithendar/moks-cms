@@ -859,7 +859,7 @@ jobs:
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40  # a warm-first web rollout (/api/ready) takes a few minutes a pod
+    timeout-minutes: 60  # a warm-first web rollout (/api/ready) takes a few minutes a pod, KEDA keeps 2-8
     permissions:
       contents: read
     # One at a time, never cancelled half way; a newer release waiting replaces an older one that has not started.
@@ -936,7 +936,7 @@ jobs:
           read -ra pinned <<< "$PINNED"
           args=()
           for image in "${pinned[@]}"; do args+=(--image "$image"); done
-          python3 scripts/rollout-update.py --namespace "$NAMESPACE" "${args[@]}" --timeout 15m --summary "$GITHUB_STEP_SUMMARY"
+          python3 scripts/rollout-update.py --namespace "$NAMESPACE" "${args[@]}" --timeout 25m --summary "$GITHUB_STEP_SUMMARY"
       # The kubeconfig holds the ServiceAccount's token.
       - name: Close the tunnel to the Contabo API
         if: always() && steps.access.outputs.ready == 'true'
