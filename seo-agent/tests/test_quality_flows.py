@@ -165,7 +165,7 @@ async def test_a_vision_failure_is_reported_as_the_error_never_as_a_pass(monkeyp
     web = QualityWeb()
     down = failed("not_configured", "LiteLLM is not configured")
     r = await run(web, "visual_auditor_flow", FakeRunAgent({"featured": down, "body:1": down}), monkeypatch, llm)
-    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "unverified"
+    assert r["status"] == "failed" and r["outputs"]["outcome"] == "unverified"  # G-EV-1: not a success in run history
     body = web.visual[0]
     assert body["audits"] == [] and body["error"] == "not_configured: LiteLLM is not configured"
     assert {u["key"] for u in body["unreadable"]} == {"featured", "body:1"}
@@ -184,7 +184,7 @@ async def test_the_budget_stops_the_audit_and_the_rest_is_not_judged(monkeypatch
     web = QualityWeb()
     stop = AgentBudgetExceeded(BudgetExceeded("monthly", "spent"), meta(cost_usd=0.01, total_tokens=10))
     r = await run(web, "visual_auditor_flow", FakeRunAgent({"featured": stop, "body:1": ok(audit("body:1"))}), monkeypatch, llm)
-    assert r["status"] == "succeeded"  # reported, not paused: the check run must not wait on a budget
+    assert r["status"] == "failed" and r["error_type"] == "outcome"  # reported, not paused: the check run must not wait on a budget
     body = web.visual[0]
     assert body["audits"] == [] and body["error"].startswith("budget:") and {u["key"] for u in body["unreadable"]} == {"featured", "body:1"}
 

@@ -45,6 +45,8 @@ The pod reads its inputs from the row. They are never put in the pod spec.
 | The Job disappeared | `failed`, "its pod is gone …" |
 | Kubernetes refused the Job (missing permission, invalid template) | `failed`, with Kubernetes' message |
 | Kubernetes unreachable or a quota full | stays `queued` and is tried again |
+| Still `queued` and untouched for `FLOW_QUEUE_MAX_WAIT_SECONDS` (default 3 h): no manager gave it a pod | `failed` (`lost`), "waited … in the queue and no pod started it"; its flow + target is free again. Only while still queued, never retried |
+| The flow ended without raising but reported research_failed, research_insufficient, images_failed, failed_validation, unverified or incomplete | `failed` (`outcome`), so run history, metrics and alerts count it. images_partial, publish_refused and nothing_stored stay `succeeded` (see `SOFT_FAILED_OUTCOMES` in `app/runs.py`) |
 
 A Job is never retried (`backoffLimit: 0`): a run that dies is rerun by hand, as before, because a retry could repeat
 side effects. A workflow marked safe to run twice may be retried as a new attempt with a Job of its own (D-176,

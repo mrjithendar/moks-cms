@@ -264,6 +264,31 @@ async def test_the_services_own_sweep_leaves_pod_runs_alone(llm, web, template) 
     assert await c.runner.recover() == [] and row(c, r["run_id"])["status"] == "queued"
 
 
+async def test_a_pod_run_left_queued_past_the_bound_is_failed_and_frees_its_target(llm, web, template) -> None:
+    from app.runs import QUEUED_MAX_WAIT_S
+
+    c, _, _ = service(llm, web, template)  # no execution manager ticks: nobody gives the run a pod (G-RUN-2)
+    r = await c.runner.kickoff("gsc_sync_flow")
+    row(c, r["run_id"])["started_at"] = datetime.now(UTC) - timedelta(seconds=QUEUED_MAX_WAIT_S + 120)
+    row(c, r["run_id"])["updated_at"] = datetime.now(UTC) - timedelta(seconds=QUEUED_MAX_WAIT_S - 60)
+    assert await c.runner.recover() == [] and row(c, r["run_id"])["status"] == "queued"  # a backlog may still drain
+    row(c, r["run_id"])["updated_at"] = datetime.now(UTC) - timedelta(seconds=QUEUED_MAX_WAIT_S + 60)
+    assert await c.runner.recover() == [r["run_id"]]
+    ended = row(c, r["run_id"])
+    assert ended["status"] == "failed" and ended["error_type"] == "lost" and "in the queue and no pod started it" in ended["error"]
+    again = await c.runner.kickoff("gsc_sync_flow")  # the (flow, target) slot is free again
+    assert again["run_id"] != r["run_id"] and again["status"] == "queued"
+
+
+async def test_the_queue_sweep_never_ends_a_run_a_pod_claimed_meanwhile(llm, web, template) -> None:
+    c, _, _ = service(llm, web, template)
+    r = await c.runner.kickoff("gsc_sync_flow")
+    assert await pod_of(c).store.claim(r["run_id"])  # the pod claimed it between the sweep's read and its update
+    assert await c.runner.fail_lost(r["run_id"], "late sweep", only_queued=True) is False
+    assert row(c, r["run_id"])["status"] == "running"
+    assert await c.store.fail_active(r["run_id"], "late sweep", only_from=("queued",)) is None
+
+
 async def test_cancelling_a_queued_run_means_no_pod(llm, web, template) -> None:
     c, manager, cluster = service(llm, web, template)
     r = await c.runner.kickoff("gsc_sync_flow")
