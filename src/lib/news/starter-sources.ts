@@ -17,10 +17,19 @@ import type { Actor } from "../posts";
  *   api.github.com has no robots.txt does not hold. The desk honours robots.txt as it is served; a rate-limited 403 for
  *   robots.txt now counts as a temporary refusal (callbacks.ts robotsFor), so these sources are refused whenever
  *   api.github.com's robots.txt refuses them (docs/engineering/topic-discovery-yield.md).
+ * Phase 04 production readiness (2026-12-15): where a project publishes its own feed, that feed replaces the GitHub API
+ * source, so fewer sources depend on api.github.com's robots.txt. Checked on 2026-12-15: istio.io's robots.txt only
+ * disallows /v0.* and /v1.*, prometheus.io's has no rules, blog.argoproj.io's (Medium) does not disallow /feed, and
+ * pypi.org's does not disallow /rss/ (it disallows /simple/, /packages/, /pypi/<name>/json and /search). PyPI release feeds use
+ * the `github_releases` type because that type means "a release feed": the desk then skips dev and pre-release uploads
+ * by their version (feeds.py is_prerelease_title) and names a bare version after its project ("crewai 1.15.51").
+ * Sources already in news_sources are not changed; the import only adds URLs that are missing.
  * - Azure blog feed: its robots.txt disallows the path for generic crawlers.
  * - NVD CVE API 2.0: needs date-range parameters per request; add it as a json_api source with your own query (SOURCES.md).
  */
 type Starter = { name: string; type: "rss" | "atom" | "json_api" | "github_releases"; url: string; credibility: number; interval: number; hints: string[]; terms: string };
+
+const PYPI = (project: string, hints: string[]): Starter => ({ name: `${project} releases (PyPI)`, type: "github_releases", url: `https://pypi.org/rss/project/${project}/releases.xml`, credibility: 0.9, interval: 360, hints, terms: "PyPI terms of use; release metadata is the project's own. Summaries with a link only." });
 
 const GH = (repo: string, hints: string[]): Starter => ({ name: `${repo} releases (GitHub API)`, type: "github_releases", url: `https://api.github.com/repos/${repo}/releases?per_page=10`, credibility: 0.95, interval: 360, hints, terms: "GitHub REST API terms; release notes are the project's own. Unauthenticated: 60 requests/hour per IP." });
 
@@ -35,14 +44,15 @@ export const STARTER_SOURCES: Starter[] = [
   { name: "CISA Known Exploited Vulnerabilities", type: "json_api", url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", credibility: 0.95, interval: 360, hints: ["cybersecurity"], terms: "US government work (public domain in the US); cite CISA." },
   GH("kubernetes/kubernetes", ["kubernetes"]),
   GH("hashicorp/terraform", ["infrastructure-as-code"]),
-  GH("argoproj/argo-cd", ["kubernetes", "devops-sre"]),
-  GH("istio/istio", ["kubernetes"]),
+  { name: "Istio news", type: "rss", url: "https://istio.io/latest/news/feed.xml", credibility: 0.95, interval: 360, hints: ["kubernetes"], terms: "istio.io content under CC BY 4.0. Summarise and link; do not republish." },
+  { name: "Prometheus blog", type: "atom", url: "https://prometheus.io/blog/feed.xml", credibility: 0.9, interval: 360, hints: ["devops-sre"], terms: "prometheus.io website terms. Summaries with a link only." },
+  { name: "Argo project blog", type: "rss", url: "https://blog.argoproj.io/feed", credibility: 0.85, interval: 360, hints: ["kubernetes", "devops-sre"], terms: "Medium terms of service; posts are the Argo project's. Summaries with a link only." },
   GH("Kong/kong", ["kubernetes", "devops-sre"]),
-  GH("prometheus/prometheus", ["devops-sre"]),
   GH("grafana/grafana", ["devops-sre"]),
-  GH("langchain-ai/langchain", ["ai-agents"]),
-  GH("crewAIInc/crewAI", ["ai-agents"]),
-  GH("modelcontextprotocol/python-sdk", ["ai-agents"]),
+  PYPI("langchain", ["ai-agents"]),
+  PYPI("crewai", ["ai-agents"]),
+  PYPI("mcp", ["ai-agents"]),
+  PYPI("litellm", ["ai-engineering"]),
   GH("modelcontextprotocol/typescript-sdk", ["ai-agents"]),
 ];
 
