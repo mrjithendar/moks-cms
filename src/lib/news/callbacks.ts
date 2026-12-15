@@ -54,8 +54,11 @@ async function robotsFor(origin: string, fetch: NonNullable<FetchDeps["fetcher"]
   if (hit && now - hit.at < ROBOTS_TTL) return hit.robots;
   const r = await fetch(`${origin}/robots.txt`, { "User-Agent": NEWS_USER_AGENT, Accept: "text/plain" });
   // Google's rules: 4xx = no restrictions, except 429 (too many requests), which like 5xx or unreachable means "treat the
-  // whole site as disallowed for now"; those are cached for 30 minutes only.
-  const transient = (r.error && r.status === 0) || r.status === 429 || r.status >= 500;
+  // whole site as disallowed for now"; those are cached for 30 minutes only. A 401 or 403 that is a rate limit in
+  // disguise (X-RateLimit-Remaining: 0 or Retry-After, as api.github.com answers) is a 429 too (Phase 04): read as "no
+  // restrictions" it let a feed through on one run that robots.txt refuses on the next, so the outcome flipped by load.
+  const rateLimited = (r.status === 401 || r.status === 403) && (r.headers?.["x-ratelimit-remaining"] === "0" || Boolean(r.headers?.["retry-after"]));
+  const transient = (r.error && r.status === 0) || r.status === 429 || rateLimited || r.status >= 500;
   const robots: Robots | "deny" | "allow" = transient ? "deny" : r.status >= 400 ? "allow" : parseRobots(r.body);
   robotsCache.set(origin, { at: transient ? now - ROBOTS_TTL + 30 * 60_000 : now, robots });
   return robots;

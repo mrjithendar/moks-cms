@@ -1,4 +1,5 @@
 import type { DiscoveryFunnel, OutcomeBucket } from "./discovery-funnel-policy";
+import { ledgerSentence, type DiscoveryLedger } from "./discovery-ledger";
 import { addLocalDays, zonedParts, zonedToUtc, zonedWeekStart } from "./zoned";
 
 /**
@@ -141,6 +142,8 @@ export type Execution = {
   validWaiting: number;
   /** The names of the topics handed on, as recorded on the run (D-322); empty for runs from before. */
   handedOn?: string[];
+  /** Phase 04: the run's ledger (sources on, due, asked, skipped; content sources; cost; failures); null before. */
+  ledger?: DiscoveryLedger | null;
 };
 
 export type ExecutionKind = "succeeded" | "failed" | "skipped" | "running" | "cancelled";
@@ -178,6 +181,12 @@ export function runCounts(e: Pick<Execution, "funnel" | "outcomes">) {
  * new topics. Pure.
  */
 export function explainRun(e: Execution): string {
+  const base = explainOutcome(e);
+  const more = kindOf(e) === "running" || kindOf(e) === "cancelled" ? "" : ledgerSentence(e.ledger ?? null);
+  return more ? `${base} ${more}` : base;
+}
+
+function explainOutcome(e: Execution): string {
   const kind = kindOf(e);
   const notes = Object.entries(e.notes);
   const sources = Object.entries(e.sources);

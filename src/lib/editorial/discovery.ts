@@ -8,6 +8,7 @@ import { CallbackError } from "../seo-agent/callbacks";
 import type { ContentGapRow } from "../seo-intel/keywords";
 import { monthRequests, parseTopic, spikeOf, fetchDailyCounts, XApiError, xToken } from "../seo-intel/x-topics";
 import { discoveryFunnelSchema } from "./discovery-funnel-policy";
+import { discoveryLedgerSchema } from "./discovery-ledger";
 import { DEFAULT_DISCOVERY_SETTINGS, DISCOVERY_SOURCES, discoverySettingsSchema, usable, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XEndpoint } from "./discovery-policy";
 import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizePosts, topicFingerprint, trendsByWoeid, usefulTrend, X_DISCOVERY_JOB } from "./x-api";
 
@@ -170,6 +171,22 @@ export function sourceDue(
   return { ...base, due: false, reason };
 }
 
+/** A provider's own refusal of further requests for now: rate limits, quotas, spending caps (Phase 04). */
+const PROVIDER_RESTRICTION = /rate.?limit|too many requests|\b429\b|quota|budget|usage cap|monthly cap|x_rate_limited|x_quota|x_budget/i;
+
+/**
+ * Whether a source is held back by its provider (Phase 04): its last failure was the provider refusing more requests
+ * (a rate limit, quota or spending cap) and the back-off after it has not passed. Run now (force) asks every source
+ * that is on whatever its interval, but not one its provider has asked to wait: the reason says until when. Pure.
+ */
+export function providerRestriction(state: Pick<SourceStateRow, "consecutive_failures" | "last_attempt_at" | "last_error"> | undefined, now: Date): string | null {
+  const failures = Number(state?.consecutive_failures ?? 0);
+  if (failures <= 0 || !state?.last_attempt_at || !state.last_error || !PROVIDER_RESTRICTION.test(state.last_error)) return null;
+  const until = new Date(new Date(state.last_attempt_at).getTime() + backoffMinutes(failures) * 60_000);
+  if (until <= now) return null;
+  return `Its provider asked to wait (last: ${state.last_error.slice(0, 200)}); not asked until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC, also on Run now.`;
+}
+
 export async function sourceStates(db: Db): Promise<Map<string, SourceStateRow>> {
   return new Map(rowsOf<SourceStateRow>(await db.execute(sql`select * from seo_discovery_sources`)).map((r) => [r.source, r]));
 }
@@ -208,7 +225,9 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
           : dfsLeft <= 0
             ? `DataForSEO's monthly budget of $${seo.dataforseo.monthlyBudgetUsd} is used up.`
             : null;
-  const due = Object.fromEntries(DISCOVERY_SOURCES.map((k) => [k, sourceDue(states.get(k), now, settings.intervals[k], k === "dataforseo" && dfsWhyOff === null ? seedRefreshId : null)])) as Record<DiscoverySource, SourceDue>;
+  const due = Object.fromEntries(
+    DISCOVERY_SOURCES.map((k) => [k, { ...sourceDue(states.get(k), now, settings.intervals[k], k === "dataforseo" && dfsWhyOff === null ? seedRefreshId : null), restricted: providerRestriction(states.get(k), now) }]),
+  ) as Record<DiscoverySource, SourceDue & { restricted: string | null }>;
   return {
     enabled: settings.enabled,
     now: now.toISOString(),
@@ -517,7 +536,8 @@ export async function saveCandidates(raw: unknown) {
       await recordItems(c.sources, null);
       continue;
     }
-    const dup = isNearDuplicateTitle(c.title, taken);
+    // A new version of something already published is a new topic (Phase 04), not a repeat.
+    const dup = isNearDuplicateTitle(c.title, taken, undefined, { distinctVersions: true });
     const covered = c.signals.site_covered === true && !c.timeSensitive;
     if (dup || covered) {
       if (dup) dropped.published++;
@@ -592,6 +612,9 @@ const finishBody = z.object({
   sources: z.partialRecord(z.enum(DISCOVERY_SOURCES), sourceOutcome).default({}),
   /** D-304: where this run's raw candidates went (seo-agent find_content_topics.py funnel_of); Editorial → Discovery. */
   funnel: discoveryFunnelSchema.optional(),
+  /** Phase 04: the run's ledger (seo-agent ledger_of): sources on, due, asked, skipped; content sources; costs; failures. */
+  // A ledger this version cannot read never fails the run's finish: it is left off the record.
+  ledger: discoveryLedgerSchema.optional().catch(undefined),
 });
 
 const FLOW_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -659,7 +682,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
     await db.execute(sql`
       insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
       values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
-        ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}) })}::jsonb)`);
+        ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}), ...(b.ledger ? { ledger: b.ledger } : {}) })}::jsonb)`);
   }
   const { handedOnTitles, pendingValidation, scheduleWaiting } = await import("./topic-flows");
   const pending = await pendingValidation(db, now);

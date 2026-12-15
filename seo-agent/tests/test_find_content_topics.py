@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.find_content_topics import clean_keywords, clean_title, funnel_of
+from app.flows.find_content_topics import clean_keywords, clean_title, enabled_sources, funnel_of, ledger_of, title_versions, versions_differ
 from app.main import memory_container
 from app.webapp import WebAppError
 from tests.conftest import FakeWebApp, settings
@@ -40,6 +40,7 @@ class DiscoveryWeb(FakeWebApp):
     dfs_why: str = "No seed keywords are set (Topic discovery → DataForSEO)."
     dfs_answer: Any = None  # dict, or an Exception to raise
     due: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(SOURCES, True))
+    restricted: dict[str, str] = field(default_factory=dict)  # source -> why its provider asked to wait (Phase 04)
     open_topics: list[dict[str, str]] = field(default_factory=list)
     x_answers: dict[str, Any] = field(default_factory=dict)  # "<kind>:<label or woeid>" -> Exception or dict
     pending: int = 0
@@ -53,7 +54,7 @@ class DiscoveryWeb(FakeWebApp):
     async def editorial_discovery_plan(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
-            "sources": {k: {"due": v, "reason": None if v else "Not due until 2026-12-06 10:00 UTC (its interval in Topic discovery)."} for k, v in self.due.items()},
+            "sources": {k: {"due": v, "reason": None if v else "Not due until 2026-12-06 10:00 UTC (its interval in Topic discovery).", "restricted": self.restricted.get(k)} for k, v in self.due.items()},
             "x": {"configured": self.x_configured, **self.caps, "woeids": self.woeids, "queries": self.queries, "remainingThisMonth": 100, **({"useSpikeTopics": self.use_spike_topics, "spikeTopics": self.spike_topics} if self.use_spike_topics is not None else {})},
             "dataforseo": {"enabled": self.dfs_enabled, "why": None if self.dfs_enabled else self.dfs_why, "seeds": ["kubernetes operator"], "maxIdeas": None},
             "news": {"enabled": self.news_enabled, "since": "2026-12-01T00:00:00+00:00", **({"sources": self.news_sources} if self.news_sources is not None else {})},
@@ -494,3 +495,122 @@ def test_schedule_topic_flow_listens_to_both_validation_and_discovery() -> None:
 
     d = next(d for d in DECLARED if d.name == "schedule_topic_flow")
     assert {t.on for t in d.after} == {"validate_calendar_topic_flow", "find_content_topics_flow"}
+
+
+# --- Phase 04: the run ledger, Run now and provider restrictions, new versions ---------------------------------------
+
+
+def test_ledger_of_names_every_source_and_marks_unplaced_candidates_unaccounted() -> None:
+    funnel = {"raw": 10, "unusable": 1, "noDemand": 1, "exactDuplicates": 2, "semanticDuplicates": 1, "seenBefore": 2, "alreadyCovered": 0, "created": 2}
+    sources = {"dataforseo": {"status": "succeeded", "found": 4}, "news": {"status": "failed", "found": 0, "error": "fetch timed out"}, "x": {"status": "skipped", "found": 0, "note": "No X bearer token."}}
+    led = ledger_of(forced=False, enabled=["dataforseo", "news", "x"], due=["dataforseo", "news", "x"], sources=sources, notes={"gaps": "Not due until 2026-12-16 00:00 UTC."}, funnel=funnel, costs={"dataforseo": 0.0102, "news": None}, news={"fetched": 40, "new": 0, "source_errors": 11, "sources_robots_blocked": 11}, errors=["news: fetch timed out"])
+    assert led["sourcesAsked"] == ["dataforseo", "news"]
+    assert set(led["sourcesSkipped"]) == {"x", "gsc", "ideas"}
+    assert led["sourcesSkipped"]["x"] == "No X bearer token." and led["sourcesSkipped"]["gsc"].startswith("Not due until")
+    assert led["costUsd"] == 0.0102 and led["costs"] == {"dataforseo": 0.0102}  # a cost no provider reported is left out, never estimated
+    assert led["failures"] == {"news": "fetch timed out"}  # partial success: one source failed, the others counted
+    assert led["unaccounted"] == 1  # 10 raw, 9 placed
+    assert led["news"] == {"fetched": 40, "new": 0, "notModified": 0, "skippedInterval": 0, "sourceErrors": 11, "robotsBlocked": 11}
+
+
+def test_enabled_sources_reads_the_plan_switches() -> None:
+    plan = {"enabled": True, "x": {"configured": True, "woeids": [], "queries": []}, "dataforseo": {"enabled": True}, "news": {"enabled": True}, "seo": {"contentGaps": False, "contentIdeas": True}}
+    assert enabled_sources(plan) == ["dataforseo", "news", "ideas"]  # X has a token but nothing to ask
+    assert enabled_sources({**plan, "enabled": False}) == []
+
+
+async def test_a_zero_result_run_records_its_ledger(llm: Any) -> None:
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, gaps=[], ideas=[])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "nothing_found"
+    led = web.finished[0]["ledger"]
+    assert r["outputs"]["result"]["ledger"] == led
+    assert led["sourcesDue"] == list(SOURCES) and led["sourcesAsked"] == ["gsc", "ideas"]
+    assert set(led["sourcesSkipped"]) == {"x", "dataforseo", "news"}
+    assert led["unaccounted"] == 0 and led["costUsd"] is None
+
+
+async def test_a_run_with_nothing_due_still_records_its_ledger(llm: Any) -> None:
+    web = DiscoveryWeb(due=dict.fromkeys(SOURCES, False))
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    led = r["outputs"]["result"]["ledger"]
+    assert led["sourcesDue"] == [] and led["sourcesAsked"] == []
+    assert set(led["sourcesSkipped"]) == set(SOURCES) and all(v.startswith("Not due until") for v in led["sourcesSkipped"].values())
+    assert web.finished[0]["ledger"] == led
+
+
+async def test_partial_success_records_the_failure_and_the_cost(llm: Any) -> None:
+    web = DiscoveryWeb(dfs_enabled=True, seo_raises=WebAppError(503, "seo signals unavailable", "unavailable"))
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    led = web.finished[0]["ledger"]
+    assert web.finished[0]["status"] == "partial"
+    assert set(led["failures"]) == {"gsc", "ideas"} and "dataforseo" in led["sourcesAsked"]
+    assert led["costs"]["dataforseo"] == 0.0102 and led["costUsd"] == round(sum(led["costs"].values()), 6)  # news reports its own (here $0) LLM cost
+    assert r["outputs"]["result"]["created"] >= 1
+
+
+async def test_run_now_leaves_a_source_its_provider_asked_to_wait(llm: Any) -> None:
+    why = "Its provider asked to wait (last: x_rate_limited); not asked until 2026-12-15 16:00 UTC, also on Run now."
+    web = DiscoveryWeb(due=dict.fromkeys(SOURCES, False), dfs_enabled=True, restricted={"x": why})
+    r = await run(memory_container(settings(), llm=llm, web=web), {"force": True})
+    assert r["status"] == "succeeded"
+    assert web.x_calls == []  # the rate-limited provider is not asked, even by a person's Run now
+    assert web.dfs_calls == 1 and web.seo_calls == 1  # every other source that is on is
+    led = web.finished[0]["ledger"]
+    assert led["forced"] is True and "x" not in led["sourcesDue"] and led["sourcesSkipped"]["x"] == why
+    assert "x" not in web.finished[0]["sources"]  # not asked, so its back-off is left as it is
+
+
+async def test_run_now_with_every_source_restricted_asks_nothing(llm: Any) -> None:
+    web = DiscoveryWeb(restricted=dict.fromkeys(SOURCES, "Its provider asked to wait."))
+    r = await run(memory_container(settings(), llm=llm, web=web), {"force": True})
+    assert r["outputs"]["outcome"] == "nothing_due"
+    assert web.x_calls == [] and web.seo_calls == 0 and web.dfs_calls == 0
+
+
+def test_title_versions_and_versions_differ() -> None:
+    assert title_versions("Kubernetes v1.35.0 released") == [(1, 35, 0)]
+    assert title_versions("Python 3.13 in 2026: 10 changes") == [(3, 13)]  # a year or a count is not a version
+    assert title_versions("Argo CD v3 is out") == [(3,)]
+    assert versions_differ("Kubernetes 1.35 release notes", "Kubernetes 1.34 release notes")
+    assert not versions_differ("Kubernetes v1.35", "Kubernetes 1.35.0 is out")  # one release, two spellings
+    assert not versions_differ("Kubernetes 1.35 release", "Kubernetes networking explained")  # only one names a version
+
+
+async def test_new_technology_versions_stay_new_topics_while_true_duplicates_still_merge(llm: Any) -> None:
+    web = DiscoveryWeb(
+        x_configured=False,
+        news_enabled=False,
+        gaps=[],
+        ideas=[{"id": "k1", "title": "Kubernetes 1.35 released", "angle": "what changed", "targetQuery": "kubernetes 1.35", "score": 80, "source": "crew"}, {"id": "k2", "title": "Kubernetes 1.36 released", "angle": "what changed", "targetQuery": "kubernetes 1.36", "score": 80, "source": "crew"}, {"id": "i1", "title": "Istio ambient mesh explained", "angle": "what changed", "targetQuery": "istio ambient", "score": 80, "source": "crew"}, {"id": "i2", "title": "Istio ambient mesh, explained simply", "angle": "what changed", "targetQuery": "istio ambient mesh", "score": 80, "source": "crew"}],
+        open_topics=[{"id": "22222222-2222-4222-8222-222222222222", "title": "Kubernetes 1.34 released", "fingerprint": "y"}],
+    )
+    c = memory_container(settings(), llm=llm, web=web)
+
+    async def same_meaning(texts: list[str]) -> list[list[float]]:  # every Kubernetes title "means the same": only the version rule keeps them apart
+        return [[0.0, 1.0, 0.0] if "istio" in t.lower() else [1.0, 0.0, 0.0] for t in texts]
+
+    c.deps.extra["news_embed"] = same_meaning
+    r = await run(c)
+    assert r["status"] == "succeeded"
+    titles = sorted(t["title"] for t in web.stored)
+    assert "Kubernetes 1.35 released" in titles and "Kubernetes 1.36 released" in titles
+    assert all("mergeInto" not in t for t in web.stored if t["title"].startswith("Kubernetes"))  # not merged into 1.34
+    assert len([t for t in titles if t.startswith("Istio")]) == 1  # the same story twice is still one topic
+    f = web.finished[0]["funnel"]
+    assert f["semanticDuplicates"] >= 1 and sum(f[k] for k in FUNNEL_PARTS) == f["raw"]
+
+
+async def test_two_runs_at_once_each_account_for_every_candidate(llm: Any) -> None:
+    """Concurrent starts (a person's Run now during the hourly run) join the run already going: one ledger, nothing counted twice."""
+    import asyncio
+
+    web = DiscoveryWeb(dfs_enabled=True, news_enabled=False)
+    c = memory_container(settings(), llm=llm, web=web)
+    first, second = await asyncio.gather(run(c), run(c, {"force": True}))
+    assert first["status"] == "succeeded" and second["status"] == "succeeded"
+    assert first["run_id"] == second["run_id"] and len(web.finished) == 1
+    for fin in web.finished:
+        f = fin["funnel"]
+        assert sum(f[k] for k in FUNNEL_PARTS) == f["raw"] and fin["ledger"]["unaccounted"] == 0
+        assert fin["ledger"]["costs"] == {"dataforseo": 0.0102}

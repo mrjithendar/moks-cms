@@ -159,3 +159,52 @@ describe("discovery activity (records)", () => {
     expect(a.executions[0]).toMatchObject({ runId: "legacy-1", kind: "succeeded", syncStatus: "partial", sources: { x: { status: "failed", error: "x_quota" } } });
   });
 });
+
+describe("discovery run ledger (pure, Phase 04)", () => {
+  const ledger = makeLedger();
+  function makeLedger(): import("@/lib/editorial/discovery-ledger").DiscoveryLedger {
+    return {
+      forced: false,
+      sourcesEnabled: ["dataforseo", "news"],
+      sourcesDue: ["dataforseo", "news"],
+      sourcesAsked: ["dataforseo", "news"],
+      sourcesSkipped: { x: "No X bearer token." },
+      costUsd: 0.0102,
+      costs: { dataforseo: 0.0102 },
+      failures: {},
+      errors: [],
+      unaccounted: 2,
+      news: { fetched: 40, new: 3, notModified: 5, skippedInterval: 0, sourceErrors: 11, robotsBlocked: 11 },
+    };
+  }
+
+  it("reads the first readable ledger, ignores broken ones, and explains it in one sentence each", async () => {
+    const { ledgerOf, ledgerSentence } = await import("@/lib/editorial/discovery-ledger");
+    expect(ledgerOf(null, { ledger: { forced: "yes" } }, { ledger })).toEqual(ledger);
+    expect(ledgerOf(undefined, {})).toBeNull();
+    expect(ledgerSentence(ledger)).toBe("Content sources: 40 items read, 3 new, 5 feeds unchanged, 11 feeds refused by robots.txt. Provider cost $0.01. 2 candidates with no recorded outcome (unaccounted).");
+    expect(ledgerSentence({ ...ledger, news: undefined, costUsd: null, unaccounted: 0 })).toBe("");
+  });
+
+  it("adds the ledger to the run's explanation, and leaves a running run's explanation alone", () => {
+    const e = exec({ funnel: funnel({ raw: 7, seenBefore: 5, exactDuplicates: 2 }), ledger });
+    expect(policy.explainRun(e)).toBe(
+      "No new topic: all 7 candidates were dropped (5 seen before, 2 exact duplicates). Content sources: 40 items read, 3 new, 5 feeds unchanged, 11 feeds refused by robots.txt. Provider cost $0.01. 2 candidates with no recorded outcome (unaccounted).",
+    );
+    expect(policy.explainRun(exec({ funnel: funnel({ raw: 7, seenBefore: 7 }) }))).toBe("No new topic: all 7 candidates were dropped (7 seen before).");
+  });
+});
+
+describe("Run now and provider restrictions (pure, Phase 04)", () => {
+  const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
+  const state = (failures: number, lastError: string | null, attemptMinAgo: number) => ({ next_due_at: null, consecutive_failures: failures, last_status: failures ? "failed" : "succeeded", last_attempt_at: ago(attemptMinAgo), last_error: lastError });
+
+  it("holds a source whose provider asked to wait until its back-off ends, and nothing else", () => {
+    expect(discovery.providerRestriction(state(3, "x_rate_limited: 429 Too Many Requests", 1), NOW)).toMatch(/^Its provider asked to wait \(last: x_rate_limited: 429 Too Many Requests\); not asked until 2027-06-15 04:33 UTC, also on Run now\.$/);
+    expect(discovery.providerRestriction(state(3, "DataForSEO 40200: monthly budget reached", 2), NOW)).toMatch(/budget/);
+    expect(discovery.providerRestriction(state(3, "x_rate_limited", 5), NOW)).toBeNull(); // the 4-minute back-off is over
+    expect(discovery.providerRestriction(state(3, "connection reset", 1), NOW)).toBeNull(); // an ordinary failure is retried on Run now
+    expect(discovery.providerRestriction(state(0, null, 1), NOW)).toBeNull();
+    expect(discovery.providerRestriction(undefined, NOW)).toBeNull();
+  });
+});

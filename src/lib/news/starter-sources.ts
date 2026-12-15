@@ -11,8 +11,12 @@ import type { Actor } from "../posts";
  * JSON content type, and its host's robots.txt allows the path for the news desk's User-Agent (evaluated with the site's
  * own robots parser). Not included, and why:
  * - GitHub `…/releases.atom`: github.com's robots.txt disallows `/*.atom$` for every crawler → the official REST API
- *   (`api.github.com/repos/{owner}/{repo}/releases`, no robots.txt) is used instead, 60 unauthenticated requests/hour,
- *   so these poll every 6 hours.
+ *   (`api.github.com/repos/{owner}/{repo}/releases`) is used instead, 60 unauthenticated requests/hour, so these poll
+ *   every 6 hours. Phase 04 correction: production news runs on 2026-12-13 recorded every GitHub release source refused
+ *   with "robots.txt of api.github.com does not allow fetching …", and other runs fetched them, so the earlier note that
+ *   api.github.com has no robots.txt does not hold. The desk honours robots.txt as it is served; a rate-limited 403 for
+ *   robots.txt now counts as a temporary refusal (callbacks.ts robotsFor), so these sources are refused whenever
+ *   api.github.com's robots.txt refuses them (docs/engineering/topic-discovery-yield.md).
  * - Azure blog feed: its robots.txt disallows the path for generic crawlers.
  * - NVD CVE API 2.0: needs date-range parameters per request; add it as a json_api source with your own query (SOURCES.md).
  */

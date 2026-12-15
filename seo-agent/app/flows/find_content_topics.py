@@ -20,7 +20,9 @@ recorded failed and backs off; the others carry on (source failure isolation).
                     validate_calendar_topic_flow (app/workflows/catalogue.py)
 
 Discovery never validates, improves, ranks, schedules or drafts. `force` (Run now): every source that is on is asked,
-whatever its interval or back-off.
+whatever its interval or back-off, except one whose provider asked to wait (a rate limit, quota or spending cap: the
+plan's `restricted`, Phase 04). Every run records its ledger (ledger_of): sources on, due, asked and skipped with
+reasons, the content sources' counters, provider costs reported, failures, and raw candidates with no outcome.
 """
 
 from __future__ import annotations
@@ -105,6 +107,35 @@ def _cos(a: list[float], b: list[float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
+# A version number in a title: "1.35", "v1.35.0", "3.13", "v3" (core numbers only); a bare number without a dot or a
+# "v" (a year, "10 tips") is not one. The web app's titleVersions (src/lib/seo-intel/editorial.ts) reads the same.
+_VERSION = re.compile(r"(?:^|[^a-z0-9.])v?(\d+(?:\.\d+){1,3})(?![\d.]*\d)|(?:^|[^a-z0-9.])v(\d{1,3})(?![\w.])", re.IGNORECASE)
+
+
+def title_versions(title: str) -> list[tuple[int, ...]]:
+    """The version numbers a title names ("Kubernetes v1.35.0" → [(1, 35, 0)]). Pure."""
+    out: list[tuple[int, ...]] = []
+    for m in _VERSION.finditer(title):
+        v = tuple(int(x) for x in (m.group(1) or m.group(2) or "").split(".") if x.isdigit())
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
+def versions_differ(a: str, b: str) -> bool:
+    """Whether two titles name different versions of something (Phase 04): both name a version and none of one's
+    versions equals, or is a prefix of, one of the other's ("1.35" and "1.35.0" are one release; "1.35" and "1.34" are
+    two). Such titles are different topics, however close in meaning: merging never joins them. Pure."""
+    va, vb = title_versions(a), title_versions(b)
+    if not va or not vb:
+        return False
+
+    def prefix(x: tuple[int, ...], y: tuple[int, ...]) -> bool:
+        return y[: len(x)] == x
+
+    return not any(prefix(x, y) or prefix(y, x) for x in va for y in vb)
+
+
 def _merge_signals(into: dict[str, Any], add: dict[str, Any]) -> None:
     """Signals from several sources of one story: numbers keep the largest, lists are joined, the rest is kept."""
     for k, v in add.items():
@@ -141,6 +172,69 @@ def funnel_of(counts: dict[str, int], stored: int, *, created: int, updated: int
     }
 
 
+# The news ingest's counters a discovery run records (Phase 04): what the content sources gave in this run.
+NEWS_COUNTERS = {"fetched": "fetched", "new": "new", "sources_not_modified": "notModified", "sources_skipped_interval": "skippedInterval", "source_errors": "sourceErrors", "sources_robots_blocked": "robotsBlocked"}
+
+
+def enabled_sources(plan: dict[str, Any]) -> list[str]:
+    """The sources switched on and configured for discovery, from the web app's plan (Phase 04). Pure."""
+    if not plan.get("enabled"):
+        return []
+    x = plan.get("x") or {}
+    seo = plan.get("seo") or {}
+    on = {
+        "x": bool(x.get("configured")) and bool(x.get("woeids") or x.get("queries")),
+        "dataforseo": bool((plan.get("dataforseo") or {}).get("enabled")),
+        "news": bool((plan.get("news") or {}).get("enabled")),
+        "gsc": bool(seo.get("contentGaps")),
+        "ideas": bool(seo.get("contentIdeas")),
+    }
+    return [k for k in SOURCE_LABELS if on[k]]
+
+
+def ledger_of(
+    *,
+    forced: bool,
+    enabled: list[str],
+    due: list[str],
+    sources: dict[str, dict[str, Any]],
+    notes: dict[str, str],
+    funnel: dict[str, Any],
+    costs: dict[str, float | None],
+    news: dict[str, int] | None,
+    errors: list[str],
+) -> dict[str, Any]:
+    """The run's ledger (Phase 04, pure): which sources were on, due, asked and skipped (with each one's reason), what
+    the content sources gave, what the priced providers cost (only costs a provider reported; never estimated), why
+    anything failed, and how many raw candidates the funnel cannot place (unaccounted: 0 when every candidate has an
+    outcome). Recorded on the flow run and its sync record; Calendar → Discovery explains each run from it."""
+    asked = [k for k, v in sources.items() if (v or {}).get("status") != "skipped"]
+    skipped: dict[str, str] = {}
+    for k in SOURCE_LABELS:
+        if k in asked:
+            continue
+        note = notes.get("gaps" if k == "gsc" else k) or ((sources.get(k) or {}).get("note")) or ("Not due." if k not in due else "Not asked.")
+        skipped[k] = str(note)[:600]
+    placed = sum(int(funnel.get(k) or 0) for k in ("unusable", "noDemand", "exactDuplicates", "semanticDuplicates", "seenBefore", "alreadyCovered", "created"))
+    known = {k: round(float(v), 6) for k, v in costs.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    failures = {k: str(v.get("error") or "failed")[:300] for k, v in sources.items() if (v or {}).get("status") == "failed"}
+    out: dict[str, Any] = {
+        "forced": forced,
+        "sourcesEnabled": enabled,
+        "sourcesDue": [k for k in SOURCE_LABELS if k in due],
+        "sourcesAsked": asked,
+        "sourcesSkipped": skipped,
+        "costUsd": round(sum(known.values()), 6) if known else None,
+        "costs": known,
+        "failures": failures,
+        "errors": [str(e)[:300] for e in errors[:5]],
+        "unaccounted": max(0, int(funnel.get("raw") or 0) - placed),
+    }
+    if news is not None:
+        out["news"] = {v: int(news.get(k) or 0) for k, v in NEWS_COUNTERS.items()}
+    return out
+
+
 @persist(INSTANCE_ONLY)
 class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     FLOW: ClassVar[str] = FLOW_NAME
@@ -154,6 +248,10 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     # Where this run's candidates went (D-304, the discovery funnel): raw → unusable / no demand → exact and semantic
     # duplicates → stored (new, seen before, already covered). Sent to /finish; Editorial → Discovery shows it.
     _funnel: dict[str, int] = PrivateAttr(default_factory=dict)
+    # Phase 04, the run's ledger: sources due in this run, provider costs reported, the news ingest's counters.
+    _due_list: list[str] = PrivateAttr(default_factory=list)
+    _costs: dict[str, float | None] = PrivateAttr(default_factory=dict)
+    _news_counts: dict[str, int] | None = PrivateAttr(default=None)
     # D-340: when the news step read the stories; sent to /finish as the news source's readAt (the next run's cursor).
     _news_read_at: datetime | None = PrivateAttr(default=None)
 
@@ -180,10 +278,17 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         log.info("%s: %s", NOTE_LABELS.get(source, source), text, extra={"event": "discovery_source_empty", "source": source})
 
     def _due(self, source: str) -> bool:
-        """Whether this run may ask the source: due now (its interval and back-off), or a person's Run now."""
-        if self.state.force:
-            return True
+        """Whether this run may ask the source: due now (its interval and back-off), or a person's Run now. Run now
+        still leaves a source its provider asked to wait (a rate limit, quota or spending cap, the plan's
+        `restricted`): asking again would only be refused, or charged (Phase 04)."""
         d = (self._plan.get("sources") or {}).get(source) or {}
+        if self.state.force:
+            restricted = d.get("restricted")
+            if not restricted:
+                return True
+            self._note("gaps" if source == "gsc" else source, str(restricted))
+            metrics.EDITORIAL_SOURCE_RUNS.labels(source=source, status="not_due").inc()
+            return False
         if d.get("due", True):
             return True
         metrics.EDITORIAL_SOURCE_RUNS.labels(source=source, status="not_due").inc()
@@ -242,7 +347,9 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         async with self.step("plan") as rec:
             self._plan = await self.retry(lambda: self.deps.web.editorial_discovery_plan())
             p = self._plan
-            due = [k for k, v in (p.get("sources") or {}).items() if (v or {}).get("due", True)] if not self.state.force else list(SOURCE_LABELS)
+            plan_sources = p.get("sources") or {}
+            due = [k for k, v in plan_sources.items() if (v or {}).get("due", True)] if not self.state.force else [k for k in SOURCE_LABELS if not (plan_sources.get(k) or {}).get("restricted")]
+            self._due_list = list(due) if p.get("enabled") else []
             rec.detail.update({"enabled": bool(p.get("enabled")), "due": due, "forced": self.state.force, "open_topics": len(p.get("open") or [])})
             if not p.get("enabled"):
                 for source in SOURCE_LABELS:
@@ -387,6 +494,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     ):
                         found["n"] += 1
                 rec.detail.update({"ideas": len(r.get("ideas") or []), "topics": found["n"], "cost_usd": r.get("costUsd")})
+                self._costs["dataforseo"] = r.get("costUsd")
                 if not found["n"]:
                     self._note("dataforseo", f"DataForSEO returned {len(r.get('ideas') or [])} keyword ideas for {r.get('seeds', 0)} seeds, none with search volume.")
 
@@ -421,7 +529,11 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     try:
                         async with self._ingest_turn(d):
                             ing_d = nd.with_news_llm(d, [news_rec.run_id], job=None, enabled=d.news.enabled)
-                            r = await nd.ingest(ing_d, news_rec, force=self.state.force, llm_ok=d.news.enabled)
+                            try:
+                                r = await nd.ingest(ing_d, news_rec, force=self.state.force, llm_ok=d.news.enabled)
+                            finally:
+                                self._news_counts = dict(news_rec.counters)
+                                self._costs["news"] = getattr(ing_d.llm, "cost_usd", None)
                         await self.close_run(d, news_rec, "succeeded")
                         touched_ids = [str(cid) for cid in (r.get("clusters") or [])]
                         rec.detail["ingest"] = {"new": r.get("new"), "clusters": len(touched_ids)}
@@ -568,7 +680,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     vecs = await embed([t["title"] for t in merged])
                     kept: list[tuple[dict[str, Any], list[float]]] = []
                     for t, v in zip(merged, vecs, strict=True):
-                        match = next((k for k in kept if _cos(k[1], v) >= cutoff), None)
+                        match = next((k for k in kept if _cos(k[1], v) >= cutoff and not versions_differ(k[0]["title"], t["title"])), None)
                         if match:
                             self._fold(match[0], t)
                         else:
@@ -578,7 +690,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     if open_rows:
                         ovecs = await embed([str(o.get("title") or "") for o in open_rows])
                         for t, v in kept:
-                            best = max(((o, _cos(ov, v)) for o, ov in zip(open_rows, ovecs, strict=True)), key=lambda x: x[1], default=(None, 0.0))
+                            best = max(((o, _cos(ov, v)) for o, ov in zip(open_rows, ovecs, strict=True) if not versions_differ(str(o.get("title") or ""), t["title"])), key=lambda x: x[1], default=(None, 0.0))
                             if best[0] is not None and best[1] >= cutoff:
                                 t["mergeInto"] = str(best[0]["id"])
                     rec.detail["cutoff"] = cutoff
@@ -648,9 +760,13 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 for t in self._topics:
                     for kind in {str(src.get("kind") or "") for src in t.get("sources") or [] if isinstance(src, dict)}:
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
+            funnel = funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)
+            ledger = ledger_of(forced=s.force, enabled=enabled_sources(self._plan), due=self._due_list, sources=self._sources, notes=self._notes, funnel=funnel, costs=self._costs, news=self._news_counts, errors=s.errors)
+            if ledger["unaccounted"]:
+                log.warning("%d raw candidates have no recorded outcome in this run's funnel", ledger["unaccounted"], extra={"event": "discovery_unaccounted", "count": ledger["unaccounted"]})
             fin = await self.retry(
                 lambda: self.deps.web.editorial_discovery_finish(
-                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": self._sources_for_finish(), "funnel": funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)}
+                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": self._sources_for_finish(), "funnel": funnel, "ledger": ledger}
                 )
             )
             s.result = {
@@ -663,6 +779,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 **self._counts,
                 **({"x_stopped": self._x_stopped} if self._x_stopped else {}),
                 **({"notes": dict(self._notes)} if self._notes else {}),
+                "ledger": ledger,
             }
             pending = int((fin or {}).get("pendingValidation") or 0)
             # Validation starts on new topics and recovers unprocessed ones: the workflow engine's event trigger

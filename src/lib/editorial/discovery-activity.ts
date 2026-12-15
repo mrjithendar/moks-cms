@@ -5,6 +5,7 @@ import { DISCOVERY_SOURCES } from "./discovery-policy";
 import { getDiscoveryConfig, sourceDue, sourceStates } from "./discovery";
 import { funnelOf, runTopics } from "./discovery-funnel";
 import { outcomeCounts } from "./discovery-funnel-policy";
+import { ledgerOf } from "./discovery-ledger";
 import { explainRun, kindOf, nextEligible, runCounts, summarize, type DiscoveryPeriodChoice, type Execution, type ExecutionKind, type SourceOutcome } from "./discovery-activity-policy";
 
 /**
@@ -173,6 +174,7 @@ export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date
         pendingValidation: Number(result?.pending_validation ?? 0) || 0,
         validWaiting: Number(result?.valid_waiting ?? 0) || 0,
         handedOn: handedOnOf(job?.detail),
+        ledger: ledgerOf(job?.detail, result),
       };
     }),
     ...orphans.map(
@@ -192,6 +194,7 @@ export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date
         outcomes: outcomeCounts((j.correlation_id && byRun.get(j.correlation_id)) || []),
         pendingValidation: 0,
         validWaiting: 0,
+        ledger: ledgerOf(j.detail),
       }),
     ),
   ]

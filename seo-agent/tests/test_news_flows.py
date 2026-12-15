@@ -424,3 +424,15 @@ async def test_news_mcp_tools_read_run_and_reject_but_never_approve(llm: Any) ->
         store.posts["p1"] = {"collection": "news", "status": "published", "title": "Kubernetes 1.35 resize", "path": "/news/k8s-135", "body": "pod resize", "description": "d", "published_at": NOW, "updated_at": None}
         res = (await s.call_tool("search_news", {"query": "resize", "since": "2026-11-01"})).structuredContent
         assert res["results"][0]["url"].endswith("/news/k8s-135")
+
+
+async def test_robots_refused_feeds_are_counted_apart_from_other_failures(llm: Any) -> None:
+    """Phase 04: a feed the site's robots.txt refuses is a source error and also counted as robots-blocked."""
+    web = NewsWeb()
+    web.robots_refused = {u for u in web.feeds}
+    c, web, store = setup(llm, web=web)
+    fr = await run(c, "news_ingest_flow", {"actor": "owner"})
+    assert fr["status"] == "succeeded", fr
+    counters = news_run(store, fr)["counters"]
+    assert counters.get("sources_robots_blocked", 0) == len(web.robots_refused) >= 1
+    assert counters["source_errors"] >= counters["sources_robots_blocked"]
