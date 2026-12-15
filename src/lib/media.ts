@@ -318,16 +318,21 @@ export async function mediaUsage(ids: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (ids.length === 0) return out;
   const db = await getDb();
-  const posts = await db.select({ body: schema.post.body, cover: schema.post.featuredImage, social: schema.post.socialImage }).from(schema.post);
-  const pages = await db.select({ body: schema.page.body, cover: schema.page.featuredImage }).from(schema.page);
-  const texts = [...posts.map((p) => `${p.body} ${p.cover?.src ?? ""} ${p.social?.src ?? ""}`), ...pages.map((p) => `${p.body} ${p.cover?.src ?? ""}`)];
+  // The database finds the ids in every post and page (body, featured and social image) and counts the rows that
+  // name each one, so only ids cross the wire. Until 2026-12-15 every post body (drafts included, several MB) was
+  // read into the web pod and scanned here on each visit to the media library, about 2-5 s a page.
+  const re = `${MEDIA_PREFIX}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/`;
+  const found = rowsOf<{ id: string; n: number }>(
+    await db.execute(sql`select m[1] as id, count(distinct src)::int as n from (
+        select 'post:' || id as src, regexp_matches(coalesce(body, '') || ' ' || coalesce(featured_image->>'src', '') || ' ' || coalesce(social_image->>'src', ''), ${re}, 'g') as m from post
+        union all
+        select 'page:' || slug as src, regexp_matches(coalesce(body, '') || ' ' || coalesce(featured_image->>'src', ''), ${re}, 'g') as m from page
+      ) t group by 1`),
+  );
   // Logos, banners, icons and share images selected in Admin → Appearance (published or draft).
   const { configMediaIds } = await import("./site-config/store");
   const fromConfig = await configMediaIds().catch(() => new Map<string, number>());
-  // One pass over every text (the library asks for all files at once): the number of posts/pages naming each id.
-  const inTexts = new Map<string, number>();
-  const ref = new RegExp(`${MEDIA_PREFIX.replace(/\//g, "\\/")}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\/`, "g");
-  for (const t of texts) for (const id of new Set([...t.matchAll(ref)].map((m) => m[1]!))) inTexts.set(id, (inTexts.get(id) ?? 0) + 1);
+  const inTexts = new Map(found.map((r) => [r.id, Number(r.n)]));
   for (const id of ids) out.set(id, (inTexts.get(id) ?? 0) + (fromConfig.get(id) ?? 0));
   return out;
 }

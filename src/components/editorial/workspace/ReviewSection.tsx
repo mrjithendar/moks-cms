@@ -5,7 +5,7 @@ import { Empty } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { calendarSectionHref, keepOf, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { llmConfig } from "@/lib/llm/client";
-import { reviewQueue, type QueueFilter } from "@/lib/seo-intel/drafts";
+import { reviewQueue, reviewQueueCounts, type QueueFilter } from "@/lib/seo-intel/drafts";
 import { unreviewedArticles } from "@/lib/seo-intel/review-scan";
 
 type Raw = Record<string, string | string[] | undefined>;
@@ -65,14 +65,13 @@ export async function loadReview(raw: Raw): Promise<ReviewSectionData> {
     sort: f.sort as QueueFilter["sort"],
     done: f.show === "done",
   };
-  const [queue, articles, news, unreviewed] = await Promise.all([
+  const [queue, waiting, unreviewed] = await Promise.all([
     f.show === "unreviewed" ? Promise.resolve([]) : reviewQueue(filter),
-    reviewQueue({ collection: "blog" }),
-    reviewQueue({ collection: "news" }),
+    reviewQueueCounts(),
     unreviewedArticles({ q: f.show === "unreviewed" ? f.q || undefined : undefined }),
   ]);
   const items = queue.filter((i) => (!f.q || i.title.toLowerCase().includes(f.q.toLowerCase())) && (!f.status || i.status === f.status) && (!f.kind || i.kind === f.kind));
-  return { f, items, unreviewed, counts: { articles: articles.length, news: news.length, unreviewed: unreviewed.length }, modelConnected: llmConfig() !== null };
+  return { f, items, unreviewed, counts: { articles: waiting.blog, news: waiting.news, unreviewed: unreviewed.length }, modelConnected: llmConfig() !== null };
 }
 
 /**

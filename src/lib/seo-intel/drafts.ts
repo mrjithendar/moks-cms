@@ -411,6 +411,25 @@ export async function reviewQueue(f: QueueFilter = {}) {
   return filtered;
 }
 
+/**
+ * How many drafts reviewQueue({ collection }) would list for each collection (it lists at most 300), counted in the
+ * database. The review page used to run the whole queue query twice more just for these two numbers: every draft's
+ * full article snapshot read and summarised, about a second of the page's time (2026-12-15).
+ */
+export async function reviewQueueCounts(): Promise<{ blog: number; news: number }> {
+  const db = await getDb();
+  const rows = rowsOf<{ collection: string; n: number }>(
+    await db.execute(sql`
+      select d.collection, least(count(*), 300)::int as n
+      from seo_drafts d join post p on p.id = d.article_id
+      where d.status in ('ready_for_review', 'generation_failed', 'generating', 'scheduled') and p.deleted_at is null
+        and d.collection in ('blog', 'news')
+      group by 1`),
+  );
+  const n = (c: string) => Number(rows.find((r) => r.collection === c)?.n ?? 0);
+  return { blog: n("blog"), news: n("news") };
+}
+
 export async function getDraft(id: string): Promise<(DraftRow & { article: { title: string; path: string; collection: string; version: number; status: string } }) | null> {
   const db = await getDb();
   const [r] = rowsOf<Record<string, unknown>>(await db.execute(sql`select d.*, p.title as a_title, p.collection as a_collection, p.slug as a_slug, p.version as a_version, p.status as a_status from seo_drafts d join post p on p.id = d.article_id where d.id = ${id}`));

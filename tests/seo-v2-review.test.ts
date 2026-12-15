@@ -201,10 +201,13 @@ describe("review → approve → publish → verify → submit → rollback", ()
     expect(q[0]).toMatchObject({ id, changeCount: 3, breakdown: "1 edit · 1 title · 1 meta", band: "high" });
     expect(await drafts.reviewQueue({ collection: "news" })).toHaveLength(0);
     expect(await drafts.reviewQueue({ type: "internal_link" })).toHaveLength(0);
+    // The review page's counts, counted in the database, match the queue (2026-12-15).
+    expect(await drafts.reviewQueueCounts()).toEqual({ blog: 1, news: 0 });
     await drafts.rejectDraft(id, admin, "Titles should not start with the year");
     const [d] = rowsOf<{ status: string; reject_reason: string }>(await db.execute(sql`select status, reject_reason from seo_drafts where id = ${id}`));
     expect(d).toMatchObject({ status: "rejected", reject_reason: "Titles should not start with the year" });
     expect(await drafts.reviewQueue({})).toHaveLength(0);
+    expect(await drafts.reviewQueueCounts()).toEqual({ blog: 0, news: 0 });
   });
 
   it("captures before/after outcomes at +28 and +56 days", async () => {
