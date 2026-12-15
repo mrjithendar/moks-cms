@@ -34,7 +34,7 @@ const ITEMS: NavItem[] = [
   { href: "/admin/keywords", label: "Keywords", section: "SEO" },
   { href: "/admin/keywords/tracked", label: "Rank tracking", section: "SEO" },
   { href: "/admin/backlinks", label: "Backlinks", section: "SEO" },
-  { href: "/admin/search", label: "Search performance", section: "SEO" },
+  { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
   { href: "/admin/automation/skills", label: "Skills", section: "AI & automation" },
   { href: "/admin/appearance", label: "Appearance", section: "Administration" },
   { href: "/admin/practice", label: "Python practice", section: "Administration" },
@@ -91,7 +91,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
     expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Content sources", "Editorial settings"]);
-    expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Search performance"]);
+    expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Integrations", "Python practice", "Settings"]);
     expect([by.editorial!.badge, by.seo!.badge]).toEqual([9, 0]);
@@ -280,9 +280,9 @@ describe("admin sidebar", () => {
 
   it("filters the menu and opens the first match", () => {
     render();
-    type("search performance");
+    type("rank tracking");
     act(() => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(push).toHaveBeenCalledWith("/admin/search");
+    expect(push).toHaveBeenCalledWith("/admin/keywords/tracked");
   });
 
   it("retains existing pins and records changes in the preference cookie", () => {

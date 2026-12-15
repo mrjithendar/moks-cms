@@ -103,29 +103,18 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/keywords/tracked", { group: "seo", title: "Rank tracking" }],
   ["/admin/backlinks", { group: "seo" }],
   ["/admin/technical", { group: "seo", title: "Site audit" }],
-  ["/admin/content-audit", { group: "seo" }],
   ["/admin/links", { group: "seo", title: "Internal links" }],
-  ["/admin/content/analytics", { group: "seo" }],
-  ["/admin/search", { group: "seo" }],
-  ["/admin/analytics", { group: "seo" }],
-  ["/admin/page-insights", { group: "seo" }],
   ["/admin/ai-visibility", { group: "seo", title: "AI visibility" }],
   ["/admin/reports", { group: "seo", title: "Reports" }],
   ["/admin/redirects", { group: "seo" }],
 
   // The SEO agent's flows and crews, their runs, the models and data (also owned by the module).
   ["/admin/crewai", { group: "ai", title: "Overview" }],
-  ["/admin/crewai/workflows", { group: "ai", title: "Workflows" }],
   ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
   ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
   ["/admin/crewai/agents", { group: "ai", title: "Agents" }],
   ["/admin/automation/skills", { group: "ai", title: "Skills" }],
   ["/admin/crewai/runs", { group: "ai", title: "Executions" }],
-  ["/admin/crewai/reports", { group: "ai", title: "CrewAI reports" }],
-  ["/admin/crewai/categories", { group: "ai", title: "Categories" }],
-  ["/admin/crewai/config", { group: "ai", title: "Import & export" }],
-  ["/admin/models", { group: "ai", title: "ML models" }],
-  ["/admin/article-index", { group: "ai" }],
   [settingsCategoryHref("ai-seo"), { group: "ai", title: "AI settings" }],
 
   ["/admin/appearance", { group: "admin", title: "Appearance" }],
@@ -220,9 +209,21 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 export const MENU_HOMES: [path: string, home: string][] = [
   ["/admin/review", "/admin/calendar"],
   ["/admin/promotion", "/admin/calendar"],
+  // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
+  ...["/admin/content-audit", "/admin/page-insights"].map((p): [string, string] => [p, "/admin/technical"]),
+  ...["/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/reports"].map((p): [string, string] => [p, "/admin/reports"]),
+  ["/admin/crewai/workflows", "/admin/crewai/flows"],
+  ...["/admin/crewai/categories", "/admin/crewai/config", "/admin/models", "/admin/article-index"].map((p): [string, string] => [p, settingsCategoryHref("ai-seo")]),
   ...["/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, CALENDAR_SETTINGS_PATH]),
   ["/admin/settings", settingsCategoryHref("general")],
 ];
+
+/** The menu entry that a page of another entry belongs to (MENU_HOMES), the longest matching path first. */
+export function homeOf(pathname: string): { path: string; home: string } | undefined {
+  let found: { path: string; home: string } | undefined;
+  for (const [path, home] of MENU_HOMES) if ((pathname === path || pathname.startsWith(`${path}/`)) && path.length > (found?.path.length ?? 0)) found = { path, home };
+  return found;
+}
 
 /**
  * The one current page among `items`, or undefined when the address is none of them (nor a page that belongs to one:
@@ -238,10 +239,16 @@ export function currentOf<T extends NavItem>(items: T[], pathname: string, query
       bestFit = f;
     }
   }
+  // A page with a home lights up its home, unless a menu link fits it better (a home under /admin/crewai beats the
+  // console's Overview, which fits every /admin/crewai/ address).
+  const homed = homeOf(pathname);
+  if (homed && (!best || homed.path.length * 2 > bestFit)) {
+    const home = items.find((i) => i.href === homed.home);
+    if (home) return home;
+  }
   if (best) return best;
-  const home = MENU_HOMES.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1] ?? (libraryPageOf(pathname) ? CALENDAR_SETTINGS_PATH : undefined);
-  if (!home) return undefined;
-  return items.find((i) => i.href === home);
+  if (!libraryPageOf(pathname)) return undefined;
+  return items.find((i) => i.href === CALENDAR_SETTINGS_PATH);
 }
 
 // --- Filter ---------------------------------------------------------------------------------------------------------
