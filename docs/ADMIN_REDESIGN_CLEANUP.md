@@ -17,12 +17,13 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 
 | What | Why | Pull request |
 |---|---|---|
+| Topics, Pipeline and Results as pages of their own (`/admin/calendar/topics`, `/pipeline`, `/results`), and the components only they used: `StuckItemsBanner`, `TopicBulkBar`, `TopicStatusSelect`, `TOPIC_SORTS` | Sections of `/admin/calendar` (D-313); the old addresses redirect there keeping their filters (#535), tested in `tests/editorial-legacy-calendar-addresses.test.ts` | #535, this one |
 | `src/components/editorial/TabRow.tsx` | Tab row; imported nowhere (the spec bans tabs) | #527 |
 | `src/components/crewai/ConsoleNav.tsx` and its test | Console tabs; imported only by its test | #527 |
 | `src/components/admin/openPreview.ts` | Preview helper; imported nowhere | #527 |
 | `src/components/editorial/SettingsPanels.tsx` | D-211's per-area panel column; imported nowhere once Editorial settings became one page (D-310) | #531 |
 | `settingsGroupMeta` (`settings-areas.ts`), `SUMMARISED_SECTIONS` (`settings-summaries.ts`), `editorialSettingsSaved` (`editorial/settings.ts`) | Exported, used nowhere | #531 |
-| The Ctrl+K palette's own page list `SEO_GROUPS` and `SEO_SECTIONS` (`src/components/seo/sections.ts`), and the unused `SeoIcon` | The palette lists the menu the person sees and every settings section (`src/lib/admin-palette.ts`), so it cannot fall behind the menu | this one |
+| The Ctrl+K palette's own page list `SEO_GROUPS` and `SEO_SECTIONS` (`src/components/seo/sections.ts`), and the unused `SeoIcon` | The palette lists the menu the person sees and every settings section (`src/lib/admin-palette.ts`), so it cannot fall behind the menu | #534 |
 | The connected-calendar form and its app password in Editorial settings | Integrations → Connected calendars; Editorial settings shows the calendar in use and links there; saved connections unchanged | #532 |
 | `ThisWeek`, `AutomationOverview`, `CalendarBulkBar`, `CalendarItemCard` | The Calendar workspace: count line, planner, one list with row details and a bulk bar (D-306) | #530 |
 | The ten separate Editorial settings areas, each setting shown once | One page of sections at the same address (D-310) | #529 |
@@ -32,7 +33,7 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 
 | What | Replaced by | Remove when |
 |---|---|---|
-| Calendar child pages: `/admin/calendar/topics`, `/discovery`, `/pipeline`, `/pipeline/[id]`, `/results` | Sections of `/admin/calendar` | Their content is on `/admin/calendar`: the page files become redirects keeping filters. The workspace (#530, D-306) left them in the view picker; folding them in is still to come |
+| `/admin/calendar/discovery` and `/admin/calendar/pipeline/[id]` (the quality review page) | Sections and row details of `/admin/calendar` | Each is folded into the Calendar page: its page file becomes a redirect keeping filters |
 | `/admin/review`, `/admin/review/[draftId]` (articles and news) and `/admin/promotion` | Awaiting Review filter, approval in row details, Promotion stage and row action (Phase 4) | Same: redirects with filters |
 | Tab-style navigation: Review queue tabs, Promotion tabs, the side lists in Admin settings, the SEO workspace and Appearance (`WorkspaceNav`, `SettingsSections` side lists) | Expandable sections and dropdown filters (Phases 2, 4, 6 and 7) | Each page's own phase merged |
 | `/admin/crewai/workflows` beside `/admin/crewai/flows` | AI and Automation → Flows (Phase 7) | Phase 7 merged |

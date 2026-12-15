@@ -1,7 +1,7 @@
 /**
  * The pages of the Calendar workspace (D-305). The admin menu has one Calendar item with no sub-items; these are its
- * views, chosen from one select above the page (components/editorial/CalendarViewPicker.tsx). Every page keeps its address
- * (the unified Calendar workspace and its redirects are a later phase of the redesign).
+ * views, chosen from one select above the page (components/editorial/CalendarViewPicker.tsx). Topics, Pipeline and Results
+ * are sections of /admin/calendar now (D-313); their old addresses redirect (lib/editorial/legacy-calendar-addresses.ts).
  */
 export const CALENDAR_VIEWS = [
   { id: "calendar", label: "Calendar", href: "/admin/calendar" },

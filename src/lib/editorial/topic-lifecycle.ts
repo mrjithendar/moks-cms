@@ -152,7 +152,6 @@ export function stageOf(t: { status: string; validationStatus: string; calendarI
 export type TopicRow = TopicCandidate & { stage: TopicStage; filter: Exclude<TopicFilterId, "all">; calendar: TopicCalendar | null; firstSeenDay: string };
 
 export type TopicSort = "seen" | "newest" | "score" | "publish";
-export const TOPIC_SORTS: Record<TopicSort, string> = { seen: "Last seen", newest: "Newest", score: "Score", publish: "Publish date" };
 
 export type TopicQuery = { status?: TopicFilterId; q?: string; source?: string; category?: string; from?: string; to?: string; sort?: TopicSort; page?: number; pageSize?: number };
 
