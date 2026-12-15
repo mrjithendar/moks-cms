@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MENU_GROUPS, MENU_PLACES } from "@/lib/admin-menu";
+import { MENU_GROUPS, MENU_HOMES, MENU_PLACES } from "@/lib/admin-menu";
 import { CONTENT_SWITCH, crewJobsTarget, newsroomTarget } from "@/lib/news/old-addresses";
 import { newsSettingsSchema, qualitySchema } from "@/lib/news/schema";
 import { groupValues, JOB_SETTING_GROUPS } from "@/lib/news/settings-fields";
@@ -65,8 +65,8 @@ describe("the menu", () => {
     // The Library's record pages are Editorial settings' (D-211); Content sources is an Editorial entry of its own (D-305).
     for (const href of ["/admin/content/topics", "/admin/content/profiles"]) expect(place.has(href), href).toBe(false);
     expect(place.get("/admin/content/sources")?.group).toBe("editorial");
-    // Content analytics is in SEO intelligence (D-305).
-    expect(place.get("/admin/content/analytics")?.group).toBe("seo");
+    // Content analytics is in SEO intelligence (D-305), as a view of Reports (D-312).
+    expect(place.get(MENU_HOMES.find(([p]) => p === "/admin/content/analytics")![1])?.group).toBe("seo");
     expect(MENU_PLACES.some(([href]) => href.startsWith("/admin/news") || href.startsWith("/admin/crewai/jobs"))).toBe(false);
     expect(MENU_PLACES.some(([, p]) => /\bjobs?\b/i.test(p.title ?? ""))).toBe(false);
   });

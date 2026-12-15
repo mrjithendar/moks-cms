@@ -40,6 +40,11 @@ sections further down describe the menu before D-305 and are kept as history.
   the Appearance editor and the other sectioned settings forms) they are now one or two selects above the content, at
   every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
   its address (`data-href`).
+- **Views of one entry have no menu entry of their own** (D-312, `src/lib/page-views.ts`): Content audit and Page
+  insights are views of Site audit; Search performance, Visitor analytics and Content analytics of Reports; Categories,
+  Import & export, ML models and Article index of AI settings. While one is open the menu marks its entry as current
+  (`MENU_HOMES`). CrewAI reports and Workflows were merged: `/admin/crewai/reports` redirects to Reports and
+  `/admin/crewai/workflows` to Flows' Editorial workflows section, query kept (`src/lib/legacy-ai-addresses.ts`).
 - **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
   placeholder entries.
 - **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
@@ -50,8 +55,8 @@ sections further down describe the menu before D-305 and are kept as history.
 |---|---|
 | Overview | Dashboard, User manual |
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
-| SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Content audit, Internal links, Content analytics, Search performance, Visitor analytics, Page insights, AI visibility, Reports, Redirects |
-| AI & automation (SEO agent module) | Overview (CrewAI console), Workflows, Flows, Crews, Agents, Skills, Executions, CrewAI reports, Categories, Import & export, ML models, Article index, AI settings |
+| SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Internal links, AI visibility, Reports, Redirects |
+| AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings |
 | Administration | Appearance, Users & access, Profile, API keys, Privacy requests, Integrations, Notifications, Security, Payments, Invoices, Backup & restore, Audit logs, System health, Cache, Data sync, Export & import, Database, Python practice, Settings |
 
 Pages that left the menu and where they are now: New post, New page and Generate media from their list pages; the

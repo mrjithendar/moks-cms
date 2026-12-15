@@ -17,7 +17,8 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 
 | What | Why | Pull request |
 |---|---|---|
-| Topics, Pipeline and Results as pages of their own (`/admin/calendar/topics`, `/pipeline`, `/results`), and the components only they used: `StuckItemsBanner`, `TopicBulkBar`, `TopicStatusSelect`, `TOPIC_SORTS` | Sections of `/admin/calendar` (D-313); the old addresses redirect there keeping their filters (#535), tested in `tests/editorial-legacy-calendar-addresses.test.ts` | #535, this one |
+| Menu entries for pages that are views of one entry (D-312): Content audit, Page insights (Site audit); Search performance, Visitor analytics, Content analytics (Reports); Categories, Import & export, ML models, Article index (AI settings); and the merged Workflows and CrewAI reports | Each page is one select away on its entry, which the menu marks as current while it is open (`MENU_HOMES`); `/admin/crewai/workflows` redirects to Flows' Editorial workflows section and `/admin/crewai/reports` to Reports, query kept (`src/lib/legacy-ai-addresses.ts`) | this one |
+| Topics, Pipeline and Results as pages of their own (`/admin/calendar/topics`, `/pipeline`, `/results`), and the components only they used: `StuckItemsBanner`, `TopicBulkBar`, `TopicStatusSelect`, `TOPIC_SORTS` | Sections of `/admin/calendar` (D-313); the old addresses redirect there keeping their filters (#535), tested in `tests/editorial-legacy-calendar-addresses.test.ts` | #535, #536 |
 | `src/components/editorial/TabRow.tsx` | Tab row; imported nowhere (the spec bans tabs) | #527 |
 | `src/components/crewai/ConsoleNav.tsx` and its test | Console tabs; imported only by its test | #527 |
 | `src/components/admin/openPreview.ts` | Preview helper; imported nowhere | #527 |
@@ -36,8 +37,6 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 | `/admin/calendar/discovery` and `/admin/calendar/pipeline/[id]` (the quality review page) | Sections and row details of `/admin/calendar` | Each is folded into the Calendar page: its page file becomes a redirect keeping filters |
 | `/admin/review`, `/admin/review/[draftId]` (articles and news) and `/admin/promotion` | Awaiting Review filter, approval in row details, Promotion stage and row action (Phase 4) | Same: redirects with filters |
 | Tab-style navigation: Review queue tabs, Promotion tabs, the side lists in Admin settings, the SEO workspace and Appearance (`WorkspaceNav`, `SettingsSections` side lists) | Expandable sections and dropdown filters (Phases 2, 4, 6 and 7) | Each page's own phase merged |
-| `/admin/crewai/workflows` beside `/admin/crewai/flows` | AI and Automation → Flows (Phase 7) | Phase 7 merged |
-| `/admin/reports` and `/admin/crewai/reports` | One Reports page (Phase 7) | Phase 7 merged |
 | The duplicate settings still left (time zone, which Editorial settings now shows read-only; notification recipients, model choices, Search Console and Analytics connection, DataForSEO, comments settings, title templates, the three ways into Appearance, reports, knowledge base and retrieval settings) | One home each (Phase 1 plan, "Duplicate settings found") | The phase that moves each one merged; the old field is then removed, not hidden |
 | Tests that pin the old menu: `admin-nav`, `user-guide`, `content-settings`, `settings-reorg`, `seo-workspace`, `e2e/news-desk.spec.ts` (out of date) | Updated alongside each phase | Each phase |
 | `CalendarWritingPoller` step labels (out of date; its link now opens the item with `?open=`, #530) | Phase 4's stage map | Phase 4 merged |

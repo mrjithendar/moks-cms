@@ -1,6 +1,6 @@
 import "server-only";
 import { agentStatus, type AgentStatus, type EndpointDeps } from "@/lib/seo-agent/endpoint";
-import { MENU_PLACES, type NavItem } from "@/lib/admin-menu";
+import { homeOf, MENU_PLACES, type NavItem } from "@/lib/admin-menu";
 import { settingsHref } from "@/lib/settings-areas";
 
 /**
@@ -77,11 +77,23 @@ const GROUP_OF = new Map(MENU_PLACES.map(([href, p]) => [href, p.group]));
 export function menuForModules(items: NavItem[], states: ModuleState[]): NavItem[] {
   const hidden = new Set(states.filter((m) => !m.installed).flatMap((m) => m.menuGroups));
   if (hidden.size === 0) return items;
-  return items.filter((i) => !hidden.has(GROUP_OF.get(i.href) ?? ""));
+  // A page that is a view of another entry (a pinned one, say) goes with its entry's group.
+  const groupOf = (href: string) => GROUP_OF.get(href) ?? GROUP_OF.get(homeOf(href.split(/[?#]/)[0]!)?.home ?? "") ?? "";
+  return items.filter((i) => !hidden.has(groupOf(i.href)));
 }
 
 /** The module a page belongs to (by its menu group), if any: its layout shows the set-up notice when it is missing. */
 export function moduleOfPath(pathname: string): ModuleId | null {
+  // A page that is a view of another entry (MENU_HOMES) is that entry's module's.
+  const homed = homeOf(pathname);
+  if (homed && !MENU_PLACES.some(([href]) => href.split("?")[0] === pathname)) {
+    const viaHome = moduleOfPlace(homed.home.split("?")[0]!);
+    if (viaHome) return viaHome;
+  }
+  return moduleOfPlace(pathname);
+}
+
+function moduleOfPlace(pathname: string): ModuleId | null {
   let best: { len: number; group: string } | null = null;
   for (const [href, p] of MENU_PLACES) {
     const path = href.split("?")[0]!;

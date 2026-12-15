@@ -18,7 +18,7 @@ import { freshDb } from "./db-helpers";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest" }), cookies: async () => ({ getAll: () => [], get: () => undefined }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => "/admin/crewai/workflows", useSearchParams: () => new URLSearchParams(), redirect: () => {}, notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => "/admin/crewai/flows", useSearchParams: () => new URLSearchParams(), redirect: () => {}, notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
 let currentUser: SessionUser | null = null;
 vi.mock("@/lib/session", () => ({ getSessionUser: async () => currentUser, requireRole: async () => currentUser, requireUser: async () => currentUser }));
 
@@ -27,7 +27,8 @@ const { agentStats, agentExecutions, hasAgentExecutions, skillUsage } = await im
 const { clearAgentCache } = await import("@/lib/seo-agent/endpoint");
 const runRoute = await import("@/app/api/admin/crewai/runs/[id]/route");
 const skillRoute = await import("@/app/api/admin/crewai/skills/[name]/route");
-const { default: WorkflowsPage } = await import("@/app/admin/crewai/workflows/page");
+const { WorkflowBoard } = await import("@/components/crewai/WorkflowBoard");
+const { createElement } = await import("react");
 const { default: AgentsPage } = await import("@/app/admin/crewai/agents/page");
 const { default: AgentPage } = await import("@/app/admin/crewai/agents/[ref]/page");
 const { default: SkillsPage } = await import("@/app/admin/(growth)/automation/skills/page");
@@ -161,7 +162,8 @@ describe("the workflows board", () => {
   it("renders stages, failures, missing workflows and the actions", async () => {
     await seedRun({ flow: "find_content_topics_flow", status: "failed", error: "X API: 429 too many requests" });
     await seedRun({ flow: "draft_topic_flow", status: "running" });
-    const html = renderToStaticMarkup(await WorkflowsPage());
+    // Drawn on AI & automation → Flows (D-312); the old Workflows address redirects there.
+    const html = renderToStaticMarkup(createElement(WorkflowBoard, { board: await workflowBoard() }));
     for (const text of ["Topics", "Research and drafting", "Performance", "Find content topics", "Last run failed", "X API: 429 too many requests", "Not on the running SEO agent yet", "Retry", "Cancel run", "Run with parameters"]) expect(html, text).toContain(text);
     expect(html).toContain('href="/admin/crewai/runs?flow=find_content_topics_flow"');
   });
