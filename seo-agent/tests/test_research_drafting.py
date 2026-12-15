@@ -556,6 +556,8 @@ async def test_insufficient_research_stops_the_item_and_nothing_is_written() -> 
     status = [args for n, args in web.calls if n == "status"][-1]
     assert status[1] == "generation_failed" and status[2].startswith("Research insufficient: 2 independent source(s)")
     assert next(iter(web.research_rows.values()))["status"] == "insufficient"  # persisted, so the owner sees why
+    run = runs["content_research_agent_flow"]
+    assert run["status"] == "failed" and run["error_type"] == "outcome" and run["error"].startswith("Research insufficient")  # G-EV-1
 
 
 async def test_a_researcher_failure_is_stored_and_the_run_fails_without_research_wording() -> None:
@@ -753,6 +755,7 @@ async def test_no_complete_brief_means_no_draft() -> None:
     await c.runner.kickoff("draft_topic_flow", {**INPUTS, "research_id": None}, triggered_by="manual")
     run = (await settle_all(c, 1))["draft_topic_flow"]
     assert run["outputs"]["outcome"] == "research_failed" and not agents.calls
+    assert run["status"] == "failed" and run["error_type"] == "outcome"  # G-EV-1: run history and metrics see it
     assert [args for n, args in web.calls if n == "status"][-1][2].startswith("Research insufficient: the latest research brief is missing")
 
 
@@ -762,7 +765,7 @@ async def test_a_failed_cover_is_reported_and_the_run_still_ends() -> None:
     c = container(web, Agents())
     await c.runner.kickoff("add_images_to_draft_flow", INPUTS, triggered_by="manual")
     run = (await settle_all(c, 1))["add_images_to_draft_flow"]
-    assert run["status"] == "succeeded" and run["outputs"]["outcome"] == "images_failed" and run["outputs"]["result"]["failed"] == 1
+    assert run["status"] == "failed" and run["outputs"]["outcome"] == "images_failed" and run["outputs"]["result"]["failed"] == 1  # G-EV-1
     assert outcome_of([{"assetType": "featured_image", "status": "inserted"}, {"assetType": "supporting_illustration", "status": "failed"}]) == "images_partial"
 
 

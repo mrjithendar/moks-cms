@@ -88,9 +88,22 @@ ORPHAN_GRACE_S = 30.0
 # node that died, which Postgres only notices when TCP keepalive gives up): a live run would have timed out itself.
 ORPHAN_STALE_MARGIN_S = 300.0
 ORPHAN_ERROR = "interrupted by a restart; rerun to start again"
+# Isolated execution: a queued run normally gets its pod within seconds (app/execution/manager.py). One still queued,
+# untouched, this long has nobody to start it (the execution manager is down or never leads) and would hold its
+# (flow, target) slot for ever (Phase 01 G-RUN-2): the sweep fails it so the next kickoff can run. Long enough for a
+# backlog held back by FLOW_MAX_CONCURRENT or a workflow's own limit to drain.
+QUEUED_MAX_WAIT_S = float(os.environ.get("FLOW_QUEUE_MAX_WAIT_SECONDS") or 3 * 3600)
+QUEUED_TOO_LONG_ERROR = "waited {minutes} minutes in the queue and no pod started it (is the execution manager running?); rerun to start again"
 # Business outcomes that make the run itself "failed" (the draft records the reason; alerts count these).
 LOCK_RETRY_S = (2.0, 5.0, 15.0, 30.0)  # waits between tries for a run's lock while the database is busy
 FAILED_OUTCOMES = {"generation_failed", "publish_failed", "verify_failed", "report_mismatch", "failed"}
+# Outcomes a flow reports without raising that still mean it did not do its job (Phase 01 G-EV-1): recorded "failed"
+# (error_type "outcome") so run history, metrics, alerts and events see them. Each one already tells the calendar item
+# or draft itself; the run's status now agrees. Kept "succeeded" on purpose: images_partial (the cover and the article
+# are usable; the failed images are listed on the item), publish_refused (the publication guard refused a claim the web
+# app no longer grants: the guard working, recorded on the attempt) and nothing_stored (validation ran; scheduling of
+# topics validated earlier still follows it).
+SOFT_FAILED_OUTCOMES = {"research_failed", "research_insufficient", "images_failed", "failed_validation", "unverified", "incomplete"}
 # The flow run the current task belongs to (set by FlowRunner._drive and SeoFlow.step). Crews copy it into
 # CallSpec.run_id so every model call can be attributed to its run.
 CURRENT_RUN_ID: ContextVar[str | None] = ContextVar("seo_flow_run_id", default=None)
@@ -169,7 +182,9 @@ class RunStore(Protocol):
     # Isolated execution (app/execution/).
     async def by_idempotency_key(self, flow: str, key: str) -> dict[str, Any] | None: ...
     async def claim(self, run_id: str) -> bool: ...
-    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None: ...
+    async def fail_active(
+        self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False, only_from: tuple[str, ...] = ...
+    ) -> dict[str, Any] | None: ...
     async def isolated_active(self) -> list[dict[str, Any]]: ...
     async def runs_with_pod_metrics(self) -> list[str]: ...
     async def take_pod_metrics(self, run_id: str) -> dict[str, Any] | None: ...
@@ -291,6 +306,7 @@ class PgRunStore:
             cur = await c.execute(
                 """select run_id, flow_name, target_id, draft_id, status,
                           extract(epoch from now() - coalesce((to_jsonb(seo_flow_runs) ->> 'claimed_at')::timestamptz, started_at))::float8 as age_s,
+                          extract(epoch from now() - updated_at)::float8 as idle_s,
                           to_jsonb(seo_flow_runs) ->> 'executor' as executor
                      from seo_flow_runs where status in ('queued', 'running') and started_at < now() - make_interval(secs => %s)
                       and updated_at < now() - make_interval(secs => %s)
@@ -303,21 +319,25 @@ class PgRunStore:
         """Marks one orphaned run failed. None when it is no longer queued/running (it ended, or another agent swept it)."""
         return await self.fail_active(run_id, ORPHAN_ERROR, error_type="lost")
 
-    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None:
+    async def fail_active(
+        self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False, only_from: tuple[str, ...] = LIVE
+    ) -> dict[str, Any] | None:
         """Ends a queued/running run that nobody will end (its process or pod is gone): `status` failed or timed_out.
-        With the engine columns, its kind of failure and whether its events are due are written in the same UPDATE."""
+        With the engine columns, its kind of failure and whether its events are due are written in the same UPDATE.
+        `only_from` narrows the statuses it may end (("queued",): never a run a pod claimed meanwhile)."""
+        froms = [x for x in only_from if x in LIVE]
         async with self.pool.connection() as c:
             if await self.has_engine():
                 cur = await c.execute(
                     """update seo_flow_runs set status = %s, error = %s, error_type = %s, events_pending = %s, finished_at = now(), updated_at = now()
-                         where run_id = %s and status in ('queued', 'running') returning *""",
-                    (status, error, error_type, events_pending, run_id),
+                         where run_id = %s and status = any(%s) returning *""",
+                    (status, error, error_type, events_pending, run_id, froms),
                 )
             else:
                 cur = await c.execute(
                     """update seo_flow_runs set status = 'failed', error = %s, finished_at = now(), updated_at = now()
-                         where run_id = %s and status in ('queued', 'running') returning *""",
-                    (error, run_id),
+                         where run_id = %s and status = any(%s) returning *""",
+                    (error, run_id, froms),
                 )
             got = await cur.fetchone()
             return dict(got) if got else None
@@ -475,15 +495,17 @@ class MemoryRunStore:
             age = (now - (r.get("claimed_at") or r["started_at"])).total_seconds()
             idle = (now - (r.get("updated_at") or r["started_at"])).total_seconds()
             if r["status"] in LIVE and (now - r["started_at"]).total_seconds() > older_than_s and idle > older_than_s:
-                out.append({**r, "age_s": age})
+                out.append({**r, "age_s": age, "idle_s": idle})
         return out
 
     async def fail_orphan(self, run_id: str) -> dict[str, Any] | None:
         return await self.fail_active(run_id, ORPHAN_ERROR, error_type="lost")
 
-    async def fail_active(self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False) -> dict[str, Any] | None:
+    async def fail_active(
+        self, run_id: str, error: str, *, status: str = "failed", error_type: str | None = None, events_pending: bool = False, only_from: tuple[str, ...] = LIVE
+    ) -> dict[str, Any] | None:
         r = self.rows.get(run_id)
-        if r is None or r["status"] not in LIVE:
+        if r is None or r["status"] not in LIVE or r["status"] not in only_from:
             return None
         r.update(status=status, error=error, error_type=error_type, events_pending=events_pending, finished_at=self.clock(), updated_at=self.clock())
         return r
@@ -1028,8 +1050,17 @@ class FlowRunner:
         rows: list[dict[str, Any]] = []
         for cand in await self.store.active_runs(grace_s):
             run_id = str(cand["run_id"])
-            if run_id in self.tasks or cand.get("executor") == ISOLATED:
-                continue  # a pod's run: the execution manager watches its Job
+            if run_id in self.tasks:
+                continue
+            if cand.get("executor") == ISOLATED:
+                # A pod's run: the execution manager watches its Job. Only a run left queued past QUEUED_MAX_WAIT_S is
+                # ended here, and only while still queued, so it cannot hold its (flow, target) slot for ever.
+                idle = float(cand.get("idle_s") or 0)
+                if cand.get("status") == "queued" and idle > QUEUED_MAX_WAIT_S:
+                    why = QUEUED_TOO_LONG_ERROR.format(minutes=int(idle // 60))
+                    if await self.fail_lost(run_id, why, error_type="lost", only_queued=True):
+                        rows.append(cand)
+                continue
             handle = None
             if float(cand.get("age_s") or 0) <= self.time_limit(str(cand["flow_name"])) + ORPHAN_STALE_MARGIN_S:
                 handle = await self.locks.acquire(self.lock_key(str(cand["flow_name"]), str(cand["target_id"] or "")))
@@ -1111,19 +1142,20 @@ class FlowRunner:
         has = getattr(self.store, "has_engine", None)
         return bool(await has()) if has is not None else False
 
-    async def fail_lost(self, run_id: str, error: str, *, error_type: str = "lost", status: str = "failed", quiet: bool = False) -> bool:
+    async def fail_lost(self, run_id: str, error: str, *, error_type: str = "lost", status: str = "failed", quiet: bool = False, only_queued: bool = False) -> bool:
         """A run whose process or pod ended (or never started) without recording an end: the execution manager (its Job
         failed, hit its deadline: status timed_out, or disappeared) and the orphan sweep. Retried when its workflow
-        allows. False when the run is no longer queued/running (it ended, or another agent recorded it first)."""
+        allows. False when the run is no longer queued/running (it ended, or another agent recorded it first).
+        `only_queued`: end it only while still queued, never retried (a pod that claims it meanwhile keeps it)."""
         row = await self.store.get(run_id)
-        if row is None or row.get("status") not in LIVE:
+        if row is None or row.get("status") not in (("queued",) if only_queued else LIVE):
             return False
         flow = str(row["flow_name"])
-        if status in RETRIABLE_ENDS and await self._retry(run_id, flow, status, None, error, error_type, row=row):
+        if not only_queued and status in RETRIABLE_ENDS and await self._retry(run_id, flow, status, None, error, error_type, row=row):
             return True
         engine = await self._engine()
         wants = engine and self._wants_events(flow, status)
-        ended = await self.store.fail_active(run_id, error, status=status, error_type=error_type, events_pending=wants)
+        ended = await self.store.fail_active(run_id, error, status=status, error_type=error_type, events_pending=wants, only_from=("queued",) if only_queued else LIVE)
         if ended is None:
             return False
         status = str(ended.get("status") or status)
@@ -1304,8 +1336,10 @@ class FlowRunner:
             await asyncio.wait_for(flow.kickoff_async(inputs={**inputs, "id": run_id, "triggered_by": triggered_by}), limit)
             st = flow.state
             outcome = getattr(st, "outcome", None) or "done"
-            status = "paused_budget" if outcome == "paused_budget" else ("failed" if outcome in FAILED_OUTCOMES else "succeeded")
+            status = "paused_budget" if outcome == "paused_budget" else ("failed" if outcome in FAILED_OUTCOMES | SOFT_FAILED_OUTCOMES else "succeeded")
             error = "; ".join(st.errors[-3:])[:1000] if status == "failed" and getattr(st, "errors", None) else None
+            if status == "failed" and not error:
+                error = f"it ended with the outcome {outcome}"
             error_type = {"failed": "outcome", "paused_budget": "budget"}.get(status)
             if status == "succeeded" and wf.output_model is not None:
                 outputs = {k: _state_dict(st).get(k) for k in _OUTPUT_KEYS if _state_dict(st).get(k) not in (None, [], {}, "")}
