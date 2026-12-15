@@ -269,13 +269,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   budget; checklist in `docs/engineering/content-writing.md`); the image planner does not yet use the writer's image
   requirements.
 - **Related PR numbers:** #584
-- **Commit SHA:** Recorded after merge
+- **Commit SHA:** 9eeb7f589aee6945873a9d15787755c0ae66f462 (#584, squash-merged 2026-12-15 20:39 UTC)
 - **Tests executed:** seo-agent ruff, mypy (184 files), pytest 1864 passed / 25 skipped, skill registry validate
   (12 skills); web lint, typecheck, vitest 3148 passed / 1 skipped, build. New: `seo-agent/tests/test_writing.py`,
   `seo-agent/tests/test_section_rewrite.py`, `tests/editorial-sections.test.ts`.
-- **CI status:** All required jobs passed on the PR head before merge; merged-change run recorded after merge
-- **Deployment status:** None yet
-- **Production verification:** None
+- **CI status:** Every required job passed on the PR head 63c90e01 (test 1-4/4, seo-agent, check, hygiene, pr-changes,
+  image builds); the merge run `moks-cms` 49642142179 passed
+- **Deployment status:** Deployed: run 49642142179 released website and crews images, `publish` and `rollout`
+  succeeded at 2026-12-15 20:47 UTC
+- **Production verification:** None yet: no `draft_topic_flow` run has started since the rollout (last run 14:04 UTC,
+  read with `list_flow_runs`)
 - **Remaining risks:** The writer is at the six-skill limit, so an admin-added skill for it is skipped (logged as
   `crew_skill_skipped`); first-person checks flag articles without author notes (59 of 136 published ones would).
 - **Owner decisions required:** Whether to spend LiteLLM budget on scoring the first ten AI-written drafts.
