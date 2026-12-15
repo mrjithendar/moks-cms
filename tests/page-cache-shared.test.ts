@@ -111,8 +111,8 @@ describe("shared page cache (cache-handler.mjs, D-329)", () => {
     const hit = await new PageCacheHandler({}).get(KEY);
     expect(hit?.value.html).toBe("<p>hello</p>");
     expect(Buffer.isBuffer(hit?.value.rscData)).toBe(true);
-    expect(hit?.value.rscData.toString()).toBe("rsc:<p>hello</p>");
-    expect(hit?.value.segmentData.get("/_tree").toString()).toBe("tree");
+    expect(String(hit?.value.rscData)).toBe("rsc:<p>hello</p>");
+    expect(String((hit?.value.segmentData as Map<string, Buffer>).get("/_tree"))).toBe("tree");
     expect(hit?.cacheControl).toEqual({ revalidate: 300 });
     expect(hit?.lastModified).toBe(written); // the page keeps its age: revalidation stays on time
     // Now in this pod's memory too.
