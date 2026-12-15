@@ -348,20 +348,24 @@ describe("the Settings pages (one workspace, D-169)", () => {
     const discovery = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "discovery" }) }));
     expect(discovery).toMatch(/<section id="editorial-settings-topic-discovery"[^>]*><button type="button" aria-expanded="true"/);
     expect(discovery).toMatch(/<section id="editorial-settings-general"[^>]*><button type="button" aria-expanded="false"/);
-    const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar", connected: "google" }) }));
+    // The old Calendar & connections area still opens General, which shows the calendar in use and links to
+    // Integrations → Connected calendars, where calendars are connected; it holds no calendar credential form.
+    const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar" }) }));
     expect(calendar).toContain('id="editorial-connected-calendar"');
     expect(calendar).toContain('id="editorial-time-zone"');
-    expect(calendar).toContain("Connected. Now pick which calendar to use");
+    expect(calendar).toContain(`href="${areas.settingsHref("calendars").replace(/&/g, "&amp;")}"`);
+    expect(calendar).not.toContain('type="password"');
+    expect(calendar).not.toContain("App password");
     for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) expect(whole).toContain(`href="${href}"`);
     // A section of another category opens in Admin settings.
     redirects.length = 0;
     await expect(Calendar({ searchParams: Promise.resolve({ section: "llm" }) })).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects[0]).toContain("/admin/settings/");
-    // The old Connected calendar page sends its query (an OAuth result) to Calendar & connections.
+    // The old Connected calendar page sends its query to Integrations → Connected calendars.
     redirects.length = 0;
     const Connect = (await import("@/app/admin/(growth)/calendar/connect/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-    await expect(Connect({ searchParams: Promise.resolve({ connected: "google" }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/calendar/settings?group=calendar&connected=google"]);
+    await expect(Connect({ searchParams: Promise.resolve({ ok: "Connected." }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/integrations?section=calendars&ok=Connected."]);
   }, 120_000);
 });
 

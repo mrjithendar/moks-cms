@@ -206,7 +206,8 @@ tabs, no select of areas, no second list (D-211's ten areas and D-305's Settings
 
 - **Sections** (`src/lib/editorial-settings.ts`, `EDITORIAL_SETTINGS_SECTIONS`, the one list): each holds entries,
   either a registry section (`lib/settings-areas.ts`, categories `editorial` and `content`, drawn by its render in
-  `app/admin/settings/sections`) or a panel drawn by the page (time zone, connected calendar, the publishing form's
+  `app/admin/settings/sections`) or a panel drawn by the page (time zone, the calendar in use with a link to
+  Integrations → Connected calendars, the publishing form's
   two halves, links to the record pages). A test fails if a content setting has no place or two.
 - **Page** (`app/admin/(growth)/calendar/settings/page.tsx`, `components/editorial/EditorialSettingsSections.tsx`):
   a header with "Last changed by X on date" (audit log), the service status, then the sections, all closed unless the
@@ -218,9 +219,9 @@ tabs, no select of areas, no second list (D-211's ten areas and D-305's Settings
   saves and replaces only its own fields.
 - **Addresses:** `?open=<section>` opens a section; `?section=<registry id>` (what `settingsHref()` and every form's
   redirect use) opens the section holding it, scrolls to it and shows the saved message there; D-211's `?group=<area>`
-  and older `?group=` / `?tab=` ids open the section the area's settings are in now (`OLD_AREAS`); the calendar OAuth
-  callback (`?group=calendar&connected=` / `&error=`) opens General with its message. `/admin/calendar/connect` and
-  `/admin/settings/editorial|content` still redirect here.
+  and older `?group=` / `?tab=` ids open the section the area's settings are in now (`OLD_AREAS`).
+  `/admin/settings/editorial|content` still redirect here. Calendar connections (and the OAuth callback and
+  `/admin/calendar/connect`) are in Integrations → Connected calendars, which holds their credentials.
 - **Record pages:** Content sources, Topic categories and Writing & image profiles keep their addresses; they are
   linked from Content Sources, Content Types and Content Writing and drawn in `SettingsAreaFrame` under Editorial
   settings.

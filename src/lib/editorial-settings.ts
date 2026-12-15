@@ -68,7 +68,7 @@ export const EDITORIAL_PANELS: Record<EditorialPanelId, { label: string; descrip
   "connected-calendar": {
     label: "Connected calendar",
     description:
-      "Choose the calendar your editorial dates live in: Google Calendar, Microsoft 365 (Outlook / Teams) or an iCal calendar. Every dated item becomes an event there, and moving or deleting an event there changes the item here. Nothing is published from the calendar: a moved post waits for you to press Schedule.",
+      "The calendar your editorial dates live in: Google Calendar, Microsoft 365 (Outlook / Teams) or an iCal calendar. Every dated item becomes an event there, and moving or deleting an event there changes the item here. Nothing is published from the calendar: a moved post waits for you to press Schedule. Calendars are connected, chosen and imported in Integrations → Connected calendars, which keeps their sign-ins and app passwords.",
     keywords: ["google", "microsoft", "outlook", "teams", "ical", "caldav", "import", "sync", "events", "calendar"],
   },
   "time-zone": {
@@ -257,7 +257,8 @@ export const sectionOfPanel: (id: string) => EditorialSettingsSection | undefine
 
 /**
  * D-211's areas (`?group=`, and D-166's `?group=` / D-159's `?tab=` ids before them) by the section they open now, so
- * the menu's area links, bookmarks and the OAuth callback (`?group=calendar`) keep working.
+ * the menu's area links and bookmarks keep working (`?group=calendar` opens General, which links to Integrations →
+ * Connected calendars).
  */
 const OLD_AREAS: Record<string, EditorialSettingsSectionId> = {
   calendar: "general",

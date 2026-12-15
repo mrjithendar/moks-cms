@@ -188,7 +188,7 @@ describe("calendar filters and workspace navigation", () => {
   it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306)", async () => {
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
     const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
-    expect(none).toContain('href="/admin/calendar/settings?group=calendar"');
+    expect(none).toContain('href="/admin/settings/integrations?section=calendars"');
     expect(none).toContain("No calendar is connected");
 
     await db.execute(sql`insert into calendar_connection (provider, label, account, calendar_id, calendar_name, credentials, active)
