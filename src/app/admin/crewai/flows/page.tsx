@@ -4,8 +4,8 @@ import { CatalogFilters } from "@/components/crewai/CatalogFilters";
 import { CatalogList } from "@/components/crewai/CatalogList";
 import { OldWorkflowsAnchor } from "@/components/crewai/OldWorkflowsAnchor";
 import { buttonClass } from "@/components/ui/form";
-import { listCatalog, listCategories, parseFilter, syncFromAgent } from "@/lib/crewai/catalog";
-import { agentFlows } from "@/lib/crewai/catalogue";
+import { listCatalog, listCategories, parseFilter } from "@/lib/crewai/catalog";
+import { agentFlows, syncAgentFlows } from "@/lib/crewai/catalogue";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Flows" };
@@ -23,7 +23,7 @@ export default async function CrewaiFlowsPage({ searchParams }: { searchParams?:
   const legacy = { content: "content", custom: "custom" }[String(sp.kind ?? "")];
   const filter = parseFilter(legacy && !sp.category ? { ...sp, category: legacy } : sp);
   const agent = await agentFlows();
-  await syncFromAgent(agent ? [...agent.values()] : null, null).catch(() => 0);
+  await syncAgentFlows(agent ? [...agent.values()] : null);
   const [page, categories] = await Promise.all([listCatalog("flow", filter), listCategories()]);
   return (
     <>

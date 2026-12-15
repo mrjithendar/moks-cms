@@ -73,7 +73,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | MIGRATIONS_DIR | Migrations folder | `<cwd>/src/db/migrations` | None | src/db/migrate.ts:11 | not set | startup |
 | REDIS_URL | Moves Better Auth sessions, rate limits, API keys to Redis; cache-bus fallback | unset = Postgres, no Redis | None | src/lib/redis.ts:14; cache-bus.ts:61; health.ts:43 | not set (removed 2026-11-09, yaml:105-106) | startup |
 | CACHE_BUS_REDIS_URL | Pub/sub-only Valkey for cross-replica cache invalidation | falls back to REDIS_URL, else local-only (TTL convergence) | None | src/lib/cache-bus.ts:59 | yaml:111 secretKeyRef `redis-site-cachebus-credentials/uri` (optional) | startup |
-| PAGE_CACHE_MAX_MB | Memory cap of the ISR page cache (MB) | 64 | None | cache-handler.mjs:20 (display copy: src/lib/cache-admin.ts:107) | not set | startup |
+| PAGE_CACHE_MAX_MB | Memory cap of the ISR page cache (MB) | 256 | None | cache-handler.mjs:20 (display copy: src/lib/cache-admin.ts:107) | not set | startup |
 | PAGE_WARMUP | `false` turns off rendering every public page after start | on | None | src/lib/warm.ts:118, 129 | not set | startup |
 | AUDIT_LOG_RETENTION_DAYS | Delete audit entries older than N days (values < 30 ignored) | keep forever | None | src/lib/retention.ts:22 | not set | restart (read at each daily prune) |
 

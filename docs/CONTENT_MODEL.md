@@ -81,7 +81,7 @@ Public pages (home, `[page]`, blog, news, projects, categories, tags, authors, f
 `search-index.json`, the site Open Graph image) are **static pages with incremental regeneration**:
 
 - **Rendered once, served from memory.** The ISR page cache is `cache-handler.mjs` (`cacheHandler` in
-  `next.config.ts`): in memory per pod, up to `PAGE_CACHE_MAX_MB` (default 64), least recently used out first, never on
+  `next.config.ts`): in memory per pod, up to `PAGE_CACHE_MAX_MB` (default 256), least recently used out first, never on
   disk (read-only root filesystem). Responses carry `Cache-Control: s-maxage=300, stale-while-revalidate`.
 - **Refreshed in the background** after 300 s (`export const revalidate = 300` on each route, `PAGE_REVALIDATE_SECONDS`
   in `src/lib/page-cache.ts`). This is also the longest a scheduled post (future `publishedAt`) waits to appear.

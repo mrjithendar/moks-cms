@@ -5,6 +5,7 @@ import { broadcastInvalidate, cacheBusStatus, KINDS } from "./cache-bus";
 import { lastAutoPurge, purgePolicy } from "./cdn-purge";
 import { checkCloudflare, cloudflareConfig, parseCustomPurge, purgeCloudflare, siteUrls, type PurgeKind, type PurgeOutcome } from "./cloudflare";
 import { pageCacheStats, purgePages } from "./page-cache";
+import { podName } from "./pod-name";
 import { PostError, type Actor } from "./posts";
 import { effectiveEnv } from "./runtime-settings";
 
@@ -101,10 +102,10 @@ export async function cacheStatus() {
   const env = await effectiveEnv();
   const cfg = await cloudflareConfig(env);
   return {
-    pod: (process.env.HOSTNAME ?? "local").slice(0, 63),
+    pod: podName().slice(0, 63),
     pages: stats.entries,
     bytes: stats.bytes,
-    maxBytes: Math.max(1, Number(process.env.PAGE_CACHE_MAX_MB || 64)) * 1024 * 1024,
+    maxBytes: Math.max(1, Number(process.env.PAGE_CACHE_MAX_MB || 256)) * 1024 * 1024,
     hitRate: lookups ? stats.hits / lookups : null,
     lookups,
     clears: stats.generation,

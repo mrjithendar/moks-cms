@@ -50,13 +50,15 @@ describe("ISR page cache handler (cache-handler.mjs)", () => {
 
   it("evicts the least recently used pages beyond the byte budget and skips oversized ones", async () => {
     const h = new PageCacheHandler({});
-    const big = "x".repeat(6 * 1024 * 1024); // doubled below: ~36 MB, over a quarter of the 64 MB budget
+    const budget = 256 * 1024 * 1024; // the default PAGE_CACHE_MAX_MB (2026-12-15: raised from 64)
+    const big = "x".repeat(40 * 1024 * 1024); // doubled below: over a quarter of the budget
     await h.set("/a", page("a".repeat(2 * 1024 * 1024)));
     await h.set("/b", page("b".repeat(2 * 1024 * 1024)));
     await h.get("/a"); // /a is now the most recently used
-    for (let i = 0; i < 20; i++) await h.set(`/p${i}`, page("p".repeat(2 * 1024 * 1024)));
+    for (let i = 0; i < 80; i++) await h.set(`/p${i}`, page("p".repeat(2 * 1024 * 1024)));
     const s = pageCacheState();
-    expect(s.bytes).toBeLessThanOrEqual(64 * 1024 * 1024);
+    expect(s.bytes).toBeGreaterThan(budget / 2);
+    expect(s.bytes).toBeLessThanOrEqual(budget);
     expect(s.entries.has("/b")).toBe(false);
     await h.set("/huge", page(big.repeat(2)));
     expect(s.entries.has("/huge")).toBe(false);
