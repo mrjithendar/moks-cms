@@ -136,15 +136,18 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
     await followStatus(db, id);
     return true;
   }
-  const moved = rowsOf<{ id: string }>(
+  // Phase 02 (G-RUN-4): the compare-and-set move and its history row are one statement, so they commit together: a
+  // move is never left without its history row (or a history row without its move) when the second write fails.
+  const moved = rowsOf<{ calendar_id: string }>(
     await db.execute(sql`
-      update seo_editorial_calendar set pipeline_state = ${state}, pipeline_note = ${note}, pipeline_at = now(), updated_at = now()
-      where id = ${id} and pipeline_state = ${cur.pipeline_state} returning id`),
+      with moved as (
+        update seo_editorial_calendar set pipeline_state = ${state}, pipeline_note = ${note}, pipeline_at = now(), updated_at = now()
+        where id = ${id} and pipeline_state = ${cur.pipeline_state} returning id)
+      insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
+      select id, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb from moved
+      returning calendar_id`),
   );
   if (!moved.length) return false; // another replica moved it first
-  await db.execute(sql`
-    insert into seo_calendar_events (calendar_id, state, from_state, note, actor, detail)
-    values (${id}, ${state}, ${cur.pipeline_state}, ${note}, ${opts.actor}, ${JSON.stringify(opts.detail ?? {})}::jsonb)`);
   await followStatus(db, id);
   log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
   recordEditorialTransition(state);
@@ -486,12 +489,41 @@ async function scheduleAutomatically(db: Db, item: ReadyRow, settings: Editorial
     throw e;
   }
   const local = zonedParts(when, tz);
+  // Phase 02 (G-RUN-4): the planned time is written only while the item is still open, and when the item was closed
+  // (cancelled, dropped or published) between the eligibility check and here, the post this tick just scheduled is
+  // taken back, so a closed item never keeps a scheduled post.
   await db.execute(sql`
     update seo_editorial_calendar set target_date = ${local.date}::date, target_time = ${local.time}::time, schedule_origin = 'automation',
       scheduled_by = null, schedule_note = null, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now()
-    where id = ${item.id}`);
-  await moveTo(item.id, "scheduled", { actor: AUTOMATION, db, from: OPEN_STATES, note: null, detail: { publishAt: when.toISOString(), ...(moved ? { movedItem: moved.id } : {}) } });
+    where id = ${item.id} and pipeline_state = any(${`{${OPEN_STATES.join(",")}}`}::text[]) and status <> 'dropped'`);
+  const ok = await moveTo(item.id, "scheduled", { actor: AUTOMATION, db, from: OPEN_STATES, note: null, detail: { publishAt: when.toISOString(), ...(moved ? { movedItem: moved.id } : {}) } });
+  if (!ok || (await itemClosed(db, item.id))) {
+    await takeBackSchedule(db, actor, item, when);
+    return;
+  }
   await audit({ id: null, label: AUTOMATION }, "seo.calendar.auto_schedule", item.id, { postId: item.post_id, publishAt: when.toISOString(), policy: "auto", ...(moved ? { movedItem: moved.id, movedTo: moved.to?.toISOString() ?? null } : {}) });
+}
+
+/** True when the item is gone, dropped, cancelled or published: nothing may be scheduled for it. */
+async function itemClosed(db: Db, id: string): Promise<boolean> {
+  const [r] = rowsOf<{ pipeline_state: PipelineState; status: string }>(await db.execute(sql`select pipeline_state, status from seo_editorial_calendar where id = ${id}`));
+  return !r || r.status === "dropped" || !OPEN_STATES.includes(r.pipeline_state);
+}
+
+/**
+ * Undo this tick's scheduling of a post whose calendar item was closed meanwhile: back to a draft, only while the post
+ * is still scheduled at the time this tick gave it (a person's or another replica's later change is kept).
+ */
+async function takeBackSchedule(db: Db, actor: Actor, item: ReadyRow, when: Date): Promise<void> {
+  const [p] = rowsOf<{ status: string; published_at: string | null }>(await db.execute(sql`select status, published_at from post where id = ${item.post_id} and deleted_at is null`));
+  if (!p || p.status !== "scheduled" || !p.published_at || new Date(p.published_at).getTime() !== when.getTime()) return;
+  try {
+    await updatePost(actor, item.post_id, { status: "draft" }, { reason: "unschedule", incompleteDrafts: true });
+    log.warn("editorial item closed while it was scheduled: post back to draft", { operation: "editorial_schedule", outcome: "taken_back" });
+    await audit({ id: null, label: AUTOMATION }, "seo.calendar.auto_schedule_undone", item.id, { postId: item.post_id, publishAt: when.toISOString() });
+  } catch (err) {
+    log.warn("editorial item closed while it was scheduled: post not taken back", { operation: "editorial_schedule", err });
+  }
 }
 
 /** After moving an evergreen item, the slot the news item gets (recomputed against the new taken times). */
