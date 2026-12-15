@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { Notices } from "@/components/admin/Notices";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge, type Tone } from "@/components/seo/badges";
@@ -238,9 +239,16 @@ export function PromotionSection({ data, raw }: { data: PromotionSectionData; ra
       <h2 id="promotion-h" className="sr-only">
         {promotionViewLabel(f.show)}
       </h2>
-      {!settings.enabled && <p className="mb-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion is switched off. Turn it on in <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
-      {settings.enabled && !data.crewai && <p className="mb-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion runs as CrewAI flows in the SEO agent, which is disabled. Add its endpoint in <Link href={settingsHref("seo-agent")} className="underline">Editorial → Settings</Link> to start runs from here.</p>}
-      {settings.enabled && !data.redditConfigured && <p className="mb-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Reddit is not connected yet, so threads are not used as a signal. See <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
+      {/* The notices in one banner (UI plan phase 5, D-336). */}
+      <Notices
+        tone="neutral"
+        className="mb-3"
+        items={[
+          ...(!settings.enabled ? [{ key: "off", title: "Promotion is switched off.", body: <>Turn it on in <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</> }] : []),
+          ...(settings.enabled && !data.crewai ? [{ key: "agent", title: "Runs need the SEO agent, which is disabled.", body: <>Promotion runs as CrewAI flows there. Add its endpoint in <Link href={settingsHref("seo-agent")} className="underline">Editorial → Settings</Link> to start runs from here.</> }] : []),
+          ...(settings.enabled && !data.redditConfigured ? [{ key: "reddit", title: "Reddit is not connected,", body: <>so threads are not used as a signal. See <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</> }] : []),
+        ]}
+      />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {settings.enabled && (

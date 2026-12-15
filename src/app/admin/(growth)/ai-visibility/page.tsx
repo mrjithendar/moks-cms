@@ -1,5 +1,5 @@
 import Link from "@/components/admin/AdminLink";
-import { AdminHeader, Card } from "@/components/admin/ui";
+import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { AddPromptForm } from "@/components/seo/AddPromptForm";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
@@ -30,6 +30,13 @@ export default async function AiVisibilityPage() {
   const active = ready.filter((r) => r.ready);
   const shown = AI_PROVIDERS.filter((id) => active.some((a) => a.id === id) || o.prompts.some((p) => p.cells[id]));
   const gaps = o.prompts.filter((p) => p.gap && p.active);
+  // Every assistant's answers added up per week: one line for the trend.
+  const byWeek = new Map<string, { cited: number; answers: number }>();
+  for (const x of o.trend) {
+    const w = byWeek.get(x.week) ?? { cited: 0, answers: 0 };
+    byWeek.set(x.week, { cited: w.cited + x.cited, answers: w.answers + x.answers });
+  }
+  const weekly = [...byWeek].sort(([a], [b]) => a.localeCompare(b)).map(([week, w]) => ({ date: week, value: w.answers ? Math.round((w.cited / w.answers) * 100) : null }));
   return (
     <>
       <AdminHeader
@@ -55,22 +62,25 @@ export default async function AiVisibilityPage() {
         <p className="mt-2 text-xs text-fg-subtle">Switches, models and the monthly cap: Settings → AI &amp; drafts → AI visibility. API keys: the site&apos;s Secret (docs/seo/AI_VISIBILITY.md).</p>
       </Card>
 
+      {/* One compact table of the assistants and one trend for all of them, not a box and a small chart each (UI plan
+          phase 5, D-336). A week with no answers is a gap in the line, never a zero. */}
       {o.byProvider.length > 0 && (
-        <ul className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {o.byProvider.map((p) => {
-            const t = o.trend.filter((x) => x.provider === p.id);
-            return (
-              <li key={p.id}>
-                <Card className="!p-4">
-                  <p className="text-xs text-fg-subtle">{p.label}</p>
-                  <p className="text-2xl font-semibold tabular-nums text-fg">{pct(p.cited, p.answers)} <span className="text-sm font-normal text-fg-muted">cited</span></p>
-                  <p className="text-xs tabular-nums text-fg-muted">{p.cited} of {p.answers} prompts · mentioned in {pct(p.mentioned, p.answers)} · last run {p.lastRun}</p>
-                  <div className="mt-2"><TrendLine label={`Share of prompts citing the site, ${p.label}, by week`} unit="%" data={t.map((x) => ({ date: x.week, value: x.answers ? Math.round((x.cited / x.answers) * 100) : null }))} height={90} /></div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+        <Section title="By assistant">
+          <Table head={<tr><th className={th}>Assistant</th><th className={th}>Cited</th><th className={th}>Mentioned</th><th className={th}>Last run</th></tr>}>
+            {o.byProvider.map((p) => (
+              <tr key={p.id}>
+                <td className={`${td} font-medium text-fg`}>{p.label}</td>
+                <td className={`${td} tabular-nums`}><span className="font-semibold text-fg">{pct(p.cited, p.answers)}</span> <span className="text-xs">({p.cited} of {p.answers})</span></td>
+                <td className={`${td} tabular-nums`}>{pct(p.mentioned, p.answers)}</td>
+                <td className={`${td} tabular-nums`}>{p.lastRun}</td>
+              </tr>
+            ))}
+          </Table>
+          <Card className="mt-4 !p-4">
+            <p className="mb-2 text-sm font-medium text-fg">Share of answers citing the site, all assistants, by week</p>
+            <TrendLine label="Share of answers citing the site, all assistants, by week" unit="%" data={weekly} height={120} />
+          </Card>
+        </Section>
       )}
 
       <Section title="Prompts" description="Latest answer per assistant. Open a prompt for the answers, their sources and the history.">
@@ -93,7 +103,7 @@ export default async function AiVisibilityPage() {
                   <tr key={p.id} className={p.active ? "" : "opacity-60"}>
                     <td className="px-3 py-2">
                       <Link href={`/admin/ai-visibility/${p.id}`} className="font-medium text-fg hover:underline [overflow-wrap:anywhere]">{p.prompt}</Link>
-                      <span className="ml-2 text-[10px] text-fg-subtle">{p.source === "search_console" ? "from Search Console" : ""}{p.active ? "" : " · paused"}</span>
+                      <span className="ml-2 text-xs text-fg-muted">{p.source === "search_console" ? "from Search Console" : ""}{p.active ? "" : " · paused"}</span>
                     </td>
                     {shown.map((id) => <td key={id} className="px-3 py-2"><CellView c={p.cells[id]} /></td>)}
                     <td className="px-3 py-2">

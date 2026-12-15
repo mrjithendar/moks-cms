@@ -18,7 +18,7 @@ const OUTCOME: Record<AltRun["status"], string> = { queued: "Waiting to start", 
  * runs in the background in batches, and this shows its progress. Suggestions go to the review queue, never straight
  * to the images.
  */
-export function AltTextBulk({ initial, isAdmin, showReviewLink = true }: { initial: Status; isAdmin: boolean; showReviewLink?: boolean }) {
+export function AltTextBulk({ initial, isAdmin, showReviewLink = true, compact = false }: { initial: Status; isAdmin: boolean; showReviewLink?: boolean; compact?: boolean }) {
   const router = useRouter();
   const [status, setStatus] = useState<Status>(initial);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -70,6 +70,46 @@ export function AltTextBulk({ initial, isAdmin, showReviewLink = true }: { initi
   const run = status.run;
   if (!run && status.missing === 0 && status.pending === 0) return null;
   const pct = run && run.total > 0 ? Math.min(100, Math.round((run.processed / run.total) * 100)) : 0;
+
+  // The media library's notices are one line each (UI plan phase 5, D-336): the same run, start, stop and review, said
+  // in a line, with the progress bar under it while a run goes.
+  if (compact) {
+    return (
+      <div className="px-4 py-2.5">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="mr-auto min-w-0 text-fg-muted" aria-live="polite">
+            <span className="font-medium text-fg">AI alt text:</span>{" "}
+            {running && run
+              ? `${OUTCOME[run.status]}, ${run.processed} of ${run.total} image(s) looked at${run.failed ? `, ${run.failed} failed` : ""}.`
+              : status.missing > 0
+                ? `${status.missing} public image(s) without alt text or a suggestion.`
+                : "every public image has alt text or a suggestion waiting."}
+          </span>
+          {isAdmin && !running && status.missing > 0 && (
+            <Button type="button" size="sm" variant="secondary" loading={pending} onClick={startRun}>
+              ✨ Suggest for {status.missing}
+            </Button>
+          )}
+          {isAdmin && running && (
+            <Button type="button" size="sm" variant="ghost" loading={pending} onClick={stopRun}>
+              Stop
+            </Button>
+          )}
+          {showReviewLink && status.pending > 0 && (
+            <Link href="/admin/media/alt-text" className="inline-flex min-h-9 items-center font-semibold underline">
+              Review {status.pending} suggestion(s)
+            </Link>
+          )}
+        </p>
+        {running && run && (
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-label="Alt text suggestions" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.processed}>
+            <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+          </div>
+        )}
+        {message && <div className="mt-2"><Alert tone={message.tone}>{message.text}</Alert></div>}
+      </div>
+    );
+  }
 
   return (
     <section aria-labelledby="alt-bulk-title" className="space-y-3 rounded-xl border border-line bg-surface p-4">

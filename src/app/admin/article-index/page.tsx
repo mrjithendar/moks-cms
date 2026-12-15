@@ -1,5 +1,5 @@
 import Link from "@/components/admin/AdminLink";
-import { Flash } from "@/components/admin/Flash";
+import { Notices } from "@/components/admin/Notices";
 import { AdminHeader, Card, Stat } from "@/components/admin/ui";
 import { ragStatus } from "@/lib/rag/sync";
 import { AgentError, articleIndexOverview } from "@/lib/seo-agent/client";
@@ -42,41 +42,22 @@ export default async function ArticleIndexPage() {
   return (
     <>
       {header}
-      {!ov && <Flash error={overview.error ?? "The SEO agent did not answer."} />}
-      {ov && !ov.available && (
-        <Card className="mb-6 border-amber-500/40">
-          <p className="font-semibold">The SEO agent cannot search the article index</p>
-          <p className="mt-1 text-sm text-fg-subtle">
-            {ov.reason || "It has no connection to the Hybrid RAG service."} Until its deployment has both, Ask the Blog answers with its fallback and the agents skip related articles.
-          </p>
-        </Card>
-      )}
-      {ov?.available && ov.error && (
-        <Card className="mb-6 border-amber-500/40">
-          <p className="font-semibold">The Hybrid RAG service did not answer the SEO agent</p>
-          <p className="mt-1 break-words text-sm text-fg-subtle">{ov.error}</p>
-        </Card>
-      )}
-      {!sync.config && (
-        <Card className="mb-6 border-amber-500/40">
-          <p className="font-semibold">This site is not sending posts to the article index</p>
-          <p className="mt-1 text-sm text-fg-subtle">
-            No bearer token is set under <Link className={linkCls} href={settingsHref("rag-connection")}>Settings → Integrations → MOKS RAG</Link>, so publishing a post does not index it.
-          </p>
-        </Card>
-      )}
+      {/* Every problem in one banner, not a banner each (UI plan phase 5, D-336). */}
+      <Notices
+        items={[
+          ...(!ov ? [{ key: "agent", title: "The SEO agent did not answer", body: overview.error ?? undefined }] : []),
+          ...(ov && !ov.available ? [{ key: "search", title: "The SEO agent cannot search the article index.", body: `${ov.reason || "It has no connection to the Hybrid RAG service."} Until its deployment has both, Ask the Blog answers with its fallback and the agents skip related articles.` }] : []),
+          ...(ov?.available && ov.error ? [{ key: "rag", title: "The Hybrid RAG service did not answer the SEO agent:", body: ov.error }] : []),
+          ...(!sync.config ? [{ key: "send", title: "This site is not sending posts to the article index.", body: <>No bearer token is set under <Link className={linkCls} href={settingsHref("rag-connection")}>Settings → Integrations → MOKS RAG</Link>, so publishing a post does not index it.</> }] : []),
+          ...(sync.lastFailure ? [{ key: "failed", title: "Last failed sync:", body: sync.lastFailure.error || "No error was recorded." }] : []),
+        ]}
+      />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Posts indexed" value={ov?.documents === null || ov?.documents === undefined ? "—" : ov.documents.toLocaleString()} hint={ov?.collection ? <>Collection <span className="font-mono">{ov.collection}</span></> : undefined} />
         <Stat label="Synced in the last 7 days" value={(jobs.done ?? 0).toLocaleString()} hint={`Last sync ${when(sync.lastDoneAt)}`} />
         <Stat label="Waiting or retrying" value={((jobs.queued ?? 0) + (jobs.running ?? 0)).toLocaleString()} hint="Background sync jobs" />
         <Stat label="Failed in the last 7 days" value={(jobs.failed ?? 0).toLocaleString()} hint={sync.lastFailure ? `Last failure ${when(sync.lastFailure.at)}` : "None"} />
       </div>
-      {sync.lastFailure && (
-        <Card className="mb-6">
-          <p className="font-semibold">Last failed sync</p>
-          <p className="mt-1 break-words text-sm text-fg-subtle">{sync.lastFailure.error || "No error was recorded."}</p>
-        </Card>
-      )}
       <Card>
         <p className="font-semibold">Where things are</p>
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-fg-subtle">

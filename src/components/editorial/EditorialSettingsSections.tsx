@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/admin/AdminLink";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { UnsavedChangesBoundary, UnsavedChangesScope } from "@/components/admin/SettingsSections";
 import { ChevronDown, CloseIcon, SearchIcon } from "@/components/icons";
 import { buttonClass } from "@/components/ui/form";
@@ -123,7 +123,17 @@ function NoMatch({ query, elsewhere }: { query: string; elsewhere: number }) {
 /**
  * One section of the page: its header (a button that opens and closes it) and, open, its forms. `entries` and
  * `children` are in the same order: one node per entry. `flashFor`: the entry key a saved form's message belongs to.
+ * `defaultOpen` "wide": open from 640px, folded on a phone (UI plan phase 5, D-336: a sub-page's sections, drawn open,
+ * made a phone scroll through every form); CSS folds it before the page's script runs, then the state follows.
  */
+const PHONE = "(max-width: 639.98px)";
+const isPhone = () => window.matchMedia(PHONE).matches;
+const onPhoneChange = (change: () => void) => {
+  const q = window.matchMedia(PHONE);
+  q.addEventListener("change", change);
+  return () => q.removeEventListener("change", change);
+};
+
 export function EditorialSettingsSection({
   anchor,
   title,
@@ -140,13 +150,14 @@ export function EditorialSettingsSection({
   description: string;
   keywords: readonly string[];
   entries: readonly EntryMeta[];
-  defaultOpen: boolean;
+  defaultOpen: boolean | "wide";
   flash?: ReactNode;
   flashFor?: string | null;
   children: ReactNode[];
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState<boolean | "wide">(defaultOpen);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
+  const phone = useSyncExternalStore(onPhoneChange, isPhone, () => false);
   const q = useContext(SearchContext);
   const bodyId = useId();
   const words = wordsOf(q);
@@ -154,7 +165,9 @@ export function EditorialSettingsSection({
   const own = searching && hits(words, title, description, keywords);
   const matching = entries.map((e) => searching && hits(words, e.title, e.description, e.summary, e.keywords));
   const visible = !searching || own || matching.some(Boolean);
-  const shown = open || (searching && visible);
+  const shown = (open === "wide" ? !phone : open) || (searching && visible);
+  // Before the page's script runs, CSS folds a "wide" section on a phone.
+  const phoneFold = open === "wide" && !(searching && visible);
 
   const onDirty = useCallback((key: string, d: boolean) => {
     setDirty((prev) => {
@@ -195,7 +208,7 @@ export function EditorialSettingsSection({
         </span>
         <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-fg-subtle ${shown ? "rotate-180" : ""}`} />
       </button>
-      <div id={bodyId} hidden={!shown} className="min-w-0 divide-y divide-line border-t border-line">
+      <div id={bodyId} hidden={!shown} className={`min-w-0 divide-y divide-line border-t border-line ${phoneFold ? "max-sm:hidden" : ""}`}>
         {entries.map((e, i) => (
           <Entry key={e.key} meta={e} hiddenBySearch={searching && !own && !matching[i]} highlighted={searching && Boolean(matching[i])} onDirty={onDirty} flash={flashFor === e.key ? flash : undefined}>
             {children[i]}

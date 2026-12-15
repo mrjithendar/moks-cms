@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/admin/AdminLink";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isActive, mediaApi, useCapabilities, useJob, type JobView, type OutputView } from "@/components/admin/media-gen/client";
 import { canSubmit, GenerationForm, initialValues, requestBody, withPurpose, type FormValues } from "@/components/admin/media-gen/GenerationForm";
 import { JobProgress } from "@/components/admin/media-gen/JobProgress";
@@ -54,6 +54,16 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse }: { posts
   const [busy, setBusy] = useState(false);
   const { job, error: jobError, refresh } = useJob(jobId);
   const post = posts.find((p) => p.id === postId) ?? null;
+  // After Generate, the job panel is under the long form on a phone: scroll it into view (UI plan phase 5, D-336).
+  const result = useRef<HTMLDivElement>(null);
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => {
+    if (!reveal || !result.current) return;
+    if (window.matchMedia("(min-width: 1024px)").matches) return; // side by side: already in view
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    result.current.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    result.current.focus({ preventScroll: true });
+  }, [reveal]);
 
   const open = useCallback((id: string) => {
     setJobId(id);
@@ -69,6 +79,7 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse }: { posts
       const slugContext = post ? `posts/generated` : "generated";
       const r = await mediaApi<{ job: { id: string }; existing: boolean }>("/jobs", "POST", requestBody(values, caps, { postId: post?.id, context: slugContext }));
       open(r.job.id);
+      setReveal((n) => n + 1);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -138,6 +149,7 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse }: { posts
           )}
         </div>
       </Card>
+      <div ref={result} tabIndex={-1} role="region" aria-label="Result" className="min-w-0 outline-none">
       <Card className="min-w-0">
         {!jobId ? (
           <p className="text-sm text-fg-subtle">
@@ -156,6 +168,7 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse }: { posts
         )}
         {jobError && <Alert>{jobError}</Alert>}
       </Card>
+      </div>
     </div>
   );
 }

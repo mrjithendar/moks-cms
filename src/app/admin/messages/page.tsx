@@ -1,8 +1,8 @@
 import { LocalTime } from "@/components/LocalTime";
 import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
-import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
-import { Button } from "@/components/ui/form";
+import { AdminHeader, StatusPill } from "@/components/admin/ui";
+import { Button, buttonClass } from "@/components/ui/form";
 import { adminActor } from "@/lib/admin";
 import { MESSAGE_VIEWS, viewTitle } from "@/lib/admin-views";
 import { inbox, updateMessage } from "@/lib/contact";
@@ -31,40 +31,46 @@ export default async function MessagesPage({ searchParams }: { searchParams: Fla
     <>
       <AdminHeader title={status === "all" ? "Messages" : `Messages · ${viewTitle(MESSAGE_VIEWS, status)}`} description="Contact-form messages and Hire me enquiries, stored in the database. Pick a filter under Messages in the menu." />
       <Flash ok={sp.ok} error={sp.error} />
-      <div className="space-y-4">
-        {rows.length === 0 && <p className="text-sm text-slate-500">No messages.</p>}
-        {rows.map((m) => (
-          <Card key={m.id}>
-            <details open={m.status === "new"}>
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-                <span className="flex flex-wrap items-center gap-2 font-semibold text-fg">
-                  {m.kind && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-text">{ENQUIRY_LABELS[m.kind as EnquiryKind] ?? m.kind}</span>}
-                  {m.subject}
-                </span>
-                <span className="flex items-center gap-2 text-sm text-slate-500"><StatusPill status={m.status} />{<LocalTime iso={m.createdAt.toISOString()} />}</span>
-              </summary>
-              <p className="mt-3 text-sm text-fg-muted">From {m.name} &lt;{m.email}&gt;</p>
-              {m.details && (m.details.company || m.details.budget || m.details.timeline) && (
-                <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fg-muted">
-                  {m.details.company && <div><dt className="inline font-semibold">Company: </dt><dd className="inline">{m.details.company}</dd></div>}
-                  {m.details.budget && <div><dt className="inline font-semibold">Budget: </dt><dd className="inline">{m.details.budget}</dd></div>}
-                  {m.details.timeline && <div><dt className="inline font-semibold">Timeline: </dt><dd className="inline">{m.details.timeline}</dd></div>}
-                </dl>
-              )}
-              <p className="mt-3 whitespace-pre-line break-words text-slate-800 dark:text-slate-200">{m.message}</p>
-              <ConfirmForm action={act} className="mt-4 flex flex-wrap gap-2">
-                <input type="hidden" name="id" value={m.id} />
-                <input type="hidden" name="back" value={status} />
-                <a href={`mailto:${m.email}?subject=${encodeURIComponent("Re: " + m.subject)}`} className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">Reply by email</a>
-                {m.status === "new" && <Button type="submit" name="action" value="read" variant="secondary">Mark read</Button>}
-                {m.status !== "new" && <Button type="submit" name="action" value="new" variant="secondary">Mark unread</Button>}
-                {m.status !== "archived" && <Button type="submit" name="action" value="archived" variant="secondary">Archive</Button>}
-                <Button type="submit" name="action" value="delete" variant="ghost" data-confirm="Delete this message for good?">Delete</Button>
-              </ConfirmForm>
-            </details>
-          </Card>
-        ))}
-      </div>
+      {/* One box, a divided row per message (UI plan phase 5, D-336), new ones open. */}
+      {rows.length === 0 ? (
+        <p className="text-sm text-fg-muted">No messages.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface shadow-sm">
+          {rows.map((m) => (
+            <li key={m.id}>
+              <details open={m.status === "new"} className="group">
+                <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 font-semibold text-fg [overflow-wrap:anywhere]">
+                    {m.kind && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-text">{ENQUIRY_LABELS[m.kind as EnquiryKind] ?? m.kind}</span>}
+                    {m.subject}
+                  </span>
+                  <span className="flex items-center gap-2 text-sm text-fg-muted"><StatusPill status={m.status} />{<LocalTime iso={m.createdAt.toISOString()} />}</span>
+                </summary>
+                <div className="px-4 pb-4">
+                  <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">From {m.name} &lt;{m.email}&gt;</p>
+                  {m.details && (m.details.company || m.details.budget || m.details.timeline) && (
+                    <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fg-muted">
+                      {m.details.company && <div><dt className="inline font-semibold">Company: </dt><dd className="inline">{m.details.company}</dd></div>}
+                      {m.details.budget && <div><dt className="inline font-semibold">Budget: </dt><dd className="inline">{m.details.budget}</dd></div>}
+                      {m.details.timeline && <div><dt className="inline font-semibold">Timeline: </dt><dd className="inline">{m.details.timeline}</dd></div>}
+                    </dl>
+                  )}
+                  <p className="mt-3 whitespace-pre-line break-words text-fg">{m.message}</p>
+                  <ConfirmForm action={act} className="mt-4 flex flex-wrap gap-2">
+                    <input type="hidden" name="id" value={m.id} />
+                    <input type="hidden" name="back" value={status} />
+                    <a href={`mailto:${m.email}?subject=${encodeURIComponent("Re: " + m.subject)}`} className={buttonClass()}>Reply by email</a>
+                    {m.status === "new" && <Button type="submit" name="action" value="read" variant="secondary">Mark read</Button>}
+                    {m.status !== "new" && <Button type="submit" name="action" value="new" variant="secondary">Mark unread</Button>}
+                    {m.status !== "archived" && <Button type="submit" name="action" value="archived" variant="secondary">Archive</Button>}
+                    <Button type="submit" name="action" value="delete" variant="ghost" data-confirm="Delete this message for good?">Delete</Button>
+                  </ConfirmForm>
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

@@ -14,7 +14,9 @@ const fmt = (v: number | null, f: SeriesChart["format"]) => (v === null || !Numb
 function Chart({ c, dates, hover, setHover, notes, compare }: { c: SeriesChart; dates: string[]; hover: number | null; setHover: (i: number | null) => void; notes: Map<number, string>; compare: boolean }) {
   const W = 640;
   const H = 150;
-  const pad = { l: 44, r: 10, t: 10, b: 22 };
+  // Axis labels are HTML beside and under the drawing (UI plan phase 5, D-336): SVG text shrank with the chart to
+  // about 6px on a phone; these stay 12px at every width.
+  const pad = { l: 4, r: 10, t: 10, b: 6 };
   const vals = [...c.cur, ...(compare && c.prev ? c.prev : [])].filter((v): v is number => v !== null && Number.isFinite(v));
   if (vals.length < 2) return <p className="text-sm text-fg-subtle">Not enough data for {c.label.toLowerCase()} yet.</p>;
   let min = Math.min(...vals);
@@ -54,6 +56,15 @@ function Chart({ c, dates, hover, setHover, notes, compare }: { c: SeriesChart; 
           {h !== null ? <>{dates[h]}: <strong className="text-fg">{fmt(c.cur[h] ?? null, c.format)}</strong>{compare && c.prev ? <> · prev {fmt(c.prev[h] ?? null, c.format)}</> : null}{notes.get(h) ? <> · <span className="text-violet-800 dark:text-violet-300">{notes.get(h)}</span></> : null}</> : <span className="text-xs text-fg-subtle">Hover or focus and use ← →</span>}
         </span>
       </figcaption>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5">
+      <div aria-hidden="true" className="relative min-w-8 text-right text-xs leading-none text-fg-muted tabular-nums">
+        {ticks.map((t, i) => (
+          <span key={i} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${(y(t) / H) * 100}%` }}>
+            {fmt(t, c.format)}
+          </span>
+        ))}
+        <span className="invisible block whitespace-nowrap">{ticks.map((t) => fmt(t, c.format)).reduce((a, b) => (b.length > a.length ? b : a), "")}</span>
+      </div>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full touch-pan-y text-accent outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -69,13 +80,8 @@ function Chart({ c, dates, hover, setHover, notes, compare }: { c: SeriesChart; 
         }}
       >
         {ticks.map((t, i) => (
-          <g key={i}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="stroke-line" strokeWidth="1" />
-            <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" className="fill-fg-subtle text-[10px]">{fmt(t, c.format)}</text>
-          </g>
+          <line key={i} x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="stroke-line" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         ))}
-        <text x={pad.l} y={H - 6} className="fill-fg-subtle text-[10px]">{dates[0]}</text>
-        <text x={W - pad.r} y={H - 6} textAnchor="end" className="fill-fg-subtle text-[10px]">{dates[n - 1]}</text>
         {[...notes.keys()].map((i) => (
           <g key={`a${i}`}>
             <line x1={x(i)} x2={x(i)} y1={pad.t} y2={H - pad.b} className="stroke-violet-500/60" strokeWidth="1" strokeDasharray="2 3" />
@@ -84,7 +90,7 @@ function Chart({ c, dates, hover, setHover, notes, compare }: { c: SeriesChart; 
         ))}
         {area && <path d={area} className="fill-current opacity-10" />}
         {compare && c.prev && <path d={path(c.prev)} fill="none" className="stroke-fg-subtle" strokeWidth="1.5" strokeDasharray="5 4" />}
-        <path d={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         {h !== null && (
           <g>
             <line x1={x(h)} x2={x(h)} y1={pad.t} y2={H - pad.b} className="stroke-fg-subtle" strokeWidth="1" />
@@ -92,6 +98,12 @@ function Chart({ c, dates, hover, setHover, notes, compare }: { c: SeriesChart; 
           </g>
         )}
       </svg>
+      <span aria-hidden="true" />
+      <div aria-hidden="true" className="mt-1 flex justify-between gap-2 text-xs text-fg-muted tabular-nums">
+        <span>{dates[0]}</span>
+        <span>{dates[n - 1]}</span>
+      </div>
+      </div>
     </figure>
   );
 }

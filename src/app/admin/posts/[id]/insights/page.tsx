@@ -2,6 +2,8 @@ import { LocalTime } from "@/components/LocalTime";
 import Link from "@/components/admin/AdminLink";
 import { notFound } from "next/navigation";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
+import { FoldSection } from "@/components/admin/FoldSection";
+import { StatStrip } from "@/components/admin/StatStrip";
 import { buttonClass } from "@/components/ui/form";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { TrendLine } from "@/components/seo/Charts";
@@ -38,12 +40,16 @@ export default async function ArticleSeoPage({ params, searchParams }: { params:
         description={<>SEO panel for <code>{a.path}</code> ({a.status}). Proposals never change the article: accepting one puts it into your editor working copy, and you save or publish from the editor as usual.</>}
         actions={<><Link href={`/admin/posts/${a.id}`} className={buttonClass("secondary", "sm")}>Open in editor</Link><ApiButton url={`/api/admin/seo/articles/${a.id}/optimize`} label="Generate proposals" variant="secondary" />{a.status === "published" && <ApiButton url="/api/admin/seo/drafts" body={{ articleId: a.id }} label="Draft with Claude" variant="primary" />}</>}
       />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="!p-4"><p className="text-sm text-fg-subtle">Clicks (GSC, 28 d)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{fmtInt(p.gsc?.clicks ?? null)}</p><p className="text-xs text-fg-subtle">{p.period.start} – {p.period.end}</p></Card>
-        <Card className="!p-4"><p className="text-sm text-fg-subtle">Impressions · position (GSC)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{fmtInt(p.gsc?.impressions ?? null)} · {fmtPos(p.gsc?.position ?? null)}</p></Card>
-        <Card className="!p-4"><p className="text-sm text-fg-subtle">Sessions (GA4, landing)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{fmtInt(p.ga4.sessions)}</p><p className="text-xs text-fg-subtle">{fmtInt(p.ga4.organic)} from organic search</p></Card>
-        <Card className="!p-4"><p className="text-sm text-fg-subtle">Engagement (GA4)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{fmtPct(p.ga4.engagementRate)}</p><p className="text-xs text-fg-subtle">{p.ga4.avgEngagementSeconds === null ? "—" : `${Math.round(p.ga4.avgEngagementSeconds)} s per session`}</p></Card>
-      </div>
+      {/* One strip of figures, then the long sections folded under their headings (UI plan phase 5, D-336). */}
+      <StatStrip
+        label="This post's figures"
+        items={[
+          { label: "Clicks (GSC, 28 d)", value: fmtInt(p.gsc?.clicks ?? null), hint: `${p.period.start} – ${p.period.end}` },
+          { label: "Impressions · position", value: <>{fmtInt(p.gsc?.impressions ?? null)} · {fmtPos(p.gsc?.position ?? null)}</>, hint: "Search Console" },
+          { label: "Sessions (GA4, landing)", value: fmtInt(p.ga4.sessions), hint: `${fmtInt(p.ga4.organic)} from organic search` },
+          { label: "Engagement (GA4)", value: fmtPct(p.ga4.engagementRate), hint: p.ga4.avgEngagementSeconds === null ? "—" : `${Math.round(p.ga4.avgEngagementSeconds)} s per session` },
+        ]}
+      />
       <Section title="Search engines" description="Submitting is a crawl hint, not an indexing guarantee. Google's state comes from the URL Inspection API (its last-known state, not live).">
         <Card>
           <ol className="grid gap-3 text-sm sm:grid-cols-3" aria-label="Submission timeline">
@@ -81,7 +87,7 @@ export default async function ArticleSeoPage({ params, searchParams }: { params:
         ) : <Empty>No open proposals. &ldquo;Generate proposals&rdquo; creates them from the audit, recommendations and (if enabled) the LLM.</Empty>}
       </Section>
       {decided.length > 0 && (
-        <Section title="Decided proposals">
+        <FoldSection title="Decided proposals" count={decided.length}>
           <Table head={<tr><th className={th}>Field</th><th className={th}>Proposed</th><th className={th}>Status</th><th className={th}>By</th><th className={th}></th></tr>}>
             {decided.map((o) => (
               <tr key={o.id}>
@@ -93,12 +99,12 @@ export default async function ArticleSeoPage({ params, searchParams }: { params:
               </tr>
             ))}
           </Table>
-        </Section>
+        </FoldSection>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Current metadata">
-          <Card>
+      <div className="grid gap-x-4 lg:grid-cols-2 lg:items-start">
+        <FoldSection title="Current metadata">
+          <div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
               <dt className="text-fg-subtle">Search title</dt><dd className="[overflow-wrap:anywhere]">{a.seoTitle || <em>{a.title} (title)</em>}</dd>
               <dt className="text-fg-subtle">Meta description</dt><dd className="[overflow-wrap:anywhere]">{a.seoDescription || <em>{a.description} (description)</em>}</dd>
@@ -106,54 +112,51 @@ export default async function ArticleSeoPage({ params, searchParams }: { params:
               <dt className="text-fg-subtle">Published · updated</dt><dd>{a.publishedAt?.slice(0, 10) ?? "—"} · {a.updatedAt?.slice(0, 10) ?? "—"}</dd>
               <dt className="text-fg-subtle">Indexing</dt><dd>{a.noindex ? "noindex" : "indexable"}{a.canonicalUrl ? ` · canonical ${a.canonicalUrl}` : ""}</dd>
             </dl>
-          </Card>
-        </Section>
-        <Section title="Structured data inputs" description="What the site's JSON-LD is built from: the article node (BlogPosting or NewsArticle), FAQPage from the FAQ block in the body, and the post's custom JSON-LD.">
-          <Card><ul className="space-y-1 text-sm">{p.structuredData.map((c) => <li key={c.check}><span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <span className={c.ok ? "" : "font-semibold text-danger"}>{c.check}</span><span className="sr-only">{c.ok ? " passes" : " fails"}</span></li>)}</ul></Card>
-        </Section>
+          </div>
+        </FoldSection>
+        <FoldSection title="Structured data inputs" description="What the site's JSON-LD is built from: the article node (BlogPosting or NewsArticle), FAQPage from the FAQ block in the body, and the post's custom JSON-LD.">
+          <ul className="space-y-1 text-sm">{p.structuredData.map((c) => <li key={c.check}><span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <span className={c.ok ? "" : "font-semibold text-danger"}>{c.check}</span><span className="sr-only">{c.ok ? " passes" : " fails"}</span></li>)}</ul>
+        </FoldSection>
       </div>
 
-      <Section title={`Audit findings (score ${Math.round(p.audit.score * 100)})`} description="Structure, accessibility, links, freshness, possibly outdated versions, intent. Word count and keyword density are not scored.">
+      <FoldSection title={`Audit findings (score ${Math.round(p.audit.score * 100)})`} count={p.audit.findings.length} description="Structure, accessibility, links, freshness, possibly outdated versions, intent. Word count and keyword density are not scored.">
         {p.audit.findings.length ? (
           <ul className="space-y-2">{p.audit.findings.map((f, i) => (
             <li key={i} className="flex gap-2 text-sm"><StatusPill status={f.severity === "error" ? "critical" : f.severity === "warning" ? "warning" : "info"} /><span>{f.message}{f.source && <> (<a className="underline" href={f.source} rel="noreferrer noopener" target="_blank">source</a>)</>}{Array.isArray(f.detail?.links) && <span className="block text-xs text-fg-subtle">{(f.detail!.links as string[]).join(", ")}</span>}{Array.isArray(f.detail?.images) && <span className="block text-xs text-fg-subtle">{(f.detail!.images as string[]).join(", ")}</span>}</span></li>
           ))}</ul>
         ) : <Empty>No findings.</Empty>}
-      </Section>
-      <Section id="issues" title="All located issues" description="Each issue with where it is. Line links jump to the body below and highlight the line.">
+      </FoldSection>
+      <FoldSection id="issues" open={Boolean(focusLine)} title="All located issues" description="Each issue with where it is. Line links jump to the body below and highlight the line.">
         {(() => {
           const issues = issuesFor("errors", p.audit, a.body).concat(issuesFor("warnings", p.audit, a.body), issuesFor("notices", p.audit, a.body));
           return issues.length ? (
             <ul className="space-y-2 text-sm">{issues.map((i, k) => <li key={k} className="flex flex-wrap items-start gap-2"><SeverityBadge severity={i.severity} /><span className="min-w-0 flex-1"><span className="font-medium text-fg">{i.check.replace(/_/g, " ")}</span> — {i.line ? <a className="underline" href={`?line=${i.line}#L${i.line}`}>{i.location}</a> : i.location}<span className="block text-xs text-fg-subtle">{i.fix}</span></span></li>)}</ul>
           ) : <Empty>No issues.</Empty>;
         })()}
-      </Section>
-      <Section id="body" title="Body (line numbers)" description="Read-only. The highlighted line is the one the issue refers to; edit it in the editor or with a draft.">
-        <details open={Boolean(focusLine)} className="rounded-xl border border-line bg-surface">
-          <summary className="cursor-pointer px-4 py-2 text-sm text-fg-muted">Show {a.body.split("\n").length} lines</summary>
-          <ol className="max-h-[32rem] overflow-auto border-t border-line py-2 font-mono text-xs leading-5">
+      </FoldSection>
+      <FoldSection id="body" open={Boolean(focusLine)} title="Body (line numbers)" count={a.body.split("\n").length} description="Read-only. The highlighted line is the one the issue refers to; edit it in the editor or with a draft.">
+          <ol className="-mx-4 -mb-4 max-h-[32rem] overflow-auto border-t border-line py-2 font-mono text-xs leading-5">
             {a.body.split("\n").map((l, i) => (
               <li key={i} id={`L${i + 1}`} className={`scroll-mt-24 whitespace-pre-wrap px-4 [overflow-wrap:anywhere] target:bg-amber-100 dark:target:bg-amber-500/20 ${focusLine === i + 1 ? "bg-amber-100 ring-2 ring-amber-400 dark:bg-amber-500/20" : ""}`}><span aria-hidden="true" className="mr-3 inline-block w-8 select-none text-right text-fg-subtle">{i + 1}</span>{l || " "}</li>
             ))}
           </ol>
-        </details>
-      </Section>
-      <Section title="Heading outline">
+      </FoldSection>
+      <FoldSection title="Heading outline" count={p.audit.headings.length}>
         {p.audit.headings.length ? <ol className="space-y-0.5 text-sm">{p.audit.headings.map((h, i) => <li key={i} style={{ paddingLeft: `${(h.level - 1) * 1}rem` }}><span className="text-fg-subtle">H{h.level}</span> {h.text}</li>)}</ol> : <Empty>No headings.</Empty>}
-      </Section>
-      <Section title="Ranking queries (GSC, 28 d)" description="Partial coverage: anonymised queries are not included.">
+      </FoldSection>
+      <FoldSection title="Ranking queries (GSC, 28 d)" count={p.queries.length} description="Partial coverage: anonymised queries are not included.">
         {p.queries.length ? (
           <Table head={<tr><th className={th}>Query</th><th className={th}>Clicks</th><th className={th}>Impr.</th><th className={th}>CTR</th><th className={th}>Pos.</th></tr>}>
             {p.queries.map((q) => <tr key={q.query}><td className={`${td} min-w-48 [overflow-wrap:anywhere]`}>{q.query}</td><td className={`${td} tabular-nums`}>{fmtInt(q.clicks)}</td><td className={`${td} tabular-nums`}>{fmtInt(q.impressions)}</td><td className={`${td} tabular-nums`}>{fmtPct(q.ctr)}</td><td className={`${td} tabular-nums`}>{fmtPos(q.position)}</td></tr>)}
           </Table>
         ) : <Empty>No query data for this URL yet.</Empty>}
-      </Section>
-      <Section title="Internal link suggestions">
+      </FoldSection>
+      <FoldSection title="Internal link suggestions" count={p.links.length}>
         {p.links.length ? <ul className="space-y-1 text-sm">{p.links.map((l) => <li key={l.id}><strong>{l.title}</strong> <code className="text-xs">{l.path}</code> <span className="text-fg-subtle">— {l.reason}</span></li>)}</ul> : <Empty>None.</Empty>}
-      </Section>
-      <Section title="Recommendations for this article">
+      </FoldSection>
+      <FoldSection title="Recommendations for this article" count={p.recommendations.length}>
         {p.recommendations.length ? <ul className="space-y-2 text-sm">{p.recommendations.map((r) => <li key={r.id}><StatusPill status={r.reviewStatus} /> <strong>{r.category.replace(/_/g, " ")}</strong> ({r.priorityBand}): {r.problem}{r.aiExplanation && <span className="mt-1 block text-xs text-fg-subtle">AI explanation (verify): {r.aiExplanation}</span>}</li>)}</ul> : <Empty>None. See Recommendations → Generate now.</Empty>}
-      </Section>
+      </FoldSection>
     </>
   );
 }

@@ -157,7 +157,7 @@ describe("the split pages show their own parts (D-318)", () => {
     const main = await render("links", { sort: "words" });
     expect(main).toContain("Published articles");
     expect(main).toContain("Link graph");
-    expect(main).toContain('href="?sort=outbound"');
+    expect(main).toContain('<option value="outbound">Most outbound</option>'); // sort is a drop-down since D-336
     for (const part of ["Broken links (", "Keyword links (", "Pending link suggestions", ">Orphans (0)<", "Over-linked (", "Check links now"]) expect(main, part).not.toContain(part);
 
     const broken = await render("links/broken");
