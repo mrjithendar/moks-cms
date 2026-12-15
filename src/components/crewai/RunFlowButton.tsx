@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Dialog } from "@/components/admin/Dialog";
+import { useId, useRef, useState } from "react";
+import { InlinePanel } from "@/components/admin/InlinePanel";
 import { Button } from "@/components/ui/form";
 import type { JsonSchema } from "@/lib/seo-agent/client";
 import { ParamsForm } from "./ParamsForm";
@@ -12,7 +12,7 @@ const message = (d: ApiError) => [d.error ?? "Something went wrong.", ...(d.issu
 
 /**
  * "Run with parameters" (Jenkins' Build with Parameters): a form built from the flow's input model, or the inputs as
- * JSON; Start run posts to /api/admin/crewai/flows/{name} and opens the new run. `blocked` explains why this flow is
+ * JSON, opened in place under the button (a dialog until D-332); Start run posts to /api/admin/crewai/flows/{name} and opens the new run. `blocked` explains why this flow is
  * not started from here; `schema` is null while the agent is off.
  */
 export function RunFlowButton({ flow, label, schema, initial = {}, blocked = null, size = "sm", variant = "secondary" }: { flow: string; label: string; schema: JsonSchema | null; initial?: Record<string, unknown>; blocked?: string | null; size?: "sm" | "md"; variant?: "primary" | "secondary" }) {
@@ -23,6 +23,12 @@ export function RunFlowButton({ flow, label, schema, initial = {}, blocked = nul
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const panelId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    opener.current?.focus();
+  };
 
   const start = async () => {
     let body = inputs;
@@ -57,12 +63,13 @@ export function RunFlowButton({ flow, label, schema, initial = {}, blocked = nul
   const disabled = Boolean(blocked) || !schema;
   return (
     <>
-      <Button type="button" size={size} variant={variant} disabled={disabled} title={blocked ?? (schema ? undefined : "The SEO agent is off: its flows cannot be started.")} onClick={() => { setError(null); setOpen(true); }}>
+      <Button ref={opener} type="button" size={size} variant={variant} disabled={disabled} aria-expanded={open} aria-controls={open ? panelId : undefined} title={blocked ?? (schema ? undefined : "The SEO agent is off: its flows cannot be started.")} onClick={() => { setError(null); setOpen((o) => !o); }}>
         Run with parameters
       </Button>
-      <Dialog
+      <InlinePanel
+        id={panelId}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         title={`Run ${label}`}
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -87,7 +94,7 @@ export function RunFlowButton({ flow, label, schema, initial = {}, blocked = nul
               {asJson ? "Edit as a form" : "Edit as JSON"}
             </Button>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Close</Button>
+              <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
               <Button type="button" loading={busy} onClick={() => void start()}>Start run</Button>
             </div>
           </div>
@@ -105,7 +112,7 @@ export function RunFlowButton({ flow, label, schema, initial = {}, blocked = nul
           <ParamsForm schema={schema} value={inputs} onChange={setInputs} idPrefix={`run-${flow}`} />
         ) : null}
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
-      </Dialog>
+      </InlinePanel>
     </>
   );
 }

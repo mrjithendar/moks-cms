@@ -4,18 +4,11 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Admin redesign (owner's spec, approved 15 Dec 2026): "No horizontal tabs anywhere in Admin. No tabbed menus."
- * Expandable sections, dropdown filters and dialogs take their place. The tabs below were drawn before the redesign;
- * each goes when its page is redone, and is then taken off this list. No other admin page or component may add a tab
+ * Expandable sections, dropdown filters, a select or one toggle take their place. The last tabs drawn before the
+ * redesign (Appearance's menus, the editor's Visual/Markdown switch, a run transcript's parts, a content flow's
+ * settings, the SEO agent settings' areas) went in D-332, so no admin page or component may draw a tab
  * (role="tab" or role="tablist").
  */
-const BEFORE_THE_REDESIGN: Record<string, string> = {
-  "src/app/admin/appearance/menus.tsx": "Appearance: the menus being edited",
-  "src/components/admin/editor/BlockEditor.tsx": "post and page editor: visual or source editing mode",
-  "src/components/crewai/LogViewer.tsx": "a run's transcript parts",
-  "src/components/news/JobEditor.tsx": "content flow settings",
-  "src/components/seo/SettingsForm.tsx": "SEO agent settings sections",
-};
-
 /** Not admin: the public Python practice pages (src/app/python-practice). */
 const NOT_ADMIN = new Set(["src/components/practice/Workspace.tsx"]);
 
@@ -31,8 +24,8 @@ describe("admin tabs", () => {
     .map((f) => path.relative(ROOT, f).split(path.sep).join("/"))
     .filter((f) => !NOT_ADMIN.has(f));
 
-  it("are not added anywhere new (use expandable sections, a dropdown filter or a dialog)", () => {
-    expect(withTabs.filter((f) => !(f in BEFORE_THE_REDESIGN))).toEqual([]);
+  it("are drawn nowhere (use expandable sections, a dropdown filter, a select or one toggle)", () => {
+    expect(withTabs).toEqual([]);
   });
 
   it("finds the tab pattern", () => {

@@ -37,19 +37,18 @@ export function NavigationPanel({ ctx }: { ctx: Ctx }) {
     <>
       <Panel title="Menus" description="Create menus, then choose which one the header shows. Footer columns pick menus in the Footer section.">
         <Choice path="navigation.headerMenu" label="Header menu" options={nav.menus.map((m) => ({ value: m.id, label: m.name }))} />
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Menus">
-          {nav.menus.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="tab"
-              aria-selected={m.id === menu?.id}
-              onClick={() => setSelected(m.id)}
-              className={`min-h-9 rounded-lg border px-3 text-sm font-medium ${m.id === menu?.id ? "border-accent bg-accent-soft text-accent-text" : "border-line text-fg-muted hover:text-fg"}`}
-            >
-              {m.name}
-            </button>
-          ))}
+        {/* The menu being edited: one select, not tabs (no tabs in Admin, D-332). */}
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid min-w-0 flex-1 gap-1 text-sm font-medium text-fg sm:max-w-xs">
+            Menu to edit
+            <select value={menu?.id ?? ""} onChange={(e) => setSelected(e.target.value)} className={inputClass}>
+              {nav.menus.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
           {nav.menus.length < 8 && (
             <Button
               type="button"

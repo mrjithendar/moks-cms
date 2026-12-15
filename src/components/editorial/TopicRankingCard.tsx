@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
-import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input } from "@/components/ui/form";
 import { ALL_VALID_TOPICS, TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "@/lib/editorial/ranking-policy";
 
 export type RankedRow = { id: string; title: string; status: string; validationStatus: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
@@ -143,9 +144,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
             ) : null}
           </Alert>
         )}
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save topic ranking"}
-        </Button>
+        <SaveBar label={busy ? "Saving…" : "Save topic ranking"} what="topic ranking" busy={busy} />
       </form>
 
       <Card>

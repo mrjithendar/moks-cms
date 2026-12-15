@@ -698,14 +698,12 @@ export function BlockEditor({
       )}
       <div className="rounded-xl border border-line bg-surface">
         <div className="z-10 flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-2 py-1.5 transition-[top] duration-200 motion-reduce:transition-none sm:sticky sm:top-[calc(var(--spacing-chrome)+var(--editor-bar,3.8rem))] [[data-editor-focus]_&]:sm:top-[var(--editor-bar,3.8rem)]">
-          <div role="tablist" aria-label="Editing mode" className="flex shrink-0 rounded-lg bg-surface-sunken p-0.5">
-            {(["visual", "source"] as const).map((m) => (
-              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => switchTo(m)}
-                className={`rounded-md px-3 py-1.5 text-sm font-semibold ${mode === m ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg"}`}>
-                {m === "visual" ? "Visual" : "Markdown"}
-              </button>
-            ))}
-          </div>
+          {/* One toggle between the two editing modes, not tabs (no tabs in Admin, D-332). */}
+          <button type="button" aria-pressed={mode === "source"} onClick={() => switchTo(mode === "visual" ? "source" : "visual")}
+            title={mode === "visual" ? "Edit the Markdown source" : "Back to the visual editor (press again)"}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-line bg-surface-sunken px-3 text-sm font-semibold text-fg-muted hover:text-fg aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text">
+            Markdown
+          </button>
           <div className="min-w-0 flex-1">
             {mode === "visual" && editor && <Toolbar editor={editor} onInsert={() => setInserter(true)} onLink={setLink} onImage={() => setPicker(true)} onImageAlt={setImageAlt}
               ai={generate && { image: generate, infographic: generate.infographic, onOpen: openAiMenu }} />}

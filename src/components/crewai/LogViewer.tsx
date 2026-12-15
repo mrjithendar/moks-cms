@@ -106,13 +106,15 @@ function TranscriptPanel({ id }: { id: number }) {
         <span>{c.model}</span>
         <span>{c.inputTokens.toLocaleString("en")} in · {c.outputTokens.toLocaleString("en")} out · {formatUsd(c.costUsd)} · {formatDuration(c.latencyMs)}</span>
         {c.outcome !== "ok" && <span className="rounded bg-danger-soft px-1.5 text-danger">{c.outcome}</span>}
-        <span className="ml-auto inline-flex rounded-md border border-line p-0.5" role="tablist" aria-label="Transcript part">
-          {(["response", "prompt", "system"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded px-2 py-0.5 ${tab === t ? "bg-surface-sunken font-semibold text-fg" : ""}`}>
-              {t === "response" ? "Answer" : t === "prompt" ? "Prompt" : "System"}
-            </button>
-          ))}
-        </span>
+        {/* Which part of the call to show: one select, not tabs (no tabs in Admin, D-332). */}
+        <label className="ml-auto inline-flex items-center gap-1.5">
+          <span>Show</span>
+          <select value={tab} onChange={(e) => setTab(e.target.value as typeof tab)} className="min-h-8 rounded-md border border-line bg-surface px-1.5 text-xs text-fg">
+            <option value="response">Answer</option>
+            <option value="prompt">Prompt</option>
+            <option value="system">System</option>
+          </select>
+        </label>
         <button type="button" className="rounded border border-line px-2 py-0.5 hover:bg-surface-muted" onClick={() => void navigator.clipboard?.writeText(text ?? "")}>Copy</button>
       </div>
       <pre className="max-h-96 overflow-auto whitespace-pre-wrap p-3 font-mono text-xs leading-5 text-fg [overflow-wrap:anywhere]">{text || "—"}</pre>

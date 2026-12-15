@@ -1,3 +1,4 @@
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
@@ -42,12 +43,18 @@ export default async function BacklinksPage() {
     <>
       <AdminHeader
         title="Backlinks"
-        description="Sites linking to this one, from DataForSEO's link index (weekly snapshot). It is DataForSEO's crawl, not Google's: counts differ from Search Console's Links report."
+        description="Sites linking to this one, from a weekly DataForSEO snapshot."
+        about={
+          <>
+            <p>It is DataForSEO&apos;s crawl, not Google&apos;s: counts differ from Search Console&apos;s Links report.</p>
+            <p>Backlinks need DataForSEO credentials (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), DataForSEO switched on and Backlinks enabled in Settings → Integrations → DataForSEO, and an active Backlinks API subscription at DataForSEO. Take a snapshot now buys one at once (about $0.07).</p>
+          </>
+        }
         actions={on ? <ApiButton url="/api/admin/seo/dataforseo/run" body={{ job: "backlinks" }} label="Take a snapshot now" confirm={`Buy a backlink snapshot (about $0.07)? Spend so far this month: $${dfs.spentUsd.toFixed(2)} of $${dfs.budgetUsd}.`} /> : undefined}
       />
       {!on && (
         <Card className="mb-4 !p-4 text-sm text-fg-muted">
-          Backlinks are off. They need DataForSEO credentials (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), DataForSEO switched on and <strong>Backlinks</strong> enabled in Settings → Integrations → DataForSEO, and an active Backlinks API subscription at DataForSEO.
+          Backlinks are off: switch them on in <Link className="link" href="/admin/settings/integrations?section=dataforseo">Settings → Integrations → DataForSEO</Link> (How this works, above, lists what they need).
         </Card>
       )}
       {o ? (

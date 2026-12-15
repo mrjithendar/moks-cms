@@ -29,7 +29,8 @@ export default async function CrewaiFlowsPage({ searchParams }: { searchParams?:
     <>
       <AdminHeader
         title="Flows"
-        description="Every flow: what it runs, when, and its last runs. Open one to edit its steps, settings and schedule, test it or start it; duplicate any flow to build a new one around it."
+        description="Every flow: what it runs, when, and how its last runs went."
+        about="Open a flow to edit its steps, settings and schedule, test it or start it with Run with parameters. Duplicate any flow to build a new one around it. Executions lists every run; Schedules says when each flow starts."
         actions={
           <>
             <Link href="/admin/crewai/runs" className={buttonClass("ghost")}>Executions</Link>

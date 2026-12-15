@@ -1,4 +1,3 @@
-import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { FlowSchedules } from "@/components/crewai/FlowSchedules";
 
@@ -14,10 +13,8 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
   const schedules = await FlowSchedules({ flow });
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-sm text-fg-muted">
-        <Link href="/admin/crewai/flows" className="hover:underline">Flows</Link>
-      </nav>
       <AdminHeader
+        breadcrumbs={[{ href: "/admin/crewai/flows", label: "Flows" }]}
         title="Schedules"
         description="When the built-in flows and your custom flows run: Search Console and GA4 syncs, audits, reports, the ML models, content flow housekeeping. One dispatcher checks these and the content flows every minute and starts what is due. Times are a cron expression in a time zone; a content flow's own time is set in that flow."
       />

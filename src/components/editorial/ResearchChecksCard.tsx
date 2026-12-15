@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input } from "@/components/ui/form";
 import { RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, WEB_SEARCHES_MAX, type ResearchSettings } from "@/lib/editorial/research-policy";
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -105,9 +106,7 @@ export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save research checks"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : "Save research checks"} what="research checks" busy={busy} />
     </form>
   );
 }

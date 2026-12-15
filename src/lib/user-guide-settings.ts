@@ -150,7 +150,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
     id: "appearance-navigation",
     title: "Navigation",
     rows: [
-      r("Menus", "Up to 8 menus; choose which one is the header menu (1–8 top-level items)."),
+      r("Menus", "Up to 8 menus, chosen from the Menu to edit select; choose which one is the header menu (1–8 top-level items)."),
       r("Menu items", "Link to pages, topics, sections, authors or https URLs; one level of sub-items; reorder with arrow buttons or drag-and-drop; indent/outdent; open in a new tab."),
       r("Previews", "Desktop and phone previews of the header menu."),
     ],

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input } from "@/components/ui/form";
 import { STUCK_AFTER_HOURS_MAX, STUCK_AFTER_HOURS_MIN, type StuckSettings } from "@/lib/editorial/stuck-policy";
 
 /**
@@ -71,9 +72,7 @@ export function StuckAlertsCard({ initial, recipients }: { initial: StuckSetting
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save stuck items"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : "Save stuck items"} what="stuck items" busy={busy} />
     </form>
   );
 }
