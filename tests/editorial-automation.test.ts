@@ -368,6 +368,7 @@ describe("editorial pipeline", () => {
     expect(await orch.draftIfScheduled(id, ADMIN)).toBeNull();
     await pipeline.editorialTick(NOW);
     expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(0);
+    await db.execute(sql`update setting set updated_at = now() - interval '1 minute' where key = 'editorial_due_drafts_round'`); // the next worker round
     await pipeline.editorialTick(at("2027-06-19T04:30:00Z")); // 10:00 IST the day before
     expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(1);
     expect((await state(id)).pipeline_state).toBe("article_research");

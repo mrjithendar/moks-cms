@@ -363,6 +363,9 @@ describe("stuck-item alerts", () => {
     return id;
   };
 
+  /** As if the next worker round had come (the round is claimed for 25 seconds). */
+  const nextStuckRound = () => db.execute(sql`update setting set updated_at = now() - interval '1 minute' where key = 'editorial_stuck_alerts_sent'`);
+
   it("is off by default: nothing is listed or emailed", async () => {
     await add("research_failed", 100, "Research insufficient: 1 independent source(s).");
     expect(await stuck.getStuckSettings()).toEqual({ afterHours: null, email: false });
@@ -391,7 +394,20 @@ describe("stuck-item alerts", () => {
     await stuck.saveStuckSettings({ email: true }, "admin");
     expect(await stuck.stuckAlertTick(NOW, { send })).toEqual({ sent: 2 });
     expect(sent[0]).toContain("2 stuck items");
+    await nextStuckRound();
     expect(await stuck.stuckAlertTick(NOW, { send })).toEqual({ sent: 0 }); // once per item
+  });
+
+  it("checks once per round across replicas, and a failed email is sent on a later round (Phase 02, G-RUN-6)", async () => {
+    await add("research_failed", 30, "Research insufficient: 1 independent source(s).");
+    await stuck.saveStuckSettings({ afterHours: 24, email: true }, "admin");
+    const sent: string[] = [];
+    expect(await stuck.stuckAlertTick(NOW, { send: async () => false })).toEqual({ sent: 0 });
+    // A second worker pod in the same round does nothing, so the alert is never sent twice.
+    expect(await stuck.stuckAlertTick(NOW, { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 0 });
+    expect(sent).toEqual([]);
+    await nextStuckRound();
+    expect(await stuck.stuckAlertTick(NOW, { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 1 });
   });
 
   it("refuses a threshold outside 1–720 hours", async () => {

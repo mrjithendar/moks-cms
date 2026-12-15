@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
+import { claimRound } from "../tick-claim";
 import { FAILED_STATES, STATE_LABELS, type PipelineState } from "./pipeline";
 import { DEFAULT_STUCK_SETTINGS, stuckSettingsSchema, type StuckSettings } from "./stuck-policy";
 
@@ -12,6 +13,8 @@ import { DEFAULT_STUCK_SETTINGS, stuckSettingsSchema, type StuckSettings } from 
  */
 export const STUCK_SETTINGS_KEY = "editorial_stuck_alerts";
 const SENT_KEY = "editorial_stuck_alerts_sent";
+/** Seconds between two stuck-item checks across replicas (the worker loop runs every 30 s). */
+const STUCK_ROUND_SECONDS = 25;
 
 export { DEFAULT_STUCK_SETTINGS, STUCK_AFTER_HOURS_MAX, STUCK_AFTER_HOURS_MIN, stuckSettingsSchema, type StuckSettings } from "./stuck-policy";
 
@@ -112,9 +115,13 @@ export async function stuckAlertTick(now = new Date(), deps: { db?: Db; send?: (
   const db = deps.db ?? (await getDb());
   const settings = await getStuckSettings(db);
   if (settings.afterHours === null || !settings.email) return { sent: 0 };
+  // Phase 02 (G-RUN-6): one replica per round, so two worker pods never send the same alert twice. The round is
+  // claimed on the row that keeps the alerted keys, which the claim returns.
+  const claimed = await claimRound(db, SENT_KEY, STUCK_ROUND_SECONDS);
+  if (claimed === null) return { sent: 0 };
   const items = await stuckItems(settings, now, db, 200);
-  const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, SENT_KEY));
-  const sent = new Set<string>(Array.isArray((row?.value as { keys?: unknown } | undefined)?.keys) ? ((row!.value as { keys: string[] }).keys) : []);
+  const stored = (claimed as { keys?: unknown }).keys;
+  const sent = new Set<string>(Array.isArray(stored) ? (stored as string[]) : []);
   const fresh = items.filter((i) => !sent.has(alertKey(i)));
   if (!fresh.length) return { sent: 0 };
   const { siteUrl } = await import("@/config/site");
