@@ -142,13 +142,13 @@ describe("the planner (2026-12-15)", () => {
     expect(html).toContain('aria-label="Wed 16 Dec, today"');
     expect(html).toContain('aria-label="Thu 17 Dec, 2 items"');
     expect(html).toMatch(/aria-label="Sat 19 Dec"[^>]*class="[^"]*bg-surface-muted/);
-    // Earliest first; only the movable one has Move; an empty future day has a hint, and + on today and later.
+    // Earliest first; only the movable one has Move; an empty future day has a hint; no day has a "+" (D-330).
     expect(html.indexOf("Item c:early")).toBeLessThan(html.indexOf("Item c:late"));
     expect(html).toContain('aria-label="Move “Item c:late” to another day"');
     expect(html).not.toContain('aria-label="Move “Item c:early” to another day"');
     expect(html).toContain("Nothing planned");
-    expect(html).toContain('aria-label="Add a topic on 2026-12-16"');
-    expect(html).not.toContain('aria-label="Add a topic on 2026-12-15"');
+    expect(html).not.toContain("Add a topic on");
+    expect(html).toMatch(/whitespace-nowrap[^"]*"[^>]*>Today</);
     expect(html).toContain("border-l-info");
   });
 });

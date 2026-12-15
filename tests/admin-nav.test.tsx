@@ -23,7 +23,7 @@ const ITEMS: NavItem[] = [
   { href: "/admin", label: "Dashboard", section: "Overview" },
   { href: "/admin/user-manual", label: "User manual", section: "Overview" },
   { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
-  { href: "/admin/calendar/planner", label: "Calendar planner", section: "Editorial" },
+  { href: "/admin/calendar/planner", label: "Calendar plan", section: "Editorial" },
   { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
   { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial" },
   { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
@@ -115,7 +115,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Settings", "Sources"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Plan", "Discovery", "Review", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Settings", "Sources"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Python practice", "Settings", "Integrations"]);
@@ -143,7 +143,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     }
     // The Calendar's sub-pages (D-315).
     expect(MENU_PLACES.filter(([, p]) => p.parent === "/admin/calendar").map(([href, p]) => [href, p.title])).toEqual([
-      ["/admin/calendar/planner", "Planner"],
+      ["/admin/calendar/planner", "Plan"],
       ["/admin/calendar/discovery", "Discovery"],
       ["/admin/review", "Review"],
       ["/admin/calendar/results", "Results"],

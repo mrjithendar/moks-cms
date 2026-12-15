@@ -102,7 +102,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
 
   // The Calendar (the content list) and its sub-pages, drawn under it (D-315).
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
-  ["/admin/calendar/planner", { group: "editorial", title: "Planner", parent: "/admin/calendar" }],
+  ["/admin/calendar/planner", { group: "editorial", title: "Plan", parent: "/admin/calendar" }],
   ["/admin/calendar/discovery", { group: "editorial", title: "Discovery", parent: "/admin/calendar" }],
   ["/admin/review", { group: "editorial", title: "Review", parent: "/admin/calendar" }],
   ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],

@@ -68,8 +68,8 @@ const SEGMENT = "inline-flex min-h-9 items-center justify-center px-3 text-sm fo
  * Calendar → the weekly planner (D-305): a week (or a month) of dated items, today marked, with their time and status.
  * Dragging an item to another day changes its date only (POST …/date), never schedules or drafts it; an item whose post
  * is scheduled or live does not move here (Reschedule, in its details). Without a mouse (keyboard, phone), an item's
- * Move button picks the new day from a date field and does the same. "+" on a day opens Add Topic with that date. On a
- * phone the days stack as an agenda. Week or month is kept in this browser. Since D-315 it is a page of its own
+ * Move button picks the new day from a date field and does the same. Topics are added on the Calendar page, so a day has
+ * no "+" (D-330). On a phone the days stack as an agenda. Week or month is kept in this browser. Since D-315 it is a page of its own
  * (Calendar → Planner), so it no longer collapses.
  *
  * Layout (2026-12-15): one toolbar (the range's title; Previous, Today, Next; Go to; Week | Month as one toggle), the
@@ -164,12 +164,6 @@ export function WeeklyPlanner({
     if (item) void move(item, date);
   };
 
-  const addOn = (date: string) => {
-    const panel = document.getElementById("add-item") as HTMLDetailsElement | null;
-    if (panel) panel.open = true;
-    window.dispatchEvent(new CustomEvent("calendar:prefill-date", { detail: { date } }));
-  };
-
   const setView = (v: "week" | "month") => {
     if (v === view) return;
     writePref({ view: v });
@@ -254,8 +248,7 @@ export function WeeklyPlanner({
         <ol className={`mt-3 grid grid-cols-1 gap-2 md:grid-cols-7 ${month ? "md:mt-1" : ""}`}>
           {days.map((d) => {
             const mine = byDay.get(d.date) ?? [];
-            const canAdd = d.date >= today;
-            const tone = d.today ? "border-accent bg-accent-soft/40 ring-1 ring-accent" : d.weekend ? "border-line bg-surface-muted" : "border-line bg-surface";
+            const tone = d.today ? "border-accent bg-accent-soft/30" : d.weekend ? "border-line bg-surface-muted" : "border-line bg-surface";
             return (
               <li
                 key={d.date}
@@ -268,29 +261,19 @@ export function WeeklyPlanner({
                 }}
                 onDragLeave={() => setOver((o) => (o === d.date ? null : o))}
                 onDrop={(e) => onDrop(e, d.date)}
-                className={`flex min-w-0 flex-col rounded-lg border p-2 transition-shadow ${tone} ${over === d.date ? "ring-2 ring-accent" : ""} ${d.outside ? "opacity-55" : ""} ${month ? "md:min-h-28" : "md:min-h-44"} ${month && !mine.length ? "hidden md:flex" : ""}`}
+                className={`flex min-w-0 flex-col rounded-xl border p-2 transition-shadow ${tone} ${over === d.date ? "ring-2 ring-accent" : ""} ${d.outside ? "opacity-55" : ""} ${month ? "md:min-h-28" : "md:min-h-44"} ${month && !mine.length ? "hidden md:flex" : ""}`}
               >
-                <div className="flex items-center gap-1.5">
-                  <span className={`text-xs font-semibold ${d.today ? "text-accent-text" : d.past ? "text-fg-subtle" : "text-fg-muted"}`}>
+                {/* D-330: one tidy line per day: the date, a "Today" label that never wraps, and the day's count. */}
+                <div className="flex min-w-0 items-center gap-1.5 border-b border-line/70 pb-1.5">
+                  <span className={`whitespace-nowrap text-xs font-semibold ${d.today ? "text-accent-text" : d.past ? "text-fg-subtle" : "text-fg-muted"}`}>
                     <span className={month ? "md:hidden" : ""}>{d.weekday} </span>
                     {d.day}
                   </span>
-                  {d.today && <span className="rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-on-accent">Today</span>}
+                  {d.today && <span className="whitespace-nowrap rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold leading-4 text-on-accent">Today</span>}
                   {mine.length > 0 && (
-                    <span className="rounded-full bg-surface-sunken px-1.5 py-px text-[11px] font-semibold tabular-nums text-fg-muted" aria-hidden="true">
+                    <span className="ml-auto whitespace-nowrap rounded-full bg-surface-sunken px-1.5 py-px text-[11px] font-semibold tabular-nums text-fg-muted" aria-hidden="true">
                       {mine.length}
                     </span>
-                  )}
-                  {canAdd && (
-                    <button
-                      type="button"
-                      className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-base leading-none text-fg-muted hover:bg-surface-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-                      aria-label={`Add a topic on ${d.date}`}
-                      title="Add a topic on this day"
-                      onClick={() => addOn(d.date)}
-                    >
-                      +
-                    </button>
                   )}
                 </div>
                 {mine.length > 0 ? (

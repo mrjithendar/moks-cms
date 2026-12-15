@@ -53,7 +53,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     ...(isAdmin
       ? [
           { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
-          { href: "/admin/calendar/planner", label: "Calendar planner", section: "Editorial" },
+          { href: "/admin/calendar/planner", label: "Calendar plan", section: "Editorial" },
           { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
           { href: "/admin/review", label: "Review", badge: review, section: "Editorial" },
           { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },

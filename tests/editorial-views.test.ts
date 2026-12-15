@@ -207,8 +207,8 @@ describe("calendar filters and workspace navigation", () => {
   it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306, D-315)", async () => {
     const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
     const none = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({}) }));
-    expect(none).toMatch(/<h1[^>]*>Planner<\/h1>/);
-    expect(none).toContain('<details id="add-item"'); // + on a day opens Add Topic here
+    expect(none).toMatch(/<h1[^>]*>Plan<\/h1>/);
+    expect(none).not.toContain('id="add-item"'); // D-330: topics are added on the Calendar page, not on Plan
     expect(none).not.toContain("Hide planner");
     expect(none).toContain('href="/admin/settings/integrations?section=calendars"');
     expect(none).toContain("No calendar is connected");

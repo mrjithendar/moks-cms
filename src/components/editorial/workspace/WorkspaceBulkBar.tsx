@@ -26,6 +26,49 @@ const LABEL: Record<BulkAction, string> = {
  * PATCH, a retry to the failed step's own route, archive to the topic's archive (published topics only). It asks first
  * with the count and shows each item's result.
  */
+/** Reads the row checkboxes of the list with this id, and keeps up with every change to them. */
+function useRowBoxes(listId: string) {
+  const [boxes, setBoxes] = useState<HTMLInputElement[]>([]);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const list = document.getElementById(listId);
+    if (!list) return;
+    const read = () => {
+      setBoxes([...list.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-key]')]);
+      setTick((t) => t + 1);
+    };
+    read();
+    list.addEventListener("change", read);
+    return () => list.removeEventListener("change", read);
+  }, [listId]);
+  return boxes;
+}
+
+/**
+ * The list's select-all box, in the first cell of the table's header row, before Title (D-330; the owner, Dec 15:
+ * "select should be before title"). It ticks or clears every row on this page.
+ */
+export function WorkspaceSelectAll({ listId }: { listId: string }) {
+  const boxes = useRowBoxes(listId);
+  const ticked = boxes.filter((b) => b.checked).length;
+  const selectAll = (on: boolean) => {
+    boxes.forEach((b) => (b.checked = on));
+    document.getElementById(listId)?.dispatchEvent(new Event("change"));
+  };
+  return (
+    <input
+      type="checkbox"
+      className="align-middle"
+      checked={boxes.length > 0 && ticked === boxes.length}
+      ref={(el) => {
+        if (el) el.indeterminate = ticked > 0 && ticked < boxes.length;
+      }}
+      onChange={(e) => selectAll(e.target.checked)}
+      aria-label="Select every row on this page"
+    />
+  );
+}
+
 export function WorkspaceBulkBar({ listId, categories, authors }: { listId: string; categories: Option[]; authors: Option[] }) {
   const router = useRouter();
   const [picked, setPicked] = useState<Picked[]>([]);
@@ -61,13 +104,8 @@ export function WorkspaceBulkBar({ listId, categories, authors }: { listId: stri
     return () => list.removeEventListener("change", read);
   }, [listId]);
 
-  const selectAll = (on: boolean) => {
-    const list = document.getElementById(listId);
-    list?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-key]').forEach((b) => (b.checked = on));
-    list?.dispatchEvent(new Event("change"));
-  };
-
-  if (!total) return null;
+  // D-330: the bar shows only while rows are ticked or a result is on screen; select-all sits in the table's header.
+  if (!total || (!picked.length && !summary && !results.length)) return null;
 
   const needsValue = action === "category" || action === "author";
   const options = action === "category" ? categories : authors;
@@ -116,12 +154,9 @@ export function WorkspaceBulkBar({ listId, categories, authors }: { listId: stri
   const select = "min-h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-fg";
   const href = summary?.match(/(\/admin\/crewai\/runs[^\s]*)$/)?.[1];
   return (
-    <div className="mb-3 rounded-lg border border-line bg-surface-muted px-3 py-2" role="region" aria-label="Bulk actions">
+    <div className="border-b border-line bg-surface-muted px-3 py-2" role="region" aria-label="Bulk actions">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label className="flex items-center gap-1.5 font-medium text-fg">
-          <input type="checkbox" checked={picked.length > 0 && picked.length === total} onChange={(e) => selectAll(e.target.checked)} aria-label="Select every row on this page" />
-          {picked.length ? `${picked.length} selected` : "Select all"}
-        </label>
+        {picked.length > 0 && <span className="font-medium text-fg">{picked.length} selected</span>}
         {picked.length > 0 && (
           <>
             <select className={select} value={action} onChange={(e) => (setAction(e.target.value as BulkAction), setValue(""))} aria-label="Bulk action">

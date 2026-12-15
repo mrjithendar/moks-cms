@@ -42,7 +42,7 @@ sections further down describe the menu before D-305 and are kept as history.
   row of tabs. Renamed in the same change: Review queue → Review, Generation history → History, Editorial settings →
   Settings, Content sources → Sources, Topic categories → Categories, and Writing & image profiles became Writing
   profiles and Image profiles.
-- **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Planner, Discovery, Review queue,
+- **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Plan (named Planner before D-330), Discovery, Review queue,
   Results and Promotion, drawn indented under it and always shown (`parent` in `src/lib/admin-menu.ts`). The review
   badge is on Review queue. (Until D-315 Calendar was one link: first with a Calendar view select, D-305, then one long
   page, D-313/D-314.)
@@ -453,3 +453,15 @@ section header, and below `lg` a category select plus a row of section pills.
 | Security & privacy (`security`) | `security` (read only) | — (new) |
 | System & operations (`system`) | `backups`, `cloudflare-purge`, `data`, then the Tools pages | System & operations → 3 sections |
 | Python practice (`practice`) | `practice` | Python practice |
+
+## D-330: Calendar open items in one box, and Plan (Dec 15, 2026)
+
+- **Open items in one box.** On Calendar, the filters, the bulk actions and the list share one bordered box. The
+  select-all checkbox is the first cell of the table's header row, before Title; the bulk-action strip shows inside the
+  box only while rows are ticked or a result is on screen.
+- **Planner is now Plan** (menu item and page title; the address stays /admin/calendar/planner). A day's header is one
+  line: the date, a "Today" label that never wraps, and the count. The "+" add-topic buttons and the Add Topic panel are
+  gone from Plan; topics are added from the Calendar page.
+- **Plan dashboard.** Under the plan, "This week/month at a glance" counts the dated items on show (Dated, Published,
+  Still to come, Past their date), each day's published and planned items, the items by status, category and source,
+  and the days from today on with nothing planned. Real counts of the same items the plan draws; no estimates.
