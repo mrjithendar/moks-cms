@@ -1,7 +1,7 @@
 import Link from "@/components/admin/AdminLink";
-import { Card, PILL_TONES, Stat, Table, td, th } from "@/components/admin/ui";
+import { Card, PILL_TONES, Stat } from "@/components/admin/ui";
+import { buttonClass } from "@/components/ui/form";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
-import { Empty } from "@/components/seo/ui";
 import { discoveryDashboard, type FunnelRun } from "@/lib/editorial/discovery-funnel";
 import { resolveDiscoveryScope, type DiscoveryScope } from "@/lib/editorial/discovery-activity";
 import { parseDiscoveryPeriod, type DiscoveryPeriodChoice } from "@/lib/editorial/discovery-activity-policy";
@@ -31,9 +31,14 @@ function Pill({ tone, children }: { tone: keyof typeof PILL_TONES; children: Rea
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[tone]}`}>{children}</span>;
 }
 
+/** An empty section as one quiet line, not a large dashed box (D-330: "improve readability"). */
+function Quiet({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-fg-subtle">{children}</p>;
+}
+
 /** Raw → each step → new topics, as bars against the raw count. */
 function FunnelBars({ f, label }: { f: DiscoveryFunnel; label: string }) {
-  if (!f.raw) return <Empty>No candidates in {label.toLowerCase()}.</Empty>;
+  if (!f.raw) return <Quiet>No candidates in {label.toLowerCase()}.</Quiet>;
   const { unaccounted } = reconcile(f);
   const rows = [{ key: "raw", label: "Raw topics discovered", help: "Every candidate the sources returned.", value: f.raw }, ...FUNNEL_STEPS.map((s) => ({ key: s.key, label: s.label, help: s.help, value: Number(f[s.key]) }))];
   return (
@@ -62,7 +67,7 @@ function FunnelBars({ f, label }: { f: DiscoveryFunnel; label: string }) {
 /** Where the new topics are now, from validation to the calendar. */
 function Outcomes({ outcomes, created, valid }: { outcomes: Record<OutcomeBucket, number>; created: number; valid: number }) {
   const total = Object.values(outcomes).reduce((a, b) => a + b, 0);
-  if (!total) return <Empty>No new topics to follow yet.</Empty>;
+  if (!total) return <Quiet>No new topics to follow yet.</Quiet>;
   return (
     <div>
       <p className="mb-3 text-sm text-fg-muted">
@@ -83,7 +88,7 @@ function Outcomes({ outcomes, created, valid }: { outcomes: Record<OutcomeBucket
 }
 
 function Reasons({ reasons }: { reasons: ReasonGroup[] }) {
-  if (!reasons.length) return <Empty>No topic was turned down by validation.</Empty>;
+  if (!reasons.length) return <Quiet>No topic was turned down by validation.</Quiet>;
   return (
     <ul className="divide-y divide-line">
       {reasons.map((g) => (
@@ -132,69 +137,151 @@ function runHref(keep: Record<string, string>, runId: string | null, showAll = f
 /** Runs in the funnel table before "Show all" for a date period: the hourly flow logs about 170 a week. */
 export const RUNS_TABLE_LIMIT = 24;
 
-function RunsTable({ runs: all, tz, keep, showAll }: { runs: FunnelRun[]; tz: string; keep: Record<string, string>; showAll: boolean }) {
-  if (!all.length) return <Empty>No discovery run that asked a source in this period.</Empty>;
-  const runs = showAll ? all : all.slice(0, RUNS_TABLE_LIMIT);
+type Selected = NonNullable<DiscoverySectionData["dashboard"]["selected"]>;
+
+/** One run's details, drawn inside its row of the Runs list when it is open (D-330: "keep expandable, not open on top"). */
+function RunDetails({ run, keep }: { run: Selected; keep: Record<string, string> }) {
+  const created = run.funnel?.created ?? run.totals.created ?? 0;
+  const outcomesTotal = Object.values(run.outcomes).reduce((a, b) => a + b, 0);
+  const nothing = (!run.funnel || !run.funnel.raw) && !outcomesTotal && !run.reasons.length;
   return (
-    <>
-    <Table
-      head={
-        <tr>
-          <th className={th}>Run</th>
-          <th className={`${th} text-right`}>Raw</th>
-          <th className={`${th} text-right`} title="Exact and semantic duplicates in the run">Duplicates</th>
-          <th className={`${th} text-right`}>Seen before</th>
-          <th className={`${th} text-right`}>Already covered</th>
-          <th className={`${th} text-right`} title="No usable title, or no search demand">Unusable</th>
-          <th className={`${th} text-right`}>New</th>
-          <th className={`${th} text-right`} title="Irrelevant, failed validation, sent to an existing article">Turned down</th>
-          <th className={`${th} text-right`}>Valid</th>
-          <th className={`${th} text-right`}>Scheduled</th>
-          <th className={`${th} text-right`}>Backlog</th>
-          <th className={th}>Adds up</th>
-        </tr>
-      }
-    >
-      {runs.map((r) => {
-        const f = r.funnel;
-        const down = r.outcomes.irrelevant + r.outcomes.failed_validation + r.outcomes.routed;
-        return (
-          <tr key={`${r.at}-${r.runId}`}>
-            <td className={td}>
-              <Link className="underline" href={runHref(keep, r.runId, showAll)}>
-                {when(r.at, tz)}
-              </Link>
-              <span className="block text-xs text-fg-subtle">
-                {r.status}
-                {r.trigger === "schedule" ? ", scheduled" : ", started by hand"}
-              </span>
-            </td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.raw) : "—"}</td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.exactDuplicates + f.semanticDuplicates) : "—"}</td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.seenBefore) : n(r.totals.updated)}</td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.alreadyCovered) : "—"}</td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.unusable + f.noDemand) : "—"}</td>
-            <td className={`${td} text-right tabular-nums`}>{f ? n(f.created) : n(r.totals.created)}</td>
-            <td className={`${td} text-right tabular-nums`}>{n(down)}</td>
-            <td className={`${td} text-right tabular-nums`}>{n(r.valid)}</td>
-            <td className={`${td} text-right tabular-nums`}>{n(r.outcomes.scheduled)}</td>
-            <td className={`${td} text-right tabular-nums`}>{n(r.outcomes.valid_backlog)}</td>
-            <td className={td}>{!f ? <span className="text-xs text-fg-subtle">not recorded</span> : r.unaccounted ? <Pill tone="danger">Off by {n(Math.abs(r.unaccounted))}</Pill> : <Pill tone="success">Yes</Pill>}</td>
-          </tr>
-        );
-      })}
-    </Table>
-    {runs.length < all.length && (
-      <p className="mt-2 text-sm">
-        <Link className="underline" href={`${runHref(keep, null, true)}#runs-h`}>
-          Show all {n(all.length)} runs
+    <div id="run" className="mt-3 scroll-mt-24 space-y-4 border-t border-line pt-3">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+        {run.runId && (
+          <Link className="underline" href={`/admin/crewai/runs/${run.runId}`}>
+            Run log
+          </Link>
+        )}
+        <Link className="underline" href={runHref(keep, null)} scroll={false}>
+          Hide details
         </Link>
       </p>
-    )}
-    </>
+      {run.error && <p className="text-sm text-danger [overflow-wrap:anywhere]">{run.error}</p>}
+      {Object.keys(run.sources).length > 0 && (
+        <p className="text-sm text-fg-muted">
+          <span className="font-medium text-fg">Sources asked:</span> {Object.entries(run.sources).map(([k, v]) => `${SOURCE_NAMES[k] ?? k} ${v.status}${v.found ? ` (${n(v.found)})` : ""}`).join(" · ")}
+        </p>
+      )}
+      {nothing ? (
+        <Quiet>{run.funnel ? "Nothing came of this run: no candidates, no new topics and nothing turned down." : `This run is from before the funnel was recorded: ${n(run.totals.topics)} topics, ${n(run.totals.created)} new, ${n(run.totals.updated)} seen before.`}</Quiet>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <h4 className="mb-2 text-sm font-semibold text-fg">Before validation</h4>
+            {run.funnel ? <FunnelBars f={run.funnel} label="This run" /> : <Quiet>This run is from before the funnel was recorded: {n(run.totals.topics)} topics, {n(run.totals.created)} new, {n(run.totals.updated)} seen before.</Quiet>}
+            {run.funnel && run.funnel.drops.length > 0 && (
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer text-fg-muted">Already covered ({n(run.funnel.alreadyCovered)}): examples</summary>
+                <ul className="mt-2 space-y-1 text-fg-muted">
+                  {run.funnel.drops.map((x, i) => (
+                    <li key={i} className="[overflow-wrap:anywhere]">
+                      <span className="text-fg">{x.title}</span>: {x.reason}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+          <div>
+            <h4 className="mb-2 text-sm font-semibold text-fg">After validation</h4>
+            <Outcomes outcomes={run.outcomes} created={created} valid={run.valid} />
+          </div>
+          {run.reasons.length > 0 && (
+            <div>
+              <h4 className="mb-1 text-sm font-semibold text-fg">Why topics were turned down</h4>
+              <Reasons reasons={run.reasons} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
+/** A run's count, as a small label and value that wraps with the others (no wide table, no sideways scrolling). */
+function Figure({ label, value, title }: { label: string; value: string; title?: string }) {
+  return (
+    <span className="inline-flex items-baseline gap-1 whitespace-nowrap" title={title}>
+      <span className="text-xs text-fg-subtle">{label}</span>
+      <span className="text-sm font-semibold tabular-nums text-fg">{value}</span>
+    </span>
+  );
+}
+
+/**
+ * The Runs list (D-330): one row per run, newest first, its counts on a line that wraps, and the run's details opening
+ * inside its own row (Details), not in a panel above the list.
+ */
+function RunsTable({ runs: all, tz, keep, showAll, selected }: { runs: FunnelRun[]; tz: string; keep: Record<string, string>; showAll: boolean; selected: Selected | null }) {
+  if (!all.length) return <Quiet>No discovery run that asked a source in this period.</Quiet>;
+  const runs = showAll ? all : all.slice(0, RUNS_TABLE_LIMIT);
+  const isOpen = (r: FunnelRun) => !!selected && !!r.runId && selected.runId === r.runId;
+  const extra = selected && !runs.some(isOpen) ? selected : null;
+  return (
+    <>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        {runs.map((r) => {
+          const f = r.funnel;
+          const down = r.outcomes.irrelevant + r.outcomes.failed_validation + r.outcomes.routed;
+          const open = isOpen(r);
+          return (
+            <li key={`${r.at}-${r.runId}`} className={`px-4 py-3 ${open ? "bg-surface-muted/60" : ""}`}>
+              <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+                <div className="min-w-[9rem]">
+                  <Link className="font-medium text-fg underline" href={runHref(keep, r.runId, showAll)} scroll={false}>
+                    {when(r.at, tz)}
+                  </Link>
+                  <span className="block text-xs text-fg-subtle">
+                    {r.status}
+                    {r.trigger === "schedule" ? ", scheduled" : ", started by hand"}
+                  </span>
+                </div>
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <Figure label="Raw" value={f ? n(f.raw) : "—"} />
+                  <Figure label="Duplicates" value={f ? n(f.exactDuplicates + f.semanticDuplicates) : "—"} title="Exact and semantic duplicates in the run" />
+                  <Figure label="Seen before" value={f ? n(f.seenBefore) : n(r.totals.updated)} />
+                  <Figure label="Already covered" value={f ? n(f.alreadyCovered) : "—"} />
+                  <Figure label="Unusable" value={f ? n(f.unusable + f.noDemand) : "—"} title="No usable title, or no search demand" />
+                  <Figure label="New" value={f ? n(f.created) : n(r.totals.created)} />
+                  <Figure label="Turned down" value={n(down)} title="Irrelevant, failed validation, sent to an existing article" />
+                  <Figure label="Valid" value={n(r.valid)} />
+                  <Figure label="Scheduled" value={n(r.outcomes.scheduled)} />
+                  <Figure label="Backlog" value={n(r.outcomes.valid_backlog)} />
+                  <span>{!f ? <span className="text-xs text-fg-subtle">Funnel not recorded</span> : r.unaccounted ? <Pill tone="danger">Off by {n(Math.abs(r.unaccounted))}</Pill> : <Pill tone="success">Adds up</Pill>}</span>
+                </div>
+                {r.runId &&
+                  (open ? (
+                    <Link className={`${buttonClass("ghost", "sm")} shrink-0`} href={runHref(keep, null)} scroll={false}>
+                      Close
+                    </Link>
+                  ) : (
+                    <Link className={`${buttonClass("ghost", "sm")} shrink-0`} href={runHref(keep, r.runId, showAll)} scroll={false} aria-label={`Details of the run of ${when(r.at, tz)}`}>
+                      Details
+                    </Link>
+                  ))}
+              </div>
+              {open && <RunDetails run={selected!} keep={keep} />}
+            </li>
+          );
+        })}
+        {extra && (
+          <li className="bg-surface-muted/60 px-4 py-3">
+            <p className="font-medium text-fg">Run of {when(extra.at, tz)}</p>
+            <span className="block text-xs text-fg-subtle">{extra.status}</span>
+            <RunDetails run={extra} keep={keep} />
+          </li>
+        )}
+      </ul>
+      {runs.length < all.length && (
+        <p className="mt-2 text-sm">
+          <Link className="underline" href={`${runHref(keep, null, true)}#runs-h`}>
+            Show all {n(all.length)} runs
+          </Link>
+        </p>
+      )}
+    </>
+  );
+}
 
 type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -272,72 +359,29 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
 
           <Card className="mb-6">
             <h3 className="mb-1 text-base font-semibold text-fg">Why topics were turned down</h3>
+            {d.reasons.length === 0 ? (
+              <Quiet>{periodLabel}: no topic was turned down by validation.</Quiet>
+            ) : (
+            <>
             <p className="mb-2 text-sm text-fg-muted">
               {periodLabel}, from the validator&apos;s decisions, most frequent first. Open a reason for examples and their evidence. Topics dropped before validation as already covered are under{" "}
               <Link className="underline" href="/admin/calendar?status=closed&validation=invalid">Calendar → Closed, validation Invalid</Link>.
             </p>
             <Reasons reasons={d.reasons} />
+            </>
+            )}
           </Card>
-
-          {d.selected && (
-            <Card className="mb-6">
-              <div id="run" className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-base font-semibold text-fg">Run of {when(d.selected.at, tz)}</h3>
-                <span className="text-sm text-fg-muted">
-                  {d.selected.status}
-                  {d.selected.runId && (
-                    <>
-                      {" · "}
-                      <Link className="underline" href={`/admin/crewai/runs/${d.selected.runId}`}>run log</Link>
-                    </>
-                  )}
-                  {" · "}
-                  <Link className="underline" href={runHref(keep, null)}>close</Link>
-                </span>
-              </div>
-              {d.selected.error && <p className="mb-3 text-sm text-danger [overflow-wrap:anywhere]">{d.selected.error}</p>}
-              {Object.keys(d.selected.sources).length > 0 && (
-                <p className="mb-4 text-sm text-fg-muted">
-                  Sources asked: {Object.entries(d.selected.sources).map(([k, v]) => `${SOURCE_NAMES[k] ?? k} ${v.status}${v.found ? ` (${n(v.found)})` : ""}`).join(" · ")}
-                </p>
-              )}
-              <div className="grid gap-6 lg:grid-cols-2">
-                <div>
-                  <h4 className="mb-3 text-sm font-semibold text-fg">Before validation</h4>
-                  {d.selected.funnel ? <FunnelBars f={d.selected.funnel} label="This run" /> : <Empty>This run is from before the funnel was recorded: {n(d.selected.totals.topics)} topics, {n(d.selected.totals.created)} new, {n(d.selected.totals.updated)} seen before.</Empty>}
-                  {d.selected.funnel && d.selected.funnel.drops.length > 0 && (
-                    <details className="mt-4 text-sm">
-                      <summary className="cursor-pointer text-fg-muted">Already covered ({n(d.selected.funnel.alreadyCovered)}): examples</summary>
-                      <ul className="mt-2 space-y-1 text-fg-muted">
-                        {d.selected.funnel.drops.map((x, i) => (
-                          <li key={i} className="[overflow-wrap:anywhere]">
-                            <span className="text-fg">{x.title}</span>: {x.reason}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </div>
-                <div>
-                  <h4 className="mb-3 text-sm font-semibold text-fg">After validation</h4>
-                  <Outcomes outcomes={d.selected.outcomes} created={d.selected.funnel?.created ?? d.selected.totals.created ?? 0} valid={d.selected.valid} />
-                  <h4 className="mb-2 mt-5 text-sm font-semibold text-fg">Why topics were turned down</h4>
-                  <Reasons reasons={d.selected.reasons} />
-                </div>
-              </div>
-            </Card>
-          )}
 
           <section className="mb-6" aria-labelledby="runs-h">
             <h3 id="runs-h" className="mb-3 text-base font-semibold text-fg">
-              Runs <span className="text-sm font-normal text-fg-muted">({periodLabel}; open one for its funnel and reasons)</span>
+              Runs <span className="text-sm font-normal text-fg-muted">({periodLabel}; press Details on a run for its funnel and reasons)</span>
             </h3>
-            <RunsTable runs={d.runs} tz={tz} keep={keep} showAll={latest || first(raw[DISCOVERY_KEYS.all]) === "1"} />
+            <RunsTable runs={d.runs} tz={tz} keep={keep} showAll={latest || first(raw[DISCOVERY_KEYS.all]) === "1"} selected={d.selected} />
           </section>
 
-          <Card>
-            <h3 className="mb-1 text-base font-semibold text-fg">Discovery stages</h3>
-            <p className="mb-4 text-sm text-fg-muted">Each stage of discovery and what does it today, with each source&apos;s last outcome.</p>
+          <details className="rounded-xl border border-line bg-surface p-5 shadow-sm sm:p-6">
+            <summary className="cursor-pointer text-base font-semibold text-fg">Discovery stages</summary>
+            <p className="mb-4 mt-1 text-sm text-fg-muted">Each stage of discovery and what does it today, with each source&apos;s last outcome.</p>
             <ul className="divide-y divide-line">
               {ARCHITECTURE.map((a) => (
                 <li key={a.stage} className="grid gap-1 py-3 text-sm sm:grid-cols-[14rem_7rem_minmax(0,1fr)] sm:gap-3">
@@ -359,7 +403,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
                 </li>
               ))}
             </ul>
-          </Card>
+          </details>
     </section>
   );
 }

@@ -8,7 +8,7 @@ import { NeedsAttention } from "@/components/editorial/NeedsAttention";
 import { loadRecordDetails, RecordDetails } from "@/components/editorial/workspace/RecordDetails";
 import { AddTopicButton, LegacyItemHash } from "@/components/editorial/workspace/PageHelpers";
 import { RunAutomationMenu } from "@/components/editorial/workspace/RunAutomationMenu";
-import { WorkspaceBulkBar } from "@/components/editorial/workspace/WorkspaceBulkBar";
+import { WorkspaceBulkBar, WorkspaceSelectAll } from "@/components/editorial/workspace/WorkspaceBulkBar";
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
 import { Empty } from "@/components/seo/ui";
@@ -215,7 +215,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <h2 id="list-h" className="mb-3 text-lg font-semibold text-fg">
           {statusLabel} <span className="text-sm font-normal text-fg-muted">({page.total})</span>
         </h2>
-        <form method="get" action="/admin/calendar" aria-label="Filter the list" className="mb-3 grid grid-cols-2 gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-3 lg:grid-cols-6">
+        {/* D-330: the filters, the bulk actions and the list share one box (the owner, Dec 15: "Open items in one boxed"). */}
+        <div className="overflow-hidden rounded-xl border border-line bg-surface" data-list-box="">
+        <form method="get" action="/admin/calendar" aria-label="Filter the list" className="grid grid-cols-2 gap-3 border-b border-line p-3 sm:grid-cols-3 lg:grid-cols-6">
           <label className={`${field} col-span-2 sm:col-span-3 lg:col-span-2`}>
             Search
             <input type="search" name="q" defaultValue={f.q ?? ""} placeholder="Title" className={select} />
@@ -349,12 +351,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         {page.rows.length ? (
           // D-315: type, category and source sit under the title, status and workflow stage share a column, and the
           // score and scheduled columns show only when a row on this page has a value, so no column is empty.
-          <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <div className="overflow-x-auto">
             <table id="calendar-list" className="w-full border-collapse text-sm">
               <thead className="border-b border-line bg-surface-muted text-left text-xs font-medium text-fg-muted">
                 <tr>
                   <th scope="col" className="w-10 px-3 py-2">
-                    <span className="sr-only">Select</span>
+                    <WorkspaceSelectAll listId="calendar-list" />
                   </th>
                   <th scope="col" className="py-2 pr-4">
                     Title
@@ -445,8 +447,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             </table>
           </div>
         ) : (
-          <Empty>{filtered ? "No item matches these filters." : f.status === "active" ? "The calendar is empty. Add a topic, or run topic discovery." : "No item has this status."}</Empty>
+          <div className="p-3">
+            <Empty>{filtered ? "No item matches these filters." : f.status === "active" ? "The calendar is empty. Add a topic, or run topic discovery." : "No item has this status."}</Empty>
+          </div>
         )}
+        </div>
 
         {page.pages > 1 && (
           <nav aria-label="Pages" className="mt-3 flex flex-wrap items-center gap-2 text-sm">

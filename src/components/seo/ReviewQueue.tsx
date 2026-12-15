@@ -4,7 +4,6 @@ import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
-import { Table, td, th } from "@/components/admin/ui";
 import { Alert, Button, buttonClass } from "@/components/ui/form";
 import { PriorityBadge, StatusBadge } from "./badges";
 
@@ -45,9 +44,10 @@ const ago = (iso: string | null) => {
 };
 
 /**
- * The review queue as a table with aligned columns (Title, Kind, Status, Priority, Changes, Updated and Open); on a narrow
- * screen it scrolls sideways inside its frame. Selected drafts can be rejected or regenerated together; approving is
- * always one article at a time, from its diff view.
+ * The review queue as one vertical card per draft (D-330; the owner, Dec 15: "make vertical end to end and add options
+ * below, no horizontal scrolling"): the title and address, then its facts in one wrapping row (kind, status, priority,
+ * changes, updated), then the note (a few lines, with Show more), then its options. Nothing scrolls sideways. Selected
+ * drafts can be rejected or regenerated together; approving is always one article at a time, from its diff view.
  */
 export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const router = useRouter();
@@ -56,6 +56,14 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleNote = (id: string) =>
+    setExpanded((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const selectable = items.filter((i) => SELECTABLE.includes(i.status));
   const allTicked = selected.size > 0 && selected.size === selectable.length;
   const tickAll = (on: boolean) => setSelected(on ? new Set(selectable.map((i) => i.id)) : new Set());
@@ -98,9 +106,9 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
     <div>
       {msg && <div className="mb-3"><Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert></div>}
       {selectable.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
           <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
+            <input type="checkbox" aria-label="Select all drafts" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
             Select all
           </label>
           <Button variant="secondary" size="sm" disabled={!selected.size || busy} onClick={() => void bulkRegenerate()}>Regenerate {selected.size || ""} selected</Button>
@@ -108,72 +116,80 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
           <span className="text-xs text-fg-subtle">Approval is per article, from its review page.</span>
         </div>
       )}
-      <Table
-        head={
-          <tr>
-            <th className={`${th} w-10`}>
-              {selectable.length > 0 && <input type="checkbox" aria-label="Select all drafts" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />}
-            </th>
-            <th className={th}>Title</th>
-            <th className={th}>Kind</th>
-            <th className={th}>Status</th>
-            <th className={th}>Priority</th>
-            <th className={th}>Changes</th>
-            <th className={th}>Updated</th>
-            <th className={th}><span className="sr-only">Action</span></th>
-          </tr>
-        }
-      >
-        {items.map((i) => (
-          <tr key={i.id}>
-            <td className={`${td} w-10`}>
-              {SELECTABLE.includes(i.status) && (
-                <input type="checkbox" aria-label={`Select ${i.title}`} className="mt-0.5 h-4 w-4" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
-              )}
-            </td>
-            <td className={`${td} min-w-72 max-w-xl`}>
-              <Link href={`/admin/review/${i.id}`} className="font-semibold text-fg hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
-              <span className="block truncate text-xs text-fg-subtle">{i.path}</span>
-              {i.evidence[0] && <span className="mt-1 line-clamp-2 block text-sm text-fg-muted">{i.evidence[0]}</span>}
-              {i.status === "generation_failed" && i.failureReason && <span className="mt-1 block text-sm text-danger">{i.failureReason}</span>}
-            </td>
-            <td className={`${td} min-w-40`}>
-              {i.news ? (
-                <>
-                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-info-strong dark:bg-sky-400/15">News</span>
-                  <span className="mt-1 block text-xs text-fg-subtle">
-                    {i.news.job}{i.news.mode === "digest" ? " · digest" : ""}
-                    {i.news.score !== null && <span className="tabular-nums"> · score {i.news.score.toFixed(2)}</span>}
-                  </span>
-                  <span className={`block text-xs ${i.news.ageHours >= 48 ? "font-medium text-warning-strong" : "text-fg-subtle"}`}>{i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}</span>
-                </>
-              ) : (
-                <>
-                  <span className="text-sm text-fg">{i.kind === "new_article" ? "New article" : "Optimisation"}</span>
-                  {(i.kind === "new_article" || i.agent) && (
-                    <span className="block text-xs text-fg-subtle">
-                      {i.kind === "new_article" ? "Editorial crew" : "Optimization crew"}
-                      {i.agent ? ` · ${i.agent.outcome === "draft_ready" ? "waiting for your review" : i.agent.status === "running" || i.agent.status === "queued" ? `working${i.agent.node ? ` (${i.agent.node.replace(/_/g, " ")})` : ""}` : (i.agent.outcome ?? i.agent.status).replace(/_/g, " ")}` : ""}
-                    </span>
+      <ul className="space-y-3" aria-label="Drafts to review">
+        {items.map((i) => {
+          const note = i.evidence[0];
+          const long = !!note && note.length > 220;
+          const shown = expanded.has(i.id);
+          const kindText = i.news
+            ? null
+            : i.kind === "new_article" || i.agent
+              ? `${i.kind === "new_article" ? "Editorial crew" : "Optimization crew"}${i.agent ? ` · ${i.agent.outcome === "draft_ready" ? "waiting for your review" : i.agent.status === "running" || i.agent.status === "queued" ? `working${i.agent.node ? ` (${i.agent.node.replace(/_/g, " ")})` : ""}` : (i.agent.outcome ?? i.agent.status).replace(/_/g, " ")}` : ""}`
+              : null;
+          return (
+            <li key={i.id} className={`rounded-xl border bg-surface p-4 shadow-sm ${selected.has(i.id) ? "border-accent ring-1 ring-accent" : "border-line"}`}>
+              <div className="flex items-start gap-3">
+                {SELECTABLE.includes(i.status) ? (
+                  <input type="checkbox" aria-label={`Select ${i.title}`} className="mt-1 h-4 w-4 shrink-0" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
+                ) : (
+                  <span aria-hidden="true" className="w-4 shrink-0" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <Link href={`/admin/review/${i.id}`} className="font-semibold text-fg hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
+                  <span className="block text-xs text-fg-subtle [overflow-wrap:anywhere]">{i.path}</span>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs" data-facts="">
+                    {i.news ? (
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-info-strong dark:bg-sky-400/15">News</span>
+                    ) : (
+                      <span className="font-medium text-fg">{i.kind === "new_article" ? "New article" : "Optimisation"}</span>
+                    )}
+                    <StatusBadge status={i.status} />
+                    <PriorityBadge band={i.band} />
+                    <span className="font-medium tabular-nums text-fg">{i.changeCount ? `${i.changeCount} change${i.changeCount === 1 ? "" : "s"}` : i.status === "generating" ? (i.inBatch ? "In this week's batch…" : "Generating…") : "No changes yet"}</span>
+                    <span className="text-fg-subtle">Updated {ago(i.generatedAt ?? i.createdAt)}</span>
+                  </div>
+
+                  {(kindText || i.news || i.breakdown || i.changeCount > 0 || i.errorFlags > 0) && (
+                    <p className="mt-1 text-xs text-fg-subtle">
+                      {[
+                        kindText,
+                        i.news ? `${i.news.job}${i.news.mode === "digest" ? " · digest" : ""}${i.news.score !== null ? ` · score ${i.news.score.toFixed(2)}` : ""} · ${i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}` : null,
+                        i.breakdown || null,
+                        i.changeCount > 0 ? `~${i.reviewMinutes} min to review` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {i.errorFlags > 0 && <span className="font-medium text-danger"> · {i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</span>}
+                    </p>
                   )}
-                </>
-              )}
-            </td>
-            <td className={`${td} whitespace-nowrap`}><StatusBadge status={i.status} /></td>
-            <td className={`${td} whitespace-nowrap`}><PriorityBadge band={i.band} /></td>
-            <td className={`${td} min-w-36`}>
-              <span className="block font-medium text-fg tabular-nums">{i.changeCount ? `${i.changeCount} change${i.changeCount === 1 ? "" : "s"}` : i.status === "generating" ? (i.inBatch ? "In this week's batch…" : "Generating…") : "—"}</span>
-              {i.breakdown && <span className="block text-xs text-fg-subtle">{i.breakdown}</span>}
-              {i.errorFlags > 0 && <span className="block text-xs font-medium text-danger">{i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</span>}
-              {i.changeCount > 0 && <span className="block text-xs text-fg-subtle">~{i.reviewMinutes} min to review</span>}
-            </td>
-            <td className={`${td} whitespace-nowrap`}>{ago(i.generatedAt ?? i.createdAt)}</td>
-            <td className={`${td} text-right`}>
-              <Link href={`/admin/review/${i.id}`} className={buttonClass("secondary", "sm")} aria-label={`Open ${i.title}`}>Open</Link>
-            </td>
-          </tr>
-        ))}
-      </Table>
+
+                  {note && (
+                    <div className="mt-2 text-sm text-fg-muted">
+                      <p className={`[overflow-wrap:anywhere] ${long && !shown ? "line-clamp-3" : ""}`}>{note}</p>
+                      {long && (
+                        <button type="button" className="mt-0.5 text-xs font-medium text-accent-text hover:underline" aria-expanded={shown} onClick={() => toggleNote(i.id)}>
+                          {shown ? "Show less" : "Show more"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {i.status === "generation_failed" && i.failureReason && <p className="mt-1 text-sm text-danger [overflow-wrap:anywhere]">{i.failureReason}</p>}
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                    <Link href={`/admin/review/${i.id}`} className={buttonClass("primary", "sm")} aria-label={`Open ${i.title}`}>Open to review</Link>
+                    {SELECTABLE.includes(i.status) && (
+                      <button type="button" className={buttonClass("ghost", "sm")} aria-pressed={selected.has(i.id)} onClick={() => toggle(i.id)}>
+                        {selected.has(i.id) ? "Selected" : "Select"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
       <Dialog open={open} onClose={() => setOpen(false)} title={`Reject ${selected.size} draft${selected.size === 1 ? "" : "s"}?`} size="md" footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button variant="danger" loading={busy} onClick={bulkReject}>Reject</Button></div>}>
         <p className="text-sm text-fg-muted">Nothing is published. The recommendations stay open, so a future draft can address them differently.</p>
         <label className="mt-3 grid gap-1 text-sm text-fg">Reason (optional, used to improve future drafts)
