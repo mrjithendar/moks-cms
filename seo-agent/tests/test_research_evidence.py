@@ -303,7 +303,7 @@ def test_registry_text_states_what_the_registry_said() -> None:
 
 
 def test_only_published_site_articles_are_evidence() -> None:
-    """D-342: a chunk whose metadata says it is not published (a draft, generated text in review) is never a source."""
+    """D-347: a chunk whose metadata says it is not published (a draft, generated text in review) is never a source."""
     from app.moks_rag import RagChunk
     from app.site_context import site_articles
 

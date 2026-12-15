@@ -1,0 +1,406 @@
+# Implementation progress: the 15 editorial phases
+
+The record of where each of the 15 MOKS-CMS editorial phases stands, kept up to date after every pull request. Every
+status rests on evidence that can be checked: a PR number, a merge commit, a CI run, a rollout result or a production
+check. Functionality that existed before a phase is not counted as that phase's progress.
+
+**How to update.** Each phase has its own section; a PR changes only the section of its phase (and, for a Phase 01
+finding it closes, its row in [phase-01-reconciliation.md](phase-01-reconciliation.md)). Keep the field names and
+the status words exactly as below. Write "None" rather than leaving a field empty.
+
+**Statuses** (one per phase): Not started · In progress · Implemented · CI verified · Deployed · Production verified ·
+Blocked.
+
+- Implemented: the phase's code is merged, CI not yet recorded here.
+- CI verified: merged and every required CI job passed on the merged change.
+- Deployed: the release workflow rolled the merged change out to production.
+- Production verified: a check in production (run records, live pages or metrics) shows it working.
+- A phase with requirements still outstanding stays In progress, whatever its merged PRs reached; their deployment
+  is recorded in the fields.
+
+**Where the evidence comes from.** CI and release: the `moks-cms` GitHub Actions workflow; its run on a merged PR
+builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
+read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
+
+Last updated: 2026-12-15 20:45 UTC.
+
+## Summary
+
+| Phase | Name | Status | PRs |
+| --- | --- | --- | --- |
+| 01 | Editorial architecture audit | CI verified | #570 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585 |
+| 03 | Unified editorial calendar | In progress | #580 |
+| 04 | Intelligent topic discovery | In progress | #575, #579 |
+| 05 | Topic validation and ranking | In progress | None yet |
+| 06 | Intelligent editorial scheduling | Not started | None |
+| 07 | Evidence-driven content research | In progress | #583; moks-rag #49 |
+| 08 | Engineering-grade content writing | In progress | None yet |
+| 09 | Content-aware visual generation | In progress | None yet |
+| 10 | Engineering Lab verification | Not started | None |
+| 11 | Content quality and factual accuracy | Not started | None |
+| 12 | Enterprise publishing governance | Not started | None |
+| 13 | Self-maintaining technical content | Not started | None |
+| 14 | SEO intelligence and continuous improvement | Not started | None |
+| 15 | Enterprise production readiness | Not started | None |
+
+## Phase 01: Editorial architecture audit
+
+- **Phase name:** Editorial architecture audit
+- **Status:** CI verified
+- **Original requirements:** Audit the editorial system end to end before any change: architecture, workflow
+  inventory, gaps by severity, duplicated features, deployment and configuration drift, AI and LiteLLM usage, and a
+  prioritised backlog that assigns each finding to a phase. Documentation only.
+- **Completed requirements:** [editorial-architecture.md](editorial-architecture.md),
+  [editorial-workflow-inventory.md](editorial-workflow-inventory.md) and
+  [editorial-gap-analysis.md](editorial-gap-analysis.md) with 35 backlog rows (4 P0); reconciliation of every finding
+  against the PRs since: [phase-01-reconciliation.md](phase-01-reconciliation.md).
+- **Outstanding requirements:** None for the audit itself. Its findings are carried by the phases that own them
+  (see the reconciliation).
+- **Related PR numbers:** #570
+- **Commit SHA:** 080497a4
+- **Tests executed:** Documentation checks (`npm run docs:check`); no code changed.
+- **CI status:** Passed (release run 49572439025: `scope` passed; no image, publish or rollout needed).
+- **Deployment status:** Not applicable (documentation only).
+- **Production verification:** Not applicable. The audit's live readings are dated in the audit itself.
+- **Remaining risks:** The audit's live readings age; the LiteLLM budget reading was refreshed on 2026-12-15 (see
+  Phase 02 and the reconciliation).
+- **Owner decisions required:** LiteLLM team budget and reset period (backlog row 1, P0). See the LiteLLM record
+  under Phase 02.
+
+## Phase 02: Editorial workflow reliability
+
+- **Phase name:** Editorial workflow reliability
+- **Status:** In progress
+- **Original requirements:** Revalidate and fix twelve reported workflow faults (approval and edit races, banned
+  approvers, lost claim answers, after-publish work, forced refresh, discovery cursor, unscheduled valid topics, stuck
+  and duplicate workflows, shared DataForSEO budget, state transitions), with deterministic regression tests; then
+  the Phase 01 P0 and P1 rows owned by Phase 02 (backlog rows 3 to 10); keep the implementation tracker; read the
+  LiteLLM budget without changing it; fix the Lab tool-cache test that failed locally.
+- **Completed requirements:**
+  - The twelve faults, each with a test that fails on the old code (#574, D-340, migration 0099).
+  - Lab tool-cache download test: root cause was the shell's proxy variables sending urllib through its proxy
+    tunnel; the test now clears them and a new test pins the proxy path (#577; test only).
+  - Backlog rows 3 and 4 (P0, G-EV-1 and G-RUN-2): soft failures end `failed`, and pod runs left queued past
+    `FLOW_QUEUE_MAX_WAIT_SECONDS` (3 h) are failed and free their target (#578). Custom-flow `stopped` still ends
+    `succeeded`.
+  - G-RUN-10: a claim checks that the claiming run is the dispatched one (#574).
+  - This tracker and the Phase 01 reconciliation (#581, docs only).
+  - LiteLLM spend alert, read only (#585, D-345): every 15 minutes the worker reads the budgets and emails the
+    editorial alert recipients at 80, 90, 95 and 100% of a maximum; `moks_llm_budget_*` gauges and three rules.
+- **Outstanding requirements:**
+  - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
+    retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
+  - Row 6 (G-RUN-4): verified still present in part: `moveTo` updates the state with a compare-and-set but writes the
+    history row in a second statement; `scheduleAutomatically` publishes before its compare-and-set move.
+  - Row 7 (G-RUN-6): partly fixed by #574 (publication claims carry the run id; approval, eligibility and publish run
+    in one transaction); `stuckAlertTick` and `startDueDrafts` still have no claim across worker pods.
+  - Row 8 (G-RUN-7, G-RUN-3): no alert when the agent is unreachable; stuck items are notified, never recovered.
+  - Row 9 (G-RUN-8, G-RUN-9): no idempotency keys on the job relay, news dispatch, fan-out or custom-flow children.
+  - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
+- **Related PR numbers:** #574, #577, #578, #581, #585
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581); #585 open
+- **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
+  master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
+  passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
+  without a proxy set. #578: seo-agent ruff and mypy clean, pytest 1824 passed, 25 skipped; the 7 new or changed
+  tests fail on the old code. #585: `tests/llm-spend-alert.test.ts` 13 passed, `tsc`, eslint, `docs:check`,
+  `build-alerts.py --check`.
+  Postgres-backed tests run only in CI (no pgvector locally).
+- **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
+  49632975987 on the PR). #581 passed. #585: running.
+- **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
+  test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
+  20:14 UTC).
+- **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
+  no run in `queued`; at 20:20 UTC no run had started on the #578 build yet.
+- **Remaining risks:** A DataForSEO budget hold of a dead holder can keep part of the budget for about 5 minutes
+  (stops early, never overspends). Rows 5 to 10 above. The LiteLLM budget below.
+- **Owner decisions required:** LiteLLM budget and reset period (below). Automatic retries for research, drafting
+  and images (row 5) spend model budget, so their bound needs the owner's agreement while the budget is nearly spent.
+
+### LiteLLM budget record (read only, 2026-12-15 about 19:55 UTC)
+
+Read with `get_llm_usage`; nothing was changed.
+
+| Item | Value |
+| --- | --- |
+| Team `jithendar.com` | $84.51 spent of a $100 maximum; budget period none; reset none (Phase 01 read $84.32) |
+| Key `jithendar-agent` | $70.98 spent; no maximum, no period, no TPM or RPM limit |
+| Key `jithendar-ask` | $0 spent; no maximum |
+| Spend this month by use | crew (Sonnet) $63.98, crew (Opus) $10.90, draft (Sonnet) $8.82, prompt review $1.44, visual metadata $1.26, smaller uses below $1 |
+| Spend this week | about $54 (crew Sonnet $51.69 over 1619 calls) |
+| Health | healthy, no errors reported |
+| Alerting | Before #585: none applied. `docs/seo/prometheus-alerts.yml` refers to `seo_llm_budget_used_ratio`, which nothing emits; the cluster's applied rules (k8s-deployments `prometheus/files/alerts.yml`) have only an image request error-ratio rule for LiteLLM; Prometheus has no Alertmanager configured |
+
+At about $54 a week of crew spend, the remaining $15.49 lasts roughly two days of normal crew activity (inferred
+from the weekly figure, not a forecast). When the team maximum is reached, every model call fails.
+
+## Phase 03: Unified editorial calendar
+
+- **Phase name:** Unified editorial calendar
+- **Status:** In progress
+- **Original requirements:** One Calendar entry in the admin menu (`/admin/calendar`) with no child navigation; Plan,
+  Discovery, Review, Results and Promotion merged into the Calendar workspace (header, summary, needs attention,
+  planner, unified list, expandable details, discovery activity, performance); Editorial Settings as a full-width
+  page; redirects from old addresses; no tabs, no secondary sidebar, no nested Calendar navigation; screenshots from
+  375 to 1920 px.
+- **Completed requirements:** #580 (merged 20:21 UTC): one Calendar entry with nothing under it; Review queue,
+  Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
+  the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
+  addresses, with their query (from the PR description; not yet checked in production).
+- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run (the PR says neither was
+  run: no browser in its workspace).
+- **Related PR numbers:** #580
+- **Commit SHA:** 7f480909
+- **Tests executed:** Recorded in #580: full Vitest run, `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint,
+  build.
+- **CI status:** #580's PR checks passed (runs 49636470106, 49636469828).
+- **Deployment status:** Release run 49638410344 in progress at 20:30 UTC.
+- **Production verification:** None
+- **Remaining risks:** Admin menu files are also changed by UI work in another channel; conflicts to resolve at merge.
+- **Owner decisions required:** None recorded
+
+## Phase 04: Intelligent topic discovery
+
+- **Phase name:** Intelligent topic discovery
+- **Status:** In progress
+- **Original requirements:** A run ledger for every discovery execution (sources enabled, due, asked and skipped with
+  reasons, cost, failures, unaccounted candidates); manual refresh that respects provider limits; better sources;
+  a before-and-after yield comparison over an equivalent production window; production readiness of X searches and
+  trend locations, DataForSEO seed diversity, GitHub release source alternatives, content idea supply, the
+  scheduling cap and empty Search Console gaps, keeping provider limits and robots compliance.
+- **Completed requirements:** Run ledger, provider-aware Run now, new technology versions as new topics, a
+  rate-limited robots.txt read as a temporary refusal, and the yield analysis
+  [topic-discovery-yield.md](topic-discovery-yield.md) (#575); release feeds skip pre-releases and project release
+  feeds for starters (#579).
+- **Outstanding requirements:** The owner's decisions on the production readiness review (eight, with
+  recommendations, in [topic-discovery-yield.md](topic-discovery-yield.md): X, DataForSEO seeds, content ideas, the
+  scheduling cap, Search Console gaps, release sources) and the after-window measurement, which needs the finder
+  running. The new starter sources are imported disabled, so nothing changes in production until the owner enables
+  them.
+- **Related PR numbers:** #575, #579
+- **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579)
+- **Tests executed:** #575: seo-agent ruff, mypy, pytest (1813 passed, 25 skipped; the one failure was the Lab
+  tool-cache test fixed in #577); `npm run lint`, typecheck, build; vitest 3119 passed, 1 skipped.
+- **CI status:** #575 passed (run 49583509396). #579 passed on the PR (run 49633440900).
+- **Deployment status:** #575 deployed (run 49583509396: `publish` and `rollout` succeeded). #579 deployed (run
+  49634379249: `publish` and `rollout` succeeded, rollout finished 20:10 UTC); its starter sources are imported
+  disabled.
+- **Production verification:** Not possible yet: the owner stopped `find_content_topics_flow` on 2026-12-15, so no
+  production window after #575 exists.
+- **Remaining risks:** Yield stays supply-limited until the sources change.
+- **Owner decisions required:** Whether to turn the finder back on, and the eight decisions listed in
+  [topic-discovery-yield.md](topic-discovery-yield.md) (among them X searches and trend locations, DataForSEO seed
+  keywords, which cost credits, and the release sources).
+
+## Phase 05: Topic validation and ranking
+
+- **Phase name:** Topic validation and ranking
+- **Status:** In progress
+- **Original requirements:** Weighted, explainable and configurable topic scoring; validation outcomes that decide
+  (demand thresholds); owner overrides; news topics through validation and ranking or an audited fast lane with its
+  own cap (Phase 01 rows 15 and 16).
+- **Completed requirements:** None merged yet.
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None yet
+- **Commit SHA:** None
+- **Tests executed:** None recorded
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 06: Intelligent editorial scheduling
+
+- **Phase name:** Intelligent editorial scheduling
+- **Status:** Not started
+- **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
+  (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
+  (Phase 01 row 17).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** The live cap of 1 per run stays as set unless the owner changes it.
+
+## Phase 07: Evidence-driven content research
+
+- **Phase name:** Evidence-driven content research
+- **Status:** In progress
+- **Original requirements:** Research grounded in retrieved, inspectable evidence: source priority (official docs,
+  release notes, original research, publications, internal knowledge, site articles, other); a structured brief (topic,
+  research questions, intent, audience, claims, source URL and title, retrieved excerpt, version, publication date,
+  retrieval time, evidence id, contradictions, open questions, outline); a known URL is not evidence; citations kept
+  through rewriting and publishing; stale docs and version mismatches detected; MOKS-RAG evaluation (recall@K, citation
+  support, relevance, no-answer accuracy, reranking, latency, duplicate evidence); customer collections isolated;
+  generated content not trusted evidence before review; tests on Kubernetes, AWS, Terraform, Python and AI topics; no
+  new vector database. From Phase 01: Lab research cost counted in the run cost and token cap and routed through
+  LiteLLM; vision and prompt-review calls under the cap (row 18); claim-to-evidence records (row 19).
+- **Completed requirements:** moks-rag #49 (merged 2026-12-15 20:09 UTC, 9e8749f5): evaluation reports precision@K,
+  nDCG@K, citation support@K, no-answer accuracy and false abstentions, duplicate evidence rate and reranking deltas
+  beside recall@K, MRR and latency; draft technical fixture. #583 (open): deterministic claim support check against
+  the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
+  mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347).
+- **Outstanding requirements:** Merge and release #583. Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
+  and routing, calls outside the token cap). Showing the evidence records in the admin. A real MOKS-RAG evaluation run
+  with the technical fixture against the live collection (no metric has been measured yet).
+- **Related PR numbers:** #583; moks-rag #49
+- **Commit SHA:** moks-rag 9e8749f5; #583 not merged yet
+- **Tests executed:** #583: seo-agent ruff, mypy, pytest 1845 passed; web lint, typecheck, Vitest 3141 passed,
+  build. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+- **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test, seo-agent, check,
+  hygiene and image jobs passed on its first push; rerun after this update.
+- **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
+  query path is unchanged. #583: None.
+- **Production verification:** None
+- **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
+  calendar items stop at Research failed; watch the research failure counts after release.
+- **Owner decisions required:** None recorded
+
+## Phase 08: Engineering-grade content writing
+
+- **Phase name:** Engineering-grade content writing
+- **Status:** In progress
+- **Original requirements:** Writing that meets engineering standards; focus keyword and source-reference failures
+  seen live become pre-save checks the writer can fix (Phase 01 row 20).
+- **Completed requirements:** None merged yet.
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None yet
+- **Commit SHA:** None
+- **Tests executed:** None recorded
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 09: Content-aware visual generation
+
+- **Phase name:** Content-aware visual generation
+- **Status:** In progress
+- **Original requirements:** Images that follow the article's content; a result where every image is rejected is a
+  failure or a hold, never a silent keep (Phase 01 row 21).
+- **Completed requirements:** None merged yet. (#578 records an `images_failed` run as failed; the keep-the-best
+  behaviour is this phase's.)
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None yet
+- **Commit SHA:** None
+- **Tests executed:** None recorded
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 10: Engineering Lab verification
+
+- **Phase name:** Engineering Lab verification
+- **Status:** Not started
+- **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
+  tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 11: Content quality and factual accuracy
+
+- **Phase name:** Content quality and factual accuracy
+- **Status:** Not started
+- **Original requirements:** Claim-to-evidence checks, blocking issues, a 30-revision evaluation dataset; quality
+  checks on by default for automation; one approval path with the same checks (Phase 01 rows 19 and 23).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 12: Enterprise publishing governance
+
+- **Phase name:** Enterprise publishing governance
+- **Status:** Not started
+- **Original requirements:** Governed publishing: Git-source items need approval unless a person with publish rights
+  pushed them (Phase 01 row 2, P0, G-SEC-1); publish requests approve a content hash; one publication system for
+  calendar and optimization drafts (rows 24 and 25).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** G-SEC-1 is still open: an API key with only `posts:draft` can create an auto-scheduled
+  Git-source item.
+- **Owner decisions required:** None recorded
+
+## Phase 13: Self-maintaining technical content
+
+- **Phase name:** Self-maintaining technical content
+- **Status:** Not started
+- **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
+  dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 14: SEO intelligence and continuous improvement
+
+- **Phase name:** SEO intelligence and continuous improvement
+- **Status:** Not started
+- **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
+  performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** None recorded
+- **Owner decisions required:** None recorded
+
+## Phase 15: Enterprise production readiness
+
+- **Phase name:** Enterprise production readiness
+- **Status:** Not started
+- **Original requirements:** Production readiness: apply the editorial alert rules with a delivery route and add
+  dispatcher, backup and spend alerts; metrics and audit fixes; aligned timeouts and bounds; site specifics out of
+  moks-cms; crewconfig and settings drift (Phase 01 rows 30 to 34).
+- **Completed requirements:** None
+- **Outstanding requirements:** All.
+- **Related PR numbers:** None
+- **Commit SHA:** None
+- **Tests executed:** None
+- **CI status:** None
+- **Deployment status:** None
+- **Production verification:** None
+- **Remaining risks:** No alert reaches anyone today (G-OBS-1), including LLM spend.
+- **Owner decisions required:** None recorded

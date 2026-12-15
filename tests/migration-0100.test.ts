@@ -9,7 +9,7 @@ import { rowsOf } from "@/db/rows";
 import { migrateDb, migrationsDir } from "@/db/migrate";
 
 /**
- * Migration 0100 (D-342): the research brief's details column. It applies twice without error, keeps existing briefs
+ * Migration 0100 (D-347): the research brief's details column. It applies twice without error, keeps existing briefs
  * (they read {}), and its rollback removes exactly what it added.
  */
 const statements = (file: string) =>

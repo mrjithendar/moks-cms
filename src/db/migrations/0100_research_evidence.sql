@@ -1,4 +1,4 @@
--- Phase 07 "Evidence-driven content research" (docs/seo/decisions/D-342-evidence-driven-research.md). Additive only:
+-- Phase 07 "Evidence-driven content research" (docs/seo/decisions/D-347-evidence-driven-research.md). Additive only:
 -- one defaulted jsonb column on seo_editorial_research; no existing row is rewritten.
 --
 -- seo_editorial_research.details: the parts of a structured research brief beyond the D-179 columns: the research

@@ -8,12 +8,15 @@
  *
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
- * An entry's own pages are entries too (`parent`), drawn indented right under it, one
- * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). Since D-322 a
- * sub-entry can have sub-entries of its own (Calendar → Promotion → its views, Media → History → Images and Videos),
- * drawn one step further in; that is the deepest the menu goes. Views that were tabs or a Show filter on a page (Posts'
- * statuses, Comments', Messages' and Bookings' filters, Pages' trash) are sub-entries too, as links with a query. A sub-entry
- * whose parent this person cannot see stands on its own. A button beside an entry opens and folds its sub-entries
+ * An entry's own pages are entries too (`parent`), drawn indented right under it (D-316 to D-320); since D-322 a
+ * sub-entry can have sub-entries of its own, drawn one step further in, and that is the deepest the menu goes. Messages'
+ * and Bookings' filters are sub-entries too, as links with a query. A sub-entry whose parent this person cannot see
+ * stands on its own.
+ *
+ * Editorial has no sub-entries since Phase 03 (D-342, the owner's spec): nine direct entries, and the Calendar is
+ * exactly one of them. Its old sub-entries (Plan, Discovery, Review, Results, Promotion and Promotion's views) are
+ * panels of the one Calendar page, and their addresses redirect there with their query. Posts', Pages', Media's and
+ * Comments' views are chosen on the page with its Show picker, not in the menu. A button beside an entry opens and folds its sub-entries
  * (D-321, `subsShown`). No horizontal tabs. Views that are not pages of their own
  * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
  *
@@ -21,9 +24,8 @@
  */
 
 import { libraryPageOf } from "./content-settings";
-import { PROMOTION_VIEWS, promotionViewHref } from "./editorial/calendar-address-keys";
-import { BOOKING_VIEWS, COMMENT_VIEWS, MEDIA_HISTORY_VIEWS, MESSAGE_VIEWS, mediaHistoryHref, PAGES_TRASH_HREF, POST_VIEWS, postsViewHref, profilesHref } from "./admin-views";
-import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
+import { BOOKING_VIEWS, MESSAGE_VIEWS } from "./admin-views";
+import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -100,45 +102,21 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/user-manual/faq", { group: "overview", title: "FAQs", parent: HELP_HREF }],
   ["/admin/user-manual/settings-reference", { group: "overview", title: "Settings reference", parent: HELP_HREF }],
 
-  // The Calendar (the content list) and its sub-pages, drawn under it (D-315).
+  // Editorial (Phase 03, D-342, the owner's spec): Calendar, Posts, Pages, Media, Categories, Tags, Comments, Content
+  // sources and Editorial settings, nine direct entries with no sub-entries. The Calendar is one page (its planner,
+  // review queue, Discovery activity, performance summary and Promotion are panels of it); the views that were
+  // sub-entries (Posts' statuses, Pages' trash, Media's tools, Comments' filters) are chosen on their pages
+  // (components/admin/PagePicker.tsx). Messages and Bookings are in Administration.
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
-  ["/admin/calendar/planner", { group: "editorial", title: "Plan", parent: "/admin/calendar" }],
-  ["/admin/calendar/discovery", { group: "editorial", title: "Discovery", parent: "/admin/calendar" }],
-  ["/admin/review", { group: "editorial", title: "Review", parent: "/admin/calendar" }],
-  ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],
-  ["/admin/promotion", { group: "editorial", title: "Promotion", parent: "/admin/calendar" }],
-  // Promotion's views, which were its Show drop-down (D-322).
-  ...PROMOTION_VIEWS.map(([view, title]): [string, Place] => [promotionViewHref(view), { group: "editorial", title, parent: "/admin/promotion" }]),
-  // Posts, Media and Editorial settings and their sub-pages, drawn under them (D-319); Posts' statuses, which were tabs
-  // on the page, are sub-entries since D-322.
   ["/admin/posts", { group: "editorial", title: "Posts" }],
-  ...POST_VIEWS.map(([status, title]): [string, Place] => [postsViewHref(status), { group: "editorial", title, parent: "/admin/posts" }]),
-  ["/admin/posts/seo", { group: "editorial", title: "Bulk SEO", parent: "/admin/posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
-  [PAGES_TRASH_HREF, { group: "editorial", title: "Trash", parent: "/admin/pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
-  ["/admin/media/alt-text", { group: "editorial", title: "Alt text review", parent: "/admin/media" }],
-  ["/admin/media/generate", { group: "editorial", title: "Generate", parent: "/admin/media" }],
-  ["/admin/media/generate/history", { group: "editorial", title: "History", parent: "/admin/media" }],
-  ...MEDIA_HISTORY_VIEWS.map(([kind, title]): [string, Place] => [mediaHistoryHref(kind), { group: "editorial", title, parent: "/admin/media/generate/history" }]),
   ["/admin/categories", { group: "editorial" }],
   ["/admin/tags", { group: "editorial" }],
   ["/admin/comments", { group: "editorial", title: "Comments" }],
-  ...COMMENT_VIEWS.map(([status, title]): [string, Place] => [`/admin/comments?status=${status}`, { group: "editorial", title, parent: "/admin/comments" }]),
-  ["/admin/messages", { group: "editorial" }],
-  ...MESSAGE_VIEWS.map(([status, title]): [string, Place] => [`/admin/messages?status=${status}`, { group: "editorial", title, parent: "/admin/messages" }]),
-  ["/admin/bookings", { group: "editorial" }],
-  ...BOOKING_VIEWS.map(([status, title]): [string, Place] => [`/admin/bookings?status=${status}`, { group: "editorial", title, parent: "/admin/bookings" }]),
-  [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Settings" }],
-  [editorialSettingsPagePath("discovery"), { group: "editorial", title: "Discovery", parent: CALENDAR_SETTINGS_PATH }],
-  [editorialSettingsPagePath("writing"), { group: "editorial", title: "Writing", parent: CALENDAR_SETTINGS_PATH }],
-  [editorialSettingsPagePath("publishing"), { group: "editorial", title: "Publishing", parent: CALENDAR_SETTINGS_PATH }],
-  // The Library's record pages (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
-  // Since D-322: shorter names, and the writing and image profiles as two entries.
-  ["/admin/content/sources", { group: "editorial", title: "Sources", parent: CALENDAR_SETTINGS_PATH }],
-  ["/admin/content/topics", { group: "editorial", title: "Categories", parent: CALENDAR_SETTINGS_PATH }],
-  [profilesHref("writing"), { group: "editorial", title: "Writing profiles", parent: CALENDAR_SETTINGS_PATH }],
-  [profilesHref("image"), { group: "editorial", title: "Image profiles", parent: CALENDAR_SETTINGS_PATH }],
+  // The Library's sources (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
+  ["/admin/content/sources", { group: "editorial", title: "Content sources" }],
+  [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
   // Each entry's sub-pages are drawn under it (D-318).
@@ -180,7 +158,12 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/models", { group: "ai", title: "ML models", parent: settingsCategoryHref("ai-seo") }],
   ["/admin/article-index", { group: "ai", title: "Article index", parent: settingsCategoryHref("ai-seo") }],
 
-  // Administration, each entry with its own pages drawn under it (D-316).
+  // Administration, each entry with its own pages drawn under it (D-316). Messages and Bookings, the site's forms and
+  // appointments, moved here from Editorial in Phase 03 (D-342), with their filters under them as before.
+  ["/admin/messages", { group: "admin" }],
+  ...MESSAGE_VIEWS.map(([status, title]): [string, Place] => [`/admin/messages?status=${status}`, { group: "admin", title, parent: "/admin/messages" }]),
+  ["/admin/bookings", { group: "admin" }],
+  ...BOOKING_VIEWS.map(([status, title]): [string, Place] => [`/admin/bookings?status=${status}`, { group: "admin", title, parent: "/admin/bookings" }]),
   ["/admin/appearance", { group: "admin", title: "Appearance" }],
   ["/admin/users", { group: "admin", title: "Users & access" }],
   ["/admin/profile", { group: "admin", title: "Profile", parent: "/admin/users" }],
@@ -287,6 +270,12 @@ export const MENU_HOMES: [path: string, home: string][] = [
   // (Site audit's and Reports' other pages are its sub-entries since D-318.)
   ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/settings", settingsCategoryHref("general")],
+  // Phase 03 (D-342): one draft's review page is the Calendar's (its queue is a Calendar panel), and the Library's
+  // record pages other than Content sources are Editorial settings'.
+  ["/admin/review", "/admin/calendar"],
+  ["/admin/promotion", "/admin/calendar"],
+  ["/admin/content/topics", CALENDAR_SETTINGS_PATH],
+  ["/admin/content/profiles", CALENDAR_SETTINGS_PATH],
 ];
 
 /** The menu entry that a page of another entry belongs to (MENU_HOMES), the longest matching path first. */

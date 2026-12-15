@@ -55,9 +55,11 @@ test("sources health and review of a news draft", async ({ page }) => {
   await page.goto("/admin/news/sources");
   await expect(page.getByText("CISA Known Exploited Vulnerabilities")).toBeVisible();
   await shot(page, "sources");
+  // Opens the Calendar's Review queue panel on its News view (Phase 03, D-342).
   await page.goto("/admin/review?tab=news");
-  await expect(page.getByText("News", { exact: true }).first()).toBeVisible();
-  await page.getByRole("link", { name: "Kubernetes 1.35 makes in-place pod resize stable" }).click();
+  const queue = page.locator("#panel-review");
+  await expect(queue.getByText("News", { exact: true }).first()).toBeVisible();
+  await queue.getByRole("link", { name: "Kubernetes 1.35 makes in-place pod resize stable" }).click();
   await expect(page.getByRole("heading", { name: "Why this story was picked" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sources and claims" })).toBeVisible();
   await expect(page.getByText("42 enhancements in the release")).toBeVisible();

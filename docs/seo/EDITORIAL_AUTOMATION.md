@@ -409,7 +409,7 @@ had is dropped; a claim without a source is never verified; fewer independent so
 makes the brief `insufficient`, and the item stops with "Research insufficient: …". Every brief is kept;
 `GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history (without its evidence records).
 
-**Evidence (D-342).** A URL is not evidence. While the researcher works, every page, article passage and registry answer
+**Evidence (D-347).** A URL is not evidence. While the researcher works, every page, article passage and registry answer
 its tools return is recorded; afterwards each fact is checked, without a model, against the retrieved text of the
 sources it cites (its verbatim quote, or a passage with its words, numbers and versions). Only a `supported` fact is
 verified; `partial`, `unsupported`, `not_retrieved` (a URL alone) and `no_source` facts stay unverified with the reason,

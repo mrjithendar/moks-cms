@@ -1,9 +1,13 @@
-import { EditorialSettingsView, type SearchParams } from "../EditorialSettingsView";
+import { redirect } from "next/navigation";
+import { legacyEditorialSettingsAddress } from "@/lib/editorial-settings";
+import type { SearchParams } from "../EditorialSettingsView";
 
-export const metadata = { title: "Discovery settings" };
 export const dynamic = "force-dynamic";
 
-/** Editorial → Editorial settings → Discovery (D-319): Content Sources, Topic Discovery, Topic Validation, and Ranking and Scheduling, drawn open. */
+/**
+ * The old Editorial settings → Discovery page (D-319). Phase 03 (D-342): Editorial settings is one page again, so this
+ * address opens it with the same query, the section this page started with open unless the query names another.
+ */
 export default async function DiscoverySettingsPage({ searchParams }: { searchParams: SearchParams }) {
-  return EditorialSettingsView({ page: "discovery", searchParams });
+  redirect(legacyEditorialSettingsAddress("discovery", await searchParams));
 }

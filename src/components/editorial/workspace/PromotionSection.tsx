@@ -1,5 +1,6 @@
 import Link from "@/components/admin/AdminLink";
 import { Notices } from "@/components/admin/Notices";
+import { PagePicker } from "@/components/admin/PagePicker";
 import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge, type Tone } from "@/components/seo/badges";
@@ -18,7 +19,7 @@ type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const OWN = Object.values(PROMOTION_KEYS) as string[];
 
-/** What the page lists: one of Promotion's views (the menu's sub-items under Promotion since 2026-12-15). */
+/** What the panel lists: one of Promotion's views, chosen with its Show picker (Phase 03; menu sub-items before). */
 type Show = PromotionView;
 
 /** A view's label ("Posts to review"), for the page's title. */
@@ -214,8 +215,8 @@ export async function loadPromotion(raw: Raw): Promise<PromotionSectionData> {
 /**
  * Editorial → Calendar → Promotion (D-314; was /admin/promotion): where each published article is worth sharing, with
  * posts drafted for the owner to edit and post, and ideas for new articles that already have an audience. Nothing is
- * posted automatically. Which list it shows is the address's `pshow`, one of the menu's sub-items under Promotion
- * (since 2026-12-15; it was a Show drop-down, before that tabs). Every box is stacked in one column.
+ * posted automatically. Which list it shows is the address's `pshow`, chosen with the panel's view picker (Phase 03,
+ * D-342; menu sub-items on 2026-12-15, before that a Show drop-down and tabs). Every box is stacked in one column.
  */
 export function PromotionSection({ data, raw }: { data: PromotionSectionData; raw: Raw }) {
   const { f, settings, counts, articles, ideas, plan } = data;
@@ -250,6 +251,8 @@ export function PromotionSection({ data, raw }: { data: PromotionSectionData; ra
         ]}
       />
 
+      {/* Phase 03 (D-342): the views are a Show picker in the panel, not menu sub-items or tabs. */}
+      <PagePicker label="Promotion view" options={PROMOTION_VIEWS.map(([v, label]) => ({ id: v, label, href: showHref(v) }))} current={f.show} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {settings.enabled && (
           <p className="mr-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">

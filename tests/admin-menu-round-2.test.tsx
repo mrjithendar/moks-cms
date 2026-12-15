@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { NavItem } from "@/lib/admin-menu";
 
 /**
- * D-322, the owner's second round of menu changes: the views that were tabs or a Show select on Posts, Pages, Comments,
- * Messages, Bookings, Media → History and Calendar → Promotion are menu entries (addresses with a query), an entry can
- * sit two levels down (Promotion's views, History's Images and Videos), and some entries were renamed.
+ * D-322 made the views that were tabs or a Show select (Posts', Pages', Comments', Messages', Bookings', Media →
+ * History's and Calendar → Promotion's) menu entries. Phase 03 (D-342, the owner's Editorial spec) took Editorial's out
+ * of the menu again: Editorial is nine direct entries, and each page offers its views in a Show picker
+ * (components/admin/PagePicker.tsx). Messages' and Bookings' views stay entries, under Administration.
  */
 let pathname = "/admin/calendar";
 let search = "";
@@ -21,20 +22,15 @@ const { PROMOTION_VIEWS, promotionViewHref } = await import("@/lib/editorial/cal
 
 const ITEMS: NavItem[] = [
   { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
-  { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
-  ...PROMOTION_VIEWS.map(([view, label]) => ({ href: promotionViewHref(view), label: `Promotion: ${label}`, section: "Editorial" })),
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
-  ...v.POST_VIEWS.map(([status, label]) => ({ href: v.postsViewHref(status), label: `Posts: ${label}`, section: "Editorial" })),
-  { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
   { href: "/admin/media", label: "Media", section: "Editorial" },
-  { href: "/admin/media/generate/history", label: "Media history", section: "Editorial" },
-  ...v.MEDIA_HISTORY_VIEWS.map(([kind, label]) => ({ href: v.mediaHistoryHref(kind), label: `Media history: ${label}`, section: "Editorial" })),
   { href: "/admin/comments", label: "Comments", badge: 4, section: "Editorial" },
-  ...v.COMMENT_VIEWS.map(([status, label]) => ({ href: `/admin/comments?status=${status}`, label: `Comments: ${label}`, section: "Editorial" })),
+  { href: "/admin/messages", label: "Messages", badge: 2, section: "Administration" },
+  ...v.MESSAGE_VIEWS.map(([status, label]) => ({ href: `/admin/messages?status=${status}`, label: `Messages: ${label}`, section: "Administration" })),
 ];
 
-describe("views as menu entries (D-322)", () => {
-  it("lists the owner's statuses under Posts, in their order, before Bulk SEO", () => {
+describe("Editorial's views are picked on their pages (Phase 03, D-342)", () => {
+  it("keeps the owner's statuses for Posts, in their order", () => {
     expect(v.POST_VIEWS.map(([, label]) => label)).toEqual(["Published", "Drafts", "All", "In review", "Scheduled", "Archived", "Trash"]);
     expect(v.postStatusOf("all")).toBe("");
     expect(v.postStatusOf("draft")).toBe("draft");
@@ -45,41 +41,56 @@ describe("views as menu entries (D-322)", () => {
     expect(v.profileKindOf("x")).toBeNull();
   });
 
-  it("draws Promotion's views and History's kinds two levels down, with every entry above them", () => {
-    const editorial = arrangeMenu(ITEMS).groups.find((g) => g.id === "editorial")!;
-    const row = (href: string) => editorial.items.find((i) => i.href === href)!;
-    expect(row(promotionViewHref("strategies"))).toMatchObject({ title: "Strategies", parent: "/admin/promotion", ancestors: ["/admin/promotion", "/admin/calendar"], depth: 2 });
-    expect(row(v.mediaHistoryHref("video"))).toMatchObject({ title: "Videos", ancestors: ["/admin/media/generate/history", "/admin/media"], depth: 2 });
-    expect(row(v.postsViewHref("trash"))).toMatchObject({ title: "Trash", depth: 1 });
-    // The badge of a group counts each page once: views carry none.
-    expect(editorial.badge).toBe(4);
-    expect(MENU_PLACES.find(([href]) => href === "/admin/review")![1].title).toBe("Review");
+  it("has no menu entry for a view of Posts, Pages, Media, Comments or Promotion; each page's Show picker offers them all", () => {
+    const views = [
+      ...PROMOTION_VIEWS.map(([view]) => promotionViewHref(view)),
+      "/admin/promotion",
+      ...v.POST_VIEWS.map(([status]) => v.postsViewHref(status)),
+      "/admin/posts/seo",
+      v.PAGES_TRASH_HREF,
+      "/admin/media/alt-text",
+      "/admin/media/generate",
+      "/admin/media/generate/history",
+      ...v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind)),
+      ...v.COMMENT_VIEWS.map(([status]) => `/admin/comments?status=${status}`),
+    ];
+    const placed = new Set(MENU_PLACES.map(([href]) => href));
+    expect(views.filter((href) => placed.has(href))).toEqual([]);
+    const picked = new Set([...v.POSTS_PICKER, ...v.PAGES_PICKER, ...v.MEDIA_PICKER, ...v.COMMENTS_PICKER].map((o) => o.href));
+    for (const href of [...v.POST_VIEWS.filter(([s]) => s !== "all").map(([status]) => v.postsViewHref(status)), "/admin/posts", "/admin/posts/seo", v.PAGES_TRASH_HREF, "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", ...v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind)), "/admin/comments", ...v.COMMENT_VIEWS.filter(([s]) => s !== "pending").map(([status]) => `/admin/comments?status=${status}`)]) {
+      expect(picked.has(href), href).toBe(true);
+    }
+    // Each picker's options are distinct.
+    for (const list of [v.POSTS_PICKER, v.PAGES_PICKER, v.MEDIA_PICKER, v.COMMENTS_PICKER]) expect(new Set(list.map((o) => o.id)).size).toBe(list.length);
   });
 
-  it("marks the view that is open, and keeps every entry above it open", () => {
+  it("marks the page that holds the open view; Messages' views stay entries of their own", () => {
     const cur = (p: string, q = "") => currentOf(ITEMS, p, new URLSearchParams(q))?.href;
-    expect(cur("/admin/posts", "status=draft&q=kubernetes")).toBe("/admin/posts?status=draft");
-    expect(cur("/admin/posts")).toBe("/admin/posts");
-    expect(cur("/admin/comments", "status=reported")).toBe("/admin/comments?status=reported");
-    expect(cur("/admin/media/generate/history", "kind=video")).toBe("/admin/media/generate/history?kind=video");
-    expect(cur("/admin/promotion", "pshow=posted")).toBe("/admin/promotion?pshow=posted");
-    expect(subsShown("/admin/media", "/admin/calendar", ["/admin/media/generate/history", "/admin/media"], { "/admin/media": false })).toBe(true);
-    expect(subsShown("/admin/media", "/admin/calendar", undefined, { "/admin/media": false })).toBe(false);
+    expect(cur("/admin/posts", "status=draft&q=kubernetes")).toBe("/admin/posts");
+    expect(cur("/admin/comments", "status=reported")).toBe("/admin/comments");
+    expect(cur("/admin/media/generate/history", "kind=video")).toBe("/admin/media");
+    expect(cur("/admin/promotion", "pshow=posted")).toBe("/admin/calendar");
+    expect(cur("/admin/messages", "status=archived")).toBe("/admin/messages?status=archived");
+    const admin = arrangeMenu(ITEMS).groups.find((g) => g.id === "admin")!;
+    expect(admin.items.find((i) => i.href === "/admin/messages?status=archived")).toMatchObject({ parent: "/admin/messages", depth: 1 });
+    // The badge of a group counts each page once: views carry none.
+    expect(arrangeMenu(ITEMS).groups.find((g) => g.id === "editorial")!.badge).toBe(4);
+    expect(subsShown("/admin/messages", "/admin/calendar", ["/admin/messages"], { "/admin/messages": false })).toBe(true);
+    expect(subsShown("/admin/messages", "/admin/calendar", undefined, { "/admin/messages": false })).toBe(false);
   });
 
-  it("indents the second level further and hides it while any entry above is folded", () => {
-    pathname = "/admin/media/generate/history";
-    search = "kind=video";
-    const open = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" />);
-    const videos = open.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/admin\/media\/generate\/history\?kind=video"[\s\S]*?<\/li>/)![0];
-    expect(videos).not.toMatch(/^<li[^>]*hidden/);
-    expect(videos).toContain("pl-11");
-    expect(videos).toContain('aria-current="page"');
+  it("hides a view entry while its entry is folded, never the open one", () => {
+    pathname = "/admin/messages";
+    search = "status=archived";
+    const open = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" prefs={{ rail: false, pins: [], subs: { "/admin/messages": false } }} />);
+    const archived = open.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/admin\/messages\?status=archived"[\s\S]*?<\/li>/)![0];
+    expect(archived).not.toMatch(/^<li[^>]*hidden/);
+    expect(archived).toContain('aria-current="page"');
 
     pathname = "/admin/calendar";
     search = "";
-    const folded = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" prefs={{ rail: false, pins: [], subs: { "/admin/media": false, "/admin/media/generate/history": true } }} />);
-    const images = folded.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/admin\/media\/generate\/history\?kind=image"/)![0];
-    expect(images).toMatch(/^<li[^>]*hidden/);
+    const folded = renderToStaticMarkup(<AdminSidebar items={ITEMS} role="admin" prefs={{ rail: false, pins: [], subs: { "/admin/messages": false } }} />);
+    const other = folded.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/admin\/messages\?status=archived"/)![0];
+    expect(other).toMatch(/^<li[^>]*hidden/);
   });
 });

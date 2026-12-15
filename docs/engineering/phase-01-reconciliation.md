@@ -1,0 +1,130 @@
+# Phase 01 findings reconciled against later PRs
+
+Every finding of the Phase 01 audit ([editorial-gap-analysis.md](editorial-gap-analysis.md)) checked against the
+pull requests merged after it (#571 onward). Read with [implementation-progress.md](implementation-progress.md).
+
+Checked on 2026-12-15 against master at a0d3d47a (#578). A finding counts as fixed only where a merged PR changed the
+behaviour it describes; "Verified open" means the code was re-read on that date and still shows it; "Open" means no
+later PR touched it and it was not re-read.
+
+**PRs since the audit.** #571, #572, #573 and #576 changed admin page layout only (phone polish, Visitor analytics
+folded into Search & traffic) and touch no finding. #574 (Phase 02, D-340), #575 (Phase 04), #577 (test only), #578
+(Phase 02) and #579 (Phase 04) are mapped below.
+
+Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
+
+## Highest severity
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-AI-1 LiteLLM team budget nearly spent, no reset period | Owner decision | Re-read 2026-12-15 19:55 UTC: $84.51 of $100, no period, no reset; key `jithendar-agent` $70.98, no maximum. Nothing changed (owner: leave budget for now). Owner asked for a spend alert: #585 (D-345) emails at 80/90/95/100% | Owner now; alerting 15 |
+| G-SEC-1 `posts:draft` key can create an auto-scheduled Git item | Open | No later PR touched Git-source approval | 12 |
+| G-EV-1 Failed outcomes recorded as `succeeded` | Partly fixed | #578: `research_failed`, `research_insufficient`, `images_failed`, `failed_validation`, quality `unverified`, test `incomplete` now end `failed` (error type `outcome`). Kept `succeeded` on purpose, with the reason in `app/runs.py`: `images_partial`, `publish_refused`, `nothing_stored`. Custom-flow `stopped` (a condition step that stops the flow by design) still ends `succeeded` | 02 |
+| G-QC-1 News topics skip validation, ranking and caps | Open | — | 05 |
+| G-OBS-1 No editorial alert applied, no Alertmanager | Open | Re-read 2026-12-15: applied rules hold only a LiteLLM image error-ratio rule; no Alertmanager | 15 |
+
+## Runs and state (Phase 02 backlog rows 3 to 10)
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-RUN-1 Almost no automatic retry, no notice | Verified open | `catalogue.py`: only `find_content_topics_flow` and `schedule_topic_flow` are retryable; `FLOW_RETRY_ATTEMPTS` defaults to 0 | 02 |
+| G-RUN-2 Isolated runs stuck in `queued` never swept | Fixed | #578: `recover` fails a pod run still queued after `FLOW_QUEUE_MAX_WAIT_SECONDS` (default 3 h) and frees its target; a run a pod claimed meanwhile is never touched | 02 |
+| G-RUN-3 Stuck items notified, never recovered | Open | — | 02 |
+| G-RUN-4 State changes not transactional | Verified open | `pipeline.ts` `moveTo`: compare-and-set update, then the history row in a second statement; `scheduleAutomatically` calls `publishPost` before its `moveTo`. The publication path itself is transactional since #574 | 02 |
+| G-RUN-5 Long waits inside pods | Open | — | 02 (not in backlog rows) |
+| G-RUN-6 Web loops guarded per process only | Partly fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. `stuckAlertTick` and `startDueDrafts` still have no cross-pod claim | 02 |
+| G-RUN-7 Agent outage switches to legacy path with no alert | Open | — | 02 |
+| G-RUN-8 Job relay retries without idempotency key | Open | — | 02 |
+| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Open | — | 02 |
+| G-RUN-10 `claimPublication` does not check the claiming run | Fixed | #574: claims and publishes carry the run id; another run cannot take an active claim | 02 |
+| G-RUN-11 Database pool exhaustion on Dec 14 | Open | Not investigated yet | 02 |
+
+## AI and LiteLLM
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-AI-2 Two paths can bypass LiteLLM | Open | — | 07 |
+| G-AI-3 Lab research cost not in run cost or token cap | Open | — | 07 |
+| G-AI-4 Prompt review, vision and auditor calls bypass the token cap | Open | — | 07 |
+| G-AI-5 Performance audit deep-analyses every flagged article | Open | — | 14 |
+| G-AI-6 A retried discovery run can buy news labels again | Open | — | 04 |
+| G-AI-7 Per-run token cap doubled in production | Open | — | 15 |
+| G-AI-8 Report narrative and seo_ml model use | Open | — | 14 |
+
+## Security and quality
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-SEC-2 Least privilege declared for few flows | Open | — | 15 |
+| G-QC-2 Quality review off | Open | — | 11 |
+| G-QC-3 Media keeps the best "safe" image when all are rejected | Partly fixed | #578: an `images_failed` run now ends `failed`. Keeping the best image when the reviewer rejects all is unchanged | 09 |
+| G-QC-4 Edits after a publish request skip approval | Partly fixed | #574: approval is checked inside the publishing transaction, and an admin's own publish approves exactly what it saves. Approving a content hash (backlog row 24) is not done | 12 |
+| G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Open | — | 11 |
+| G-QC-6 No claim-to-evidence record | Partly fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are not linked yet (Phase 11) | 07, 11 |
+
+## Events, metrics and observability
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-EV-2 Triggers misattributed | Open | — | 15 |
+| G-EV-3 Validation counter not exported; topics gauge incomplete | Open | — | 15 |
+| G-EV-4 Audit severities all info; audits outside the transaction | Open | — | 15 |
+| G-EV-5 Agent metric names collapsed; crew_test gaps | Open | — | 15 |
+| G-OBS-2 Two rules point at things that do not exist | Open | `seo_llm_budget_used_ratio` is still emitted by nothing (re-read 2026-12-15). LiteLLM's own budgets now have emitted gauges and rules (#585, `moks_llm_budget_used_ratio`) | 15 |
+| G-OBS-3 No notice after a final failure | Open | #578 makes soft failures visible as `failed` runs but sends no notice | 02 |
+
+## Duplication
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-DUP-1 Five RAG indexing paths | Open | — | 13 |
+| G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
+| G-DUP-3 Two publication systems | Open | — | 12 |
+| G-DUP-4 `recommendations_flow` unscheduled | Open | — | 14 |
+| G-DUP-5 News crew has no live caller | Open | — | 13 |
+| G-DUP-6 Six admin skills target the dead news crew | Open | — | 13 |
+| G-DUP-7 News runs recorded twice | Open | — | 04 |
+| G-DUP-8 Two admin API trees for calendar items | Open | — | 03 |
+| G-DUP-9 Dead code and redirect-only calendar pages | Open | — | 03, 13 |
+
+## Configuration and deployment
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-CFG-1 Per-run cap clamped and not enforced on the web side | Open | Live setting still 1 per run | 06 |
+| G-CFG-2 "All valid topics" starts every item at once | Open | — | 06 |
+| G-CFG-3 Agent 240 s vs gateway 120 s timeouts | Open | — | 15 |
+| G-CFG-4 Demand never rejects | Open | — | 05 |
+| G-CFG-5 Crew bounds differ | Open | — | 15 |
+| G-CFG-6 `RAG_MODE: vector` has no effect | Open | — | 15 |
+| G-CFG-7 Kong and app MCP rate limits differ | Open | — | 15 |
+| G-CFG-8 Settings saves without a lock | Open | — | 15 |
+| G-DEP-1 LiteLLM aliases not in the Git model list | Open | — | 15 |
+| G-DEP-2 `seo_intel_sync_flow` has no crewconfig file | Open | — | 15 |
+| G-DEP-3 Cache bus Redis tenant not provisioned | Open | — | 15 |
+| G-DEP-4 Langfuse tracing cannot work as deployed | Open | — | 15 |
+| G-DEP-5 MCP `get_settings` rejects hyphenated group ids | Open | — | 15 |
+
+## Performance
+
+| Finding | Status | Evidence | Owner phase |
+| --- | --- | --- | --- |
+| G-PERF-1 Calendar GET reconciles and reads up to 1500 rows | Open | — | 03 |
+| G-PERF-2 Discovery starts a pod every hour | Open | #575 records why each run asked or skipped each source; the hourly pod is unchanged. The owner stopped the finder on 2026-12-15 | 04 |
+| G-PERF-3 Reverify starts a pod every hour | Open | — | 10 |
+| G-PERF-4 internal_linking's sequential calls | Open | — | 14 |
+| G-PERF-5 Calendar sync and metrics scrape unbounded | Open | — | 15 |
+| G-PERF-6 rag_reindex one by one; manager polls every 2 s | Open | — | 13 |
+
+## Backlog rows owned by Phase 02
+
+| Row | Priority | Status |
+| --- | --- | --- |
+| 3 Soft failures to a terminal failed state (G-EV-1) | P0 | Partly fixed (#578; custom `stopped` left) |
+| 4 Sweep isolated runs stuck in `queued` (G-RUN-2) | P0 | Fixed (#578) |
+| 5 Bounded retry for research, drafting and images; notice on final failure | P1 | Verified open |
+| 6 Transactional `moveTo` and `writeChanges`; publish after the compare-and-set | P1 | Verified open |
+| 7 Claims for publish requests, drafting start and stuck alerts | P1 | Partly fixed (#574) |
+| 8 Agent-down alert; repair contradictory items by recovery logic | P1 | Open |
+| 9 Idempotency keys for relay, dispatch, fan-out, custom children | P1 | Open |
+| 10 Database pool exhaustion | P1 | Open |

@@ -11,28 +11,30 @@ const { discoveryActivity, latestDiscoveryRuns, resolveDiscoveryScope } = await 
 const { discoveryDashboard } = await import("@/lib/editorial/discovery-funnel");
 const { parseDiscoveryPeriod } = await import("@/lib/editorial/discovery-activity-policy");
 const { discoveryAddress } = await import("@/lib/editorial/legacy-calendar-addresses");
-const { sectionPageOf } = await import("@/lib/editorial/calendar-address-keys");
+const { calendarSectionHref, openPanelsOf } = await import("@/lib/editorial/calendar-address-keys");
 
 const NOW = new Date("2027-06-15T12:30:00Z");
 const TZ = "UTC";
 
-describe("the Discovery page's one period: older addresses", () => {
-  it("moves the funnel's days and Discovery activity's period to the nearest choice, keeping a run", () => {
-    expect(discoveryAddress({ days: "30", run: "run-f" })).toBe("/admin/calendar/discovery?dperiod=this_month&drun=run-f#run");
-    expect(discoveryAddress({ ddays: "7", drun: "run-f" })).toBe("/admin/calendar/discovery?dperiod=this_week&drun=run-f#run");
-    expect(discoveryAddress({ ddays: "1" })).toBe("/admin/calendar/discovery?dperiod=today");
-    expect(discoveryAddress({ activity: "24h", ddays: "30" })).toBe("/admin/calendar/discovery?dperiod=today");
-    expect(discoveryAddress({ activity: "custom", activityFrom: "2027-06-01", activityTo: "2027-06-03", activityAll: "1" })).toBe("/admin/calendar/discovery?dperiod=custom&dfrom=2027-06-01&dto=2027-06-03&dall=1");
+describe("Discovery activity's one period: older addresses (Phase 03, D-342: a panel of the Calendar)", () => {
+  it("moves the funnel's days and Discovery activity's period to the nearest choice, keeping a run, with the panel open", () => {
+    const D = "panels=planner%2Cdiscovery";
+    expect(discoveryAddress({ days: "30", run: "run-f" })).toBe(`/admin/calendar?dperiod=this_month&drun=run-f&${D}#run`);
+    expect(discoveryAddress({ ddays: "7", drun: "run-f" })).toBe(`/admin/calendar?dperiod=this_week&drun=run-f&${D}#run`);
+    expect(discoveryAddress({ ddays: "1" })).toBe(`/admin/calendar?dperiod=today&${D}#discovery-activity`);
+    expect(discoveryAddress({ activity: "24h", ddays: "30" })).toBe(`/admin/calendar?dperiod=today&${D}#discovery-activity`);
+    expect(discoveryAddress({ activity: "custom", activityFrom: "2027-06-01", activityTo: "2027-06-03", activityAll: "1" })).toBe(`/admin/calendar?dperiod=custom&dfrom=2027-06-01&dto=2027-06-03&dall=1&${D}#discovery-activity`);
     // nothing to map: Latest 10, the default
-    expect(discoveryAddress({ ddays: "999" })).toBe("/admin/calendar/discovery");
+    expect(discoveryAddress({ ddays: "999" })).toBe(`/admin/calendar?${D}#discovery-activity`);
     // keys already in the new form win over older ones
-    expect(discoveryAddress({ dperiod: "last_week", ddays: "30" })).toBe("/admin/calendar/discovery?dperiod=last_week");
+    expect(discoveryAddress({ dperiod: "last_week", ddays: "30" })).toBe(`/admin/calendar?dperiod=last_week&${D}#discovery-activity`);
   });
 
-  it("sends a Calendar address with Discovery keys, old or new, to the Discovery page", () => {
-    expect(sectionPageOf({ status: "all", dperiod: "today" })).toBe("/admin/calendar/discovery?dperiod=today");
-    expect(sectionPageOf({ activity: "7d" })).toBe("/admin/calendar/discovery?activity=7d");
-    expect(sectionPageOf({ ddays: "7", drun: "run-f" })).toBe("/admin/calendar/discovery?ddays=7&drun=run-f#run");
+  it("opens the Discovery panel for a Calendar address with Discovery's own keys, and links to it there", () => {
+    expect(openPanelsOf({ status: "all", dperiod: "today" })).toEqual(["planner", "discovery"]);
+    expect(openPanelsOf({ drun: "run-f" })).toEqual(["planner", "discovery"]);
+    expect(openPanelsOf({ status: "all" })).toEqual(["planner"]);
+    expect(calendarSectionHref("discovery-activity", { status: "all" }, { dperiod: "last_week" })).toBe("/admin/calendar?status=all&dperiod=last_week&panels=planner%2Cdiscovery#discovery-activity");
   });
 });
 
@@ -120,14 +122,14 @@ describe("the Discovery page's one period: what it shows", () => {
     }
     const query = { status: "all" };
     const period = parseDiscoveryPeriod({}, NOW, TZ);
-    const filter = renderToStaticMarkup(DiscoveryPeriodFilter({ period, query, basePath: "/admin/calendar/discovery" }));
+    const filter = renderToStaticMarkup(DiscoveryPeriodFilter({ period, query, basePath: "/admin/calendar" }));
     for (const label of ["Latest 10", "Today", "This week", "Last week", "This month", "Last month", "Custom range"]) expect(filter).toContain(`>${label}<`);
-    expect(filter).toContain('href="/admin/calendar/discovery?status=all&amp;dperiod=last_week"');
+    expect(filter).toContain('href="/admin/calendar?status=all&amp;dperiod=last_week#discovery-period"');
     expect(filter).toMatch(/aria-current="page"[^>]*>Latest 10</);
     expect(filter).toContain('name="dperiod" value="custom"');
 
     const data = await loadDiscoveryActivity(query, { now: NOW, timeZone: TZ });
-    const html = renderToStaticMarkup(DiscoveryActivityView({ data, query, basePath: "/admin/calendar/discovery", timeZone: TZ }));
+    const html = renderToStaticMarkup(DiscoveryActivityView({ data, query, basePath: "/admin/calendar", timeZone: TZ }));
     expect(html).toContain("Latest 10 runs");
     expect(html.match(/<li class="py-3">/g)).toHaveLength(10);
     expect(html).not.toContain("Show all");
@@ -142,7 +144,7 @@ describe("the Discovery page's one period: what it shows", () => {
     // a date period keeps a cap with "Show all"
     const dq = { dperiod: "today" };
     const day = await loadDiscoveryActivity(dq, { now: NOW, timeZone: TZ });
-    const dayHtml = renderToStaticMarkup(DiscoveryActivityView({ data: day, query: dq, basePath: "/admin/calendar/discovery", timeZone: TZ }));
+    const dayHtml = renderToStaticMarkup(DiscoveryActivityView({ data: day, query: dq, basePath: "/admin/calendar", timeZone: TZ }));
     expect(day.activity.executions).toHaveLength(13); // 00:29 to 12:29
     expect(dayHtml.match(/<li class="py-3">/g)).toHaveLength(13);
     expect(dayHtml).toContain("Today, 15 Jun 2027");

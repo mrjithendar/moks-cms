@@ -211,7 +211,7 @@ often. Open, see D-119.
 The moks-rag client retries a failed search (3 attempts, `RAG_QUERY_TIMEOUT_SECONDS` each); when rag-api stays down
 the question gets the "unavailable" answer.
 
-**Research evidence (D-342).** The Editorial Researcher's moks-rag passages of this site's articles count as
+**Research evidence (D-347).** The Editorial Researcher's moks-rag passages of this site's articles count as
 retrieved evidence for a claim (tier "this site's articles", after official documentation and release notes). Only
 published posts are indexed (the web app syncs only those, publishing needs a person's approval) and the search filters
 on `status: "published"`; the agent also skips any passage whose metadata says otherwise, so a draft is never cited as

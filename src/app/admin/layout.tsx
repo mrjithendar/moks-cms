@@ -9,8 +9,7 @@ import { TableLabels } from "@/components/admin/TableLabels";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Alert } from "@/components/ui/form";
 import { adminBadges } from "@/lib/admin-badges";
-import { BOOKING_VIEWS, COMMENT_VIEWS, MEDIA_HISTORY_VIEWS, MESSAGE_VIEWS, mediaHistoryHref, PAGES_TRASH_HREF, POST_VIEWS, postsViewHref, profilesHref } from "@/lib/admin-views";
-import { PROMOTION_VIEWS, promotionViewHref } from "@/lib/editorial/calendar-address-keys";
+import { BOOKING_VIEWS, MESSAGE_VIEWS } from "@/lib/admin-views";
 import { NAV_PREFS_COOKIE, readNavPrefs, SETTINGS_IN_MENU, type NavItem } from "@/lib/admin-menu";
 import { menuForModules, moduleStates } from "@/lib/modules";
 import { settingsCategoryHref, settingsMenuItems } from "@/lib/settings-areas";
@@ -49,56 +48,27 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
     { href: "/admin/user-manual/faq", label: "FAQs", section: "Overview" },
     ...(isAdmin ? [{ href: "/admin/user-manual/settings-reference", label: "Settings reference", section: "Overview" }] : []),
-    // Editorial: planning, writing and publishing content. The Calendar and its sub-pages (D-315); the review queue's
-    // badge counts the drafts waiting in it.
-    ...(isAdmin
-      ? [
-          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
-          { href: "/admin/calendar/planner", label: "Calendar plan", section: "Editorial" },
-          { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
-          { href: "/admin/review", label: "Review", badge: review, section: "Editorial" },
-          { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
-          { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
-          // Promotion's views, which were its Show drop-down (D-322).
-          ...PROMOTION_VIEWS.map(([view, label]) => ({ href: promotionViewHref(view), label: `Promotion: ${label}`, section: "Editorial" })),
-        ]
-      : []),
-    // Posts and Media with their sub-pages (D-319): authors may open each of them too.
-    // Views that were tabs on their pages are sub-entries since D-322 (lib/admin-views.ts).
+    // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments, Content sources and
+    // Editorial settings, with no sub-pages. The Calendar's badge counts the drafts waiting in its review queue (a panel
+    // of the Calendar page). Authors may open Posts, Pages, Media, Categories, Tags and Comments.
+    ...(isAdmin ? [{ href: "/admin/calendar", label: "Editorial calendar", badge: review, section: "Editorial" }] : []),
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
-    ...POST_VIEWS.map(([status, label]) => ({ href: postsViewHref(status), label: `Posts: ${label}`, section: "Editorial" })),
-    { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
-    { href: PAGES_TRASH_HREF, label: "Pages: Trash", section: "Editorial" },
     { href: "/admin/media", label: "Media", section: "Editorial" },
-    { href: "/admin/media/alt-text", label: "Alt text suggestions", section: "Editorial" },
-    { href: "/admin/media/generate", label: "Generate media", section: "Editorial" },
-    { href: "/admin/media/generate/history", label: "Media history", section: "Editorial" },
-    ...MEDIA_HISTORY_VIEWS.map(([kind, label]) => ({ href: mediaHistoryHref(kind), label: `Media history: ${label}`, section: "Editorial" })),
     { href: "/admin/categories", label: "Categories", section: "Editorial" },
     { href: "/admin/tags", label: "Tags", section: "Editorial" },
     { href: "/admin/comments", label: "Comments", badge: comments.pending + comments.reported, section: "Editorial" },
-    ...COMMENT_VIEWS.map(([status, label]) => ({ href: `/admin/comments?status=${status}`, label: `Comments: ${label}`, section: "Editorial" })),
+    // The Library's sources are the SEO agent's (their layout's ModuleGate), so the entry is left out while it is not
+    // set up. Topic categories and the writing and image profiles are opened from Editorial settings.
+    ...(isAdmin ? (seoAgent ? [{ href: "/admin/content/sources", label: "Content sources", section: "Editorial" }] : []) : []),
     ...(isAdmin
       ? [
-          { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Editorial" },
-          ...MESSAGE_VIEWS.map(([status, label]) => ({ href: `/admin/messages?status=${status}`, label: `Messages: ${label}`, section: "Editorial" })),
-          { href: "/admin/bookings", label: "Bookings", section: "Editorial" },
-          ...BOOKING_VIEWS.map(([status, label]) => ({ href: `/admin/bookings?status=${status}`, label: `Bookings: ${label}`, section: "Editorial" })),
-          // Editorial settings and its sub-pages (D-319); the Library's record pages are the SEO agent's (their layout's
-          // ModuleGate), so they are left out while it is not set up.
           { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
-          { href: "/admin/calendar/settings/discovery", label: "Discovery settings", section: "Editorial" },
-          { href: "/admin/calendar/settings/writing", label: "Writing settings", section: "Editorial" },
-          { href: "/admin/calendar/settings/publishing", label: "Publishing settings", section: "Editorial" },
-          ...(seoAgent
-            ? [
-                { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
-                { href: "/admin/content/topics", label: "Topic categories", section: "Editorial" },
-                { href: profilesHref("writing"), label: "Writing profiles", section: "Editorial" },
-                { href: profilesHref("image"), label: "Image profiles", section: "Editorial" },
-              ]
-            : []),
+          // Messages and Bookings (Administration since Phase 03), with their filters.
+          { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Administration" },
+          ...MESSAGE_VIEWS.map(([status, label]) => ({ href: `/admin/messages?status=${status}`, label: `Messages: ${label}`, section: "Administration" })),
+          { href: "/admin/bookings", label: "Bookings", section: "Administration" },
+          ...BOOKING_VIEWS.map(([status, label]) => ({ href: `/admin/bookings?status=${status}`, label: `Bookings: ${label}`, section: "Administration" })),
         ]
       : []),
     // SEO intelligence and AI & automation: the SEO agent module's pages (lib/modules.ts hides them when it is not set up).

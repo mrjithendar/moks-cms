@@ -19,6 +19,27 @@ stays separate"): **Editorial calendar** (called **Editorial** since D-211; open
 every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
 was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
 
+## Editorial since Phase 03 (D-342, the owner's spec "Unified Editorial Calendar")
+
+Editorial is **nine direct entries with no sub-entries**: Calendar, Posts, Pages, Media, Categories, Tags, Comments,
+Content sources (only while the SEO agent is set up) and Editorial settings. This replaces the Editorial parts of
+D-315, D-319 and D-322 below; the other groups keep their sub-entries.
+
+- **Calendar is exactly one entry** (`/admin/calendar`). Plan, Discovery, Review, Results and Promotion (and
+  Promotion's five views) are no longer menu entries: they are **panels of the Calendar page** that open and close in
+  place (`components/editorial/workspace/CalendarPanel.tsx`; the open set is the `panels` query, and a panel's own
+  query keys open it, `src/lib/editorial/calendar-address-keys.ts`). They are not tabs and not a second list.
+- **Old addresses redirect with their query**: `/admin/calendar/planner`, `/discovery`, `/results`, `/admin/review`
+  and `/admin/promotion` go to the Calendar with the same filters, the selected run or row, and the panel open
+  (`src/lib/editorial/legacy-calendar-addresses.ts`). One draft's review page (`/admin/review/<id>`) is unchanged.
+- **Posts', Pages', Media's and Comments' views** (statuses, trash, Bulk SEO, alt text, Generate, History) are chosen
+  with the page's **Show** picker (`components/admin/PagePicker.tsx`, `src/lib/admin-views.ts`); their addresses are
+  unchanged.
+- **Messages and Bookings** moved to Administration with their filters.
+- **Editorial settings is one page** (`/admin/calendar/settings`): thirteen expandable sections with one search box,
+  no sub-entries. `/admin/calendar/settings/discovery`, `/writing` and `/publishing` redirect to it with their section
+  (`legacyEditorialSettingsAddress` in `src/lib/editorial-settings.ts`).
+
 ## The menu since 2026-12-15 (D-305, admin redesign phase 2)
 
 The owner's spec "MOKS-CMS — Admin Navigation and Editorial Workspace Redesign" (approved 2026-12-15) replaces the two

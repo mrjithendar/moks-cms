@@ -85,7 +85,7 @@ export const isTopicDraft = (doc: Record<string, unknown>, researchId?: string |
  * records it for checking only), the category (a suggestion the editor sees in the draft) and the schema.org type
  * (derived from the content type, lib/seo/jsonld.ts).
  *
- * D-342 (Phase 07): citations survive a revision. When the post already has sources, a source of the new draft that
+ * D-347 (Phase 07): citations survive a revision. When the post already has sources, a source of the new draft that
  * its body links to and the post does not list yet is added after the editor's own (which stay as they are, in their
  * order); a draft source the body does not cite is not added, so a source an editor removed does not come back.
  */

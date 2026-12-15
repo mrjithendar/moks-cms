@@ -152,7 +152,7 @@ describe("research briefs: source attribution (pure)", () => {
   });
 });
 
-describe("research briefs: evidence (Phase 07, D-342)", () => {
+describe("research briefs: evidence (Phase 07, D-347)", () => {
   const assessed = (over: Record<string, unknown> = {}) =>
     brief("00000000-0000-4000-8000-000000000001", {
       claims: [
@@ -176,7 +176,7 @@ describe("research briefs: evidence (Phase 07, D-342)", () => {
       ["c1", true, "supported"],
       ["c2", false, "not_retrieved"], // a known URL alone is not evidence
       ["c3", false, "unsupported"],
-      ["c4", true, null], // a caller from before D-342 keeps the D-179 rule
+      ["c4", true, null], // a caller from before D-347 keeps the D-179 rule
     ]);
     expect(b.claims[0]!.citedSourceIds).toEqual(["s1"]); // the #renewal copy is s1
     expect(attribution.unverified).toEqual(["A URL alone", "The page says otherwise"]);
@@ -445,7 +445,7 @@ describe("a draft written from research goes into its post", () => {
     const kept = handoff.topicDraftPatch(doc, { collection: "blog", seoTitle: "Mine", focusKeyphrase: "mine", socialTitle: "Mine too", socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: [] });
     expect(kept).toEqual({});
     expect(handoff.topicDraftPatch(topicDoc("r", { content_type: "news" }), { collection: "blog", seoTitle: null, focusKeyphrase: null, socialTitle: null, socialDescription: null, contentType: "tutorial", tags: [], sources: [] }).contentType).toBeUndefined(); // news is not a blog type
-    // D-342: a revision keeps the editor's sources and adds those its new body links to; an uncited one stays out.
+    // D-347: a revision keeps the editor's sources and adds those its new body links to; an uncited one stays out.
     const editor = [{ title: "Mine", url: "https://example.org/mine", publisher: "example.org" }];
     const revised = topicDoc("r", { source_references: [{ title: "Renewal", url: `${DOC}/` }, { title: "Mine again", url: "https://example.org/mine#x" }, { title: "Removed by the editor", url: "https://example.net/old" }] });
     const fields = { collection: "blog", seoTitle: null, focusKeyphrase: null, socialTitle: null, socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: editor };

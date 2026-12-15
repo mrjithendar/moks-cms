@@ -1,4 +1,4 @@
-## D-342 Evidence-driven content research: a claim is verified only by text the research retrieved (Phase 07, 2026-12-15)
+## D-347 Evidence-driven content research: a claim is verified only by text the research retrieved (Phase 07, 2026-12-15)
 
 **Asked.** Phase 07 of the owner's editorial programme: generate content grounded in retrieved, inspectable evidence. A
 known URL alone must not count as verified evidence; the retrieved content must support the claim; citations survive

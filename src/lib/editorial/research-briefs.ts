@@ -31,13 +31,13 @@ export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 export const RELIABILITY = ["high", "medium", "low"] as const;
 export const SOURCE_KINDS = ["site", "official_docs", "topic_source", "search_result", "other"] as const;
 
-/** Phase 07 (D-342): the priority order of evidence; a brief lists its sources in this order. */
+/** Phase 07 (D-347): the priority order of evidence; a brief lists its sources in this order. */
 export const SOURCE_TIERS = ["official_docs", "release_notes", "original_research", "publication", "internal_knowledge", "site_article", "other"] as const;
 export type SourceTier = (typeof SOURCE_TIERS)[number];
 /** Phase 07: whether the text a research run retrieved supports a claim (seo-agent app/research_evidence.py). */
 export const CLAIM_SUPPORT = ["supported", "partial", "unsupported", "not_retrieved", "no_source"] as const;
 export type ClaimSupport = (typeof CLAIM_SUPPORT)[number];
-/** Phase 07 fields (tier … stale) are absent on briefs stored before D-342. */
+/** Phase 07 fields (tier … stale) are absent on briefs stored before D-347. */
 export type ResearchSource = {
   id: string;
   url: string;
@@ -55,9 +55,9 @@ export type ResearchSource = {
   stale?: boolean;
 };
 /**
- * A claim of the brief. Since D-342 `support` says whether the retrieved text of a source supports it; only
+ * A claim of the brief. Since D-347 `support` says whether the retrieved text of a source supports it; only
  * "supported" may be verified. `citedSourceIds` are the sources the research cited; `sourceIds` of a verified claim are
- * the ones whose text supports it. Absent on briefs stored before D-342.
+ * the ones whose text supports it. Absent on briefs stored before D-347.
  */
 export type ResearchClaim = { id: string; claim: string; evidence: string; sourceIds: string[]; verified: boolean; confidence: number | null; note: string; support?: ClaimSupport; citedSourceIds?: string[]; evidenceIds?: string[] };
 /** One retrieved excerpt checked against one claim (Phase 07). */
@@ -75,7 +75,7 @@ export type EvidenceRecord = {
   versionMismatch?: string;
   duplicateOf?: string;
 };
-/** The parts of a structured research brief beyond the D-179 columns (seo_editorial_research.details, D-342). */
+/** The parts of a structured research brief beyond the D-179 columns (seo_editorial_research.details, D-347). */
 export type ResearchDetails = {
   version?: number;
   audience?: string;
@@ -109,7 +109,7 @@ export type ResearchBrief = {
   internalLinks: ResearchLink[];
   searchData: Record<string, unknown>;
   model: Record<string, unknown>;
-  /** Research questions, audience, evidence records and freshness warnings (D-342); {} on older briefs. */
+  /** Research questions, audience, evidence records and freshness warnings (D-347); {} on older briefs. */
   details: ResearchDetails;
   error: string | null;
   researchedAt: string;
@@ -142,7 +142,7 @@ export const saveResearchSchema = z.object({
         verified: z.boolean().default(false),
         confidence: unit,
         note: text(500).default(""),
-        // Phase 07 (D-342): absent from older callers, which keep the D-179 rule (a claim with a source is verified).
+        // Phase 07 (D-347): absent from older callers, which keep the D-179 rule (a claim with a source is verified).
         support: z.enum(CLAIM_SUPPORT).optional(),
         citedSourceIds: ids.optional(),
         evidenceIds: z.array(z.string().max(40)).max(10).optional(),
@@ -289,7 +289,7 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
   const claims = b.claims.map((c) => {
     const sourceIds = refs(c.sourceIds);
     const citedSourceIds = c.citedSourceIds ? refs(c.citedSourceIds) : undefined;
-    // D-342: a known URL alone is not evidence. A claim the research assessed is verified only when the retrieved text
+    // D-347: a known URL alone is not evidence. A claim the research assessed is verified only when the retrieved text
     // of one of its sources supports it, whatever the caller's verified flag says.
     const verified = c.verified && sourceIds.length > 0 && (c.support === undefined || c.support === "supported");
     if (c.verified && !verified) unverified.push(c.claim.slice(0, 160));
@@ -415,7 +415,7 @@ export async function getLatestResearch(calendarId: string, id?: string | null, 
 }
 
 /**
- * Every brief of an item, newest first (the admin's history). The history leaves out each brief's `details` (D-342: up
+ * Every brief of an item, newest first (the admin's history). The history leaves out each brief's `details` (D-347: up
  * to 200 evidence records each), so twenty briefs stay a small answer; the latest brief carries them.
  */
 export async function listResearch(calendarId: string, limit = 20, db?: Db): Promise<ResearchBrief[]> {

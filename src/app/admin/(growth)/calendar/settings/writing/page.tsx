@@ -1,9 +1,13 @@
-import { EditorialSettingsView, type SearchParams } from "../EditorialSettingsView";
+import { redirect } from "next/navigation";
+import { legacyEditorialSettingsAddress } from "@/lib/editorial-settings";
+import type { SearchParams } from "../EditorialSettingsView";
 
-export const metadata = { title: "Writing settings" };
 export const dynamic = "force-dynamic";
 
-/** Editorial → Editorial settings → Writing (D-319): Content Writing, Research, Images and Quality Controls, drawn open. */
+/**
+ * The old Editorial settings → Writing page (D-319). Phase 03 (D-342): Editorial settings is one page again, so this
+ * address opens it with the same query, the section this page started with open unless the query names another.
+ */
 export default async function WritingSettingsPage({ searchParams }: { searchParams: SearchParams }) {
-  return EditorialSettingsView({ page: "writing", searchParams });
+  redirect(legacyEditorialSettingsAddress("writing", await searchParams));
 }

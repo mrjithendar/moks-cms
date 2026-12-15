@@ -1,9 +1,9 @@
-## Evidence-driven content research, Phase 07 (D-342, 2026-12-15)
+## Evidence-driven content research, Phase 07 (D-347, 2026-12-15)
 
 A research brief's claim is now verified only when the text of a source the researcher actually retrieved supports it;
 a URL alone, or a quote the page does not contain, leaves it unverified with the reason. Sources are ranked by the
 Phase 07 priority and carry their version, retrieval time and staleness; the brief's evidence records are stored.
-Details and rollback: [D-342](../seo/decisions/D-342-evidence-driven-research.md).
+Details and rollback: [D-347](../seo/decisions/D-347-evidence-driven-research.md).
 
 - `seo-agent/app/research_evidence.py` (new): retrieval ledger, deterministic support check, source tiers, versions,
   staleness, duplicate evidence.
@@ -19,7 +19,8 @@ Details and rollback: [D-342](../seo/decisions/D-342-evidence-driven-research.md
   `src/db/rollback/0100_research_evidence.down.sql`, test `tests/migration-0100.test.ts`.
 - Tests: `seo-agent/tests/test_research_evidence.py` (Kubernetes, AWS, Terraform, Python and AI cases),
   `seo-agent/tests/test_research_drafting.py`, `tests/editorial-research-drafting.test.ts`.
-- Docs: `docs/seo/EDITORIAL_AUTOMATION.md`, `docs/seo/RAG.md`, user guide (Research checks), Research checks card help.
+- Docs: `docs/seo/EDITORIAL_AUTOMATION.md`, `docs/seo/RAG.md`, user guide (Research checks), Research checks card help,
+  `docs/engineering/implementation-progress.md` (Phase 07) and `phase-01-reconciliation.md` (G-QC-6).
 - moks-rag (separate PR, mrjithendar/moks-rag#49): evaluation adds precision@K, nDCG@K, citation support@K, no-answer
   accuracy, duplicate evidence rate and reranking deltas, with a draft technical fixture.
 

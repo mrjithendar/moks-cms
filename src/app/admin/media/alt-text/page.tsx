@@ -1,6 +1,8 @@
 import Link from "@/components/admin/AdminLink";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { MEDIA_PICKER } from "@/lib/admin-views";
 import { altQueue, altRunStatus, QUEUE_PAGE_SIZE, type AltSuggestion } from "@/lib/media-gen/alt-text";
 import { requireRole } from "@/lib/session";
 import { settingsHref } from "@/lib/settings-areas";
@@ -50,6 +52,7 @@ export default async function AltTextPage({ searchParams }: { searchParams: Flas
           </>
         }
       />
+      <PagePicker label="Show" options={MEDIA_PICKER} current={"alt-text"} />
       <Flash ok={sp.ok} error={sp.error} />
       <div className="mb-6 empty:hidden">
         <AltTextBulk initial={run} isAdmin={viewer.role === "admin"} showReviewLink={false} />
