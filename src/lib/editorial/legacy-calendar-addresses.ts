@@ -1,4 +1,4 @@
-import { calendarSectionHref, DISCOVERY_KEYS, isPromotionView, PROMOTION_KEYS, RESULTS_KEYS, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { calendarSectionHref, DISCOVERY_KEYS, isPromotionView, keepOf, LEGACY_DISCOVERY_KEYS, PROMOTION_KEYS, RESULTS_KEYS, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { legacyDiscoveryPeriod } from "@/lib/editorial/discovery-activity-policy";
 import { topicFilter, type TopicFilterId } from "@/lib/editorial/topic-lifecycle";
 
@@ -59,15 +59,17 @@ export function topicsAddress(raw: Raw): string {
 /** /admin/calendar/pipeline → the Calendar (its old #group hash is kept by the browser and read by the page). */
 export const pipelineAddress = () => CALENDAR;
 
-/** /admin/calendar/results?… with Results' old keys → the Results page's own keys (D-313, D-315), same filters, metric and sort. */
+/**
+ * /admin/calendar/results?… with Results' old keys → the Calendar's performance summary (Results) with its own keys
+ * (D-313, Phase 03), same filters, metric and sort.
+ */
 export function resultsAddress(raw: Raw): string {
-  const q = new URLSearchParams();
+  const own: Record<string, string | null> = {};
   for (const [k, key] of Object.entries(RESULTS_KEYS)) {
-    const v = first(raw[k]);
-    if (v) q.set(key, v.slice(0, 60));
+    const v = first(raw[k]) || first(raw[key]);
+    own[key] = v ? v.slice(0, 60) : null;
   }
-  const s = q.toString();
-  return `/admin/calendar/results${s ? `?${s}` : ""}`;
+  return calendarSectionHref("results", {}, own);
 }
 
 /**
@@ -80,7 +82,9 @@ export function discoveryAddress(raw: Raw): string {
   const old = legacyDiscoveryPeriod({ activity: first(raw.activity), activityFrom: first(raw.activityFrom), activityTo: first(raw.activityTo), days: first(raw.ddays) || first(raw.days) });
   const current = first(raw[DISCOVERY_KEYS.period]);
   const run = first(raw[DISCOVERY_KEYS.run]) || first(raw.run);
-  return calendarSectionHref(run ? "run" : "discovery", {}, {
+  // The address's other keys (the list's filters, an open row, the open panels) stay as they were.
+  const keep = keepOf(raw, [...LEGACY_DISCOVERY_KEYS, "days", "run", ...Object.values(DISCOVERY_KEYS)]);
+  return calendarSectionHref(run ? "run" : "discovery-activity", keep, {
     [DISCOVERY_KEYS.period]: current || old?.period || null,
     [DISCOVERY_KEYS.from]: current ? first(raw[DISCOVERY_KEYS.from]) || null : (old?.from ?? null),
     [DISCOVERY_KEYS.to]: current ? first(raw[DISCOVERY_KEYS.to]) || null : (old?.to ?? null),
@@ -98,7 +102,7 @@ export function reviewAddress(raw: Raw): string {
 }
 
 /**
- * Promotion (D-314): its old tab becomes the view (`pshow`, a menu sub-item since 2026-12-15). (Its old Settings tab is
+ * Promotion (D-314): its old tab becomes the view (`pshow`, a view of the Calendar's Promotion panel since Phase 03). (Its old Settings tab is
  * handled by the page.) `show` was the Content ideas sub-filter (dismissed, sent); a `show` naming a view
  * (`?show=drafts`) opens that view, and a `pshow` already in the address is kept when no tab names one.
  */

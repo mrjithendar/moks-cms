@@ -101,10 +101,10 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
 
   it("makes an address for a section and refuses an unknown one", () => {
     expect(settingsHref("social")).toBe("/admin/settings/integrations?section=social");
-    // The content settings open in the Editorial calendar (D-164), on the page of Editorial settings that holds them (D-319).
-    expect(settingsHref("topics")).toBe("/admin/calendar/settings/discovery?section=topics");
-    expect(settingsHref("comments")).toBe("/admin/calendar/settings/publishing?section=comments");
-    expect(settingsHref("media-generation")).toBe("/admin/calendar/settings/writing?section=media-generation");
+    // The content settings open in the Editorial calendar (D-164), on the one Editorial settings page (Phase 03, D-342).
+    expect(settingsHref("topics")).toBe("/admin/calendar/settings?section=topics");
+    expect(settingsHref("comments")).toBe("/admin/calendar/settings?section=comments");
+    expect(settingsHref("media-generation")).toBe("/admin/calendar/settings?section=media-generation");
     expect(settingsHref("content-structure")).toBe("/admin/calendar/settings?section=content-structure");
     expect(areas.settingsCategoryHref("editorial")).toBe("/admin/calendar/settings");
     expect(areas.settingsCategoryHref("content")).toBe("/admin/calendar/settings?group=content");
@@ -207,13 +207,8 @@ describe("one home per form", () => {
     // AI & SEO's pages of their own are sub-entries of AI settings (D-317).
     expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings/ai-seo/") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
     for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
-    // The content settings: one entry, in Editorial, and its sub-pages under it (D-319).
-    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([
-      ["/admin/calendar/settings", "editorial", undefined],
-      ["/admin/calendar/settings/discovery", "editorial", "/admin/calendar/settings"],
-      ["/admin/calendar/settings/writing", "editorial", "/admin/calendar/settings"],
-      ["/admin/calendar/settings/publishing", "editorial", "/admin/calendar/settings"],
-    ]);
+    // The content settings: one entry, in Editorial, with no sub-entries (Phase 03, D-342).
+    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([["/admin/calendar/settings", "editorial", undefined]]);
   });
 });
 
@@ -375,24 +370,21 @@ describe("the Settings pages (one workspace, D-169)", () => {
 
   it("send the content settings' addresses to Editorial → Settings, with their query (D-164, D-211)", async () => {
     await expect(page("editorial", "topics")).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/calendar/settings/discovery?section=topics"]);
+    expect(redirects).toEqual(["/admin/calendar/settings?section=topics"]);
     redirects.length = 0;
     await expect(page("content")).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects).toEqual(["/admin/calendar/settings?group=content"]);
     // A form's redirect after saving (flash) keeps its message.
-    expect(areas.calendarSettingsTarget("editorial", { section: "editorial-publishing", ok: "Saved." })).toBe("/admin/calendar/settings/publishing?section=editorial-publishing&ok=Saved.");
+    expect(areas.calendarSettingsTarget("editorial", { section: "editorial-publishing", ok: "Saved." })).toBe("/admin/calendar/settings?section=editorial-publishing&ok=Saved.");
     expect(areas.calendarSettingsTarget("content", { section: "content-structure" })).toBe("/admin/calendar/settings?section=content-structure");
     expect(areas.calendarSettingsTarget("content", { tab: "x" })).toBe("/admin/calendar/settings?group=content&tab=x");
     expect(areas.calendarSettingsTarget("integrations", {})).toBeNull();
-    // Editorial Settings (D-310, on four pages since D-319): every content section is drawn once, on the page and in the
-    // section that hold it; the asked one's section is open, its title once (a form that draws its own heading keeps it,
-    // the entry's title is then no heading), and no heading or element id is drawn twice on a page.
+    // Editorial Settings (D-310; one page again since Phase 03, D-342): every content section is drawn once, in the
+    // section that holds it; the asked one's section is open, its title once (a form that draws its own heading keeps
+    // it, the entry's title is then no heading), and no heading or element id is drawn twice on the page.
     type SettingsPage = (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
     const PAGES: Record<string, SettingsPage> = {
       "/admin/calendar/settings": (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as SettingsPage,
-      "/admin/calendar/settings/discovery": (await import("@/app/admin/(growth)/calendar/settings/discovery/page")).default as unknown as SettingsPage,
-      "/admin/calendar/settings/writing": (await import("@/app/admin/(growth)/calendar/settings/writing/page")).default as unknown as SettingsPage,
-      "/admin/calendar/settings/publishing": (await import("@/app/admin/(growth)/calendar/settings/publishing/page")).default as unknown as SettingsPage,
     };
     const Calendar = PAGES["/admin/calendar/settings"]!;
     const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
@@ -410,10 +402,10 @@ describe("the Settings pages (one workspace, D-169)", () => {
       const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
       expect(ids.filter((id, i) => ids.indexOf(id) !== i), `${path}: element ids used twice`).toEqual([]);
       expect(html).not.toContain('role="tablist"');
-      // Nothing named: every section of Editorial settings starts closed, every section of a sub-page open.
+      // Nothing named: every section starts closed, all thirteen on the one page.
       const open = [...html.matchAll(/<section id="editorial-settings-[^"]+"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]);
-      expect(open.length, path).toBeGreaterThan(0);
-      expect(open.every((x) => x === (path === "/admin/calendar/settings" ? "false" : "true")), path).toBe(true);
+      expect(open, path).toHaveLength(13);
+      expect(open.every((x) => x === "false"), path).toBe(true);
     }
     const whole = Object.values(drawn).join("");
     for (const s of SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category) && !(x.id in SPLIT_SECTIONS))) {
@@ -429,20 +421,17 @@ describe("the Settings pages (one workspace, D-169)", () => {
       const anchor = editorialSectionAnchor(sectionOfSetting(s.id)!.id);
       expect(html, s.id).toMatch(new RegExp(`<section id="${anchor}"[^>]*><button type="button" aria-expanded="true"`));
       expect(html.match(/Saved\./g), `${s.id}: the saved message once`).toHaveLength(1);
-      // The one-page address of before D-319 sends the saved message there.
-      if (path !== "/admin/calendar/settings") {
-        redirects.length = 0;
-        await expect(Calendar({ searchParams: Promise.resolve({ section: s.id, ok: "Saved." }) })).rejects.toThrow("NEXT_REDIRECT");
-        expect(redirects, s.id).toEqual([`${path}?section=${s.id}&ok=Saved.`]);
-      }
+      expect(path, s.id).toBe("/admin/calendar/settings");
     }
-    // An old area address opens the page and section its settings are in now, and the record pages are linked.
-    redirects.length = 0;
-    await expect(Calendar({ searchParams: Promise.resolve({ group: "discovery" }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/calendar/settings/discovery?group=discovery"]);
-    const discovery = renderToStaticMarkup(await PAGES["/admin/calendar/settings/discovery"]!({ searchParams: Promise.resolve({ group: "discovery" }) }));
+    // An old area address opens the section its settings are in now, and the record pages are linked.
+    const discovery = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "discovery" }) }));
     expect(discovery).toMatch(/<section id="editorial-settings-topic-discovery"[^>]*><button type="button" aria-expanded="true"/);
-    expect(discovery).not.toContain('id="editorial-settings-general"');
+    expect(discovery).toMatch(/<section id="editorial-settings-general"[^>]*><button type="button" aria-expanded="false"/);
+    // D-319's sub-pages send their saved message to the one page.
+    const Writing = (await import("@/app/admin/(growth)/calendar/settings/writing/page")).default as unknown as SettingsPage;
+    redirects.length = 0;
+    await expect(Writing({ searchParams: Promise.resolve({ section: "comments", ok: "Saved." }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/calendar/settings?section=comments&ok=Saved."]);
     // The old Calendar & connections area still opens General, which shows the calendar in use and links to
     // Integrations → Connected calendars, where calendars are connected; it holds no calendar credential form.
     const calendar = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ group: "calendar" }) }));
@@ -469,7 +458,7 @@ describe("old addresses", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
     expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/integrations?section=integration-directory");
     expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/ai-seo/ml-retrieval?section=rag&q=kubernetes+ingress");
-    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/calendar/settings/writing?section=media-generation");
+    expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/calendar/settings?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");
     expect(movedTo("/admin/invoices/settings", {})).toBe("/admin/settings/payments?section=invoices");

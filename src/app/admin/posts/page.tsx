@@ -7,7 +7,8 @@ import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { pinActive } from "@/lib/content/pins";
 import { notPreparingFromGit, preparingFromGitCount } from "@/lib/editorial/git-import";
-import { POST_VIEWS, postStatusOf, viewTitle } from "@/lib/admin-views";
+import { POST_VIEWS, POSTS_PICKER, postStatusOf, viewTitle } from "@/lib/admin-views";
+import { PagePicker } from "@/components/admin/PagePicker";
 import { postCounts } from "@/lib/posts";
 import { requireRole } from "@/lib/session";
 import { BulkPosts } from "./BulkPosts";
@@ -74,12 +75,13 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     <>
       <AdminHeader
         title={name ? `Posts · ${name}` : "Posts"}
-        description={<>Write, review, schedule and publish articles, news and projects. {shown === 1 ? "1 post" : `${shown} posts`} {status === "trash" ? "in the trash" : name ? "with this status" : "in all"}; choose a status under Posts in the menu.</>}
+        description={<>Write, review, schedule and publish articles, news and projects. {shown === 1 ? "1 post" : `${shown} posts`} {status === "trash" ? "in the trash" : name ? "with this status" : "in all"}.</>}
         actions={<>
           <Link href="/admin/posts/seo" className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Bulk SEO editing</Link>
           <Link href="/admin/posts/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New post</Link>
         </>}
       />
+      <PagePicker label="Show" options={POSTS_PICKER} current={status || "all"} />
       {error && <p role="alert" className="mb-4 rounded-xl border border-danger-line bg-danger-soft p-3 text-sm text-danger-strong">{error}</p>}
       {fromGit > 0 && (
         <p className="mb-4 rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">

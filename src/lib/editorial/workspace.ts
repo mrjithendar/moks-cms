@@ -38,8 +38,18 @@ export const BUCKETS = [
 export type BucketId = (typeof BUCKETS)[number]["id"];
 /** `active`: everything but closed and trashed (the default list); `all`: everything but the trash. */
 export type StatusFilter = BucketId | "active" | "all";
-/** The buckets the count line shows as filter links. */
+/** The buckets the Calendar's summary counts (informational only since Phase 03, D-342: the list's Status filter filters). */
 export const COUNT_LINE: readonly BucketId[] = ["new", "validated", "in_progress", "awaiting_review", "scheduled", "published", "failed"];
+/** The summary's names for them, the owner's words (Phase 03): New, Valid, In Progress, Awaiting Review, Scheduled, Published, Failed. */
+export const SUMMARY_LABEL: Readonly<Partial<Record<BucketId, string>>> = {
+  new: "New",
+  validated: "Valid",
+  in_progress: "In Progress",
+  awaiting_review: "Awaiting Review",
+  scheduled: "Scheduled",
+  published: "Published",
+  failed: "Failed",
+};
 
 export const bucketOf = (stage: WorkspaceStage): BucketId => BUCKETS.find((b) => (b.stages as readonly string[]).includes(stage))!.id;
 
@@ -104,8 +114,28 @@ export const CURRENT_WORKFLOW_STAGES: readonly WorkflowStageId[] = [
   "performance_monitoring",
 ];
 
-export const SORTS = { updated: "Last updated", scheduled: "Scheduled date", score: "Score", title: "Title", newest: "Newest" } as const;
+export const SORTS = {
+  updated: "Last updated",
+  scheduled: "Scheduled date",
+  priority: "Priority",
+  score: "Score",
+  title: "Title",
+  newest: "Newest",
+  type: "Type",
+  category: "Category",
+  source: "Source",
+  validation: "Validation",
+  stage: "Workflow stage",
+} as const;
 export type WorkspaceSort = keyof typeof SORTS;
+
+/**
+ * A record's priority (Phase 03, D-342): the band of its topic score, the same bands the scheduling flow stores on a
+ * topic (lib/editorial/topic-flows.ts): high from 0.7, medium from 0.4, low below. No score, no priority.
+ */
+export const PRIORITIES = { high: "High", medium: "Medium", low: "Low" } as const;
+export type Priority = keyof typeof PRIORITIES;
+export const priorityOf = (score: number | null): Priority | null => (score === null || !Number.isFinite(score) ? null : score >= 0.7 ? "high" : score >= 0.4 ? "medium" : "low");
 export const VALIDATIONS = { new: "Not validated", valid: "Valid", invalid: "Invalid", held: "Held", failed: "Validation error", none: "No topic" } as const;
 export type ValidationFilter = keyof typeof VALIDATIONS;
 export const CONTENT_TYPES = { article: "Article", news: "News" } as const;
@@ -143,6 +173,8 @@ export type WorkspaceRow = {
   source: string;
   validation: string | null;
   score: number | null;
+  /** The band of `score` (priorityOf). */
+  priority: Priority | null;
   /** The day it publishes (its post's time when scheduled or live, else its planned date), in the site's time zone. */
   scheduledDate: string | null;
   scheduledTime: string | null;
@@ -324,6 +356,13 @@ const ORDER: Record<WorkspaceSort, SQL> = {
   updated: sql`s.updated_at desc nulls last, s.key`,
   scheduled: sql`s.scheduled_date asc nulls last, s.scheduled_time asc nulls first, s.key`,
   score: sql`s.score desc nulls last, s.updated_at desc, s.key`,
+  priority: sql`s.score desc nulls last, s.updated_at desc, s.key`,
+  type: sql`s.content_type, s.updated_at desc, s.key`,
+  category: sql`s.category asc nulls last, s.updated_at desc, s.key`,
+  source: sql`s.source, s.updated_at desc, s.key`,
+  validation: sql`s.validation asc nulls last, s.updated_at desc, s.key`,
+  // In the workflow's own order (discovery first, publication last), not by name.
+  stage: sql`array_position(${sql.raw(`array[${WORKFLOW_STAGES.map((w) => `'${w.id}'`).join(",")}]::text[]`)}, s.workflow_stage) asc nulls last, s.updated_at desc, s.key`,
   title: sql`lower(s.title), s.key`,
   newest: sql`s.created_at desc nulls last, s.key`,
 };
@@ -346,6 +385,7 @@ function rowOf(r: Record<string, unknown>): WorkspaceRow {
     source: String(r.source ?? "unknown"),
     validation: (r.validation as string | null) ?? null,
     score: r.score === null || r.score === undefined ? null : Number(r.score),
+    priority: priorityOf(r.score === null || r.score === undefined ? null : Number(r.score)),
     scheduledDate: (r.scheduled_date as string | null) ?? null,
     scheduledTime: (r.scheduled_time as string | null) ?? null,
     updatedAt: iso(r.updated_at),

@@ -22,20 +22,18 @@ const { arrangeMenu, currentOf, filterMenu, HELP_HREF, MENU_GROUPS, MENU_PLACES,
 const ITEMS: NavItem[] = [
   { href: "/admin", label: "Dashboard", section: "Overview" },
   { href: "/admin/user-manual", label: "User manual", section: "Overview" },
-  { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
-  { href: "/admin/calendar/planner", label: "Calendar plan", section: "Editorial" },
-  { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
-  { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial" },
-  { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
-  { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
+  // Phase 03 (D-342): the Editorial group as the owner listed it, with the review badge on the Calendar.
+  { href: "/admin/calendar", label: "Editorial calendar", badge: 3, section: "Editorial" },
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
+  { href: "/admin/pages", label: "Pages", section: "Editorial" },
   { href: "/admin/media", label: "Media", section: "Editorial" },
   { href: "/admin/categories", label: "Categories", section: "Editorial" },
+  { href: "/admin/tags", label: "Tags", section: "Editorial" },
   { href: "/admin/comments", label: "Comments", badge: 4, section: "Editorial" },
-  { href: "/admin/messages", label: "Messages", badge: 2, section: "Editorial" },
-  { href: "/admin/bookings", label: "Bookings", section: "Editorial" },
   { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
   { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
+  { href: "/admin/messages", label: "Messages", badge: 2, section: "Administration" },
+  { href: "/admin/bookings", label: "Bookings", section: "Administration" },
   { href: "/admin/keywords", label: "Keywords", section: "SEO" },
   { href: "/admin/keywords/tracked", label: "Rank tracking", section: "SEO" },
   { href: "/admin/backlinks", label: "Backlinks", section: "SEO" },
@@ -92,17 +90,10 @@ afterEach(() => {
 async function viewHrefs(): Promise<string[]> {
   const layout = readFileSync(path.resolve(__dirname, "../src/app/admin/layout.tsx"), "utf8");
   const v = await import("@/lib/admin-views");
-  const { PROMOTION_VIEWS, promotionViewHref } = await import("@/lib/editorial/calendar-address-keys");
+  // Phase 03 (D-342): Editorial's views (Promotion's, Posts', Pages', Media's, Comments') are chosen on their pages.
   const lists: Array<[string, string[]]> = [
-    ["PROMOTION_VIEWS", PROMOTION_VIEWS.map(([view]) => promotionViewHref(view))],
-    ["POST_VIEWS", v.POST_VIEWS.map(([status]) => v.postsViewHref(status))],
-    ["PAGES_TRASH_HREF", [v.PAGES_TRASH_HREF]],
-    ["MEDIA_HISTORY_VIEWS", v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind))],
-    ["COMMENT_VIEWS", v.COMMENT_VIEWS.map(([status]) => `/admin/comments?status=${status}`)],
     ["MESSAGE_VIEWS", v.MESSAGE_VIEWS.map(([status]) => `/admin/messages?status=${status}`)],
     ["BOOKING_VIEWS", v.BOOKING_VIEWS.map(([status]) => `/admin/bookings?status=${status}`)],
-    ['profilesHref("writing")', [v.profilesHref("writing")]],
-    ['profilesHref("image")', [v.profilesHref("image")]],
   ];
   for (const [name] of lists) expect(layout.includes(name), name).toBe(true);
   return lists.flatMap(([, hrefs]) => hrefs);
@@ -115,11 +106,11 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Plan", "Discovery", "Review", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Settings", "Sources"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Content sources", "Editorial settings"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
-    expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Python practice", "Settings", "Integrations"]);
-    expect([by.editorial!.badge, by.seo!.badge]).toEqual([9, 0]);
+    expect(by.admin!.items.map((i) => i.title)).toEqual(["Messages", "Bookings", "Appearance", "Python practice", "Settings", "Integrations"]);
+    expect([by.editorial!.badge, by.seo!.badge, by.admin!.badge]).toEqual([7, 0, 2]);
   });
 
   it("draws sub-entries only under an entry of their own group, right after it, at most two levels deep (D-315, D-316 to D-320, D-322)", () => {
@@ -141,16 +132,9 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
       expect(here, href).toBeGreaterThan(at);
       expect(MENU_PLACES.slice(at + 1, here).every(([h]) => under(h, place.parent!)), href).toBe(true);
     }
-    // The Calendar's sub-pages (D-315).
-    expect(MENU_PLACES.filter(([, p]) => p.parent === "/admin/calendar").map(([href, p]) => [href, p.title])).toEqual([
-      ["/admin/calendar/planner", "Plan"],
-      ["/admin/calendar/discovery", "Discovery"],
-      ["/admin/review", "Review"],
-      ["/admin/calendar/results", "Results"],
-      ["/admin/promotion", "Promotion"],
-    ]);
-    // The old views that are now part of the list are not entries.
-    for (const href of ["/admin/calendar/topics", "/admin/calendar/pipeline"]) expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
+    // Phase 03 (D-342): Editorial has no sub-entries at all, and the Calendar's old sub-pages are not entries.
+    expect(MENU_PLACES.filter(([, p]) => p.group === "editorial" && p.parent).map(([href]) => href)).toEqual([]);
+    for (const href of ["/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion"]) expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
     // Every entry is a page of its own: no anchor, no duplicate; an address with a query is a view of a page (D-322),
     // and only sub-entries have one.
     expect(MENU_PLACES.filter(([href]) => href.includes("#")).map(([href]) => href)).toEqual([]);
@@ -161,9 +145,9 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     for (const word of ["Competitors", "License", "Lab"]) expect(MENU_PLACES.some(([, p]) => p.title === word), word).toBe(false);
   });
 
-  it("puts Messages and Bookings in Editorial, and Payments, Invoices and Python practice in Administration", () => {
+  it("puts Messages, Bookings, Payments, Invoices and Python practice in Administration (Phase 03 moved the first two)", () => {
     const group = new Map(MENU_PLACES);
-    expect(["/admin/messages", "/admin/bookings"].map((h) => group.get(h)?.group)).toEqual(["editorial", "editorial"]);
+    expect(["/admin/messages", "/admin/bookings"].map((h) => group.get(h)?.group)).toEqual(["admin", "admin"]);
     expect(["/admin/payments", "/admin/invoices", "/admin/practice"].map((h) => group.get(h)?.group)).toEqual(["admin", "admin", "admin"]);
     expect(group.get("/admin/redirects")?.group).toBe("seo");
     expect(group.get(HELP_HREF)?.group).toBe("overview");
@@ -209,7 +193,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     // The hrefs outside every `isAdmin ?` block are the pages an author sees, as before D-305.
     const open = layout.replace(/\.\.\.\(isAdmin\s*\?[\s\S]*?: \[\]\)/g, "");
     const forAuthors = [...open.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]);
-    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/posts/seo", "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
+    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/pages", "/admin/media", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
   });
 
   it("the current page is the longest matching link; views of a page mark that page", () => {
@@ -223,10 +207,8 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=theme"))?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=gaps"))?.label).toBe("Keywords");
     expect(currentOf(ITEMS, "/admin/keywords/tracked")?.label).toBe("Rank tracking");
-    // The list's old views mark Calendar; each sub-page marks itself (D-315), a draft in review the Review queue.
-    for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
-    for (const p of ["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/review", "/admin/promotion"]) expect(currentOf(ITEMS, p)?.href, p).toBe(p);
-    expect(currentOf(ITEMS, "/admin/review/abc")?.href).toBe("/admin/review");
+    // Phase 03 (D-342): every old Calendar view and sub-page, and one draft's review, mark the one Calendar entry.
+    for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/review", "/admin/promotion", "/admin/review/abc"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
     expect(currentOf(ITEMS, "/admin/calendar/settings", new URLSearchParams("group=media"))?.label).toBe("Editorial settings");
     expect(currentOf(ITEMS, "/admin/content/sources/abc")?.href).toBe("/admin/content/sources");
     expect(currentOf(ITEMS, "/admin/content/topics")?.href).toBe("/admin/calendar/settings");
@@ -238,7 +220,9 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     const menu = arrangeMenu(ITEMS);
     const found = (text: string) => filterMenu(menu, text).map((m) => m.entry.label);
     expect(found("back")).toEqual(["Backlinks"]);
-    expect(found("editorial bookings")).toEqual(["Bookings"]);
+    // Bookings is Administration's since Phase 03 (called "Your account" here: the sample has no Users page).
+    expect(found("account bookings")).toEqual(["Bookings"]);
+    expect(found("editorial bookings")).toEqual([]);
     expect(found("HELP")).toEqual(["User manual"]);
     expect(found("  ")).toEqual([]);
     expect(found("zzz")).toEqual([]);
@@ -273,24 +257,25 @@ describe("admin sidebar", () => {
     expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
   });
 
-  it("draws groups and direct links, with the Calendar's sub-pages indented under it and nothing that opens", () => {
+  it("draws groups and direct links: one Calendar entry with nothing under it, and nothing that opens (Phase 03)", () => {
     render();
     expect(container.querySelectorAll("[data-group]").length).toBe(6);
     expect(container.querySelectorAll("[data-nav-item]").length).toBe(0);
     expect(container.querySelectorAll("[data-group] ul ul").length).toBe(0);
-    // Calendar, Planner, Discovery, Results and Editorial settings.
-    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(5);
-    const subs = [...list("editorial").querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"));
-    expect(subs).toEqual(["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion", "/admin/content/sources"]);
+    // The Calendar and Editorial settings.
+    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(2);
+    expect(container.querySelectorAll('a[href="/admin/calendar"]').length).toBe(1);
+    expect([...list("editorial").querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"))).toEqual([]);
+    expect(container.querySelector('button[data-nav-fold="/admin/calendar"]')).toBeNull();
     expect(container.querySelector('a[href="/admin/calendar"]')!.hasAttribute("data-nav-sub")).toBe(false);
     expect(container.querySelector('[role="tablist"]')).toBeNull();
   });
 
-  it("marks a Calendar sub-page current and opens Editorial for it", () => {
-    pathname = "/admin/review";
+  it("marks the Calendar current while one draft's review is open, and opens Editorial for it", () => {
+    pathname = "/admin/review/abc";
     render({ rail: false, pins: [], group: "seo" });
     expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
-    expect(currentLink()?.getAttribute("href")).toBe("/admin/review");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar");
   });
 
   it("draws a sub-page whose parent this person cannot see as an ordinary entry", () => {
@@ -299,37 +284,36 @@ describe("admin sidebar", () => {
   });
 
   it("opens and folds an entry's sub-pages with the button beside it, and remembers the choice (D-321)", () => {
-    const calendarSubs = () => [...list("editorial").querySelectorAll<HTMLAnchorElement>('a[data-nav-under="/admin/calendar"]')];
-    const shown = () => calendarSubs().filter((a) => !a.closest("[hidden]")).length;
-    const fold = () => container.querySelector<HTMLButtonElement>('[data-group="editorial"] button[data-nav-fold="/admin/calendar"]')!;
+    const keywordSubs = () => [...list("seo").querySelectorAll<HTMLAnchorElement>('a[data-nav-under="/admin/keywords"]')];
+    const shown = () => keywordSubs().filter((a) => !a.closest("[hidden]")).length;
+    const fold = () => container.querySelector<HTMLButtonElement>('[data-group="seo"] button[data-nav-fold="/admin/keywords"]')!;
     // Elsewhere, an entry nobody touched keeps its sub-pages folded.
     render();
-    act(() => header("editorial").click());
-    expect(calendarSubs().length).toBe(5);
+    expect(keywordSubs().length).toBe(1);
     expect(shown()).toBe(0);
     expect(fold().getAttribute("aria-expanded")).toBe("false");
     act(() => fold().click());
-    expect(shown()).toBe(5);
+    expect(shown()).toBe(1);
     expect(fold().getAttribute("aria-expanded")).toBe("true");
-    expect(cookie().subs).toEqual({ "/admin/calendar": true });
+    expect(cookie().subs).toEqual({ "/admin/keywords": true });
     act(() => fold().click());
     expect(shown()).toBe(0);
-    expect(cookie().subs).toEqual({ "/admin/calendar": false });
+    expect(cookie().subs).toEqual({ "/admin/keywords": false });
     // Entries without sub-pages have no button.
     expect(container.querySelector('button[data-nav-fold="/admin/posts"]')).toBeNull();
   });
 
   it("shows an entry's sub-pages on the entry's own page until folded, and never hides the current sub-page (D-321)", () => {
-    pathname = "/admin/calendar";
+    pathname = "/admin/keywords";
     render();
-    const fold = () => container.querySelector<HTMLButtonElement>('button[data-nav-fold="/admin/calendar"]')!;
+    const fold = () => container.querySelector<HTMLButtonElement>('button[data-nav-fold="/admin/keywords"]')!;
     expect(fold().getAttribute("aria-expanded")).toBe("true");
     act(() => fold().click());
-    expect(container.querySelector('a[href="/admin/calendar/planner"]')!.closest("[hidden]")).not.toBeNull();
+    expect(container.querySelector('a[href="/admin/keywords/tracked"]')!.closest("[hidden]")).not.toBeNull();
     act(() => root.unmount());
     root = createRoot(container);
-    pathname = "/admin/review";
-    render({ rail: false, pins: [], subs: { "/admin/calendar": false } });
+    pathname = "/admin/keywords/tracked";
+    render({ rail: false, pins: [], subs: { "/admin/keywords": false } });
     expect(currentLink()?.closest("[hidden]")).toBeNull();
     act(() => fold().click());
     expect(fold().getAttribute("aria-expanded")).toBe("true");

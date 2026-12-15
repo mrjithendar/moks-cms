@@ -98,7 +98,7 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
         </p>
       )}
 
-      <form method="get" action="/admin/review" className="mb-4 mt-4 flex flex-wrap items-end gap-2" aria-label="Review filters">
+      <form method="get" action="/admin/calendar#review-queue" className="mb-4 mt-4 flex flex-wrap items-end gap-2" aria-label="Review filters">
         {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <label className="grid gap-1 text-xs text-fg-subtle">
           Show

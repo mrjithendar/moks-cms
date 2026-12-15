@@ -77,7 +77,7 @@ describe("automation overview and pipeline board (D-155)", () => {
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
     const open = async (id: string) => renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ open: `c:${id}`, status: "all" }) }));
     const d = await open(drafted);
-    expect(d).toContain("Pipeline: ");
+    expect(d).toContain("Drafts and images: ");
     expect(d).toContain("images: 1 added, 1 failed");
     expect(d).toMatch(/Topic: [^·]+ · Validation: /);
     expect(await open(failed)).toContain("Retry images");
@@ -102,15 +102,19 @@ describe("automation overview and pipeline board (D-155)", () => {
     const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as () => unknown;
     expect(await redirectOf(Promise.resolve().then(() => Pipeline()))).toBe("/admin/calendar");
     const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
-    // Results is a Calendar sub-page again (D-315): an old filter moves to its own keys; its own keys stay.
-    expect(await redirectOf(Results({ searchParams: Promise.resolve({ metric: "impressions", period: "30" }) }))).toBe("/admin/calendar/results?rperiod=30&rmetric=impressions");
-    expect(await redirectOf(Results({ searchParams: Promise.resolve({ rperiod: "30" }) }))).toBeNull();
-    // A Calendar address with a section's keys (links from D-313/D-314) goes to that section's page, with only its keys.
-    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "published", rperiod: "30" }) }))).toBe("/admin/calendar/results?rperiod=30");
-    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "all", vshow: "news" }) }))).toBe("/admin/review?vshow=news");
-    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ pshow: "ideas" }) }))).toBe("/admin/promotion?pshow=ideas");
-    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ ddays: "7", drun: "run-f" }) }))).toBe("/admin/calendar/discovery?ddays=7&drun=run-f#run");
-    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ week: "2027-01-04", view: "month" }) }))).toBe("/admin/calendar/planner?week=2027-01-04&view=month");
+    // Results is the Calendar's Performance summary panel (Phase 03, D-342): an old filter moves to its own keys, and
+    // the old page opens the Calendar with the panel open and the query kept.
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({ metric: "impressions", period: "30" }) }))).toBe("/admin/calendar?rperiod=30&rmetric=impressions&panels=planner%2Cresults#results");
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({ rperiod: "30" }) }))).toBe("/admin/calendar?rperiod=30&panels=planner%2Cresults#results");
+    // A Calendar address with a section's own keys opens that section's panel on the Calendar itself.
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "published", rperiod: "30" }) }))).toBeNull();
+    const withResults = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "published", rperiod: "30" }) }));
+    expect(withResults).toMatch(/id="panel-results"[^>]*data-open="true"/);
+    expect(withResults).toContain('<section id="results"');
+    // Older Discovery keys move to the one period's, on the Calendar with the Discovery panel open.
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ ddays: "7", drun: "run-f" }) }))).toBe("/admin/calendar?dperiod=this_week&drun=run-f&panels=planner%2Cdiscovery#run");
+    // The planner's week and view stay on the Calendar (the planner is its panel).
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ week: "2027-01-04", view: "month" }) }))).toBeNull();
     expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "all" }) }))).toBeNull();
   });
 
@@ -171,7 +175,8 @@ describe("calendar filters and workspace navigation", () => {
     expect(selectedOption(scheduled, "status")).toBe("scheduled");
     expect(scheduled).toContain("A dated article about etcd backups");
     expect(scheduled).not.toContain("An undated idea about Helm charts");
-    expect(scheduled).toMatch(/aria-current="page"[^>]*data-count="scheduled"/);
+    // The summary is informational: the Status filter chooses the status.
+    expect(scheduled).not.toMatch(/<a[^>]*data-count=/);
 
     // Links from before the workspace: ?phase=unscheduled lists the undated items, ?phase=scheduled the dated ones.
     const undated = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "unscheduled" }) }));
@@ -205,27 +210,27 @@ describe("calendar filters and workspace navigation", () => {
   });
 
   it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306, D-315)", async () => {
-    const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
-    const none = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({}) }));
-    expect(none).toMatch(/<h1[^>]*>Plan<\/h1>/);
-    expect(none).not.toContain('id="add-item"'); // D-330: topics are added on the Calendar page, not on Plan
-    expect(none).not.toContain("Hide planner");
-    expect(none).toContain('href="/admin/settings/integrations?section=calendars"');
-    expect(none).toContain("No calendar is connected");
+    const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
+    const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+    const planner = none.slice(none.indexOf('id="panel-planner"'), none.indexOf('id="list"'));
+    expect(planner).toContain('href="/admin/settings/integrations?section=calendars"');
+    expect(planner).toContain("No calendar is connected");
+    expect(planner).not.toContain('id="add-item"'); // Add Topic is the page's, not the planner's
 
     await db.execute(sql`insert into calendar_connection (provider, label, account, calendar_id, calendar_name, credentials, active)
       values ('caldav', 'Work calendar', 'me@example.com', 'https://dav.example.com/cal/', 'Launch plan', '{}'::jsonb, true)`);
-    const connected = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({ view: "month" }) }));
+    const connected = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ view: "month" }) }));
     expect(connected).toContain("Dates live in <strong");
     expect(connected).toContain("Launch plan");
     expect(connected).not.toContain("No calendar is connected");
+    // The old Plan page opens the Calendar with the planner, keeping the query (Phase 03, D-342).
+    const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
+    await expect(Planner({ searchParams: Promise.resolve({ week: "2027-01-04", view: "month" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar?week=2027-01-04&view=month#planner;307;" });
   });
 
-  it("Editorial settings is pages of expandable sections with one search box: no area select, side list or tabs (D-310, D-319)", async () => {
+  it("Editorial settings is one page of expandable sections with one search box: no area select, side list or tabs (D-310, Phase 03 D-342)", async () => {
     const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
-    const Discovery = (await import("@/app/admin/(growth)/calendar/settings/discovery/page")).default as unknown as Page;
     const Writing = (await import("@/app/admin/(growth)/calendar/settings/writing/page")).default as unknown as Page;
-    const Publishing = (await import("@/app/admin/(growth)/calendar/settings/publishing/page")).default as unknown as Page;
     const sectionsOf = (page: string) => [...page.matchAll(/<section id="editorial-settings-([^"]+)"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => [m[1]!, m[2]!] as const);
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain('aria-label="Editorial calendar views"');
@@ -234,43 +239,24 @@ describe("calendar filters and workspace navigation", () => {
     expect(html).not.toContain('role="tablist"');
     expect(html.match(/<nav /g) ?? []).toHaveLength(1); // the breadcrumbs only
     expect(html).toMatch(/<h1[^>]*>Editorial Settings<\/h1>/);
-    expect(html).toContain('type="search"'); // one search box for the page
-    // Editorial settings keeps General and Content Types, closed when the address names none; General holds the calendar and time zone.
-    expect(sectionsOf(html)).toEqual([
-      ["general", "false"],
-      ["content-types", "false"],
-    ]);
-    expect(html).toMatch(/id="editorial-time-zone"[\s\S]*id="editorial-connected-calendar"/);
-    // Its sub-pages hold the others, in the brief's order, open, each with the same search box.
+    expect(html.match(/type="search"/g)).toHaveLength(1); // one search box for the page
+    // Every section, in the brief's order, closed when the address names none; General holds the calendar and time zone.
     // (Without the SEO agent, a section holding only the agent's settings is left out.)
-    const pages = [
-      [Discovery, "Discovery settings", ["content-sources", "topic-discovery", "topic-validation", "ranking-scheduling"], ["ranking-scheduling", "content-sources"]],
-      [Writing, "Writing settings", ["content-writing", "research", "images", "quality"], ["images", "content-writing"]],
-      [Publishing, "Publishing settings", ["publishing", "comments", "notifications"], ["publishing", "comments"]],
-    ] as const;
-    const drawnPages: string[] = [];
-    for (const [P, title, order, always] of pages) {
-      const page = renderToStaticMarkup(await P({ searchParams: Promise.resolve({}) }));
-      drawnPages.push(page);
-      expect(page).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-      expect(page).toContain('type="search"');
-      expect(page).not.toContain('role="tablist"');
-      expect(page).toContain('href="/admin/calendar/settings">Editorial Settings</a>'); // in the breadcrumbs
-      const drawn = sectionsOf(page);
-      expect(drawn.map(([id]) => id)).toEqual(order.filter((id) => drawn.some(([d]) => d === id)));
-      for (const id of always) expect(drawn.map(([d]) => d), id).toContain(id);
-      expect(drawn.every(([, open]) => open === "true"), title).toBe(true);
-    }
-    const writing = drawnPages[1]!;
-    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(writing, label).toContain(label);
-    // An old area address goes to the page holding its section now, and opens it there.
-    expect(await Settings({ searchParams: Promise.resolve({ group: "media" }) }).then(() => null, (e: { digest?: string }) => e.digest)).toBe("NEXT_REDIRECT;replace;/admin/calendar/settings/writing?group=media;307;");
-    const media = renderToStaticMarkup(await Writing({ searchParams: Promise.resolve({ group: "media" }) }));
-    expect(media).toMatch(/<section id="editorial-settings-images"[^>]*><button type="button" aria-expanded="true"/);
+    const order = ["general", "content-types", "content-sources", "topic-discovery", "topic-validation", "ranking-scheduling", "content-writing", "research", "images", "quality", "publishing", "comments", "notifications"];
+    const drawn = sectionsOf(html);
+    expect(drawn.map(([id]) => id)).toEqual(order.filter((id) => drawn.some(([d]) => d === id)));
+    for (const id of ["general", "content-types", "ranking-scheduling", "content-sources", "images", "content-writing", "publishing", "comments"]) expect(drawn.map(([d]) => d), id).toContain(id);
+    expect(drawn.every(([, open]) => open === "false")).toBe(true);
+    expect(html).toMatch(/id="editorial-time-zone"[\s\S]*id="editorial-connected-calendar"/);
+    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(html, label).toContain(label);
     // Agent-only sections are left out with one notice when the agent is not set up.
-    expect(drawnPages[0]).toContain("which is not set up");
+    expect(html.match(/which is not set up/g)).toHaveLength(1);
+    // An old area address opens its section on the page; D-319's Writing page sends its query here.
+    const media = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "media" }) }));
+    expect(media).toMatch(/<section id="editorial-settings-images"[^>]*><button type="button" aria-expanded="true"/);
+    expect(await Writing({ searchParams: Promise.resolve({ group: "media" }) }).then(() => null, (e: { digest?: string }) => e.digest)).toBe("NEXT_REDIRECT;replace;/admin/calendar/settings?group=media;307;");
     // ?section= opens its section and shows a saved form's message under that form, once.
-    const content = renderToStaticMarkup(await Publishing({ searchParams: Promise.resolve({ group: "content", section: "comments", ok: "Comments saved." }) }));
+    const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "content", section: "comments", ok: "Comments saved." }) }));
     const comments = content.match(/<section id="editorial-settings-comments"[\s\S]*?<\/section>/)![0];
     expect(comments).toMatch(/aria-expanded="true"/);
     expect(comments).toContain("Comments saved.");
@@ -285,7 +271,7 @@ describe("calendar filters and workspace navigation", () => {
       expect(page).not.toContain("/admin/settings/content");
       expect(page).not.toContain("Open in Settings");
     }
-    for (const page of [html, media, content, defaults, ...drawnPages]) {
+    for (const page of [html, media, content, defaults]) {
       const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
       expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
     }
@@ -385,7 +371,7 @@ describe("calendar filters and workspace navigation", () => {
   });
 });
 
-describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
+describe("Discovery activity, a panel of the Calendar (D-304, D-314, Phase 03 D-342)", () => {
   it("shows each run's funnel, where its topics went, and the stages with no source yet; the old address opens it", async () => {
     await discovery.saveCandidates({ runId: "run-f", candidates: [{ title: "Kubernetes in-place pod resize in production", sources: [{ kind: "news", ref: "c1" }], signals: {} }] });
     await discovery.discoveryFinish({ runId: "run-f", status: "succeeded", topics: 1, created: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, exactDuplicates: 1, alreadyCovered: 1, created: 1, stored: 2, drops: [{ title: "An old post", reason: "repeats a published article" }] } });
@@ -398,18 +384,22 @@ describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
     expect(html).toContain("Waiting for validation");
     expect(html).toContain("An old post");
     expect(html).toContain("Competitor intelligence");
-    expect(html).toContain('href="/admin/calendar/discovery?dperiod=this_week&amp;status=all&amp;drun=run-f#run"');
+    expect(html).toContain('href="/admin/calendar?dperiod=this_week&amp;status=all&amp;drun=run-f&amp;panels=planner%2Cdiscovery#run"');
     const badRaw = { dperiod: "999", drun: "<script>" };
     const bad = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(badRaw), raw: badRaw, timeZone: "UTC" }));
     expect(bad).not.toContain("<script>");
-    // Its own page: an old address (days and run, ddays, Discovery activity's period) moves to the one period's keys;
-    // a plain one shows the period filter, Discovery activity and the funnel, Latest 10 by default.
+    // The old Discovery page: an old address (days and run, ddays, Discovery activity's period) moves to the one
+    // period's keys on the Calendar, with the Discovery panel open; the panel shows the period filter, Discovery
+    // activity and the funnel, Latest 10 by default.
     const Discovery = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
-    await expect(Discovery({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=this_month&drun=run-f#run;307;" });
-    await expect(Discovery({ searchParams: Promise.resolve({ ddays: "7" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=this_week;307;" });
-    await expect(Discovery({ searchParams: Promise.resolve({ activity: "24h" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=today;307;" });
-    const page = renderToStaticMarkup((await Discovery({ searchParams: Promise.resolve({}) })) as React.ReactElement);
-    expect(page).toMatch(/<h1[^>]*>Discovery<\/h1>/);
+    const D = "panels=planner%2Cdiscovery";
+    await expect(Discovery({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?dperiod=this_month&drun=run-f&${D}#run;307;` });
+    await expect(Discovery({ searchParams: Promise.resolve({ ddays: "7" }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?dperiod=this_week&${D}#discovery-activity;307;` });
+    await expect(Discovery({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?${D}#discovery-activity;307;` });
+    const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    const page = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ panels: "discovery" }) }));
+    expect(page).toMatch(/id="panel-discovery"[^>]*data-open="true"/);
+    expect(page).toMatch(/id="panel-planner"[^>]*data-open="false"/);
     expect(page).toContain("Discovery funnel");
     expect(page).toContain("Discovery activity");
     expect(page).toMatch(/aria-current="page"[^>]*>Latest 10</);
@@ -417,7 +407,7 @@ describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
   });
 });
 
-describe("Review queue and Promotion are Calendar sub-pages; the quality report is part of a row (D-314, D-315)", () => {
+describe("Review queue and Promotion are panels of the Calendar; the quality report is part of a row (D-314, Phase 03 D-342)", () => {
   const redirectOf = async (load: () => Promise<{ default: unknown }>, sp: Record<string, string>) => {
     const Page = (await load()).default as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
     return Page({ searchParams: Promise.resolve(sp) }).then(
@@ -429,14 +419,15 @@ describe("Review queue and Promotion are Calendar sub-pages; the quality report 
   it("moves the old review queue and Promotion filters to the pages' own keys, and the quality report to its row", async () => {
     const review = () => import("@/app/admin/(growth)/review/page");
     const promotion = () => import("@/app/admin/(growth)/promotion/page");
-    // A plain address is the page itself.
-    expect(await redirectOf(review, {})).toBeNull();
-    expect(await redirectOf(review, { vshow: "news" })).toBeNull();
-    expect(await redirectOf(review, { tab: "news", q: "k8s", sort: "date" })).toBe("NEXT_REDIRECT;replace;/admin/review?vshow=news&vq=k8s&vsort=date;307;");
-    expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/review?vshow=articles;307;");
-    expect(await redirectOf(promotion, {})).toBeNull();
-    expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/promotion?pshow=ideas&pideas=dismissed;307;");
-    expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\/publishing\?section=promotion/);
+    // The old pages open the Calendar with their panel open, keeping the query; old filters move to the panel's keys first.
+    expect(await redirectOf(review, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?panels=planner%2Creview#review-queue;307;");
+    expect(await redirectOf(review, { vshow: "news" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=news&panels=planner%2Creview#review-queue;307;");
+    expect(await redirectOf(review, { tab: "news", q: "k8s", sort: "date" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=news&vq=k8s&vsort=date&panels=planner%2Creview#review-queue;307;");
+    expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=articles&panels=planner%2Creview#review-queue;307;");
+    expect(await redirectOf(promotion, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?panels=planner%2Cpromotion#promotion;307;");
+    expect(await redirectOf(promotion, { pshow: "ideas" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=ideas&panels=planner%2Cpromotion#promotion;307;");
+    expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=ideas&pideas=dismissed&panels=planner%2Cpromotion#promotion;307;");
+    expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\?section=promotion/);
     const Quality = (await import("@/app/admin/(growth)/calendar/pipeline/[id]/page")).default as unknown as (p: { params: Promise<{ id: string }> }) => Promise<unknown>;
     const id = "4878b96b-c485-4654-93a3-76761d68c8aa";
     await expect(Quality({ params: Promise.resolve({ id }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?open=c:${id}#row-c-${id};307;` });
@@ -447,7 +438,7 @@ describe("Review queue and Promotion are Calendar sub-pages; the quality report 
     const { PromotionSection, loadPromotion } = await import("@/components/editorial/workspace/PromotionSection");
     const plain = renderToStaticMarkup(ReviewSection({ data: await loadReview({}), raw: {} }));
     expect(plain).toContain('<section id="review-queue"');
-    expect(plain).toContain('action="/admin/review"');
+    expect(plain).toContain('action="/admin/calendar#review-queue"');
     const raw = { vshow: "unreviewed", status: "all" };
     const open = renderToStaticMarkup(ReviewSection({ data: await loadReview(raw), raw }));
     expect(open).toContain('<section id="review-queue"');
@@ -456,9 +447,8 @@ describe("Review queue and Promotion are Calendar sub-pages; the quality report 
     expect(open).not.toContain('role="tab"');
     const promo = renderToStaticMarkup(PromotionSection({ data: await loadPromotion({ pshow: "ideas" }), raw: { pshow: "ideas" } }));
     expect(promo).toContain('<section id="promotion"');
-    // Promotion's views are menu sub-items since 2026-12-15 (pshow in the address): no Show drop-down, no tabs.
-    expect(promo).not.toContain('name="pshow"');
-    expect(promo).not.toContain("<select");
+    // Promotion's views are chosen with its Show drop-down (Phase 03, D-342: no menu sub-items), never tabs.
+    expect(promo).toContain('aria-label="Promotion view"');
     expect(promo).not.toContain('role="tab"');
     expect(renderToStaticMarkup(PromotionSection({ data: await loadPromotion({}), raw: {} }))).not.toContain("<details id=\"promotion\"");
   });

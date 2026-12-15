@@ -98,7 +98,7 @@ describe("runtime settings in the Settings area", () => {
     bad.set("group", "members");
     bad.set("MEMBERS_PREVIEW_PERCENT", "500");
     await expect(saveRuntimeSettings(bad)).rejects.toThrow("NEXT_REDIRECT");
-    // Members-only articles is a content setting: it saves back to Editorial settings (D-164), on its Publishing page (D-319).
-    expect(redirects.at(-1)).toMatch(/^\/admin\/calendar\/settings\/publishing\?section=members&error=[^#]+$/);
+    // Members-only articles is a content setting: it saves back to Editorial settings (D-164), now one page (Phase 03, D-342).
+    expect(redirects.at(-1)).toMatch(/^\/admin\/calendar\/settings\?section=members&error=[^#]+$/);
   });
 });

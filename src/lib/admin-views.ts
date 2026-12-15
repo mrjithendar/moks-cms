@@ -69,3 +69,31 @@ export const profileKindOf = (kind: string | undefined): ProfileKind | null => (
 
 /** A view's name, for the page's heading ("Posts · Drafts"). */
 export const viewTitle = (views: readonly (readonly [string, string])[], value: string | undefined) => views.find(([v]) => v === value)?.[1];
+
+/**
+ * The views of Editorial's pages as a page's Show select (components/admin/PagePicker.tsx). Phase 03 (D-342): the
+ * Editorial menu group has nine direct entries and no sub-entries, so the views that were sub-entries since D-322
+ * (Posts' statuses and Bulk SEO, Pages' trash, Media's tools and history, Comments' filters) are chosen on the page.
+ */
+export type ViewOption = { id: string; label: string; href: string };
+
+export const POSTS_PICKER: readonly ViewOption[] = [
+  { id: "all", label: "All posts", href: "/admin/posts" },
+  ...POST_VIEWS.filter(([s]) => s !== "all").map(([status, label]) => ({ id: status, label, href: postsViewHref(status) })),
+  { id: "seo", label: "Bulk SEO editing", href: "/admin/posts/seo" },
+];
+
+export const PAGES_PICKER: readonly ViewOption[] = [
+  { id: "pages", label: "Pages", href: "/admin/pages" },
+  { id: "trash", label: "Trash", href: PAGES_TRASH_HREF },
+];
+
+export const MEDIA_PICKER: readonly ViewOption[] = [
+  { id: "library", label: "Media library", href: "/admin/media" },
+  { id: "alt-text", label: "Alt text review", href: "/admin/media/alt-text" },
+  { id: "generate", label: "Generate images and video", href: "/admin/media/generate" },
+  { id: "history", label: "Generation history", href: "/admin/media/generate/history" },
+  ...MEDIA_HISTORY_VIEWS.map(([kind, label]) => ({ id: `history-${kind}`, label: `Generation history: ${label}`, href: mediaHistoryHref(kind) })),
+];
+
+export const COMMENTS_PICKER: readonly ViewOption[] = COMMENT_VIEWS.map(([status, label]) => ({ id: status, label, href: status === "pending" ? "/admin/comments" : `/admin/comments?status=${status}` }));

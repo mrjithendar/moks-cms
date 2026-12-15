@@ -46,16 +46,17 @@ describe("old Calendar view addresses (lib/editorial/legacy-calendar-addresses.t
     expect(parseWorkspaceQuery(queryOf(topicsAddress({ status: "nonsense" })).params).status).toBe("all");
   });
 
-  it("Results' old filters, metric and sort become the Results page's own keys (D-315)", () => {
+  it("Results' old filters, metric and sort become the Performance summary's own keys, with its panel open (D-315, D-342)", () => {
     const old = { period: "90", source: "news", category: "cloud", collection: "blog", metric: "impressions", sort: "d28", dir: "asc" };
     const { path, hash, params } = queryOf(resultsAddress(old));
-    expect(path).toBe("/admin/calendar/results");
-    expect(hash).toBe("");
+    expect(path).toBe("/admin/calendar");
+    expect(hash).toBe("#results");
+    expect(params.panels).toBe("planner,results");
     const read = parseResultsQuery(Object.fromEntries(Object.entries(RESULTS_KEYS).map(([k, key]) => [k, params[key] ?? ""])));
     expect(read).toEqual(parseResultsQuery(old));
     // The list's own filters are untouched by the section's keys.
     expect(params.source).toBeUndefined();
-    expect(resultsAddress({})).toBe("/admin/calendar/results");
+    expect(resultsAddress({})).toBe("/admin/calendar?panels=planner%2Cresults#results");
   });
 
   it("Pipeline opens the Calendar, and each of its old group anchors maps to a status the list understands", () => {
@@ -81,6 +82,6 @@ describe("the old pages redirect there (app/admin/(growth)/calendar/*)", () => {
   it("Topics, Pipeline, and Results with an old filter", async () => {
     expect(await visit("topics", { status: "review", q: "eks" })).toBe(topicsAddress({ status: "review", q: "eks" }));
     expect(await visit("pipeline")).toBe("/admin/calendar");
-    expect(await visit("results", { metric: "position" })).toBe("/admin/calendar/results?rmetric=position");
+    expect(await visit("results", { metric: "position" })).toBe("/admin/calendar?rmetric=position&panels=planner%2Cresults#results");
   });
 });

@@ -93,7 +93,7 @@ describe("Needs attention (D-212)", () => {
 });
 
 describe("the top of Editorial → Calendar (D-306)", () => {
-  it("draws the header actions, the counts as one line of filter links, Needs Attention and the list, in that order; the planner is its own page (D-315)", async () => {
+  it("draws the header actions, the informational summary, Needs Attention, the planner panel and the list, in that order (Phase 03, D-342)", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
@@ -107,16 +107,15 @@ describe("the top of Editorial → Calendar (D-306)", () => {
     const at = (s: string) => html.indexOf(s);
 
     expect(html).toContain("Editorial Calendar");
-    expect(html).toContain("Manage content from discovery to publication.");
     expect(html).toContain(">Add Topic<");
     expect(html).toContain("Run Automation");
     expect(html).toContain(">Editorial Settings<");
 
-    // The counts: links that filter the list, one line, no cards.
-    const line = html.slice(at('aria-label="Filter by status"'), at('id="attention-h"'));
-    for (const label of ["New Topics", "Validated", "In Progress", "Awaiting Review", "Scheduled", "Published", "Failed"]) expect(line).toContain(label);
-    expect(line).toContain('href="/admin/calendar?status=failed"');
-    expect(line).toMatch(/data-count="failed"[^>]*>Failed <span[^>]*>1</);
+    // The summary: the seven counts, informational only (no links).
+    const summary = html.slice(at("data-summary"), at('id="attention-h"'));
+    for (const label of ["New", "Valid", "In Progress", "Awaiting Review", "Scheduled", "Published", "Failed"]) expect(summary).toContain(`<dt class="text-fg-muted">${label}</dt>`);
+    expect(summary).toMatch(/data-count="failed"><dt[^>]*>Failed<\/dt><dd[^>]*>1<\/dd>/);
+    expect(summary).not.toContain("<a ");
 
     // Needs attention: one row per kind, linking to the list's own filters.
     expect(html).toContain('data-attention="policy"');
@@ -124,26 +123,31 @@ describe("the top of Editorial → Calendar (D-306)", () => {
     expect(html).toContain('data-attention="past"');
     expect(html).toContain("1 item is past its date and not scheduled");
 
-    // The list: type, category and source under each title; no column for a score no row has (D-315).
-    expect(html).toContain("A dated article about etcd backups");
-    // D-322: the source is a column of its own, like the status.
-    expect(html).toMatch(/data-meta="">Article[^<]*</);
-    expect(html).toMatch(/data-source="manual">Manual</);
-    expect(html).not.toMatch(/>\s*Score\s*<\/th>/);
-    expect(html).toMatch(/>\s*Scheduled\s*<\/th>/);
-    expect(html).not.toContain('id="planner"');
-    expect(html).not.toContain('id="discovery-activity"');
-    expect(at('aria-label="Filter by status"')).toBeLessThan(at('id="attention-h"'));
-    expect(at('id="attention-h"')).toBeLessThan(at('aria-label="Filter the list"'));
-
-    // Calendar → Planner holds the dated item of this week; the late one is in an earlier week.
-    const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
-    const planner = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({}) }));
+    // The planner is a panel, open by default, with this week's dated item; the late one is in an earlier week.
+    const planner = html.slice(at('id="panel-planner"'), at('id="list"'));
+    expect(planner).toContain('data-open="true"');
     expect(planner).toContain("A dated article about etcd backups");
     expect(planner).not.toContain("A late article about CSI drivers");
     expect(planner).toContain(`open=c%3A${soon}`);
     expect(planner).toContain("No calendar is connected");
+
+    // The list: the owner's nine columns, sortable, with type, category and source.
+    const head = html.slice(at('id="calendar-list"'), at("</thead>"));
+    const cols = [...head.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "").replace(/[▲▼]/g, "").trim());
+    expect(cols).toEqual(["Select all", "Title", "Type", "Category", "Source", "Validation", "Workflow stage", "Priority", "Scheduled date", "Actions"].map((c) => (c === "Select all" ? cols[0] : c)));
+    expect(html).toContain("A dated article about etcd backups");
+    expect(html).toMatch(/data-source="manual">Manual</);
+    // The other panels start closed: no Discovery activity, review queue, results or promotion drawn.
+    for (const p of ["review", "discovery", "results", "promotion"]) expect(html, p).toMatch(new RegExp(`id="panel-${p}"[^>]*data-open="false"`));
+    expect(html).not.toContain('id="discovery-activity"');
+    expect(at("data-summary")).toBeLessThan(at('id="attention-h"'));
+    expect(at('id="attention-h"')).toBeLessThan(at('id="panel-planner"'));
+    expect(at('id="panel-planner"')).toBeLessThan(at('aria-label="Filter the list"'));
+    expect(at('aria-label="Filter the list"')).toBeLessThan(at('id="panel-review"'));
     expect(html).toContain('id="add-item"');
+    // No tabs.
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tab"');
   });
 
   it("opens a row's details from the address, with its workflow stages, and keeps the filters in every link", async () => {
@@ -152,7 +156,7 @@ describe("the top of Editorial → Calendar (D-306)", () => {
     await pipeline.moveTo(broken, "image_generation_failed", { actor: "test", note: "the image model refused" });
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
     const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "failed", open: `c:${broken}` }) }));
-    expect(html).toContain("Workflow stages (");
+    expect(html).toContain("Execution history (");
     expect(html).toContain("Article Writing");
     expect(html).toContain("the image model refused");
     // Closing keeps the filter.

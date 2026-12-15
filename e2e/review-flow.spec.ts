@@ -21,13 +21,16 @@ test("draft → review → reject one, edit one → approve & publish → verify
   await page.getByRole("button", { name: "Draft with Claude" }).click();
 
   // The job runs on the worker tick; the queue shows the draft with counts and the breakdown.
+  // The old queue address opens the Calendar with its Review queue panel open (Phase 03, D-342); look inside the panel,
+  // since the Calendar's list can name the same article.
   await page.goto("/admin/review");
+  const queue = page.locator("#panel-review");
   await eventually(page, async () => {
-    await expect(page.getByRole("link", { name: "Ingress and TLS on Kubernetes" })).toBeVisible({ timeout: 1000 });
-    await expect(page.getByText(/4 changes/)).toBeVisible({ timeout: 1000 });
+    await expect(queue.getByRole("link", { name: "Ingress and TLS on Kubernetes" })).toBeVisible({ timeout: 1000 });
+    await expect(queue.getByText(/4 changes/)).toBeVisible({ timeout: 1000 });
   });
-  await expect(page.getByText("1 edit · 1 heading · 1 title · 1 meta")).toBeVisible();
-  await page.getByRole("link", { name: "Ingress and TLS on Kubernetes" }).click();
+  await expect(queue.getByText("1 edit · 1 heading · 1 title · 1 meta")).toBeVisible();
+  await queue.getByRole("link", { name: "Ingress and TLS on Kubernetes" }).click();
 
   // Diff view: numbered changes, summary bar, SERP preview.
   await expect(page.getByText("4 changes", { exact: true })).toBeVisible();
@@ -99,9 +102,10 @@ test("mobile (375 px): queue cards, inline diff, swipe/buttons to move, accept/r
   await page.getByRole("link", { name: "Ingress and TLS on Kubernetes" }).first().click();
   await page.getByRole("button", { name: "Draft with Claude" }).click();
   await page.goto("/admin/review");
-  await eventually(page, async () => expect(page.getByRole("link", { name: "Ingress and TLS on Kubernetes" })).toBeVisible({ timeout: 1000 }));
+  const phoneQueue = page.locator("#panel-review");
+  await eventually(page, async () => expect(phoneQueue.getByRole("link", { name: "Ingress and TLS on Kubernetes" })).toBeVisible({ timeout: 1000 }));
   await noHorizontalScroll(page);
-  await page.getByRole("link", { name: "Ingress and TLS on Kubernetes" }).click();
+  await phoneQueue.getByRole("link", { name: "Ingress and TLS on Kubernetes" }).click();
   await noHorizontalScroll(page);
   // Inline diff by default on phones (the side-by-side copy is hidden).
   await expect(page.locator("del").first()).toBeVisible();

@@ -27,6 +27,7 @@ for (const [name, path] of PAGES) {
 /** Admin pages (after only): SHOT_DIR + ADMIN_SHOTS=1 against the seeded E2E instance. */
 const ADMIN_PAGES = [
   ["admin-overview", "/admin?compare=1"],
+  ["admin-calendar", "/admin/calendar"],
   ["admin-review-queue", "/admin/review"],
   ["admin-keywords", "/admin/keywords?view=striking"],
   ["admin-content", "/admin/content-audit"],
@@ -44,7 +45,7 @@ test("admin screenshots", async ({ page }, info) => {
   }
   // The diff view of the first draft in the queue, if any.
   await page.goto("/admin/review?tab=done");
-  const first = page.locator('a[href^="/admin/review/"]').first();
+  const first = page.locator('#panel-review a[href^="/admin/review/"]').first();
   if (await first.count()) {
     await first.click();
     await page.waitForLoadState("networkidle");

@@ -21,13 +21,17 @@ import { QualityError } from "@/lib/editorial/quality/service";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
+import { reverifyForPost, type ReverifyStatus } from "@/lib/editorial/reverify";
+import { ReverifyPanel } from "@/app/admin/posts/[id]/ReverifyPanel";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
 /**
- * Calendar → a row's details (D-306), loaded only for the row a person opened (`?open=`): its workflow stages from the
- * recorded flow runs and pipeline states (stages with no record are left out), then the sections that have something to
- * show. Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval, quality
- * and concurrency checks stay where they were.
+ * Calendar → a row's details (D-306), loaded only for the row a person opened (`?open=`). Since Phase 03 (D-342) the
+ * parts follow the owner's order and names, each shown only when it has something to show: Discovery evidence,
+ * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Lab verification,
+ * Quality checks and approval, Publishing and performance, and Execution history (the recorded flow runs and pipeline
+ * states). Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval,
+ * quality and concurrency checks stay where they were.
  */
 
 const fmt = (iso: string | null, tz: string) =>
@@ -191,7 +195,7 @@ function PipelinePart({ r, tz }: { r: PipelineRow; tz: string }) {
   const running = r.runStatus === "running" || r.runStatus === "queued";
   const imgs = r.images.inserted + r.images.failed + r.images.pending;
   return (
-    <Part title={`Pipeline: ${STATE_LABELS[r.state]}`} open={r.state === "ready_for_review" || r.state === "image_generation_failed"}>
+    <Part title={`Drafts and images: ${STATE_LABELS[r.state]}`} open={r.state === "ready_for_review" || r.state === "image_generation_failed"}>
       <p>
         {STATE_LABELS[r.state]} since {fmt(r.stateAt, tz)}
         {r.postId && ` · cover ${r.cover ? "added" : "missing"}`}
@@ -238,9 +242,9 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; reverify: ReverifyStatus | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
-function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; today: string }) {
+function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz: string; today: string; topicPart: ReactNode }) {
   const { item, categories, owners, linkablePosts, published } = data;
   const brief = item.brief as CalendarBrief & { internalLinks?: { title: string; path: string }[]; reviewComments?: { text: string; at?: string; by?: string }[] };
   const keyword = typeof brief.primaryKeyword === "string" ? brief.primaryKeyword.trim() : "";
@@ -271,6 +275,8 @@ function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; t
         linkablePosts={linkablePosts}
         today={today}
       />
+      {topicPart}
+      {(item.brief.topic || Array.isArray(item.brief.sources)) && <Part title="Research">{research}</Part>}
       <Part title="Brief and SEO">
         <CalendarItemFields
           id={item.id}
@@ -308,9 +314,8 @@ function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; t
           </p>
         )}
       </Part>
-      {(item.brief.topic || Array.isArray(item.brief.sources)) && <Part title="Research">{research}</Part>}
       {(item.flagErrors > 0 || item.flagWarnings > 0) && item.draft !== "published" && (
-        <Part title={`Quality: ${item.flagErrors} error(s), ${item.flagWarnings} warning(s)`} open={item.flagErrors > 0}>
+        <Part title={`Fact-check: ${item.flagErrors} error(s), ${item.flagWarnings} warning(s)`} open={item.flagErrors > 0}>
           <p>Fact-check notes from the SEO agent.</p>
           {blocking.length > 0 && (
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-danger">
@@ -323,9 +328,14 @@ function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; t
         </Part>
       )}
       {data.pipeline && <PipelinePart r={data.pipeline} tz={tz} />}
+      {data.reverify && item.postId && (
+        <Part title="Lab verification" open={data.reverify.verdict === "broken"}>
+          <ReverifyPanel postId={item.postId} status={data.reverify} />
+        </Part>
+      )}
       {data.pipeline && data.quality && <QualityPart id={data.pipeline.id} report={data.quality} postId={data.pipeline.postId} open={data.pipeline.state === "ready_for_review"} />}
       {item.postId && (
-        <Part title={item.phase === "published" ? "Publication and performance" : "Publication"}>
+        <Part title={item.phase === "published" ? "Publishing and performance" : "Publishing"}>
           <p>
             Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus})
             {item.postScheduledFor && <> · publishes {fmt(item.postScheduledFor, tz)}</>}
@@ -381,23 +391,26 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
             throw e;
           })
         : null;
-    calendar = { item, pipeline, quality, categories, owners, linkablePosts, published };
+    // Lab verification (D-291): a published post's weekly re-run of its lab-verified commands, where it has any.
+    const reverify = item.postId && item.phase === "published" ? await reverifyForPost(item.postId, db).catch(() => null) : null;
+    calendar = { item, pipeline, quality, reverify, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }
 
 export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz: string; today: string }) {
   const { calendar, topic, categories, stages } = data;
+  // The topic: its discovery evidence, the validation verdict and reason, and its ranking score.
+  const topicPart = topic && (
+    <Part title={calendar ? "Discovery evidence, validation and ranking" : "Discovery evidence, validation, ranking and actions"} open={!calendar}>
+      <TopicItem t={topic} tz={tz} today={today} categories={categories} selectable={false} />
+    </Part>
+  );
   return (
     <div className="space-y-3">
-      {calendar ? <CalendarRecord data={calendar} tz={tz} today={today} /> : null}
-      {topic && (
-        <Part title={calendar ? "Topic and validation" : "Topic, validation and actions"} open={!calendar}>
-          <TopicItem t={topic} tz={tz} today={today} categories={categories} selectable={false} />
-        </Part>
-      )}
+      {calendar ? <CalendarRecord data={calendar} tz={tz} today={today} topicPart={topicPart} /> : topicPart}
       {!calendar && !topic && <p>This item is no longer there. Reload the page.</p>}
-      <Part title={`Workflow stages (${stages.length})`} open={stages.some((s) => s.status === "failed" || s.status === "running")}>
+      <Part title={`Execution history (${stages.length})`} open={stages.some((s) => s.status === "failed" || s.status === "running")}>
         <Stages stages={stages} tz={tz} />
       </Part>
     </div>

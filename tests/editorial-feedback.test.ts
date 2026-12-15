@@ -174,7 +174,7 @@ describe("calendar article outcomes (D-156)", () => {
 
       const impressions = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ rmetric: "impressions", rsource: "manual", status: "published" }) }));
       // Its links keep the address's other keys.
-      expect(impressions).toContain('href="/admin/calendar/results?status=published&amp;rperiod=all&amp;rsource=manual"');
+      expect(impressions).toContain('href="/admin/calendar?status=published&amp;rperiod=all&amp;rsource=manual&amp;panels=planner%2Cresults#results"');
       expect(impressions).toContain('<input type="hidden" name="status" value="published"/>');
       expect(impressions).toContain(">1,400<");
       expect(impressions).toContain("Article two about manual work");

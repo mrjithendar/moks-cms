@@ -25,7 +25,7 @@ import {
   type WindowKey,
 } from "@/lib/editorial/feedback";
 import { sourceLabel } from "@/lib/editorial/source-labels";
-import { RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { calendarSectionHref, RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
 
 type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -53,8 +53,7 @@ function hrefOf(q: ResultsQuery, patch: Partial<ResultsQuery>, keep: Record<stri
   const params = new URLSearchParams(keep);
   // The period is always set, so a link says which period it shows.
   for (const [k, v] of Object.entries(next)) if (v && (k === "period" || v !== DEFAULTS[k as keyof ResultsQuery])) params.set(RESULTS_KEYS[k as keyof ResultsQuery], v);
-  const s = params.toString();
-  return `/admin/calendar/results${s ? `?${s}` : ""}`;
+  return calendarSectionHref("results", Object.fromEntries(params.entries()), {});
 }
 /** The CSV export of the same rows (its route reads the plain keys). */
 function exportHref(q: ResultsQuery) {
@@ -180,7 +179,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
       ) : (
         <div className="space-y-6">
           <Card className="!p-4">
-            <form method="get" action="/admin/calendar/results" className="flex flex-wrap items-end gap-3" aria-label="Filter the results">
+            <form method="get" action="/admin/calendar#results" className="flex flex-wrap items-end gap-3" aria-label="Filter the results">
               {Object.entries(keep).map(([k2, val]) => <input key={k2} type="hidden" name={k2} value={val} />)}
               <input type="hidden" name={RESULTS_KEYS.metric} value={q.metric} />
               <input type="hidden" name={RESULTS_KEYS.sort} value={q.sort} />
@@ -266,7 +265,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                   name={RESULTS_KEYS.sort}
                   current={q.sort}
                   options={[["published", "Published"], ["title", "Article"], ["predicted", "Predicted"], ...WINDOWS.map((w) => [w.key, w.label] as const)]}
-                  keep={[...new URLSearchParams(hrefOf(q, {}, keep).split("?")[1] ?? "").entries()]}
+                  keep={[...new URLSearchParams(hrefOf(q, {}, keep).split("#")[0]!.split("?")[1] ?? "").entries()]}
                   className=""
                 />
                 <Table
