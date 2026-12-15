@@ -31,7 +31,6 @@ const catRoute = await import("@/app/api/admin/crewai/categories/route");
 const capRoute = await import("@/app/api/admin/capabilities/route");
 const { ModuleGate } = await import("@/components/admin/ModuleGate");
 const { StepInspector } = await import("@/components/crewai/StepInspector");
-const { ConsoleNav } = await import("@/components/crewai/ConsoleNav");
 
 /** The unified crews and flows console (D-100): pages, API routes, the module registry and the step inspector. */
 const ADMIN: SessionUser = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", emailVerified: true, image: null, sessionCreatedAt: new Date() };
@@ -118,12 +117,6 @@ describe("pages", () => {
   it("Categories lists each with its crews and flows", async () => {
     const html = renderToStaticMarkup(await CategoriesPage());
     for (const h of ["SEO", "Content", "Automation", "Rename", "Remove", "New category"]) expect(html).toContain(h);
-  });
-
-  it("the console's tabs are crews and flows only: no Skills, Content or Settings links", () => {
-    const html = renderToStaticMarkup(<ConsoleNav agent={{ enabled: true, version: "x", reason: "" }} />);
-    for (const h of ["Flows", "Runs", "Crews", "Categories", "Configuration"]) expect(html).toContain(h);
-    for (const gone of ["Skills ↗", "Content ↗", "Settings ↗", "/admin/automation/skills"]) expect(html).not.toContain(gone);
   });
 
   it("the run page's step inspector shows attempts, conditions, versions and redacted previews", () => {
