@@ -76,6 +76,12 @@ per draft). v3's graph path had used ~$3–4.5 a month.
 4. **Per flow run:** `SEO_FLOW_TIMEOUT_SECONDS` (2700); one active run per flow + target; weekly fan-out ≤ 2 at once.
 5. **MCP:** `kickoff_flow` ≤ 10 per hour per client; per-token and per-IP limits; Kong limits.
 6. **Alerts:** `SeoLlmBudget80` (≥ 80 %) and `SeoLlmBudgetReached` (100 %).
+   **LiteLLM's own budgets (D-345):** every 15 minutes the web worker reads the team's and each key's spend and maximum
+   from the agent (`GET /llm-status`, read only) and emails the editorial alert recipients (`sendSeoAlert`: the SEO
+   report and digest recipients) the first time a budget passes 80 %, 90 %, 95 % and 100 % of its maximum
+   (`LLM_SPEND_ALERT_THRESHOLDS`). A threshold is armed again when spend falls below it. The reading is also exported
+   as `moks_llm_budget_used_ratio{scope}`, `…_spend_usd`, `…_max_usd` and `moks_llm_spend_check_timestamp_seconds`,
+   with the rules `LiteLlmBudget80`, `LiteLlmBudgetSpent` and `LiteLlmSpendCheckStale` in `prometheus-alerts.yml`.
 7. **Kill switches:** `SEO_ORCHESTRATOR=legacy`, `ASK_BLOG_ENABLED=false`, `PUBLIC_MCP_ENABLED=false`,
    `ADMIN_MCP_ENABLED=false`, and suspending the CronJobs.
 8. **LLM budgets (per model and per provider):** owned by the **seo-agent**, which makes the platform's LLM calls

@@ -532,7 +532,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -558,6 +558,28 @@ async function seoGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>, s
     return [
       gauge("seo_sync_consecutive_failures", "Failed SEO runs since the last successful one, by job type (from the database).", rows.map((r) => ({ labels: { job_type: r.job_type }, value: Number(r.failures) }))),
       gauge("seo_sync_last_success_timestamp_seconds", "Unix time of the last successful SEO run, by job type (0 = never).", rows.map((r) => ({ labels: { job_type: r.job_type }, value: Number(r.last_success ?? 0) }))),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * D-345: LiteLLM budgets as last read by the spend check (lib/seo-agent/llm-spend-alert.ts), from the database, so every
+ * replica exports the same values. Absent until the first check. Labels: scope (team, key:agent, key:ask).
+ */
+async function llmSpendGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { lastLlmSpendReading } = await import("./seo-agent/llm-spend-alert");
+    const s = await lastLlmSpendReading(db);
+    if (!s?.checkedAt) return "";
+    const b = s.budgets ?? [];
+    const by = (f: (x: (typeof b)[number]) => number) => b.map((x) => ({ labels: { scope: x.scope }, value: f(x) }));
+    return [
+      gauge("moks_llm_budget_used_ratio", "LiteLLM spend / maximum for each budget with a maximum, at the last spend check.", by((x) => Math.round(x.ratio * 10000) / 10000)),
+      gauge("moks_llm_budget_spend_usd", "LiteLLM spend in USD for each budget with a maximum, at the last spend check.", by((x) => x.spendUsd)),
+      gauge("moks_llm_budget_max_usd", "LiteLLM maximum in USD for each budget that has one.", by((x) => x.maxUsd)),
+      gauge("moks_llm_spend_check_timestamp_seconds", "Unix time of the last LiteLLM spend check.", [{ value: Math.round(Date.parse(s.checkedAt) / 1000) }]),
     ].join("\n");
   } catch {
     return "";

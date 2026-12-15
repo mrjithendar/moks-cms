@@ -102,6 +102,28 @@ groups:
     annotations:
       summary: 'SEO LLM monthly budget reached: new drafting/report flow runs pause (paused_budget) until next month or a higher cap'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
+  - alert: LiteLlmBudget80
+    expr: max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) >= 0.8 and max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) < 1
+    labels:
+      severity: warning
+    annotations:
+      summary: 'LiteLLM budget {{ $labels.scope }} is at {{ $value | humanizePercentage }} of its maximum: at 100% every model call fails'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
+  - alert: LiteLlmBudgetSpent
+    expr: max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) >= 1
+    labels:
+      severity: critical
+    annotations:
+      summary: 'LiteLLM budget {{ $labels.scope }} is spent: LiteLLM refuses model calls until it is raised or reset in LiteLLM'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
+  - alert: LiteLlmSpendCheckStale
+    expr: time() - max(moks_llm_spend_check_timestamp_seconds{job="jithendar-com"}) > 3600
+    for: 15m
+    labels:
+      severity: info
+    annotations:
+      summary: The LiteLLM spend check has not read the budgets for over an hour (the agent or the web worker is down)
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
   - alert: AskBlogErrorRate
     expr: "sum(increase(seo_ask_requests_total{job=\"seo-agent\", outcome=\"error\"}[30m]))\n  / clamp_min(sum(increase(seo_ask_requests_total{job=\"seo-agent\"}[30m])), 1) > 0.2\nand sum(increase(seo_ask_requests_total{job=\"\
       seo-agent\"}[30m])) >= 10\n"

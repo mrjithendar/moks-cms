@@ -52,6 +52,17 @@ export async function workerTick(now = new Date()) {
   await seoScheduleTick(now);
   await retentionTick(now);
   await calendarSyncTick();
+  await llmSpendTick(now);
+}
+
+/** D-345: LiteLLM budgets read every 15 minutes (one replica claims each round); an email when spend crosses a threshold. */
+async function llmSpendTick(now: Date) {
+  try {
+    const { llmSpendAlertTick } = await import("./seo-agent/llm-spend-alert");
+    await llmSpendAlertTick(now);
+  } catch (error) {
+    log.warn("LLM spend check failed", { operation: "llm_spend_alert", err: error });
+  }
 }
 
 /** D-186: two-way sync with the connected calendar, every few minutes (one replica claims each round). */
