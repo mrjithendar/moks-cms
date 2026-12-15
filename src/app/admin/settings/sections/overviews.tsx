@@ -170,7 +170,7 @@ const HISTORY: { href: string; label: string; description: string }[] = [
   { href: "/admin/calendar", label: "Editorial calendar", description: "Planned, scheduled and published items, with each item's state." },
   { href: "/admin/crewai/runs", label: "Flow runs", description: "Every crew and flow run with its log: topic discovery, planning, drafting, image generation and publishing." },
   { href: "/admin/sync?jobType=editorial_discovery", label: "Topic discovery runs", description: "Each discovery run: what was read, how many topics it found, and errors." },
-  { href: "/admin/calendar?vshow=articles#review-queue", label: "Drafts for review", description: "Generated drafts waiting for a person, and those that failed to generate." },
+  { href: "/admin/review?vshow=articles", label: "Drafts for review", description: "Generated drafts waiting for a person, and those that failed to generate." },
   { href: "/admin/media/generate?tab=history", label: "Image and video jobs", description: "Every generated featured image, in-article image, infographic and video, with its stages." },
   { href: "/admin/crewai/schedules", label: "Flow schedules", description: "When each flow runs next and how its last runs went." },
   { href: "/admin/reports", label: "Reports", description: "The SEO-AI reports and the emails sent with them." },

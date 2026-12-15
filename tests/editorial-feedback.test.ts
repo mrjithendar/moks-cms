@@ -146,7 +146,7 @@ describe("calendar article outcomes (D-156)", () => {
     expect(s.agreement).toEqual({ rho: null, n: 1 });
     expect(s.syncedThrough).toEqual({ gsc: "2027-03-30", ga4: null });
 
-    // D-313: Results is a section of the Calendar page, with its own query keys (rmetric, rsource…).
+    // D-313, D-315: Results is a Calendar sub-page, with its own query keys (rmetric, rsource…).
     const { loadResults, ResultsSection } = await import("@/components/editorial/workspace/ResultsSection");
     const Page = async ({ searchParams }: { searchParams: Promise<Record<string, string>> }) => {
       const raw = await searchParams;
@@ -155,8 +155,7 @@ describe("calendar article outcomes (D-156)", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-04-02T00:00:00Z") });
     try {
       const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
-      expect(html).toContain('<details id="results"');
-      expect(html).not.toContain('<details id="results" open');
+      expect(html).toContain('<section id="results"');
       expect(html).toContain("Articles published");
       expect(html).toContain("Predicted against measured");
       expect(html).toContain("The chart needs two articles"); // only one article has a predicted score
@@ -170,9 +169,8 @@ describe("calendar article outcomes (D-156)", () => {
       expect(html).not.toContain("By category");
 
       const impressions = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ rmetric: "impressions", rsource: "manual", status: "published" }) }));
-      // Asked for by its keys, the section opens, and its links keep the list's filter.
-      expect(impressions).toContain('<details id="results" open=""');
-      expect(impressions).toContain('href="/admin/calendar?status=published&amp;rperiod=all&amp;rsource=manual#results"');
+      // Its links keep the address's other keys.
+      expect(impressions).toContain('href="/admin/calendar/results?status=published&amp;rperiod=all&amp;rsource=manual"');
       expect(impressions).toContain('<input type="hidden" name="status" value="published"/>');
       expect(impressions).toContain(">1,400<");
       expect(impressions).toContain("Article two about manual work");

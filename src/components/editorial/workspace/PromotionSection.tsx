@@ -228,20 +228,20 @@ export function PromotionSection({ data, raw }: { data: PromotionSectionData; ra
   const count: Record<Show, number | null> = { strategies: null, drafts: counts.drafted, opportunities: counts.open, posted: counts.posted, ideas: counts.ideas };
   const input = "min-h-11 max-w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg md:min-h-9";
   return (
-    <details id="promotion" open={promotionRequested(raw)} className="mb-6 scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-sm">
-      <summary className="cursor-pointer text-base font-semibold text-fg">
+    <section id="promotion" aria-labelledby="promotion-h" className="mb-6 scroll-mt-24">
+      <h2 id="promotion-h" className="text-base font-semibold text-fg">
         Promotion{" "}
         <span className="text-sm font-normal text-fg-muted">
           ({!settings.enabled ? "switched off" : `${fmtInt(counts.drafted)} ${counts.drafted === 1 ? "post" : "posts"} to review, ${fmtInt(counts.open)} open ${counts.open === 1 ? "opportunity" : "opportunities"}, ${fmtInt(counts.ideas)} content ${counts.ideas === 1 ? "idea" : "ideas"}`})
         </span>
-      </summary>
+      </h2>
       <p className="mt-1 text-sm text-fg-muted">Where each published article is worth sharing, with posts drafted for you to edit and post yourself, and ideas for new articles that already have an audience. Nothing is posted automatically.</p>
       {!settings.enabled && <p className="mt-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion is switched off. Turn it on in <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
       {settings.enabled && !data.crewai && <p className="mt-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Promotion runs as CrewAI flows in the SEO agent, which is disabled. Add its endpoint in <Link href={settingsHref("seo-agent")} className="underline">Editorial → Settings</Link> to start runs from here.</p>}
       {settings.enabled && !data.redditConfigured && <p className="mt-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">Reddit is not connected yet, so threads are not used as a signal. See <Link className="underline" href={settingsHref("promotion")}>Settings → Promotion</Link>.</p>}
 
       <div className="mt-4 flex flex-wrap items-end gap-2">
-        <form method="get" action="/admin/calendar#promotion" className="flex flex-wrap items-end gap-2" aria-label="Promotion filters">
+        <form method="get" action="/admin/promotion" className="flex flex-wrap items-end gap-2" aria-label="Promotion filters">
           {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           <label className="grid gap-1 text-xs text-fg-subtle">
             Show
@@ -302,6 +302,6 @@ export function PromotionSection({ data, raw }: { data: PromotionSectionData; ra
           </>
         )}
       </div>
-    </details>
+    </section>
   );
 }

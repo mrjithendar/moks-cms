@@ -51,7 +51,7 @@ export default async function PromotionSection() {
           <PromotionSettingsForm settings={settings} channels={CHANNEL_IDS.map((id) => ({ id, label: CHANNELS[id].label }))} />
         </Card>
       </section>
-      <SeeAlso href="/admin/calendar?pshow=strategies#promotion">Calendar → Promotion: strategies, posts to review and content ideas</SeeAlso>
+      <SeeAlso href="/admin/promotion?pshow=strategies">Calendar → Promotion: strategies, posts to review and content ideas</SeeAlso>
     </section>
   );
 }

@@ -87,10 +87,10 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
   const waiting = counts.articles + counts.news;
   const input = "min-h-11 max-w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg md:min-h-9";
   return (
-    <details id="review-queue" open={reviewRequested(raw)} className="mb-6 scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-sm">
-      <summary className="cursor-pointer text-base font-semibold text-fg">
+    <section id="review-queue" aria-labelledby="review-queue-h" className="mb-6 scroll-mt-24">
+      <h2 id="review-queue-h" className="text-base font-semibold text-fg">
         Review <span className="text-sm font-normal text-fg-muted">({waiting === 0 ? "nothing waiting" : `${counts.articles} ${counts.articles === 1 ? "article" : "articles"} and ${counts.news} news waiting`}, {counts.unreviewed} published not reviewed)</span>
-      </summary>
+      </h2>
       <p className="mt-1 text-sm text-fg-muted">AI-drafted changes waiting for you. Nothing goes live until you approve an article; approving publishes it and submits it to search engines. Open a draft to review it.</p>
       {!data.modelConnected && (
         <p role="status" className="mt-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-fg">
@@ -103,7 +103,7 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
         <RescanControl waiting={unreviewed.length} />
       </div>
 
-      <form method="get" action="/admin/calendar#review-queue" className="mb-4 mt-4 flex flex-wrap items-end gap-2" aria-label="Review filters">
+      <form method="get" action="/admin/review" className="mb-4 mt-4 flex flex-wrap items-end gap-2" aria-label="Review filters">
         {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <label className="grid gap-1 text-xs text-fg-subtle">
           Show
@@ -133,6 +133,6 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
       ) : (
         <Empty>{filtered ? "No draft matches these filters." : f.show === "done" ? "No published drafts yet." : "Nothing waiting. Drafts appear here after the weekly run, a rescan, or “Draft optimization” on a recommendation or keyword."}</Empty>
       )}
-    </details>
+    </section>
   );
 }

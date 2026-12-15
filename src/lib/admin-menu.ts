@@ -8,8 +8,9 @@
  *
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
- * No parts, no sub-headings, no items that open to children. A page's own views (the calendar's views, the keyword
- * views, the settings categories and areas) are chosen on the page, from one dropdown.
+ * The one exception is the Calendar (D-315, the owner's request): its sub-pages (Planner, Discovery, Review queue,
+ * Results, Promotion) are entries of their own, drawn indented under it (`parent`), always shown and never folded. No
+ * horizontal tabs. Other pages' own views (the keyword views, the settings categories and areas) are chosen on the page.
  *
  * Pure and dependency-free: the layout (server), the menu (browser) and the tests all import it.
  */
@@ -73,7 +74,11 @@ export const MENU_GROUPS: GroupDef[] = [
 /** The Admin settings categories that are menu entries of their own (D-305); the others are chosen on the settings page. */
 export const SETTINGS_IN_MENU: readonly SettingsCategoryId[] = ["general", "integrations", "email", "security", "ai-seo"];
 
-type Place = { group: string; /** Name inside the group, when the page's own label is longer or older. */ title?: string };
+type Place = {
+  group: string;
+  /** Name inside the group, when the page's own label is longer or older. */ title?: string;
+  /** The entry this one is drawn under, indented (D-315: the Calendar's sub-pages). */ parent?: string;
+};
 
 /** The manual is in Overview (D-305; it was drawn at the foot of the menu before). */
 export const HELP_HREF = "/admin/user-manual";
@@ -83,9 +88,13 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin", { group: "overview", title: "Dashboard" }],
   [HELP_HREF, { group: "overview", title: "User manual" }],
 
-  // One Calendar entry: its views (topics, discovery, pipeline, results, review, promotion) are chosen on the page
-  // (components/editorial/CalendarViewPicker.tsx) until the calendar workspace brings them into one page (spec phases 3–4).
+  // The Calendar (the content list) and its sub-pages, drawn under it (D-315).
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
+  ["/admin/calendar/planner", { group: "editorial", title: "Planner", parent: "/admin/calendar" }],
+  ["/admin/calendar/discovery", { group: "editorial", title: "Discovery", parent: "/admin/calendar" }],
+  ["/admin/review", { group: "editorial", title: "Review queue", parent: "/admin/calendar" }],
+  ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],
+  ["/admin/promotion", { group: "editorial", title: "Promotion", parent: "/admin/calendar" }],
   ["/admin/posts", { group: "editorial", title: "Posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
@@ -140,7 +149,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
 ];
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
-export type MenuEntry = NavItem & { title: string };
+export type MenuEntry = NavItem & { title: string; parent?: string };
 export type MenuGroup = { id: string; label: string; icon: MenuIconName; items: MenuEntry[]; badge: number };
 export type Menu = { groups: MenuGroup[] };
 
@@ -157,7 +166,7 @@ export function arrangeMenu(items: NavItem[]): Menu {
     const p = place.get(item.href);
     if (p) {
       const list = byGroup.get(p.group) ?? [];
-      list.push({ ...item, title: p.title ?? item.label });
+      list.push({ ...item, title: p.title ?? item.label, ...(p.parent ? { parent: p.parent } : {}) });
       byGroup.set(p.group, list);
     } else {
       const id = `more-${slug(item.section) || "pages"}`;
@@ -170,7 +179,8 @@ export function arrangeMenu(items: NavItem[]): Menu {
   const total = (list: { badge?: number }[]) => list.reduce((n, i) => n + (i.badge ?? 0), 0);
   const groups: MenuGroup[] = [];
   for (const def of MENU_GROUPS) {
-    const list = byGroup.get(def.id);
+    // A sub-entry whose parent this person cannot see stands on its own.
+    const list = byGroup.get(def.id)?.map((i) => (i.parent && !items.some((x) => x.href === i.parent) ? { ...i, parent: undefined } : i));
     if (!list || list.length === 0) continue;
     list.sort((a, b) => (order.get(a.href) ?? 0) - (order.get(b.href) ?? 0));
     const label = def.alt && !list.some((i) => i.href === def.alt?.unless) ? def.alt.label : def.label;
@@ -201,14 +211,12 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 }
 
 /**
- * Pages that belong to another menu entry: while one is open, the menu marks its home as current. The calendar's views
- * that live outside /admin/calendar (the review queue and promotion) are the Calendar's (D-305); the Library's record
+ * Pages that belong to another menu entry: while one is open, the menu marks its home as current. The Library's record
  * pages (topic categories, writing and image profiles) are Editorial settings' (D-211). Every admin settings category
- * not in the menu (SETTINGS_IN_MENU) is Settings'.
+ * not in the menu (SETTINGS_IN_MENU) is Settings'. (The review queue and Promotion are Calendar sub-entries of their own
+ * since D-315.)
  */
 export const MENU_HOMES: [path: string, home: string][] = [
-  ["/admin/review", "/admin/calendar"],
-  ["/admin/promotion", "/admin/calendar"],
   // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
   ...["/admin/content-audit", "/admin/page-insights"].map((p): [string, string] => [p, "/admin/technical"]),
   ...["/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/reports"].map((p): [string, string] => [p, "/admin/reports"]),

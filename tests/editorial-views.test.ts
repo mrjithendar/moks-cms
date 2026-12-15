@@ -102,8 +102,16 @@ describe("automation overview and pipeline board (D-155)", () => {
     const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as () => unknown;
     expect(await redirectOf(Promise.resolve().then(() => Pipeline()))).toBe("/admin/calendar");
     const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
-    expect(await redirectOf(Results({ searchParams: Promise.resolve({ metric: "impressions", period: "30" }) }))).toBe("/admin/calendar?rperiod=30&rmetric=impressions#results");
-    expect(await redirectOf(Results({ searchParams: Promise.resolve({}) }))).toBe("/admin/calendar?rperiod=all#results");
+    // Results is a Calendar sub-page again (D-315): an old filter moves to its own keys; its own keys stay.
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({ metric: "impressions", period: "30" }) }))).toBe("/admin/calendar/results?rperiod=30&rmetric=impressions");
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({ rperiod: "30" }) }))).toBeNull();
+    // A Calendar address with a section's keys (links from D-313/D-314) goes to that section's page, with only its keys.
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "published", rperiod: "30" }) }))).toBe("/admin/calendar/results?rperiod=30");
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "all", vshow: "news" }) }))).toBe("/admin/review?vshow=news");
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ pshow: "ideas" }) }))).toBe("/admin/promotion?pshow=ideas");
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ ddays: "7", drun: "run-f" }) }))).toBe("/admin/calendar/discovery?ddays=7&drun=run-f#run");
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ week: "2027-01-04", view: "month" }) }))).toBe("/admin/calendar/planner?week=2027-01-04&view=month");
+    expect(await redirectOf(Calendar({ searchParams: Promise.resolve({ status: "all" }) }))).toBeNull();
   });
 
   it("asks for a failed item's images again and sends it back to drafted, or says why not", async () => {
@@ -196,15 +204,18 @@ describe("calendar filters and workspace navigation", () => {
     expect(plain).not.toMatch(/<details id="add-item" open=""/);
   });
 
-  it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306)", async () => {
-    const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+  it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306, D-315)", async () => {
+    const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
+    const none = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({}) }));
+    expect(none).toMatch(/<h1[^>]*>Planner<\/h1>/);
+    expect(none).toContain('<details id="add-item"'); // + on a day opens Add Topic here
+    expect(none).not.toContain("Hide planner");
     expect(none).toContain('href="/admin/settings/integrations?section=calendars"');
     expect(none).toContain("No calendar is connected");
 
     await db.execute(sql`insert into calendar_connection (provider, label, account, calendar_id, calendar_name, credentials, active)
       values ('caldav', 'Work calendar', 'me@example.com', 'https://dav.example.com/cal/', 'Launch plan', '{}'::jsonb, true)`);
-    const connected = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
+    const connected = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({ view: "month" }) }));
     expect(connected).toContain("Dates live in <strong");
     expect(connected).toContain("Launch plan");
     expect(connected).not.toContain("No calendar is connected");
@@ -348,31 +359,33 @@ describe("calendar filters and workspace navigation", () => {
   });
 });
 
-describe("Discovery funnel section of the Calendar page (D-304, D-314)", () => {
+describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
   it("shows each run's funnel, where its topics went, and the stages with no source yet; the old address opens it", async () => {
     await discovery.saveCandidates({ runId: "run-f", candidates: [{ title: "Kubernetes in-place pod resize in production", sources: [{ kind: "news", ref: "c1" }], signals: {} }] });
     await discovery.discoveryFinish({ runId: "run-f", status: "succeeded", topics: 1, created: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, exactDuplicates: 1, alreadyCovered: 1, created: 1, stored: 2, drops: [{ title: "An old post", reason: "repeats a published article" }] } });
     const { DiscoverySection, loadDiscoverySection } = await import("@/components/editorial/workspace/DiscoverySection");
     const raw = { ddays: "7", drun: "run-f", status: "all" };
     const html = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(raw), raw, timeZone: "UTC" }));
-    expect(html).toContain('<details id="discovery" open=""');
+    expect(html).toContain('<section id="discovery"');
     expect(html).toContain("Discovery funnel");
     expect(html).toContain("Exact duplicates");
     expect(html).toContain("Waiting for validation");
     expect(html).toContain("An old post");
     expect(html).toContain("Competitor intelligence");
-    expect(html).toContain('href="/admin/calendar?status=all&amp;ddays=7&amp;drun=run-f#run"');
+    expect(html).toContain('href="/admin/calendar/discovery?status=all&amp;ddays=7&amp;drun=run-f#run"');
     const badRaw = { ddays: "999", drun: "<script>" };
     const bad = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(badRaw), raw: badRaw, timeZone: "UTC" }));
     expect(bad).not.toContain("<script>");
-    // Closed unless the address asks for it.
-    expect(renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection({}), raw: {}, timeZone: "UTC" }))).not.toContain('<details id="discovery" open=""');
-    const Old = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
-    await expect(Old({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar?ddays=30&drun=run-f#run;307;" });
+    // Its own page: an old address with days and run moves to its keys; a plain one shows the funnel.
+    const Discovery = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
+    await expect(Discovery({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?ddays=30&drun=run-f#run;307;" });
+    const page = renderToStaticMarkup((await Discovery({ searchParams: Promise.resolve({ ddays: "7" }) })) as React.ReactElement);
+    expect(page).toMatch(/<h1[^>]*>Discovery<\/h1>/);
+    expect(page).toContain("Discovery funnel");
   });
 });
 
-describe("Review queue, Promotion and quality report are part of the Calendar page (D-314)", () => {
+describe("Review queue and Promotion are Calendar sub-pages; the quality report is part of a row (D-314, D-315)", () => {
   const redirectOf = async (load: () => Promise<{ default: unknown }>, sp: Record<string, string>) => {
     const Page = (await load()).default as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
     return Page({ searchParams: Promise.resolve(sp) }).then(
@@ -381,36 +394,39 @@ describe("Review queue, Promotion and quality report are part of the Calendar pa
     );
   };
 
-  it("sends the old review queue, Promotion and quality report addresses to their place on the Calendar page", async () => {
+  it("moves the old review queue and Promotion filters to the pages' own keys, and the quality report to its row", async () => {
     const review = () => import("@/app/admin/(growth)/review/page");
     const promotion = () => import("@/app/admin/(growth)/promotion/page");
-    expect(await redirectOf(review, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=articles#review-queue;307;");
-    expect(await redirectOf(review, { tab: "news", q: "k8s", sort: "date" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=news&vq=k8s&vsort=date#review-queue;307;");
-    expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=articles#review-queue;307;");
-    expect(await redirectOf(promotion, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=strategies#promotion;307;");
-    expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=ideas&pideas=dismissed#promotion;307;");
+    // A plain address is the page itself.
+    expect(await redirectOf(review, {})).toBeNull();
+    expect(await redirectOf(review, { vshow: "news" })).toBeNull();
+    expect(await redirectOf(review, { tab: "news", q: "k8s", sort: "date" })).toBe("NEXT_REDIRECT;replace;/admin/review?vshow=news&vq=k8s&vsort=date;307;");
+    expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/review?vshow=articles;307;");
+    expect(await redirectOf(promotion, {})).toBeNull();
+    expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/promotion?pshow=ideas&pideas=dismissed;307;");
     expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\?section=promotion/);
     const Quality = (await import("@/app/admin/(growth)/calendar/pipeline/[id]/page")).default as unknown as (p: { params: Promise<{ id: string }> }) => Promise<unknown>;
     const id = "4878b96b-c485-4654-93a3-76761d68c8aa";
     await expect(Quality({ params: Promise.resolve({ id }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?open=c:${id}#row-c-${id};307;` });
   });
 
-  it("draws the Review and Promotion sections, closed unless the address asks for them, with a Show filter and no tabs", async () => {
+  it("draws the Review queue and Promotion as whole sections with a Show filter and no tabs", async () => {
     const { ReviewSection, loadReview } = await import("@/components/editorial/workspace/ReviewSection");
     const { PromotionSection, loadPromotion } = await import("@/components/editorial/workspace/PromotionSection");
-    const closed = renderToStaticMarkup(ReviewSection({ data: await loadReview({}), raw: {} }));
-    expect(closed).toContain('<details id="review-queue"');
-    expect(closed).not.toContain('<details id="review-queue" open=""');
+    const plain = renderToStaticMarkup(ReviewSection({ data: await loadReview({}), raw: {} }));
+    expect(plain).toContain('<section id="review-queue"');
+    expect(plain).toContain('action="/admin/review"');
     const raw = { vshow: "unreviewed", status: "all" };
     const open = renderToStaticMarkup(ReviewSection({ data: await loadReview(raw), raw }));
-    expect(open).toContain('<details id="review-queue" open=""');
+    expect(open).toContain('<section id="review-queue"');
     expect(open).toMatch(/<select name="vshow"[^>]*>/);
     expect(open).toContain('<input type="hidden" name="status" value="all"/>');
     expect(open).not.toContain('role="tab"');
     const promo = renderToStaticMarkup(PromotionSection({ data: await loadPromotion({ pshow: "ideas" }), raw: { pshow: "ideas" } }));
-    expect(promo).toContain('<details id="promotion" open=""');
+    expect(promo).toContain('<section id="promotion"');
+    expect(promo).toContain('action="/admin/promotion"');
     expect(promo).toMatch(/<select name="pshow"[^>]*>/);
     expect(promo).not.toContain('role="tab"');
-    expect(renderToStaticMarkup(PromotionSection({ data: await loadPromotion({}), raw: {} }))).not.toContain('<details id="promotion" open=""');
+    expect(renderToStaticMarkup(PromotionSection({ data: await loadPromotion({}), raw: {} }))).not.toContain("<details id=\"promotion\"");
   });
 });
