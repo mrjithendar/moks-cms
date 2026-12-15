@@ -309,9 +309,14 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
                   )}
                 </span>
                 {r.runId && (
-                  <Link className="underline" href={`/admin/crewai/runs/${r.runId}`}>
-                    run
-                  </Link>
+                  <span className="flex gap-3">
+                    <Link className="underline" href={`/admin/calendar/discovery?days=30&run=${encodeURIComponent(r.runId)}#run`}>
+                      funnel
+                    </Link>
+                    <Link className="underline" href={`/admin/crewai/runs/${r.runId}`}>
+                      run
+                    </Link>
+                  </span>
                 )}
               </li>
             ))}

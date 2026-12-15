@@ -16,7 +16,7 @@ recorded failed and backs off; the others carry on (source failure isolation).
                     the site already covers it
       → store       POST /editorial/discovery/candidates (idempotent per source item; repeats of published or scheduled
                     content dropped; new topics: status new, validation_status new), then /finish with each source's
-                    outcome; when topics wait for validation, the workflow engine's event trigger starts
+                    outcome and the run's funnel (D-304, funnel_of: where every raw candidate went); when topics wait for validation, the workflow engine's event trigger starts
                     validate_calendar_topic_flow (app/workflows/catalogue.py)
 
 Discovery never validates, improves, ranks, schedules or drafts. `force` (Run now): every source that is on is asked,
@@ -114,6 +114,31 @@ def _merge_signals(into: dict[str, Any], add: dict[str, Any]) -> None:
             into[k] = (into[k] + [x for x in v if x not in into[k]])[:20]
 
 
+def funnel_of(counts: dict[str, int], stored: int, *, created: int, updated: int, repeated: int, dropped: dict[str, int], drops: list[dict[str, str]]) -> dict[str, Any]:
+    """The run's discovery funnel (pure, D-304): every raw candidate ends in exactly one bucket, so
+    raw = unusable + noDemand + exactDuplicates + semanticDuplicates + seenBefore + alreadyCovered + created.
+    Seen before: merged into a topic found in an earlier run (updated), the same topic twice in this run's store
+    (repeated) or every item of it seen and dropped before (known). Already covered: repeats an article published or
+    scheduled, or an open calendar entry (published), or the site already covers it (covered)."""
+    seen_before = updated + repeated + int(dropped.get("known") or 0)
+    covered = int(dropped.get("published") or 0) + int(dropped.get("covered") or 0)
+    return {
+        "raw": int(counts.get("raw") or 0),
+        "unusable": int(counts.get("unusable") or 0),
+        "noDemand": int(counts.get("no_demand") or 0),
+        "exactDuplicates": int(counts.get("exact_duplicates") or 0),
+        "semanticDuplicates": int(counts.get("semantic_duplicates") or 0),
+        "mergedIntoOpen": int(counts.get("merged_into_open") or 0),
+        "stored": stored,
+        "seenBefore": seen_before,
+        "alreadyCovered": covered,
+        "alreadyPublished": int(dropped.get("published") or 0),
+        "siteCovers": int(dropped.get("covered") or 0),
+        "created": created,
+        "drops": drops[:20],
+    }
+
+
 @persist(INSTANCE_ONLY)
 class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     FLOW: ClassVar[str] = FLOW_NAME
@@ -124,6 +149,12 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     _notes: dict[str, str] = PrivateAttr(default_factory=dict)
     # What each asked source did, for /finish: {"x": {"status": "succeeded", "found": 3}, …}
     _sources: dict[str, dict[str, Any]] = PrivateAttr(default_factory=dict)
+    # Where this run's candidates went (D-304, the discovery funnel): raw → unusable / no demand → exact and semantic
+    # duplicates → stored (new, seen before, already covered). Sent to /finish; Editorial → Discovery shows it.
+    _funnel: dict[str, int] = PrivateAttr(default_factory=dict)
+
+    def _count(self, key: str, n: int = 1) -> None:
+        self._funnel[key] = self._funnel.get(key, 0) + n
 
     def _tally(self, key: str, n: int = 1) -> None:
         self._counts[key] = self._counts.get(key, 0) + n
@@ -175,8 +206,10 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         metrics.EDITORIAL_SOURCE_RUNS.labels(source=source, status=status).inc()
 
     def _add(self, title: str, *, summary: str = "", keywords: list[str] | None = None, category: str | None = None, time_sensitive: bool = False, source: dict[str, Any], signals: dict[str, Any], site_match: dict[str, Any] | None = None) -> bool:
+        self._count("raw")
         title = clean_title(title)
         if len(title) < 3:
+            self._count("unusable")
             return False
         self._topics.append(
             {
@@ -330,6 +363,9 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     kw, volume = str(i.get("keyword") or ""), i.get("searchVolume")
                     # A keyword nobody searches for is not a topic (DataForSEO's own measurement, never estimated).
                     if not kw or not isinstance(volume, (int, float)) or volume <= 0:
+                        if kw:  # a candidate all the same: counted as raw, dropped for no demand (the funnel)
+                            self._count("raw")
+                            self._count("no_demand")
                         continue
                     if self._add(
                         kw,
@@ -504,6 +540,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 else:
                     by_key[k] = t
             merged = list(by_key.values())
+            self._count("exact_duplicates", len(topics) - len(merged))
             # 2. By meaning, with the embeddings model's own "same story" cutoff; then against open topics found before.
             embed = self.deps.extra.get("news_embed")
             open_rows = list(self._plan.get("open") or [])
@@ -519,6 +556,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                             self._fold(match[0], t)
                         else:
                             kept.append((t, v))
+                    self._count("semantic_duplicates", len(merged) - len(kept))
                     merged = [k[0] for k in kept]
                     if open_rows:
                         ovecs = await embed([str(o.get("title") or "") for o in open_rows])
@@ -549,6 +587,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 t["signals"]["site_covered"] = bool(sm.get("score") is not None and float(sm["score"]) >= SITE_COVERED_SCORE)
                 t["signals"]["source_kinds"] = sorted({s["kind"] for s in t["sources"]})
             self._topics = merged
+            self._count("merged_into_open", sum(1 for t in merged if t.get("mergeInto")))
             rec.detail.update({"topics": len(merged), "merged_into_open": sum(1 for t in merged if t.get("mergeInto"))})
 
     def _fold(self, into: dict[str, Any], t: dict[str, Any]) -> None:
@@ -567,6 +606,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         async with self.step("store") as rec:
             created = updated = repeated = 0
             dropped: dict[str, int] = {}
+            drops: list[dict[str, str]] = []
             if not self._stopped() and self._topics:
                 for i in range(0, len(self._topics), 100):
                     r = await self.retry(partial(self.deps.web.editorial_discovery_candidates, {"runId": s.id, "candidates": [{k: v for k, v in t.items() if v is not None} for t in self._topics[i : i + 100]]}))
@@ -576,6 +616,8 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     for k, v in (r.get("dropped") or {}).items():
                         dropped[k] = dropped.get(k, 0) + int(v or 0)
                     for d in r.get("drops") or []:
+                        if len(drops) < 20:
+                            drops.append({"title": str(d.get("title") or "")[:300], "reason": str(d.get("reason") or "")[:300]})
                         log.info("Not stored: “%s”: %s", str(d.get("title") or "")[:160], str(d.get("reason") or ""), extra={"event": "discovery_dropped"})
             if s.outcome == "disabled":
                 status = "skipped"
@@ -591,7 +633,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             fin = await self.retry(
                 lambda: self.deps.web.editorial_discovery_finish(
-                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": dict(self._sources)}
+                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": dict(self._sources), "funnel": funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)}
                 )
             )
             s.result = {

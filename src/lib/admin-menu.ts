@@ -114,6 +114,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   // is an area of Settings since D-211 (it was a page of its own here, D-186).
   ["/admin/calendar", { group: "calendar", title: "Calendar" }],
   ["/admin/calendar/topics", { group: "calendar", title: "Topics" }],
+  ["/admin/calendar/discovery", { group: "calendar", title: "Discovery" }],
   ["/admin/calendar/pipeline", { group: "calendar", title: "Pipeline" }],
   ["/admin/calendar/results", { group: "calendar", title: "Results" }],
   ["/admin/review", { group: "calendar", title: "Review queue" }],
