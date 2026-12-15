@@ -103,29 +103,28 @@ describe("the workspace navigation with its search (components/editorial/Workspa
         </WorkspaceLayout>,
       ),
     );
-  const list = () => container.querySelector<HTMLDivElement>("nav > div.lg\\:block")!;
+  const list = () => container.querySelector<HTMLDivElement>("[data-workspace-picker]")!;
 
-  it("draws the groups under their headings, the open one with its sections (and their sub-headings), and one select below lg", () => {
+  it("is one select of the groups by heading and one of the open group's sections, at every width, with no side list (D-305)", () => {
     render();
     const nav = container.querySelector('nav[aria-label="Admin settings"]')!;
     expect(nav).not.toBeNull();
-    expect([...list().querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Site & people", "Connections & AI"]);
-    const groupLinks = [...list().querySelectorAll<HTMLAnchorElement>(":scope > div > ul > li > a")];
-    expect(groupLinks.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
-      ["General", "/admin/settings/general", null],
-      ["Users & access", "/admin/settings/access", null],
-      ["AI & SEO", "/admin/settings/ai-seo", "page"],
-      ["Integrations", "/admin/settings/integrations", null],
-    ]);
-    const sub = list().querySelector('ul[aria-label="AI & SEO sections"]')!;
-    expect([...sub.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Search engine controls", "Robots.txt & AI crawlers", "Search engine verification", "ML & retrieval", "Hybrid RAG"]);
-    expect(sub.querySelector('[aria-current="location"]')?.textContent).toBe("Search engine verification");
-    expect(sub.querySelector("a")?.getAttribute("href")).toBe("#section-robots");
-    // No row of tabs anywhere: the narrow screen gets one select, by heading.
+    const [groups, sections] = [...container.querySelectorAll<HTMLSelectElement>("nav select")];
+    expect(groups!.value).toBe("ai-seo");
+    expect([...groups!.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Site & people", "Connections & AI"]);
+    expect([...groups!.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["General", "Users & access", "AI & SEO", "Integrations"]);
+    expect(sections!.value).toBe("verification");
+    expect([...sections!.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Search engine controls", "ML & retrieval"]);
+    expect([...sections!.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Robots.txt & AI crawlers", "Search engine verification", "Hybrid RAG"]);
+    // No row of tabs and no list of links beside the content.
     expect(container.querySelector('[role="tablist"]')).toBeNull();
-    const select = container.querySelector<HTMLSelectElement>("nav select")!;
-    expect(select.value).toBe("ai-seo");
-    expect([...select.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Site & people", "Connections & AI"]);
+    expect(nav.querySelectorAll("a").length).toBe(0);
+    expect(container.querySelector(".lg\\:block")).toBeNull();
+    act(() => {
+      groups!.value = "integrations";
+      groups!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(push).toHaveBeenCalledWith("/admin/settings/integrations");
     expect(list().textContent).toContain("Content settings are elsewhere.");
     expect(container.textContent).toContain("Group content");
   });
@@ -149,7 +148,7 @@ describe("the workspace navigation with its search (components/editorial/Workspa
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(input.value).toBe("");
-    expect(list().querySelector('ul[aria-label="AI & SEO sections"]')).not.toBeNull();
+    expect(list().querySelector("select")).not.toBeNull();
   });
 
   it("starts with the search an address asks for (?q=)", () => {
@@ -158,7 +157,7 @@ describe("the workspace navigation with its search (components/editorial/Workspa
   });
 });
 
-describe("SettingsSections collapsible groups, quick filter, and sticky header", () => {
+describe("SettingsSections: one select of the sections and the sticky header (D-305)", () => {
   const MANY_SECTIONS = [
     { id: "general", label: "General", description: "Core site settings.", group: "Site identity", groupIcon: "settings" as const },
     { id: "branding", label: "Branding", description: "Logos and icons.", group: "Site identity", groupIcon: "settings" as const },
@@ -168,7 +167,7 @@ describe("SettingsSections collapsible groups, quick filter, and sticky header",
     { id: "history", label: "Revision history", description: "Restore earlier versions.", group: "Advanced", groupIcon: "tools" as const },
   ];
 
-  it("collapses groups, filters sections, and renders the sticky header", () => {
+  it("picks a section from one select, by group, and renders the sticky header", () => {
     const onSelect = vi.fn();
     act(() => {
       root.render(
@@ -183,17 +182,13 @@ describe("SettingsSections collapsible groups, quick filter, and sticky header",
     expect(sticky.textContent).toContain("General");
     expect(sticky.textContent).toContain("Core site settings.");
 
-    const designBtn = [...container.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent?.includes("Design"))!;
-    expect(designBtn.getAttribute("aria-expanded")).toBe("true");
-    act(() => designBtn.click());
-    expect(designBtn.getAttribute("aria-expanded")).toBe("false");
-
-    const filterInput = container.querySelector<HTMLInputElement>('input[aria-label="Filter settings sections"]')!;
-    typeInto(filterInput, "revision");
-    const visibleButtons = [...container.querySelectorAll<HTMLButtonElement>("nav ul button")];
-    expect(visibleButtons.map((b) => b.textContent)).toEqual(["Revision history"]);
+    // No side list: no buttons in the navigation, one select with the groups as headings.
+    expect(container.querySelectorAll("nav button").length).toBe(0);
+    const select = container.querySelector<HTMLSelectElement>("nav select")!;
+    expect([...select.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Site identity", "Design", "Layout", "Content", "Advanced"]);
     act(() => {
-      filterInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      select.value = "history";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(onSelect).toHaveBeenCalledWith("history");
   });

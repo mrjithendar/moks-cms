@@ -2,19 +2,18 @@
 
 import { useSearchParams } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, CloseIcon, SearchIcon } from "@/components/icons";
+import { ArrowUp } from "@/components/icons";
 import { inputClass } from "@/components/ui/form";
 import type { MenuIconName } from "@/lib/admin-menu";
-import { MenuGlyph } from "./menu-icons";
 
 /**
- * The sectioned layout of the Appearance editor: collapsible grouped sections on the left from `lg` up (desktop
- * and landscape tablets), a select above the panel on smaller screens, quick-filter search when there are many
- * sections, and a sticky section header with smooth scroll-to-top. Every section is kept in the browser (one shared
- * draft); `useSettingsSection` keeps the open section and `?section=<id>` in step.
+ * The sectioned layout of the Appearance editor and the other sectioned settings forms: one select of the sections (by
+ * group) above the panel at every width (D-305: no secondary sidebars), and a sticky section header with smooth
+ * scroll-to-top. Every section is kept in the browser (one shared draft); `useSettingsSection` keeps the open section
+ * and `?section=<id>` in step.
  *
  * The Settings area (components/admin/SettingsHub.tsx), where each section is its own server render, shares the
- * unsaved-changes guard and navigation styling helpers exported below.
+ * unsaved-changes guard exported below.
  */
 export type SettingsSection = {
   id: string;
@@ -23,11 +22,11 @@ export type SettingsSection = {
   description?: string;
   /** Problems to fix in this section, shown as a count. */
   problems?: number;
-  /** A collapsible heading the section is listed under (an optgroup in the narrow-screen select). */
+  /** The heading the section is listed under (an optgroup in the select). */
   group?: string;
-  /** Optional icon rendered on the group header. */
+  /** Not drawn since D-305 (no side list); kept so callers need not change. */
   groupIcon?: MenuIconName;
-  /** Extra keywords matched by the section quick-filter. */
+  /** Not used since D-305 (the quick filter went with the side list); kept so callers need not change. */
   keywords?: readonly string[];
 };
 
@@ -43,29 +42,8 @@ export function groupSections<T extends { group?: string }>(sections: readonly T
   return runs;
 }
 
-const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function readCollapsed(storageKey: string): string[] | null {
-  try {
-    const raw = globalThis.localStorage?.getItem(storageKey);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCollapsed(storageKey: string, collapsed: Set<string>) {
-  try {
-    globalThis.localStorage?.setItem(storageKey, JSON.stringify([...collapsed]));
-  } catch {
-    /* private browsing or storage blocked */
-  }
 }
 
 type Unsaved = { report: (id: symbol, dirty: boolean) => void; dirty: () => boolean };
@@ -183,7 +161,6 @@ export function SettingsSections({
   current,
   onSelect,
   label = "Settings sections",
-  searchable,
   stickyHeader = true,
   hasStickyToolbar = false,
   children,
@@ -193,7 +170,7 @@ export function SettingsSections({
   /** Called with the chosen section. */
   onSelect: (id: string) => void;
   label?: string;
-  /** Show a quick-filter input above the section list. Defaults to true when there are 6+ sections. */
+  /** Ignored since D-305 (the sections are one select); kept so callers need not change. */
   searchable?: boolean;
   /** Render a compact sticky section header above the active panel. */
   stickyHeader?: boolean;
@@ -208,7 +185,6 @@ export function SettingsSections({
         current={current}
         onSelect={onSelect}
         label={label}
-        searchable={searchable}
         stickyHeader={stickyHeader}
         hasStickyToolbar={hasStickyToolbar}
       >
@@ -223,7 +199,6 @@ function SectionList({
   current,
   onSelect,
   label,
-  searchable,
   stickyHeader,
   hasStickyToolbar,
   children,
@@ -232,7 +207,6 @@ function SectionList({
   current: string;
   onSelect: (id: string) => void;
   label: string;
-  searchable?: boolean;
   stickyHeader: boolean;
   hasStickyToolbar: boolean;
   children: ReactNode;
@@ -243,40 +217,7 @@ function SectionList({
 
   const runs = useMemo(() => groupSections(sections), [sections]);
   const activeSection = useMemo(() => sections.find((s) => s.id === current), [sections, current]);
-  const activeGroup = activeSection?.group ?? "";
-  const showSearch = searchable ?? sections.length >= 6;
-  const [filter, setFilter] = useState("");
   const [scrolledDown, setScrolledDown] = useState(false);
-  const storageKey = `admin-settings-sections:${label}`;
-
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    const saved = readCollapsed(storageKey);
-    if (!saved) return;
-    const next = new Set(saved);
-    if (activeGroup) next.delete(activeGroup);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only preference read once after hydration
-    setCollapsed(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey]);
-
-  const [lastActiveGroup, setLastActiveGroup] = useState(activeGroup);
-  if (activeGroup !== lastActiveGroup) {
-    setLastActiveGroup(activeGroup);
-    if (activeGroup && collapsed.has(activeGroup)) {
-      const next = new Set(collapsed);
-      next.delete(activeGroup);
-      setCollapsed(next);
-    }
-  }
-
-  const toggleGroup = (group: string) => {
-    const next = new Set(collapsed);
-    if (next.has(group)) next.delete(group);
-    else next.add(group);
-    setCollapsed(next);
-    writeCollapsed(storageKey, next);
-  };
 
   useEffect(() => {
     if (!stickyHeader) return;
@@ -310,20 +251,6 @@ function SectionList({
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
   };
 
-  const filterWords = useMemo(() => fold(filter).split(/\s+/).filter(Boolean), [filter]);
-  const visibleRuns = useMemo(() => {
-    if (filterWords.length === 0) return runs;
-    return runs
-      .map(({ group, sections: run }) => ({
-        group,
-        sections: run.filter((s) => {
-          const hay = fold(`${s.label} ${s.description ?? ""} ${group} ${(s.keywords ?? []).join(" ")}`);
-          return filterWords.every((w) => hay.includes(w));
-        }),
-      }))
-      .filter((r) => r.sections.length > 0);
-  }, [runs, filterWords]);
-
   const count = (n: number | undefined) =>
     n ? (
       <span className="shrink-0 rounded-full bg-danger-muted px-1.5 py-0.5 text-xs font-semibold text-danger-strong">
@@ -332,16 +259,12 @@ function SectionList({
       </span>
     ) : null;
 
-  const navTop = hasStickyToolbar ? "lg:top-[calc(var(--spacing-chrome)+6rem)]" : "lg:top-[calc(var(--spacing-chrome)+1.5rem)]";
   const headerTop = hasStickyToolbar ? "top-[calc(var(--spacing-chrome)+4.75rem)]" : "top-chrome";
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-8">
-      <nav
-        aria-label={label}
-        className={`min-w-0 lg:sticky ${navTop} lg:max-h-[calc(100dvh-var(--spacing-chrome)-3rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:scroll-smooth`}
-      >
-        <div className="rounded-xl border border-line bg-surface p-3 shadow-xs lg:hidden">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <nav aria-label={label} className="min-w-0">
+        <div className="rounded-xl border border-line bg-surface p-3 shadow-xs">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-fg-subtle">Section</span>
             <select value={current} onChange={(e) => go(e.target.value)} className={inputClass}>
@@ -362,106 +285,6 @@ function SectionList({
               })}
             </select>
           </label>
-        </div>
-
-        <div className="hidden rounded-xl border border-line bg-surface p-3 shadow-xs lg:block">
-          {showSearch && (
-            <div className="relative mb-3 border-b border-line pb-3">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-fg-subtle" />
-              <input
-                type="search"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setFilter("");
-                  if (e.key === "Enter") {
-                    const first = visibleRuns[0]?.sections[0];
-                    if (first) {
-                      e.preventDefault();
-                      go(first.id);
-                    }
-                  }
-                }}
-                placeholder="Filter sections…"
-                aria-label="Filter settings sections"
-                autoComplete="off"
-                className="block min-h-9 w-full rounded-lg border border-line bg-surface-muted py-1.5 pl-8 pr-7 text-sm text-fg placeholder:text-fg-subtle transition-colors focus:border-accent focus:bg-surface focus:outline-none"
-              />
-              {filter && (
-                <button
-                  type="button"
-                  onClick={() => setFilter("")}
-                  aria-label="Clear section filter"
-                  className="absolute right-2 top-2 rounded p-0.5 text-fg-subtle hover:bg-surface-sunken hover:text-fg"
-                >
-                  <CloseIcon className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {visibleRuns.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-fg-subtle">No sections match “{filter.trim()}”.</p>
-          ) : (
-            <div className="divide-y divide-line">
-              {visibleRuns.map(({ group, sections: run }, i) => {
-                const groupId = group ? `settings-section-group-${group.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : undefined;
-                const isFiltering = filterWords.length > 0;
-                const isOpen = !group || isFiltering || !collapsed.has(group);
-                const groupHasActive = run.some((s) => s.id === current);
-                const groupProblems = run.reduce((acc, s) => acc + (s.problems ?? 0), 0);
-                const groupIcon = run.find((s) => s.groupIcon)?.groupIcon;
-
-                return (
-                  <div key={group || i} className={i > 0 ? "pt-2.5" : undefined} data-settings-group={group || undefined}>
-                    {group && (
-                      <button
-                        type="button"
-                        onClick={() => toggleGroup(group)}
-                        aria-expanded={isOpen}
-                        aria-controls={groupId}
-                        className="mb-1 flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {groupIcon && <MenuGlyph name={groupIcon} className="h-3.5 w-3.5 shrink-0 opacity-80" />}
-                          <span className="truncate">{group}</span>
-                          {!isOpen && groupHasActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          {!isOpen && count(groupProblems)}
-                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
-                        </span>
-                      </button>
-                    )}
-
-                    <div
-                      id={groupId}
-                      className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-                    >
-                      <div className="overflow-hidden">
-                        <ul aria-label={group || undefined} className="space-y-0.5 pb-2">
-                          {run.map((s) => (
-                            <li key={s.id}>
-                              <button
-                                type="button"
-                                onClick={() => go(s.id)}
-                                aria-current={s.id === current ? "page" : undefined}
-                                tabIndex={isOpen ? undefined : -1}
-                                className={settingsNavItemClass(s.id === current)}
-                              >
-                                <span className="min-w-0">{s.label}</span>
-                                {count(s.problems)}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       </nav>
 
@@ -499,18 +322,3 @@ function SectionList({
     </div>
   );
 }
-
-/**
- * The list of sections beside a settings form from `lg` up: it stays in view below the site header while the form
- * scrolls, and scrolls smoothly on its own only when taller than the viewport. Below `lg` it renders a compact picker.
- */
-export const settingsNavClass =
-  "min-w-0 lg:sticky lg:top-[calc(var(--spacing-chrome)+1.5rem)] lg:max-h-[calc(100dvh-var(--spacing-chrome)-3rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:scroll-smooth";
-
-/** One entry of a settings list: active item carries a subtle left accent bar and tinted surface. */
-export const settingsNavItemClass = (active: boolean) =>
-  `relative flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-    active
-      ? "bg-accent-soft font-semibold text-accent-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent"
-      : "font-medium text-fg-muted hover:bg-surface-sunken/80 hover:text-fg"
-  }`;

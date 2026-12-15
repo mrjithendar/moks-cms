@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
-import { MenuGlyph } from "@/components/admin/menu-icons";
-import { settingsNavClass, settingsNavItemClass, UnsavedChangesBoundary, useMayLeave } from "@/components/admin/SettingsSections";
+import { UnsavedChangesBoundary, useMayLeave } from "@/components/admin/SettingsSections";
 import { CloseIcon, SearchIcon } from "@/components/icons";
 import { inputClass } from "@/components/ui/form";
 import type { MenuIconName } from "@/lib/admin-menu";
@@ -19,12 +18,10 @@ export type SearchEntry = SettingsSectionDef & { href: string; groupLabel: strin
 export type WorkspaceSearch = { entries: readonly SearchEntry[]; fields?: Record<string, string[]>; initialQuery?: string };
 
 /**
- * The secondary navigation of a workspace: Editorial → Settings (D-166) and → SEO (D-168), and Admin settings
- * (D-169). A vertical list beside the content instead of rows of tabs.
- *
- * - From `lg` up: a sticky, independently scrolling list of `items` under their `parts` headings; the open item lists
- *   `subs` underneath (two or more).
- * - Below `lg` (phones and portrait tablets): one `<select>` of the items, by heading. Nothing scrolls sideways.
+ * How a workspace's pages are chosen: the SEO pages (D-168) and Admin settings (D-169). Since D-305 (the admin redesign:
+ * no secondary sidebars, no tabs) it is one `<select>` of the `items`, by `parts` heading, above the content at every
+ * width, and a second `<select>` of the open item's `subs` when it has two or more (by heading; "Go to a section…" until the
+ * address names one). Nothing scrolls sideways.
  * - `unsaved`: forms inside report unsaved changes (`useUnsavedChanges`, as in the Settings area); leaving then asks
  *   first, and so does closing the tab. `boundaryKey` is what counts as leaving (default: the open item).
  * - `search` (Admin settings): a box above the list (and above the select) that finds a section by its name, its
@@ -55,7 +52,7 @@ export function WorkspaceLayout({
   children: ReactNode;
 }) {
   const body = (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8 xl:grid-cols-[15.5rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <WorkspaceNav label={label} parts={parts} items={items} current={current} subs={subs} search={search} footer={footer} />
       <div className="min-w-0">{children}</div>
     </div>
@@ -113,7 +110,7 @@ function WorkspaceNav({
       {parts.map((p) => (
         <optgroup key={p.id} label={p.label}>
           {of(p.id).map((i) => (
-            <option key={i.id} value={i.id}>
+            <option key={i.id} value={i.id} data-href={i.href}>
               {i.label}
             </option>
           ))}
@@ -122,79 +119,74 @@ function WorkspaceNav({
     </select>
   );
 
+  // The open section, if the address names one; else a "Go to a section…" prompt is shown in the select.
+  const sub = subs.find((x) => x.current);
+  // A place on this page that was just picked stays shown in the select (the address' own section is the server's).
+  const [pickedId, setPicked] = useState<string | null>(null);
+  const picked = pickedId && subs.some((x) => x.id === pickedId) ? pickedId : null;
+  // Runs under the same heading (a heading starts a run; the entries after it stay under it), drawn as optgroups.
+  const subRuns = useMemo(() => {
+    const runs: { heading: string; items: WorkspaceSub[] }[] = [];
+    for (const x of subs) {
+      const last = runs.at(-1);
+      if (last && !x.heading) last.items.push(x);
+      else runs.push({ heading: x.heading ?? "", items: [x] });
+    }
+    return runs;
+  }, [subs]);
+  const goToSub = (id: string) => {
+    const target = subs.find((x) => x.id === id);
+    if (!target) return;
+    if (target.href.startsWith("#")) {
+      setPicked(target.id);
+      window.location.hash = target.href;
+      return;
+    }
+    if (!mayLeave()) return;
+    router.push(target.href);
+  };
+  const subOption = (x: WorkspaceSub) => (
+    <option key={x.id} value={x.id} data-href={x.href}>
+      {x.label}
+    </option>
+  );
+
   return (
-    <nav aria-label={label} className={settingsNavClass}>
-      {/* Phones and portrait tablets: one select (and the search above it). */}
-      {search ? (
-        <div className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-xs lg:hidden">
-          {searchBox("select")}
-          {results ?? (
-            <label className="block">
+    <nav aria-label={label} className="min-w-0">
+      <div data-workspace-picker className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-xs sm:flex sm:flex-wrap sm:items-end sm:gap-3 sm:space-y-0">
+        {search && <div className="sm:min-w-56 sm:flex-1">{searchBox("select")}</div>}
+        {results ? (
+          <div className="w-full">{results}</div>
+        ) : (
+          <>
+            <label className="block sm:min-w-56 sm:flex-1">
               <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{label}</span>
               {select}
             </label>
-          )}
-        </div>
-      ) : (
-        <label className="block rounded-xl border border-line bg-surface p-3 shadow-xs lg:hidden">
-          <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{label}</span>
-          {select}
-        </label>
-      )}
-
-      {/* Desktop and landscape tablets: the list. */}
-      <div className="hidden rounded-xl border border-line bg-surface p-2 shadow-xs lg:block">
-        {search && <div className="border-b border-line p-1 pb-2.5">{searchBox("list")}</div>}
-        {results ? (
-          <div className="p-1 pt-2">{results}</div>
-        ) : (
-          parts.map((p, n) => (
-            <div key={p.id} className={n > 0 ? "mt-2 border-t border-line pt-2" : search ? "pt-1" : undefined}>
-              <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{p.label}</p>
-              <ul className="space-y-0.5">
-                {of(p.id).map((i) => {
-                  const open = i.id === current;
-                  return (
-                    <li key={i.id}>
-                      <Link href={i.href} aria-current={open ? "page" : undefined} onClick={guard(open)} className={settingsNavItemClass(open)}>
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          {i.icon && <MenuGlyph name={i.icon} className="h-4 w-4 shrink-0 opacity-80" />}
-                          <span className="min-w-0 leading-5 [overflow-wrap:anywhere]">{i.label}</span>
-                        </span>
-                      </Link>
-                      {open && subs.length > 1 && (
-                        <ul aria-label={`${i.label} sections`} className="mb-1.5 ml-5 mt-0.5 space-y-0.5 border-l border-line pl-2">
-                          {subs.map((s) => {
-                            const cls = `block rounded-md px-2 py-1 text-[0.8125rem] leading-5 transition-colors [overflow-wrap:anywhere] hover:bg-surface-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${s.current ? "font-medium text-fg" : "text-fg-muted"}`;
-                            return [
-                              s.heading && (
-                                <li key={`h-${s.id}`} role="presentation" className="px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
-                                  {s.heading}
-                                </li>
-                              ),
-                              <li key={s.id}>
-                                {s.href.startsWith("#") ? (
-                                  <a href={s.href} aria-current={s.current ? "location" : undefined} className={cls}>
-                                    {s.label}
-                                  </a>
-                                ) : (
-                                  <Link href={s.href} aria-current={s.current ? "true" : undefined} onClick={guard(Boolean(s.current))} className={cls}>
-                                    {s.label}
-                                  </Link>
-                                )}
-                              </li>,
-                            ];
-                          })}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))
+            {subs.length > 1 && (
+              <label className="block sm:min-w-56 sm:flex-1">
+                <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-fg-subtle">Section</span>
+                <select value={picked ?? sub?.id ?? ""} onChange={(e) => goToSub(e.target.value)} className={inputClass}>
+                  {!sub && !picked && (
+                    <option value="" disabled>
+                      Go to a section…
+                    </option>
+                  )}
+                  {subRuns.map((run, i) =>
+                    run.heading ? (
+                      <optgroup key={`${run.heading}-${i}`} label={run.heading}>
+                        {run.items.map(subOption)}
+                      </optgroup>
+                    ) : (
+                      run.items.map(subOption)
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
+          </>
         )}
-        {footer && !results && <div className="mt-2 border-t border-line px-3 pb-1 pt-2.5 text-xs leading-5 text-fg-muted">{footer}</div>}
+        {footer && !results && <div className="w-full text-xs leading-5 text-fg-muted">{footer}</div>}
       </div>
     </nav>
   );

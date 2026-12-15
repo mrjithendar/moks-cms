@@ -190,13 +190,13 @@ describe("one home per form", () => {
     expect(bad).toEqual([]);
   });
 
-  it("lists no settings page outside the Settings group of the menu", async () => {
-    const { MENU_PLACES } = await import("@/lib/admin-menu");
-    const settingsPages = MENU_PLACES.filter(([href]) => /^\/admin\/(settings|integrations|storage|email|automation(\?|$)|invoices\/settings)/.test(href));
-    for (const [href, place] of settingsPages) expect(place.group, href).toBe("settings");
-    expect(MENU_PLACES.filter(([, p]) => p.group === "settings").map(([href]) => href)).toEqual(IN_SETTINGS.map((c) => `/admin/settings/${c.id}`));
-    // The content settings: one entry, in the Editorial calendar's Calendar group (D-164).
-    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings"))).toEqual([["/admin/calendar/settings", expect.objectContaining({ group: "calendar" })]]);
+  it("lists only the settings categories named in SETTINGS_IN_MENU, and Editorial settings once (D-305)", async () => {
+    const { MENU_PLACES, SETTINGS_IN_MENU } = await import("@/lib/admin-menu");
+    const settingsPages = MENU_PLACES.filter(([href]) => href.startsWith("/admin/settings")).map(([href]) => href);
+    expect(settingsPages.sort()).toEqual(SETTINGS_IN_MENU.map((id) => `/admin/settings/${id}`).sort());
+    for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
+    // The content settings: one entry, in Editorial.
+    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings"))).toEqual([["/admin/calendar/settings", expect.objectContaining({ group: "editorial" })]]);
   });
 });
 
@@ -212,7 +212,7 @@ describe("the Settings pages (one workspace, D-169)", () => {
     for (const c of IN_SETTINGS.filter((x) => x.id !== "integrations")) {
       const html = await page(c.id);
       // The group is the open one in the list, every group is listed, and none of the calendar's.
-      expect(html, c.id).toMatch(new RegExp(`aria-current="page"[^>]*>.*?${esc(c.label)}</span>`));
+      expect(html, c.id).toMatch(new RegExp(`<option [^>]*selected=""[^>]*>${esc(c.label)}</option>`));
       for (const other of IN_SETTINGS) expect(html, `${c.id} lists ${other.id}`).toContain(`href="/admin/settings/${other.id}"`);
       expect(html, c.id).not.toContain('href="/admin/settings/editorial"');
       expect(html, c.id).toContain('href="/admin/calendar/settings"'); // the pointer to the calendar's settings
@@ -237,7 +237,7 @@ describe("the Settings pages (one workspace, D-169)", () => {
   it("scroll to the section an address asks for, show a saved form's message there, and list the group's sections as links", async () => {
     const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ category: "email" }), searchParams: Promise.resolve({ section: "email-test", ok: "Sent." }) }));
-    expect(html).toMatch(/aria-current="location"[^>]*>Test message</);
+    expect(html).toMatch(/<option [^>]*selected=""[^>]*>Test message</);
     expect(html).toContain('href="#section-email-sender"');
     // The message is inside the section it came from.
     const test = html.slice(html.indexOf('id="section-email-test"'));
@@ -271,8 +271,8 @@ describe("the Settings pages (one workspace, D-169)", () => {
   });
 
   it("open a group by its address, send a section asked under another group to its own address, and anything unknown to General", async () => {
-    expect(await page("access")).toMatch(/aria-current="page"[^>]*>.*?Users &amp; access<\/span>/);
-    await expect(page("access", "smtp-nope")).resolves.toMatch(/aria-current="page"[^>]*>.*?Users &amp; access<\/span>/);
+    expect(await page("access")).toMatch(/<option [^>]*selected=""[^>]*>Users &amp; access<\/option>/);
+    await expect(page("access", "smtp-nope")).resolves.toMatch(/<option [^>]*selected=""[^>]*>Users &amp; access<\/option>/);
     await expect(page("access", "razorpay")).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects).toEqual(["/admin/settings/integrations?section=razorpay"]);
     redirects.length = 0;
