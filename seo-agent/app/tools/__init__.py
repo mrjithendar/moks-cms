@@ -18,6 +18,14 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+
+def _not_found_note(url: str, status: int) -> str:
+    """KAN-142: a 404 points the researcher at the site's root and docs index instead of more guessed paths (KWOK,
+    2026-12-14: several 404 doc pages before the right one)."""
+    host = urlsplit(url).hostname or ""
+    return f"not found: try https://{host}/ or https://{host}/docs/ and follow its links to the page" if status == 404 and host else ""
+
+
 ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions", "lab_research"})
 # Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
 # has switched web search on (Research checks); the web app refuses them otherwise.
@@ -519,7 +527,8 @@ class ToolContext:
             # A timeout, 429 or 5xx is not kept for the run: fetching the URL again fetches it again. A cached timeout
             # once came back as the same failure, and the agent took it for a refusal.
             transient = _transient_fetch(status, error)
-            out = data_block("fetch_failed", {"url": clean, "status": status, "reason": error or None, **({"note": "temporary: fetched twice already; fetching the same URL again later may work"} if transient else {})})
+            note = "temporary: fetched twice already; fetching the same URL again later may work" if transient else _not_found_note(clean, status)
+            out = data_block("fetch_failed", {"url": clean, "status": status, "reason": error or None, **({"note": note} if note else {})})
             if transient:
                 self.failed_docs.append(clean[:300])
             else:
