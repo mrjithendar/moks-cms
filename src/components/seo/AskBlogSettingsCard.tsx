@@ -94,7 +94,7 @@ export function AskBlogSettingsCard({ initial, defaults, envEnabled, status, rec
         </div>
         <div>
           <dt className="text-fg-subtle">Open content gaps</dt>
-          <dd className="font-medium tabular-nums text-fg">{status ? <Link className="underline" href="/admin/keywords?view=gaps">{status.openGaps}</Link> : "—"}</dd>
+          <dd className="font-medium tabular-nums text-fg">{status ? <Link className="underline" href="/admin/recommendations/gaps">{status.openGaps}</Link> : "—"}</dd>
         </div>
         <div>
           <dt className="text-fg-subtle">Retrieval Recall@3 (last live run)</dt>

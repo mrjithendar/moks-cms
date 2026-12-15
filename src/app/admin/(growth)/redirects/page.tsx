@@ -19,16 +19,12 @@ import {
   redirectShadow,
   redirectTotals,
   saveRedirect,
-  searchFileRules,
   type RedirectSort,
 } from "@/lib/redirect-manager";
 
 export const metadata = { title: "Redirects" };
 
 type Params = Promise<Record<string, string | undefined>>;
-
-/** Rows of the site folder's rules shown at once (a display constant; search narrows them). */
-const FILE_RULES_SHOWN = 200;
 
 /** Back to the form with what was typed, so a refused save can be corrected (`retry` = these values, not the row's). */
 function formBack(form: FormData, original: string | null): string {
@@ -100,7 +96,6 @@ export default async function RedirectsPage({ searchParams }: { searchParams: Pa
 
   const [list, totals] = await Promise.all([listRedirects({ q, sort, page: Number(sp.page) || 1 }), redirectTotals()]);
   const shadows = await Promise.all(list.rows.map((r) => redirectShadow(r.fromPath)));
-  const files = searchFileRules(q);
   const keep = (page: number) => {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
@@ -113,7 +108,7 @@ export default async function RedirectsPage({ searchParams }: { searchParams: Pa
     <>
       <AdminHeader
         title="Redirects"
-        description="Old addresses and where they go now. A renamed post, page or category adds its redirect by itself; add one here for any other old address, or answer 410 Gone for an address that is gone for good. The site folder's own rules (config/redirects.json, config/gone.json) come first and are shown read-only below."
+        description="Old addresses and where they go now. A renamed post, page or category adds its redirect by itself; add one here for any other old address, or answer 410 Gone for an address that is gone for good. The site folder's own rules (config/redirects.json, config/gone.json) come first; they are listed read-only under Site folder rules."
       />
       <Flash ok={sp.ok} error={sp.error ?? missing} />
 
@@ -230,27 +225,6 @@ export default async function RedirectsPage({ searchParams }: { searchParams: Pa
         )}
       </Section>
 
-      <Section
-        title={`Site folder (${files.length.toLocaleString("en")}${q ? " matching" : ""}, read-only)`}
-        description="From the site's repository: config/gone.json (410 Gone) and config/redirects.json (308). The server reads them when it starts and applies them before the database rows; change them in the site folder, not here."
-      >
-        {files.length ? (
-          <>
-            <Table head={<tr><th className={th}>Old path</th><th className={th}>Answer</th><th className={th}>Source</th></tr>}>
-              {files.slice(0, FILE_RULES_SHOWN).map((r) => (
-                <tr key={`${r.file}:${r.from}`}>
-                  <td className={`${td} min-w-48 [overflow-wrap:anywhere]`}><code className="text-xs text-fg">{r.from}</code></td>
-                  <td className={`${td} min-w-48 [overflow-wrap:anywhere]`}>{r.gone ? <Badge t="red">410 Gone</Badge> : <code className="text-xs">{r.to}</code>}</td>
-                  <td className={`${td} whitespace-nowrap`}><Badge t="gray">{r.file}</Badge></td>
-                </tr>
-              ))}
-            </Table>
-            {files.length > FILE_RULES_SHOWN && <p className="mt-2 text-sm text-fg-subtle">Showing {FILE_RULES_SHOWN} of {files.length.toLocaleString("en")}. Search to narrow the list.</p>}
-          </>
-        ) : (
-          <Empty>{q ? "No rule in the site folder matches that search." : "The site folder has no redirects or 410 paths."}</Empty>
-        )}
-      </Section>
     </>
   );
 }

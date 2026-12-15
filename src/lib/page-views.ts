@@ -4,12 +4,11 @@
  * page picker of D-305), never a row of tabs or a second sidebar. This file is every group of views, in order. Each
  * view keeps its own address, so old links and bookmarks still open it, and the menu needs only a group's first page.
  *
- * - Keywords: the views of the keyword report (`/admin/keywords?view=`), the filters kept when switching.
- * - Content opportunities: recommendations and content gaps.
- * - Site audit: technical health, content audit and page insights.
- * - Reports: the reports library and the three dashboards (search, visitors, content).
+ * - Keywords: the views of the keyword report (`/admin/keywords?view=`), the filters kept when switching. Content gaps
+ *   is not one: it is a page of its own under Content opportunities (D-318).
  *
- * AI settings was a group too until D-317: its pages are sub-items of AI & automation in the menu now.
+ * Content opportunities, Site audit and Reports were groups too until D-318, and AI settings until D-317: their pages
+ * are sub-items in the menu now.
  *
  * Pure (the keyword view type is a type import), so pages and tests share it.
  */
@@ -17,24 +16,19 @@
 import type { View } from "./seo-intel/keywords";
 import { KEYWORD_VIEWS, keywordViewHref } from "./seo-workspace";
 
-export type ViewGroupId = "keywords" | "opportunities" | "site-audit" | "reports";
+export type ViewGroupId = "keywords";
 export type PageView = { id: string; label: string; href: string };
 
 /** The select's label: the menu entry the views belong to. */
 export const VIEW_GROUP_LABELS: Record<ViewGroupId, string> = {
   keywords: "Keywords",
-  opportunities: "Content opportunities",
-  "site-audit": "Site audit",
-  reports: "Reports",
 };
 
-/** Keyword views that open as Content opportunities instead of Keywords (they are content to write, not queries). */
-const OPPORTUNITY_KEYWORD_VIEWS: readonly View[] = ["gaps"];
-
-/** The group a keyword view belongs to. */
-export function keywordViewGroup(view: View): ViewGroupId {
-  return OPPORTUNITY_KEYWORD_VIEWS.includes(view) ? "opportunities" : "keywords";
-}
+/**
+ * Keyword views that are pages of their own instead of views of Keywords: content gaps is Content opportunities →
+ * Content gaps (D-318, lib/seo-workspace.ts CONTENT_GAPS_PATH).
+ */
+export const OWN_PAGE_KEYWORD_VIEWS: readonly View[] = ["gaps"];
 
 /**
  * A group's views. `filters`: the Keywords page's query, so switching between keyword views keeps the person's filters
@@ -43,25 +37,7 @@ export function keywordViewGroup(view: View): ViewGroupId {
 export function pageViews(group: ViewGroupId, filters?: string | URLSearchParams): PageView[] {
   switch (group) {
     case "keywords":
-      return KEYWORD_VIEWS.filter((v) => keywordViewGroup(v.id) === "keywords").map((v) => ({ id: v.id, label: v.label, href: keywordViewHref(v.id, filters) }));
-    case "opportunities":
-      return [
-        { id: "recommendations", label: "Recommendations", href: "/admin/recommendations" },
-        { id: "gaps", label: "Content gaps", href: keywordViewHref("gaps") },
-      ];
-    case "site-audit":
-      return [
-        { id: "technical", label: "Technical health", href: "/admin/technical" },
-        { id: "content-audit", label: "Content audit", href: "/admin/content-audit" },
-        { id: "page-insights", label: "Page insights", href: "/admin/page-insights" },
-      ];
-    case "reports":
-      return [
-        { id: "reports", label: "Reports", href: "/admin/reports" },
-        { id: "search", label: "Search performance", href: "/admin/search" },
-        { id: "analytics", label: "Visitor analytics", href: "/admin/analytics" },
-        { id: "content-analytics", label: "Content analytics", href: "/admin/content/analytics" },
-      ];
+      return KEYWORD_VIEWS.filter((v) => !OWN_PAGE_KEYWORD_VIEWS.includes(v.id)).map((v) => ({ id: v.id, label: v.label, href: keywordViewHref(v.id, filters) }));
   }
 }
 

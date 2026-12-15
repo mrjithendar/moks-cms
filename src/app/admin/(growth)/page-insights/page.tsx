@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
-import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { Empty, FilterBar, fmtInt, fmtPct, fmtPos, Pager, Section } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
 import { pageIntelligence, parseFilters } from "@/lib/seo-intel/queries";
@@ -18,7 +17,6 @@ export default async function PageIntelligencePage({ searchParams }: { searchPar
   return (
     <>
       <AdminHeader title="Page insights" description={`Every page with Search Console data, joined with GA4 landing-page sessions and the CMS article. ${d.period.start} – ${d.period.end}.`} />
-      <PageViewPicker group="site-audit" current="page-insights" />
       <FilterBar f={f} show={["range", "page", "category", "device", "searchType"]} categories={categories} />
       <p className="mb-3 flex flex-wrap gap-2 text-sm text-fg-subtle">Sort: {SORTS.map(([k, l]) => <Link key={k} href={sortLink(k)} aria-current={f.sort === k ? "true" : undefined} className={f.sort === k ? "font-semibold text-fg" : "underline"}>{l}</Link>)}</p>
       <Section title={`${d.total} pages`}>

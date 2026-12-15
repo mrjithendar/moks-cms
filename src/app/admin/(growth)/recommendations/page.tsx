@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AdminHeader, StatusPill } from "@/components/admin/ui";
-import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { FilterBar } from "@/components/seo/FilterBar";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { RecommendationItem } from "@/components/seo/RecommendationItem";
@@ -33,7 +32,6 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         description="Rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations (when enabled) are labelled and must be verified."
         actions={<ApiButton url="/api/admin/seo/recommendations/generate" label="Generate now" variant="primary" />}
       />
-      <PageViewPicker group="opportunities" current="recommendations" />
       {/* Status and category narrow the list (D-168: a filter bar, not another row of tabs). */}
       <FilterBar
         label="Filter recommendations"

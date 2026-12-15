@@ -285,7 +285,7 @@ describe("calendar filters and workspace navigation", () => {
     expect(profiles.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
   });
 
-  it("SEO pages that show one resource in different ways are views of one menu entry, picked in one select above the page; no tabs, no second sidebar (D-312)", async () => {
+  it("SEO pages that show one resource in different ways are views of one menu entry, picked in one select above the page; no tabs, no second sidebar (D-312, D-318)", async () => {
     /** The view select of a page: its label, its options (label → address) and the selected one. */
     const picker = (html: string) => {
       const m = html.match(/<nav aria-label="([^"]+)" class="mb-6 min-w-0">([\s\S]*?)<\/nav>/);
@@ -317,17 +317,14 @@ describe("calendar filters and workspace navigation", () => {
     for (const f of ["Period", "Contains", "Position", "Impr. ≥", "Intent", "Cluster", "Device", "Country", "Brand", ">Apply<", "Export CSV"]) expect(kw, f).toContain(f);
     expect(kw).toContain('name="view" value="striking"');
 
-    // Content gaps is a view of Content opportunities, with Recommendations.
-    const gaps = picker(renderToStaticMarkup(await Keywords({ searchParams: Promise.resolve({ view: "gaps" }) })))!;
-    expect(gaps.label).toBe("Content opportunities");
-    expect(gaps.options).toEqual([["Recommendations", "/admin/recommendations"], ["Content gaps", "/admin/keywords?view=gaps"]]);
-    expect(gaps.current).toBe("Content gaps");
+    // Content gaps is a sub-page of Content opportunities (D-318): its old address redirects there, the filters kept.
+    await expect(Keywords({ searchParams: Promise.resolve({ view: "gaps", days: "90" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/recommendations/gaps?days=90;307;" });
 
     // Recommendations: status and category as a filter bar of chips, Generate now kept.
     const Recs = (await import("@/app/admin/(growth)/recommendations/page")).default as unknown as Page;
     const recs = renderToStaticMarkup(await Recs({ searchParams: Promise.resolve({ status: "approved", category: "low_ctr" }) }));
     noRows(recs, "recommendations");
-    expect(picker(recs)!.current).toBe("Recommendations");
+    expect(picker(recs)).toBeNull(); // Content gaps is its sub-entry in the menu (D-318)
     expect(recs).toContain("Generate now");
     const bar = recs.match(/<div role="group" aria-label="Filter recommendations"[\s\S]*?<\/ul><\/div><\/div>/)![0];
     expect([...bar.matchAll(/<ul aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Status", "Category"]);
@@ -335,22 +332,17 @@ describe("calendar filters and workspace navigation", () => {
     expect(bar).toMatch(/href="\?status=approved&amp;category=low_ctr"[^>]*aria-current="true"|aria-current="true"[^>]*>[\s\S]*?Approved/);
     expect((bar.match(/aria-current="true"/g) ?? []).length).toBe(2); // one status, one category
 
-    // Content audit: a view of Site audit; articles or news as a filter, not tabs.
+    // Content audit: a sub-entry of Site audit (D-318), no select; articles or news as a filter, not tabs.
     const Audit = (await import("@/app/admin/(growth)/content-audit/page")).default as unknown as Page;
     const audit = renderToStaticMarkup(await Audit({ searchParams: Promise.resolve({ tab: "news" }) }));
     noRows(audit, "audit");
-    const ap = picker(audit)!;
-    expect(ap.label).toBe("Site audit");
-    expect(ap.options.map(([l]) => l)).toEqual(["Technical health", "Content audit", "Page insights"]);
-    expect(ap.current).toBe("Content audit");
+    expect(picker(audit)).toBeNull();
     expect(audit).toMatch(/aria-label="Filter the content audit"[\s\S]*?aria-current="true"[^>]*><span class="min-w-0 truncate">News</);
 
-    // Content analytics is a view of Reports; Rank tracking and Internal links are menu entries of their own (no select).
+    // Content analytics, Rank tracking, Content gaps and Internal links and its parts are menu entries of their own (no select, D-318).
     const Analytics = (await import("@/app/admin/(growth)/content/analytics/page")).default as unknown as Page;
-    const an = picker(renderToStaticMarkup(await Analytics({ searchParams: Promise.resolve({}) })))!;
-    expect(an.label).toBe("Reports");
-    expect(an.current).toBe("Content analytics");
-    for (const mod of ["keywords/tracked", "links"] as const) {
+    expect(picker(renderToStaticMarkup(await Analytics({ searchParams: Promise.resolve({}) })))).toBeNull();
+    for (const mod of ["keywords/tracked", "recommendations/gaps", "links", "links/broken", "links/keywords", "links/suggestions"] as const) {
       const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/${mod}/page`)).default as unknown as Page;
       const html = renderToStaticMarkup(await P({ searchParams: Promise.resolve({}) }));
       noRows(html, mod);

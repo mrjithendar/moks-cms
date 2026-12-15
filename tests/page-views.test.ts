@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { keywordViewGroup, pageViews, VIEW_GROUP_LABELS, VIEW_GROUPS } from "@/lib/page-views";
-import { KEYWORD_VIEWS, keywordViewHref } from "@/lib/seo-workspace";
+import { OWN_PAGE_KEYWORD_VIEWS, pageViews, VIEW_GROUP_LABELS, VIEW_GROUPS } from "@/lib/page-views";
+import { CONTENT_GAPS_PATH, contentGapsAddress, KEYWORD_VIEWS, keywordViewHref } from "@/lib/seo-workspace";
 
 vi.mock("server-only", () => ({}));
 
@@ -24,24 +24,17 @@ describe("the view groups", () => {
     for (const v of KEYWORD_VIEWS) expect(v.description.length, v.id).toBeGreaterThan(20);
   });
 
-  it("puts every keyword view in exactly one group: content gaps under Content opportunities, the rest under Keywords", () => {
+  it("puts every keyword view but content gaps under Keywords; content gaps is a page of its own (D-318)", () => {
     const keywords = pageViews("keywords").map((v) => v.id);
-    const opportunities = pageViews("opportunities").map((v) => v.id);
-    for (const v of KEYWORD_VIEWS) {
-      const group = keywordViewGroup(v.id);
-      expect(group === "keywords" ? keywords : opportunities, v.id).toContain(v.id);
-      expect(group === "keywords" ? opportunities : keywords, v.id).not.toContain(v.id);
-    }
-    expect(keywordViewGroup("gaps")).toBe("opportunities");
+    for (const v of KEYWORD_VIEWS) expect(keywords.includes(v.id), v.id).toBe(!OWN_PAGE_KEYWORD_VIEWS.includes(v.id));
+    expect(OWN_PAGE_KEYWORD_VIEWS).toEqual(["gaps"]);
     expect(keywords).toEqual(["all", "striking", "low_ctr", "rising", "new", "lost", "cannibalization"]);
+    expect(pageExists(CONTENT_GAPS_PATH)).toBe(true);
   });
 
   it("lists each group's views in order, every one a page that exists, no page in two groups", () => {
-    // AI settings was a group until D-317: its pages are sub-items in the menu now (tests/admin-submenus-ai.test.ts).
-    expect(VIEW_GROUPS.map((g) => VIEW_GROUP_LABELS[g])).toEqual(["Keywords", "Content opportunities", "Site audit", "Reports"]);
-    expect(pageViews("opportunities").map((v) => v.label)).toEqual(["Recommendations", "Content gaps"]);
-    expect(pageViews("site-audit").map((v) => v.label)).toEqual(["Technical health", "Content audit", "Page insights"]);
-    expect(pageViews("reports").map((v) => v.label)).toEqual(["Reports", "Search performance", "Visitor analytics", "Content analytics"]);
+    // Content opportunities, Site audit and Reports (D-318) and AI settings (D-317) have sub-entries in the menu instead.
+    expect(VIEW_GROUPS.map((g) => VIEW_GROUP_LABELS[g])).toEqual(["Keywords"]);
     const seen = new Map<string, string>();
     for (const g of VIEW_GROUPS) {
       const views = pageViews(g);
@@ -58,11 +51,13 @@ describe("the view groups", () => {
 
   it("keeps the person's filters when switching keyword views, and starts the page, sort and view over", () => {
     expect(keywordViewHref("all")).toBe("/admin/keywords");
-    expect(keywordViewHref("gaps")).toBe("/admin/keywords?view=gaps");
+    expect(keywordViewHref("gaps")).toBe("/admin/recommendations/gaps");
+    expect(keywordViewHref("gaps", "view=striking&days=7&sort=gap:asc")).toBe("/admin/recommendations/gaps?days=7");
     expect(keywordViewHref("rising", "view=gaps&days=90&q=helm&offset=50&sort=gap:asc&tracked=1")).toBe("/admin/keywords?days=90&q=helm&tracked=1&view=rising");
     expect(keywordViewHref("all", new URLSearchParams({ view: "new", device: "mobile" }))).toBe("/admin/keywords?device=mobile");
     expect(pageViews("keywords", "days=7").find((v) => v.id === "low_ctr")!.href).toBe("/admin/keywords?days=7&view=low_ctr");
-    // Content gaps opens fresh: the keyword filters are for queries, not for gaps.
-    expect(pageViews("opportunities", "days=7").find((v) => v.id === "gaps")!.href).toBe("/admin/keywords?view=gaps");
+    // The old address of content gaps keeps every other key.
+    expect(contentGapsAddress({ view: "gaps", days: "90", q: "helm" })).toBe("/admin/recommendations/gaps?days=90&q=helm");
+    expect(contentGapsAddress({ view: "gaps" })).toBe("/admin/recommendations/gaps");
   });
 });

@@ -42,11 +42,10 @@ sections further down describe the menu before D-305 and are kept as history.
   the Appearance editor and the other sectioned settings forms) they are now one or two selects above the content, at
   every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
   its address (`data-href`).
-- **Views of one entry have no menu entry of their own** (D-312, `src/lib/page-views.ts`): Content audit and Page
-  insights are views of Site audit; Search performance, Visitor analytics and Content analytics of Reports. While one is
-  open the menu marks its entry as current (`MENU_HOMES`). CrewAI reports was merged: `/admin/crewai/reports` redirects
-  to Reports, query kept (`src/lib/legacy-ai-addresses.ts`). (AI settings' views and Workflows are sub-items since
-  D-317, below.)
+- **Views of one entry have no menu entry of their own** (D-312, `src/lib/page-views.ts`): only the Keywords views are
+  left, a select on the Keywords page. Site audit's, Reports' and AI settings' views are sub-entries since D-317 and
+  D-318 (below). CrewAI reports was merged: `/admin/crewai/reports` redirects to Reports and marks it, query kept
+  (`src/lib/legacy-ai-addresses.ts`).
 - **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
   placeholder entries.
 - **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
@@ -57,7 +56,7 @@ sections further down describe the menu before D-305 and are kept as history.
 |---|---|
 | Overview | Dashboard (with Search & traffic under it), User manual (with FAQs and Settings reference under it) |
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
-| SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Internal links, AI visibility, Reports, Redirects |
+| SEO intelligence (SEO agent module) | Keywords (▸ Rank tracking), Content opportunities (▸ Content gaps), Backlinks, Site audit (▸ Content audit, Page insights), Internal links (▸ Broken links, Keyword links, Link suggestions), AI visibility, Reports (▸ Search performance, Visitor analytics, Content analytics), Redirects (▸ Site folder rules) |
 | AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings; sub-items below (D-317) |
 | Administration | Appearance; Users & access (Profile, API keys, Privacy under it); Payments (Invoices); Backup & restore (Export & import); System health (Audit logs, Cache, Sync, Database); Python practice (Problems, Roles & topics); Settings (Integrations, Notifications, Security) |
 
@@ -127,6 +126,29 @@ under it and always shown (`parent` in `src/lib/admin-menu.ts`); each is a page 
 - **Old addresses**: `/admin/crewai/workflows` is a page again (it redirected to Flows' `#editorial-workflows` since
   D-312); a bookmark of that anchor is sent on in the browser (`components/crewai/OldWorkflowsAnchor.tsx`), since a
   fragment never reaches the server. Old settings addresses (`movedTo`, `CATEGORY_ALIASES`) open the section's page.
+
+### SEO intelligence sub-items (D-318)
+
+Each SEO intelligence entry with more than one page has its pages as sub-entries, drawn indented under it and always
+shown, like the Calendar's (`parent` in `src/lib/admin-menu.ts`; every one is a real path, `src/app/admin/layout.tsx`
+lists them for admins). Each sub-page marks itself current.
+
+| Entry | Sub-entries |
+|---|---|
+| Keywords (`/admin/keywords`; its seven query views stay a select on the page) | Rank tracking (`/admin/keywords/tracked`) |
+| Content opportunities (`/admin/recommendations`) | Content gaps (`/admin/recommendations/gaps`) |
+| Backlinks | — |
+| Site audit (`/admin/technical`) | Content audit (`/admin/content-audit`), Page insights (`/admin/page-insights`) |
+| Internal links (`/admin/links`: counts, link graph, related-article candidates) | Broken links (`/admin/links/broken`), Keyword links (`/admin/links/keywords`), Link suggestions (`/admin/links/suggestions`: pending suggestions, orphans, over-linked) |
+| AI visibility | — |
+| Reports (`/admin/reports`) | Search performance (`/admin/search`), Visitor analytics (`/admin/analytics`), Content analytics (`/admin/content/analytics`) |
+| Redirects (`/admin/redirects`: totals, add / edit, the database rows) | Site folder rules (`/admin/redirects/site-folder`: config/redirects.json and config/gone.json, read-only) |
+
+- The Content opportunities, Site audit and Reports selects are gone (`src/lib/page-views.ts` keeps only Keywords,
+  since AI settings' select went with D-317). `/admin/crewai/reports` still redirects to Reports and marks it.
+- `/admin/keywords?view=gaps` redirects to `/admin/recommendations/gaps` with its other keys; Content gaps keeps the
+  keyword filters, saved views and CSV export, and a saved view of another keyword view opened there goes to Keywords.
+- Links in the app point to the sub-pages (Ask the Blog settings → open gaps, Promotion → Link suggestions).
 
 ## Before D-305: what a person saw (history)
 

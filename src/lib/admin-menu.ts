@@ -113,15 +113,26 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
+  // Each entry's sub-pages are drawn under it (D-318).
   ["/admin/keywords", { group: "seo", title: "Keywords" }],
+  ["/admin/keywords/tracked", { group: "seo", title: "Rank tracking", parent: "/admin/keywords" }],
   ["/admin/recommendations", { group: "seo", title: "Content opportunities" }],
-  ["/admin/keywords/tracked", { group: "seo", title: "Rank tracking" }],
+  ["/admin/recommendations/gaps", { group: "seo", title: "Content gaps", parent: "/admin/recommendations" }],
   ["/admin/backlinks", { group: "seo" }],
   ["/admin/technical", { group: "seo", title: "Site audit" }],
+  ["/admin/content-audit", { group: "seo", title: "Content audit", parent: "/admin/technical" }],
+  ["/admin/page-insights", { group: "seo", title: "Page insights", parent: "/admin/technical" }],
   ["/admin/links", { group: "seo", title: "Internal links" }],
+  ["/admin/links/broken", { group: "seo", title: "Broken links", parent: "/admin/links" }],
+  ["/admin/links/keywords", { group: "seo", title: "Keyword links", parent: "/admin/links" }],
+  ["/admin/links/suggestions", { group: "seo", title: "Link suggestions", parent: "/admin/links" }],
   ["/admin/ai-visibility", { group: "seo", title: "AI visibility" }],
   ["/admin/reports", { group: "seo", title: "Reports" }],
+  ["/admin/search", { group: "seo", title: "Search performance", parent: "/admin/reports" }],
+  ["/admin/analytics", { group: "seo", title: "Visitor analytics", parent: "/admin/reports" }],
+  ["/admin/content/analytics", { group: "seo", title: "Content analytics", parent: "/admin/reports" }],
   ["/admin/redirects", { group: "seo" }],
+  ["/admin/redirects/site-folder", { group: "seo", title: "Site folder rules", parent: "/admin/redirects" }],
 
   // The SEO agent's flows and crews, their runs, the models and data (also owned by the module), each with its
   // sub-pages drawn under it (D-317).
@@ -239,8 +250,8 @@ function fit(item: NavItem, pathname: string, query: Query): number {
  */
 export const MENU_HOMES: [path: string, home: string][] = [
   // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
-  ...["/admin/content-audit", "/admin/page-insights"].map((p): [string, string] => [p, "/admin/technical"]),
-  ...["/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/reports"].map((p): [string, string] => [p, "/admin/reports"]),
+  // (Site audit's and Reports' other pages are its sub-entries since D-318.)
+  ["/admin/crewai/reports", "/admin/reports"],
   ...["/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, CALENDAR_SETTINGS_PATH]),
   ["/admin/settings", settingsCategoryHref("general")],
 ];

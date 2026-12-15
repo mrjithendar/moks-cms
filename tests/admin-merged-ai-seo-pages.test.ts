@@ -25,12 +25,8 @@ const { crewaiReportsAddress, keepQuery } = await import("@/lib/legacy-ai-addres
 
 const AI_SETTINGS = settingsCategoryHref("ai-seo");
 /** Each page that left the menu, with the entry that is its home now. */
+/** (Site audit's and Reports' other pages are their sub-entries since D-318: tests/admin-submenus-seo.test.tsx.) */
 const HOMES: [page: string, home: string][] = [
-  ["/admin/content-audit", "/admin/technical"],
-  ["/admin/page-insights", "/admin/technical"],
-  ["/admin/search", "/admin/reports"],
-  ["/admin/analytics", "/admin/reports"],
-  ["/admin/content/analytics", "/admin/reports"],
   ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/crewai/reports/new", "/admin/reports"],
 ];
@@ -51,9 +47,10 @@ describe("pages that are views of one entry leave the menu (D-312)", () => {
     for (const p of LEFT) expect(titles, p).not.toContain(p);
   });
 
-  it("are still one select away: every view stays in its entry's picker", () => {
-    const views = (["site-audit", "reports"] as const).flatMap((g) => pageViews(g).map((v) => v.href));
-    for (const p of ["/admin/content-audit", "/admin/page-insights", "/admin/search", "/admin/analytics", "/admin/content/analytics"]) expect(views, p).toContain(p);
+  it("are no longer views in a picker: Keywords keeps only its own views", () => {
+    // No view of Site audit, Reports or AI settings is left in a picker: they are sub-entries (D-317, D-318).
+    const views = pageViews("keywords").map((v) => v.href);
+    for (const p of ["/admin/content-audit", "/admin/page-insights", "/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/categories", "/admin/models", "/admin/article-index"]) expect(views, p).not.toContain(p);
   });
 
   it.each(HOMES)("%s marks %s as the current entry and keeps the SEO agent's set-up notice", (page, home) => {

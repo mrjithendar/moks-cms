@@ -74,15 +74,26 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     // SEO intelligence and AI & automation: the SEO agent module's pages (lib/modules.ts hides them when it is not set up).
     ...(isAdmin
       ? [
+          // SEO intelligence entries and their sub-pages (D-318).
           { href: "/admin/keywords", label: "Keywords", section: "SEO" },
-          { href: "/admin/recommendations", label: "Content opportunities", section: "SEO" },
           { href: "/admin/keywords/tracked", label: "Rank tracking", section: "SEO" },
+          { href: "/admin/recommendations", label: "Content opportunities", section: "SEO" },
+          { href: "/admin/recommendations/gaps", label: "Content gaps", section: "SEO" },
           { href: "/admin/backlinks", label: "Backlinks", section: "SEO" },
           { href: "/admin/technical", label: "Site audit", section: "SEO" },
+          { href: "/admin/content-audit", label: "Content audit", section: "SEO" },
+          { href: "/admin/page-insights", label: "Page insights", section: "SEO" },
           { href: "/admin/links", label: "Internal linking", section: "SEO" },
+          { href: "/admin/links/broken", label: "Broken links", section: "SEO" },
+          { href: "/admin/links/keywords", label: "Keyword links", section: "SEO" },
+          { href: "/admin/links/suggestions", label: "Link suggestions", section: "SEO" },
           { href: "/admin/ai-visibility", label: "AI visibility", section: "SEO" },
           { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
+          { href: "/admin/search", label: "Search performance", section: "SEO" },
+          { href: "/admin/analytics", label: "Visitor analytics", section: "SEO" },
+          { href: "/admin/content/analytics", label: "Content analytics", section: "SEO" },
           { href: "/admin/redirects", label: "Redirects", section: "SEO" },
+          { href: "/admin/redirects/site-folder", label: "Site folder rules", section: "SEO" },
           // AI & automation and the sub-pages drawn under its entries (D-317); AI settings (Admin settings → AI & SEO)
           // is listed with the settings below, its pages of their own and the AI records set once here.
           { href: "/admin/crewai", label: "CrewAI console", section: "AI & automation" },
