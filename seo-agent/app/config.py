@@ -17,6 +17,7 @@ from .execution.lab import LARGE_CPU as LAB_LARGE_CPU
 from .execution.lab import LARGE_MEMORY as LAB_LARGE_MEMORY
 from .execution.lab_build import LAB_BUILD_IMAGE
 from .execution.lab_emulators import parse_names as parse_emulator_names
+from .execution.lab_vcluster import parse_namespaces
 
 # Third-party telemetry off before crewai is imported anywhere (crewai_core 1.15.30 reads these at import/first use).
 # OTEL_SDK_DISABLED is deliberately NOT set: it would also switch off this service's own OpenTelemetry tracing.
@@ -317,9 +318,11 @@ class Settings:
     lab_large_cpu: str = LAB_LARGE_CPU
     lab_large_memory: str = LAB_LARGE_MEMORY
     # D-302 (KAN-130): a throwaway vCluster per run that asks for one (cluster="vcluster"), made from this template in
-    # this namespace (owner 2026-12-14: its own namespace, moks-lab). Both set = on; no code defaults.
+    # one of these slot namespaces (D-325, owner 2026-12-14: moks-lab-1..4, one cluster per namespace, as many as
+    # SEO_LAB_EMULATOR_MAX_RUNS). SEO_LAB_VCLUSTER_NAMESPACES (comma-separated); the older SEO_LAB_VCLUSTER_NAMESPACE
+    # (one namespace) is read when it is unset. Both set = on; no code defaults.
     lab_vcluster_template: str = ""
-    lab_vcluster_namespace: str = ""
+    lab_vcluster_namespaces: tuple[str, ...] = ()
     # D-232 (KAN-97): the lab's research mode (Claude Code CLI in a lab pod, models through LiteLLM with a lab-only key
     # the owner creates, research tools served by this agent). Every value is the owner's; until all are set the mode
     # refuses to run (lab_research_missing). The key itself is never here: the research Job template reads it from a
@@ -591,7 +594,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_large_cpu=env.get("SEO_LAB_LARGE_CPU", "").strip() or Settings.lab_large_cpu,
         lab_large_memory=env.get("SEO_LAB_LARGE_MEMORY", "").strip() or Settings.lab_large_memory,
         lab_vcluster_template=env.get("SEO_LAB_VCLUSTER_TEMPLATE", "").strip(),
-        lab_vcluster_namespace=env.get("SEO_LAB_VCLUSTER_NAMESPACE", "").strip(),
+        lab_vcluster_namespaces=parse_namespaces(env.get("SEO_LAB_VCLUSTER_NAMESPACES", "") or env.get("SEO_LAB_VCLUSTER_NAMESPACE", "")),
         lab_research_job_template=env.get("SEO_LAB_RESEARCH_JOB_TEMPLATE", "").strip(),
         lab_research_llm_base_url=env.get("SEO_LAB_RESEARCH_LLM_BASE_URL", "").strip().rstrip("/"),
         lab_research_model=env.get("SEO_LAB_RESEARCH_MODEL", "").strip(),

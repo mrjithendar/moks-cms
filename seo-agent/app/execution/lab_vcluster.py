@@ -1,16 +1,17 @@
-"""A throwaway Kubernetes cluster per lab run: one vCluster in its own namespace (D-302, KAN-130).
+"""A throwaway Kubernetes cluster per lab run: one vCluster in a slot namespace of its own (D-302, D-325, KAN-130).
 
 A sandbox run asks with the fence attribute `cluster="vcluster"` or `lab:cluster=vcluster` in the command (a shell
 comment is fine), the tag style of `lab:size=large` (D-288). Before the run's Job the manager makes one vCluster
 (v0.38, the "k8s" distro: a real kube-apiserver and controller-manager in one pod, no privileged pods, nothing on the
-nodes) in SEO_LAB_VCLUSTER_NAMESPACE (`moks-lab`, owner 2026-12-14: its own namespace, so vCluster's wide rights there
-reach no app Secret). The lab pod gets the cluster's kubeconfig (LAB_KUBECONFIG; the runner writes it to a file and
+nodes) in one of the slot namespaces SEO_LAB_VCLUSTER_NAMESPACES (`moks-lab-1`..`moks-lab-4`, owner 2026-12-14: lab
+namespaces of their own, so vCluster's wide rights there reach no app Secret; one per run because vCluster refuses a
+second virtual cluster in a namespace). A slot is free when no `lab-vc-*` Service or Deployment and no pod is in it. The lab pod gets the cluster's kubeconfig (LAB_KUBECONFIG; the runner writes it to a file and
 sets KUBECONFIG) and the command runs kubectl against its own API server, as cluster-admin of that cluster only. After
 the run the cluster is deleted, whatever the command did.
 
-The objects come from a template (SEO_LAB_VCLUSTER_TEMPLATE, jithendar.com's ConfigMap seo-agent-lab-jobs): the
+The objects come from a template (SEO_LAB_VCLUSTER_TEMPLATE, jithendar.com's ConfigMap seo-agent-lab-vcluster): the
 vCluster chart rendered once, a config Secret, a Service and a Deployment named TEMPLATE_NAME, which is replaced by
-the run's own name. The Service is made first and owns the other two; vCluster makes everything else it needs (its
+the run's own name (and `TEMPLATE_NAME.<the template's namespace>`, the kubeconfig's server, by `<name>.<slot>`). The Service is made first and owns the other two; vCluster makes everything else it needs (its
 certificates, its kubeconfig Secret `vc-<name>`, the pods and Services it syncs) owned by that Service too. So deleting
 the Service deletes the whole cluster (the garbage collector), and a cluster left behind by a pod that died is found
 by its Service alone (labels as a lab Job's: managed-by, the starter pod).
@@ -31,6 +32,7 @@ from typing import Any, Literal
 LabCluster = Literal["", "vcluster"]
 # The name the template's objects carry (helm template's release name); replaced by the run's name.
 TEMPLATE_NAME = "lab-vc-run"
+NAME_PREFIX = "lab-vc-"  # every run's cluster is lab-vc-<run id>
 VCLUSTER_LABEL = "seo-agent/lab-vcluster"
 _CLUSTER_TAG_RE = re.compile(r"lab:cluster=(vcluster)\b")
 _NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
@@ -58,6 +60,7 @@ class VClusterTemplate:
 
     service: dict[str, Any]
     owned: tuple[tuple[str, str, dict[str, Any]], ...]  # (API path, plural, object)
+    namespace: str = ""  # the namespace the chart was rendered for; `TEMPLATE_NAME.<it>` becomes `<name>.<slot>`
 
 
 def load_template(path: str) -> VClusterTemplate:
@@ -73,27 +76,42 @@ def load_template(path: str) -> VClusterTemplate:
     service = by_kind["Service"]
     if (service.get("metadata") or {}).get("name") != TEMPLATE_NAME:
         raise ValueError(f"{path}: the Service must be named {TEMPLATE_NAME} (helm template {TEMPLATE_NAME} …)")
-    return VClusterTemplate(service=service, owned=((CORE, "secrets", by_kind["Secret"]), (APPS, "deployments", by_kind["Deployment"])))
+    return VClusterTemplate(
+        service=service,
+        owned=((CORE, "secrets", by_kind["Secret"]), (APPS, "deployments", by_kind["Deployment"])),
+        namespace=str((service.get("metadata") or {}).get("namespace") or ""),
+    )
 
 
-def _rename(value: Any, name: str) -> Any:
-    """Every string of the object with TEMPLATE_NAME replaced by the run's name (labels, selectors, the config's
-    server address, env VCLUSTER_NAME)."""
+def parse_namespaces(value: str) -> tuple[str, ...]:
+    """The slot namespaces from a setting: comma- or space-separated, in order, without repeats."""
+    return tuple(dict.fromkeys(n for n in re.split(r"[,\s]+", value or "") if n))
+
+
+def _rename(value: Any, pairs: tuple[tuple[str, str], ...]) -> Any:
+    """Every string of the object with each (old, new) of `pairs` replaced in order: `TEMPLATE_NAME.<template
+    namespace>` by `<name>.<slot>` (the kubeconfig's server), then TEMPLATE_NAME by the run's name (labels, selectors,
+    env VCLUSTER_NAME)."""
     if isinstance(value, str):
-        return value.replace(TEMPLATE_NAME, name)
+        for old, new in pairs:
+            value = value.replace(old, new)
+        return value
     if isinstance(value, list):
-        return [_rename(v, name) for v in value]
+        return [_rename(v, pairs) for v in value]
     if isinstance(value, dict):
-        return {_rename(k, name): _rename(v, name) for k, v in value.items()}
+        return {_rename(k, pairs): _rename(v, pairs) for k, v in value.items()}
     return value
 
 
-def render(obj: dict[str, Any], name: str, namespace: str, labels: dict[str, str], owner: dict[str, Any] | None = None) -> dict[str, Any]:
+def render(
+    obj: dict[str, Any], name: str, namespace: str, labels: dict[str, str], owner: dict[str, Any] | None = None, template_namespace: str = "",
+) -> dict[str, Any]:
     """One template object for this run: renamed, in `namespace`, with the run's labels, owned by `owner` (the
     Service) when given. A Deployment's pods get the labels too, so NetworkPolicies and the leftover sweep see them."""
     if not _NAME_RE.match(name):
         raise ValueError(f"not a valid vCluster name: {name!r}")
-    out = _rename(copy.deepcopy(obj), name)
+    pairs = ((f"{TEMPLATE_NAME}.{template_namespace}", f"{name}.{namespace}"),) if template_namespace else ()
+    out = _rename(copy.deepcopy(obj), (*pairs, (TEMPLATE_NAME, name)))
     meta = out.setdefault("metadata", {})
     meta["namespace"] = namespace
     meta["labels"] = {**(meta.get("labels") or {}), **labels}
@@ -145,9 +163,10 @@ async def start(
     """Make the run's cluster and wait (at most timeout_s) until its control plane is Ready and its kubeconfig is
     written. Returns the kubeconfig. Raises VClusterNotStarted; the caller deletes what was made either way."""
     labels = {**labels, VCLUSTER_LABEL: name}
-    service = await kube.create_object(CORE, "services", namespace, render(template.service, name, namespace, labels))
+    tns = template.namespace
+    service = await kube.create_object(CORE, "services", namespace, render(template.service, name, namespace, labels, template_namespace=tns))
     for api, plural, obj in template.owned:
-        await kube.create_object(api, plural, namespace, render(obj, name, namespace, labels, owner=service))
+        await kube.create_object(api, plural, namespace, render(obj, name, namespace, labels, owner=service, template_namespace=tns))
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout_s
     while True:
@@ -174,3 +193,13 @@ async def delete(kube: Any, namespace: str, name: str) -> None:
             await kube.delete_object(api, plural, namespace, obj_name)
         except Exception:  # noqa: S110 - the Service's garbage collection deletes it anyway
             pass
+
+
+async def slot_in_use(kube: Any, namespace: str) -> bool:
+    """Whether a slot namespace holds a cluster: a `lab-vc-*` Service or Deployment (a run's, or one a dead pod left
+    for the leftover sweep), or a pod that has not ended (a deleted cluster's pods still stopping count against the
+    slot's quota)."""
+    for api, plural in ((CORE, "services"), (APPS, "deployments")):
+        if any(str((o.get("metadata") or {}).get("name") or "").startswith(NAME_PREFIX) for o in await kube.list_objects(api, plural, namespace, "")):
+            return True
+    return any((p.get("status") or {}).get("phase") not in ("Succeeded", "Failed") for p in await kube.list_objects(CORE, "pods", namespace, ""))
