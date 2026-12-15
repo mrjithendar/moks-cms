@@ -62,12 +62,13 @@ describe("Needs attention (D-212)", () => {
     expect(html).toContain("release freeze");
     expect(html).toContain("Resume automatic publishing");
     expect(html).toContain("2 items are at a failed step.");
-    expect(html).toContain('href="/admin/calendar/pipeline#attention"');
+    expect(html).toContain('href="/admin/calendar?status=failed#list-h"');
+    expect(html).toContain("Show failed items");
     expect(html).toContain("1 item has been stuck for more than 24 hours.");
     expect(html).toContain("Stuck one");
     expect(html).toContain('href="?due=past"');
     expect(html).toContain("3 drafts are ready for your review.");
-    expect(html).toContain('href="/admin/calendar/pipeline#review"');
+    expect(html).toContain('href="/admin/calendar?status=awaiting_review#list-h"');
   });
 
   it("lists articles pushed from Git that have no date, since the Scheduled landing tab does not (D-219)", () => {

@@ -49,14 +49,14 @@ export function TopicValidationCard({ initial }: { initial: Settings }) {
         <fieldset className="space-y-4">
           <legend className="text-base font-semibold text-fg">Before a topic counts as valid</legend>
           <p className="text-sm text-fg-muted">
-            Every new topic is validated by the <strong>Editorial Strategist</strong> (flow Validate calendar topics): relevance, freshness, search intent, SEO opportunity, originality, plausibility and overlap with your articles. It sees what Search Console shows about your own pages for the topic&apos;s queries whether or not the rules below are on. Its verdicts (valid, invalid, held, failed) show on Editorial → Topics.
+            Every new topic is validated by the <strong>Editorial Strategist</strong> (flow Validate calendar topics): relevance, freshness, search intent, SEO opportunity, originality, plausibility and overlap with your articles. It sees what Search Console shows about your own pages for the topic&apos;s queries whether or not the rules below are on. Its verdicts (valid, invalid, held, failed) show in each row&apos;s details on Editorial → Calendar.
           </p>
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             <span>
               <span className="block font-medium text-fg">Also apply the Search Console and demand rules</span>
               <span className="block text-fg-muted">
-                A topic the strategist finds valid is checked once more. If one of your articles already ranks in the top 20 for its query in Search Console, the topic is not scheduled: it becomes a suggestion on that article in <strong>Content audit</strong> (answer the query there instead). If two or more of your articles rank for it, they already compete: the suggestion goes to <strong>Technical SEO</strong>. A topic below your demand minimum is rejected. Time-sensitive news is only checked for repeats. Every decision and its reason shows on Editorial → Topics, where <strong>Add anyway</strong> skips validation for one topic. Off: the strategist&apos;s verdict stands.
+                A topic the strategist finds valid is checked once more. If one of your articles already ranks in the top 20 for its query in Search Console, the topic is not scheduled: it becomes a suggestion on that article in <strong>Content audit</strong> (answer the query there instead). If two or more of your articles rank for it, they already compete: the suggestion goes to <strong>Technical SEO</strong>. A topic below your demand minimum is rejected. Time-sensitive news is only checked for repeats. Every decision and its reason shows in each row&apos;s details on Editorial → Calendar, where <strong>Add anyway</strong> skips validation for one topic. Off: the strategist&apos;s verdict stands.
               </span>
             </span>
           </label>

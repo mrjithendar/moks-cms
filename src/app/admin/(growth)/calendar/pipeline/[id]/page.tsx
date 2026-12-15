@@ -28,7 +28,7 @@ export default async function QualityReviewPage({ params }: { params: Promise<{ 
         description={`Quality review · ${state}`}
         breadcrumbs={[
           { href: "/admin/calendar", label: "Editorial calendar" },
-          { href: "/admin/calendar/pipeline", label: "Pipeline" },
+          { href: `/admin/calendar?open=c:${id}#row-c-${id}`, label: "Calendar item" },
         ]}
         actions={
           report.item.postId ? (

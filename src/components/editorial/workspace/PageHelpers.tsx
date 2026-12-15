@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { buttonClass } from "@/components/ui/form";
+import { PIPELINE_GROUP_STATUS } from "@/lib/editorial/calendar-address-keys";
 
 /** Header → Add Topic: opens the Add Topic panel (a `<details id="add-item">` on the page) and moves to its title box. */
 export function AddTopicButton() {
@@ -30,6 +31,22 @@ export function AddTopicButton() {
 export function LegacyItemHash() {
   const router = useRouter();
   useEffect(() => {
+    // Editorial → Pipeline's groups (#attention, #review…), from its old address (D-313).
+    const group = PIPELINE_GROUP_STATUS[window.location.hash.slice(1)];
+    if (group) {
+      const q = new URLSearchParams(window.location.search);
+      if (!q.has("status")) {
+        q.set("status", group);
+        router.replace(`${window.location.pathname}?${q.toString()}#list-h`);
+      }
+      return;
+    }
+    // The Results section, from its old address: open it.
+    if (window.location.hash === "#results") {
+      const el = document.getElementById("results");
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      return;
+    }
     const m = /^#item-([0-9a-f-]{36})$/i.exec(window.location.hash);
     if (!m) return;
     const q = new URLSearchParams(window.location.search);

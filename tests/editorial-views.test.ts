@@ -14,7 +14,7 @@ const r2 = fakeR2();
 vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
 let currentUser: SessionUser | null = null;
 vi.mock("@/lib/session", () => ({ getSessionUser: async () => currentUser, requireRole: async () => currentUser, requireUser: async () => currentUser }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => "/admin/calendar/pipeline", redirect: () => {}, notFound: () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => "/admin/calendar/pipeline", redirect: (url: string) => { throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${url};307;` }); }, notFound: () => {} }));
 
 const overview = await import("@/lib/editorial/overview");
 const pipeline = await import("@/lib/editorial/pipeline");
@@ -72,25 +72,38 @@ describe("automation overview and pipeline board (D-155)", () => {
     expect(runs[0]).toMatchObject({ status: "succeeded", topics: 2, runId: "r1", counts: { x_requests: 3 } });
   });
 
-  it("renders the Pipeline and Topics views", async () => {
-    await seed();
-    const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-    const html = renderToStaticMarkup(await Pipeline({ searchParams: Promise.resolve({ days: "30" }) }));
-    // D-212: the overview moved to the Calendar; Pipeline links to it (keeping the chosen window) and keeps its groups.
-    expect(html).toContain('href="/admin/calendar?days=30#overview-h"');
-    expect(html).not.toContain(">Automation overview<");
-    expect(html).toContain("Needs attention");
-    expect(html).toContain('id="attention"');
-    expect(html).toContain("Retry images");
-    expect(html).toContain("images: 1 added, 1 failed");
-    const Topics = (await import("@/app/admin/(growth)/calendar/topics/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-    const t = renderToStaticMarkup(await Topics({ searchParams: Promise.resolve({ status: "rejected" }) }));
-    expect(t).toContain("Terraform state locking");
-    expect(t).not.toContain("Kubernetes 1.36 released");
-    expect(t).toContain("Restore");
-    // KAN-103: the status filter is one dropdown in the filter form, the current status selected, no chips.
-    expect(t).toMatch(/<select name="status"[^>]*>[\s\S]*<optgroup label="More">[\s\S]*<option value="rejected" selected="">Rejected \(\d+\)<\/option>/);
-    expect(t).not.toContain('aria-label="Topic stages"');
+  it("shows each item's pipeline in its Calendar row, and Topics and Pipeline addresses open the Calendar list (D-313)", async () => {
+    const { drafted, failed } = await seed();
+    const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+    const open = async (id: string) => renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ open: `c:${id}`, status: "all" }) }));
+    const d = await open(drafted);
+    expect(d).toContain("Pipeline: ");
+    expect(d).toContain("images: 1 added, 1 failed");
+    expect(d).toMatch(/Topic: [^·]+ · Validation: /);
+    expect(await open(failed)).toContain("Retry images");
+
+    // The rejected topic is in the list's Closed filter; the open one is not.
+    const closed = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "closed" }) }));
+    expect(closed).toContain("Terraform state locking");
+    expect(closed).not.toContain("Kubernetes 1.36 released");
+
+    const redirectOf = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        return String((e as { digest?: string }).digest ?? "").split(";")[2];
+      }
+      return null;
+    };
+    const Topics = (await import("@/app/admin/(growth)/calendar/topics/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
+    expect(await redirectOf(Topics({ searchParams: Promise.resolve({ status: "rejected", q: "terraform", sort: "score" }) }))).toBe("/admin/calendar?status=closed&q=terraform&sort=score");
+    expect(await redirectOf(Topics({ searchParams: Promise.resolve({ status: "invalid" }) }))).toBe("/admin/calendar?status=closed&validation=invalid");
+    expect(await redirectOf(Topics({ searchParams: Promise.resolve({}) }))).toBe("/admin/calendar?status=all");
+    const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as () => unknown;
+    expect(await redirectOf(Promise.resolve().then(() => Pipeline()))).toBe("/admin/calendar");
+    const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({ metric: "impressions", period: "30" }) }))).toBe("/admin/calendar?rperiod=30&rmetric=impressions#results");
+    expect(await redirectOf(Results({ searchParams: Promise.resolve({}) }))).toBe("/admin/calendar?rperiod=all#results");
   });
 
   it("asks for a failed item's images again and sends it back to drafted, or says why not", async () => {
@@ -158,8 +171,6 @@ describe("calendar filters and workspace navigation", () => {
     expect(undated).toContain("An undated idea about Helm charts");
     expect(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "scheduled" }) }))).not.toContain("An undated idea about Helm charts");
 
-    const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as Page;
-    expect(renderToStaticMarkup(await Results({ searchParams: Promise.resolve({}) }))).not.toContain('aria-label="Editorial calendar views"');
   });
 
   it("plans against a keyword: Keywords' query fills Add Topic, the item keeps it as its target keyword and links back (D-164)", async () => {

@@ -125,7 +125,7 @@ export async function stuckAlertTick(now = new Date(), deps: { db?: Db; send?: (
     ...fresh.slice(0, 30).map((i) => `• ${i.title}\n  ${i.step} for ${i.hours} h${i.reason ? `: ${i.reason.slice(0, 300)}` : ""}\n  ${base}${i.href}`),
     ...(fresh.length > 30 ? [`…and ${fresh.length - 30} more.`] : []),
     "",
-    `Pipeline: ${base}/admin/calendar/pipeline`,
+    `Calendar: ${base}/admin/calendar?status=failed`,
     "Turn these emails off in Editorial → Editorial Settings → Editorial Notifications → Stuck items.",
   ].join("\n");
   const send = deps.send ?? (async (subject: string, body: string) => (await import("../seo-intel/notify")).sendSeoAlert(subject, body));

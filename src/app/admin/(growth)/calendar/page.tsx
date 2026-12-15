@@ -45,6 +45,7 @@ import {
 } from "@/lib/editorial/workspace";
 import { addLocalDays } from "@/lib/editorial/zoned";
 import { DiscoveryActivityView, loadDiscoveryActivity } from "@/components/editorial/DiscoveryActivity";
+import { loadResults, ResultsSection } from "@/components/editorial/workspace/ResultsSection";
 
 export const metadata = { title: "Editorial Calendar" };
 
@@ -120,7 +121,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // The open row's details: loaded only for that one row.
   const openTarget = (open && page.rows.find((r) => r.key === open)) || openRow;
   const details = openTarget ? await loadRecordDetails(openTarget) : null;
-  const activity = await loadDiscoveryActivity(raw);
+  const [activity, results] = await Promise.all([loadDiscoveryActivity(raw), loadResults(raw)]);
 
   // Addresses: the list's filters, the planner's week and view, and the open row are kept apart so each control
   // changes only its own part.
@@ -524,6 +525,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           {details && <RecordDetails data={details} tz={tz} today={today} />}
         </section>
       )}
+
+      <ResultsSection data={results} raw={raw} timeZone={tz} />
 
       <details id="add-item" open={!!raw.keyword} className="mb-8 rounded-xl border border-line bg-surface p-4 shadow-sm">
         <summary className="cursor-pointer text-base font-semibold text-fg">Add Topic</summary>

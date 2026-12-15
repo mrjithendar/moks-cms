@@ -139,9 +139,9 @@ export async function mcpCalendarAdd(body: unknown, deps: { kickoff?: (flow: "va
     primary_keyword: input.primaryKeyword ?? null,
     notes: input.notes ?? "",
     category: input.category ?? null,
-    topics_url: `${origin}/admin/calendar/topics?status=${added.validationStatus === "invalid" ? "invalid" : "not_validated"}`,
+    topics_url: `${origin}/admin/calendar?status=${added.validationStatus === "invalid" ? "closed&validation=invalid" : "new&validation=new"}`,
   };
-  if (added.validationStatus === "invalid") return { created: true, topic, run_id: null, note: `Not valid: ${added.reason} It is under Topics → Invalid, where a person can edit it or mark it valid.` };
+  if (added.validationStatus === "invalid") return { created: true, topic, run_id: null, note: `Not valid: ${added.reason} It is in Calendar under Closed, validation Invalid, where a person can edit it or mark it valid.` };
   try {
     const start = deps.kickoff ?? (async (flow, inputs, by) => (await import("./client")).kickoff(flow, inputs, { actor: by }));
     const r = await start("validate_calendar_topic_flow", { candidate_ids: [added.candidateId], actor: who.label }, who.label);

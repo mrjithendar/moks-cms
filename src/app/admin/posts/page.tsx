@@ -86,7 +86,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       {fromGit > 0 && (
         <p className="mb-4 rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm text-fg-muted">
           {fromGit === 1 ? "1 article pushed from Git is" : `${fromGit} articles pushed from Git are`} getting images and checks in the{" "}
-          <Link className="underline" href="/admin/calendar/pipeline">editorial pipeline</Link>. {fromGit === 1 ? "It shows" : "They show"} here once ready for review.
+          <Link className="underline" href="/admin/calendar?status=in_progress&source=git">editorial calendar</Link>. {fromGit === 1 ? "It shows" : "They show"} here once ready for review.
         </p>
       )}
       <nav aria-label="Filter by status" className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 text-sm">

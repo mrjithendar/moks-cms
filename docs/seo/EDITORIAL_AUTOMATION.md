@@ -447,16 +447,12 @@ inserted. Images wait their turn under Media's limit on generations at once. The
 flow while it runs (or 10 minutes after the draft if none started), then plans them itself; only the cover is needed
 to move on; Retry images asks again for failed ones. `GET /api/admin/editorial/calendar/{id}/images` lists them.
 
-## Calendar views (D-155)
+## Calendar views (D-155, D-306, D-313)
 
-Editorial calendar has three tabs:
-
-- **Calendar**: the month view and list.
-- **Pipeline** (`/admin/calendar/pipeline`): the automation overview for the last 7 or 30 days (`automationOverview`)
-  and every item by group. Needs attention shows the reason; each row has its run, images, score and last six events,
-  with Generate again, Retry images, Cancel and Preview / edit.
-- **Topics** (`/admin/calendar/topics`): discovery runs (`discoveryRuns`, from `seo_sync_jobs` `editorial_discovery`)
-  and candidates by status, with Select, Reject and Restore.
+Editorial → Calendar is one page. Topics are its list's status and validation filters, each item's pipeline (run,
+images, score, five states, Review or Quality report, Retry images, Cancel, the Publication panel) is in its row details,
+and Results is a section under the list. The old `/admin/calendar/topics`, `/pipeline` and `/results` addresses
+redirect there with their filters (D-313).
 
 Retry images: `POST /api/admin/editorial/items/{id}` with `{"action": "retry_images"}`. It asks for a new cover when
 the post has none, clears `brief.images` and moves the item back to `article_drafted`. If the cover cannot be

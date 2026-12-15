@@ -65,7 +65,7 @@ export function attentionRows(a: AttentionInput): Row[] {
       id: "failed",
       tone: "danger",
       text: <>{a.failed} {s(a.failed, "item is", "items are")} at a failed step.</>,
-      action: <Link className="font-medium underline" href={a.failedHref ?? "/admin/calendar/pipeline#attention"}>Show {s(a.failed, "it", "them")}</Link>,
+      action: <Link className="font-medium underline" href={a.failedHref ?? "/admin/calendar?status=failed#list-h"}>Show {s(a.failed, "it", "them")}</Link>,
     });
   if (a.stuckAfterHours !== null && a.stuck.length > 0) {
     const shown = a.stuck.slice(0, 10);
@@ -78,7 +78,7 @@ export function attentionRows(a: AttentionInput): Row[] {
           <Link className="underline" href={a.stuckHref}>Threshold</Link>
         </>
       ),
-      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#attention">Open Pipeline</Link>,
+      action: <Link className="font-medium underline" href={a.failedHref ?? "/admin/calendar?status=failed#list-h"}>Show failed items</Link>,
       detail: (
         <details className="mt-1">
           <summary className="cursor-pointer text-xs">Which</summary>
@@ -188,7 +188,7 @@ export function attentionRows(a: AttentionInput): Row[] {
       id: "review",
       tone: "info",
       text: <>{a.readyToReview} {s(a.readyToReview, "draft is", "drafts are")} ready for your review.</>,
-      action: <Link className="font-medium underline" href={a.reviewHref ?? "/admin/calendar/pipeline#review"}>Review {s(a.readyToReview, "it", "them")}</Link>,
+      action: <Link className="font-medium underline" href={a.reviewHref ?? "/admin/calendar?status=awaiting_review#list-h"}>Review {s(a.readyToReview, "it", "them")}</Link>,
     });
   return rows;
 }

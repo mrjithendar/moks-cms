@@ -17,7 +17,7 @@ export const GET = seoRoute("calendar", {}, async (_req, ctx) => {
  * POST /api/admin/seo/calendar — add a topic by hand { title, category?, targetDate?, targetTime?, notes?, primaryKeyword? }
  * (primaryKeyword: the search query it should rank for, D-164). D-196: the topic is validated first, like a discovered
  * one (validate_calendar_topic_flow, started now): valid → its calendar entry on the chosen date (or the next free
- * slot) and its draft; invalid → Editorial → Topics → Invalid with the reason, where it can be edited and
+ * slot) and its draft; invalid → Editorial → Calendar, Closed, validation Invalid, with the reason, where it can be edited and
  * validated again or marked valid. A title that repeats the calendar or a recent article is invalid at once. When the
  * agent cannot start validation now, the next hourly validation run takes the topic.
  */
@@ -27,8 +27,8 @@ export const POST = seoRoute("calendar-create", { mutating: true }, async (_req,
     throw new SeoApiError("Pick today or a future date (IST).", 400, "invalid");
   }
   const added = await addManualTopic(input, { id: ctx.actor.id, label: ctx.actor.label });
-  const topicsHref = `/admin/calendar/topics?status=${added.validationStatus === "invalid" ? "invalid" : "not_validated"}`;
-  if (added.validationStatus === "invalid") return json({ ...added, href: topicsHref, message: `Not valid: ${added.reason} It is under Topics → Invalid, where you can edit it.` }, 201);
+  const topicsHref = `/admin/calendar?status=${added.validationStatus === "invalid" ? "closed&validation=invalid" : "new&validation=new"}`;
+  if (added.validationStatus === "invalid") return json({ ...added, href: topicsHref, message: `Not valid: ${added.reason} It is in Calendar under Closed, validation Invalid, where you can edit it.` }, 201);
   try {
     const r = await kickoff("validate_calendar_topic_flow", { candidate_ids: [added.candidateId], actor: ctx.actor.label }, { actor: ctx.actor.label });
     await ctx.audit("topic.validate", added.candidateId, { runId: r.run_id, manual: true });

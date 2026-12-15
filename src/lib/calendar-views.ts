@@ -5,10 +5,7 @@
  */
 export const CALENDAR_VIEWS = [
   { id: "calendar", label: "Calendar", href: "/admin/calendar" },
-  { id: "topics", label: "Topics", href: "/admin/calendar/topics" },
   { id: "discovery", label: "Topic discovery", href: "/admin/calendar/discovery" },
-  { id: "pipeline", label: "Pipeline", href: "/admin/calendar/pipeline" },
-  { id: "results", label: "Results", href: "/admin/calendar/results" },
   { id: "review", label: "Review queue", href: "/admin/review" },
   { id: "promotion", label: "Promotion", href: "/admin/promotion" },
 ] as const;
