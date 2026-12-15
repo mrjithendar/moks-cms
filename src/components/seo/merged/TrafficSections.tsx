@@ -1,8 +1,9 @@
 import Link from "@/components/admin/AdminLink";
 import { Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { BarList, TrendLine } from "@/components/seo/Charts";
-import { Empty, fmtInt, fmtPct, fmtPos, Section } from "@/components/seo/ui";
-import { searchPerformance, visitorAnalytics, type Filters, type SourceStatus } from "@/lib/seo-intel/queries";
+import { Empty, FilterBar, fmtInt, fmtPct, fmtPos, Section } from "@/components/seo/ui";
+import { getCategories } from "@/lib/categories";
+import { filterOptions, searchPerformance, visitorAnalytics, type Filters, type SourceStatus } from "@/lib/seo-intel/queries";
 
 /** A source that has never delivered a row: its numbers are not measured yet, never 0 (no fake metrics). */
 const notMeasured = (s: SourceStatus) => s.state === "disconnected" || s.state === "never_synced";
@@ -69,27 +70,55 @@ export async function SearchDetail({ f }: { f: Filters }) {
   );
 }
 
+type LandingRow = { page: string; title: string | null; articleId: string | null; sessions: number; organic: number; engagementRate: number; avgEngagementSeconds: number; views: number };
+
+function LandingTable({ rows }: { rows: LandingRow[] }) {
+  return (
+    <Table head={<tr><th className={th}>Landing page</th><th className={th}>Sessions</th><th className={th}>Organic</th><th className={th}>Engagement rate</th><th className={th}>Engagement / session</th><th className={th}>Views</th></tr>}>
+      {rows.map((r) => (
+        <tr key={r.page}>
+          <td className={`${td} max-w-xs min-w-48 [overflow-wrap:anywhere]`}>{r.articleId ? <Link className="underline" href={`/admin/posts/${r.articleId}/insights`}>{r.title ?? r.page}</Link> : r.page}</td>
+          <td className={`${td} tabular-nums`}>{fmtInt(r.sessions)}</td>
+          <td className={`${td} tabular-nums`}>{fmtInt(r.organic)}</td>
+          <td className={`${td} tabular-nums`}>{r.sessions ? fmtPct(r.engagementRate) : "—"}</td>
+          <td className={`${td} tabular-nums`}>{r.sessions ? `${Math.round(r.avgEngagementSeconds)} s` : "—"}</td>
+          <td className={`${td} tabular-nums`}>{fmtInt(r.views)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+/** The filters Visitors offers (they were Visitor analytics' own, D-341); they narrow every section of Search & traffic. */
+export const VISITOR_FILTERS = ["page", "category", "device", "country"] as const;
+
 /**
- * Search & traffic → Visitors (D-334): GA4 visits on the site, from the same loader as Visitor analytics
- * (visitorAnalytics), for the same period. Sessions are visits measured on the site, never added to Search Console
- * clicks. Not measured yet until GA4 has synced; a dash for a figure GA4 did not report.
+ * Search & traffic → Visitors (D-334): GA4 visits on the site (visitorAnalytics), for the same period. Sessions are
+ * visits measured on the site, never added to Search Console clicks. Not measured yet until GA4 has synced; a dash for
+ * a figure GA4 did not report. Since D-341 it holds all of what was Visitor analytics (that page's address redirects
+ * here): its filters, both trends and every landing page with engagement time and views.
  */
-export async function VisitorsSection({ f }: { f: Filters }) {
-  const d = await visitorAnalytics(f);
+export async function VisitorsSection({ f, keep = {} }: { f: Filters; /** The page's other URL params (period, compare), carried through the filter form. */ keep?: Record<string, string | undefined> }) {
+  const [d, categories, opts] = await Promise.all([visitorAnalytics(f), getCategories(), filterOptions("ga4")]);
   const none = notMeasured(d.status);
   const hasRows = d.trend.length > 0;
   const sessions = hasRows ? d.trend.reduce((s, t) => s + t.sessions, 0) : null;
   const organic = hasRows ? d.trend.reduce((s, t) => s + t.organic, 0) : null;
-  const landing = d.landing.slice(0, 10);
+  const top = d.landing.slice(0, 10);
+  const rest = d.landing.slice(10);
   return (
-    <Section id="visitors" title="Visitors" description={<>Google Analytics 4, {d.period.start} – {d.period.end}. {d.note} Filters and every landing page: <Link className="underline" href="/admin/analytics">Visitor analytics</Link>.</>}>
+    <Section id="visitors" title="Visitors" description={`Google Analytics 4, ${d.period.start} – ${d.period.end}. ${d.note} Page, category, device and country narrow every section of this page.`}>
+      <FilterBar f={f} show={["page", "category", "device", "country"]} categories={categories} countries={opts.countries} keep={keep} action="/admin/traffic#visitors" label="Visitor filters" />
       {none ? <NotMeasured what="Visitor data" /> : (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <Stat label="Sessions (all channels)" value={fmtInt(sessions)} />
             <Stat label="Organic search sessions" value={fmtInt(organic)} hint={sessions ? `${fmtPct(organic! / sessions)} of sessions` : undefined} />
           </div>
-          <Card><h3 className="mb-3 text-sm font-semibold text-fg">Sessions per day</h3><TrendLine label="Sessions" data={d.trend.map((t) => ({ date: t.date, value: t.sessions }))} /></Card>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card><h3 className="mb-3 text-sm font-semibold text-fg">Sessions per day</h3><TrendLine label="Sessions" data={d.trend.map((t) => ({ date: t.date, value: t.sessions }))} /></Card>
+            <Card><h3 className="mb-3 text-sm font-semibold text-fg">Organic search sessions per day</h3><TrendLine label="Organic sessions" data={d.trend.map((t) => ({ date: t.date, value: t.organic }))} /></Card>
+          </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card><h3 className="mb-3 text-sm font-semibold text-fg">Channels</h3><BarList label="Sessions by channel" items={d.channels.map((x) => ({ key: x.key, value: x.sessions, hint: `engagement ${fmtPct(x.engagementRate)}` }))} /></Card>
             <Card><h3 className="mb-3 text-sm font-semibold text-fg">Devices</h3><BarList label="Sessions by device" items={d.devices.map((x) => ({ key: x.key, value: x.sessions }))} /></Card>
@@ -97,18 +126,18 @@ export async function VisitorsSection({ f }: { f: Filters }) {
             <Card><h3 className="mb-3 text-sm font-semibold text-fg">New vs returning</h3><BarList label="Sessions by new vs returning" items={d.newVsReturning.map((x) => ({ key: x.key, value: x.sessions }))} /></Card>
           </div>
           <div>
-            <h3 className="mb-2 text-sm font-semibold text-fg">Top landing pages</h3>
-            {landing.length ? (
-              <Table head={<tr><th className={th}>Landing page</th><th className={th}>Sessions</th><th className={th}>Organic</th><th className={th}>Engagement rate</th></tr>}>
-                {landing.map((r) => (
-                  <tr key={r.page}>
-                    <td className={`${td} max-w-xs min-w-48 [overflow-wrap:anywhere]`}>{r.articleId ? <Link className="underline" href={`/admin/posts/${r.articleId}/insights`}>{r.title ?? r.page}</Link> : r.page}</td>
-                    <td className={`${td} tabular-nums`}>{fmtInt(r.sessions)}</td>
-                    <td className={`${td} tabular-nums`}>{fmtInt(r.organic)}</td>
-                    <td className={`${td} tabular-nums`}>{r.sessions ? fmtPct(r.engagementRate) : "—"}</td>
-                  </tr>
-                ))}
-              </Table>
+            <h3 className="mb-1 text-sm font-semibold text-fg">Landing pages</h3>
+            <p className="mb-2 text-xs text-fg-muted">Engagement rate = engaged sessions ÷ sessions; engagement time per session from userEngagementDuration.</p>
+            {top.length ? (
+              <>
+                <LandingTable rows={top} />
+                {rest.length > 0 && (
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-sm text-fg underline">Show {rest.length} more landing pages</summary>
+                    <div className="mt-3"><LandingTable rows={rest} /></div>
+                  </details>
+                )}
+              </>
             ) : <Empty>No GA4 landing-page data for this period.</Empty>}
           </div>
         </div>

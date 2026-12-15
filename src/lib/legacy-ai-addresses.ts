@@ -42,3 +42,7 @@ export function oldWorkflowsAnchorTarget(hash: string, search: string): string |
  */
 export const SEARCH_PERFORMANCE_PATH = "/admin/search";
 export const searchPerformanceAddress = (query: Query = {}) => keepQuery("/admin/traffic", query);
+
+/** SEO intelligence → Reports → Visitor analytics folded into Search & traffic's Visitors section (D-341), filters kept. */
+export const VISITOR_ANALYTICS_PATH = "/admin/analytics";
+export const visitorAnalyticsAddress = (query: Query = {}) => keepQuery("/admin/traffic", query, "#visitors");

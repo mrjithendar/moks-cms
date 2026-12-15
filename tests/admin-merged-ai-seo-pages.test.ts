@@ -25,7 +25,7 @@ const { MENU_PLACES, currentOf, arrangeMenu } = await import("@/lib/admin-menu")
 const { moduleOfPath } = await import("@/lib/modules");
 const { pageViews } = await import("@/lib/page-views");
 const { settingsCategoryHref } = await import("@/lib/settings-areas");
-const { crewaiReportsAddress, keepQuery, searchPerformanceAddress, SEARCH_PERFORMANCE_PATH } = await import("@/lib/legacy-ai-addresses");
+const { crewaiReportsAddress, keepQuery, searchPerformanceAddress, SEARCH_PERFORMANCE_PATH, visitorAnalyticsAddress, VISITOR_ANALYTICS_PATH } = await import("@/lib/legacy-ai-addresses");
 
 const AI_SETTINGS = settingsCategoryHref("ai-seo");
 /** Each page that left the menu, with the entry that is its home now. */
@@ -97,5 +97,19 @@ describe("merged pages redirect, query kept (lib/legacy-ai-addresses.ts)", () =>
     expect(layoutHrefs).not.toContain(SEARCH_PERFORMANCE_PATH);
     expect(MENU_PLACES.map(([h]) => h)).not.toContain(SEARCH_PERFORMANCE_PATH);
     expect(fs.existsSync(path.resolve(import.meta.dirname, "../src/app/admin/(growth)/search"))).toBe(false);
+  });
+
+  it("Visitor analytics folded into Search & traffic's Visitors section (D-341): its address redirects there for good, filters kept, and it left the menu", async () => {
+    expect(visitorAnalyticsAddress({ range: "7", device: "mobile", country: "India" })).toBe("/admin/traffic?range=7&device=mobile&country=India#visitors");
+    expect(visitorAnalyticsAddress()).toBe("/admin/traffic#visitors");
+    const page = (await import("@/app/admin/(growth)/analytics/page")).default;
+    await expect(page({ searchParams: Promise.resolve({ range: "90", page: "/blog/" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects.at(-1)).toBe("308 /admin/traffic?range=90&page=%2Fblog%2F#visitors");
+    expect(layoutHrefs).not.toContain(VISITOR_ANALYTICS_PATH);
+    expect(MENU_PLACES.map(([h]) => h)).not.toContain(VISITOR_ANALYTICS_PATH);
+    // What only Visitor analytics showed now lives in the Visitors section.
+    const visitors = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/seo/merged/TrafficSections.tsx"), "utf8");
+    for (const part of ["Organic search sessions per day", "Engagement / session", "Views", 'show={["page", "category", "device", "country"]}', "more landing pages"]) expect(visitors, part).toContain(part);
+    expect(visitors).not.toContain('href="/admin/analytics"');
   });
 });

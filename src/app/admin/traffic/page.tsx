@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { AdminHeader } from "@/components/admin/ui";
 import { SeoOverview } from "@/components/seo/merged/SeoOverview";
-import { SearchDetail, VisitorsSection } from "@/components/seo/merged/TrafficSections";
+import { SearchDetail, VISITOR_FILTERS, VisitorsSection } from "@/components/seo/merged/TrafficSections";
 import { shellData } from "@/components/seo/merged/shell-data";
 import { SeoViewControls } from "@/components/seo/SeoShell";
 import { parseFilters } from "@/lib/seo-intel/queries";
@@ -17,13 +17,16 @@ export const metadata = { title: "Search & traffic" };
  * Trends. Admins only, as it was on the Dashboard; the old `/admin?range=…` address redirects here.
  *
  * Since D-334 it also holds what was unique to Search performance (clicks by device and country, pages gaining and
- * losing clicks; that page's address, /admin/search, redirects here) and a Visitors section from GA4, the same data as
- * Visitor analytics. Page insights stays the per-page view; Keywords has the query views.
+ * losing clicks; that page's address, /admin/search, redirects here) and a Visitors section from GA4. Since D-341 that
+ * section is all of Visitor analytics (its filters, trends and every landing page; /admin/analytics redirects to
+ * #visitors). Page insights stays the per-page view; Keywords has the query views.
  */
 export default async function TrafficPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   await requireRole("admin");
   const [sp, shell] = await Promise.all([searchParams, shellData()]);
   const f = parseFilters(sp);
+  // The Visitors filter form carries the page's other params (period, compare) and replaces its own four.
+  const keep = Object.fromEntries(Object.entries(sp).filter(([k]) => !(VISITOR_FILTERS as readonly string[]).includes(k) && k !== "offset"));
   return (
     <>
       <AdminHeader
@@ -41,7 +44,7 @@ export default async function TrafficPage({ searchParams }: { searchParams: Prom
           }
         />
         <SearchDetail f={f} />
-        <VisitorsSection f={f} />
+        <VisitorsSection f={f} keep={keep} />
       </section>
     </>
   );
