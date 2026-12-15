@@ -25,7 +25,7 @@ import re
 import secrets
 import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -42,7 +42,7 @@ from .lab_emulators import sidecar as emulator_sidecar
 from .lab_markers import Markers, expectation_after, hidden_role, parse_markers, strip_for_readers
 from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
 from .lab_qemu import arch_image, emulation_note, lab_image, other_arch
-from .lab_vcluster import VCLUSTER_LABEL, LabCluster, VClusterNotStarted, VClusterTemplate, run_cluster
+from .lab_vcluster import VCLUSTER_LABEL, LabCluster, VClusterNotStarted, VClusterTemplate, parse_namespaces, run_cluster, slot_in_use
 from .lab_vcluster import delete as delete_vcluster
 from .lab_vcluster import load_template as load_vcluster_template
 from .lab_vcluster import start as start_vcluster
@@ -594,7 +594,7 @@ class LabManager:
         pod_ip: str | None = None,
         arch_image: Callable[[str, str], Any] | None = None,
         vcluster_template_path: str = "",
-        vcluster_namespace: str = "",
+        vcluster_namespaces: str | Sequence[str] = "",
     ):
         self.kube = kube
         self.namespace = namespace
@@ -655,12 +655,19 @@ class LabManager:
         self.research_max_turns = research_max_turns
         self.research_timeout_s = research_timeout_s
         self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
-        # D-302 (KAN-130): a throwaway vCluster per run that asks for one, in its own namespace (moks-lab). Both set =
-        # on; either empty = a run that asks does not start ("the lab has no vCluster set up").
-        self.vcluster_namespace = vcluster_namespace.strip()
-        self.vcluster_template: VClusterTemplate | None = (
-            load_vcluster_template(vcluster_template_path) if vcluster_template_path and self.vcluster_namespace else None
+        # D-302 (KAN-130): a throwaway vCluster per run that asks for one, each in a slot namespace of its own
+        # (moks-lab-1..4, D-324: vCluster refuses two clusters in one namespace). Both set = on; either empty = a run
+        # that asks does not start ("the lab has no vCluster set up").
+        self.vcluster_namespaces = (
+            parse_namespaces(vcluster_namespaces) if isinstance(vcluster_namespaces, str) else tuple(dict.fromkeys(n.strip() for n in vcluster_namespaces if n.strip()))
         )
+        self.vcluster_template: VClusterTemplate | None = (
+            load_vcluster_template(vcluster_template_path) if vcluster_template_path and self.vcluster_namespaces else None
+        )
+        # Slots this process holds; the lock makes taking one (check the namespace, mark it held) one step, so two runs
+        # of this pod never pick the same slot. Other pods' clusters are seen in the namespace itself.
+        self._vcluster_held: set[str] = set()
+        self._vcluster_lock = asyncio.Lock()
 
     @property
     def longest_run_s(self) -> int:
@@ -737,13 +744,14 @@ class LabManager:
         owns the rest of the cluster), deleted with it. Never raises."""
         if self.vcluster_template is None:
             return []
-        try:
-            services = await self.kube.list_objects("/api/v1", "services", self.vcluster_namespace, f"{MANAGED_BY}={MANAGER},{VCLUSTER_LABEL}")
-        except Exception as e:
-            log.warning(f"could not list leftover lab vClusters: {e}", extra={"event": "lab_leftovers_failed"})
-            return []
+        found: list[tuple[str, dict[str, Any]]] = []
+        for ns in self.vcluster_namespaces:  # every slot namespace (D-324)
+            try:
+                found += [(ns, svc) for svc in await self.kube.list_objects("/api/v1", "services", ns, f"{MANAGED_BY}={MANAGER},{VCLUSTER_LABEL}")]
+            except Exception as e:
+                log.warning(f"could not list leftover lab vClusters in {ns}: {e}", extra={"event": "lab_leftovers_failed"})
         deleted: list[str] = []
-        for svc in services:
+        for ns, svc in found:
             meta = svc.get("metadata") or {}
             labels = meta.get("labels") or {}
             name = str(labels.get(VCLUSTER_LABEL) or "")
@@ -770,7 +778,7 @@ class LabManager:
             if not orphan:
                 continue
             try:
-                await delete_vcluster(self.kube, self.vcluster_namespace, name)
+                await delete_vcluster(self.kube, ns, name)
                 deleted.append(name)
             except Exception as e:
                 log.warning(f"could not delete leftover lab vCluster {name}: {e}", extra={"event": "lab_leftovers_failed"})
@@ -978,15 +986,22 @@ class LabManager:
             return {"exit_code": 124, "stdout": "", "stderr": why, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True}
 
         if self.vcluster_template is None:
-            return not_started("the lab has no vCluster set up (SEO_LAB_VCLUSTER_TEMPLATE, SEO_LAB_VCLUSTER_NAMESPACE)")
+            return not_started("the lab has no vCluster set up (SEO_LAB_VCLUSTER_TEMPLATE, SEO_LAB_VCLUSTER_NAMESPACES)")
         name = f"lab-vc-{run['run_id']}"
         labels = {MANAGED_BY: MANAGER, **({LAB_STARTER_LABEL: self.starter} if self.starter else {})}
         loop = asyncio.get_running_loop()
         began = loop.time()
+        # D-324: one slot namespace per cluster. Waiting for a free one shares the cluster's start time.
+        slot = await self._take_vcluster_slot(began + self.start_timeout_s)
+        if slot is None:
+            _ev(logging.WARNING, "lab_vcluster_no_slot", f"no vCluster slot free for {self.start_timeout_s} s (SEO_LAB_VCLUSTER_NAMESPACES); the run does not start", vcluster=name)
+            return not_started(f"no vCluster slot free within {self.start_timeout_s}s (SEO_LAB_VCLUSTER_NAMESPACES: {', '.join(self.vcluster_namespaces)})")
+        run["vcluster_slot"] = slot
         try:
             try:
                 kubeconfig = await start_vcluster(
-                    self.kube, self.vcluster_template, name=name, namespace=self.vcluster_namespace, labels=labels, timeout_s=self.start_timeout_s,
+                    self.kube, self.vcluster_template, name=name, namespace=slot, labels=labels,
+                    timeout_s=max(1.0, began + self.start_timeout_s - loop.time()),
                 )
             except VClusterNotStarted as e:
                 _ev(logging.WARNING, "lab_vcluster_not_started", f"the run's vCluster {name} did not start: {e}", vcluster=name, why=str(e)[:300], seconds=round(loop.time() - began, 2))
@@ -995,20 +1010,48 @@ class LabManager:
                 _ev(logging.WARNING, "lab_vcluster_not_started", f"the run's vCluster {name} could not be made: {type(e).__name__}: {str(e)[:200]}", vcluster=name, why=str(e)[:300])
                 return not_started(f"the run's Kubernetes cluster (vCluster) could not be made: {str(e)[:200]}")
             secs = round(loop.time() - began, 2)
-            _ev(logging.INFO, "lab_vcluster_ready", f"the run's vCluster {name} is ready after {secs} s in namespace {self.vcluster_namespace}", vcluster=name, seconds=secs)
+            _ev(logging.INFO, "lab_vcluster_ready", f"the run's vCluster {name} is ready after {secs} s in namespace {slot}", vcluster=name, seconds=secs, slot=slot)
             run["_kubeconfig"] = kubeconfig  # never logged: _ev and _run_env read only named keys
             try:
                 res = await self._run(mode=mode, command=command, capture=capture, run_hint=run_hint, chosen=chosen, pool_tags=pool_tags)
             finally:
                 run.pop("_kubeconfig", None)
-            res["vcluster"] = {"name": name, "start_s": secs}
+            res["vcluster"] = {"name": name, "start_s": secs, "namespace": slot}
             return res
         finally:
             try:
-                await delete_vcluster(self.kube, self.vcluster_namespace, name)
-                _ev(logging.INFO, "lab_vcluster_deleted", f"deleted the run's vCluster {name}", vcluster=name)
+                await delete_vcluster(self.kube, slot, name)
+                _ev(logging.INFO, "lab_vcluster_deleted", f"deleted the run's vCluster {name} in {slot}", vcluster=name, slot=slot)
             except Exception as e:  # the leftover sweep deletes it later (delete_leftovers)
-                _ev(logging.WARNING, "lab_vcluster_delete_failed", f"could not delete the run's vCluster {name}: {str(e)[:200]}", vcluster=name)
+                _ev(logging.WARNING, "lab_vcluster_delete_failed", f"could not delete the run's vCluster {name}: {str(e)[:200]}", vcluster=name, slot=slot)
+            # Free for this process again; another run (here or in another pod) sees the slot busy until its
+            # Service, Deployment and pods are gone (slot_in_use).
+            self._vcluster_held.discard(slot)
+
+    async def _take_vcluster_slot(self, deadline: float, poll_s: float = 2.0) -> str | None:
+        """D-324: a free slot namespace, marked held by this process, or None when none was free by `deadline` (loop
+        time). Free = not held here and slot_in_use says no; a namespace that cannot be read counts as busy."""
+        loop = asyncio.get_running_loop()
+        waited = False
+        while True:
+            async with self._vcluster_lock:
+                for ns in self.vcluster_namespaces:
+                    if ns in self._vcluster_held:
+                        continue
+                    try:
+                        busy = await slot_in_use(self.kube, ns)
+                    except Exception as e:
+                        log.warning(f"could not check vCluster slot {ns}: {str(e)[:200]}", extra={"event": "lab_vcluster_slot_check_failed", "slot": ns})
+                        continue
+                    if not busy:
+                        self._vcluster_held.add(ns)
+                        return ns
+            if loop.time() >= deadline:
+                return None
+            if not waited:
+                waited = True
+                _ev(logging.INFO, "lab_slot_wait", "waiting for a free vCluster slot (all busy, SEO_LAB_VCLUSTER_NAMESPACES)", slot="vcluster")
+            await asyncio.sleep(min(poll_s, max(0.0, deadline - loop.time())))
 
     async def _run(self, *, mode: LabMode, command: str, capture: CaptureMode, run_hint: str, chosen: list[Emulator], pool_tags: tuple[str, ...] = ()) -> dict[str, Any]:
         if mode == "k3s-ro":

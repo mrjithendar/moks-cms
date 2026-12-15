@@ -1,8 +1,9 @@
-"""A throwaway vCluster per lab run (D-302, KAN-130): how a run asks, the objects made in its own namespace and their
-owner, the kubeconfig the pod gets, the wait, the delete after the run and of leftovers, the runner and the flow."""
+"""A throwaway vCluster per lab run (D-302, D-324, KAN-130): how a run asks, the slot namespace it takes, the objects
+made there and their owner, the kubeconfig the pod gets, the wait, the delete after the run and of leftovers, the runner and the flow."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import stat
@@ -32,6 +33,7 @@ TEMPLATE_DOCS = [
          "spec": {"serviceAccountName": "lab-vcluster", "containers": [{"name": "syncer", "env": [{"name": "VCLUSTER_NAME", "value": TEMPLATE_NAME}]}]}}}},
 ]
 KUBECONFIG = "apiVersion: v1\nkind: Config\nclusters: []\n"
+SLOTS = "moks-lab-1,moks-lab-2"
 
 
 def _vc_template(tmp_path: Path, docs: list[dict[str, Any]] | None = None) -> str:
@@ -85,7 +87,7 @@ class _Kube:
 
     async def list_objects(self, api: str, plural: str, namespace: str, selector: str) -> list[dict[str, Any]]:
         keys: dict[str, str | None] = {}
-        for kv in selector.split(","):
+        for kv in filter(None, selector.split(",")):
             k, _, v = kv.partition("=")
             keys[k] = v if _ else None
         return [
@@ -141,9 +143,12 @@ def test_with_a_cluster_kubectl_is_tried_instead_of_cant_verify() -> None:
 
 def test_the_settings_have_no_code_defaults() -> None:
     s = load_settings({})
-    assert (s.lab_vcluster_template, s.lab_vcluster_namespace) == ("", "")
-    s = load_settings({"SEO_LAB_VCLUSTER_TEMPLATE": "/t.yaml", "SEO_LAB_VCLUSTER_NAMESPACE": "moks-lab"})
-    assert (s.lab_vcluster_template, s.lab_vcluster_namespace) == ("/t.yaml", "moks-lab")
+    assert (s.lab_vcluster_template, s.lab_vcluster_namespaces) == ("", ())
+    s = load_settings({"SEO_LAB_VCLUSTER_TEMPLATE": "/t.yaml", "SEO_LAB_VCLUSTER_NAMESPACES": "moks-lab-1, moks-lab-2,moks-lab-1"})
+    assert (s.lab_vcluster_template, s.lab_vcluster_namespaces) == ("/t.yaml", ("moks-lab-1", "moks-lab-2"))
+    # The older one-namespace setting is one slot, and only read when the list is unset.
+    assert load_settings({"SEO_LAB_VCLUSTER_NAMESPACE": "moks-lab"}).lab_vcluster_namespaces == ("moks-lab",)
+    assert load_settings({"SEO_LAB_VCLUSTER_NAMESPACE": "moks-lab", "SEO_LAB_VCLUSTER_NAMESPACES": "moks-lab-1"}).lab_vcluster_namespaces == ("moks-lab-1",)
 
 
 def test_the_template_must_be_the_three_objects(tmp_path: Path) -> None:
@@ -154,25 +159,26 @@ def test_the_template_must_be_the_three_objects(tmp_path: Path) -> None:
 
 async def test_a_cluster_run_gets_its_vcluster_and_it_is_deleted_after(tmp_path: Path) -> None:
     kube = _Kube()
-    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespace="moks-lab")
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
     res = await mgr.run(mode="sandbox", command="kubectl get ns  # lab:cluster=vcluster")
     assert res["exit_code"] == 0 and res["cluster"] == "vcluster" and res["size"] == "large"
     name = res["vcluster"]["name"]
     assert name.startswith("lab-vc-") and TEMPLATE_NAME not in name
-    # The Service first, in moks-lab; the Secret and the Deployment owned by it; all renamed and labelled.
+    # The Service first, in the first free slot; the Secret and the Deployment owned by it; all renamed and labelled.
     (ns0, p0, svc), (_, p1, secret), (_, p2, dep) = kube.created
-    assert (ns0, p0, p1, p2) == ("moks-lab", "services", "secrets", "deployments")
+    assert (ns0, p0, p1, p2) == ("moks-lab-1", "services", "secrets", "deployments") and res["vcluster"]["namespace"] == "moks-lab-1"
     for o in (svc, secret, dep):
-        assert o["metadata"]["namespace"] == "moks-lab" and o["metadata"]["labels"][VCLUSTER_LABEL] == name
+        assert o["metadata"]["namespace"] == "moks-lab-1" and o["metadata"]["labels"][VCLUSTER_LABEL] == name
         assert o["metadata"]["labels"]["seo-agent/lab-starter"] == "seo-agent-abc"
     assert secret["metadata"]["ownerReferences"] == dep["metadata"]["ownerReferences"] == [{"apiVersion": "v1", "kind": "Service", "name": name, "uid": svc["metadata"]["uid"]}]
-    assert f"https://{name}.moks-lab:443" in secret["stringData"]["config.yaml"]
+    # The kubeconfig's server names the slot, not the namespace the chart was rendered for.
+    assert f"https://{name}.moks-lab-1:443\n" in secret["stringData"]["config.yaml"]
     assert dep["spec"]["template"]["metadata"]["labels"]["release"] == name and dep["spec"]["template"]["metadata"]["labels"][VCLUSTER_LABEL] == name
     # The lab pod gets the kubeconfig and the large size; the cluster is gone after the run.
     lab = kube.jobs[-1]["spec"]["template"]["spec"]["containers"][0]
     assert {e["name"]: e.get("value") for e in lab["env"]}["LAB_KUBECONFIG"] == KUBECONFIG
     assert lab["resources"]["limits"] == {"cpu": "2", "memory": "2Gi"}
-    assert ("moks-lab", "services", name) in kube.deleted and not kube.objects
+    assert ("moks-lab-1", "services", name) in kube.deleted and not kube.objects
     # A run without the tag gets no cluster and no kubeconfig.
     res = await mgr.run(mode="sandbox", command="echo hi")
     assert "vcluster" not in res and "LAB_KUBECONFIG" not in {e["name"] for e in kube.jobs[-1]["spec"]["template"]["spec"]["containers"][0]["env"]}
@@ -180,12 +186,12 @@ async def test_a_cluster_run_gets_its_vcluster_and_it_is_deleted_after(tmp_path:
 
 async def test_a_cluster_that_does_not_start_is_a_run_that_did_not_start_and_is_deleted(tmp_path: Path) -> None:
     kube = _Kube(ready=False, refuse='pods "x" is forbidden: exceeded quota: moks-lab')
-    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespace="moks-lab")
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
     res = await mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster")
     assert res["not_started"] is True and "exceeded quota" in res["stderr"] and kube.jobs == []
     assert not kube.objects  # deleted all the same
     slow = _Kube(ready=False)
-    mgr = _mgr(slow, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespace="moks-lab")
+    mgr = _mgr(slow, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
     res = await mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster")
     assert res["not_started"] is True and "not ready within 1 s" in res["stderr"] and not slow.objects
 
@@ -199,7 +205,7 @@ async def test_without_the_settings_a_cluster_run_does_not_start(tmp_path: Path)
 
 async def test_a_cluster_run_takes_a_run_slot(tmp_path: Path) -> None:
     kube = _Kube()
-    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespace="moks-lab")
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
     await mgr._emulator_slots.acquire()  # type: ignore[union-attr]  # another run holds the only slot
     res = await mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster")
     assert res["not_started"] is True and "the large size" in res["stderr"] and kube.created == []
@@ -207,13 +213,13 @@ async def test_a_cluster_run_takes_a_run_slot(tmp_path: Path) -> None:
 
 async def test_leftover_clusters_of_a_gone_pod_are_deleted(tmp_path: Path) -> None:
     kube = _Kube()
-    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespace="moks-lab")
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
     labels = {"app.kubernetes.io/managed-by": "seo-agent-manager", VCLUSTER_LABEL: "lab-vc-old"}
-    kube.objects[("moks-lab", "services", "lab-vc-old")] = {"metadata": {"name": "lab-vc-old", "creationTimestamp": "2026-12-14T00:00:00Z", "labels": {**labels, "seo-agent/lab-starter": "seo-agent-gone"}}}
+    kube.objects[("moks-lab-2", "services", "lab-vc-old")] = {"metadata": {"name": "lab-vc-old", "creationTimestamp": "2026-12-14T00:00:00Z", "labels": {**labels, "seo-agent/lab-starter": "seo-agent-gone"}}}
     # A Service vCluster made itself carries no lab label: never touched.
-    kube.objects[("moks-lab", "services", "kube-dns-x-kube-system-x-lab-vc-old")] = {"metadata": {"name": "kube-dns-x-kube-system-x-lab-vc-old", "labels": {}}}
-    assert await mgr.delete_leftovers() == ["lab-vc-old"]
-    assert ("moks-lab", "services", "lab-vc-old") in kube.deleted
+    kube.objects[("moks-lab-2", "services", "kube-dns-x-kube-system-x-lab-vc-old")] = {"metadata": {"name": "kube-dns-x-kube-system-x-lab-vc-old", "labels": {}}}
+    assert await mgr.delete_leftovers() == ["lab-vc-old"]  # found in every slot namespace, deleted where it is
+    assert ("moks-lab-2", "services", "lab-vc-old") in kube.deleted
 
 
 def test_why_not_ready_names_pull_and_scheduling_failures() -> None:
@@ -263,5 +269,48 @@ async def test_the_flow_sends_the_cluster_waits_for_it_and_the_writer_note(monke
     monkeypatch.delenv("SEO_LAB_VCLUSTER_TEMPLATE", raising=False)
     assert 'cluster="vcluster"' not in lab_tag_note()  # off: the writer is not told
     monkeypatch.setenv("SEO_LAB_VCLUSTER_TEMPLATE", "/etc/seo-agent/lab-templates/vcluster.yaml")
-    monkeypatch.setenv("SEO_LAB_VCLUSTER_NAMESPACE", "moks-lab")
+    monkeypatch.setenv("SEO_LAB_VCLUSTER_NAMESPACES", "moks-lab-1,moks-lab-2")
     assert 'cluster="vcluster"' in lab_tag_note() and "KUBECONFIG" in lab_tag_note()
+
+
+async def test_two_runs_at_once_get_two_slots(tmp_path: Path) -> None:
+    both = asyncio.Event()
+
+    class Both(_Kube):  # each lab Job answers only once both runs have their Job: the runs overlap
+        async def create_job(self, namespace: str, job: dict[str, Any]) -> None:
+            self.jobs.append(job)
+            if len(self.jobs) == 2:
+                both.set()
+            await both.wait()
+            self.jobs.remove(job)
+            await super().create_job(namespace, job)
+
+    kube = Both()
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces=SLOTS)
+    mgr._emulator_slots = asyncio.Semaphore(2)
+    a, b = await asyncio.gather(*(mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster") for _ in range(2)))
+    assert a["exit_code"] == b["exit_code"] == 0
+    assert {a["vcluster"]["namespace"], b["vcluster"]["namespace"]} == {"moks-lab-1", "moks-lab-2"}
+    assert sorted(ns for ns, p, _ in kube.created if p == "services") == ["moks-lab-1", "moks-lab-2"]
+    assert not kube.objects and not mgr._vcluster_held  # both deleted, both slots free again
+
+
+async def test_a_slot_with_another_cluster_or_pods_is_skipped(tmp_path: Path) -> None:
+    kube = _Kube()
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces="moks-lab-1,moks-lab-2,moks-lab-3")
+    # Another pod's cluster in slot 1 (no labels needed: the name says it); a stopping pod in slot 2; an ended pod is fine.
+    kube.objects[("moks-lab-1", "deployments", "lab-vc-other")] = {"metadata": {"name": "lab-vc-other"}}
+    kube.objects[("moks-lab-2", "pods", "coredns-x")] = {"metadata": {"name": "coredns-x"}, "status": {"phase": "Running"}}
+    kube.objects[("moks-lab-3", "pods", "done-x")] = {"metadata": {"name": "done-x"}, "status": {"phase": "Succeeded"}}
+    res = await mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster")
+    assert res["exit_code"] == 0 and res["vcluster"]["namespace"] == "moks-lab-3"
+
+
+async def test_no_free_slot_is_a_run_that_did_not_start(tmp_path: Path) -> None:
+    kube = _Kube()
+    mgr = _mgr(kube, tmp_path, vcluster_template_path=_vc_template(tmp_path), vcluster_namespaces="moks-lab-1")
+    kube.objects[("moks-lab-1", "services", "lab-vc-other")] = {"metadata": {"name": "lab-vc-other"}}
+    res = await mgr.run(mode="sandbox", command="kubectl get ns", cluster="vcluster")
+    assert res["not_started"] is True and "no vCluster slot free" in res["stderr"] and kube.jobs == []
+    assert [c for c in kube.created] == [] and ("moks-lab-1", "services", "lab-vc-other") in kube.objects  # never touched
+    assert not mgr._vcluster_held

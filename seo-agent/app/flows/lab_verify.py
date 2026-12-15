@@ -135,7 +135,10 @@ def lab_tag_note() -> str:
 
 def vcluster_on() -> bool:
     """D-302 (KAN-130): runs may ask for a throwaway cluster of their own (both settings set on the agent)."""
-    return bool(os.environ.get("SEO_LAB_VCLUSTER_TEMPLATE", "").strip() and os.environ.get("SEO_LAB_VCLUSTER_NAMESPACE", "").strip())
+    return bool(
+        os.environ.get("SEO_LAB_VCLUSTER_TEMPLATE", "").strip()
+        and (os.environ.get("SEO_LAB_VCLUSTER_NAMESPACES", "").strip() or os.environ.get("SEO_LAB_VCLUSTER_NAMESPACE", "").strip())
+    )
 
 
 def has_cluster(blk: Any) -> bool:

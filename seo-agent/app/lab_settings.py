@@ -159,7 +159,7 @@ def limits(s: Settings, env: Mapping[str, str], longest_run_s: int | None) -> li
         _row("SEO_LAB_EMULATOR_MAX_RUNS", "Runs with emulators or the large size at once", s.lab_emulator_max_runs or "no limit", env),
         _row("SEO_LAB_LARGE_CPU", "Large run CPU", s.lab_large_cpu, env, note="size=\"large\" runs (D-288)"),
         _row("SEO_LAB_LARGE_MEMORY", "Large run memory", s.lab_large_memory, env, note="size=\"large\" runs (D-288)"),
-        _row("SEO_LAB_VCLUSTER_NAMESPACE", "vCluster namespace", s.lab_vcluster_namespace or "off", env, note="a throwaway cluster per cluster=\"vcluster\" run (D-302)"),
+        _row("SEO_LAB_VCLUSTER_NAMESPACES", "vCluster slot namespaces", ", ".join(s.lab_vcluster_namespaces) or "off", env, note="one throwaway cluster per namespace at a time, per cluster=\"vcluster\" run (D-302, D-324)"),
         _row("SEO_LAB_VCLUSTER_TEMPLATE", "vCluster template", s.lab_vcluster_template or "off", env, note="the rendered vCluster chart (D-302)"),
         _row("SEO_LAB_EMULATOR_CPU", "Emulator CPU (every sidecar)", s.lab_emulator_cpu or "per emulator", env),
         _row("SEO_LAB_EMULATOR_MEMORY", "Emulator memory (every sidecar)", s.lab_emulator_memory or "per emulator", env),

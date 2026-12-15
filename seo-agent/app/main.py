@@ -561,7 +561,7 @@ async def _start_execution(c: Container) -> None:
                 large_cpu=s.lab_large_cpu,
                 large_memory=s.lab_large_memory,
                 vcluster_template_path=s.lab_vcluster_template,
-                vcluster_namespace=s.lab_vcluster_namespace,
+                vcluster_namespaces=s.lab_vcluster_namespaces,
                 # D-232: the research mode; it refuses to run until the owner's settings are all set.
                 research_template_path=s.lab_research_job_template,
                 research_tools=lambda run_id, on_source: ToolContext(c.deps.web, c.index, s.docs_allowlist, on_source, run_id=run_id, docling=docling),

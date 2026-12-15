@@ -313,7 +313,7 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | SEO_LAB_EMULATOR_CPU, SEO_LAB_EMULATOR_MEMORY | One size for every sidecar | "" = per emulator | not set | D-231 |
 | SEO_LAB_EMULATOR_MAX_RUNS | Runs with sidecars or the large size at once (the run slots) | 0 = no limit | 4 (CM) | D-245, D-288 |
 | SEO_LAB_LARGE_CPU, SEO_LAB_LARGE_MEMORY | Lab container limits of a large run (`size="large"`, `lab:size=large`); requests stay the template's | 2, 2Gi (owner values) | not set | D-288 (KAN-130) |
-| SEO_LAB_VCLUSTER_TEMPLATE, SEO_LAB_VCLUSTER_NAMESPACE | A throwaway vCluster per run that asks (`cluster="vcluster"`, `lab:cluster=vcluster`): the rendered chart, the namespace | "" = off | /etc/seo-agent/lab-vcluster/vcluster.yaml, moks-lab (CM) | D-302 (KAN-130) |
+| SEO_LAB_VCLUSTER_TEMPLATE, SEO_LAB_VCLUSTER_NAMESPACES | A throwaway vCluster per run that asks (`cluster="vcluster"`, `lab:cluster=vcluster`): the rendered chart, the slot namespaces (comma-separated, one cluster in each at a time; a run takes a free one or waits within its start time). The older `SEO_LAB_VCLUSTER_NAMESPACE` (one namespace) is read when the list is unset | "" = off | /etc/seo-agent/lab-vcluster/vcluster.yaml, moks-lab-1,moks-lab-2,moks-lab-3,moks-lab-4 (CM) | D-302, D-324 (KAN-130) |
 | SEO_LAB_BUILD_IMAGE | BuildKit sidecar image | the GHCR pin in `execution/lab_build.py` | not set | D-239, D-251 |
 | SEO_LAB_BUILD_MEMORY_LIMIT, SEO_LAB_BUILD_STATE_SIZE | BuildKit on when both are set | "" = off | 1Gi, 2Gi (CM) | D-239, D-262, D-271 |
 | SEO_LAB_BUILD_CPU_LIMIT | BuildKit CPU | "" | not set | D-239 |
