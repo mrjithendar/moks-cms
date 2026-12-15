@@ -7,4 +7,5 @@ The owner asked to "Make cms faster". Flows showed 62 queries on the request-loa
 - `src/lib/crewai/catalogue.ts`: the agent catalogue memo and the synced mark are on `globalThis`, shared by every
   admin page of the process instead of one copy per page bundle.
 - `src/lib/dashboard.ts`: the admin-only queries start with the counts (one wait, not two).
+- `src/lib/seo-intel/drafts.ts`: `reviewQueue` leaves out `base_snapshot` (the whole article, per draft, unused there).
 - Tests: `tests/admin-speed.test.ts`; the catalogue sync behaviour stays covered by `tests/crewai-catalog.test.ts`.
