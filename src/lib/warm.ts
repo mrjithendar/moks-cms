@@ -33,7 +33,14 @@ export async function compileBodies(bodies: string[], compile: (body: string) =>
  * pages from the first request on. Requests go to this pod only (127.0.0.1), one or two at a time.
  * PAGE_WARMUP=false turns it off.
  */
-const WARM_CONCURRENCY = 2;
+/**
+ * One page at a time, then a rest as long as that render took (0.1-2 s), so the warm-up uses at most about half of
+ * the pod's one JavaScript thread. At 2 pages at a time with no rest, Admin → System → Request load showed each new pod
+ * at 106-107% CPU for its first minute and every admin click waiting up to 15 s for about 4 minutes after each
+ * release (2026-12-15, 28 releases that day).
+ */
+const WARM_CONCURRENCY = 1;
+const restAfter = (renderMs: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.min(2000, Math.max(100, renderMs))));
 const WARM_MAX_PAGES = 1000;
 const WARM_DEBOUNCE_MS = 10_000;
 
@@ -79,7 +86,7 @@ export function sitemapPaths(xml: string, origin: string): string[] {
   return [...out].slice(0, WARM_MAX_PAGES);
 }
 
-export async function warmPages(fetcher: Fetcher = localFetcher()): Promise<{ pages: number; failed: number; ms: number }> {
+export async function warmPages(fetcher: Fetcher = localFetcher(), rest: (renderMs: number) => Promise<void> = restAfter): Promise<{ pages: number; failed: number; ms: number }> {
   const started = Date.now();
   const { siteUrl } = await import("@/config/site");
   const sitemap = await fetcher("/sitemap.xml");
@@ -90,12 +97,26 @@ export async function warmPages(fetcher: Fetcher = localFetcher()): Promise<{ pa
   async function worker() {
     while (next < paths.length) {
       const path = paths[next++]!;
+      const t = Date.now();
       const r = await fetcher(path).catch(() => ({ status: 0, body: "" }));
       if (r.status >= 500 || r.status === 0) failed++;
+      await rest(Date.now() - t);
     }
   }
   await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker));
   return { pages: paths.length, failed, ms: Date.now() - started };
+}
+
+/**
+ * Readiness (/api/ready): false from server start until the start-up warm-up has rendered the site, so that a
+ * readiness probe pointed there keeps visitors on the old pods during a rolling release. It turns true when the
+ * warm-up ends, fails or is skipped, and in any case 10 minutes after start, so a slow warm-up never keeps a pod out.
+ */
+const READY_AFTER_MS = 10 * 60_000;
+const bootAt = Date.now();
+let warmedUp = false;
+export function warmupReady(): boolean {
+  return warmedUp || process.env.PAGE_WARMUP === "false" || Date.now() - bootAt > READY_AFTER_MS;
 }
 
 let running: Promise<void> | null = null;
@@ -119,6 +140,7 @@ function runWarmup(reason: string) {
     })
     .finally(() => {
       running = null;
+      warmedUp = true;
       if (again) {
         again = false;
         scheduleWarmup("cleared during warm-up");
@@ -148,5 +170,6 @@ export async function startPageWarmup() {
     if (ok) return runWarmup("startup");
     await new Promise((r) => setTimeout(r, 1000));
   }
+  warmedUp = true;
   log.warn("page warm-up skipped: the server did not answer within 60 s");
 }

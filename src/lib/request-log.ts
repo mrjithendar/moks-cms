@@ -17,7 +17,7 @@ type EndedSpan = {
   parentSpanContext?: { spanId: string; isRemote?: boolean };
 };
 
-const HEALTH = /^\/api\/health(?:$|\?)/;
+const HEALTH = /^\/api\/(?:health|ready)(?:$|\?)/;
 
 /**
  * Paths that carry a secret in a segment are logged without it: Better Auth's password-reset link
@@ -28,7 +28,7 @@ const HEALTH = /^\/api\/health(?:$|\?)/;
 const SECRET_SEGMENT = /^(\/api\/auth\/reset-password|\/preview|\/invoice)\/[^/?]+/;
 export const loggedPath = (pathname: string) => pathname.replace(SECRET_SEGMENT, "$1/:token");
 
-/** Kubelet probes (/api/health): no trace, no request line, no access line, no request metric. */
+/** Kubelet probes (/api/health, /api/ready): no trace, no request line, no access line, no request metric. */
 export const isHealthProbe = (target: unknown) => typeof target === "string" && HEALTH.test(target);
 
 /**
