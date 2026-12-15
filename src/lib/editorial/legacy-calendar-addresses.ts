@@ -1,4 +1,5 @@
-import { calendarSectionHref, DISCOVERY_KEYS, PROMOTION_KEYS, RESULTS_KEYS, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { calendarSectionHref, DISCOVERY_KEYS, isPromotionView, PROMOTION_KEYS, RESULTS_KEYS, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { legacyDiscoveryPeriod } from "@/lib/editorial/discovery-activity-policy";
 import { topicFilter, type TopicFilterId } from "@/lib/editorial/topic-lifecycle";
 
 /**
@@ -70,15 +71,22 @@ export function resultsAddress(raw: Raw): string {
 }
 
 /**
- * Topic discovery (D-314): its period and run become the Discovery funnel's own keys; Discovery Activity's keys (it was
- * on both pages) carry over as they are.
+ * Topic discovery's older addresses (D-314, and the Discovery page before its one period): the funnel's days (`days`,
+ * `ddays`) and Discovery activity's period (`activity`, `activityFrom`, `activityTo`) become the page's one period, the
+ * nearest choice (24 hours → Today, 7 days → This week, 30 days → This month, a custom range as it was); a run (`run`,
+ * `drun`) and "show all" carry over. Keys already in the new form are kept.
  */
 export function discoveryAddress(raw: Raw): string {
-  const keep: Record<string, string> = {};
-  for (const k of ["activity", "activityFrom", "activityTo"]) if (first(raw[k])) keep[k] = first(raw[k]);
-  const days = first(raw.days);
-  const run = first(raw.run);
-  return calendarSectionHref(run ? "run" : "discovery", keep, { [DISCOVERY_KEYS.days]: days || (run ? null : "7"), [DISCOVERY_KEYS.run]: run || null });
+  const old = legacyDiscoveryPeriod({ activity: first(raw.activity), activityFrom: first(raw.activityFrom), activityTo: first(raw.activityTo), days: first(raw.ddays) || first(raw.days) });
+  const current = first(raw[DISCOVERY_KEYS.period]);
+  const run = first(raw[DISCOVERY_KEYS.run]) || first(raw.run);
+  return calendarSectionHref(run ? "run" : "discovery", {}, {
+    [DISCOVERY_KEYS.period]: current || old?.period || null,
+    [DISCOVERY_KEYS.from]: current ? first(raw[DISCOVERY_KEYS.from]) || null : (old?.from ?? null),
+    [DISCOVERY_KEYS.to]: current ? first(raw[DISCOVERY_KEYS.to]) || null : (old?.to ?? null),
+    [DISCOVERY_KEYS.run]: run ? run.slice(0, 100) : null,
+    [DISCOVERY_KEYS.all]: first(raw[DISCOVERY_KEYS.all]) || first(raw.activityAll) ? "1" : null,
+  });
 }
 
 /** The review queue (D-314): its tab becomes the Review section's Show filter, and its filters that section's keys. */
@@ -89,10 +97,14 @@ export function reviewAddress(raw: Raw): string {
   return calendarSectionHref("review-queue", {}, own);
 }
 
-/** Promotion (D-314): its tab becomes the Promotion section's Show filter. (Its old Settings tab is handled by the page.) */
+/**
+ * Promotion (D-314): its old tab becomes the view (`pshow`, a menu sub-item since 2026-12-15). (Its old Settings tab is
+ * handled by the page.) `show` was the Content ideas sub-filter (dismissed, sent); a `show` naming a view
+ * (`?show=drafts`) opens that view, and a `pshow` already in the address is kept when no tab names one.
+ */
 export function promotionAddress(raw: Raw): string {
   const tab = first(raw.tab);
-  const show = ["strategies", "drafts", "opportunities", "posted", "ideas"].includes(tab) ? tab : "strategies";
+  const show = [tab, first(raw.show), first(raw[PROMOTION_KEYS.show])].find(isPromotionView) ?? "strategies";
   const status = first(raw.status) === "dismissed" ? "dismissed" : null;
   const ideas = first(raw.show) === "dismissed" || first(raw.show) === "sent" ? first(raw.show) : null;
   return calendarSectionHref("promotion", {}, { [PROMOTION_KEYS.show]: show, [PROMOTION_KEYS.status]: status, [PROMOTION_KEYS.ideas]: ideas });

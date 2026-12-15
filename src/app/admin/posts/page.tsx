@@ -6,6 +6,7 @@ import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { pinActive } from "@/lib/content/pins";
 import { notPreparingFromGit, preparingFromGitCount } from "@/lib/editorial/git-import";
+import { POST_VIEWS, postStatusOf, viewTitle } from "@/lib/admin-views";
 import { postCounts } from "@/lib/posts";
 import { requireRole } from "@/lib/session";
 import { BulkPosts } from "./BulkPosts";
@@ -14,15 +15,6 @@ export const metadata = { title: "Posts" };
 
 type Search = { q?: string; status?: string; collection?: string; cornerstone?: string; page?: string; error?: string };
 const PAGE_SIZE = 25;
-const STATUSES = [
-  ["", "All"],
-  ["draft", "Drafts"],
-  ["review", "In review"],
-  ["scheduled", "Scheduled"],
-  ["published", "Published"],
-  ["archived", "Archived"],
-  ["trash", "Trash"],
-] as const;
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 
@@ -36,9 +28,11 @@ function pinLabel(pinnedAt: Date | null, pinnedUntil: Date | null, now = new Dat
 
 export default async function PostsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireRole("admin", "author");
-  const { q = "", status = "", collection = "", cornerstone: rawCornerstone, page: rawPage, error } = await searchParams;
+  // The status is a menu sub-entry of Posts since D-322 (tabs on this page before): `all` and none list every post.
+  const { q = "", status: view = "", collection = "", cornerstone: rawCornerstone, page: rawPage, error } = await searchParams;
   // "1": cornerstone articles only (D-127); anything else lists every post.
   const cornerstone = rawCornerstone === "1" ? "1" : "";
+  const status = postStatusOf(view);
   const page = Math.max(1, Math.floor(Number(rawPage) || 1));
   const db = await getDb();
   const where = and(
@@ -66,17 +60,19 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   ]);
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / PAGE_SIZE));
   const href = (over: Partial<Search>) => {
-    const p = new URLSearchParams(Object.entries({ q, status, collection, cornerstone, ...over }).filter(([, v]) => v) as [string, string][]);
+    const p = new URLSearchParams(Object.entries({ q, status: view === "all" ? "all" : status, collection, cornerstone, ...over }).filter(([, v]) => v) as [string, string][]);
     const s = p.toString();
     return s ? `/admin/posts?${s}` : "/admin/posts";
   };
   const allCount = Object.entries(counts).filter(([k]) => k !== "trash").reduce((n, [, c]) => n + c, 0);
+  const shown = status ? (counts[status] ?? 0) : allCount;
+  const name = viewTitle(POST_VIEWS, status || (view === "all" ? "all" : undefined));
 
   return (
     <>
       <AdminHeader
-        title="Posts"
-        description="Write, review, schedule and publish articles, news and projects."
+        title={name ? `Posts · ${name}` : "Posts"}
+        description={<>Write, review, schedule and publish articles, news and projects. {shown === 1 ? "1 post" : `${shown} posts`} {status === "trash" ? "in the trash" : name ? "with this status" : "in all"}; choose a status under Posts in the menu.</>}
         actions={<>
           <Link href="/admin/posts/seo" className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Bulk SEO editing</Link>
           <Link href="/admin/posts/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New post</Link>
@@ -89,16 +85,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <Link className="underline" href="/admin/calendar?status=in_progress&source=git">editorial calendar</Link>. {fromGit === 1 ? "It shows" : "They show"} here once ready for review.
         </p>
       )}
-      <nav aria-label="Filter by status" className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 text-sm">
-        {STATUSES.map(([value, label]) => (
-          <Link prefetch={false} key={value} href={href({ status: value, page: undefined })} aria-current={status === value ? "page" : undefined}
-            className={`shrink-0 rounded-full px-3 py-1.5 font-medium ${status === value ? "bg-fg text-canvas" : "text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-white/5"}`}>
-            {label} <span className="opacity-60">({value ? (counts[value] ?? 0) : allCount})</span>
-          </Link>
-        ))}
-      </nav>
       <form className="mb-6 grid gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
-        <input type="hidden" name="status" value={status} />
+        {(status || view === "all") && <input type="hidden" name="status" value={status || "all"} />}
         <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" />
         <Select name="collection" defaultValue={collection} aria-label="Section">
           <option value="">All sections</option>

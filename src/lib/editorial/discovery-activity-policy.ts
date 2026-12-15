@@ -1,4 +1,5 @@
 import type { DiscoveryFunnel, OutcomeBucket } from "./discovery-funnel-policy";
+import { addLocalDays, zonedParts, zonedToUtc, zonedWeekStart } from "./zoned";
 
 /**
  * Discovery Activity (Phase 5 of the admin redesign, D-309): what topic discovery did in a period, run by run, with
@@ -6,34 +7,111 @@ import type { DiscoveryFunnel, OutcomeBucket } from "./discovery-funnel-policy";
  * Every number is a count of recorded runs and topics; nothing is estimated.
  */
 
-export const ACTIVITY_PERIODS = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", custom: "Custom range" } as const;
-export type ActivityPeriodKey = keyof typeof ACTIVITY_PERIODS;
-export type ActivityPeriod = { key: ActivityPeriodKey; from: Date; to: Date; label: string; fromDay: string | null; toDay: string | null };
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const HOURS: Record<Exclude<ActivityPeriodKey, "custom">, number> = { "24h": 24, "7d": 168, "30d": 720 };
+/**
+ * The one period of the Discovery page (Calendar → Discovery): Discovery activity, the Discovery funnel and its Runs
+ * table all read it, so the three always cover the same runs. "Latest 10" (the default) is the ten newest discovery
+ * runs, whatever their date; the others are whole days in the editorial time zone, weeks starting on Monday.
+ */
+export const DISCOVERY_PERIOD_CHOICES = {
+  latest: "Latest 10",
+  today: "Today",
+  this_week: "This week",
+  last_week: "Last week",
+  this_month: "This month",
+  last_month: "Last month",
+  custom: "Custom range",
+} as const;
+export type DiscoveryPeriodKey = keyof typeof DISCOVERY_PERIOD_CHOICES;
+/** Runs in "Latest 10". */
+export const LATEST_RUNS = 10;
 /** The longest custom range, so a page never reads a year of hourly runs. */
 export const MAX_CUSTOM_DAYS = 92;
 
+export type DiscoveryPeriodChoice = {
+  key: DiscoveryPeriodKey;
+  /** Plain words for headings: "Latest 10 runs", "This week, 14 Dec 2026 to now"… */
+  label: string;
+  /** The window; null for "Latest 10", whose window is the ten newest runs' (discovery-activity.ts resolveDiscoveryScope). */
+  from: Date | null;
+  to: Date | null;
+  /** A custom range's first and last day (YYYY-MM-DD, both included), for the form. */
+  fromDay: string | null;
+  toDay: string | null;
+  /** How many of the newest runs "Latest 10" covers; null for a date period. */
+  latest: number | null;
+  timeZone: string;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const validDay = (d: string | null | undefined): d is string => Boolean(d && DAY.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d));
+const dayWords = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+/** The first day of the month `delta` months from the month of `day`. */
+const monthStart = (day: string, delta: number) => {
+  const d = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
 /**
- * The period from the page's query (`period`, and `from` / `to` as YYYY-MM-DD for a custom range, both days included,
- * in UTC). Anything missing or malformed falls back to the last 7 days; a custom range longer than 92 days is cut to its
- * last 92 days, and from after to is swapped. Pure.
+ * The period from the page's query (`period`; `from` / `to` as YYYY-MM-DD for a custom range, both days included),
+ * with days, weeks (Monday to Sunday) and months counted in `tz`. Anything missing or malformed is "Latest 10"; a
+ * custom range longer than 92 days keeps its last 92 days, and a from after to is swapped. A period that has not ended
+ * runs to now. Pure.
  */
-export function parseActivityPeriod(q: { period?: string | null; from?: string | null; to?: string | null }, now: Date): ActivityPeriod {
-  const key = (q.period && q.period in ACTIVITY_PERIODS ? q.period : "7d") as ActivityPeriodKey;
-  if (key === "custom" && q.from && DAY.test(q.from) && !Number.isNaN(Date.parse(`${q.from}T00:00:00Z`))) {
-    const toDay = q.to && DAY.test(q.to) && !Number.isNaN(Date.parse(`${q.to}T00:00:00Z`)) ? q.to : now.toISOString().slice(0, 10);
-    const [first, last] = q.from <= toDay ? [q.from, toDay] : [toDay, q.from];
-    const end = new Date(new Date(`${last}T00:00:00Z`).getTime() + 86_400_000);
-    const tooLong = end.getTime() - Date.parse(`${first}T00:00:00Z`) > MAX_CUSTOM_DAYS * 86_400_000;
-    const from = tooLong ? new Date(end.getTime() - MAX_CUSTOM_DAYS * 86_400_000) : new Date(`${first}T00:00:00Z`);
-    const fromDay = from.toISOString().slice(0, 10);
-    const to = end > now && from <= now ? now : end;
-    return { key, from, to, label: fromDay === last ? `${last} (UTC)` : `${fromDay} to ${last} (UTC)`, fromDay, toDay: last };
+export function parseDiscoveryPeriod(q: { period?: string | null; from?: string | null; to?: string | null }, now: Date, tz: string): DiscoveryPeriodChoice {
+  const key = (q.period && q.period in DISCOVERY_PERIOD_CHOICES ? q.period : "latest") as DiscoveryPeriodKey;
+  const today = zonedParts(now, tz).date;
+  const start = (day: string) => zonedToUtc(day, "00:00", tz);
+  const upToNow = (fromDay: string, endDay: string, label: string, k: DiscoveryPeriodKey, custom = false): DiscoveryPeriodChoice => {
+    const from = start(fromDay);
+    const end = start(addLocalDays(endDay, 1));
+    return { key: k, label, from, to: end > now && from <= now ? now : end, fromDay: custom ? fromDay : null, toDay: custom ? endDay : null, latest: null, timeZone: tz };
+  };
+  switch (key) {
+    case "today":
+      return upToNow(today, today, `Today, ${dayWords(today)}`, key);
+    case "this_week": {
+      const monday = zonedWeekStart(now, tz);
+      return upToNow(monday, today, `This week, ${dayWords(monday)} to now`, key);
+    }
+    case "last_week": {
+      const monday = addLocalDays(zonedWeekStart(now, tz), -7);
+      const sunday = addLocalDays(monday, 6);
+      return upToNow(monday, sunday, `Last week, ${dayWords(monday)} to ${dayWords(sunday)}`, key);
+    }
+    case "this_month": {
+      const first = monthStart(today, 0);
+      return upToNow(first, today, `This month, ${dayWords(first)} to now`, key);
+    }
+    case "last_month": {
+      const first = monthStart(today, -1);
+      const last = addLocalDays(monthStart(today, 0), -1);
+      return upToNow(first, last, `Last month, ${dayWords(first)} to ${dayWords(last)}`, key);
+    }
+    case "custom": {
+      if (!validDay(q.from)) break;
+      const toDay = validDay(q.to) ? q.to : today;
+      const [a, b] = q.from <= toDay ? [q.from, toDay] : [toDay, q.from];
+      const capped = addLocalDays(b, -(MAX_CUSTOM_DAYS - 1));
+      const first = a < capped ? capped : a;
+      return upToNow(first, b, first === b ? dayWords(b) : `${dayWords(first)} to ${dayWords(b)}`, key, true);
+    }
+    default:
+      break;
   }
-  const k = key === "custom" ? "7d" : key;
-  return { key: k, from: new Date(now.getTime() - HOURS[k] * 3_600_000), to: now, label: ACTIVITY_PERIODS[k], fromDay: null, toDay: null };
+  return { key: "latest", label: `Latest ${LATEST_RUNS} runs`, from: null, to: null, fromDay: null, toDay: null, latest: LATEST_RUNS, timeZone: tz };
+}
+
+/**
+ * An older Discovery address's period as the nearest choice: Discovery activity's `activity` (24h, 7d, 30d, custom with
+ * `activityFrom` / `activityTo`) or the funnel's days (1, 7, 30). Null when it named none. Pure.
+ */
+export function legacyDiscoveryPeriod(q: { activity?: string | null; activityFrom?: string | null; activityTo?: string | null; days?: string | null }): { period: DiscoveryPeriodKey; from?: string; to?: string } | null {
+  const near: Record<string, DiscoveryPeriodKey> = { "24h": "today", "7d": "this_week", "30d": "this_month", "1": "today", "7": "this_week", "30": "this_month" };
+  if (q.activity === "custom" && validDay(q.activityFrom)) return { period: "custom", from: q.activityFrom, ...(validDay(q.activityTo) ? { to: q.activityTo } : {}) };
+  if (q.activity && near[q.activity]) return { period: near[q.activity]! };
+  if (q.days && near[q.days]) return { period: near[q.days]! };
+  return null;
 }
 
 export type SourceOutcome = { status: string; found: number; error?: string | null; note?: string | null };
@@ -61,6 +139,8 @@ export type Execution = {
   /** Valid topics waiting for validation (or a date) that this run handed to the next flow, when it recorded them. */
   pendingValidation: number;
   validWaiting: number;
+  /** The names of the topics handed on, as recorded on the run (D-322); empty for runs from before. */
+  handedOn?: string[];
 };
 
 export type ExecutionKind = "succeeded" | "failed" | "skipped" | "running" | "cancelled";

@@ -19,7 +19,7 @@ export function digestText(items: Awaited<ReturnType<typeof reviewQueue>>, base:
     ...ready.slice(0, 20).map((i) => `• ${i.title}\n  ${i.breakdown || `${i.changeCount} changes`} · ${i.band} priority · ~${i.reviewMinutes} min\n  ${base}/admin/review/${i.id}`),
     ...(ready.length > 20 ? [`…and ${ready.length - 20} more.`] : []),
     "",
-    `Review queue: ${base}/admin/review?vshow=articles`,
+    `Review: ${base}/admin/review?vshow=articles`,
     "Nothing is published until you approve each article.",
   ];
   return lines.join("\n");

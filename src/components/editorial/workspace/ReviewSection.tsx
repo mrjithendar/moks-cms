@@ -1,6 +1,6 @@
 import Link from "@/components/admin/AdminLink";
 import { ReviewQueue } from "@/components/seo/ReviewQueue";
-import { RescanControl, UnreviewedList } from "@/components/seo/ReviewRescan";
+import { UnreviewedList } from "@/components/seo/ReviewRescan";
 import { Empty } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { calendarSectionHref, keepOf, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
@@ -75,9 +75,10 @@ export async function loadReview(raw: Raw): Promise<ReviewSectionData> {
 }
 
 /**
- * Editorial → Calendar → Review (D-314; was the review queue at /admin/review): AI-drafted changes waiting for the
+ * Editorial → Calendar → Review (D-314; the review queue until 2026-12-15): AI-drafted changes waiting for the
  * owner, new articles and news as well as optimisations of published articles. Which drafts it shows is a dropdown, not
- * tabs; each draft opens its own review page (/admin/review/{id}), where it is approved or rejected.
+ * tabs; each draft opens its own review page (/admin/review/{id}), where it is approved or rejected. Published articles
+ * nobody reviewed recently (Show: Published, not reviewed) can be ticked and sent for a re-review together.
  */
 export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw }) {
   const { f, items, unreviewed, counts } = data;
@@ -96,11 +97,6 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
           No model is connected: set <code>LITELLM_BASE_URL</code> and <code>LITELLM_API_KEY</code> to start drafting (docs/LLM_GATEWAY.md). Existing drafts can still be reviewed.
         </p>
       )}
-
-      <div className="mt-4 rounded-lg border border-line p-4">
-        <h3 className="mb-2 text-sm font-semibold text-fg">Rescan for re-review</h3>
-        <RescanControl waiting={unreviewed.length} />
-      </div>
 
       <form method="get" action="/admin/review" className="mb-4 mt-4 flex flex-wrap items-end gap-2" aria-label="Review filters">
         {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
@@ -130,7 +126,7 @@ export function ReviewSection({ data, raw }: { data: ReviewSectionData; raw: Raw
       ) : items.length ? (
         <ReviewQueue items={items} />
       ) : (
-        <Empty>{filtered ? "No draft matches these filters." : f.show === "done" ? "No published drafts yet." : "Nothing waiting. Drafts appear here after the weekly run, a rescan, or “Draft optimization” on a recommendation or keyword."}</Empty>
+        <Empty>{filtered ? "No draft matches these filters." : f.show === "done" ? "No published drafts yet." : "Nothing waiting. Drafts appear here after the weekly run, a re-review (Show: Published, not reviewed), or “Draft optimization” on a recommendation or keyword."}</Empty>
       )}
     </section>
   );

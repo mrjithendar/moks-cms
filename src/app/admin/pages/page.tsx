@@ -22,7 +22,7 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <AdminHeader
-        title="Pages"
+        title={trash ? "Pages · Trash" : "Pages"}
         description="About, contact, policies and other standalone pages."
         actions={<Link href="/admin/pages/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New page</Link>}
       />
@@ -39,10 +39,6 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <nav aria-label="View" className="flex gap-1 text-sm">
-          <Link href="/admin/pages" aria-current={!trash ? "page" : undefined} className={`rounded-full px-3 py-1.5 font-medium ${!trash ? "bg-accent text-on-accent" : "text-fg-muted"}`}>Pages</Link>
-          <Link href="/admin/pages?view=trash" aria-current={trash ? "page" : undefined} className={`rounded-full px-3 py-1.5 font-medium ${trash ? "bg-accent text-on-accent" : "text-fg-muted"}`}>Trash</Link>
-        </nav>
         <form className="ml-auto flex gap-2">
           {trash && <input type="hidden" name="view" value="trash" />}
           <input name="q" defaultValue={q} placeholder="Search pages" aria-label="Search pages" className="min-h-10 rounded-xl border border-line-strong bg-surface px-3 text-sm" />

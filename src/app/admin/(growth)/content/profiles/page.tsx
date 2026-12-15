@@ -1,19 +1,25 @@
 import { sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { Card } from "@/components/admin/ui";
 import { SettingsAreaFrame } from "@/components/editorial/SettingsAreaFrame";
-import { contentSettingsGroup, LIBRARY_PAGES } from "@/lib/content-settings";
+import { profileKindOf, profilesHref } from "@/lib/admin-views";
+import { contentSettingsGroup } from "@/lib/content-settings";
 import { ProfileStudio } from "@/components/news/ProfileStudio";
 import { listJobs, listProfiles } from "@/lib/news/service";
 
-export const metadata = { title: "Writing & image profiles" };
+export const metadata = { title: "Profiles" };
 
 /**
  * Editorial → Editorial Settings → Writing → Content Writing → Writing & image profiles: the writing profiles (with the A/B playground), then the image
- * profiles, each with the content flows that write with them (D-166: one after the other instead of two tabs).
+ * profiles, each with the content flows that write with them (D-166: one after the other instead of two tabs). Since D-322
+ * the writing profiles and the image profiles are two menu entries under Editorial settings, each this page with `kind`;
+ * the plain address opens the writing profiles.
  */
-export default async function ContentProfilesPage() {
+export default async function ContentProfilesPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
+  const kind = profileKindOf((await searchParams).kind);
+  if (!kind) redirect(profilesHref("writing"));
   const db = await getDb();
   const [writing, image, jobs] = await Promise.all([listProfiles("writing"), listProfiles("image"), listJobs()]);
   const clusters = rowsOf<{ id: string; title: string; source_count: number }>(await db.execute(sql`select id, title, source_count from news_clusters where last_seen > now() - interval '4 days' order by source_count desc, last_seen desc limit 40`));
@@ -23,10 +29,10 @@ export default async function ContentProfilesPage() {
   const usedBy = (key: string, kind: "writing" | "image") => jobs.filter((j) => (kind === "writing" ? j.writing_profile_key : j.image_profile_key) === key);
   const keys = (rows: Record<string, unknown>[]) => [...new Set(rows.map((r) => String(r.key)))];
   return (
-    <SettingsAreaFrame area={contentSettingsGroup("library")!} page={LIBRARY_PAGES.find((p) => p.id === "profiles")!.label} description="Versioned writing and image profiles that content flows write with. A new version is only used once you activate it.">
+    <SettingsAreaFrame area={contentSettingsGroup("library")!} page={kind === "writing" ? "Writing profiles" : "Image profiles"} pageHref={profilesHref(kind)} description={kind === "writing" ? "Versioned writing profiles that content flows write with. A new version is only used once you activate it." : "Versioned image profiles that content flows draw covers with. A new version is only used once you activate it."}>
       <div className="space-y-8">
-        {(["writing", "image"] as const).map((kind, i) => (
-          <section key={kind} aria-labelledby={`${kind}-profiles-h`} className={`space-y-4 ${i > 0 ? "border-t border-line pt-8" : ""}`}>
+        {[kind].map((kind) => (
+          <section key={kind} aria-labelledby={`${kind}-profiles-h`} className="space-y-4">
             <div className="min-w-0">
               <h3 id={`${kind}-profiles-h`} className="text-lg font-semibold text-fg">
                 {kind === "writing" ? "Writing profiles" : "Image profiles"}

@@ -126,7 +126,9 @@ describe("the top of Editorial → Calendar (D-306)", () => {
 
     // The list: type, category and source under each title; no column for a score no row has (D-315).
     expect(html).toContain("A dated article about etcd backups");
-    expect(html).toMatch(/data-meta="">Article · [^<]*Added by hand</);
+    // D-322: the source is a column of its own, like the status.
+    expect(html).toMatch(/data-meta="">Article[^<]*</);
+    expect(html).toMatch(/data-source="manual">Manual</);
     expect(html).not.toMatch(/>\s*Score\s*<\/th>/);
     expect(html).toMatch(/>\s*Scheduled\s*<\/th>/);
     expect(html).not.toContain('id="planner"');

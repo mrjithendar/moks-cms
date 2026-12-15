@@ -90,11 +90,13 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
 
   /** The entries that have sub-entries this person can see, and whether each shows them now. */
   const parents = new Set(all.map((item) => item.parent).filter((href): href is string => Boolean(href)));
-  const shownSubs = (parent: string) => subsShown(parent, current?.href, current?.parent, subs);
+  const shownSubs = (parent: string) => subsShown(parent, current?.href, current?.ancestors ?? current?.parent, subs);
+  /** An entry is drawn while every entry it sits under shows its sub-entries (two levels at most, D-322). */
+  const hiddenEntry = (item: MenuEntry) => (item.ancestors ?? (item.parent ? [item.parent] : [])).some((p) => !shownSubs(p));
 
   function toggleSubs(parent: string, show = !shownSubs(parent)) {
     // While one of its sub-pages is the current page an entry stays open: folding it would hide that page.
-    if (!show && current?.parent === parent) return;
+    if (!show && (current?.ancestors ?? (current?.parent ? [current.parent] : [])).includes(parent)) return;
     // The latest choice last, so the cookie keeps the newest ones when it trims (MAX_SUB_CHOICES).
     const next = { ...subs };
     delete next[parent];
@@ -142,13 +144,13 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
 
   const matches = search.trim() ? filterMenu(menu, search) : null;
   const pinned = pins.map((href) => all.find((item) => item.href === href)).filter((item): item is MenuEntry => Boolean(item));
-  const entry = (item: MenuEntry, { label = item.title, icon, pin = false, sub = false, fold = false }: { label?: string; icon?: MenuIconName; pin?: boolean; sub?: boolean; fold?: boolean } = {}) => {
+  const entry = (item: MenuEntry, { label = item.title, icon, pin = false, sub = false, fold = false, deep = false }: { label?: string; icon?: MenuIconName; pin?: boolean; sub?: boolean; fold?: boolean; deep?: boolean } = {}) => {
     const shown = fold && shownSubs(item.href);
     return (
       <div className="group flex items-center gap-1">
         <Link href={item.href} data-nav-row data-nav-sub={sub ? "" : undefined} data-nav-under={sub ? item.parent : undefined} data-nav-parent={fold ? item.href : undefined}
           aria-expanded={fold ? shown : undefined} onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined}
-          className={`${ROW} min-w-0 ${sub ? "min-h-9 py-1.5 pl-7 text-[13px]" : ""} ${item === current ? ACTIVE : IDLE}`}>
+          className={`${ROW} min-w-0 ${sub ? `min-h-9 py-1.5 ${deep ? "pl-11" : "pl-7"} text-[13px]` : ""} ${item === current ? ACTIVE : IDLE}`}>
           {icon && <MenuGlyph name={icon} className="h-5 w-5 shrink-0" />}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
           <Badge value={item.badge} />
@@ -224,8 +226,8 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                   </button>
                   <ul id={id} hidden={!shown} className="ml-5 border-l border-line pl-2">
                     {group.items.map((item) => (
-                      <li key={item.href} hidden={item.parent ? !shownSubs(item.parent) : undefined}>
-                        {entry(item, { pin: true, sub: !!item.parent, fold: parents.has(item.href) })}
+                      <li key={item.href} hidden={item.parent ? hiddenEntry(item) : undefined}>
+                        {entry(item, { pin: true, sub: !!item.parent, fold: parents.has(item.href), deep: (item.depth ?? 0) > 1 })}
                       </li>
                     ))}
                   </ul>

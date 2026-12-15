@@ -12,14 +12,20 @@ describe("source labels (KAN-102)", () => {
   });
 
   it("labels the calendar sources Results fell back to as raw keys", () => {
-    expect(sourceLabel("editorial")).toBe("Editorial idea");
-    expect(sourceLabel("ai")).toBe("AI (reader questions, Promotion)");
+    expect(sourceLabel("editorial")).toBe("Editorial");
+    expect(sourceLabel("ai")).toBe("Ask the Blog or Promotion");
     expect(sourceLabel("discovery")).toBe("Topic discovery");
   });
 
   it("uses one label for a person on every page", () => {
     expect(CALENDAR_SOURCE_LABEL.manual).toBe(TOPIC_SOURCE_LABEL.manual);
-    expect(sourceLabel("manual")).toBe("Added by hand");
+    expect(sourceLabel("manual")).toBe("Manual");
+  });
+
+  it("uses the owner's short names in the Calendar's Source filter, with Ask the Blog and Promotion apart (D-322)", () => {
+    expect(["manual", "calendar", "git", "x_search", "news", "content_idea", "dataforseo", "editorial", "ask", "promotion"].map(sourceLabel)).toEqual([
+      "Manual", "Calendar", "GitHub", "X.com", "News", "Ideas", "DataForSEO", "Editorial", "Ask the Blog", "Promotion",
+    ]);
   });
 
   it("shows unknown keys as they are", () => {

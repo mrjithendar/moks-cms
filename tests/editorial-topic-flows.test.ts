@@ -308,6 +308,14 @@ describe("schedule candidates and commit", () => {
     expect(await discovery.discoveryFinish({ runId: "r-new", status: "skipped", topics: 0, sources: {} }, min(flows.SCHEDULE_LEASE_MINUTES + 1))).toMatchObject({ pendingValidation: 1, validWaiting: 0 });
   });
 
+  it("records the names of the topics a discovery run hands on, for its details on Discovery (D-322)", async () => {
+    await validTopics(3);
+    await discovery.discoveryFinish({ runId: "r-names", status: "succeeded", topics: 0, sources: { news: { status: "succeeded", found: 0 } } }, NOW);
+    const [job] = rowsOf<{ detail: { handedOn?: string[] } }>(await db.execute(sql`select detail from seo_sync_jobs where job_type = 'editorial_discovery' and correlation_id = 'r-names'`));
+    expect([...(job?.detail.handedOn ?? [])].sort()).toEqual(TITLES.slice(0, 3).map((t) => `${t}: improved`).sort());
+    expect(await flows.handedOnTitles("scheduling", db, NOW, 2)).toHaveLength(2);
+  });
+
   it("serves maxPerRun \"all\" when the owner chose all valid topics (D-189), and keeps a saved number as it is", async () => {
     await validTopics(2);
     await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");

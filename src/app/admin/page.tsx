@@ -69,7 +69,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
           <p>{Object.entries(d.byCollection).map(([k, n]) => `${n} ${k}`).join(" · ") || "Nothing published yet"}</p>
           <p>{c.scheduled ?? 0} scheduled · {c.trash ?? 0} in trash</p>
         </Widget>
-        <Widget title="Drafts & review" value={(c.draft ?? 0) + (c.review ?? 0)} href="/admin/posts?status=review" cta="Review queue" tone={(c.review ?? 0) > 0 ? "attention" : undefined}>
+        <Widget title="Drafts & review" value={(c.draft ?? 0) + (c.review ?? 0)} href="/admin/posts?status=review" cta="Review" tone={(c.review ?? 0) > 0 ? "attention" : undefined}>
           <p>{c.draft ?? 0} draft(s) · {c.review ?? 0} waiting for review</p>
         </Widget>
         <Widget title="Comments to moderate" value={d.moderation.pending + d.moderation.reported} href="/admin/comments" cta="Moderate" tone={d.moderation.pending + d.moderation.reported > 0 ? "attention" : undefined}>

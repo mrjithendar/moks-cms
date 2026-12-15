@@ -11,12 +11,17 @@ import { sql, type SQL } from "drizzle-orm";
 export const CALENDAR_SOURCE_KEYS = ["ml", "analytics", "x", "news", "discovery", "manual", "git"] as const;
 export const AI_SOURCE_KEYS = ["ask", "promotion"] as const;
 
-export function calendarSourceSql(alias: string): SQL {
+/**
+ * `splitAi` (D-322, the owner: "AI make 2 separate: Ask the Blog and Promotion"): the Calendar list and its Source
+ * filter keep `ask` and `promotion` apart. Recorded outcomes, the reports and the drafting flows' `source:ai` skill tag
+ * keep the one `ai` key, so nothing stored changes.
+ */
+export function calendarSourceSql(alias: string, { splitAi = false }: { splitAi?: boolean } = {}): SQL {
   if (!/^[a-z_][a-z0-9_]*$/.test(alias)) throw new Error(`bad alias ${alias}`);
   const list = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(", ");
   return sql.raw(
     `(case when ${alias}.brief ->> 'source' in (${list(CALENDAR_SOURCE_KEYS)}) then ${alias}.brief ->> 'source'` +
-      ` when ${alias}.brief ->> 'source' in (${list(AI_SOURCE_KEYS)}) then 'ai'` +
+      ` when ${alias}.brief ->> 'source' in (${list(AI_SOURCE_KEYS)}) then ${splitAi ? `${alias}.brief ->> 'source'` : "'ai'"}` +
       ` when ${alias}.kind = 'measured' then 'measured' else 'editorial' end)`,
   );
 }

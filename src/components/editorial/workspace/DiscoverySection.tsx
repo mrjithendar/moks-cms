@@ -2,7 +2,9 @@ import Link from "@/components/admin/AdminLink";
 import { Card, PILL_TONES, Stat, Table, td, th } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty } from "@/components/seo/ui";
-import { DISCOVERY_PERIODS, discoveryDashboard, type DiscoveryPeriod, type FunnelRun } from "@/lib/editorial/discovery-funnel";
+import { discoveryDashboard, type FunnelRun } from "@/lib/editorial/discovery-funnel";
+import { resolveDiscoveryScope, type DiscoveryScope } from "@/lib/editorial/discovery-activity";
+import { parseDiscoveryPeriod, type DiscoveryPeriodChoice } from "@/lib/editorial/discovery-activity-policy";
 import { ARCHITECTURE, FUNNEL_STEPS, OUTCOME_BUCKETS, reconcile, type DiscoveryFunnel, type OutcomeBucket, type ReasonGroup } from "@/lib/editorial/discovery-funnel-policy";
 import { calendarSectionHref, DISCOVERY_KEYS, keepOf } from "@/lib/editorial/calendar-address-keys";
 
@@ -122,16 +124,16 @@ function Reasons({ reasons }: { reasons: ReasonGroup[] }) {
 }
 
 
-/** A link to one period (and run) of the funnel, keeping the Calendar's other keys; the period is always set so the section stays open. */
-function runHref(keep: Record<string, string>, period: DiscoveryPeriod, runId: string | null, showAll = false) {
-  return calendarSectionHref(runId ? "run" : "discovery", keep, { [DISCOVERY_KEYS.days]: period, [DISCOVERY_KEYS.run]: runId, [DISCOVERY_KEYS.all]: showAll ? "1" : null });
+/** A link to one run of the funnel (or none), keeping the page's period and other keys. */
+function runHref(keep: Record<string, string>, runId: string | null, showAll = false) {
+  return calendarSectionHref(runId ? "run" : "discovery", keep, { [DISCOVERY_KEYS.run]: runId, [DISCOVERY_KEYS.all]: showAll ? "1" : null });
 }
 
-/** Runs in the funnel table before "Show all": the hourly flow logs about 170 a week. */
+/** Runs in the funnel table before "Show all" for a date period: the hourly flow logs about 170 a week. */
 export const RUNS_TABLE_LIMIT = 24;
 
-function RunsTable({ runs: all, period, tz, keep, showAll }: { runs: FunnelRun[]; period: DiscoveryPeriod; tz: string; keep: Record<string, string>; showAll: boolean }) {
-  if (!all.length) return <Empty>No discovery run in this period.</Empty>;
+function RunsTable({ runs: all, tz, keep, showAll }: { runs: FunnelRun[]; tz: string; keep: Record<string, string>; showAll: boolean }) {
+  if (!all.length) return <Empty>No discovery run that asked a source in this period.</Empty>;
   const runs = showAll ? all : all.slice(0, RUNS_TABLE_LIMIT);
   return (
     <>
@@ -159,7 +161,7 @@ function RunsTable({ runs: all, period, tz, keep, showAll }: { runs: FunnelRun[]
         return (
           <tr key={`${r.at}-${r.runId}`}>
             <td className={td}>
-              <Link className="underline" href={runHref(keep, period, r.runId, showAll)}>
+              <Link className="underline" href={runHref(keep, r.runId, showAll)}>
                 {when(r.at, tz)}
               </Link>
               <span className="block text-xs text-fg-subtle">
@@ -184,7 +186,7 @@ function RunsTable({ runs: all, period, tz, keep, showAll }: { runs: FunnelRun[]
     </Table>
     {runs.length < all.length && (
       <p className="mt-2 text-sm">
-        <Link className="underline" href={`${runHref(keep, period, null, true)}#runs-h`}>
+        <Link className="underline" href={`${runHref(keep, null, true)}#runs-h`}>
           Show all {n(all.length)} runs
         </Link>
       </p>
@@ -201,49 +203,55 @@ const OWN = Object.values(DISCOVERY_KEYS) as string[];
 /** True when the address asks for the funnel (a period or a run): the section then opens. */
 export const discoveryRequested = (raw: Raw) => OWN.some((k) => first(raw[k]));
 
-export type DiscoverySectionData = { period: DiscoveryPeriod; dashboard: Awaited<ReturnType<typeof discoveryDashboard>> };
+export type DiscoverySectionData = { period: DiscoveryPeriodChoice; scope: DiscoveryScope; dashboard: Awaited<ReturnType<typeof discoveryDashboard>> };
 
-/** The funnel for the address's period and run (`ddays`, `drun`). */
-export async function loadDiscoverySection(raw: Raw): Promise<DiscoverySectionData> {
-  const days = first(raw[DISCOVERY_KEYS.days]);
+/**
+ * The funnel for the page's one period (`dperiod`, `dfrom`, `dto`) and run (`drun`). The Discovery page passes the
+ * period and scope it shares with Discovery activity, so "Latest 10" reads exactly the runs that section lists.
+ */
+export async function loadDiscoverySection(raw: Raw, opts: { now?: Date; timeZone?: string; period?: DiscoveryPeriodChoice; scope?: DiscoveryScope } = {}): Promise<DiscoverySectionData> {
+  const now = opts.now ?? new Date();
   const run = first(raw[DISCOVERY_KEYS.run]);
-  const period: DiscoveryPeriod = days && days in DISCOVERY_PERIODS ? (days as DiscoveryPeriod) : "7";
+  const period = opts.period ?? parseDiscoveryPeriod({ period: first(raw[DISCOVERY_KEYS.period]), from: first(raw[DISCOVERY_KEYS.from]), to: first(raw[DISCOVERY_KEYS.to]) }, now, opts.timeZone ?? "UTC");
+  const scope = opts.scope ?? (await resolveDiscoveryScope(period, now));
   const runId = run && RUN_ID.test(run) ? run : null;
-  return { period, dashboard: await discoveryDashboard({ days: Number(period), runId }) };
+  return { period, scope, dashboard: await discoveryDashboard({ from: scope.from, to: scope.to, runIds: scope.runIds, runId, now }) };
 }
 
 /**
  * Editorial → Calendar → Discovery funnel (D-304, folded into the Calendar page by D-314; was /admin/calendar/discovery):
  * where every candidate of each topic discovery run went, from the raw topics the sources returned to the calendar, and
- * which stages of the discovery architecture run today. Discovery Activity above it gives the run-by-run reasons.
+ * which stages of the discovery architecture run today. Discovery Activity above it gives the run-by-run reasons; both
+ * follow the page's one period (DiscoveryPeriodFilter).
  */
 export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoverySectionData; raw: Raw; timeZone: string }) {
-  const { period, dashboard: d } = data;
-  const keep = keepOf(raw, OWN);
-  const periodLabel = DISCOVERY_PERIODS[period];
+  const { period, scope, dashboard: d } = data;
+  const keep = keepOf(raw, [DISCOVERY_KEYS.run, DISCOVERY_KEYS.all]);
+  const latest = scope.latest !== null;
+  const periodLabel = period.label;
+  const runsWord = (k: number) => `${n(k)} ${k === 1 ? "run" : "runs"} that asked a source`;
   return (
     <section id="discovery" aria-labelledby="discovery-h" className="mb-6 scroll-mt-24">
       <h2 id="discovery-h" className="text-base font-semibold text-fg">
         Discovery funnel{" "}
         <span className="text-sm font-normal text-fg-muted">
-          ({periodLabel.toLowerCase()}: {n(d.runs.length)} {d.runs.length === 1 ? "run" : "runs"}, {n(d.total.created)} new {d.total.created === 1 ? "topic" : "topics"}, {n(d.backlogNow)} valid waiting)
+          ({periodLabel}: {runsWord(d.runs.length)}, {n(d.total.created)} new {d.total.created === 1 ? "topic" : "topics"}, {n(d.backlogNow)} valid waiting)
         </span>
       </h2>
-      <p className="mt-1 text-sm text-fg-muted">Where every topic each discovery run found went: duplicates, topics seen before or already covered, new topics, and what validation and scheduling did with them.</p>
+      <p className="mt-1 text-sm text-fg-muted">
+        Where every topic each discovery run found went: duplicates, topics seen before or already covered, new topics, and what validation and scheduling did with them.
+        {latest ? ` It covers the same ${n(scope.latest ?? 0)} newest runs as Discovery activity; a run where no source was due has no funnel.` : " A run where no source was due has no funnel."}
+      </p>
       <div className="mb-6 mt-3 flex flex-wrap items-center gap-2 text-sm">
-        {(Object.keys(DISCOVERY_PERIODS) as DiscoveryPeriod[]).map((p) => (
-          <Link key={p} href={runHref(keep, p, null)} aria-current={p === period ? "page" : undefined} className={`rounded-full border px-3 py-1 ${p === period ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
-            {DISCOVERY_PERIODS[p]}
-          </Link>
-        ))}
-        <span className="ml-auto text-fg-subtle">
+        <span className="text-fg-subtle">
           Settings: <Link className="underline" href={calendarSettingsHref("topic-discovery")}>Discovery</Link> · <Link className="underline" href={calendarSettingsHref("topic-validation")}>Validation</Link> ·{" "}
           <Link className="underline" href={calendarSettingsHref("topic-ranking")}>Ranking</Link>
         </span>
       </div>
+      {d.truncated && <p className="mb-3 text-sm text-fg-subtle">Only the newest 200 runs of this period that asked a source are counted.</p>}
 
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Raw topics discovered" value={n(d.total.raw)} hint={`${n(d.runs.length)} ${d.runs.length === 1 ? "run" : "runs"}, ${periodLabel.toLowerCase()}${d.legacyRuns ? ` (${n(d.legacyRuns)} from before the funnel was recorded)` : ""}`} />
+            <Stat label="Raw topics discovered" value={n(d.total.raw)} hint={`${runsWord(d.runs.length)}${d.legacyRuns ? ` (${n(d.legacyRuns)} from before the funnel was recorded)` : ""}`} />
             <Stat label="New topics" value={n(d.total.created)} hint={d.total.raw ? `${pct(d.total.created, d.total.raw)} of raw` : undefined} />
             <Stat label="Valid topics" value={n(d.valid)} hint={`${n(d.outcomes.scheduled)} scheduled`} />
             <Stat label="Remaining valid backlog" value={n(d.backlogNow)} hint="Valid topics waiting for a calendar slot now, from any run" />
@@ -253,7 +261,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
             <Card>
               <h3 className="mb-1 text-base font-semibold text-fg">Before validation</h3>
               <p className="mb-4 text-sm text-fg-muted">{periodLabel}: each raw candidate ends in one step.</p>
-              <FunnelBars f={d.total} label={periodLabel} />
+              <FunnelBars f={d.total} label={latest ? "These runs" : "This period"} />
             </Card>
             <Card>
               <h3 className="mb-1 text-base font-semibold text-fg">After validation</h3>
@@ -284,7 +292,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
                     </>
                   )}
                   {" · "}
-                  <Link className="underline" href={runHref(keep, period, null)}>close</Link>
+                  <Link className="underline" href={runHref(keep, null)}>close</Link>
                 </span>
               </div>
               {d.selected.error && <p className="mb-3 text-sm text-danger [overflow-wrap:anywhere]">{d.selected.error}</p>}
@@ -322,9 +330,9 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
 
           <section className="mb-6" aria-labelledby="runs-h">
             <h3 id="runs-h" className="mb-3 text-base font-semibold text-fg">
-              Runs <span className="text-sm font-normal text-fg-muted">({periodLabel.toLowerCase()}; open one for its funnel and reasons)</span>
+              Runs <span className="text-sm font-normal text-fg-muted">({periodLabel}; open one for its funnel and reasons)</span>
             </h3>
-            <RunsTable runs={d.runs} period={period} tz={tz} keep={keep} showAll={first(raw[DISCOVERY_KEYS.all]) === "1"} />
+            <RunsTable runs={d.runs} tz={tz} keep={keep} showAll={latest || first(raw[DISCOVERY_KEYS.all]) === "1"} />
           </section>
 
           <Card>

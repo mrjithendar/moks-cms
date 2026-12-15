@@ -16,7 +16,7 @@ type SP = Record<string, string | undefined>;
 
 /**
  * Editorial → Calendar → Planner (D-315): the week or month of scheduled articles (D-306), on a page of its own. Drag an
- * item to another day to move it; an item opens its row on the Calendar list.
+ * item to another day (or use its Move button) to move it; an item opens its row on the Calendar list.
  */
 export default async function PlannerPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -50,7 +50,7 @@ export default async function PlannerPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <AdminHeader title="Planner" description="Scheduled articles by week or month. Drag one to another day to move it." breadcrumbs={[{ href: "/admin/calendar", label: "Calendar" }]} />
+      <AdminHeader title="Planner" description="Dated articles by week or month. Drag one to another day, or use its Move button, to change its date; + on a day adds a topic." breadcrumbs={[{ href: "/admin/calendar", label: "Calendar" }]} />
       <WeeklyPlanner view={view} days={range.days} items={items} title={range.title} query="" prev={range.prev} next={range.next} today={today} timeZone={tz} rules={rulesText} connection={<ConnectedCalendarSummary connection={connection} />} />
       {/* "+" on a day opens this panel with that date. */}
       <details id="add-item" className="mb-8 rounded-xl border border-line bg-surface p-4 shadow-sm">

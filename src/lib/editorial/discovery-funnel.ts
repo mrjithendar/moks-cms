@@ -112,9 +112,6 @@ export function runOf(j: JobRow, topics: FunnelTopic[]): FunnelRun {
   };
 }
 
-export const DISCOVERY_PERIODS = { "1": "Last 24 hours", "7": "Last 7 days", "30": "Last 30 days" } as const;
-export type DiscoveryPeriod = keyof typeof DISCOVERY_PERIODS;
-
 export type DiscoveryDashboard = {
   runs: FunnelRun[];
   /** The period's funnel, summed over the runs that recorded one. */
@@ -129,18 +126,42 @@ export type DiscoveryDashboard = {
   sourceStates: Record<string, { lastStatus: string | null; lastFound: number | null; lastAttemptAt: string | null; lastError: string | null }>;
   /** The run picked with ?run=, with its own reasons and discovery's own drops. */
   selected: (FunnelRun & { reasons: ReasonGroup[] }) | null;
+  /** True when the period had more runs with a funnel record than are read (the newest 200 are). */
+  truncated: boolean;
 };
 
-/** The dashboard: the period's runs (newest first, at most 200), their funnels and where their topics went. */
-export async function discoveryDashboard(opts: { days?: number; runId?: string | null; now?: Date } = {}, db?: Db): Promise<DiscoveryDashboard> {
+/** Runs with a funnel record read for one period, newest first. */
+const MAX_FUNNEL_RUNS = 200;
+
+/**
+ * The dashboard: the period's runs (newest first, at most 200), their funnels and where their topics went. The period
+ * is `from` to `to` (or the last `days` days, 7 by default); with `runIds` it is exactly those runs, whatever their
+ * date (the Discovery page's "Latest 10").
+ */
+export async function discoveryDashboard(
+  opts: { days?: number; from?: Date; to?: Date; runIds?: string[] | null; runId?: string | null; now?: Date } = {},
+  db?: Db,
+): Promise<DiscoveryDashboard> {
   db ??= await getDb();
   const now = opts.now ?? new Date();
-  const since = new Date(now.getTime() - (opts.days ?? 7) * 86_400_000).toISOString();
-  const jobs = rowsOf<JobRow>(
-    await db.execute(sql`
-      select started_at, status, trigger, error, correlation_id, detail from seo_sync_jobs
-      where job_type = 'editorial_discovery' and started_at >= ${since}::timestamptz order by started_at desc limit 200`),
-  );
+  const since = (opts.from ?? new Date(now.getTime() - (opts.days ?? 7) * 86_400_000)).toISOString();
+  // With runIds the runs themselves are the period (their sync records start a moment after the runs do).
+  const scope = opts.runIds
+    ? sql`and correlation_id = any(${`{${opts.runIds.map((r) => `"${r.replace(/["\\]/g, "")}"`).join(",")}}`}::text[])`
+    : opts.to
+      ? sql`and started_at >= ${since}::timestamptz and started_at < ${opts.to.toISOString()}::timestamptz`
+      : sql`and started_at >= ${since}::timestamptz`;
+  const read =
+    opts.runIds && !opts.runIds.length
+      ? []
+      : rowsOf<JobRow>(
+          await db.execute(sql`
+            select started_at, status, trigger, error, correlation_id, detail from seo_sync_jobs
+            where job_type = 'editorial_discovery' ${scope}
+            order by started_at desc limit ${MAX_FUNNEL_RUNS + 1}`),
+        );
+  const truncated = read.length > MAX_FUNNEL_RUNS;
+  const jobs = read.slice(0, MAX_FUNNEL_RUNS);
   let selectedJob: JobRow | undefined;
   if (opts.runId) {
     selectedJob = jobs.find((j) => j.correlation_id === opts.runId);
@@ -170,5 +191,6 @@ export async function discoveryDashboard(opts: { days?: number; runId?: string |
     backlogNow: Number(rowsOf<{ n: number }>(backlog)[0]?.n ?? 0),
     sourceStates: Object.fromEntries([...states.values()].map((s) => [s.source, { lastStatus: s.last_status, lastFound: s.last_found, lastAttemptAt: s.last_attempt_at ? iso(s.last_attempt_at) : null, lastError: s.last_error }])),
     selected,
+    truncated,
   };
 }

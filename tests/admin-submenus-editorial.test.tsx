@@ -29,6 +29,7 @@ const { arrangeMenu, currentOf, MENU_HOMES, MENU_PLACES } = await import("@/lib/
 const areas = await import("@/lib/settings-areas");
 const es = await import("@/lib/editorial-settings");
 const { generateTabTarget } = await import("@/lib/media-gen/legacy-generate-addresses");
+const { MEDIA_HISTORY_VIEWS, mediaHistoryHref, PAGES_TRASH_HREF, POST_VIEWS, postsViewHref } = await import("@/lib/admin-views");
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f: string) => readFileSync(path.join(ROOT, f), "utf8");
@@ -37,12 +38,15 @@ const read = (f: string) => readFileSync(path.join(ROOT, f), "utf8");
 const EDITORIAL: NavItem[] = [
   { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
+  ...POST_VIEWS.map(([status, label]) => ({ href: postsViewHref(status), label: `Posts: ${label}`, section: "Editorial" })),
   { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
   { href: "/admin/pages", label: "Pages", section: "Editorial" },
+  { href: PAGES_TRASH_HREF, label: "Pages: Trash", section: "Editorial" },
   { href: "/admin/media", label: "Media", section: "Editorial" },
   { href: "/admin/media/alt-text", label: "Alt text suggestions", section: "Editorial" },
   { href: "/admin/media/generate", label: "Generate media", section: "Editorial" },
-  { href: "/admin/media/generate/history", label: "Media generation history", section: "Editorial" },
+  { href: "/admin/media/generate/history", label: "Media history", section: "Editorial" },
+  ...MEDIA_HISTORY_VIEWS.map(([kind, label]) => ({ href: mediaHistoryHref(kind), label: `Media history: ${label}`, section: "Editorial" })),
   { href: "/admin/categories", label: "Categories", section: "Editorial" },
   { href: "/admin/tags", label: "Tags", section: "Editorial" },
   { href: "/admin/comments", label: "Comments", section: "Editorial" },
@@ -54,55 +58,85 @@ const EDITORIAL: NavItem[] = [
   { href: "/admin/calendar/settings/publishing", label: "Publishing settings", section: "Editorial" },
   { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
   { href: "/admin/content/topics", label: "Topic categories", section: "Editorial" },
-  { href: "/admin/content/profiles", label: "Writing & image profiles", section: "Editorial" },
+  { href: "/admin/content/profiles?kind=writing", label: "Writing profiles", section: "Editorial" },
+  { href: "/admin/content/profiles?kind=image", label: "Image profiles", section: "Editorial" },
 ];
-const RECORDS = ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"];
+const RECORDS = ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles?kind=writing", "/admin/content/profiles?kind=image"];
 
 describe("Editorial sub-items (D-319)", () => {
-  it("draws Bulk SEO under Posts, three Media pages under Media, and six pages under Editorial settings, in order", () => {
+  it("draws Posts' statuses and Bulk SEO under Posts, three Media pages under Media, and seven pages under Settings, in order (D-319, D-322)", () => {
     const under = (parent: string) => MENU_PLACES.filter(([, p]) => p.parent === parent).map(([href, p]) => [href, p.title]);
-    expect(under("/admin/posts")).toEqual([["/admin/posts/seo", "Bulk SEO"]]);
+    expect(under("/admin/posts")).toEqual([
+      ["/admin/posts?status=published", "Published"],
+      ["/admin/posts?status=draft", "Drafts"],
+      ["/admin/posts?status=all", "All"],
+      ["/admin/posts?status=review", "In review"],
+      ["/admin/posts?status=scheduled", "Scheduled"],
+      ["/admin/posts?status=archived", "Archived"],
+      ["/admin/posts?status=trash", "Trash"],
+      ["/admin/posts/seo", "Bulk SEO"],
+    ]);
+    expect(under("/admin/pages")).toEqual([["/admin/pages?view=trash", "Trash"]]);
     expect(under("/admin/media")).toEqual([
       ["/admin/media/alt-text", "Alt text review"],
       ["/admin/media/generate", "Generate"],
-      ["/admin/media/generate/history", "Generation history"],
+      ["/admin/media/generate/history", "History"],
+    ]);
+    expect(under("/admin/media/generate/history")).toEqual([
+      ["/admin/media/generate/history?kind=image", "Images"],
+      ["/admin/media/generate/history?kind=video", "Videos"],
     ]);
     expect(under("/admin/calendar/settings")).toEqual([
       ["/admin/calendar/settings/discovery", "Discovery"],
       ["/admin/calendar/settings/writing", "Writing"],
       ["/admin/calendar/settings/publishing", "Publishing"],
-      ["/admin/content/sources", "Content sources"],
-      ["/admin/content/topics", "Topic categories"],
-      ["/admin/content/profiles", "Writing & image profiles"],
+      ["/admin/content/sources", "Sources"],
+      ["/admin/content/topics", "Categories"],
+      ["/admin/content/profiles?kind=writing", "Writing profiles"],
+      ["/admin/content/profiles?kind=image", "Image profiles"],
     ]);
-    // Pages, Categories, Tags, Comments, Messages and Bookings keep no sub-items; Content sources is no longer top-level.
-    for (const href of ["/admin/pages", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/messages", "/admin/bookings"]) expect(under(href), href).toEqual([]);
+    // Comments, Messages and Bookings list their views (D-322); Categories and Tags keep no sub-items.
+    expect(under("/admin/comments").map(([, t]) => t)).toEqual(["Pending", "Reported", "Approved", "Hidden", "Removed", "All", "Discussions"]);
+    expect(under("/admin/messages").map(([, t]) => t)).toEqual(["All", "New", "Read", "Archived", "Enquiries"]);
+    expect(under("/admin/bookings").map(([, t]) => t)).toEqual(["Upcoming", "Past", "Cancelled", "All"]);
+    for (const href of ["/admin/categories", "/admin/tags"]) expect(under(href), href).toEqual([]);
     expect(MENU_PLACES.find(([href]) => href === "/admin/content/sources")![1].parent).toBe("/admin/calendar/settings");
   });
 
   it("is the Editorial group as an admin with the SEO agent sees it", () => {
     const editorial = arrangeMenu(EDITORIAL).groups.find((g) => g.id === "editorial")!;
-    expect(editorial.items.map((i) => (i.parent ? `  ${i.title}` : i.title))).toEqual([
+    expect(editorial.items.map((i) => `${"  ".repeat(i.depth ?? (i.parent ? 1 : 0))}${i.title}`)).toEqual([
       "Calendar",
       "Posts",
+      "  Published",
+      "  Drafts",
+      "  All",
+      "  In review",
+      "  Scheduled",
+      "  Archived",
+      "  Trash",
       "  Bulk SEO",
       "Pages",
+      "  Trash",
       "Media",
       "  Alt text review",
       "  Generate",
-      "  Generation history",
+      "  History",
+      "    Images",
+      "    Videos",
       "Categories",
       "Tags",
       "Comments",
       "Messages",
       "Bookings",
-      "Editorial settings",
+      "Settings",
       "  Discovery",
       "  Writing",
       "  Publishing",
-      "  Content sources",
-      "  Topic categories",
-      "  Writing & image profiles",
+      "  Sources",
+      "  Categories",
+      "  Writing profiles",
+      "  Image profiles",
     ]);
   });
 
@@ -110,9 +144,9 @@ describe("Editorial sub-items (D-319)", () => {
     const layout = read("src/app/admin/layout.tsx");
     // The record pages are listed only inside the `seoAgent ?` block (their layout's ModuleGate shows the set-up notice).
     const agentBlock = layout.match(/\.\.\.\(seoAgent\s*\?\s*\[([\s\S]*?)\]\s*: \[\]\)/)?.[1] ?? "";
-    for (const href of RECORDS) {
-      expect(agentBlock, href).toContain(`href: "${href}"`);
-      expect(layout.split(`href: "${href}"`)).toHaveLength(2);
+    for (const ref of ['href: "/admin/content/sources"', 'href: "/admin/content/topics"', 'href: profilesHref("writing")', 'href: profilesHref("image")']) {
+      expect(agentBlock, ref).toContain(ref);
+      expect(layout.split(ref)).toHaveLength(2);
     }
     // Outside every `isAdmin ?` block: the pages an author may open (Generate, Alt text and Bulk SEO check admin or author).
     const forAuthors = [...layout.replace(/\.\.\.\(isAdmin\s*\?[\s\S]*?: \[\]\)/g, "").matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]);
@@ -123,11 +157,11 @@ describe("Editorial sub-items (D-319)", () => {
     const withoutAgent = arrangeMenu(EDITORIAL.filter((i) => !RECORDS.includes(i.href))).groups[0]!;
     expect(withoutAgent.items.filter((i) => i.parent === "/admin/calendar/settings").map((i) => i.title)).toEqual(["Discovery", "Writing", "Publishing"]);
     const author = arrangeMenu(EDITORIAL.filter((i) => !i.href.startsWith("/admin/calendar") && !RECORDS.includes(i.href) && !["/admin/messages", "/admin/bookings"].includes(i.href))).groups[0]!;
-    expect(author.items.filter((i) => i.parent).map((i) => [i.title, i.parent])).toEqual([
+    expect(author.items.filter((i) => i.parent && !i.href.includes("?")).map((i) => [i.title, i.parent])).toEqual([
       ["Bulk SEO", "/admin/posts"],
       ["Alt text review", "/admin/media"],
       ["Generate", "/admin/media"],
-      ["Generation history", "/admin/media"],
+      ["History", "/admin/media"],
     ]);
   });
 
@@ -143,9 +177,11 @@ describe("Editorial sub-items (D-319)", () => {
     expect(cur("/admin/calendar/settings", "group=content")).toBe("/admin/calendar/settings");
     expect(cur("/admin/calendar/discovery")).toBe("/admin/calendar"); // the Calendar's Discovery is not this list's (D-315)
     for (const href of RECORDS) {
-      expect(cur(href), href).toBe(href);
-      expect(cur(`${href}/abc`), href).toBe(href);
+      const [p, q = ""] = href.split("?");
+      expect(cur(p!, q), href).toBe(href);
+      if (!q) expect(cur(`${href}/abc`), href).toBe(href);
     }
+    // The profiles' two entries are one page with `kind` (D-322); the plain address redirects to the writing profiles.
     // Entries now: no MENU_HOMES line; someone without the entry (the agent not set up) gets Editorial settings.
     expect(MENU_HOMES.some(([p]) => RECORDS.includes(p))).toBe(false);
     const noRecords = EDITORIAL.filter((i) => !RECORDS.includes(i.href));

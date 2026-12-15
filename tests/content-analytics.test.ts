@@ -75,10 +75,13 @@ describe("content profiles & playground (crew-jobs plan PR 5)", () => {
     const { default: ProfilesPage } = await import("@/app/admin/(growth)/content/profiles/page");
     await svc.createJob(admin, { name: "Daily news" });
     await svc.createJob(admin, { name: "Weekly article", config: { output: "article" } });
-    const html = renderToStaticMarkup(await ProfilesPage());
-    // One list per kind, under writing profiles and under image profiles (D-166: they were two tabs).
+    // D-322: the writing and the image profiles are two menu entries, each this page with `kind`.
+    const html = renderToStaticMarkup(await ProfilesPage({ searchParams: Promise.resolve({ kind: "writing" }) }));
     expect(html).toContain("Which content flows write with each writing profile");
-    expect(html).toContain("Which content flows write with each image profile");
+    expect(html).not.toContain("Which content flows write with each image profile");
+    const images = renderToStaticMarkup(await ProfilesPage({ searchParams: Promise.resolve({ kind: "image" }) }));
+    expect(images).toContain("Which content flows write with each image profile");
+    expect(images).not.toContain("Which content flows write with each writing profile");
     expect(html).toContain("news-default</code><span class=\"text-fg-muted\"> · Daily news (news stories), Weekly article (blog articles)");
     expect(html).toContain("Weekly article (writes blog articles)</option>");
   });
