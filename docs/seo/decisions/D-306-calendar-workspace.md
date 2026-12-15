@@ -26,7 +26,7 @@
 - **Addresses.** `?open=c:<id>` replaces `#item-<id>` (alerts, the post files, Topics, This week, the ranking card);
   an old `#item-<id>` link and the old filters (`phase`, `draft=ready`, `due=past`) still open the same items.
   `?keyword=` still opens Add Topic with the keyword.
-- **Left for other phases.** Phase 5's Discovery Activity mounts where the page's comment says (between Needs
-  Attention and the planner). The other calendar views (Topics, Pipeline, Results, the review queue, Promotion) are
+- **Discovery Activity.** Phase 5's section (D-309) sits between Needs Attention and the planner and reads only its
+  own query keys, so the planner's and the list's filters are kept. The other calendar views (Topics, Pipeline, Results, the review queue, Promotion) are
   unchanged and still in the view picker; folding them in and their redirects are later phases.
 - **No** migration, setting or deployment change.

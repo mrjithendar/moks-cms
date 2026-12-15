@@ -44,6 +44,7 @@ import {
   type WorkspaceRow,
 } from "@/lib/editorial/workspace";
 import { addLocalDays } from "@/lib/editorial/zoned";
+import { DiscoveryActivityView, loadDiscoveryActivity } from "@/components/editorial/DiscoveryActivity";
 
 export const metadata = { title: "Editorial Calendar" };
 
@@ -119,6 +120,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // The open row's details: loaded only for that one row.
   const openTarget = (open && page.rows.find((r) => r.key === open)) || openRow;
   const details = openTarget ? await loadRecordDetails(openTarget) : null;
+  const activity = await loadDiscoveryActivity(raw);
 
   // Addresses: the list's filters, the planner's week and view, and the open row are kept apart so each control
   // changes only its own part.
@@ -248,11 +250,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />
 
-      {/*
-        Discovery Activity (spec phase 5) mounts here, between Needs Attention and the planner:
-          <DiscoveryActivity query={raw} basePath="/admin/calendar" timeZone={tz} />
-        It reads only its own query keys (activity, activityFrom, activityTo); the planner's and the list's are kept.
-      */}
+      <DiscoveryActivityView data={activity} query={raw} basePath="/admin/calendar" timeZone={tz} />
 
       <WeeklyPlanner view={view} days={range.days} items={plannerList} title={range.title} query={plannerBase} prev={range.prev} next={range.next} today={today} timeZone={tz} rules={rulesText} connection={<ConnectedCalendarSummary connection={connection} />} />
 

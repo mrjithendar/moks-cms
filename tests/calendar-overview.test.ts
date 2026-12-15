@@ -92,7 +92,7 @@ describe("Needs attention (D-212)", () => {
 });
 
 describe("the top of Editorial → Calendar (D-306)", () => {
-  it("draws the header actions, the counts as one line of filter links, Needs Attention, the planner and the list, in that order", async () => {
+  it("draws the header actions, the counts as one line of filter links, Needs Attention, Discovery activity, the planner and the list, in that order", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
@@ -130,7 +130,8 @@ describe("the top of Editorial → Calendar (D-306)", () => {
     expect(planner).toContain("No calendar is connected");
 
     expect(at('aria-label="Filter by status"')).toBeLessThan(at('id="attention-h"'));
-    expect(at('id="attention-h"')).toBeLessThan(at('id="planner"'));
+    expect(at('id="attention-h"')).toBeLessThan(at('id="discovery-activity"'));
+    expect(at('id="discovery-activity"')).toBeLessThan(at('id="planner"'));
     expect(at('id="planner"')).toBeLessThan(at('aria-label="Filter the list"'));
     expect(html).toContain('id="add-item"');
   });
