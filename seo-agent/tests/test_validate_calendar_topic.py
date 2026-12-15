@@ -127,6 +127,33 @@ def test_scores_are_clamped_and_nothing_is_invented() -> None:
     assert out["score"] is None and out["improvedTitle"] == "" and out["evidence"] == []
 
 
+def test_phase05_assessment_category_and_intent_are_sent_apart_from_scores() -> None:
+    # D-343: the four new judgements go in `assessment`, not `scores` (an older web app takes only eight score keys).
+    d = {
+        "topic_id": A,
+        "verdict": "valid",
+        "scores": {"relevance": 0.9, "technical_relevance": 0.8, "practical_value": 1.4, "source_availability": 0.2, "evidence_potential": None},
+        "suggested_category": "Kubernetes",
+        "search_intent_type": "Informational",
+    }
+    out = decide(claimed(A, "x"), d, StrategistRun("completed", [d]))
+    assert out["scores"] == {"relevance": 0.9}
+    assert out["assessment"] == {"technical_relevance": 0.8, "practical_value": 1.0, "source_availability": 0.2}
+    assert out["suggestedCategory"] == "kubernetes" and out["searchIntent"] == "informational"
+    odd = {"topic_id": A, "verdict": "valid", "suggested_category": "Not a slug!", "search_intent_type": "curious"}
+    out2 = decide(claimed(A, "x"), odd, StrategistRun("completed", [odd]))
+    assert out2["suggestedCategory"] == "" and out2["searchIntent"] == "" and out2["assessment"] == {}
+
+
+def test_phase05_strategist_schema_keeps_the_new_scores_and_drops_an_unknown_intent() -> None:
+    from app.agents import schemas as sch
+
+    d = sch.TopicDecision.model_validate({"topic_id": A, "verdict": "valid", "scores": {"technical_relevance": 2, "source_availability": 0.3}, "search_intent_type": "Commercial", "suggested_category": "ai-agents"})
+    assert d.scores.technical_relevance == 1.0 and d.scores.source_availability == 0.3 and d.scores.practical_value is None
+    assert d.search_intent_type == "commercial" and d.suggested_category == "ai-agents"
+    assert sch.TopicDecision.model_validate({"search_intent_type": "maybe"}).search_intent_type == ""
+
+
 def test_the_strategist_sees_the_overlap_evidence_without_the_signal_history() -> None:
     c = candidate_of(claimed(A, "Kubernetes 1.36"), {"overlaps": [{"path": "/blog/k8s-135", "flagged": True}], "site_articles": [{"path": "/blog/a"}]})
     assert c["id"] == A and c["source_url"] == "https://kubernetes.io/blog/x" and c["source"] == "news"

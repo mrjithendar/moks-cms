@@ -13,12 +13,17 @@ import { json, parse, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
+/** D-343: the shortest reason a person can give for overriding a validation decision. */
+const MIN_DECISION_REASON = 5;
+
 /**
  * POST /api/admin/editorial/topics/{id} — a person's decision on a topic (D-178):
  * - `validate`: validate_calendar_topic_flow validates it now (whatever its verdict so far); nothing is scheduled;
  * - `schedule`: schedule_topic_flow ranks it and gives it a calendar date (a valid topic only);
- * - `override` (Add anyway, with an optional reason): it counts as valid, then as `schedule`;
- * - `reject` (with an optional reason) / `restore` (back to new, validated again);
+ * - `override` (Add anyway) with a reason: it counts as valid, then as `schedule`;
+ * - `reject` with a reason / `restore` (back to new, validated again; a reason is optional);
+ *   D-343: overriding validation either way needs the reason (MIN_DECISION_REASON characters); it is kept on the topic
+ *   (validation.editorDecision, with what validation had decided) and in the audit log;
  * - `edit` (D-196, Topics → Edit: `title`, `description`, `then`): a person rewrites a topic not on the calendar, then
  *   `validate` (back to new and validated now; valid → scheduled and drafted at once), `valid` (Mark valid: as
  *   `override`, so it is scheduled and drafted now) or `save` (only the words).
@@ -91,6 +96,8 @@ export const POST = seoRoute<{ id: string }>("topic-decide", { mutating: true, r
       if (!back.returned.length) throw new SeoApiError(back.skipped[0]?.reason ?? "This topic cannot be validated now.", 409, "conflict");
     }
   }
+  if ((b.action === "override" || b.action === "reject") && b.reason.length < MIN_DECISION_REASON)
+    throw new SeoApiError(`Say why (at least ${MIN_DECISION_REASON} characters): the reason is kept on the topic and in the audit log.`, 400, "reason_required");
   if (action === "validate") return start("validate_calendar_topic_flow", { candidate_ids: [id], actor: ctx.actor.label }, "topic.validate");
   if (action === "override") await vouchForTopic(id, b.reason || (b.action === "edit" ? "edited and marked valid" : ""), { id: ctx.actor.id, label: ctx.actor.label });
   if (action === "schedule" || action === "override") {

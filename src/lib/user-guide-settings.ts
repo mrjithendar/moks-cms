@@ -399,12 +399,13 @@ const INTEGRATIONS: SettingsGroup[] = [
     href: settingsHref("topic-ranking"),
     rows: [
       r("How topics are ranked", "Fixed weights: SEO opportunity 25 %, trending potential 20 %, audience relevance 20 %, freshness 15 %, search intent 10 %, editorial priority 10 %. Measurements are scaled against the batch; freshness halves every 24 hours for news and every 14 days for evergreen topics; a topic that repeats a calendar entry, a recent article or a better-ranked topic scores less. A factor without data counts as 0 and is named in the topic's explanation."),
-      r("Categories", "Allowed categories (none: any) and a priority per category (0–100): the editorial priority factor.", "any; no priorities"),
+      r("Opportunity score", "D-343. Validation scores every topic on seven factors and shows the breakdown in its details: Search demand 20 %, Topical relevance 20 %, Content gap 20 %, Ranking opportunity 15 %, Trending signals 10 %, Business value 10 %, Original evidence potential 5 % (whole percentages that add up to 100; Use the defaults puts these back). Each factor is measured (search volume, Search Console, discovery signals, your category priority) or judged by the Editorial Strategist, and says which. A factor without data is left out and its weight not counted, so a topic without search history is never scored as 0; the score says how much of the weight had data. Changing a weight re-scores every topic at once. Schedule topics still ranks with the fixed weights above.", "20/20/20/15/10/10/5"),
+      r("Categories", "Allowed categories (none: any) and a priority per category (0–100): the editorial priority factor, and the opportunity score's business value.", "any; no priorities"),
       r("At most per run", "Cap on topics scheduled per run; never more than five.", "empty (five)"),
       r("All valid topics", "D-189. No per-run cap: every valid topic in an allowed category is scheduled, best first. Publishing and scheduling still apply (publishing times, per day, per week, minimum gap, preparation lead), so it means all that fit a slot in the next 90 days; the rest stay valid for a later run. Each scheduled topic is researched and drafted straight away (or at its preparation time).", "off"),
       r("Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job; its budget and per-run limit apply.", "off"),
       r("Spread categories", "A publication slot avoids a day that already has a topic of the same category, when another day fits.", "off"),
-      r("Schedule, Reject", "Per valid topic in the list: Schedule ranks it and gives it a calendar date now; Reject keeps it out."),
+      r("Schedule, Reject", "Per valid topic in the list: Schedule ranks it and gives it a calendar date now; Reject keeps it out, with your reason (D-343: kept on the topic and in the audit log)."),
     ],
   },
   {
@@ -418,7 +419,8 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Minimum Search Console impressions (28 days)", "Your site's impressions for the topic's queries. A topic passes when it meets either minimum you set.", "empty (not checked)"),
       r("Minimum monthly search volume", "From the keyword lookups (Topic ranking → Look up search volume).", "empty (not checked)"),
       r("When a topic has no demand data", "Only when a minimum is set: let it through, or reject it.", "let it through"),
-      r("Add anyway", "Editorial → Calendar, in the row details of an invalid, held, failed, rejected or routed topic: counts it as valid (recorded with your name and reason) and schedules it."),
+      r("Add anyway, Reject", "Editorial → Calendar, in the row details. Add anyway (an invalid, held, failed, rejected or routed topic) counts it as valid and schedules it; Reject keeps a topic out. Both need your reason (at least five characters): it is kept on the topic with what validation had decided, and in the audit log (D-343)."),
+      r("Outcomes and checks", "D-343. Every validated topic has one of seven outcomes: New, Valid, Invalid, Held for review, Failed, Merged with existing topic (it repeats an older valid topic, whose sources it joins) and Existing article refresh recommended (routed to Content audit or Technical SEO). Its details show the topic record (original and improved title, primary and secondary keywords, category, search intent, audience, angle, content type) and twelve checks: website niche, target audience, search intent, existing articles, duplicate topics, keyword cannibalization, search demand, content freshness, technical relevance, originality potential, trustworthy sources and practical value. A check without data says so. A valid topic with too few trustworthy sources is held for review. An emerging topic (first seen in the last 30 days by X or news) is never rejected only because it has no demand data yet."),
     ],
   },
   {

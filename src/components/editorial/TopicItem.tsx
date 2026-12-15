@@ -1,7 +1,9 @@
 import Link from "@/components/admin/AdminLink";
 import { PILL_TONES } from "@/components/admin/ui";
 import { TopicEditor } from "@/components/editorial/TopicEditor";
-import { TopicDelete, TopicRegenerate, TopicSchedule } from "@/components/editorial/TopicRowActions";
+import { TopicAssessment } from "@/components/editorial/TopicAssessment";
+import { TopicDecision, TopicDelete, TopicRegenerate, TopicSchedule } from "@/components/editorial/TopicRowActions";
+import { topicAssessmentOf } from "@/lib/editorial/opportunity";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { linkedValidatable } from "@/lib/editorial/calendar-topics";
@@ -32,9 +34,12 @@ export function TopicItem({ t, tz, today, categories, selectable = true }: { t: 
   const cal = t.calendar && t.calendar.status !== "dropped" ? t.calendar : null;
   const editable = t.status === "new" || t.status === "rejected" || t.status === "routed";
   const keyword = t.keywords[0] ?? "";
+  // D-343: scored with the owner's current weights by readTopics; the defaults when a caller built the row itself.
+  const assessment = t.assessment ?? topicAssessmentOf(t);
   const facts = [
     t.validationScore !== null ? `validation ${Math.round(t.validationScore * 100)}%` : null,
     t.score !== null ? `rank score ${Math.round(t.score * 100)}%` : null,
+    assessment.opportunity?.score != null ? `opportunity ${Math.round(assessment.opportunity.score * 100)}%` : null,
     keyword ? `keyword “${keyword}”` : null,
     cal?.category ?? t.category,
     `seen ${t.seenCount}×`,
@@ -106,10 +111,10 @@ export function TopicItem({ t, tz, today, categories, selectable = true }: { t: 
           {linkedValidatable(t) && (
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label="Validate" variant="secondary" confirm="This topic went on the calendar without being validated. Take it off the calendar and have the Editorial Strategist validate it now? Valid, it comes back on its date (or the next free slot) and is drafted." followHref />
           )}
-          {t.status === "new" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />}
+          {t.status === "new" && <TopicDecision id={t.id} action="reject" />}
           {(t.status === "rejected" || t.status === "routed" || t.stage === "removed") && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}
           {(t.status === "routed" || t.status === "rejected" || (t.status === "new" && (t.validationStatus === "held" || t.validationStatus === "failed"))) && (
-            <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "override" }} label="Add anyway" variant="ghost" confirm="Count this topic as valid and give it a calendar date now?" followHref />
+            <TopicDecision id={t.id} action="override" />
           )}
           {t.stage === "published" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "archive" }} label="Archive" variant="ghost" confirm="Archive this topic? Its article stays live; the topic moves to Status → Archived." />}
           {t.stage === "archived" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "unarchive" }} label="Unarchive" variant="ghost" />}
@@ -190,7 +195,8 @@ export function TopicItem({ t, tz, today, categories, selectable = true }: { t: 
                 )}
               </div>
             ) : null}
-            {t.validation?.override && <p>Added anyway by {t.validation.override.by}{t.validation.override.reason ? `: ${t.validation.override.reason}` : ""}.</p>}
+            {t.validation?.override && !assessment.editorDecision && <p>Added anyway by {t.validation.override.by}{t.validation.override.reason ? `: ${t.validation.override.reason}` : ""}.</p>}
+            <TopicAssessment a={assessment} />
             {t.summary && <p className="[overflow-wrap:anywhere]">{t.summary.slice(0, 300)}</p>}
             <p>Last seen {when(t.lastSeenAt, tz)}.</p>
           </div>

@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import { topicAssessmentOf, type TopicAssessment } from "./opportunity";
+import { DEFAULT_OPPORTUNITY_WEIGHTS, opportunityWeightsOf, type OpportunityWeights } from "./ranking-policy";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
@@ -149,7 +151,14 @@ export function stageOf(t: { status: string; validationStatus: string; calendarI
   return "not_validated";
 }
 
-export type TopicRow = TopicCandidate & { stage: TopicStage; filter: Exclude<TopicFilterId, "all">; calendar: TopicCalendar | null; firstSeenDay: string };
+export type TopicRow = TopicCandidate & {
+  stage: TopicStage;
+  filter: Exclude<TopicFilterId, "all">;
+  calendar: TopicCalendar | null;
+  firstSeenDay: string;
+  /** D-343: the validation outcome, record, twelve checks and opportunity score (under the owner's current weights). */
+  assessment?: TopicAssessment;
+};
 
 export type TopicSort = "seen" | "newest" | "score" | "publish";
 
@@ -163,6 +172,15 @@ const dayOf = (v: unknown): string | null => {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   return String(v).slice(0, 10);
 };
+
+/** The owner's opportunity weights (Topic ranking → Opportunity score); the defaults when they cannot be read. */
+async function currentOpportunityWeights(): Promise<OpportunityWeights> {
+  try {
+    return opportunityWeightsOf(await (await import("./ranking")).getRankingSettings());
+  } catch {
+    return { ...DEFAULT_OPPORTUNITY_WEIGHTS };
+  }
+}
 
 /** Every topic not deleted (newest TOPIC_READ_LIMIT), with its calendar item, stage and filter. `ids`: just those. */
 export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promise<{ rows: TopicRow[]; truncated: boolean }> {
@@ -182,6 +200,7 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
       limit ${TOPIC_READ_LIMIT + 1}`),
   );
   const rows: TopicRow[] = [];
+  const weights = await currentOpportunityWeights();
   for (const r of raw.slice(0, TOPIC_READ_LIMIT)) {
     const t = candidateOf(r);
     const calendar: TopicCalendar | null = r.cal_id
@@ -201,7 +220,8 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
       : null;
     const stage = stageOf(t, calendar);
     if (!stage) continue;
-    rows.push({ ...t, stage, filter: filterOfStage(stage), calendar, firstSeenDay: istDateOf(t.firstSeenAt) }); // the editorial time zone's day, as every other date here (KAN-104)
+    const assessment = topicAssessmentOf({ status: t.status, validationStatus: t.validationStatus, validation: r.validation }, weights);
+    rows.push({ ...t, stage, filter: filterOfStage(stage), calendar, firstSeenDay: istDateOf(t.firstSeenAt), assessment }); // the editorial time zone's day, as every other date here (KAN-104)
   }
   return { rows, truncated: raw.length > TOPIC_READ_LIMIT };
 }

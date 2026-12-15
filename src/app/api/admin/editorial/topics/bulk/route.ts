@@ -28,7 +28,7 @@ const APPLIES: Record<"validate" | "reject" | "delete" | "schedule", (t: TopicRo
  * topic's own change is audited where it happens; this records the batch.
  */
 export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx) => {
-  const b = parse(z.object({ action: z.enum(["validate", "reject", "delete", "schedule"]), ids: z.array(z.string().uuid()).min(1).max(100) }), ctx.body ?? {});
+  const b = parse(z.object({ action: z.enum(["validate", "reject", "delete", "schedule"]), ids: z.array(z.string().uuid()).min(1).max(100), reason: z.string().trim().max(300).default("") }), ctx.body ?? {});
   const ids = [...new Set(b.ids)];
   const { rows } = await readTopics({ ids });
   let picked = rows.filter(APPLIES[b.action]);
@@ -40,7 +40,7 @@ export const POST = seoRoute("topic-bulk", { mutating: true, rate: { max: 20, wi
     let done = 0;
     for (const t of picked) {
       try {
-        if (b.action === "reject") await decideTopic(t.id, "reject", "", actor);
+        if (b.action === "reject") await decideTopic(t.id, "reject", b.reason || "rejected with other selected topics", actor);
         else await deleteTopic(t.id, ctx.actor);
         done++;
       } catch (e) {
