@@ -130,7 +130,7 @@ export async function monthSpend(db: Db, now = new Date()): Promise<number> {
 
 async function client(ctx: RunContext, deps: DfsDeps): Promise<DfsClient> {
   const d = ctx.settings.dataforseo;
-  if (!d.enabled) throw new SkipRun("DataForSEO is switched off (Settings → Data sources).", "disabled");
+  if (!d.enabled) throw new SkipRun("DataForSEO is switched off (Settings → Integrations → DataForSEO).", "disabled");
   const creds = dfsCredentials(deps.env ?? ctx.deps.env);
   if (!creds) throw new SkipRun("DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).", "not_configured");
   const left = d.monthlyBudgetUsd - (await monthSpend(ctx.db, ctx.now));

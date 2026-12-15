@@ -47,7 +47,7 @@ export default async function TrackedPage() {
       />
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <TrackKeywordForm />
-        {!live && <p className="text-xs text-fg-subtle">Live Google ranks are off: {!dfs.credentials ? "DataForSEO credentials are not set" : !dfs.enabled ? "DataForSEO is switched off in Settings → Data sources" : "rank tracking is switched off"}.</p>}
+        {!live && <p className="text-xs text-fg-subtle">Live Google ranks are off: {!dfs.credentials ? "DataForSEO credentials are not set" : !dfs.enabled ? "DataForSEO is switched off in Settings → Integrations → DataForSEO" : "rank tracking is switched off"}.</p>}
       </div>
       {t.rows.length ? (
         <ul className="grid gap-4 lg:grid-cols-2">

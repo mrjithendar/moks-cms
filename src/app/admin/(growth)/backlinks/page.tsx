@@ -47,7 +47,7 @@ export default async function BacklinksPage() {
       />
       {!on && (
         <Card className="mb-4 !p-4 text-sm text-fg-muted">
-          Backlinks are off. They need DataForSEO credentials (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), DataForSEO switched on and <strong>Backlinks</strong> enabled in Settings → Data sources, and an active Backlinks API subscription at DataForSEO.
+          Backlinks are off. They need DataForSEO credentials (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), DataForSEO switched on and <strong>Backlinks</strong> enabled in Settings → Integrations → DataForSEO, and an active Backlinks API subscription at DataForSEO.
         </Card>
       )}
       {o ? (

@@ -202,7 +202,7 @@ export async function discoveryPlan(opts: { env?: Record<string, string | undefi
     : settings.intervals.dataforseo === null
       ? "DataForSEO is asked only when its interval is set (Topic discovery → Rate limits)."
       : !seo.dataforseo.enabled
-        ? "DataForSEO is switched off (Settings → Data sources)."
+        ? "DataForSEO is switched off (Settings → Integrations → DataForSEO)."
         : !dfsCredentials(env)
           ? "DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD)."
           : dfsLeft <= 0
@@ -675,7 +675,7 @@ export async function discoveryDataForSeo(raw: unknown, deps: { fetchImpl?: type
   const dfs = await import("../seo-intel/dataforseo");
   const creds = dfs.dfsCredentials(deps.env ?? (await xEnv()));
   if (!settings.dataforseo.seeds.length) throw new CallbackError("No seed keywords are set (Topic discovery → DataForSEO).", 409, "dataforseo_off");
-  if (!seo.dataforseo.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Data sources).", 409, "dataforseo_off");
+  if (!seo.dataforseo.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Integrations → DataForSEO).", 409, "dataforseo_off");
   if (!creds) throw new CallbackError("DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).", 409, "dataforseo_not_configured");
   try {
     const out = await dfs.discoveryKeywordIdeas(db, seo.dataforseo, settings.dataforseo.seeds, { maxIdeas: settings.dataforseo.maxIdeas, runId: r.data.runId, creds, now: deps.now, fetchImpl: deps.fetchImpl });

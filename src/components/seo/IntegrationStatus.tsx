@@ -31,7 +31,7 @@ export async function loadConnections(env: Record<string, string | undefined> = 
     key: "pagespeed",
     name: "PageSpeed Insights / CrUX",
     status: ps.enabled && ps.keyConfigured ? "ok" : ps.enabled ? "degraded" : ps.keyConfigured ? "configured" : "not configured",
-    detail: ps.enabled ? (ps.keyConfigured ? "On; API key set (PAGESPEED_API_KEY)." : "On, but PAGESPEED_API_KEY is not set: field data quota is very low.") : ps.keyConfigured ? "API key set; turn it on under Data sources → Google properties → Page speed." : "Off.",
+    detail: ps.enabled ? (ps.keyConfigured ? "On; API key set (PAGESPEED_API_KEY)." : "On, but PAGESPEED_API_KEY is not set: field data quota is very low.") : ps.keyConfigured ? "API key set; turn it on under Settings → Integrations → Search Console & GA4." : "Off.",
   });
   rows.push({
     key: "url_inspection",

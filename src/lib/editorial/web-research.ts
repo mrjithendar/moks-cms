@@ -221,7 +221,7 @@ async function search(runId: string, query: string, kind: "search" | "official",
   const rules = await getResearchSettings();
   if (!rules.webSearch) throw new CallbackError("Web search is off (Editorial → Editorial Settings → Research → Research checks → Search the web).", 409, "disabled");
   const s = (await getSeoSettings()).dataforseo;
-  if (!s.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Data sources), so the web cannot be searched.", 409, "disabled");
+  if (!s.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Integrations → DataForSEO), so the web cannot be searched.", 409, "disabled");
   const creds = dfsCredentials(deps.env);
   if (!creds) throw new CallbackError("DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).", 409, "not_configured");
   const db = deps.db ?? (await getDb());
