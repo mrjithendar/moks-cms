@@ -30,7 +30,12 @@ export default async function SystemPage() {
       <AdminHeader
         title="System status"
         description={problems ? `${problems} check(s) need attention. Each row links to the page where it is configured.` : "Live checks of every service the site depends on. Each row links to the page where it is configured."}
-        actions={<Link href="/admin/system" prefetch={false} className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Re-run checks</Link>}
+        actions={
+          <span className="flex flex-wrap gap-2">
+            <Link href="/admin/system/load" className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Request load</Link>
+            <Link href="/admin/system" prefetch={false} className="inline-flex items-center rounded-xl border border-line-strong px-4 py-2.5 text-sm font-semibold">Re-run checks</Link>
+          </span>
+        }
       />
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         {(["down", "degraded", "not configured", "ok"] as const).map((s) => (

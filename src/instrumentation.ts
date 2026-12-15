@@ -14,6 +14,7 @@ export async function register() {
   const { registerOTel } = await import("@vercel/otel");
   const { metricsSpanProcessor, startMetricsServer } = await import("./lib/metrics");
   const { requestLogSpanProcessor } = await import("./lib/request-log");
+  const { requestStatsSpanProcessor } = await import("./lib/request-stats");
   const { fetchInstrumentationConfig, outboundSpanNames, requestSampler } = await import("./lib/tracing-config");
   registerOTel({
     serviceName: process.env.OTEL_SERVICE_NAME ?? "jithendar-com",
@@ -21,7 +22,7 @@ export async function register() {
     // Health probes are not traced; a visitor's traceparent cannot switch tracing off (lib/tracing-config.ts).
     traceSampler: requestSampler,
     instrumentationConfig: { fetch: fetchInstrumentationConfig() },
-    spanProcessors: [outboundSpanNames, "auto", metricsSpanProcessor, requestLogSpanProcessor],
+    spanProcessors: [outboundSpanNames, "auto", metricsSpanProcessor, requestLogSpanProcessor, requestStatsSpanProcessor],
   });
   if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) log.info("tracing enabled", { event: "tracing_enabled", endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT });
 
