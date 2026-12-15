@@ -343,7 +343,6 @@ describe("editorial calendar", () => {
     };
     const id = await cal.createItem({ title: "An article to improve" });
     await expect(improveCalendarDraft(id, admin, null, legacy)).rejects.toMatchObject({ status: 409 });
-    await expect(improveCalendarDraft(id, admin, null, crewai)).rejects.toMatchObject({ status: 409 }); // nothing to improve yet
     const g = await draftNewArticle(id, admin, crewai);
     expect(kicked[0]).toMatchObject({ path: "/flows/content_research_agent_flow/kickoff", body: { inputs: { calendar_id: id, article_id: g.postId } } });
     expect(kicked[0]!.body.inputs.feedback).toBeUndefined();
@@ -376,6 +375,35 @@ describe("editorial calendar", () => {
     await db.execute(sql`update post set body = ${"A long paragraph. ".repeat(4000)} where id = ${g.postId}`);
     await expect(improveCalendarDraft(id, admin, null, crewai)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("longer than the 60,000 characters") });
     expect(kicked).toHaveLength(2);
+  });
+
+  it("Improve with no written draft starts a fresh research run, the comments as notes (KAN-141)", async () => {
+    const { improveCalendarDraft, NO_DRAFT_NOTES } = await import("@/lib/seo-agent/orchestrate");
+    const kicked: { path: string; body: { inputs: Record<string, unknown> } }[] = [];
+    const crewai = {
+      env: { SEO_ORCHESTRATOR: "crewai", SEO_AGENT_TOKEN: "t", SEO_AGENT_URL: "http://agent.test" },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        kicked.push({ path: new URL(String(url)).pathname, body: JSON.parse(String(init?.body)) });
+        return Response.json({ run_id: `run-${kicked.length}`, status: "queued", existing: false });
+      }) as typeof fetch,
+    };
+    // Never drafted: the post is created and researched from scratch.
+    const never = await cal.createItem({ title: "An idea never drafted" });
+    const r1 = await improveCalendarDraft(never, admin, "Cover kwokctl on macOS.", crewai);
+    expect(r1).toMatchObject({ orchestrator: "crewai", unscheduled: false });
+    expect(kicked[0]).toMatchObject({ path: "/flows/content_research_agent_flow/kickoff", body: { inputs: { calendar_id: never, draft_id: r1.draftId } } });
+    expect(kicked[0]!.body.inputs.feedback).toBeUndefined();
+    expect(String(kicked[0]!.body.inputs.notes)).toContain(NO_DRAFT_NOTES);
+    expect(String(kicked[0]!.body.inputs.notes)).toContain("Cover kwokctl on macOS.");
+    // Research failed: the post holds only the outline, the run failed. Improve is a fresh run again, not a revision.
+    const failed = await cal.createItem({ title: "A research that failed" });
+    const { postId } = await cal.createDraftFromItem(failed, admin);
+    await db.execute(sql`update seo_editorial_calendar set status = 'research_failed' where id = ${failed}`);
+    const r2 = await improveCalendarDraft(failed, admin, "Use the official docs.", crewai);
+    expect(kicked[1]).toMatchObject({ body: { inputs: { calendar_id: failed, article_id: postId, draft_id: r2.draftId } } });
+    expect(kicked[1]!.body.inputs.feedback).toBeUndefined();
+    expect(String(kicked[1]!.body.inputs.notes)).toContain("Use the official docs.");
+    expect(((await item(failed))!.brief.reviewComments as { text: string }[]).map((c) => c.text)).toEqual(["Use the official docs."]);
   });
 
   it("edits the details and brief in place, merging the brief and validating input", async () => {
