@@ -218,8 +218,15 @@ export const BODY_FONTS = {
   "ibm-plex-sans": "IBM Plex Sans",
   "source-sans": "Source Sans 3",
   "source-serif": "Source Serif 4",
+  // The reader's own system font (San Francisco, Segoe UI, Roboto …): nothing is downloaded.
+  system: "System font (no download)",
 } as const;
-export const CODE_FONTS = { "jetbrains-mono": "JetBrains Mono", "ibm-plex-mono": "IBM Plex Mono" } as const;
+export const CODE_FONTS = {
+  "jetbrains-mono": "JetBrains Mono",
+  "ibm-plex-mono": "IBM Plex Mono",
+  // The reader's own monospace font (SF Mono, Consolas, Menlo …): nothing is downloaded.
+  "system-mono": "System monospace (no download)",
+} as const;
 type Keys<T> = [keyof T & string, ...(keyof T & string)[]];
 const bodyFont = z.enum(Object.keys(BODY_FONTS) as Keys<typeof BODY_FONTS>);
 const codeFont = z.enum(Object.keys(CODE_FONTS) as Keys<typeof CODE_FONTS>);

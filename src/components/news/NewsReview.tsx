@@ -125,7 +125,7 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
             <h2 id="cover" className="text-sm font-semibold">Cover image</h2>
             {n.image?.src ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={n.image.src} alt={n.image.alt ?? ""} className="aspect-video w-full rounded-lg object-cover" />
+              <img src={n.image.src} alt={n.image.alt ?? ""} loading="lazy" decoding="async" className="aspect-video w-full rounded-lg object-cover" />
             ) : (
               <p className="text-sm text-fg-subtle">{n.image?.error ? `Not stored: ${n.image.error}` : "No cover."}</p>
             )}
@@ -146,7 +146,7 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
                   <li key={String(i.id)}>
                     <button type="button" disabled={!open || busy} onClick={() => act(() => api(`/api/admin/news/drafts/${draft.id}/image`, "POST", { action: "choose", imageId: i.id }), "Cover changed.")} className={`block w-full overflow-hidden rounded border-2 ${i.selected ? "border-accent" : "border-transparent"}`} aria-pressed={Boolean(i.selected)} aria-label={`Use this cover (${String(i.provider)})`}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={String(i.src)} alt="" className="aspect-video w-full object-cover" />
+                      <img src={String(i.src)} alt="" loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
                     </button>
                   </li>
                 ))}

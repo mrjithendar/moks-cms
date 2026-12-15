@@ -94,7 +94,7 @@ export function DraftDiagrams({ diagrams }: { diagrams: DraftDiagram[] }) {
               </div>
               {g.src && (
                 // eslint-disable-next-line @next/next/no-img-element -- a draft image from the media library, shown as stored
-                <img src={g.src} alt={g.alt ?? ""} className="mt-2 max-h-80 w-auto max-w-full rounded border border-line bg-white" />
+                <img src={g.src} alt={g.alt ?? ""} loading="lazy" decoding="async" className="mt-2 max-h-80 w-auto max-w-full rounded border border-line bg-white" />
               )}
               {g.note && <p className="mt-2 text-xs text-fg-muted">{g.note}</p>}
               {drawio ? (

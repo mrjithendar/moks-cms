@@ -30,7 +30,9 @@ Admin → Appearance (`docs/APPEARANCE.md`); those choices override the same CSS
 
 ## Type
 
-Inter (variable, self-hosted by `next/font`, preloaded) and JetBrains Mono (code only, not preloaded).
+Inter (variable, self-hosted by `next/font`) and JetBrains Mono (code only). No font is preloaded: a preload is fixed at
+build time and would download Inter even for a theme that uses another font. Admin → Appearance → Typography also offers
+"System font" and "System monospace", which use the reader's own fonts and download nothing.
 
 | Token | Size | Use |
 |---|---|---|

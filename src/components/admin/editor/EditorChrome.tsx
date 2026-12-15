@@ -105,7 +105,7 @@ export function SocialPreview({ title, description, image }: { title: string; de
       <figcaption className="px-3 pt-2 text-[11px] uppercase tracking-wide text-slate-400">Social card (approximation)</figcaption>
       {image ? (
         // eslint-disable-next-line @next/next/no-img-element -- editor preview
-        <img src={image} alt="" className="mt-2 aspect-[1.91/1] w-full object-cover" />
+        <img src={image} alt="" loading="lazy" decoding="async" className="mt-2 aspect-[1.91/1] w-full object-cover" />
       ) : (
         <div className="mt-2 flex aspect-[1.91/1] items-center justify-center bg-slate-100 text-xs text-slate-500 dark:bg-white/5">Generated title card</div>
       )}

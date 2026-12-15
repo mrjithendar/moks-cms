@@ -23,7 +23,7 @@ export function JobResults({ job, selected, onSelect, showRejected = true }: { j
                 ) : (
                   <button type="button" className="block w-full bg-surface-muted" onClick={() => onSelect(o)} aria-pressed={active} aria-label={`Choose image ${o.variant}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- admin preview */}
-                    <img src={url} alt={String(o.metadata?.alt ?? "")} width={o.width ?? undefined} height={o.height ?? undefined} className="h-auto max-h-[45dvh] w-full object-contain" />
+                    <img src={url} alt={String(o.metadata?.alt ?? "")} loading="lazy" decoding="async" width={o.width ?? undefined} height={o.height ?? undefined} className="h-auto max-h-[45dvh] w-full object-contain" />
                   </button>
                 )}
                 <div className="space-y-1 p-2 text-xs text-fg-subtle">

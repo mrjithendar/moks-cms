@@ -18,12 +18,15 @@ import { getSiteConfig } from "@/lib/site-config";
 import { themeCss } from "@/lib/site-config/css";
 import "./globals.css";
 
-// next/font downloads these at build time and serves them from this site.
-// Inter is a variable font (one file covers 400–700); the mono face is only needed in code, so it is not preloaded.
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// next/font downloads these at build time and serves them from this site (latin only, font-display: swap, with a
+// size-adjusted local fallback so the swap does not shift the layout). None is preloaded: a preload is fixed at build
+// time, so it would download Inter (47 KB) even on a site whose theme uses another font or the system font. The
+// browser fetches only the faces the theme's CSS actually uses (Admin → Appearance → Typography).
+// Inter is a variable font (one file covers 400–700).
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap", preload: false });
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap", preload: false });
 // The curated alternatives offered in Admin → Appearance → Typography. Declared here so next/font self-hosts
-// them; a face is only downloaded when the configured theme uses it.
+// them; a face is only downloaded when the configured theme uses it. "System font" and "System monospace" use none.
 const plexSans = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-ibm-plex-sans", display: "swap", preload: false });
 const sourceSans = Source_Sans_3({ subsets: ["latin"], variable: "--font-source-sans", display: "swap", preload: false });
 const sourceSerif = Source_Serif_4({ subsets: ["latin"], variable: "--font-source-serif", display: "swap", preload: false });

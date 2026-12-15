@@ -133,7 +133,7 @@ export function MediaJobCard({
       {image && job?.status === "completed" && (
         <div className="space-y-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- preview of the kept image */}
-          <img src={image.src!} alt={altText} width={image.width ?? undefined} height={image.height ?? undefined} className="h-auto w-full rounded-lg border border-line" />
+          <img src={image.src!} alt={altText} loading="lazy" decoding="async" width={image.width ?? undefined} height={image.height ?? undefined} className="h-auto w-full rounded-lg border border-line" />
           <Field label="Alt text" htmlFor={`alt-${jobId}`} hint="Written from the finished image. Check it describes what you see.">
             <Input id={`alt-${jobId}`} value={altText} onChange={(e) => setAlt(e.target.value)} maxLength={300} required />
           </Field>

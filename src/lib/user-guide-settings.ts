@@ -178,8 +178,8 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
     title: "Typography & colours",
     rows: [
       r("Preset", "Default, Editorial, Midnight or High contrast."),
-      r("Body font / Heading font", "Inter, IBM Plex Sans, Source Sans 3 or Source Serif 4."),
-      r("Code font", "JetBrains Mono or IBM Plex Mono."),
+      r("Body font / Heading font", "Inter, IBM Plex Sans, Source Sans 3, Source Serif 4, or System font: the reader's own font, which downloads nothing and is the lightest choice."),
+      r("Code font", "JetBrains Mono, IBM Plex Mono, or System monospace: the reader's own font, which downloads nothing."),
       r("Heading weight", "Semibold, bold or extra bold."),
       r("Text size", "Default, larger or largest. Scales all text; form inputs never go below 16 px."),
       r("Article line height", "1.5–1.9."),
