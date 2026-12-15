@@ -62,7 +62,7 @@ export default async function RequestLoadPage({ searchParams }: { searchParams: 
           <p className="text-xs text-fg-muted">{last ? `event loop delay ${ms(last.loopP99Ms)} (p99), worst ${ms(worst)}; ${Math.round(last.rssMb)} MB` : "first sample after a minute"}</p>
         </Card>
       </div>
-      {load.oldest > Date.now() - minutes * 60_000 && load.requests > 0 && <p className="mb-3 text-sm text-fg-muted">This pod started recording at {new Date(load.oldest).toISOString().slice(11, 16)} UTC, so the window is shorter.</p>}
+      {load.shortWindow && <p className="mb-3 text-sm text-fg-muted">This pod started recording at {new Date(load.oldest).toISOString().slice(11, 16)} UTC, so the window is shorter.</p>}
       {load.routes.length ? (
         <Table
           head={
@@ -81,7 +81,7 @@ export default async function RequestLoadPage({ searchParams }: { searchParams: 
         >
           {load.routes.slice(0, 40).map((r) => (
             <tr key={`${r.route}-${r.kind}`}>
-              <td className={`${td} font-mono text-xs [overflow-wrap:anywhere]`}>{r.route}</td>
+              <td className={`${td} min-w-48 font-mono text-xs [overflow-wrap:anywhere]`}>{r.route}</td>
               <td className={`${td} text-sm`}>{KIND[r.kind]}</td>
               <td className={`${td} text-right tabular-nums`}>{r.count.toLocaleString("en-GB")}</td>
               <td className={`${td} text-right tabular-nums`}>{ms(r.totalMs)}</td>

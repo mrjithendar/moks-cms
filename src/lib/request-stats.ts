@@ -154,6 +154,8 @@ export function requestLoad(minutes = 15, now = Date.now()) {
     routes,
     minuteSamples: s.minutes.filter((m) => m.at >= since),
     oldest: s.ring.reduce((x, r) => Math.min(x, r.at), now),
+    /** True when this pod's records start inside the window (a pod started or restarted recently). */
+    shortWindow: s.ring.length > 0 && s.ring.length < REQUESTS && s.ring.reduce((x, r) => Math.min(x, r.at), now) > since + 60_000,
   };
 }
 
