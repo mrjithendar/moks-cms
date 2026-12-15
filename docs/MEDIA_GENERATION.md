@@ -283,9 +283,30 @@ gateway with the alias's mode checked and no provider key in the CMS (D-110/D-11
 one pod per run on the Ubuntu 26.04 crews image (D-114/D-117), with cancel, dedupe, limits, restarts and attempts;
 review and alt text from the image; R2 storage with usage tracking, AVIF/WebP variants when served and expiring
 temporary results; covers and inline images in the post, page and news editors; drawn infographics (D-141/D-142);
-audit logging. What D-143 added is listed above. Known limits: no Mermaid or SVG export; generation of several
+audit logging. What D-143 added is listed above. Known limits: no SVG export (Mermaid source for diagrams since D-348); generation of several
 suggestions at once is not offered (one image at a time); the news desk's legacy cover path
 (`/news/images/generate`, used only by the retired per-story news flows' desk code) still calls LiteLLM directly.
+
+## Content-aware visuals (D-348)
+
+Phase 09 builds on the draft image pipeline above; the full record is
+[D-348](seo/decisions/D-348-content-aware-visuals.md).
+
+- **Where a visual goes.** `src/lib/editorial/visual-need.ts` decides per section, deterministically: a diagram where
+  the section names system parts, figures, dates or ordered steps; an illustration where 80+ words explain a
+  mechanism; nothing for the introduction, framing sections or opinion. The owner's counts are the maximum. The reason
+  is kept on the draft image row and shown on the review page.
+- **No invented evidence.** `src/lib/media-gen/evidence.ts` refuses a prompt that asks a model for screenshots,
+  terminal or console output, logs, dashboards or metric charts (use the Lab), adds the same rule to the site's own
+  article-image prompt, and flags an AI image described as a screenshot.
+- **Editable sources.** Diagrams keep the .drawio file (D-209) and now a Mermaid text written from the same checked
+  diagram (`src/lib/diagrams/mermaid.ts`), copied from the review page.
+- **No duplicates across articles.** `src/lib/media-gen/fingerprint.ts` (a 64-bit difference hash with sharp) and the
+  media checksum; a matching illustration or diagram is not put in the draft (flag `visual_duplicate`).
+- **Regenerate, history, stale jobs.** `regenerateDraftImage` (`POST /api/admin/editorial/images/{id}/regenerate`)
+  starts one new job per image, keeps the earlier version in `generation.history`, and every write checks that the row
+  still waits on that job. A person's change in the editor meanwhile is kept (`generation.personChose`).
+- **Provenance, cost, duration.** `generation.provenance`, `costUsd`, `requests`, `attempts`, `durationMs` on every row.
 
 ## Where the code is
 

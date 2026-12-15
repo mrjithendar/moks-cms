@@ -13,6 +13,7 @@ import { jobLog } from "./job-log";
 import { errorCategory, jobStage, jobTypeOf, type JobType, type Stage } from "./job-types";
 import { mediaCapabilities, type MediaCapabilities } from "./capabilities";
 import { nearestSize, purposeById, type MediaKind, type Preset } from "./catalog";
+import { fakeEvidenceRequest, isSiteTemplatePrompt } from "./evidence";
 import { dropCandidates, jobOutputs, keepOutputs, type Decision, type JobRow, type KeptMedia, type OutputRow } from "./service";
 
 /**
@@ -155,6 +156,9 @@ function validate(input: JobInput, caps: MediaCapabilities, article: { title: st
   if (!purpose.kinds.includes(input.kind)) throw new PostError(`“${purpose.label}” is not a ${input.kind} type.`, 400);
   if (input.source === "prompt") {
     if (input.prompt.length < PROMPT_MIN) throw new PostError(`Describe the ${input.kind} in at least ${PROMPT_MIN} characters.`, 400);
+    // D-348: screenshots, terminal output, dashboards and metric charts come from a genuine run, never a model.
+    const fake = isSiteTemplatePrompt(input.prompt) ? null : fakeEvidenceRequest(input.prompt);
+    if (fake) throw new PostError(fake, 400);
   } else if (!article) {
     throw new PostError("Choose the article to start from.", 400);
   }

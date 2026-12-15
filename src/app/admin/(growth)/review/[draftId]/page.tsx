@@ -61,20 +61,42 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
         </>
       );
     }
-    // D-209: the draft's technical diagrams, with their draw.io files to download, open and replace.
+    // D-209: the draft's technical diagrams, with their draw.io files to download, open and replace; D-348: every
+    // pipeline image of the draft, with why it was planned, where it came from, what it cost, its Mermaid source and Regenerate.
     const diagrams: DraftDiagram[] = d.calendar_id
-      ? (await (await import("@/lib/editorial/draft-images")).listDraftImages(String(d.calendar_id), d.id, db))
-          .filter((i) => i.assetType === "technical_diagram")
-          .map((i) => {
-            const s = (i.diagramSource ?? {}) as { format?: string; title?: string; drawio?: { filename?: string }; editedBy?: string; spec?: { title?: string } };
-            return { id: i.id, section: i.section?.heading ?? null, status: i.status, src: i.src, alt: i.alt, note: i.note, format: s.format ?? null, title: s.title ?? s.spec?.title ?? null, filename: s.drawio?.filename ?? null, editedBy: s.editedBy ?? null };
-          })
+      ? (await (await import("@/lib/editorial/draft-images")).listDraftImages(String(d.calendar_id), d.id, db)).map((i) => {
+          const s = (i.diagramSource ?? {}) as { format?: string; title?: string; drawio?: { filename?: string }; editedBy?: string; spec?: { title?: string }; mermaid?: string };
+          const g = i.generation as { plan?: { reason?: string }; provenance?: { detail?: string; disclosure?: string | null }; costUsd?: number | null; durationMs?: number | null; history?: unknown[]; personChose?: boolean };
+          return {
+            id: i.id,
+            assetType: i.assetType,
+            section: i.section?.heading ?? null,
+            status: i.status,
+            src: i.src,
+            alt: i.alt,
+            width: i.width,
+            height: i.height,
+            note: i.note,
+            format: s.format ?? null,
+            title: s.title ?? s.spec?.title ?? null,
+            filename: s.drawio?.filename ?? null,
+            editedBy: s.editedBy ?? null,
+            mermaid: typeof s.mermaid === "string" ? s.mermaid : null,
+            reason: g.plan?.reason ?? null,
+            provenance: g.provenance?.detail ?? null,
+            disclosure: g.provenance?.disclosure ?? null,
+            costUsd: typeof g.costUsd === "number" ? g.costUsd : null,
+            durationMs: typeof g.durationMs === "number" ? g.durationMs : null,
+            versions: Array.isArray(g.history) ? g.history.length : 0,
+            personChose: g.personChose === true,
+          };
+        })
       : [];
     return (
       <>
         {runStrip}
         <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} labTranscript={labTranscript} />
-        {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} />}
+        {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} editable={["draft", "review"].includes(d.article.status) && !["scheduled", "publishing", "published"].includes(d.status)} />}
       </>
     );
   }

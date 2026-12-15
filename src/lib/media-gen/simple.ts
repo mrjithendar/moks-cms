@@ -1,5 +1,6 @@
 import type { MediaCapabilities } from "./capabilities";
 import { nearestSize } from "./catalog";
+import { NO_FAKE_EVIDENCE } from "./evidence";
 
 /**
  * The simple image generation (owner 2026-12-04: "not satisfied", "10 days back images were good", "I don't want a
@@ -33,7 +34,7 @@ export function defaultPrompt(title: string, summary: string, topics: readonly s
 }
 
 /** How much of the selected text or section an article image's prompt carries: the gist, not the whole section. */
-export const HINT_MAX = 500;
+export const HINT_MAX = 470;
 
 /**
  * An article image's prompt: the selected text or the section at the cursor (its heading and paragraph), with the
@@ -46,7 +47,7 @@ export function inlinePrompt(title: string, hint: string): string {
     `Illustration for a section of a technology article titled "${clean(title) || "Untitled"}".`,
     gist ? `The section is about: ${gist}` : "",
     "Show this one idea as a single clear visual.",
-    "Clean, modern, professional explanatory style that makes the idea easy to grasp. No text, letters, logos or watermarks.",
+    `Clean, modern, professional explanatory style that makes the idea easy to grasp. No text, letters, logos, watermarks, ${NO_FAKE_EVIDENCE}.`,
   ]
     .filter(Boolean)
     .join(" ");

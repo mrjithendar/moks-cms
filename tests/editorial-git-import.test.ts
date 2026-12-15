@@ -35,6 +35,11 @@ let kickoffs: { path: string; body: Record<string, unknown> }[] = [];
 const env = { ...process.env };
 
 const BODY = "Intro paragraph.\n\n## Why rotate\n\nCertificates expire, and a renewal that nobody watches fails quietly.\n\n## How cert-manager renews\n\ncert-manager renews a certificate before it expires and stores it in a Secret.\n";
+/** BODY with a section long enough to explain a mechanism: only such a section gets an illustration (D-348). */
+const RICH_BODY = BODY.replace(
+  "cert-manager renews a certificate before it expires and stores it in a Secret.\n",
+  `cert-manager renews a certificate before it expires and stores it in a Secret. ${"The controller watches each Certificate, works out when a third of its lifetime is left, and asks the issuer for a new one, so the pods keep serving the old certificate until the new Secret arrives. ".repeat(3)}\n`,
+);
 const mdx = (slug: string, body = BODY, extra = "") =>
   `---\ntitle: Rotating cert-manager certificates without surprises\nslug: ${slug}\ndescription: A description that is comfortably longer than fifty characters for the schema.\nauthor: admin\ncategory: kubernetes\ncontentType: tutorial\nstatus: published\npublishedAt: 2026-10-27T18:00:00+05:30\n${extra}---\n${body}`;
 
@@ -114,7 +119,7 @@ describe("a new article pushed from Git", () => {
     await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
     const hero = await mediaImage("hero.png", "A certificate");
     const cover = `featuredImage: { src: ${hero.src}, alt: A certificate, width: 1600, height: 900 }\n`;
-    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", BODY, cover));
+    const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", RICH_BODY, cover));
     const planned = await draftImages.planDraftImages(calendarId, { draftId });
     // The plan; whether the illustration's job starts depends on the image model (none is configured here).
     expect(planned.images.map((i) => [i.assetType, i.section?.heading ?? null, i.src])).toEqual([
@@ -142,7 +147,7 @@ describe("a new article pushed from Git", () => {
   it("brings an image of its own: no diagrams or illustrations are added, only a cover is made (D-228)", async () => {
     await images.saveImagesSettings({ articleImages: 2, infographics: 1 }, "admin");
     const shot = await mediaImage("shot.png", "A renewal in the logs");
-    const body = BODY.replace("## How cert-manager renews\n", `## How cert-manager renews\n\n![A renewal in the logs](${shot.src})\n`);
+    const body = RICH_BODY.replace("## Why rotate\n", `## Why rotate\n\n![A renewal in the logs](${shot.src})\n`);
     const { calendarId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", body));
     const planned = await draftImages.planDraftImages(calendarId, { draftId });
     expect(planned.images.map((i) => [i.assetType, i.src])).toEqual([
