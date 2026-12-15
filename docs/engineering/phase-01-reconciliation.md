@@ -17,7 +17,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
-| G-AI-1 LiteLLM team budget nearly spent, no reset period | Owner decision | Re-read 2026-12-15 19:55 UTC: $84.51 of $100, no period, no reset; key `jithendar-agent` $70.98, no maximum. Nothing changed (owner: leave budget for now) | Owner now; alerting 15 |
+| G-AI-1 LiteLLM team budget nearly spent, no reset period | Owner decision | Re-read 2026-12-15 19:55 UTC: $84.51 of $100, no period, no reset; key `jithendar-agent` $70.98, no maximum. Nothing changed (owner: leave budget for now). Owner asked for a spend alert: #585 (D-345) emails at 80/90/95/100% | Owner now; alerting 15 |
 | G-SEC-1 `posts:draft` key can create an auto-scheduled Git item | Open | No later PR touched Git-source approval | 12 |
 | G-EV-1 Failed outcomes recorded as `succeeded` | Partly fixed | #578: `research_failed`, `research_insufficient`, `images_failed`, `failed_validation`, quality `unverified`, test `incomplete` now end `failed` (error type `outcome`). Kept `succeeded` on purpose, with the reason in `app/runs.py`: `images_partial`, `publish_refused`, `nothing_stored`. Custom-flow `stopped` (a condition step that stops the flow by design) still ends `succeeded` | 02 |
 | G-QC-1 News topics skip validation, ranking and caps | Open | — | 05 |
@@ -70,7 +70,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-EV-3 Validation counter not exported; topics gauge incomplete | Open | — | 15 |
 | G-EV-4 Audit severities all info; audits outside the transaction | Open | — | 15 |
 | G-EV-5 Agent metric names collapsed; crew_test gaps | Open | — | 15 |
-| G-OBS-2 Two rules point at things that do not exist | Open | `seo_llm_budget_used_ratio` is still emitted by nothing (re-read 2026-12-15) | 15 |
+| G-OBS-2 Two rules point at things that do not exist | Open | `seo_llm_budget_used_ratio` is still emitted by nothing (re-read 2026-12-15). LiteLLM's own budgets now have emitted gauges and rules (#585, `moks_llm_budget_used_ratio`) | 15 |
 | G-OBS-3 No notice after a final failure | Open | #578 makes soft failures visible as `failed` runs but sends no notice | 02 |
 
 ## Duplication
