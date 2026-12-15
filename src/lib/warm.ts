@@ -127,10 +127,18 @@ export async function warmPages(
  * warm-up ends, fails or is skipped, and in any case 10 minutes after start, so a slow warm-up never keeps a pod out.
  */
 const READY_AFTER_MS = 10 * 60_000;
-const bootAt = Date.now();
-let warmedUp = false;
+// On globalThis, not in module variables: instrumentation.ts (which runs the warm-up) and the app routes (which answer
+// /api/ready) are separate bundles, each with its own copy of this module. With module variables /api/ready never saw
+// the warm-up end and answered 503 until the 10-minute cap, so every new pod took 10 minutes to join (2026-12-15).
+const WARM_KEY = Symbol.for("jithendar.warmup");
+function warmState(): { warmedUp: boolean; bootAt: number } {
+  const g = globalThis as unknown as Record<symbol, { warmedUp: boolean; bootAt: number } | undefined>;
+  return (g[WARM_KEY] ??= { warmedUp: false, bootAt: Date.now() });
+}
+warmState(); // the first copy loaded (instrumentation, at start) sets the boot time
 export function warmupReady(): boolean {
-  return warmedUp || process.env.PAGE_WARMUP === "false" || Date.now() - bootAt > READY_AFTER_MS;
+  const w = warmState();
+  return w.warmedUp || process.env.PAGE_WARMUP === "false" || Date.now() - w.bootAt > READY_AFTER_MS;
 }
 
 let running: Promise<void> | null = null;
@@ -143,7 +151,7 @@ function runWarmup(reason: string) {
     return;
   }
   const started = Date.now();
-  const fast = !warmedUp && fastStartupWarmup();
+  const fast = !warmState().warmedUp && fastStartupWarmup();
   running = (fast ? warmPages(undefined, noRest, FAST_CONCURRENCY) : warmPages())
     .then((r) => {
       log.info("pages warmed", { reason, fast, ...r });
@@ -155,7 +163,7 @@ function runWarmup(reason: string) {
     })
     .finally(() => {
       running = null;
-      warmedUp = true;
+      warmState().warmedUp = true;
       if (again) {
         again = false;
         scheduleWarmup("cleared during warm-up");
@@ -185,6 +193,6 @@ export async function startPageWarmup() {
     if (ok) return runWarmup("startup");
     await new Promise((r) => setTimeout(r, 1000));
   }
-  warmedUp = true;
+  warmState().warmedUp = true;
   log.warn("page warm-up skipped: the server did not answer within 60 s");
 }
