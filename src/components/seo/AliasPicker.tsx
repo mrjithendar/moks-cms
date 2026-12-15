@@ -28,7 +28,7 @@ export function aliasOptions(aliases: string[], current: string): { value: strin
  * Pick a LiteLLM alias (D-110: which provider and model answer is set in LiteLLM, never here). The list is what LiteLLM
  * lists for the SEO agent's key. `emptyLabel` is the first option, meaning "the default".
  */
-export function AliasPicker({ id, value, onChange, emptyLabel = "Default", disabled = false }: { id?: string; value: string; onChange: (value: string) => void; emptyLabel?: string; disabled?: boolean }) {
+export function AliasPicker({ id, name, value, onChange, emptyLabel = "Default", disabled = false }: { id?: string; name?: string; value: string; onChange: (value: string) => void; emptyLabel?: string; disabled?: boolean }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
     let live = true;
@@ -40,11 +40,24 @@ export function AliasPicker({ id, value, onChange, emptyLabel = "Default", disab
   const errorId = id ? `${id}-aliases-error` : undefined;
   return (
     <>
-      <Select id={id} value={value} disabled={disabled || loaded === null} aria-describedby={loaded?.error ? errorId : undefined} onChange={(e) => onChange(e.target.value)}>
+      <Select id={id} name={name} value={value} disabled={disabled || loaded === null} aria-describedby={loaded?.error ? errorId : undefined} onChange={(e) => onChange(e.target.value)}>
         {loaded === null ? <option value={value}>Loading…</option> : <option value="">{emptyLabel}</option>}
         {loaded && aliasOptions(loaded.aliases, value).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </Select>
       {loaded?.error && <p id={errorId} className="mt-1 text-sm text-danger">{loaded.error}</p>}
+    </>
+  );
+}
+
+/** AliasPicker for a form that is sent as a whole (a server action): it keeps its own value and posts it under `name`. */
+export function AliasField({ id, name, defaultValue, emptyLabel }: { id: string; name: string; defaultValue: string; emptyLabel?: string }) {
+  const [value, setValue] = useState(defaultValue);
+  // The value posts from a hidden input: the picker is disabled while LiteLLM's list loads, and a disabled control is
+  // not sent, which would save the setting as empty.
+  return (
+    <>
+      <AliasPicker id={id} value={value} onChange={setValue} emptyLabel={emptyLabel} />
+      <input type="hidden" name={name} value={value} />
     </>
   );
 }

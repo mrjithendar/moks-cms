@@ -126,6 +126,12 @@ export const MOVED_FIELDS: Record<string, { href: string; where: string }> = {
   "drafts.digest.recipients": { href: settingsHref("email-sender", "notification-recipients"), where: "Settings → Email & notifications → Sender & notifications" },
 };
 
+/**
+ * LiteLLM aliases (owner spec, 15 Dec: pages only pick a named model from the central list; D-110: which provider and
+ * model answer is set in LiteLLM, never here). SettingsForm draws them as a pick from what LiteLLM lists.
+ */
+export const ALIAS_FIELDS = new Set<string>(["aiVisibility.aliases.claude", "aiVisibility.aliases.chatgpt", "aiVisibility.aliases.perplexity", "aiVisibility.aliases.gemini"]);
+
 /** Number fields that may be left empty (null), each meaning what its help says ("empty = …"). */
 export const OPTIONAL_NUMBERS = new Set<string>(["links.cornerstoneBonus", "x.hourUtc", "x.spikeRatio", "x.minPosts", "x.monthlyRequestCap"]);
 

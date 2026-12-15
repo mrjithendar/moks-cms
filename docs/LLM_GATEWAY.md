@@ -83,7 +83,9 @@ To change what an alias answers with, edit it in LiteLLM: https://jithendar.com/
 → Edit Settings. It takes effect at once, without a deploy.
 
 - Crews, crew agents, content flows and writing profiles can name any alias. The admin pickers list the aliases LiteLLM
-  lists for the SEO agent's key.
+  lists for the SEO agent's key. The alt text vision model (`MEDIA_ALT_TEXT_MODEL`) and the AI visibility aliases are
+  picked from the same list (2026-12-15): no admin page takes a typed model name; a saved alias LiteLLM no longer lists
+  is kept and marked "(not listed by LiteLLM)".
 - `SEO_CREW_MODELS` (agent) maps `crew.agent` to an alias.
 - Migration 0045 turned every stored Claude id into an alias, and migration 0046 (D-111) gave the first two their
   present names: Haiku → `ops-claude-haiku-latest`, Opus → `moks-cms-quality`, any other Claude id →
