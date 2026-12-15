@@ -37,12 +37,12 @@ describe("settings", () => {
     expect(mailchimpConfig({ MAILCHIMP_API_KEY: KEY })).toBeNull();
   });
 
-  it("keeps campaigns as drafts unless sending is chosen, and everything off by default", () => {
-    expect(newsletterSettings({}, "Site")).toMatchObject({ signup: false, campaigns: "draft", fromName: "Site" });
-    expect(newsletterSettings({ NEWSLETTER_CAMPAIGNS: "send", NEWSLETTER_SIGNUP_ENABLED: "true" }, "Site")).toMatchObject({ signup: true, campaigns: "send" });
+  it("keeps campaigns as drafts unless sending is chosen, with the signup and browser notifications on by default", () => {
+    expect(newsletterSettings({}, "Site")).toMatchObject({ signup: true, campaigns: "draft", fromName: "Site" });
+    expect(newsletterSettings({ NEWSLETTER_CAMPAIGNS: "send", NEWSLETTER_SIGNUP_DISABLED: "true" }, "Site")).toMatchObject({ signup: false, campaigns: "send" });
     expect(newsletterSettings({ NEWSLETTER_CAMPAIGNS: "weird" }, "Site").campaigns).toBe("draft");
-    expect(webPushSettings({}).enabled).toBe(false);
-    expect(webPushSettings({ WEB_PUSH_ENABLED: "true" }).enabled).toBe(true);
+    expect(webPushSettings({}).enabled).toBe(true);
+    expect(webPushSettings({ WEB_PUSH_DISABLED: "true" }).enabled).toBe(false);
   });
 });
 
@@ -137,6 +137,7 @@ describe("announcing (database)", () => {
   });
 
   it("records nothing to send when both channels are off, so switching one on later never announces old posts", async () => {
+    vi.stubEnv("WEB_PUSH_DISABLED", "true");
     const post = await publishPost(admin, (await createPost(admin, { ...base, slug: "quiet-post" })).id, {});
     const [ann] = await db.select().from(schema.postAnnouncement).where(eq(schema.postAnnouncement.postId, post.id));
     expect(ann?.status).toBe("skipped");
@@ -147,7 +148,6 @@ describe("announcing (database)", () => {
     vi.stubEnv("MAILCHIMP_API_KEY", KEY);
     vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "a1b2c3d4e5");
     vi.stubEnv("NEWSLETTER_REPLY_TO", "me@example.com");
-    vi.stubEnv("WEB_PUSH_ENABLED", "true");
     const ua = createECDH("prime256v1");
     ua.generateKeys();
     await db.insert(schema.pushSubscription).values({ endpoint: "https://fcm.googleapis.com/fcm/send/one", p256dh: b64u.encode(ua.getPublicKey()), auth: b64u.encode(Buffer.alloc(16, 7)) });
@@ -200,6 +200,22 @@ describe("announcing (database)", () => {
     await announcePostHandler({ postId: post.id });
     expect(created).toHaveLength(1);
     const [ann] = await db.select().from(schema.postAnnouncement).where(eq(schema.postAnnouncement.postId, post.id));
-    expect(ann).toMatchObject({ status: "done", emailStatus: "sent", emailCampaignId: "camp2", pushStatus: "off" });
+    expect(ann).toMatchObject({ status: "done", emailStatus: "sent", emailCampaignId: "camp2", pushStatus: "sent", pushSent: 0 });
+  });
+
+  it("with no Mailchimp keys yet, still notifies browsers and calls Mailchimp for nothing", async () => {
+    const ua = createECDH("prime256v1");
+    ua.generateKeys();
+    await db.insert(schema.pushSubscription).values({ endpoint: "https://fcm.googleapis.com/fcm/send/two", p256dh: b64u.encode(ua.getPublicKey()), auth: b64u.encode(Buffer.alloc(16, 3)) });
+    const post = await publishPost(admin, (await createPost(admin, { ...base, slug: "keyless-post" })).id, {});
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return new Response(null, { status: 201 });
+    });
+    await announcePostHandler({ postId: post.id });
+    const [ann] = await db.select().from(schema.postAnnouncement).where(eq(schema.postAnnouncement.postId, post.id));
+    expect(ann).toMatchObject({ status: "done", emailStatus: "off", pushStatus: "sent", pushSent: 1 });
+    expect(urls.some((u) => u.includes("mailchimp"))).toBe(false);
   });
 });

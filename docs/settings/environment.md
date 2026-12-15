@@ -116,11 +116,11 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | AWS_SECRET_ACCESS_KEY | as above | none | as above | implicit, AWS SDK | not set | restart |
 | MAILCHIMP_API_KEY | Mailchimp Marketing API key (its suffix is the data centre) | none: newsletter off | RS (sealed; Admin → Integrations → Mailchimp) | src/lib/follow/config.ts (mailchimpConfig) | not set (Secret jithendar-com-env when used) | live |
 | MAILCHIMP_AUDIENCE_ID | The audience (list) readers join and campaigns go to | none | RS | src/lib/follow/config.ts | not set | live |
-| NEWSLETTER_SIGNUP_ENABLED | Show the newsletter signup after every article and on the homepage | off | RS (Email & notifications → Newsletter) | src/lib/follow/config.ts (newsletterSettings) | not set | live (pages within 5 min) |
+| NEWSLETTER_SIGNUP_DISABLED | Switches off the newsletter signup after every article and on the homepage (it shows once Mailchimp is connected) | not set (signup on) | RS (Email & notifications → Newsletter) | src/lib/follow/config.ts (newsletterSettings) | not set | live (pages within 5 min) |
 | NEWSLETTER_CAMPAIGNS | A new post's campaign: draft, send or off | draft | RS | src/lib/follow/config.ts | not set | live |
 | NEWSLETTER_FROM_NAME | Campaign sender name | the site's name | RS | src/lib/follow/config.ts | not set | live |
 | NEWSLETTER_REPLY_TO | Campaign reply-to (required for campaigns; a domain verified in Mailchimp) | none | RS | src/lib/follow/config.ts | not set | live |
-| WEB_PUSH_ENABLED | Offer browser notifications and send them for new posts | off | RS (Email & notifications → Browser notifications) | src/lib/follow/config.ts (webPushSettings) | not set | live (pages within 5 min) |
+| WEB_PUSH_DISABLED | Switches off browser notifications for new posts | not set (on) | RS (Email & notifications → Browser notifications) | src/lib/follow/config.ts (webPushSettings) | not set | live (pages within 5 min) |
 | WEB_PUSH_SUBJECT | VAPID contact (mailto: or https:) | mailto: the newsletter reply-to, else admin@<host> | RS | src/lib/follow/announce.ts | not set | live |
 | VAPID_PUBLIC_KEY | VAPID public key (base64url, 65-byte point) | the site's own pair, stored sealed in `setting` `web-push-vapid` | None (deployment only; a password field outside Integrations is not allowed) | src/lib/web-push/service.ts (vapidKeys) | not set | live |
 | VAPID_PRIVATE_KEY | VAPID private key (base64url) | as above | None (deployment only) | src/lib/web-push/service.ts | not set | live |

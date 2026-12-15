@@ -37,7 +37,8 @@ export type NewsletterSettings = {
 export function newsletterSettings(env: Env, siteName: string): NewsletterSettings {
   const mode = trimmed(env.NEWSLETTER_CAMPAIGNS);
   return {
-    signup: on(env.NEWSLETTER_SIGNUP_ENABLED),
+    // On unless switched off (an inverted admin checkbox stores NEWSLETTER_SIGNUP_DISABLED). The box still waits for Mailchimp.
+    signup: !on(env.NEWSLETTER_SIGNUP_DISABLED),
     // Default: a draft. A draft reaches nobody; sending to every subscriber is an explicit choice.
     campaigns: mode === "off" || mode === "send" ? mode : "draft",
     fromName: trimmed(env.NEWSLETTER_FROM_NAME) || siteName,
@@ -49,7 +50,8 @@ export type WebPushSettings = { enabled: boolean; subject: string; publicKey: st
 
 export function webPushSettings(env: Env): WebPushSettings {
   return {
-    enabled: on(env.WEB_PUSH_ENABLED),
+    // On unless switched off (WEB_PUSH_DISABLED). Needs no keys: the site makes its own VAPID pair.
+    enabled: !on(env.WEB_PUSH_DISABLED),
     subject: trimmed(env.WEB_PUSH_SUBJECT),
     publicKey: trimmed(env.VAPID_PUBLIC_KEY),
     privateKey: trimmed(env.VAPID_PRIVATE_KEY),
