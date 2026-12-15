@@ -1,4 +1,4 @@
-# 2026-12-15 — Administration sub-items (D-316)
+## Administration sub-items (D-316, 2026-12-15)
 
 Owner's request: sub-menus across the admin, in one pull request.
 

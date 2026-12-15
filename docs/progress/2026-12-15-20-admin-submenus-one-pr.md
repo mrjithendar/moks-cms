@@ -1,4 +1,4 @@
-# 2026-12-15 — Admin sub-items in every group, in one pull request (D-316 to D-321)
+## Admin sub-items in every group, in one pull request (D-316 to D-321, 2026-12-15)
 
 The owner asked for sub-menus across the admin in one pull request, then for sub-items that open and fold.
 
