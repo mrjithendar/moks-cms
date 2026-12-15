@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-15 20:30 UTC.
+Last updated: 2026-12-15 20:45 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585 |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
@@ -85,7 +85,9 @@ Last updated: 2026-12-15 20:30 UTC.
     `FLOW_QUEUE_MAX_WAIT_SECONDS` (3 h) are failed and free their target (#578). Custom-flow `stopped` still ends
     `succeeded`.
   - G-RUN-10: a claim checks that the claiming run is the dispatched one (#574).
-  - This tracker and the Phase 01 reconciliation.
+  - This tracker and the Phase 01 reconciliation (#581, docs only).
+  - LiteLLM spend alert, read only (#585, D-345): every 15 minutes the worker reads the budgets and emails the
+    editorial alert recipients at 80, 90, 95 and 100% of a maximum; `moks_llm_budget_*` gauges and three rules.
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
@@ -96,16 +98,17 @@ Last updated: 2026-12-15 20:30 UTC.
   - Row 8 (G-RUN-7, G-RUN-3): no alert when the agent is unreachable; stuck items are notified, never recovered.
   - Row 9 (G-RUN-8, G-RUN-9): no idempotency keys on the job relay, news dispatch, fan-out or custom-flow children.
   - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
-- **Related PR numbers:** #574, #577, #578
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578)
+- **Related PR numbers:** #574, #577, #578, #581, #585
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581); #585 open
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
   without a proxy set. #578: seo-agent ruff and mypy clean, pytest 1824 passed, 25 skipped; the 7 new or changed
-  tests fail on the old code.
+  tests fail on the old code. #585: `tests/llm-spend-alert.test.ts` 13 passed, `tsc`, eslint, `docs:check`,
+  `build-alerts.py --check`.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
-  49632975987 on the PR).
+  49632975987 on the PR). #581 passed. #585: running.
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC).
@@ -128,7 +131,7 @@ Read with `get_llm_usage`; nothing was changed.
 | Spend this month by use | crew (Sonnet) $63.98, crew (Opus) $10.90, draft (Sonnet) $8.82, prompt review $1.44, visual metadata $1.26, smaller uses below $1 |
 | Spend this week | about $54 (crew Sonnet $51.69 over 1619 calls) |
 | Health | healthy, no errors reported |
-| Alerting | None applied. `docs/seo/prometheus-alerts.yml` refers to `seo_llm_budget_used_ratio`, which nothing emits; the cluster's applied rules (k8s-deployments `prometheus/files/alerts.yml`) have only an image request error-ratio rule for LiteLLM; Prometheus has no Alertmanager configured |
+| Alerting | Before #585: none applied. `docs/seo/prometheus-alerts.yml` refers to `seo_llm_budget_used_ratio`, which nothing emits; the cluster's applied rules (k8s-deployments `prometheus/files/alerts.yml`) have only an image request error-ratio rule for LiteLLM; Prometheus has no Alertmanager configured |
 
 At about $54 a week of crew spend, the remaining $15.49 lasts roughly two days of normal crew activity (inferred
 from the weekly figure, not a forecast). When the team maximum is reached, every model call fails.
