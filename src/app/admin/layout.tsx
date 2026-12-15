@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AdminMenuProvider } from "@/components/admin/AdminMenuContext";
 import { AdminSidebar } from "@/components/admin/AdminNav";
 import { AdminScrollTop } from "@/components/admin/AdminScrollTop";
 import { SessionGuard } from "@/components/SessionGuard";
@@ -119,6 +120,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/practice", label: "Python practice", section: "Administration" },
   ];
 
+  const menuItems = menuForModules(items, modules);
+  const seoAgent = modules.some((m) => m.id === "seo-agent" && m.installed);
+
   const account = (
     <>
       <p className="truncate font-medium text-fg" title={user.name}>{user.name}</p>
@@ -130,7 +134,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   return (
     <div data-admin-shell className="min-h-[calc(100dvh-var(--spacing-chrome))] bg-surface-muted md:grid md:grid-cols-[auto_minmax(0,1fr)]">
       {/* The sidebar is the first column and as wide as it draws itself: full, or icons only (components/admin/AdminNav.tsx). */}
-      <AdminSidebar items={menuForModules(items, modules)} role={user.demo ? "demo" : user.role} account={account} prefs={readNavPrefs(jar.get(NAV_PREFS_COOKIE)?.value)} />
+      <AdminSidebar items={menuItems} role={user.demo ? "demo" : user.role} account={account} prefs={readNavPrefs(jar.get(NAV_PREFS_COOKIE)?.value)} />
       <div className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-6xl">
           {user.demo && (
@@ -141,7 +145,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
               </Alert>
             </div>
           )}
-          {children}
+          {/* The same pages for the ⌘K palette inside a page (lib/admin-palette.ts). */}
+          <AdminMenuProvider items={menuItems} seoAgent={seoAgent}>{children}</AdminMenuProvider>
         </div>
       </div>
       <AdminScrollTop />
