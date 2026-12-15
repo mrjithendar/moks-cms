@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, CloseIcon, MenuIcon } from "@/components/icons";
-import { arrangeMenu, currentOf, filterMenu, MAX_PINS, NAV_PREFS_COOKIE, writeNavPrefs, type MenuEntry, type MenuIconName, type NavItem, type NavPrefs } from "@/lib/admin-menu";
+import { arrangeMenu, currentOf, filterMenu, MAX_PINS, NAV_PREFS_COOKIE, subsShown, writeNavPrefs, type MenuEntry, type MenuIconName, type NavItem, type NavPrefs } from "@/lib/admin-menu";
 import { MenuGlyph } from "./menu-icons";
 
 export type { NavItem };
@@ -33,8 +33,9 @@ function rowsOf(nav: HTMLElement): HTMLElement[] {
 
 /**
  * The admin sidebar (D-305): the five groups of lib/admin-menu.ts as an accordion (one group open at a time), each a list
- * of direct links. Above them, a filter and the pages a person pinned. The Calendar's sub-pages are drawn indented under
- * it (D-315), always shown; no other item has children.
+ * of direct links. Above them, a filter and the pages a person pinned. An entry's sub-pages are drawn indented under it
+ * (D-315 to D-320), and the button beside the entry opens and folds them (D-321, lib/admin-menu.ts subsShown); the
+ * choice is kept in the cookie.
  */
 export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]; role?: string; account?: ReactNode; prefs?: NavPrefs }) {
   const pathname = usePathname();
@@ -51,9 +52,10 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [pins, setPins] = useState(prefs?.pins ?? []);
+  const [subs, setSubs] = useState<Record<string, boolean>>(prefs?.subs ?? {});
   // The groups a person may open: a choice kept in the cookie that names none of them counts as none.
   const savedGroup = prefs?.group === null || groups.some((group) => group.id === prefs?.group) ? prefs?.group : undefined;
-  const choices = useRef<NavPrefs>({ rail: prefs?.rail ?? false, pins: prefs?.pins ?? [], group: savedGroup });
+  const choices = useRef<NavPrefs>({ rail: prefs?.rail ?? false, pins: prefs?.pins ?? [], group: savedGroup, subs: prefs?.subs ?? {} });
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   // The group holding the current page, else the one the person left open (cookie), else none.
@@ -86,13 +88,31 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
     remember({ group: next });
   }
 
+  /** The entries that have sub-entries this person can see, and whether each shows them now. */
+  const parents = new Set(all.map((item) => item.parent).filter((href): href is string => Boolean(href)));
+  const shownSubs = (parent: string) => subsShown(parent, current?.href, current?.parent, subs);
+
+  function toggleSubs(parent: string, show = !shownSubs(parent)) {
+    // While one of its sub-pages is the current page an entry stays open: folding it would hide that page.
+    if (!show && current?.parent === parent) return;
+    // The latest choice last, so the cookie keeps the newest ones when it trims (MAX_SUB_CHOICES).
+    const next = { ...subs };
+    delete next[parent];
+    next[parent] = show;
+    setSubs(next);
+    remember({ subs: next });
+  }
+
   function togglePin(href: string) {
     const next = pins.includes(href) ? pins.filter((pin) => pin !== href) : [...pins, href].slice(-MAX_PINS);
     setPins(next);
     remember({ pins: next });
   }
 
-  /** Up and down move between the rows; right opens a group, left closes it (or goes to the group from one of its pages). */
+  /**
+   * Up and down move between the rows; right opens a group or an entry's sub-pages, left closes them (or goes to the
+   * entry from one of its sub-pages, or to the group from one of its pages).
+   */
   function onArrow(event: KeyboardEvent<HTMLElement>) {
     if (!["ArrowDown", "ArrowUp", "Home", "End", "ArrowRight", "ArrowLeft"].includes(event.key)) return;
     const target = event.target as HTMLElement;
@@ -102,7 +122,11 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       const open = event.key === "ArrowRight";
       const group = target.getAttribute("data-nav-group");
+      const parent = target.getAttribute("data-nav-parent");
+      const under = target.getAttribute("data-nav-under");
       if (group) toggleGroup(group, open);
+      else if (parent && (open || shownSubs(parent))) toggleSubs(parent, open);
+      else if (!open && under) rows.find((row) => row.getAttribute("data-nav-parent") === under)?.focus();
       else {
         const owner = target.closest("ul")?.previousElementSibling as HTMLElement | null;
         if (open || !owner?.hasAttribute("data-nav-row")) return;
@@ -118,22 +142,34 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
 
   const matches = search.trim() ? filterMenu(menu, search) : null;
   const pinned = pins.map((href) => all.find((item) => item.href === href)).filter((item): item is MenuEntry => Boolean(item));
-  const entry = (item: MenuEntry, { label = item.title, icon, pin = false, sub = false }: { label?: string; icon?: MenuIconName; pin?: boolean; sub?: boolean } = {}) => (
-    <div className="group flex items-center gap-1">
-      <Link href={item.href} data-nav-row data-nav-sub={sub ? "" : undefined} onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined} className={`${ROW} min-w-0 ${sub ? "min-h-9 py-1.5 pl-7 text-[13px]" : ""} ${item === current ? ACTIVE : IDLE}`}>
-        {icon && <MenuGlyph name={icon} className="h-5 w-5 shrink-0" />}
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
-        <Badge value={item.badge} />
-      </Link>
-      {pin && (
-        <button type="button" onClick={() => togglePin(item.href)} aria-pressed={pins.includes(item.href)}
-          aria-label={`${pins.includes(item.href) ? "Unpin" : "Pin"} ${item.label}`}
-          className="shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent">
-          <MenuGlyph name="pin" filled={pins.includes(item.href)} className="h-4 w-4" />
-        </button>
-      )}
-    </div>
-  );
+  const entry = (item: MenuEntry, { label = item.title, icon, pin = false, sub = false, fold = false }: { label?: string; icon?: MenuIconName; pin?: boolean; sub?: boolean; fold?: boolean } = {}) => {
+    const shown = fold && shownSubs(item.href);
+    return (
+      <div className="group flex items-center gap-1">
+        <Link href={item.href} data-nav-row data-nav-sub={sub ? "" : undefined} data-nav-under={sub ? item.parent : undefined} data-nav-parent={fold ? item.href : undefined}
+          aria-expanded={fold ? shown : undefined} onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined}
+          className={`${ROW} min-w-0 ${sub ? "min-h-9 py-1.5 pl-7 text-[13px]" : ""} ${item === current ? ACTIVE : IDLE}`}>
+          {icon && <MenuGlyph name={icon} className="h-5 w-5 shrink-0" />}
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
+          <Badge value={item.badge} />
+        </Link>
+        {fold && (
+          <button type="button" data-nav-fold={item.href} onClick={() => toggleSubs(item.href)} aria-expanded={shown}
+            aria-label={`${shown ? "Hide" : "Show"} the pages under ${item.title}`}
+            className="shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent">
+            <ChevronDown className={`h-4 w-4 ${shown ? "rotate-180" : ""}`} />
+          </button>
+        )}
+        {pin && (
+          <button type="button" onClick={() => togglePin(item.href)} aria-pressed={pins.includes(item.href)}
+            aria-label={`${pins.includes(item.href) ? "Unpin" : "Pin"} ${item.label}`}
+            className="shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent">
+            <MenuGlyph name="pin" filled={pins.includes(item.href)} className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <aside className="border-b border-line bg-canvas md:sticky md:top-chrome md:h-[calc(100dvh-var(--spacing-chrome))] md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
@@ -187,7 +223,11 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                     <ChevronDown className={`h-4 w-4 shrink-0 ${shown ? "rotate-180" : ""}`} />
                   </button>
                   <ul id={id} hidden={!shown} className="ml-5 border-l border-line pl-2">
-                    {group.items.map((item) => <li key={item.href}>{entry(item, { pin: true, sub: !!item.parent })}</li>)}
+                    {group.items.map((item) => (
+                      <li key={item.href} hidden={item.parent ? !shownSubs(item.parent) : undefined}>
+                        {entry(item, { pin: true, sub: !!item.parent, fold: parents.has(item.href) })}
+                      </li>
+                    ))}
                   </ul>
                 </li>
               );

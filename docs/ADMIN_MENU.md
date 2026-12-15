@@ -26,9 +26,14 @@ parts, the entries with submenus, the third level and every second sidebar with 
 sections further down describe the menu before D-305 and are kept as history.
 
 - **One level.** A group heading opens and closes its links (one group open at a time; the group holding the current
-  page opens itself). An entry's own pages are drawn indented under it, always shown, one level deep: Calendar's
-  (D-315) and every group's (D-316 to D-320, below). No page has a row of tabs, and no page has a second list beside
-  it.
+  page opens itself). An entry's own pages are drawn indented under it, one level deep: Calendar's (D-315) and every
+  group's (D-316 to D-320, below). No page has a row of tabs, and no page has a second list beside it.
+- **Opening and folding sub-items (D-321, the owner's request: "Add submenus expand and collapse").** Every entry with
+  sub-items has an arrow button beside it (`data-nav-fold`) that shows or hides them; right and left arrow keys on the
+  entry do the same, and left on a sub-item goes to its entry. The choice is remembered per entry in the menu cookie
+  (`admin_nav`, `subs`). An entry nobody touched shows its sub-items while it is the current page; while one of its
+  sub-items is the current page they are always shown, so the current page is never hidden (`subsShown` in
+  `src/lib/admin-menu.ts`). Before D-321 sub-items were always shown.
 - **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Planner, Discovery, Review queue,
   Results and Promotion, drawn indented under it and always shown (`parent` in `src/lib/admin-menu.ts`). The review
   badge is on Review queue. (Until D-315 Calendar was one link: first with a Calendar view select, D-305, then one long

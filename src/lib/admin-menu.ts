@@ -8,9 +8,10 @@
  *
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
- * An entry's own pages are entries too (`parent`), drawn indented right under it, always shown and never folded, one
+ * An entry's own pages are entries too (`parent`), drawn indented right under it, one
  * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). A sub-entry
- * whose parent this person cannot see stands on its own. No horizontal tabs. Views that are not pages of their own
+ * whose parent this person cannot see stands on its own. A button beside an entry opens and folds its sub-entries
+ * (D-321, `subsShown`). No horizontal tabs. Views that are not pages of their own
  * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
  *
  * Pure and dependency-free: the layout (server), the menu (browser) and the tests all import it.
@@ -327,9 +328,13 @@ export const NAV_PREFS_COOKIE = "admin_nav";
 export const MAX_PINS = 8;
 /**
  * `group`: the sidebar group a person left open, or null when they closed it; the group holding the current page
- * opens anyway. (Cookies written before D-305 may also hold `sections` and `open`: they are ignored.)
+ * opens anyway. `subs`: the entries with sub-entries a person opened (true) or folded (false) (D-321); an entry they
+ * never touched shows its sub-entries while it or one of them is the current page. (Cookies written before D-305 may
+ * also hold `sections` and `open`: they are ignored.)
  */
-export type NavPrefs = { rail: boolean; pins: string[]; group?: string | null };
+export type NavPrefs = { rail: boolean; pins: string[]; group?: string | null; subs?: Record<string, boolean> };
+/** At most this many remembered open or folded entries (the menu has fewer entries with sub-entries). */
+export const MAX_SUB_CHOICES = 40;
 
 const PIN = /^\/admin(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]+)?$/;
 const GROUP_ID = /^[a-z][a-z0-9-]{0,40}$/;
@@ -339,11 +344,15 @@ export function readNavPrefs(value: string | null | undefined): NavPrefs {
   const none: NavPrefs = { rail: false, pins: [] };
   if (!value || value.length > 2000) return none;
   try {
-    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; group?: unknown } | null;
+    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; group?: unknown; subs?: unknown } | null;
     if (typeof v !== "object" || v === null || Array.isArray(v)) return none;
     const pins = Array.isArray(v.pins) ? [...new Set(v.pins.filter((p): p is string => typeof p === "string" && p.length <= 100 && PIN.test(p)))].slice(0, MAX_PINS) : [];
     const group = v.group === null ? null : typeof v.group === "string" && GROUP_ID.test(v.group) ? v.group : undefined;
-    return { rail: v.rail === true, pins, ...(group !== undefined ? { group } : {}) };
+    const subs =
+      typeof v.subs === "object" && v.subs !== null && !Array.isArray(v.subs)
+        ? Object.fromEntries(Object.entries(v.subs).filter(([href, shown]) => typeof shown === "boolean" && href.length <= 100 && PIN.test(href) && !href.includes("?")).slice(0, MAX_SUB_CHOICES))
+        : {};
+    return { rail: v.rail === true, pins, ...(group !== undefined ? { group } : {}), ...(Object.keys(subs).length ? { subs: subs as Record<string, boolean> } : {}) };
   } catch {
     return none;
   }
@@ -351,4 +360,21 @@ export function readNavPrefs(value: string | null | undefined): NavPrefs {
 
 /** The cookie's value for `prefs`. */
 export const writeNavPrefs = (prefs: NavPrefs): string =>
-  encodeURIComponent(JSON.stringify({ rail: prefs.rail, pins: prefs.pins.slice(0, MAX_PINS), ...(prefs.group !== undefined ? { group: prefs.group } : {}) }));
+  encodeURIComponent(
+    JSON.stringify({
+      rail: prefs.rail,
+      pins: prefs.pins.slice(0, MAX_PINS),
+      ...(prefs.group !== undefined ? { group: prefs.group } : {}),
+      ...(prefs.subs && Object.keys(prefs.subs).length ? { subs: Object.fromEntries(Object.entries(prefs.subs).slice(-MAX_SUB_CHOICES)) } : {}),
+    }),
+  );
+
+/**
+ * Whether an entry's sub-entries are shown (D-321): always while one of them is the current page (the current page is
+ * never hidden); otherwise as the person last left that entry, and when they never touched it, while the entry itself
+ * is the current page.
+ */
+export function subsShown(parent: string, currentHref: string | undefined, currentParent: string | undefined, subs: Record<string, boolean> | undefined): boolean {
+  if (currentParent === parent) return true;
+  return subs?.[parent] ?? currentHref === parent;
+}

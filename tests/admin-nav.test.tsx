@@ -270,6 +270,50 @@ describe("admin sidebar", () => {
     expect(groups[0]!.items[0]!.parent).toBeUndefined();
   });
 
+  it("opens and folds an entry's sub-pages with the button beside it, and remembers the choice (D-321)", () => {
+    const calendarSubs = () => [...list("editorial").querySelectorAll<HTMLAnchorElement>('a[data-nav-under="/admin/calendar"]')];
+    const shown = () => calendarSubs().filter((a) => !a.closest("[hidden]")).length;
+    const fold = () => container.querySelector<HTMLButtonElement>('[data-group="editorial"] button[data-nav-fold="/admin/calendar"]')!;
+    // Elsewhere, an entry nobody touched keeps its sub-pages folded.
+    render();
+    act(() => header("editorial").click());
+    expect(calendarSubs().length).toBe(5);
+    expect(shown()).toBe(0);
+    expect(fold().getAttribute("aria-expanded")).toBe("false");
+    act(() => fold().click());
+    expect(shown()).toBe(5);
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    expect(cookie().subs).toEqual({ "/admin/calendar": true });
+    act(() => fold().click());
+    expect(shown()).toBe(0);
+    expect(cookie().subs).toEqual({ "/admin/calendar": false });
+    // Entries without sub-pages have no button.
+    expect(container.querySelector('button[data-nav-fold="/admin/posts"]')).toBeNull();
+  });
+
+  it("shows an entry's sub-pages on the entry's own page until folded, and never hides the current sub-page (D-321)", () => {
+    pathname = "/admin/calendar";
+    render();
+    const fold = () => container.querySelector<HTMLButtonElement>('button[data-nav-fold="/admin/calendar"]')!;
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    act(() => fold().click());
+    expect(container.querySelector('a[href="/admin/calendar/planner"]')!.closest("[hidden]")).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    pathname = "/admin/review";
+    render({ rail: false, pins: [], subs: { "/admin/calendar": false } });
+    expect(currentLink()?.closest("[hidden]")).toBeNull();
+    act(() => fold().click());
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("keeps only well-formed sub-page choices from the cookie (D-321)", () => {
+    const value = encodeURIComponent(JSON.stringify({ rail: false, pins: [], subs: { "/admin/calendar": true, "/admin/posts": false, "https://evil.example": true, "/admin/x?y=1": true, "/admin/media": "yes" } }));
+    expect(readNavPrefs(value).subs).toEqual({ "/admin/calendar": true, "/admin/posts": false });
+    expect(readNavPrefs(writeNavPrefs({ rail: false, pins: [], subs: { "/admin/system": true } })).subs).toEqual({ "/admin/system": true });
+    expect(readNavPrefs(writeNavPrefs({ rail: false, pins: [] })).subs).toBeUndefined();
+  });
+
   it("restores the open group from the cookie on a page outside them", () => {
     pathname = "/admin/somewhere-unknown";
     render({ rail: false, pins: [], group: "editorial" });
