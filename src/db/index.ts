@@ -22,7 +22,9 @@ async function connect(): Promise<Db> {
       // a request fails after 10 s instead of holding its place in the queue for half a minute.
       connect_timeout: Number(process.env.DATABASE_CONNECT_TIMEOUT_SECONDS ?? 10),
     });
-    return drizzle(client, { schema }) as unknown as Db;
+    const { countQuery } = await import("../lib/request-stats");
+    // Counts each query against the request it runs in (Admin → System, request load); costs a map increment.
+    return drizzle(client, { schema, logger: { logQuery: () => countQuery() } }) as unknown as Db;
   }
   if (process.env.NODE_ENV === "production" && process.env.APP_ENV === "production") {
     throw new Error("DATABASE_URL is required in production.");
