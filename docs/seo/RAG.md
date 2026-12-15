@@ -211,6 +211,15 @@ often. Open, see D-119.
 The moks-rag client retries a failed search (3 attempts, `RAG_QUERY_TIMEOUT_SECONDS` each); when rag-api stays down
 the question gets the "unavailable" answer.
 
+**Research evidence (D-342).** The Editorial Researcher's moks-rag passages of this site's articles count as
+retrieved evidence for a claim (tier "this site's articles", after official documentation and release notes). Only
+published posts are indexed (the web app syncs only those, publishing needs a person's approval) and the search filters
+on `status: "published"`; the agent also skips any passage whose metadata says otherwise, so a draft is never cited as
+evidence. moks-rag's evaluation (`rag_api/eval.py`) now also reports precision@K, nDCG@K, citation support@K (a
+question's `evidence` quote found in a retrieved passage), no-answer accuracy and false abstentions at a threshold, the
+duplicate evidence rate and the reranker's effect on them. Its technical fixture (Kubernetes, AWS, Terraform, Python, AI)
+is a draft: run it against the real collection before reading anything into its numbers.
+
 ### Removing the old table
 
 The service no longer creates, writes or reads `seo_article_chunks` (or `seo_article_chunks_next`). Nothing drops it:

@@ -46,11 +46,12 @@ from ..agents import schemas as a
 from ..execution.evidence import EVIDENCE_SINK, LAB_CAPTURE, output_provenance
 from ..logs import RUN_ONLY
 from ..narrate import count
+from ..research_evidence import RETRIEVAL_SINK
 from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
 from .base import SeoFlow, log_validation
-from .content_research import RESEARCH_TAGS, researcher_spec, run_tags
+from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_verify import LabVerification, lab_tag_note
 
@@ -419,6 +420,8 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             inp = gap_researcher_input(s.brief, s.research, claims)
             log.info(f"Gap check: the researcher checks {count(len(inp.questions), 'claim')} the writer could not support against official documentation", extra={"event": "gap_research_start", "claims": len(claims)})
             runner = d.extra.get("run_agent") or run_agent
+            retrievals = seed_retrievals(inp.given_sources)
+            reset_sink = RETRIEVAL_SINK.set(retrievals)
             try:
                 r = await runner(researcher_spec(s.brief), inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(RESEARCH_TAGS, s.brief, s.feedback))
             except AgentBudgetExceeded as e:
@@ -427,6 +430,8 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 s.errors.append(f"budget: {e.detail}")
                 log.warning(f"Paused: the LLM budget is reached ({e.detail})", extra={"event": "draft_topic_budget"})
                 return
+            finally:
+                RETRIEVAL_SINK.reset(reset_sink)
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             out = r.output
@@ -436,7 +441,9 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 log.warning(f"Gap check: the researcher did not finish ({code}); the draft goes on with its claims flagged", extra={"event": "gap_research_failed"})
                 return
             model = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "purpose": "gap_check"}
-            body, added = merge_gap_facts(s.research, out, run_id=s.id, model=model)
+            ev = evidence_assessment(out, retrievals, d.settings, s.brief, inp.given_sources)
+            body, added = merge_gap_facts(s.research, out, run_id=s.id, model=model, evidence=ev)
+            rec.detail["evidence"] = {k: ev["summary"][k] for k in ("supported", "partial", "unsupported", "not_retrieved", "no_source")}
             rec.detail.update({"claims": len(claims), "facts": len(out.facts), "added": added, "open": len(out.open_questions)})
             if not added:
                 log.info(f"Gap check: no claim could be sourced ({count(len(out.open_questions), 'open question')}); the draft goes on with its claims flagged", extra={"event": "gap_research_none"})

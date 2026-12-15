@@ -23,7 +23,7 @@ from app.agents import schemas as a
 from app.agents.catalogue import AGENTS, AgentSpec
 from app.agents.runner import task_text
 from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.content_research import BRIEF_LIMITS, brief_body, researcher_input, researcher_max_tokens, researcher_spec
+from app.flows.content_research import BRIEF_LIMITS, brief_body, evidence_assessment, researcher_input, researcher_max_tokens, researcher_spec
 from app.flows.draft_images import outcome_of
 from app.flows.draft_topic import FACT_CHECK_REASONS, check_document, fact_check_flags, slugify, writer_input
 from app.flows.gap_research import merge_gap_facts, unsupported_claims
@@ -31,6 +31,7 @@ from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
 from app.main import memory_container
 from app.moks_rag import RagChunk
+from app.research_evidence import RETRIEVAL_SINK, Retrievals
 from app.runs import RunError
 from app.state import ContentResearchState
 from app.workflows.catalogue import DECLARED
@@ -45,6 +46,25 @@ INVENTED = "https://invented.example.com/stats"
 SITE = "https://jithendar.com"
 BODY = "cert-manager renews a certificate before it expires.\n\n## Why rotate\n\nShort-lived certificates limit damage.\n\n## How cert-manager renews\n\nIt renews at two thirds of the lifetime by default.\n\n## Verify\n\nCheck the Certificate's status."
 INPUTS = {"calendar_id": CAL, "draft_id": DRAFT, "article_id": POST}
+HC = "https://developer.hashicorp.com/terraform/language/backend/s3"
+# Phase 07: what the researcher's tools "read" in these tests (the stand-in records it as the real tools do). A claim is
+# verified only when this text supports it.
+PAGES = {
+    DOC: "Certificate resource. The renewBefore field sets when a certificate is renewed: renewBefore defaults to 1/3 of the duration, so cert-manager renews it at two thirds of the duration by default.",
+    NEWS: "cert-manager 1.16 is out. Version 1.16 changed renewal logging: each renewal is now logged once.",
+    HC: "use_lockfile - (Optional) Whether to use a lockfile for locking the state file. Defaults to false.",
+}
+
+
+def retrieved(pages: dict[str, str] | None = None) -> Retrievals:
+    r = Retrievals()
+    for url, text in (PAGES if pages is None else pages).items():
+        r.add(url, text, via="docs")
+    return r
+
+
+def evidence_for(out: a.ResearcherOutput, pages: dict[str, str] | None = None, brief: dict[str, Any] | None = None) -> dict[str, Any]:
+    return evidence_assessment(out, retrieved(pages), settings(), brief or {}, [])
 
 
 class BriefWeb(FakeWebApp):
@@ -133,8 +153,9 @@ def meta(agent: str) -> ExecutionMetadata:
 class Agents:
     """`run_agent` stand-in: answers per agent from a queue (an output, an AgentError, or an exception), records inputs."""
 
-    def __init__(self, **answers: list[Any]):
+    def __init__(self, pages: dict[str, str] | None = None, **answers: list[Any]):
         self.answers = answers
+        self.pages = PAGES if pages is None else pages
         self.calls: list[tuple[str, Any, tuple[str, ...]]] = []
         self.specs: list[AgentSpec] = []  # the AgentSpec variants the flows passed (the researcher's output limit)
 
@@ -143,6 +164,10 @@ class Agents:
             self.specs.append(agent)
             agent = agent.key
         self.calls.append((agent, payload, tuple(tags)))
+        sink = RETRIEVAL_SINK.get()
+        if agent == "researcher" and sink is not None:  # what its tools would have read
+            for url, text in self.pages.items():
+                sink.add(url, text, via="docs")
         nxt = self.answers[agent].pop(0)
         if isinstance(nxt, BaseException):
             raise nxt
@@ -223,13 +248,15 @@ def test_the_researcher_gets_the_topic_sources_the_knowledge_base_and_search_dat
 def test_the_brief_body_attributes_every_claim_and_never_verifies_one_without_a_source() -> None:
     st = ContentResearchState(id="run-1", calendar_id=CAL, draft_id=DRAFT, brief={"title": "Rotating certs", "topic": {"candidateId": "77777777-7777-4777-8777-777777777777"}}, gathered={"search": {"keyword": "k", "gsc": [{}], "notes": ["n"]}, "rag_status": "ok"})
     given = [a.GivenSource(url=NEWS, title="cert-manager 1.16", publisher="News", kind="topic_source")]
-    b = brief_body(st, research_output(), error=None, model={"agent": "editorial_intelligence.researcher"}, given=given)
+    out = research_output()
+    b = brief_body(st, out, error=None, model={"agent": "editorial_intelligence.researcher"}, given=given, evidence=evidence_for(out))
     by_url = {s["url"]: s for s in b["sources"]}
     assert set(by_url) == {DOC, NEWS} and by_url[DOC]["reliability"] == "high" and by_url[NEWS]["publishedAt"] == "2026-11-30"
     c1, c2, c3 = b["claims"]
-    assert c1["sourceIds"] == [by_url[DOC]["id"]] and c1["verified"] and c1["evidence"].startswith("renewBefore")
-    assert set(c2["sourceIds"]) == {by_url[NEWS]["id"], by_url[DOC]["id"]}
-    assert c3["verified"] is False and c3["sourceIds"] == [] and "not verified" in c3["note"]
+    assert c1["sourceIds"] == [by_url[DOC]["id"]] and c1["verified"] and c1["support"] == "supported" and c1["evidence"].startswith("renewBefore")
+    # Phase 07: cited to two sources, supported by one: the supporting source is the claim's source, both stay cited.
+    assert c2["verified"] and c2["sourceIds"] == [by_url[NEWS]["id"]] and set(c2["citedSourceIds"]) == {by_url[NEWS]["id"], by_url[DOC]["id"]}
+    assert c3["verified"] is False and c3["sourceIds"] == [] and c3["support"] == "no_source" and "not verified" in c3["note"]
     assert b["status"] == "complete" and b["topicId"] == "77777777-7777-4777-8777-777777777777" and b["runId"] == "run-1"
     assert b["conflicts"][0]["positions"][1]["sourceIds"] == [by_url[NEWS]["id"]] and b["gaps"] == ["How often clusters rotate in practice"]
     assert b["internalLinks"][0]["path"] == "/blog/cert-manager-lets-encrypt" and b["searchIntent"] == "informational" and b["researchedAt"]
@@ -243,13 +270,21 @@ def test_a_brief_whose_official_documentation_could_not_be_read_is_insufficient(
     st = ContentResearchState(id="run-1", calendar_id=CAL, draft_id=DRAFT, brief={"title": "Terraform state"}, gathered={})
     state_page = "https://developer.hashicorp.com/terraform/language/state"
     # KAN-57: the researcher tried the docs, every page failed even after the tool's retry, and it read none.
-    b = brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": [state_page]}, given=[])
+    b = brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": [state_page]}, given=[], evidence=evidence_for(research_output()))
     assert b["status"] == "insufficient" and b["error"].startswith("Research insufficient: no official documentation could be read")
     assert state_page in b["error"] and "Regenerate" in b["error"]
     # One page read is enough; a researcher that never tried the docs is not held back either.
-    assert brief_body(st, research_output(), error=None, model={"docs_read": 1, "docs_failed": [state_page]}, given=[])["status"] == "complete"
-    assert brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": []}, given=[])["status"] == "complete"
-    many = brief_body(st, research_output(), error=None, model={"docs_failed": [f"https://kubernetes.io/{i}" for i in range(5)]}, given=[])
+    ev = evidence_for(research_output())
+    assert brief_body(st, research_output(), error=None, model={"docs_read": 1, "docs_failed": [state_page]}, given=[], evidence=ev)["status"] == "complete"
+    assert brief_body(st, research_output(), error=None, model={"docs_read": 0, "docs_failed": []}, given=[], evidence=ev)["status"] == "complete"
+    many = brief_body(
+        st,
+        research_output(),
+        error=None,
+        model={"docs_failed": [f"https://kubernetes.io/{i}" for i in range(5)]},
+        given=[],
+        evidence=evidence_for(research_output()),
+    )
     assert "and 2 more" in many["error"]
 
 
@@ -268,7 +303,7 @@ async def test_the_researcher_s_structured_output_on_real_crewai_drops_sources_i
     llm.queue("crew", f"Thought: I now know the final answer\nFinal Answer: {json.dumps(answer)}")
     inp = researcher_input({"title": "Rotating certs", "sources": [{"url": NEWS}]}, {"internal_links": [{"path": "/blog/cert-manager-lets-encrypt"}]})
     r = await run_agent("researcher", inp, AgentDeps(settings(), llm, FakeWebApp(), MemoryRetriever()), tags=("task:research", "task:fact-check"))
-    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v4"
+    assert r.ok and isinstance(r.output, a.ResearcherOutput) and r.metadata.prompt_version == "agents-v5"
     o = r.output
     assert [s.url for s in o.sources] == [NEWS] and (o.sources[0].reliability, o.sources[0].kind) == ("high", "other")
     assert (o.facts[1].source_url, o.facts[1].more_source_urls) == ("", [NEWS]) and o.findings[0].source_urls == [NEWS]
@@ -612,8 +647,6 @@ async def test_one_retry_fixes_the_draft() -> None:
 
 # --- gap check (D-205, KAN-53) -----------------------------------------------------------------------------------------
 
-HC = "https://developer.hashicorp.com/terraform/language/backend/s3"
-
 
 def unsupported_draft(**over: Any) -> a.WriterOutput:
     return writer_output(needs_fact_check=[{"claim": "use_lockfile defaults to false", "kind": "unsupported"}, {"claim": "'I name it tfplan'", "kind": "author_confirm"}], **over)
@@ -702,12 +735,14 @@ def test_merge_gap_facts_keeps_the_brief_s_limits_and_never_reuses_a_source_id()
     research = {**stored_brief(), "id": "b1", "calendarId": CAL, "searchData": {"attribution": {"x": 1}, "keyword": "k"}}
     research["sources"] = [*research["sources"], {"id": "g3", "url": "https://example.org/a", "title": "A"}]
     out = gap_answer()
-    body, added = merge_gap_facts(research, out, run_id="run-9", model={"purpose": "gap_check"})
+    body, added = merge_gap_facts(research, out, run_id="run-9", model={"purpose": "gap_check"}, evidence=evidence_for(out))
     ids = [x["id"] for x in body["sources"]]
     assert added == 1 and len(ids) == len(set(ids)) and body["runId"] == "run-9" and body["status"] == "complete"
     assert "attribution" not in body["searchData"] and body["searchData"]["keyword"] == "k"
     full = {**research, "claims": [{"id": f"c{i}", "claim": f"claim {i}", "sourceIds": ["s1"], "verified": True} for i in range(80)]}
-    assert merge_gap_facts(full, out, run_id="r", model={})[1] == 0  # 80 claims: the brief is full
+    assert merge_gap_facts(full, out, run_id="r", model={}, evidence=evidence_for(out))[1] == 0  # 80 claims: the brief is full
+    assert merge_gap_facts(research, out, run_id="r", model={})[1] == 0  # Phase 07: nothing retrieved, nothing added
+    assert merge_gap_facts(research, out, run_id="r", model={}, evidence=evidence_for(out, {HC: "use_lockfile enables S3 native locking."}))[1] == 0
     assert unsupported_claims([a.FactCheckItem(claim="x"), a.FactCheckItem(claim=" x "), a.FactCheckItem(claim="y", kind="not_run")]) == ["x"]
 
 

@@ -45,6 +45,7 @@ from ..crews.skills import editorial_tags
 from ..lab_research import call_lab_research, lab_research_on
 from ..logs import RUN_ONLY
 from ..narrate import count
+from ..research_evidence import RETRIEVAL_SINK, SUPPORTED, TIER_RANK, TIERS, ClaimInput, Retrievals, assess, mixed_versions, url_key
 from ..runs import INSTANCE_ONLY
 from ..state import ContentResearchState
 from ..tools import LAB_RESEARCH, WEB_TOOLS
@@ -114,7 +115,7 @@ def researcher_input(brief: dict[str, Any], gathered: dict[str, Any], feedback: 
         given_sources=sources,
         search_data=search_text(gathered.get("search") or {}, gathered.get("seo_intel") or []),
         existing_paths=list(dict.fromkeys(links + [s.url for s in sources if s.url.startswith("/")]))[:30],
-        time_sensitive=str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive")),
+        time_sensitive=time_sensitive(brief),
         feedback=str(feedback or "").strip()[:2000],
     )
 
@@ -225,17 +226,74 @@ def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
     return "\n".join(lines)[:6000]
 
 
+def time_sensitive(brief: dict[str, Any]) -> bool:
+    return str(brief.get("collection") or "") == "news" or bool(brief.get("timeSensitive"))
+
+
+def seed_retrievals(given: list[a.GivenSource]) -> Retrievals:
+    """The ledger a researcher's run starts with: the text the flow already retrieved for it (moks-rag passages of this
+    site's articles). A given source with no text (a topic's URL, a search result) is only a lead until it is read."""
+    r = Retrievals()
+    for g in given:
+        if g.excerpt.strip() and g.kind == "site":
+            r.add(g.url, g.excerpt, title=g.title, via="rag")
+    return r
+
+
+def fact_claims(out: a.ResearcherOutput) -> list[ClaimInput]:
+    """Each fact with the sources it cites and the words it quotes from each (Phase 07)."""
+    claims: list[ClaimInput] = []
+    for i, f in enumerate(out.facts, 1):
+        if not f.claim.strip():
+            continue
+        quotes = {url_key(q.source_url): q.quote for q in f.quotes if url_key(q.source_url)}
+        srcs: list[tuple[str, str]] = []
+        if f.source_url:
+            srcs.append((f.source_url, f.evidence or quotes.get(url_key(f.source_url), "")))
+        for u in [*f.more_source_urls, *(q.source_url for q in f.quotes)]:
+            if url_key(u) and url_key(u) not in {url_key(x) for x, _ in srcs}:
+                srcs.append((u, quotes.get(url_key(u), "")))
+        claims.append(ClaimInput(i, f.claim, srcs))
+    return claims
+
+
+def evidence_assessment(
+    out: a.ResearcherOutput, retrievals: Retrievals, settings: Any, brief: dict[str, Any], given: list[a.GivenSource], *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Phase 07: which facts the retrieved text supports, with the sources' tier, version, retrieval time and freshness
+    (app/research_evidence.py). Kept in the flow state, so a restart between research and store keeps it."""
+    published = {url_key(g.url): g.published_at for g in given if g.published_at}
+    published |= {url_key(x.url): x.published_at for x in out.sources if x.published_at and url_key(x.url)}
+    official = tuple(getattr(settings, "docs_allowlist", ()) or ()) + tuple(sorted(retrievals.official_hosts))
+    return assess(fact_claims(out), retrievals, official_hosts=official, published=published, time_sensitive=time_sensitive(brief), now=now)
+
+
 def docs_unread(model: dict[str, Any]) -> list[str]:
     """The documentation pages the researcher could not read, when it read none at all (KAN-57); else nothing."""
     failed = [str(u) for u in model.get("docs_failed") or []]
     return failed if failed and not int(model.get("docs_read") or 0) else []
 
 
-def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, error: str | None, model: dict[str, Any], given: list[a.GivenSource]) -> dict[str, Any]:
+def brief_body(
+    state: ContentResearchState,
+    out: a.ResearcherOutput | None,
+    *,
+    error: str | None,
+    model: dict[str, Any],
+    given: list[a.GivenSource],
+    evidence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """The research brief the web app stores (POST /editorial/research), from the researcher's output.
 
     Sources get ids (s1, s2, …); a fact's source that the agent did not list under sources is added with what the fact
-    or the given source says about it. A fact is a verified claim only when it has a source.
+    or the given source says about it.
+
+    Phase 07: a fact is a verified claim only when `evidence` (evidence_assessment) found the text of a source this run
+    retrieved supporting it. A URL alone, or a quote the page does not contain, leaves it unverified ("support" says
+    why); its sourceIds are then the sources it cited, kept for an editor to inspect. A verified claim's sourceIds are
+    the sources that support it, the highest-priority source first. Sources carry their tier, the version their page
+    documents, when they were retrieved and whether they are stale; `details` holds the research questions, audience,
+    the evidence records (e1, e2, …) and the freshness warnings.
 
     KAN-57: when the researcher tried official documentation and not one page could be read (each failed with a
     timeout, 429 or 5xx after the tool's own retry), the brief is insufficient, not complete: its facts then rest on the
@@ -271,14 +329,47 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
     claims: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
+    ev = evidence or {}
+    assessed = {int(c["index"]): c for c in ev.get("claims") or []}
+    records = {str(r["id"]): r for r in ev.get("records") or []}
     if out is not None:
         for src in out.sources:
             source_id(src.url, src.title, publisher=src.publisher, published_at=src.published_at, reliability=src.reliability, kind=src.kind, note=src.note)
         for i, f in enumerate(out.facts, 1):
             if not f.claim.strip():
                 continue
-            ids = [x for x in (source_id(f.source_url, f.source_title) if f.source_url else None, *(source_id(u) for u in f.more_source_urls)) if x]
-            claims.append({"id": f"c{i}", "claim": _str(f.claim, 1000), "evidence": _str(f.evidence, 1500), "sourceIds": list(dict.fromkeys(ids)), "verified": bool(ids), "confidence": f.confidence, "note": "" if ids else "No source: not verified."})
+            cited = [
+                x
+                for x in (
+                    source_id(f.source_url, f.source_title) if f.source_url else None,
+                    *(source_id(u) for u in f.more_source_urls),
+                    *(source_id(q.source_url) for q in f.quotes),
+                )
+                if x
+            ]
+            cited = list(dict.fromkeys(cited))
+            got = assessed.get(i) or {}
+            support = str(got.get("support") or ("not_retrieved" if cited else "no_source"))
+            ok = support == SUPPORTED
+            supporting = list(dict.fromkeys(x for x in (source_id(u) for u in got.get("supportingUrls") or []) if x)) if ok else []
+            evidence_ids = [str(e) for e in got.get("evidenceIds") or []]
+            excerpt = next(
+                (str(records[e]["excerpt"]) for e in evidence_ids if e in records and records[e].get("status") == SUPPORTED and records[e].get("excerpt")), ""
+            )
+            claims.append(
+                {
+                    "id": f"c{i}",
+                    "claim": _str(f.claim, 1000),
+                    "evidence": _str(excerpt or f.evidence, 1500),
+                    "sourceIds": supporting or cited,
+                    "citedSourceIds": cited,
+                    "verified": ok,
+                    "support": support,
+                    "evidenceIds": evidence_ids[:10],
+                    "confidence": f.confidence,
+                    "note": SUPPORT_NOTES.get(support, ""),
+                }
+            )
         for g in out.findings:
             if g.statement.strip():
                 findings.append({"statement": _str(g.statement, 1000), "sourceIds": [x for x in (source_id(u) for u in g.source_urls) if x], "confidence": g.confidence})
@@ -286,10 +377,17 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
             if c.topic.strip() or c.positions:
                 conflicts.append({"topic": _str(c.topic, 300), "positions": [{"claim": _str(p.claim, 600), "sourceIds": [x for x in [source_id(p.source_url)] if x]} for p in c.positions][:6], "note": _str(c.note, 500)})
     verified = sum(1 for c in claims if c["verified"])
+    sources = enrich_sources(list(by_url.values()), ev)
     if error:
         status = "failed"
     elif verified == 0:
-        status, error = "insufficient", f"{RESEARCH_FAILED_PREFIX} no claim in the research has a source."
+        sourced = sum(1 for c in claims if c["citedSourceIds"])
+        why = (
+            "no claim in the research has a source."
+            if not sourced
+            else f"no claim is supported by the text of a source the research read ({count(sourced, 'claim')} cited a source whose text did not say it, or that was never read)."
+        )
+        status, error = "insufficient", f"{RESEARCH_FAILED_PREFIX} {why}"
     elif (failed := docs_unread(model)):
         status = "insufficient"
         error = (
@@ -311,7 +409,7 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
         "summary": _str(out.summary if out else "", 3000),
         "findings": findings[: BRIEF_LIMITS["findings"]],
         "claims": claims[: BRIEF_LIMITS["facts"]],
-        "sources": list(by_url.values())[: BRIEF_LIMITS["sources"]],
+        "sources": sources[: BRIEF_LIMITS["sources"]],
         "conflicts": conflicts[: BRIEF_LIMITS["conflicts"]],
         "gaps": [_str(q, 500) for q in (out.open_questions if out else [])][: BRIEF_LIMITS["open_questions"]],
         "outline": [_str(h, 200) for h in (out.outline if out else [])][: BRIEF_LIMITS["outline"]],
@@ -329,6 +427,86 @@ def brief_body(state: ContentResearchState, out: a.ResearcherOutput | None, *, e
         "model": model,
         "error": (error or None) and str(error)[:1000],
         "researchedAt": datetime.now(UTC).isoformat(),
+        "details": brief_details(b, out, ev, sources, claims),
+    }
+
+
+SUPPORT_NOTES = {
+    "supported": "",
+    "partial": "The source's text shares part of this claim but not all of it (or not its numbers): not verified.",
+    "unsupported": "The text of the cited source does not say this: not verified.",
+    "not_retrieved": "The cited source was never read in this run (a URL alone is not evidence): not verified.",
+    "no_source": "No source: not verified.",
+}
+EVIDENCE_RECORDS_MAX = 200
+
+
+def enrich_sources(sources: list[dict[str, Any]], ev: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each source with its priority tier, the version its page documents, when this run retrieved it and whether it is
+    stale; listed in priority order (official documentation first). The ids stay as assigned."""
+    meta = {url_key(str(m["url"])): m for m in ev.get("sources") or [] if isinstance(m, dict) and m.get("url")}
+    out = []
+    for src in sources:
+        m = meta.get(url_key(str(src["url"]))) or {}
+        tier = str(m.get("tier") or ("site_article" if str(src["url"]).startswith("/") else "other"))
+        extra = {
+            "tier": tier,
+            "tierRank": TIER_RANK.get(tier, len(TIERS)),
+            "version": str(m.get("version") or ""),
+            "retrieved": bool(m.get("retrieved")),
+            "stale": bool(m.get("stale")),
+        }
+        if m.get("retrievedAt"):
+            extra["accessedAt"] = str(m["retrievedAt"])
+        if tier in ("official_docs", "release_notes"):
+            extra["reliability"] = "high"
+            if src.get("kind") in ("other", "search_result"):
+                extra["kind"] = "official_docs"
+        out.append({**src, **extra})
+    return sorted(out, key=lambda x: x["tierRank"])  # stable: within a tier, the order the research listed them
+
+
+def brief_details(
+    b: dict[str, Any], out: a.ResearcherOutput | None, ev: dict[str, Any], sources: list[dict[str, Any]], claims: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Phase 07: the parts of a structured research brief beyond the D-179 columns (stored in seo_editorial_research.
+    details): research questions, audience, the evidence records with their excerpts, and freshness warnings."""
+    by_url = {url_key(str(x["url"])): str(x["id"]) for x in sources}
+    records = []
+    for r in (ev.get("records") or [])[:EVIDENCE_RECORDS_MAX]:
+        records.append(
+            {
+                "id": str(r["id"]),
+                "claimId": f"c{r['claimIndex']}",
+                "sourceId": by_url.get(url_key(str(r["url"]))),
+                "url": str(r["url"])[:2000],
+                "status": str(r["status"]),
+                "excerpt": _str(r.get("excerpt"), 600),
+                "score": r.get("score"),
+                "method": r.get("method") or "",
+                "retrievedAt": r.get("retrievedAt"),
+                "version": r.get("version") or "",
+                **({"versionMismatch": _str(r["versionMismatch"], 200)} if r.get("versionMismatch") else {}),
+                **({"duplicateOf": r["duplicateOf"]} if r.get("duplicateOf") else {}),
+            }
+        )
+    questions = [*(out.research_questions if out else []), *(q for q in b.get("questions") or [] if isinstance(q, str))]
+    stale = [{"sourceId": str(x["id"]), "url": str(x["url"]), "publishedAt": x.get("publishedAt")} for x in sources if x.get("stale")]
+    mismatches = [{"claimId": r["claimId"], "sourceId": r["sourceId"], "note": r["versionMismatch"]} for r in records if r.get("versionMismatch")]
+    return {
+        "version": 1,
+        "audience": _str(b.get("audience"), 300),
+        "researchQuestions": list(dict.fromkeys(_str(q, 300) for q in questions if str(q).strip()))[:20],
+        "sourcePriority": list(TIERS),
+        "evidence": records,
+        "evidenceSummary": {**(ev.get("summary") or {}), "verified": sum(1 for c in claims if c["verified"])} if ev else {"assessed": False},
+        "freshness": {
+            "staleSources": stale[:30],
+            "versionMismatches": mismatches[:30],
+            "mixedVersions": mixed_versions(sources)[:10],
+            "staleAfterMonths": (ev.get("summary") or {}).get("staleAfterMonths"),
+        },
+        "assessedAt": ev.get("assessedAt"),
     }
 
 
@@ -412,6 +590,8 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 return await (d.extra.get("lab_research") or call_lab_research)(d.settings, question, str(s.id), str(s.id)[:12])
 
             reset = LAB_RESEARCH.set(ask_lab if lab_on else None)
+            retrievals = seed_retrievals(inp.given_sources)
+            reset_sink = RETRIEVAL_SINK.set(retrievals)
             try:
                 r = await runner(spec, inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(RESEARCH_TAGS, s.brief, s.feedback))
             except AgentBudgetExceeded as e:
@@ -422,6 +602,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 return
             finally:
                 LAB_RESEARCH.reset(reset)
+                RETRIEVAL_SINK.reset(reset_sink)
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or []), "docs_read": int(getattr(m, "docs_read", 0) or 0), "docs_failed": list(getattr(m, "docs_failed", []) or [])}
@@ -435,7 +616,42 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 log.warning(f"The researcher did not finish ({code}): {s.errors[-1]}", extra={"event": "research_agent_failed"})
                 return
             s.research = o.model_dump()
-            rec.detail.update({"facts": len(o.facts), "sourced": sum(1 for f in o.facts if f.source_url), "sources": len(o.sources), "conflicts": len(o.conflicts), "gaps": len(o.open_questions)})
+            ev = s.gathered["evidence"] = evidence_assessment(o, retrievals, d.settings, s.brief, inp.given_sources)
+            es = ev["summary"]
+            rec.detail.update(
+                {
+                    "facts": len(o.facts),
+                    "sourced": sum(1 for f in o.facts if f.source_url),
+                    "sources": len(o.sources),
+                    "conflicts": len(o.conflicts),
+                    "gaps": len(o.open_questions),
+                    "evidence": {
+                        k: es[k]
+                        for k in (
+                            "supported",
+                            "partial",
+                            "unsupported",
+                            "not_retrieved",
+                            "no_source",
+                            "retrievedSources",
+                            "duplicateEvidenceRate",
+                            "staleSources",
+                            "versionMismatches",
+                        )
+                    },
+                }
+            )
+            log.log(
+                logging.INFO if es["supported"] else logging.WARNING,
+                f"Evidence check: {es['supported']} of {count(es['claims'], 'fact')} supported by the text of a source this run read"
+                + (f", {es['partial']} partly" if es["partial"] else "")
+                + (f", {es['unsupported']} not said by the source cited" if es["unsupported"] else "")
+                + (f", {es['not_retrieved']} cited to a source never read" if es["not_retrieved"] else "")
+                + (f", {es['no_source']} with no source" if es["no_source"] else "")
+                + (f"; {count(es['staleSources'], 'stale source')}" if es["staleSources"] else "")
+                + (f"; {count(es['versionMismatches'], 'version mismatch', 'version mismatches')}" if es["versionMismatches"] else ""),
+                extra={"event": "research_evidence", **{k: es[k] for k in ("supported", "partial", "unsupported", "not_retrieved", "no_source")}},
+            )
             log.info(
                 f"The researcher returned {count(len(o.facts), 'fact')} ({sum(1 for f in o.facts if f.source_url)} with a source), {count(len(o.sources), 'source')}, {count(len(o.conflicts), 'conflict')} and {count(len(o.open_questions), 'open question')}",
                 extra={"event": "research_agent_done", RUN_ONLY: {"summary": o.summary[:1000]}},
@@ -451,7 +667,14 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             s = self.state
             out = a.ResearcherOutput.model_validate(s.research) if s.research else None
             given = [a.GivenSource.model_validate(g) for g in s.gathered.get("given") or []]
-            body = brief_body(s, out, error=None if out else (s.errors[-1] if s.errors else "the researcher returned nothing"), model=s.agent, given=given)
+            body = brief_body(
+                s,
+                out,
+                error=None if out else (s.errors[-1] if s.errors else "the researcher returned nothing"),
+                model=s.agent,
+                given=given,
+                evidence=s.gathered.get("evidence"),
+            )
             saved = await self.retry(lambda: self.deps.web.save_research(body))
             s.result = {"research_id": saved.get("researchId"), "status": saved.get("status"), "required": saved.get("required"), "independent": saved.get("independent"), "sources": saved.get("sources"), "claims": saved.get("claims"), "verified": saved.get("verified"), "error": saved.get("error")}
             rec.detail.update({k: v for k, v in s.result.items() if k != "error"})

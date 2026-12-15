@@ -84,8 +84,12 @@ export const isTopicDraft = (doc: Record<string, unknown>, researchId?: string |
  * needs sources the post would not have. Never written: the canonical URL (the post is its own canonical; the draft
  * records it for checking only), the category (a suggestion the editor sees in the draft) and the schema.org type
  * (derived from the content type, lib/seo/jsonld.ts).
+ *
+ * D-342 (Phase 07): citations survive a revision. When the post already has sources, a source of the new draft that
+ * its body links to and the post does not list yet is added after the editor's own (which stay as they are, in their
+ * order); a draft source the body does not cite is not added, so a source an editor removed does not come back.
  */
-export function topicDraftPatch(doc: Record<string, unknown>, post: TopicPostFields): Record<string, unknown> {
+export function topicDraftPatch(doc: Record<string, unknown>, post: TopicPostFields, body = ""): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   const focus = oneLine(doc.focus_keyword);
   if (focus && focus.length <= FOCUS_KEYPHRASE_MAX && !post.focusKeyphrase?.trim()) patch.focusKeyphrase = focus;
@@ -100,6 +104,12 @@ export function topicDraftPatch(doc: Record<string, unknown>, post: TopicPostFie
     .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
     .map((s) => ({ ...s, publisher: s.publisher || new URL(s.url).hostname.replace(/^www\./, "") }));
   if (sources.length && !post.sources.length) patch.sources = sources;
+  else if (sources.length && body) {
+    const listed = new Set(post.sources.map((x) => citationKey(x && typeof x === "object" ? (x as Record<string, unknown>).url : "")).filter(Boolean));
+    const cited = new Set([...body.matchAll(/https?:\/\/[^\s)\]>"'<]+/gi)].map((m) => citationKey(m[0])));
+    const added = sources.filter((x) => cited.has(citationKey(x.url)) && !listed.has(citationKey(x.url)));
+    if (added.length) patch.sources = [...post.sources, ...added];
+  }
   const tags = [...new Set((Array.isArray(doc.tags) ? doc.tags : []).map((t) => oneLine(t).toLowerCase()).filter((t) => t && t.length <= 40))].slice(0, 8);
   if (tags.length && !post.tags.length) patch.tags = tags;
   const type = oneLine(doc.content_type).toLowerCase() as ContentType;
@@ -107,6 +117,17 @@ export function topicDraftPatch(doc: Record<string, unknown>, post: TopicPostFie
   const hasSources = post.sources.length > 0 || sources.length > 0;
   if (type && type !== post.contentType && allowed.includes(type) && (!typesRequiringSources.includes(type) || hasSources)) patch.contentType = type;
   return patch;
+}
+
+/** A URL compared as a citation: no fragment, trailing slash or trailing punctuation, host in lower case. */
+function citationKey(raw: unknown): string {
+  const s = String(raw ?? "").trim().replace(/[.,;:!?]+$/, "");
+  try {
+    const u = new URL(s);
+    return `${u.protocol}//${u.host.toLowerCase().replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+  } catch {
+    return "";
+  }
 }
 
 /** The slug a draft_topic_flow draft proposes: its own when well formed, else one from its title. */
@@ -176,7 +197,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   const patch: Record<string, unknown> = { body, ...(title && title !== r.p_title ? { title } : {}), ...(meta ? { description, seoDescription: meta } : {}), ...(seoTitle && !r.p_seo_title?.trim() ? { seoTitle } : {}) };
   if (topic) {
     const sources = asArr(r.p_sources);
-    Object.assign(patch, topicDraftPatch(doc, { collection: r.collection, seoTitle: r.p_seo_title, focusKeyphrase: r.p_focus_keyphrase, socialTitle: r.p_social_title, socialDescription: r.p_social_description, contentType: r.p_content_type, tags: r.p_tags ?? [], sources }));
+    Object.assign(patch, topicDraftPatch(doc, { collection: r.collection, seoTitle: r.p_seo_title, focusKeyphrase: r.p_focus_keyphrase, socialTitle: r.p_social_title, socialDescription: r.p_social_description, contentType: r.p_content_type, tags: r.p_tags ?? [], sources }, body));
   }
   // The outline post's slug is the planned title plus a random suffix; a post never published takes the final title's
   // (D-152), or the slug draft_topic_flow proposed. Taken by another post: the old slug stays.

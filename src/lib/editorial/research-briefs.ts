@@ -31,8 +31,61 @@ export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 export const RELIABILITY = ["high", "medium", "low"] as const;
 export const SOURCE_KINDS = ["site", "official_docs", "topic_source", "search_result", "other"] as const;
 
-export type ResearchSource = { id: string; url: string; title: string; publisher: string; publishedAt: string | null; accessedAt: string; reliability: (typeof RELIABILITY)[number]; kind: (typeof SOURCE_KINDS)[number]; note: string };
-export type ResearchClaim = { id: string; claim: string; evidence: string; sourceIds: string[]; verified: boolean; confidence: number | null; note: string };
+/** Phase 07 (D-342): the priority order of evidence; a brief lists its sources in this order. */
+export const SOURCE_TIERS = ["official_docs", "release_notes", "original_research", "publication", "internal_knowledge", "site_article", "other"] as const;
+export type SourceTier = (typeof SOURCE_TIERS)[number];
+/** Phase 07: whether the text a research run retrieved supports a claim (seo-agent app/research_evidence.py). */
+export const CLAIM_SUPPORT = ["supported", "partial", "unsupported", "not_retrieved", "no_source"] as const;
+export type ClaimSupport = (typeof CLAIM_SUPPORT)[number];
+/** Phase 07 fields (tier … stale) are absent on briefs stored before D-342. */
+export type ResearchSource = {
+  id: string;
+  url: string;
+  title: string;
+  publisher: string;
+  publishedAt: string | null;
+  accessedAt: string;
+  reliability: (typeof RELIABILITY)[number];
+  kind: (typeof SOURCE_KINDS)[number];
+  note: string;
+  tier?: SourceTier;
+  tierRank?: number;
+  version?: string;
+  retrieved?: boolean;
+  stale?: boolean;
+};
+/**
+ * A claim of the brief. Since D-342 `support` says whether the retrieved text of a source supports it; only
+ * "supported" may be verified. `citedSourceIds` are the sources the research cited; `sourceIds` of a verified claim are
+ * the ones whose text supports it. Absent on briefs stored before D-342.
+ */
+export type ResearchClaim = { id: string; claim: string; evidence: string; sourceIds: string[]; verified: boolean; confidence: number | null; note: string; support?: ClaimSupport; citedSourceIds?: string[]; evidenceIds?: string[] };
+/** One retrieved excerpt checked against one claim (Phase 07). */
+export type EvidenceRecord = {
+  id: string;
+  claimId: string;
+  sourceId: string | null;
+  url: string;
+  status: ClaimSupport;
+  excerpt: string;
+  score: number | null;
+  method: string;
+  retrievedAt: string | null;
+  version: string;
+  versionMismatch?: string;
+  duplicateOf?: string;
+};
+/** The parts of a structured research brief beyond the D-179 columns (seo_editorial_research.details, D-342). */
+export type ResearchDetails = {
+  version?: number;
+  audience?: string;
+  researchQuestions?: string[];
+  sourcePriority?: string[];
+  evidence?: EvidenceRecord[];
+  evidenceSummary?: Record<string, unknown>;
+  freshness?: { staleSources?: { sourceId: string; url: string; publishedAt: string | null }[]; versionMismatches?: { claimId: string; sourceId: string | null; note: string }[]; mixedVersions?: unknown[]; staleAfterMonths?: number | null };
+  assessedAt?: string | null;
+};
 export type ResearchFinding = { statement: string; sourceIds: string[]; confidence: number | null };
 export type ResearchConflict = { topic: string; positions: { claim: string; sourceIds: string[] }[]; note: string };
 export type ResearchLink = { path: string; title: string; anchor: string; reason: string };
@@ -56,6 +109,8 @@ export type ResearchBrief = {
   internalLinks: ResearchLink[];
   searchData: Record<string, unknown>;
   model: Record<string, unknown>;
+  /** Research questions, audience, evidence records and freshness warnings (D-342); {} on older briefs. */
+  details: ResearchDetails;
   error: string | null;
   researchedAt: string;
   createdAt: string;
@@ -77,7 +132,24 @@ export const saveResearchSchema = z.object({
   searchIntent: text(40).default(""),
   summary: text(3000).default(""),
   findings: z.array(z.object({ statement: text(1000), sourceIds: ids, confidence: unit })).max(60).default([]),
-  claims: z.array(z.object({ id: z.string().min(1).max(40), claim: text(1000), evidence: text(1500).default(""), sourceIds: ids, verified: z.boolean().default(false), confidence: unit, note: text(500).default("") })).max(80).default([]),
+  claims: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        claim: text(1000),
+        evidence: text(1500).default(""),
+        sourceIds: ids,
+        verified: z.boolean().default(false),
+        confidence: unit,
+        note: text(500).default(""),
+        // Phase 07 (D-342): absent from older callers, which keep the D-179 rule (a claim with a source is verified).
+        support: z.enum(CLAIM_SUPPORT).optional(),
+        citedSourceIds: ids.optional(),
+        evidenceIds: z.array(z.string().max(40)).max(10).optional(),
+      }),
+    )
+    .max(80)
+    .default([]),
   sources: z
     .array(
       z.object({
@@ -90,6 +162,11 @@ export const saveResearchSchema = z.object({
         reliability: z.enum(RELIABILITY).default("low"),
         kind: z.enum(SOURCE_KINDS).default("other"),
         note: text(500).default(""),
+        tier: z.enum(SOURCE_TIERS).optional(),
+        tierRank: z.number().int().min(0).max(SOURCE_TIERS.length).optional(),
+        version: z.string().max(40).optional(),
+        retrieved: z.boolean().optional(),
+        stale: z.boolean().optional(),
       }),
     )
     .max(60)
@@ -100,6 +177,10 @@ export const saveResearchSchema = z.object({
   internalLinks: z.array(z.object({ path: z.string().max(300), title: text(300).default(""), anchor: text(120).default(""), reason: text(300).default("") })).max(20).default([]),
   searchData: z.record(z.string(), z.unknown()).default({}),
   model: z.record(z.string(), z.unknown()).default({}),
+  details: z
+    .record(z.string(), z.unknown())
+    .refine((d) => JSON.stringify(d).length <= 400_000, "is over 400,000 characters")
+    .default({}),
   error: z.string().max(1000).nullable().default(null),
   researchedAt: z.string().max(40).nullable().default(null),
 });
@@ -196,7 +277,8 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
     seen.set(url, s.id);
     alias.set(s.id, s.id);
     const kind = url.startsWith("/") ? "site" : s.kind === "site" ? "other" : s.kind;
-    sources.push({ id: s.id, url, title: s.title || (url.startsWith("/") ? url : (host(url) ?? url)), publisher: s.publisher || (url.startsWith("/") ? "This site" : (host(url) ?? "")), publishedAt: isoOrNull(s.publishedAt), accessedAt: isoOrNull(s.accessedAt) ?? accessed, reliability: s.reliability, kind, note: s.note });
+    const phase07 = { ...(s.tier ? { tier: s.tier, tierRank: s.tierRank ?? SOURCE_TIERS.indexOf(s.tier) } : {}), ...(s.version !== undefined ? { version: s.version } : {}), ...(s.retrieved !== undefined ? { retrieved: s.retrieved } : {}), ...(s.stale !== undefined ? { stale: s.stale } : {}) };
+    sources.push({ id: s.id, url, title: s.title || (url.startsWith("/") ? url : (host(url) ?? url)), publisher: s.publisher || (url.startsWith("/") ? "This site" : (host(url) ?? "")), publishedAt: isoOrNull(s.publishedAt), accessedAt: isoOrNull(s.accessedAt) ?? accessed, reliability: s.reliability, kind, note: s.note, ...phase07 });
   }
   const refs = (list: string[]) => {
     const out = [...new Set(list.map((id) => alias.get(id)).filter((id): id is string => Boolean(id)))];
@@ -206,9 +288,12 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
   const unverified: string[] = [];
   const claims = b.claims.map((c) => {
     const sourceIds = refs(c.sourceIds);
-    const verified = c.verified && sourceIds.length > 0;
+    const citedSourceIds = c.citedSourceIds ? refs(c.citedSourceIds) : undefined;
+    // D-342: a known URL alone is not evidence. A claim the research assessed is verified only when the retrieved text
+    // of one of its sources supports it, whatever the caller's verified flag says.
+    const verified = c.verified && sourceIds.length > 0 && (c.support === undefined || c.support === "supported");
     if (c.verified && !verified) unverified.push(c.claim.slice(0, 160));
-    return { ...c, sourceIds, verified };
+    return { ...c, sourceIds, verified, ...(citedSourceIds ? { citedSourceIds } : {}) };
   });
   const findings = b.findings.map((f) => ({ ...f, sourceIds: refs(f.sourceIds) }));
   const conflicts = b.conflicts.map((c) => ({ ...c, positions: c.positions.map((p) => ({ ...p, sourceIds: refs(p.sourceIds) })) }));
@@ -272,12 +357,13 @@ export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } =
   const j = (v: unknown) => JSON.stringify(v);
   const [row] = rowsOf<{ id: string }>(
     await db.execute(sql`
-      insert into seo_editorial_research (calendar_id, topic_id, run_id, status, topic, scope, search_intent, summary, findings, claims, sources, conflicts, gaps, outline, internal_links, search_data, model, error, researched_at)
+      insert into seo_editorial_research (calendar_id, topic_id, run_id, status, topic, scope, search_intent, summary, findings, claims, sources, conflicts, gaps, outline, internal_links, search_data, model, details, error, researched_at)
       values (${brief.calendarId}, ${brief.topicId}, ${brief.runId}, ${status}, ${brief.topic}, ${brief.scope}, ${brief.searchIntent}, ${brief.summary}, ${j(brief.findings)}::jsonb, ${j(brief.claims)}::jsonb, ${j(sources)}::jsonb,
-        ${j(brief.conflicts)}::jsonb, ${j(brief.gaps)}::jsonb, ${j(brief.outline)}::jsonb, ${j(brief.internalLinks)}::jsonb, ${j({ ...brief.searchData, attribution: { ...attribution, notOfficial: notCounted } })}::jsonb, ${j(brief.model)}::jsonb, ${error}, ${researchedAt})
+        ${j(brief.conflicts)}::jsonb, ${j(brief.gaps)}::jsonb, ${j(brief.outline)}::jsonb, ${j(brief.internalLinks)}::jsonb, ${j({ ...brief.searchData, attribution: { ...attribution, notOfficial: notCounted } })}::jsonb, ${j(brief.model)}::jsonb,
+        ${j(brief.details)}::jsonb, ${error}, ${researchedAt})
       on conflict (run_id) do update set calendar_id = excluded.calendar_id, topic_id = excluded.topic_id, status = excluded.status, topic = excluded.topic, scope = excluded.scope,
         search_intent = excluded.search_intent, summary = excluded.summary, findings = excluded.findings, claims = excluded.claims, sources = excluded.sources, conflicts = excluded.conflicts,
-        gaps = excluded.gaps, outline = excluded.outline, internal_links = excluded.internal_links, search_data = excluded.search_data, model = excluded.model, error = excluded.error,
+        gaps = excluded.gaps, outline = excluded.outline, internal_links = excluded.internal_links, search_data = excluded.search_data, model = excluded.model, details = excluded.details, error = excluded.error,
         researched_at = excluded.researched_at
       returning id`),
   );
@@ -310,6 +396,7 @@ function toBrief(r: Row): ResearchBrief {
     internalLinks: arr(r.internal_links),
     searchData: obj(r.search_data),
     model: obj(r.model),
+    details: obj(r.details) as ResearchDetails,
     error: r.error ? String(r.error) : null,
     researchedAt: iso(r.researched_at),
     createdAt: iso(r.created_at),
@@ -327,10 +414,13 @@ export async function getLatestResearch(calendarId: string, id?: string | null, 
   return rows[0] ? toBrief(rows[0]) : null;
 }
 
-/** Every brief of an item, newest first (the admin's history). */
+/**
+ * Every brief of an item, newest first (the admin's history). The history leaves out each brief's `details` (D-342: up
+ * to 200 evidence records each), so twenty briefs stay a small answer; the latest brief carries them.
+ */
 export async function listResearch(calendarId: string, limit = 20, db?: Db): Promise<ResearchBrief[]> {
   db ??= await getDb();
-  return rowsOf<Row>(await db.execute(sql`select * from seo_editorial_research where calendar_id = ${calendarId} order by researched_at desc, created_at desc limit ${limit}`)).map(toBrief);
+  return rowsOf<Row>(await db.execute(sql`select * from seo_editorial_research where calendar_id = ${calendarId} order by researched_at desc, created_at desc limit ${limit}`)).map((r) => ({ ...toBrief(r), details: {} }));
 }
 
 // --- callbacks (internal-server.ts) ---------------------------------------------------------------------------------
