@@ -2,7 +2,8 @@
 
 import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { UnsavedChangesBoundary, useMayLeave } from "@/components/admin/SettingsSections";
 import { CloseIcon, SearchIcon } from "@/components/icons";
 import { inputClass } from "@/components/ui/form";
@@ -186,6 +187,9 @@ function WorkspaceNav({
             )}
           </>
         )}
+        {/* A page's own filters join the picker here (Integrations' Find, State and Group, D-337), so a page has one
+            box of controls, not two: the page portals them into this slot (WorkspacePickerSlot). */}
+        <div data-workspace-picker-slot hidden={Boolean(results)} className="w-full empty:hidden" />
         {footer && !results && <div className="w-full text-xs leading-5 text-fg-muted">{footer}</div>}
       </div>
     </nav>
@@ -199,7 +203,7 @@ function SearchBox({ where, label, value, onChange, onEnter }: { where: "list" |
       <label htmlFor={`${id}-${where}`} className="sr-only">
         Search {label.toLowerCase()}
       </label>
-      <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
       <input
         id={`${id}-${where}`}
         type="search"
@@ -214,11 +218,11 @@ function SearchBox({ where, label, value, onChange, onEnter }: { where: "list" |
         }}
         placeholder="Search settings…"
         autoComplete="off"
-        className="block min-h-9 w-full rounded-lg border border-line bg-surface-muted py-1.5 pl-8 pr-8 text-sm text-fg placeholder:text-fg-subtle transition-colors focus:border-accent focus:bg-surface focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="block min-h-11 w-full rounded-lg border border-line bg-surface-muted py-2 pl-9 pr-11 text-base text-fg placeholder:text-fg-subtle transition-colors focus:border-accent focus:bg-surface focus:outline-none sm:text-sm [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
-        <button type="button" onClick={() => onChange("")} aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-subtle hover:bg-surface-sunken hover:text-fg">
-          <CloseIcon className="h-3.5 w-3.5" />
+        <button type="button" onClick={() => onChange("")} aria-label="Clear the search" className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg">
+          <CloseIcon className="h-4 w-4" />
         </button>
       )}
     </div>
@@ -257,4 +261,19 @@ export function ScrollToSection({ anchor }: { anchor: string | null }) {
     document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
   }, [anchor]);
   return null;
+}
+
+const noSubscribe = () => () => {};
+const pickerSlot = () => document.querySelector("[data-workspace-picker-slot]");
+const noSlot = () => null;
+
+/**
+ * Draws `children` inside the workspace's picker box (its `data-workspace-picker-slot`) when the page has one, so a
+ * page's own filters sit in the same box as the settings search and selects (UI plan phase 5, D-337); elsewhere, and
+ * before the page is hydrated, they are drawn where they stand.
+ */
+export function WorkspacePickerSlot({ children }: { children: ReactNode }) {
+  // Read from the page after hydration (null on the server and in the first client render, so both match).
+  const slot = useSyncExternalStore(noSubscribe, pickerSlot, noSlot);
+  return slot ? createPortal(children, slot) : <>{children}</>;
 }

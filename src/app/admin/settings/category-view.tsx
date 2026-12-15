@@ -6,7 +6,6 @@ import { Flash } from "@/components/admin/Flash";
 import { ScrollToSection, type SearchEntry, type WorkspaceSub } from "@/components/editorial/WorkspaceNav";
 import { Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
-import { integrationGroupAnchor } from "@/lib/integration-catalogue";
 import { keepQuery } from "@/lib/legacy-ai-addresses";
 import { moduleState } from "@/lib/modules";
 import { requireRole } from "@/lib/session";
@@ -28,7 +27,6 @@ import {
   settingsSectionTarget,
   subgroupLabel,
   SETTINGS_SECTIONS,
-  SETTINGS_SUBGROUPS,
   visibleCategories,
   type SettingsSectionDef,
 } from "@/lib/settings-areas";
@@ -122,7 +120,8 @@ export async function SettingsCategoryView({ id, partId, raw }: { id: string; pa
         {await IntegrationsDirectory({ open: open && panel ? { section: open, panel } : null })}
       </div>
     );
-    navSections = SETTINGS_SUBGROUPS.integrations.map((g) => ({ id: g.id, label: g.label, href: `#${integrationGroupAnchor(g.id)}` }));
+    // No Section select here (D-337): the directory's own Group select, drawn in the same picker box, does that job.
+    navSections = [];
   } else {
     flashIn = asked && shown.some((s) => s.id === asked.id) ? asked.id : null;
     scrollTo = flashIn ? settingsSectionAnchor(flashIn) : null;

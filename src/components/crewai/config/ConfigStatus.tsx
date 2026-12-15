@@ -10,10 +10,10 @@ import type { SyncRecord, SyncStatus } from "@/lib/crewai/bundle/sync";
 const COUNTS: { kind: keyof SyncStatus["counts"]; label: string; href: string }[] = [
   { kind: "crews", label: "Crews", href: "/admin/crewai/crews" },
   { kind: "flows", label: "Flows", href: "/admin/crewai/flows" },
-  { kind: "skills", label: "Skills", href: "/admin/crewai/config?tab=repository&group=skills" },
-  { kind: "agents", label: "Agents", href: "/admin/crewai/config?tab=repository&group=agents" },
-  { kind: "tasks", label: "Tasks", href: "/admin/crewai/config?tab=repository&group=tasks" },
-  { kind: "tools", label: "Tools", href: "/admin/crewai/config?tab=repository&group=tools" },
+  { kind: "skills", label: "Skills", href: "/admin/automation/skills" },
+  { kind: "agents", label: "Agents", href: "/admin/crewai/agents" },
+  { kind: "tasks", label: "Tasks", href: "/admin/crewai/config?group=crews#repository" },
+  { kind: "tools", label: "Tools", href: "/admin/crewai/config?group=reference#repository" },
   { kind: "schedules", label: "Schedules", href: "/admin/crewai/schedules" },
 ];
 

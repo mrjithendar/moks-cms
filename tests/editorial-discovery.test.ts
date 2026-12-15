@@ -433,6 +433,14 @@ describe("source state through the plan and finish", () => {
     const p3 = await discovery.discoveryPlan({ env: xEnv, now: new Date(laterRun.getTime() + 31 * 60_000) });
     expect(p3.news.since).toBe(NOW.toISOString());
 
+    // D-340: the cursor is when the run read the stories, not when it finished (a story ingested in between is read
+    // next time); a run that read earlier and finished later never moves it back.
+    const read = new Date(laterRun.getTime() + 40 * 60_000);
+    await discovery.discoveryFinish({ runId: "r-read", status: "succeeded", sources: { news: { status: "succeeded", found: 2, readAt: read.toISOString() } } }, new Date(read.getTime() + 5 * 60_000));
+    expect((await discovery.discoveryPlan({ env: xEnv, now: new Date(read.getTime() + 60 * 60_000) })).news.since).toBe(read.toISOString());
+    await discovery.discoveryFinish({ runId: "r-slow", status: "succeeded", sources: { news: { status: "succeeded", found: 1, readAt: new Date(read.getTime() - 10 * 60_000).toISOString() } } }, new Date(read.getTime() + 9 * 60_000));
+    expect((await discovery.discoveryPlan({ env: xEnv, now: new Date(read.getTime() + 60 * 60_000) })).news.since).toBe(read.toISOString());
+
     await discovery.discoveryFinish({ runId: "r2", status: "failed", sources: { x: { status: "failed", found: 0, error: "again" } } }, NOW);
     const [x] = rowsOf<{ consecutive_failures: number }>(await db.execute(sql`select consecutive_failures from seo_discovery_sources where source = 'x'`));
     expect(x!.consecutive_failures).toBe(2);

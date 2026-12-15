@@ -12,6 +12,29 @@ export const dynamic = "force-dynamic";
 const pct = (v: unknown) => (typeof v === "number" ? `${(v * 100).toFixed(1)} %` : "—");
 const num = (v: unknown, d = 3) => (typeof v === "number" ? v.toFixed(d) : "—");
 
+/** What each model is for, in plain words (UI plan phase 5, D-337): the first line a reader sees on its card. */
+const PURPOSE: Record<MlKind, string> = {
+  decay: "Spots articles whose search traffic is slipping for good, not just a quiet week.",
+  query_clusters: "Groups search queries that mean the same thing, so one article can answer them together.",
+  intent: "Tells what a searcher wants from a query (to learn, compare, buy or find a page) without asking Claude each time.",
+  priority: "Suggests new weights for how recommendations are ranked, from what earlier recommendations achieved.",
+  related: "Picks the related articles shown under each post.",
+};
+
+/**
+ * One sentence on where the model stands, built only from what was recorded: whether it is in use, when it was last
+ * trained and on how much data, and whether it beat its rule. No figure is made up: an untrained model says so.
+ */
+function plainSummary(m: ModelRow): string {
+  if (!m.latest) return "It has not been trained yet, so the site uses the rule.";
+  const using = m.decision.mode === "model" ? "The site uses this model." : "The site uses the rule for now.";
+  const trained = `Last trained ${fmtWhen(m.latest.trainedAt)} on ${m.latest.nSamples.toLocaleString("en")} examples`;
+  const verdict = m.latest.beatsRule ? "it did better than the rule on data it had not seen" : "it has not yet done better than the rule on data it had not seen";
+  const review = m.latest.status === "needs_review" ? " It waits for your review." : "";
+  const stale = m.stale ? " Its latest output is older than 14 days." : "";
+  return `${using} ${trained}; ${verdict}.${review}${stale}`;
+}
+
 /** One comparison table per model: the held-out numbers that decide activation, model next to rule. */
 function Comparison({ m }: { m: ModelRow }) {
   const x = m.latest?.metrics ?? {};
@@ -102,40 +125,49 @@ export default async function ModelsPage() {
                   <StatusPill status={m.decision.mode === "model" ? "ok" : m.latest?.beatsRule ? "degraded" : "not configured"} />
                   <span className="text-sm font-normal text-fg-muted">The site uses: <strong>{m.decision.label}</strong></span>
                 </h2>
-                <p className="mt-1 text-sm text-fg-muted">{m.decision.reason}.</p>
+                <p className="mt-1 text-sm text-fg-muted">{PURPOSE[m.kind]}</p>
+                <p className="mt-1 text-xs text-fg-subtle">{m.decision.reason}.</p>
               </div>
               <ModelOverride kind={m.kind} value={m.decision.override} />
             </div>
+            <p className="mt-3 text-sm text-fg">{plainSummary(m)}</p>
             {m.latest ? (
               <>
-                <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
-                  <dt className="text-fg-subtle">Version</dt><dd>{m.latest.version}{m.latest.active ? " (active)" : ""}</dd>
-                  <dt className="text-fg-subtle">Trained</dt><dd>{fmtWhen(m.latest.trainedAt)}</dd>
-                  <dt className="text-fg-subtle">Data size</dt><dd>{m.latest.nSamples}</dd>
-                  <dt className="text-fg-subtle">Status</dt><dd>{m.latest.status.replace(/_/g, " ")}{m.latest.beatsRule ? " · beats the rule" : ""}</dd>
-                  <dt className="text-fg-subtle">Output</dt><dd>{m.outputAt ? <>{fmtWhen(m.outputAt)}{m.stale ? " (stale)" : ""}</> : m.kind === "priority" ? "proposals only" : "none"}</dd>
-                  <dt className="text-fg-subtle">Reviewed</dt><dd>{m.latest.reviewedBy ? <>{m.latest.reviewedBy}, {fmtWhen(m.latest.reviewedAt)}</> : "—"}</dd>
-                </dl>
-                {m.latest.notes && <p className="mt-2 text-sm text-fg-muted">{m.latest.notes}</p>}
-                <Comparison m={m} />
+                <details className="group mt-3 rounded-lg border border-line">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden">
+                    Technical details <span aria-hidden="true" className="text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
+                  </summary>
+                  <div className="border-t border-line px-3 pb-3">
+                    <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
+                      <dt className="text-fg-subtle">Version</dt><dd>{m.latest.version}{m.latest.active ? " (active)" : ""}</dd>
+                      <dt className="text-fg-subtle">Trained</dt><dd>{fmtWhen(m.latest.trainedAt)}</dd>
+                      <dt className="text-fg-subtle">Data size</dt><dd>{m.latest.nSamples}</dd>
+                      <dt className="text-fg-subtle">Status</dt><dd>{m.latest.status.replace(/_/g, " ")}{m.latest.beatsRule ? " · beats the rule" : ""}</dd>
+                      <dt className="text-fg-subtle">Output</dt><dd>{m.outputAt ? <>{fmtWhen(m.outputAt)}{m.stale ? " (stale)" : ""}</> : m.kind === "priority" ? "proposals only" : "none"}</dd>
+                      <dt className="text-fg-subtle">Reviewed</dt><dd>{m.latest.reviewedBy ? <>{m.latest.reviewedBy}, {fmtWhen(m.latest.reviewedAt)}</> : "—"}</dd>
+                    </dl>
+                    {m.latest.notes && <p className="mt-2 text-sm text-fg-muted">{m.latest.notes}</p>}
+                    <Comparison m={m} />
+                    {m.history.length > 1 && (
+                      <div className="mt-3 text-sm">
+                        <p className="text-fg-muted">Earlier versions ({m.history.length - 1})</p>
+                        <ul className="mt-1 space-y-0.5 text-xs text-fg-subtle">
+                          {m.history.slice(1).map((h) => <li key={h.version}>{h.version} · {fmtWhen(h.trainedAt)} · {h.status.replace(/_/g, " ")}{h.beatsRule ? " · beat the rule" : ""}{h.active ? " · active" : ""}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </details>
                 {m.kind === "decay" && m.latest.status === "needs_review" && (
                   <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                    <span className="text-fg-muted">It beat the rule on held-out series. Review the real back-test above, then:</span>
+                    <span className="text-fg-muted">It beat the rule on held-out series. Review the real back-test under Technical details, then:</span>
                     <ApiButton url="/api/admin/seo/models/decay" method="PUT" body={{ approveReview: true }} label="Reviewed: use the model" variant="primary" />
                   </div>
                 )}
                 {m.kind === "priority" && proposals[0]?.status === "proposed" && <p className="mt-3 text-sm">A weights proposal is waiting: <Link className="underline" href="/admin/settings/ai-seo/seo-rules?section=scoring">AI settings → SEO rules → Scoring &amp; rules</Link>.</p>}
-                {m.history.length > 1 && (
-                  <details className="mt-3 text-sm">
-                    <summary className="cursor-pointer text-fg-muted">Earlier versions ({m.history.length - 1})</summary>
-                    <ul className="mt-1 space-y-0.5 text-xs text-fg-subtle">
-                      {m.history.slice(1).map((h) => <li key={h.version}>{h.version} · {fmtWhen(h.trainedAt)} · {h.status.replace(/_/g, " ")}{h.beatsRule ? " · beat the rule" : ""}{h.active ? " · active" : ""}</li>)}
-                    </ul>
-                  </details>
-                )}
               </>
             ) : (
-              <p className="mt-3 text-sm text-fg-muted">Not trained yet. The weekly CronJob (seo-flow-ml) or “Run now” trains it.</p>
+              <p className="mt-2 text-sm text-fg-muted">The weekly CronJob (seo-flow-ml) or “Run now” trains it.</p>
             )}
           </Card>
         ))}

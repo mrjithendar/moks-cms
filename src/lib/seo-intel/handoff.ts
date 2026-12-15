@@ -211,9 +211,9 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
     }
   }
 
-  const { moveTo } = await import("../editorial/pipeline");
+  const { moveTo, OPEN_STATES } = await import("../editorial/pipeline");
   const note = imagesHeld ? IMAGES_HELD_NOTE : topic ? "Images: add_images_to_draft_flow." : imageJobId ? "Cover image requested." : null;
-  await moveTo(r.calendar_id, "article_drafted", { actor: topic ? "draft_topic_flow" : "seo-agent", db, note, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}), ...(topic ? { researchId: r.research_id, fields: Object.keys(patch) } : {}) } });
+  await moveTo(r.calendar_id, "article_drafted", { actor: topic ? "draft_topic_flow" : "seo-agent", db, note, from: OPEN_STATES, detail: { draftId, postVersion: row.version, ...(imageJobId ? { imageJobId } : {}), ...(topic ? { researchId: r.research_id, fields: Object.keys(patch) } : {}) } });
 
   log.info("calendar draft moved into the CMS", { operation: "seo_handoff", outcome: "handed_off", imageJobId });
   return { handedOff: true, version: row.version, imageJobId };

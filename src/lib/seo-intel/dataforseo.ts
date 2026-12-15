@@ -51,6 +51,65 @@ export function dfsCredentials(env: Record<string, string | undefined> = process
 type DfsTask<T> = { status_code: number; status_message: string; cost?: number; result: T[] | null };
 type DfsResponse<T> = { status_code: number; status_message: string; cost?: number; tasks?: DfsTask<T>[] };
 
+/** Advisory lock: one DataForSEO budget reservation at a time, whichever process spends (D-340). */
+const DFS_BUDGET_LOCK = 7_250_336;
+/** A hold not settled within this time (its process died mid-request) stops counting. */
+const HOLD_TTL_MINUTES = 30;
+/** After settling, the hold keeps counting until the run's job row (which monthSpend reads) has surely been written. */
+const SETTLED_GRACE_MINUTES = 5;
+
+/**
+ * Concurrent runs share one monthly budget (D-340). Each metered client keeps one row in dataforseo_budget_holds: before
+ * a request it reserves `spent + estimate` under an advisory lock, after the request the row holds what was really
+ * spent. The budget left is the monthly cap minus the job rows' recorded spend minus every other live hold, so two runs
+ * can no longer both spend the same remaining dollars.
+ */
+export class DfsBudgetLedger {
+  readonly id = crypto.randomUUID();
+  constructor(
+    private readonly db: Db,
+    private readonly budgetUsd: number,
+    private readonly holder: string,
+    private readonly now: Date = new Date(),
+  ) {}
+
+  /** What this client may still spend, counting every other run's hold; reserves `spent + estimate` when it fits. */
+  async reserve(spent: number, estimate: number): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${DFS_BUDGET_LOCK})`);
+      const used = await monthSpend(tx as unknown as Db, this.now);
+      const [h] = rowsOf<{ held: number | null }>(await tx.execute(sql`select sum(amount_usd) as held from dataforseo_budget_holds where expires_at > now() and id <> ${this.id}`));
+      const left = this.budgetUsd - used - Number(h?.held ?? 0) - spent;
+      if (estimate <= left) {
+        await tx.execute(sql`
+          insert into dataforseo_budget_holds (id, holder, amount_usd, expires_at) values (${this.id}, ${this.holder}, ${spent + estimate}, now() + make_interval(mins => ${HOLD_TTL_MINUTES}))
+          on conflict (id) do update set amount_usd = excluded.amount_usd, expires_at = excluded.expires_at`);
+      }
+      return left;
+    });
+  }
+
+  /** The hold now covers only what was really spent. */
+  async settle(spent: number): Promise<void> {
+    await this.db.execute(sql`update dataforseo_budget_holds set amount_usd = ${spent} where id = ${this.id}`);
+  }
+
+  /** Drop the hold once the spend is on a job row; `graceMinutes` keeps it counting until a row written later exists. */
+  async release(spent: number, graceMinutes = 0): Promise<void> {
+    await (graceMinutes > 0
+      ? this.db.execute(sql`update dataforseo_budget_holds set amount_usd = ${spent}, expires_at = now() + make_interval(mins => ${graceMinutes}) where id = ${this.id}`)
+      : this.db.execute(sql`delete from dataforseo_budget_holds where id = ${this.id}`)
+    ).catch((err) => log.warn("dataforseo budget hold not released", { operation: "dataforseo_budget", holder: this.holder, err }));
+  }
+
+  /** Budget left before any request, counting other runs' holds (no reservation). */
+  async left(): Promise<number> {
+    const used = await monthSpend(this.db, this.now);
+    const [h] = rowsOf<{ held: number | null }>(await this.db.execute(sql`select sum(amount_usd) as held from dataforseo_budget_holds where expires_at > now() and id <> ${this.id}`));
+    return this.budgetUsd - used - Number(h?.held ?? 0);
+  }
+}
+
 /** One metered client per run: every request checks the remaining budget first and adds the returned cost. */
 export class DfsClient {
   spent = 0;
@@ -59,6 +118,8 @@ export class DfsClient {
     private readonly creds: { login: string; password: string },
     private readonly budgetLeft: number,
     private readonly fetchImpl: typeof fetch = fetch,
+    /** Shared with other runs (D-340); without it only this client's own spend is counted. */
+    readonly ledger: DfsBudgetLedger | null = null,
   ) {}
 
   get remaining() {
@@ -66,7 +127,20 @@ export class DfsClient {
   }
 
   async post<T>(path: string, payload: Record<string, unknown>, estimate: number): Promise<T> {
-    if (estimate > this.remaining) throw new DataForSeoError(`Monthly DataForSEO budget reached (about $${Math.max(0, this.remaining).toFixed(2)} left, next request up to $${estimate.toFixed(3)}).`, "budget");
+    const refuse = (left: number) => new DataForSeoError(`Monthly DataForSEO budget reached (about $${Math.max(0, left).toFixed(2)} left, next request up to $${estimate.toFixed(3)}).`, "budget");
+    if (estimate > this.remaining) throw refuse(this.remaining);
+    if (this.ledger) {
+      const left = await this.ledger.reserve(this.spent, estimate);
+      if (estimate > left) throw refuse(left);
+    }
+    try {
+      return await this.send<T>(path, payload);
+    } finally {
+      if (this.ledger) await this.ledger.settle(this.spent).catch((err) => log.warn("dataforseo budget hold not settled", { operation: "dataforseo_budget", err }));
+    }
+  }
+
+  private async send<T>(path: string, payload: Record<string, unknown>): Promise<T> {
     let res: Response;
     try {
       res = await this.fetchImpl(`${BASE}/${path}`, {
@@ -133,9 +207,10 @@ async function client(ctx: RunContext, deps: DfsDeps): Promise<DfsClient> {
   if (!d.enabled) throw new SkipRun("DataForSEO is switched off (Settings → Integrations → DataForSEO).", "disabled");
   const creds = dfsCredentials(deps.env ?? ctx.deps.env);
   if (!creds) throw new SkipRun("DataForSEO credentials are not configured (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).", "not_configured");
-  const left = d.monthlyBudgetUsd - (await monthSpend(ctx.db, ctx.now));
+  const ledger = new DfsBudgetLedger(ctx.db, d.monthlyBudgetUsd, "metered_job", ctx.now);
+  const left = await ledger.left();
   if (left <= 0) throw new SkipRun(`Monthly DataForSEO budget of $${d.monthlyBudgetUsd} reached.`, "budget");
-  return new DfsClient(creds, left, deps.fetchImpl ?? ctx.deps.fetchImpl);
+  return new DfsClient(creds, left, deps.fetchImpl ?? ctx.deps.fetchImpl, ledger);
 }
 
 /** Wraps a run: records spend on the job row, maps API errors to the job outcome, keeps partial work. */
@@ -150,6 +225,9 @@ async function metered(ctx: RunContext, deps: DfsDeps, body: (c: DfsClient) => P
     if (!(e instanceof DataForSeoError)) throw e;
     const partial = e.code === "budget" && c.requests > 0;
     return { status: partial ? "partial" : e.code === "budget" ? "skipped" : "failed", rows: 0, error: e.message, errorCode: e.code, detail: { costUsd: round(c.spent), requests: c.requests } };
+  } finally {
+    // The runner writes the job row (detail.costUsd) right after this returns; until then the hold keeps the spend counted.
+    await c.ledger?.release(c.spent, SETTLED_GRACE_MINUTES);
   }
 }
 
@@ -272,7 +350,8 @@ export async function discoveryKeywordIdeas(
   opts: { maxIdeas: number | null; runId: string; creds: { login: string; password: string }; now?: Date; fetchImpl?: typeof fetch },
 ): Promise<{ ideas: KeywordIdea[]; costUsd: number }> {
   const now = opts.now ?? new Date();
-  const c = new DfsClient(opts.creds, s.monthlyBudgetUsd - (await monthSpend(db, now)), opts.fetchImpl);
+  const ledger = new DfsBudgetLedger(db, s.monthlyBudgetUsd, `dataforseo_discovery:${opts.runId}`, now);
+  const c = new DfsClient(opts.creds, await ledger.left(), opts.fetchImpl, ledger);
   const limit = opts.maxIdeas;
   let status: "succeeded" | "failed" | "skipped" = "succeeded";
   let error: string | null = null;
@@ -306,6 +385,7 @@ export async function discoveryKeywordIdeas(
             ${JSON.stringify({ via: "find_content_topics_flow", seeds: seeds.length, ideas: ideas.length, costUsd: round(c.spent), requests: c.requests })}::jsonb)`,
       )
       .catch((err) => log.warn("dataforseo discovery job row not written", { operation: "dataforseo_discovery", err }));
+    await ledger.release(c.spent);
   }
 }
 

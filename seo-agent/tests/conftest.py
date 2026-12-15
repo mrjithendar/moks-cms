@@ -55,6 +55,7 @@ class FakeWebApp:
     links_planned: list[tuple[str, list[dict[str, Any]]]] = field(default_factory=list)
     docs: dict[str, str] = field(default_factory=dict)
     fail_publish_transient: int = 0
+    lose_claim_response: int = 0
     jobs: list[tuple[str, str | None, str]] = field(default_factory=list)
     job_status: str = "succeeded"
     job_lines: list[dict[str, Any]] = field(default_factory=list)
@@ -121,15 +122,22 @@ class FakeWebApp:
         p = self.publications.get(publication_id)
         if p is None:
             raise WebAppError(404, "Publication attempt not found.", "not_found")
+        if p["status"] == "claimed" and p["run"] == run_id:
+            # D-340: the run that holds the claim asks again (its first answer was lost): it still holds it.
+            return {"claimed": True, "status": "claimed", "reasons": [], "replayed": True, "publication": self._pub_summary(publication_id)}
         if p["status"] != "pending":
             return {"claimed": False, "status": p["status"], "reasons": [], "publication": self._pub_summary(publication_id)}
         if not p["eligible"]:
             p["status"] = "cancelled"
             return {"claimed": False, "status": "cancelled", "reasons": ["Waiting for a person's approval."], "publication": self._pub_summary(publication_id)}
         p["status"], p["run"] = "claimed", run_id
+        if self.lose_claim_response > 0:
+            # The claim went through; its answer never reached the flow (D-340).
+            self.lose_claim_response -= 1
+            raise WebAppError(503, "the connection closed before the answer")
         return {"claimed": True, "status": "claimed", "reasons": [], "publication": self._pub_summary(publication_id)}
 
-    async def publish_publication(self, publication_id: str) -> dict[str, Any]:
+    async def publish_publication(self, publication_id: str, run_id: str | None = None) -> dict[str, Any]:
         self.calls.append(("publish_publication", publication_id))
         if self.fail_publish_transient > 0:
             self.fail_publish_transient -= 1
@@ -138,6 +146,8 @@ class FakeWebApp:
         url = "https://jithendar.com/blog/debugging-dns-timeouts"
         if p["status"] == "published":
             return {"status": "published", "publicationId": publication_id, "publicUrl": url, "publishedAt": "2027-07-01T05:30:00Z", "version": 3, "replayed": True}
+        if run_id and p["run"] and p["run"] != run_id:
+            raise WebAppError(409, "Another run holds this publication attempt.", "not_claimed")
         if p["status"] != "claimed":
             raise WebAppError(409, f"This publication attempt is {p['status']}.", "not_claimed")
         p["status"] = "published"

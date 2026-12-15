@@ -65,6 +65,24 @@ describe("job queue claims", () => {
     expect(job).toMatchObject({ status: "done", attempts: 2, lastError: null });
   });
 
+  it("a job whose worker dies on every attempt ends failed with the reason once its attempts are used up (D-340)", async () => {
+    await enqueue("crash", {}, { maxAttempts: 2 });
+    // A worker claims the job and its process dies: nothing is recorded, the lock simply runs out.
+    const dies = () => db.execute(sql`update job set status = 'running', attempts = attempts + 1, locked_until = now() - interval '1 minute'`);
+    const sweep = () => runDueJobs({}, new Date(Date.now() + 1000), 0); // limit 0: only the expired-lock sweep runs
+    await dies();
+    expect(await sweep()).toEqual(NONE);
+    let [job] = await db.select().from(schema.job);
+    expect(job).toMatchObject({ status: "queued", attempts: 1 });
+    // The second attempt dies the same way: none is left, so the job fails with an actionable reason instead of looping.
+    await dies();
+    await sweep();
+    [job] = await db.select().from(schema.job);
+    expect(job).toMatchObject({ status: "failed", attempts: 2 });
+    expect(job!.lastError).toMatch(/worker stopped while running this job .* on each of 2 attempts/);
+    expect(job!.finishedAt).not.toBeNull();
+  });
+
   it("renews the lock while the handler runs", async () => {
     await enqueue("long", {});
     const t0 = new Date();

@@ -26,6 +26,6 @@ Files: `seo-agent/app/flows/find_content_topics.py`, `seo-agent/app/news/desk.py
 Commands and results: see the pull request (ruff, mypy, pytest, lint, typecheck, vitest, build).
 
 Open issues: GitHub release sources, X searches, DataForSEO seeds and the scheduling cap are owner decisions (see the
-engineering note). Forced feed refresh and discovery cursors are Phase 02.
+engineering note). Forced feed refresh and discovery cursors were fixed in Phase 02 (#574).
 
 Manual steps: none. No migration, no setting changed.

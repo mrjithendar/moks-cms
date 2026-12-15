@@ -51,12 +51,14 @@ export default async function PrivacyRequestsPage() {
           </div>
         </Card>
       </div>
+      {/* The person leads each row, so on a phone (where every row is a card, D-337) the card is named by whose data it is. */}
+      <h2 className="mb-3 text-base font-semibold text-fg">Requests</h2>
       <Table
         head={
           <tr>
-            <th className={th}>Requested</th>
-            <th className={th}>Type</th>
             <th className={th}>Person</th>
+            <th className={th}>Type</th>
+            <th className={th}>Requested</th>
             <th className={th}>Requested by</th>
             <th className={th}>Status</th>
             <th className={th}>Completed</th>
@@ -73,9 +75,9 @@ export default async function PrivacyRequestsPage() {
         )}
         {requests.map((r) => (
           <tr key={r.id}>
-            <td className={`${td} whitespace-nowrap`}>{formatDateTime(r.createdAt.toISOString())}</td>
-            <td className={td}>{r.kind === "export" ? "Export" : "Erasure"}</td>
             <td className={`${td} min-w-48 [overflow-wrap:anywhere]`}>{r.person}</td>
+            <td className={td}>{r.kind === "export" ? "Export" : "Erasure"}</td>
+            <td className={`${td} whitespace-nowrap`}>{formatDateTime(r.createdAt.toISOString())}</td>
             <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{r.requestedBy}</td>
             <td className={td}>
               <StatusPill status={r.status} />

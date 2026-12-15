@@ -50,7 +50,7 @@ async function seed(n = 3): Promise<string[]> {
   return r.createdIds;
 }
 
-type Row = { id: string; title: string; summary: string; status: string; validation_status: string; validation_claimed_by: string | null; validation_attempts: number; improved_title: string | null; validation_explanation: string | null; validation_error: string | null; recommendation_id: string | null; calendar_id: string | null; score: number | null; explanation: string | null; schedule_claimed_by: string | null; scheduled_for: string | null };
+type Row = { id: string; title: string; summary: string; status: string; validation_status: string; validation_claimed_by: string | null; validation_attempts: number; improved_title: string | null; validation_explanation: string | null; validation_error: string | null; recommendation_id: string | null; calendar_id: string | null; score: number | null; explanation: string | null; schedule_claimed_by: string | null; scheduled_for: string | null; schedule_failures?: number; schedule_retry_at?: string | Date | null; schedule_error?: string | null };
 const topic = async (id: string) => rowsOf<Row>(await db.execute(sql`select * from seo_topic_candidates where id = ${id}`))[0]!;
 const claim = (runId: string, limit = 10, candidateIds: string[] = [], now = NOW) => flows.validationClaimCallback({ runId, limit, candidateIds }, now);
 const result = (runId: string, results: Record<string, unknown>[], now = NOW) => flows.validationResultCallback({ runId, results }, now);
@@ -373,6 +373,32 @@ describe("schedule candidates and commit", () => {
     const again = await commit("run-a", ids, ids);
     expect(again.scheduled).toEqual([]);
     expect(again.skipped).toHaveLength(3);
+  });
+
+  it("a topic whose scheduling fails backs off, so the other valid topics are scheduled meanwhile (D-340)", async () => {
+    const ids = await validTopics(2);
+    await db.execute(sql.raw(`create or replace function fail_item() returns trigger language plpgsql as $$ begin if new.fingerprint = 'topic:${ids[0]}' then raise exception 'calendar write failed'; end if; return new; end $$`));
+    await db.execute(sql.raw(`create trigger fail_item before insert on seo_editorial_calendar for each row execute function fail_item()`));
+    const r = await commit("s1", ids, [ids[0]!]);
+    expect(r.scheduled).toEqual([]);
+    expect(r.noSlot[0]!.reason).toContain("calendar write failed");
+    const failed = await topic(ids[0]!);
+    expect(failed).toMatchObject({ status: "new", validation_status: "valid", schedule_claimed_by: null, schedule_failures: 1, schedule_error: expect.stringContaining("calendar write failed") });
+    expect(Date.parse(String(failed.schedule_retry_at))).toBe(NOW.getTime() + flows.scheduleRetryMinutes(1) * 60_000);
+    // During the back-off the failing topic is not offered or claimed; the next one is scheduled instead.
+    const soon = new Date(NOW.getTime() + 60_000);
+    expect(await flows.scheduleWaiting(db, soon)).toBe(1);
+    const next = await commit("s2", ids, ids, soon);
+    expect(next.scheduled.map((x) => x.candidateId)).toEqual([ids[1]]);
+    expect(next.skipped.map((x) => x.candidateId)).toEqual([ids[0]]);
+    // After it, once the cause is gone, it is scheduled and its failures are cleared.
+    await db.execute(sql.raw(`drop trigger fail_item on seo_editorial_calendar`));
+    const later = new Date(NOW.getTime() + (flows.scheduleRetryMinutes(1) + 1) * 60_000);
+    const last = await commit("s3", ids, [ids[0]!], later);
+    expect(last.scheduled.map((x) => x.candidateId)).toEqual([ids[0]]);
+    expect(await topic(ids[0]!)).toMatchObject({ status: "scheduled", schedule_failures: 0, schedule_retry_at: null, schedule_error: null });
+    expect(flows.scheduleRetryMinutes(2)).toBe(2 * flows.scheduleRetryMinutes(1));
+    expect(flows.scheduleRetryMinutes(30)).toBe(flows.SCHEDULE_RETRY_MAX_MINUTES);
   });
 
   it("releases a topic with no slot in the horizon: it stays valid for a later run", async () => {

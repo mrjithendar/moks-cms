@@ -347,6 +347,37 @@ async def test_cancelling_a_running_run_stops_it() -> None:
     assert store.rows[r["run_id"]]["status"] == "cancelled"  # a cancel is never retried
 
 
+async def test_a_run_cancelled_elsewhere_keeps_that_end_when_its_flow_finishes_late() -> None:
+    """D-340: another agent cancels the row while this process is still running the flow; the late success must not
+    overwrite the cancel (a cancelled run never resumes or turns succeeded)."""
+    runner, store, script, _ = make([WorkflowDefinition("a_flow")])
+    script.plan["a_flow"] = ["slow"]
+    r = await runner.kickoff("a_flow")
+    await asyncio.sleep(0.02)
+    store.rows[r["run_id"]].update(status="cancelled", error="cancelled", error_type="cancelled")  # another pod's cancel
+    script.release["a_flow:site"].set()
+    await settle(runner)
+    row = store.rows[r["run_id"]]
+    assert row["status"] == "cancelled" and row["error_type"] == "cancelled" and row["error"] == "cancelled"
+
+
+async def test_a_queued_run_cancelled_while_it_waits_for_a_slot_never_starts() -> None:
+    """D-340: the local start moves a run from queued to running only while it is still queued."""
+    runner, store, script, _ = make([WorkflowDefinition("a_flow", max_concurrent=1)])
+    script.plan["a_flow"] = ["slow"]
+    one = await runner.kickoff("a_flow", {"target": "x"})
+    two = await runner.kickoff("a_flow", {"target": "y"})
+    await asyncio.sleep(0.05)
+    assert store.rows[two["run_id"]]["status"] == "queued"
+    store.rows[two["run_id"]].update(status="cancelled", error_type="cancelled")  # cancelled by another agent
+    script.release["a_flow:x"].set()
+    script.release["a_flow:y"] = asyncio.Event()
+    script.release["a_flow:y"].set()
+    await settle(runner)
+    assert [c[1].get("target") for c in script.calls] == ["x"]
+    assert store.rows[one["run_id"]]["status"] == "succeeded" and store.rows[two["run_id"]]["status"] == "cancelled"
+
+
 # --- time limits -------------------------------------------------------------------------------------------------------
 
 

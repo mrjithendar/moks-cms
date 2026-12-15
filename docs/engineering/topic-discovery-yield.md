@@ -59,8 +59,8 @@ generation had none waiting in the window (ideas empty on every run, Evidence), 
 
 ## Not changed here
 
-- Manual discovery ignoring a forced feed refresh, and discovery cursor advancement during concurrent ingestion:
-  Phase 02.
+- Manual discovery ignoring a forced feed refresh, and discovery cursor advancement during concurrent ingestion: fixed
+  in Phase 02 (#574, D-340); this change keeps that behaviour.
 - The live per-run scheduling cap (1) and every other live setting.
 - Declining articles, reader questions and competitor content: no adapter exists today (Phase 01 inventory); they
   belong to Phases 13 and 14.

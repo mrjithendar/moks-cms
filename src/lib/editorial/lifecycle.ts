@@ -233,11 +233,12 @@ export const CANDIDATE_VALIDATION_SQL = `CASE
 
 /**
  * A person's approval of the post as it is now, as SQL over the calendar row `c` and its post `p`: an approval exists,
- * the approver is still an admin, and nothing readers see changed since (editorial_content_hash).
+ * the approver is still an admin and not banned (a ban or a demotion takes their approvals back, D-340), and nothing
+ * readers see changed since (editorial_content_hash).
  */
 export const APPROVAL_CURRENT_SQL = `c.approved_by is not null and c.approved_content_hash is not null and p.id is not null
         and c.approved_content_hash = editorial_content_hash(p.id)
-        and exists (select 1 from "user" au where au.id = c.approved_by and au.role = 'admin')`;
+        and exists (select 1 from "user" au where au.id = c.approved_by and au.role = 'admin' and coalesce(au.banned, false) = false)`;
 
 type SnapshotRow = {
   id: string;

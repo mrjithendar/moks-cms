@@ -429,6 +429,35 @@ async def test_news_skips_empty_ingest_run_when_no_sources_are_due_and_reads_unc
     assert any(t["title"] == "Cilium 1.18 adds native Gateway API conformance" for t in web.stored)
 
 
+async def test_run_now_fetches_content_sources_whatever_their_interval_and_reports_when_it_read(llm: Any, monkeypatch: Any) -> None:
+    # D-340: Run now (force) used to skip a content source fetched recently; and the news cursor advanced to the finish
+    # time, skipping stories a concurrent ingest added between the read and the finish.
+    from datetime import timedelta
+
+    from app.flows.find_content_topics import NEWS_READ_OVERLAP
+    from app.news import desk as nd
+
+    now = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+    web = DiscoveryWeb(x_configured=False, news_sources=1, gaps=[], ideas=[], due={"x": False, "dataforseo": False, "news": True, "gsc": False, "ideas": False})
+    c = memory_container(settings(), llm=llm, web=web)
+    store = c.deps.extra["news_store"]
+    c.deps.extra["clock"] = lambda: now
+    store.clock = lambda: now
+    store.srcs["s1"] = {"id": "s1", "name": "K8s blog", "type": "rss", "url": "https://kubernetes.io/feed.xml", "enabled": True, "fetch_interval_minutes": 60, "last_fetch_at": now - timedelta(minutes=15)}
+    seen: list[bool] = []
+
+    async def ingest(_d: Any, _rec: Any, **k: Any) -> dict[str, Any]:
+        seen.append(bool(k.get("force")))
+        return {"new": 0, "clusters": []}
+
+    monkeypatch.setattr(nd, "ingest", ingest)
+    r = await run(c, {"force": True})
+    assert r["status"] == "succeeded" and seen == [True]
+    news = web.finished[0]["sources"]["news"]
+    assert news["status"] == "empty"
+    assert datetime.fromisoformat(news["readAt"].replace("Z", "+00:00")) == now - NEWS_READ_OVERLAP
+
+
 async def test_a_run_with_nothing_to_validate_starts_scheduling_when_valid_topics_wait_for_a_date(llm: Any) -> None:
     """Phase 5: the valid backlog is reconsidered after every discovery run, even one that found nothing new."""
     import asyncio
