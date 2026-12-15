@@ -111,7 +111,7 @@ export function CoverImagePicker({
             aria-label={`Focal point ${focalX}% across, ${focalY}% down. Click the image or use the arrow keys to move it.`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- editor preview */}
-            <img src={value.src} alt={value.alt} className="aspect-[16/9] w-full object-cover" style={{ objectPosition: `${focalX}% ${focalY}%` }} />
+            <img src={value.src} alt={value.alt} loading="lazy" decoding="async" className="aspect-[16/9] w-full object-cover" style={{ objectPosition: `${focalX}% ${focalY}%` }} />
             <span
               aria-hidden="true"
               className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_2px_rgba(0,0,0,0.5)]"

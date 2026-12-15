@@ -295,7 +295,7 @@ export function ThemePanel() {
           ))}
         </div>
       </Panel>
-      <Panel title="Typography" description="Fonts are self-hosted; only the faces you use are downloaded by readers.">
+      <Panel title="Typography" description="Fonts are self-hosted; only the faces you use are downloaded by readers. The system fonts download nothing and are the lightest choice.">
         <Grid>
           <Choice path="theme.fonts.body" label="Body font" options={fontOptions} />
           <Choice path="theme.fonts.heading" label="Heading font" options={fontOptions} />

@@ -6,20 +6,27 @@
 import { readableOn } from "./color";
 import type { Palette, SiteConfig } from "./schema";
 
-const FONT_VARS: Record<SiteConfig["theme"]["fonts"]["body"], string> = {
+const SANS_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const SERIF_STACK = 'ui-serif, Georgia, "Times New Roman", serif';
+const MONO_STACK = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+/** The self-hosted face for each choice (layout.tsx), or null for the system font, which downloads nothing. */
+const FONT_VARS: Record<SiteConfig["theme"]["fonts"]["body"], string | null> = {
   inter: "var(--font-inter)",
   "ibm-plex-sans": "var(--font-ibm-plex-sans)",
   "source-sans": "var(--font-source-sans)",
   "source-serif": "var(--font-source-serif)",
+  system: null,
 };
 const SERIF = new Set(["source-serif"]);
-const CODE_VARS: Record<SiteConfig["theme"]["fonts"]["code"], string> = {
+const CODE_VARS: Record<SiteConfig["theme"]["fonts"]["code"], string | null> = {
   "jetbrains-mono": "var(--font-jetbrains)",
   "ibm-plex-mono": "var(--font-ibm-plex-mono)",
+  "system-mono": null,
 };
 
-const fontStack = (key: SiteConfig["theme"]["fonts"]["body"]) =>
-  `${FONT_VARS[key]}, ${SERIF.has(key) ? 'ui-serif, Georgia, "Times New Roman", serif' : 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'}`;
+const withFace = (face: string | null, stack: string) => (face ? `${face}, ${stack}` : stack);
+export const fontStack = (key: SiteConfig["theme"]["fonts"]["body"]) => withFace(FONT_VARS[key], SERIF.has(key) ? SERIF_STACK : SANS_STACK);
+export const codeFontStack = (key: SiteConfig["theme"]["fonts"]["code"]) => withFace(CODE_VARS[key], MONO_STACK);
 
 function paletteVars(p: Palette): string {
   const onAccent = readableOn(p.accent);
@@ -73,7 +80,7 @@ export function themeCss(c: SiteConfig): string {
   const root = [
     `--font-sans:${fontStack(t.fonts.body)}`,
     `--font-heading:${fontStack(t.fonts.heading)}`,
-    `--font-mono:${CODE_VARS[t.fonts.code]}, ui-monospace, SFMono-Regular, Menlo, monospace`,
+    `--font-mono:${codeFontStack(t.fonts.code)}`,
     `--font-weight-bold:${t.headingWeight}`,
     `--article-line-height:${t.bodyLineHeight}`,
     `--article-size:${c.blog.article.bodySize / 16}rem`,

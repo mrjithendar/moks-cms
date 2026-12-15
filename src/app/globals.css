@@ -641,3 +641,17 @@ nav a[aria-current="location"] {
 .comment-body :where(th, td) {
   @apply border border-line px-2 py-1 text-left;
 }
+
+/* Banner with a mobile crop (components/site/BannerBackground.tsx): one <picture>, so below 640px the <img> shows
+   the mobile image and takes the mobile crop's fit and focal point instead of the desktop one's. */
+@media (max-width: 639.98px) {
+  .banner-art {
+    object-position: var(--mobile-position) !important;
+  }
+  .banner-art[data-mobile-fit="contain"] {
+    object-fit: contain;
+  }
+  .banner-art[data-mobile-fit="cover"] {
+    object-fit: cover;
+  }
+}

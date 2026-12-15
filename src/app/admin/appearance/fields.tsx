@@ -335,7 +335,7 @@ export function ImageField({ path, label, hint, focal = true, fit = true }: { pa
         <div className="relative flex h-24 w-36 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-surface-sunken">
           {img ? (
             // eslint-disable-next-line @next/next/no-img-element -- admin thumbnail
-            <img src={img.src} alt="" className={`h-full w-full ${img.fit === "contain" ? "object-contain" : "object-cover"}`} style={{ objectPosition: `${img.focalX}% ${img.focalY}%` }} />
+            <img src={img.src} alt="" loading="lazy" decoding="async" className={`h-full w-full ${img.fit === "contain" ? "object-contain" : "object-cover"}`} style={{ objectPosition: `${img.focalX}% ${img.focalY}%` }} />
           ) : (
             <span className="text-xs text-fg-subtle">No image</span>
           )}

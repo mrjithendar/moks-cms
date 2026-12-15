@@ -859,7 +859,7 @@ function ImageDialog({ image, uploading = false, onClose, onInsert }: {
         {error && <Alert>{error}</Alert>}
         {uploading && <p className="text-sm text-fg-muted">Pasted image: it is added to the media library when you insert it.</p>}
         {/* eslint-disable-next-line @next/next/no-img-element -- editor preview */}
-        <img src={image.src} alt="" width={image.width || undefined} height={image.height || undefined} className={`mx-auto h-auto rounded-lg border border-line ${size === "small" ? "max-w-[40%]" : size === "medium" ? "max-w-[70%]" : "w-full"}`} />
+        <img src={image.src} alt="" loading="lazy" decoding="async" width={image.width || undefined} height={image.height || undefined} className={`mx-auto h-auto rounded-lg border border-line ${size === "small" ? "max-w-[40%]" : size === "medium" ? "max-w-[70%]" : "w-full"}`} />
         <Field label="Alt text" htmlFor="img-alt" hint="Required. Describe what the image shows."><Input id="img-alt" value={alt} onChange={(e) => setAlt(e.target.value)} maxLength={300} data-autofocus /></Field>
         <Field label="Caption (optional)" htmlFor="img-caption"><Input id="img-caption" value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={300} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">

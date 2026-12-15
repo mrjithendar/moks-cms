@@ -174,7 +174,7 @@ export function remarkShortcodes(options: ShortcodeOptions = {}) {
             type: "element",
             tagName: "div",
             properties: { className: ["media-frame", RATIOS[attrs.ratio ?? ""] ?? "ratio-16-9"] },
-            children: [{ type: "element", tagName: "video", properties: { src: attrs.src, poster, controls: true, preload: "metadata", playsInline: true, ...(attrs.loop === "true" ? SILENT_LOOP : {}) }, children: [fallback] }],
+            children: [{ type: "element", tagName: "video", properties: { src: attrs.src, poster, controls: true, preload: poster ? "none" : "metadata", playsInline: true, ...(attrs.loop === "true" ? SILENT_LOOP : {}) }, children: [fallback] }],
           };
           figure(n, frame, attrs.caption);
         } else {

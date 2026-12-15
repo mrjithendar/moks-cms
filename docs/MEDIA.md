@@ -83,7 +83,8 @@ Components: `CoverImage` (cards, 16:9 crop around the author's focal point, `siz
 ::embed{src="https://www.youtube.com/watch?v=…" title="…"}      # YouTube (youtube-nocookie) or Vimeo (dnt=1) only
 ```
 
-Fixed aspect-ratio frames (no layout shift), lazy iframes, sandboxed embeds, download fallbacks. Tables
+Fixed aspect-ratio frames (no layout shift), lazy iframes, sandboxed embeds, download fallbacks. A video with a
+poster downloads nothing until it is played (`preload="none"`); one without loads only its metadata. Tables
 are wrapped in a focusable horizontal scroll region; code blocks scroll inside themselves.
 
 ## Generate image and video
