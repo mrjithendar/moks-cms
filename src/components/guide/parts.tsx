@@ -92,7 +92,7 @@ export function SettingsTable({ group }: { group: SettingsGroup }) {
                 {r.key && <span className="mt-0.5 block font-mono text-xs font-normal text-fg-subtle [overflow-wrap:anywhere]">{r.key}</span>}
               </td>
               <td className="py-2 pr-4 text-fg-muted max-sm:block max-sm:p-0 max-sm:pt-1">{r.help ?? "—"}</td>
-              <td className="py-2 font-mono text-xs text-fg-muted max-sm:block max-sm:p-0 max-sm:pt-1 [overflow-wrap:anywhere]"><span className="font-sans font-semibold sm:hidden">Default: </span>{r.default ?? "—"}</td>
+              <td className="py-2 font-mono text-xs text-fg-muted max-sm:block max-sm:p-0 max-sm:pt-1 sm:min-w-24 [overflow-wrap:anywhere]"><span className="font-sans font-semibold sm:hidden">Default: </span>{r.default ?? "—"}</td>
             </tr>
           ))}
         </tbody>
