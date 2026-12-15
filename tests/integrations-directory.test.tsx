@@ -115,9 +115,18 @@ describe("states, tests and pages", () => {
   type PageFn = (props: { params: Promise<{ category: string }>; searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
   const page = async (category: string, section?: string) => {
     const query = Promise.resolve<Record<string, string>>(section ? { section } : {});
-    // The content settings are drawn by the Editorial calendar's Content settings page (D-164).
+    // The content settings are drawn by Editorial settings (D-164), on the page that holds the section (D-319).
     if (areas.settingsKeptInCalendar(category as Parameters<typeof areas.settingsKeptInCalendar>[0])) {
-      const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+      const sub = section ? areas.settingsHref(section).split("?")[0]!.replace(areas.CALENDAR_SETTINGS_PATH, "") : "";
+      const mod =
+        sub === "/discovery"
+          ? await import("@/app/admin/(growth)/calendar/settings/discovery/page")
+          : sub === "/writing"
+            ? await import("@/app/admin/(growth)/calendar/settings/writing/page")
+            : sub === "/publishing"
+              ? await import("@/app/admin/(growth)/calendar/settings/publishing/page")
+              : await import("@/app/admin/(growth)/calendar/settings/page");
+      const Calendar = mod.default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
       return renderToStaticMarkup(await Calendar({ searchParams: query }));
     }
     // A section on one of its category's pages of their own (D-317: AI & SEO's) is drawn there.
@@ -266,7 +275,7 @@ describe("states, tests and pages", () => {
 
   it("draws no password field in any section outside Integrations", async () => {
     for (const s of areas.SETTINGS_SECTIONS.filter((x) => x.category !== "integrations" && x.id !== "move-media")) {
-      // Editorial Settings (D-310) is one page: it shows the calendar in use, but the calendar connections (and their
+      // Editorial Settings (D-310; four pages since D-319) shows the calendar in use, but the calendar connections (and their
       // app passwords) are in Integrations → Connected calendars.
       const html = await page(s.category, s.id);
       expect(html, s.id).not.toContain('type="password"');

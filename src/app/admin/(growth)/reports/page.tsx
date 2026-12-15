@@ -60,7 +60,7 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
         <p className="text-sm">
           Email: {mail ? "configured" : <>not configured (<Link className="link" href="/admin/settings/integrations?section=email">Settings → Integrations → Email delivery</Link>): nothing is sent until it is</>}.
           {" "}Briefings are sent automatically {s.reports.emailEnabled && s.reports.recipients.length ? `to ${s.reports.recipients.join(", ")}` : "to nobody (switch email on and add recipients)"}.
-          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Editorial Notifications → Reports</Link>.
+          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Publishing → Editorial Notifications → Reports</Link>.
         </p>
       </Card>
       <Card className="mb-6 !p-4">

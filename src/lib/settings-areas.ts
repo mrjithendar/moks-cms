@@ -26,6 +26,7 @@
  */
 
 import type { MenuIconName } from "./admin-menu";
+import { editorialPageOfRegistrySection, type EditorialSettingsPageId } from "./editorial-settings-layout";
 
 export type SettingsCategoryId =
   | "general"
@@ -295,7 +296,8 @@ function withQuery(href: string, query: Record<string, string | string[] | undef
  */
 export function calendarSettingsTarget(id: SettingsCategoryId, query: Record<string, string | string[] | undefined>): string | null {
   if (!settingsKeptInCalendar(id)) return null;
-  return withQuery(query.section ? CALENDAR_SETTINGS_PATH : settingsCategoryHref(id), query);
+  const asked = typeof query.section === "string" ? settingsSection(query.section) : undefined;
+  return withQuery(query.section ? (asked ? sectionPage(asked) : CALENDAR_SETTINGS_PATH) : settingsCategoryHref(id), query);
 }
 
 /**
@@ -307,6 +309,12 @@ export function calendarSettingsTarget(id: SettingsCategoryId, query: Record<str
 export const CALENDAR_SETTINGS_PATH = "/admin/calendar/settings";
 export const CALENDAR_SETTINGS_CATEGORIES: readonly SettingsCategoryId[] = ["editorial", "content"];
 export const settingsKeptInCalendar = (id: SettingsCategoryId) => CALENDAR_SETTINGS_CATEGORIES.includes(id);
+
+/**
+ * Editorial settings and its sub-pages (D-319): `main` is CALENDAR_SETTINGS_PATH itself, the others are under it
+ * (Discovery, Writing, Publishing). lib/editorial-settings-layout.ts says which page draws which section.
+ */
+export const editorialSettingsPagePath = (id: EditorialSettingsPageId) => (id === "main" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}/${id}`);
 
 /** A category's page: `/admin/settings/<id>`, or its tab of Editorial → Settings for the content categories. */
 export const settingsCategoryHref = (id: SettingsCategoryId) =>
@@ -339,9 +347,12 @@ export const settingsPartOf = (s: SettingsSectionDef): SettingsPart | undefined 
 /** A page of a category: `/admin/settings/<category>/<part>`. */
 export const settingsPartHref = (category: SettingsCategoryId, part: string) => `${SETTINGS_PATH}/${category}/${part}`;
 
-/** The page that opens one section with `?section=<id>` (no query of its own): its category's, or its part's (D-317). */
+/**
+ * The page that opens one section with `?section=<id>` (no query of its own): its category's, or its part's (D-317),
+ * or for a content section the page of Editorial settings that draws it (D-319).
+ */
 function sectionPage(s: SettingsSectionDef): string {
-  if (settingsKeptInCalendar(s.category)) return CALENDAR_SETTINGS_PATH;
+  if (settingsKeptInCalendar(s.category)) return editorialSettingsPagePath(editorialPageOfRegistrySection(s.id) ?? "main");
   const part = settingsPartOf(s);
   return part ? settingsPartHref(s.category, part.id) : `${SETTINGS_PATH}/${s.category}`;
 }

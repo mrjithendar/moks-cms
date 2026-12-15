@@ -32,6 +32,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const comments = badges.comments;
   const unread = { n: badges.unreadMessages };
   const review = isAdmin ? badges.review : 0;
+  const seoAgent = modules.some((m) => m.id === "seo-agent" && m.installed);
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
   // (its group, order and short name) is in lib/admin-menu.ts (D-305: five groups of direct links); `section` is only
@@ -57,9 +58,14 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
         ]
       : []),
+    // Posts and Media with their sub-pages (D-319): authors may open each of them too.
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
+    { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
     { href: "/admin/media", label: "Media", section: "Editorial" },
+    { href: "/admin/media/alt-text", label: "Alt text suggestions", section: "Editorial" },
+    { href: "/admin/media/generate", label: "Generate media", section: "Editorial" },
+    { href: "/admin/media/generate/history", label: "Media generation history", section: "Editorial" },
     { href: "/admin/categories", label: "Categories", section: "Editorial" },
     { href: "/admin/tags", label: "Tags", section: "Editorial" },
     { href: "/admin/comments", label: "Comments", badge: comments.pending + comments.reported, section: "Editorial" },
@@ -67,8 +73,19 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       ? [
           { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Editorial" },
           { href: "/admin/bookings", label: "Bookings", section: "Editorial" },
-          { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
+          // Editorial settings and its sub-pages (D-319); the Library's record pages are the SEO agent's (their layout's
+          // ModuleGate), so they are left out while it is not set up.
           { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/discovery", label: "Discovery settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/writing", label: "Writing settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/publishing", label: "Publishing settings", section: "Editorial" },
+          ...(seoAgent
+            ? [
+                { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
+                { href: "/admin/content/topics", label: "Topic categories", section: "Editorial" },
+                { href: "/admin/content/profiles", label: "Writing & image profiles", section: "Editorial" },
+              ]
+            : []),
         ]
       : []),
     // SEO intelligence and AI & automation: the SEO agent module's pages (lib/modules.ts hides them when it is not set up).
@@ -137,7 +154,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/database", label: "Database", section: "Administration" },
           // The settings categories that are menu entries (lib/admin-menu.ts SETTINGS_IN_MENU); the others are one
           // choice away on the settings page. AI & SEO only while the SEO agent is set up.
-          ...settingsMenuItems({ seoAgent: modules.some((m) => m.id === "seo-agent" && m.installed) }).filter((i) => SETTINGS_IN_MENU.some((id) => i.href === settingsCategoryHref(id))),
+          ...settingsMenuItems({ seoAgent }).filter((i) => SETTINGS_IN_MENU.some((id) => i.href === settingsCategoryHref(id))),
         ]
       : []),
     { href: "/admin/practice", label: "Python practice", section: "Administration" },
@@ -146,7 +163,6 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   ];
 
   const menuItems = menuForModules(items, modules);
-  const seoAgent = modules.some((m) => m.id === "seo-agent" && m.installed);
 
   const account = (
     <>

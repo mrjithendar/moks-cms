@@ -221,8 +221,12 @@ describe("calendar filters and workspace navigation", () => {
     expect(connected).not.toContain("No calendar is connected");
   });
 
-  it("Editorial settings is one page of expandable sections with one search box: no area select, side list or tabs (D-310)", async () => {
+  it("Editorial settings is pages of expandable sections with one search box: no area select, side list or tabs (D-310, D-319)", async () => {
     const Settings = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as Page;
+    const Discovery = (await import("@/app/admin/(growth)/calendar/settings/discovery/page")).default as unknown as Page;
+    const Writing = (await import("@/app/admin/(growth)/calendar/settings/writing/page")).default as unknown as Page;
+    const Publishing = (await import("@/app/admin/(growth)/calendar/settings/publishing/page")).default as unknown as Page;
+    const sectionsOf = (page: string) => [...page.matchAll(/<section id="editorial-settings-([^"]+)"[^>]*><button type="button" aria-expanded="(true|false)"/g)].map((m) => [m[1]!, m[2]!] as const);
     const html = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain('aria-label="Editorial calendar views"');
     expect(html).not.toContain('aria-label="Content settings"');
@@ -231,40 +235,63 @@ describe("calendar filters and workspace navigation", () => {
     expect(html.match(/<nav /g) ?? []).toHaveLength(1); // the breadcrumbs only
     expect(html).toMatch(/<h1[^>]*>Editorial Settings<\/h1>/);
     expect(html).toContain('type="search"'); // one search box for the page
-    // Every section of the spec, in order, all closed when the address names none; General holds the calendar and time zone.
-    const sections = [...html.matchAll(/<section id="editorial-settings-([^"]+)"[^>]*><button type="button" aria-expanded="(true|false)"/g)];
-    // (Without the SEO agent, a section holding only the agent's settings is left out.)
-    const order = ["general", "content-types", "content-sources", "topic-discovery", "topic-validation", "ranking-scheduling", "content-writing", "research", "images", "quality", "publishing", "comments", "notifications"];
-    const drawn = sections.map((m) => m[1]!);
-    expect(drawn).toEqual(order.filter((id) => drawn.includes(id)));
-    for (const id of ["general", "content-types", "ranking-scheduling", "images", "publishing", "comments"]) expect(drawn, id).toContain(id);
-    expect(sections.every((m) => m[2] === "false")).toBe(true);
+    // Editorial settings keeps General and Content Types, closed when the address names none; General holds the calendar and time zone.
+    expect(sectionsOf(html)).toEqual([
+      ["general", "false"],
+      ["content-types", "false"],
+    ]);
     expect(html).toMatch(/id="editorial-time-zone"[\s\S]*id="editorial-connected-calendar"/);
-    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(html, label).toContain(label);
-    // An old area address opens its section now.
-    const media = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "media" }) }));
+    // Its sub-pages hold the others, in the brief's order, open, each with the same search box.
+    // (Without the SEO agent, a section holding only the agent's settings is left out.)
+    const pages = [
+      [Discovery, "Discovery settings", ["content-sources", "topic-discovery", "topic-validation", "ranking-scheduling"], ["ranking-scheduling", "content-sources"]],
+      [Writing, "Writing settings", ["content-writing", "research", "images", "quality"], ["images", "content-writing"]],
+      [Publishing, "Publishing settings", ["publishing", "comments", "notifications"], ["publishing", "comments"]],
+    ] as const;
+    const drawnPages: string[] = [];
+    for (const [P, title, order, always] of pages) {
+      const page = renderToStaticMarkup(await P({ searchParams: Promise.resolve({}) }));
+      drawnPages.push(page);
+      expect(page).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+      expect(page).toContain('type="search"');
+      expect(page).not.toContain('role="tablist"');
+      expect(page).toContain('href="/admin/calendar/settings">Editorial Settings</a>'); // in the breadcrumbs
+      const drawn = sectionsOf(page);
+      expect(drawn.map(([id]) => id)).toEqual(order.filter((id) => drawn.some(([d]) => d === id)));
+      for (const id of always) expect(drawn.map(([d]) => d), id).toContain(id);
+      expect(drawn.every(([, open]) => open === "true"), title).toBe(true);
+    }
+    const writing = drawnPages[1]!;
+    for (const label of ["Image &amp; video generation", "Generation limits", "AI image labels", "AI alt text"]) expect(writing, label).toContain(label);
+    // An old area address goes to the page holding its section now, and opens it there.
+    expect(await Settings({ searchParams: Promise.resolve({ group: "media" }) }).then(() => null, (e: { digest?: string }) => e.digest)).toBe("NEXT_REDIRECT;replace;/admin/calendar/settings/writing?group=media;307;");
+    const media = renderToStaticMarkup(await Writing({ searchParams: Promise.resolve({ group: "media" }) }));
     expect(media).toMatch(/<section id="editorial-settings-images"[^>]*><button type="button" aria-expanded="true"/);
     // Agent-only sections are left out with one notice when the agent is not set up.
-    expect(html).toContain("which is not set up");
+    expect(drawnPages[0]).toContain("which is not set up");
     // ?section= opens its section and shows a saved form's message under that form, once.
-    const content = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "content", section: "comments", ok: "Comments saved." }) }));
+    const content = renderToStaticMarkup(await Publishing({ searchParams: Promise.resolve({ group: "content", section: "comments", ok: "Comments saved." }) }));
     const comments = content.match(/<section id="editorial-settings-comments"[\s\S]*?<\/section>/)![0];
     expect(comments).toMatch(/aria-expanded="true"/);
     expect(comments).toContain("Comments saved.");
     expect(content.split("Comments saved.")).toHaveLength(2);
-    for (const label of ["Content types &amp; defaults", "Members-only articles", "Comments &amp; moderation", "Titles &amp; meta templates"]) {
-      expect(content.match(new RegExp(`<h[23][^>]*>${label}</h[23]>`, "g")) ?? [], label).toHaveLength(1);
-    }
+    const defaults = renderToStaticMarkup(await Settings({ searchParams: Promise.resolve({ group: "content" }) }));
+    expect(sectionsOf(defaults)).toContainEqual(["content-types", "true"]);
+    for (const label of ["Content types &amp; defaults"]) expect(defaults.match(new RegExp(`<h[23][^>]*>${label}</h[23]>`, "g")) ?? [], label).toHaveLength(1);
+    for (const label of ["Members-only articles", "Titles &amp; meta templates"]) expect(content.match(new RegExp(`<h[23][^>]*>${label}</h[23]>`, "g")) ?? [], label).toHaveLength(1);
+    expect(content.match(/<h[23][^>]*>Comments &amp; moderation<\/h[23]>/g) ?? []).toHaveLength(1);
     // The only home of these settings (D-164): no link out to the Settings area.
-    expect(content).not.toContain("/admin/settings/content");
-    expect(content).not.toContain("Open in Settings");
-    for (const page of [html, media, content]) {
+    for (const page of [content, defaults]) {
+      expect(page).not.toContain("/admin/settings/content");
+      expect(page).not.toContain("Open in Settings");
+    }
+    for (const page of [html, media, content, defaults, ...drawnPages]) {
       const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
       expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
     }
   });
 
-  it("Content sources, Topic categories and Writing & image profiles are record pages of Settings → Library (D-211)", async () => {
+  it("Content sources, Topic categories and Writing & image profiles are record pages under Editorial settings (D-211, D-319)", async () => {
     const pages = [
       ["sources", "Content sources"],
       ["topics", "Topic categories"],
@@ -275,7 +302,8 @@ describe("calendar filters and workspace navigation", () => {
       const html = renderToStaticMarkup(await P());
       expect(html, dir).not.toContain('aria-label="Content settings"');
       expect(html, dir).toMatch(new RegExp(`<h1[^>]*>${label}</h1>`));
-      expect(html, dir).toContain('href="/admin/calendar/settings?group=library"'); // its area in the breadcrumbs
+      // A sub-entry of Editorial settings (D-319): Editorial → Editorial Settings → the page in the breadcrumbs.
+      expect(html, dir).toMatch(new RegExp(`href="/admin/calendar/settings">Editorial Settings</a>[\\s\\S]*href="/admin/content/${dir}">${label}</a>`));
     }
     // Profiles: writing and image profiles one after the other, no tabs.
     const Profiles = (await import("@/app/admin/(growth)/content/profiles/page")).default as unknown as () => Promise<React.ReactElement>;
@@ -396,7 +424,7 @@ describe("Review queue and Promotion are Calendar sub-pages; the quality report 
     expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/review?vshow=articles;307;");
     expect(await redirectOf(promotion, {})).toBeNull();
     expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/promotion?pshow=ideas&pideas=dismissed;307;");
-    expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\?section=promotion/);
+    expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\/publishing\?section=promotion/);
     const Quality = (await import("@/app/admin/(growth)/calendar/pipeline/[id]/page")).default as unknown as (p: { params: Promise<{ id: string }> }) => Promise<unknown>;
     const id = "4878b96b-c485-4654-93a3-76761d68c8aa";
     await expect(Quality({ params: Promise.resolve({ id }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?open=c:${id}#row-c-${id};307;` });

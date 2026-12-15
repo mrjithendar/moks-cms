@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { UnsavedChangesBoundary, UnsavedChangesScope } from "@/components/admin/SettingsSections";
 import { ChevronDown, CloseIcon, SearchIcon } from "@/components/icons";
@@ -13,6 +14,10 @@ import { buttonClass } from "@/components/ui/form";
  * stay mounted while a section is closed, so nothing typed is lost; a section says when one of its forms has unsaved
  * changes, and each form can discard its own (Cancel changes). Leaving the page with unsaved changes asks first
  * (UnsavedChangesBoundary).
+ *
+ * Since D-319 the sections are on four pages (Editorial settings, Discovery, Writing, Publishing). The search still
+ * looks at all of them: the sections of the other pages that match are listed under this page's, each a link to the
+ * page that holds it, with the forms in it that match.
  */
 
 const SearchContext = createContext("");
@@ -26,10 +31,28 @@ const hits = (words: string[], ...parts: (string | readonly string[] | undefined
 /** What the search knows of one form of a section. */
 export type EntryMeta = { key: string; anchor: string; title: string; description: string; summary?: string; keywords: readonly string[]; ownHeading: boolean };
 
-/** The search box and the column of sections. */
-export function EditorialSettingsSearch({ children }: { children: ReactNode }) {
+/** A section of another page, as the search knows it: its name, its words, its forms' names and words, and its address. */
+export type ElsewhereSection = {
+  id: string;
+  /** The page's short name (Discovery, Writing…). */
+  page: string;
+  title: string;
+  description: string;
+  keywords: readonly string[];
+  entries: readonly { title: string; description: string; keywords: readonly string[] }[];
+  href: string;
+};
+
+/** The search box and the column of sections; `elsewhere`: the sections of the other pages, found by the same search. */
+export function EditorialSettingsSearch({ children, elsewhere = [] }: { children: ReactNode; elsewhere?: readonly ElsewhereSection[] }) {
   const [q, setQ] = useState("");
   const id = useId();
+  const words = wordsOf(q);
+  const found = words.length === 0 ? [] : elsewhere.flatMap((sec) => {
+    const own = hits(words, sec.title, sec.description, sec.keywords);
+    const forms = sec.entries.filter((e) => hits(words, e.title, e.description, e.keywords)).map((e) => e.title);
+    return own || forms.length > 0 ? [{ sec, forms }] : [];
+  });
   return (
     <UnsavedChangesBoundary current="editorial-settings">
       <div role="search" className="relative mb-4 w-full max-w-xl">
@@ -58,22 +81,41 @@ export function EditorialSettingsSearch({ children }: { children: ReactNode }) {
       <SearchContext.Provider value={q}>
         <div className="space-y-3">{children}</div>
       </SearchContext.Provider>
-      {q.trim() && <NoMatch query={q} />}
+      {q.trim() && <NoMatch query={q} elsewhere={found.length} />}
+      {found.length > 0 && (
+        <div role="status" className="mt-4 rounded-xl border border-line bg-surface px-4 py-3 sm:px-5">
+          <h2 className="text-sm font-semibold text-fg">On the other editorial settings pages</h2>
+          <ul className="mt-2 space-y-2 text-sm">
+            {found.map(({ sec, forms }) => (
+              <li key={sec.id} className="min-w-0 [overflow-wrap:anywhere]">
+                <Link href={sec.href} className="link font-medium">
+                  {sec.page} → {sec.title}
+                </Link>
+                {forms.length > 0 && <span className="text-fg-muted">: {forms.join(", ")}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </UnsavedChangesBoundary>
   );
 }
 
-/** "No setting matches" when every section is hidden by the search. */
-function NoMatch({ query }: { query: string }) {
+/**
+ * "No setting matches" when every section is hidden by the search; when only sections of other pages match
+ * (`elsewhere`), it says that nothing on this page does.
+ */
+function NoMatch({ query, elsewhere }: { query: string; elsewhere: number }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [none, setNone] = useState(false);
   useEffect(() => {
     const column = ref.current?.previousElementSibling;
     setNone(Boolean(column) && [...(column?.children ?? [])].every((el) => (el as HTMLElement).hidden));
   }, [query]);
+  const text = !none ? "" : elsewhere > 0 ? `Nothing on this page matches “${query.trim()}”.` : `No editorial setting matches “${query.trim()}”.`;
   return (
     <p ref={ref} role="status" className={none ? "mt-2 text-sm text-fg-muted" : "sr-only"}>
-      {none ? `No editorial setting matches “${query.trim()}”.` : ""}
+      {text}
     </p>
   );
 }

@@ -17,7 +17,7 @@
  */
 
 import { libraryPageOf } from "./content-settings";
-import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -101,16 +101,27 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/review", { group: "editorial", title: "Review queue", parent: "/admin/calendar" }],
   ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],
   ["/admin/promotion", { group: "editorial", title: "Promotion", parent: "/admin/calendar" }],
+  // Posts, Media and Editorial settings and their sub-pages, drawn under them (D-319).
   ["/admin/posts", { group: "editorial", title: "Posts" }],
+  ["/admin/posts/seo", { group: "editorial", title: "Bulk SEO", parent: "/admin/posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
+  ["/admin/media/alt-text", { group: "editorial", title: "Alt text review", parent: "/admin/media" }],
+  ["/admin/media/generate", { group: "editorial", title: "Generate", parent: "/admin/media" }],
+  ["/admin/media/generate/history", { group: "editorial", title: "Generation history", parent: "/admin/media" }],
   ["/admin/categories", { group: "editorial" }],
   ["/admin/tags", { group: "editorial" }],
   ["/admin/comments", { group: "editorial", title: "Comments" }],
   ["/admin/messages", { group: "editorial" }],
   ["/admin/bookings", { group: "editorial" }],
-  ["/admin/content/sources", { group: "editorial", title: "Content sources" }],
   [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
+  [editorialSettingsPagePath("discovery"), { group: "editorial", title: "Discovery", parent: CALENDAR_SETTINGS_PATH }],
+  [editorialSettingsPagePath("writing"), { group: "editorial", title: "Writing", parent: CALENDAR_SETTINGS_PATH }],
+  [editorialSettingsPagePath("publishing"), { group: "editorial", title: "Publishing", parent: CALENDAR_SETTINGS_PATH }],
+  // The Library's record pages (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
+  ["/admin/content/sources", { group: "editorial", title: "Content sources", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/topics", { group: "editorial", title: "Topic categories", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/profiles", { group: "editorial", title: "Writing & image profiles", parent: CALENDAR_SETTINGS_PATH }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
   // Each entry's sub-pages are drawn under it (D-318).
@@ -243,16 +254,15 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 }
 
 /**
- * Pages that belong to another menu entry: while one is open, the menu marks its home as current. The Library's record
- * pages (topic categories, writing and image profiles) are Editorial settings' (D-211). Every admin settings category
- * not in the menu (SETTINGS_IN_MENU) is Settings'. (The review queue and Promotion are Calendar sub-entries of their own
- * since D-315.)
+ * Pages that belong to another menu entry: while one is open, the menu marks its home as current. Every admin settings
+ * category not in the menu (SETTINGS_IN_MENU) is Settings'. (The review queue and Promotion are Calendar sub-entries of
+ * their own since D-315; Content sources, Topic categories and Writing & image profiles are Editorial settings'
+ * sub-entries since D-319.)
  */
 export const MENU_HOMES: [path: string, home: string][] = [
   // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
   // (Site audit's and Reports' other pages are its sub-entries since D-318.)
   ["/admin/crewai/reports", "/admin/reports"],
-  ...["/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, CALENDAR_SETTINGS_PATH]),
   ["/admin/settings", settingsCategoryHref("general")],
 ];
 
@@ -265,7 +275,8 @@ export function homeOf(pathname: string): { path: string; home: string } | undef
 
 /**
  * The one current page among `items`, or undefined when the address is none of them (nor a page that belongs to one:
- * MENU_HOMES).
+ * MENU_HOMES). A record page of the Library (Content sources, Topic categories, Writing & image profiles) whose entry
+ * this person does not have marks Editorial settings.
  */
 export function currentOf<T extends NavItem>(items: T[], pathname: string, query?: Query): T | undefined {
   let best: T | undefined;

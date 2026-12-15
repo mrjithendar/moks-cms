@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Topic discovery settings (D-150), with no server dependencies so the settings form can use them. Stored in the
- * `setting` table (key "editorial_discovery") by discovery.ts; Editorial → Editorial Settings → Topic Discovery.
+ * `setting` table (key "editorial_discovery") by discovery.ts; Editorial → Editorial Settings → Discovery → Topic Discovery.
  *
  * Discovery is off until an admin switches it on. Filter and sample-size numbers start empty (empty means "not applied"
  * for a filter and "the API's minimum" for the sample size); rate-limit intervals start with sensible non-null defaults

@@ -36,8 +36,8 @@ sections further down describe the menu before D-305 and are kept as history.
 - **The ⌘K / Ctrl+K palette lists the menu.** Its pages are the menu this person sees, by the menu's names and groups,
   and its settings are every settings section at its one home (`src/lib/admin-palette.ts`, fed by the admin layout through
   `components/admin/AdminMenuContext.tsx`); it has no page list of its own (`SEO_GROUPS` removed in the Phase 8 clean-up).
-- **Editorial settings is one link** to one page of expandable sections with a search box (D-310, below); until D-310
-  its ten areas were a **Settings area** select above the area.
+- **Editorial settings** is pages of expandable sections with a search box (D-310, below): since D-319 itself and three
+  sub-items (Discovery, Writing, Publishing); until D-310 its ten areas were a **Settings area** select above the area.
 - **Where a page's own sections were a side list** (Admin settings' groups and their sections, the SEO pages' views,
   the Appearance editor and the other sectioned settings forms) they are now one or two selects above the content, at
   every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
@@ -49,18 +49,20 @@ sections further down describe the menu before D-305 and are kept as history.
 - **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
   placeholder entries.
 - **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
-  `items`); authors see Dashboard, User manual, FAQs, Posts, Pages, Media, Categories, Tags, Comments, Profile, API keys and
-  Python practice, and Administration is called **Your account** for them.
+  `items`); authors see Dashboard, User manual (with FAQs), Posts (with Bulk SEO), Pages, Media (with Alt text review,
+  Generate and Generation history), Categories, Tags, Comments, Profile, API keys and Python practice (with Problems and
+  Roles & topics), and Administration is called **Your account** for them.
 
 | Group | Links (in order) |
 |---|---|
 | Overview | Dashboard (with Search & traffic under it), User manual (with FAQs and Settings reference under it) |
-| Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
+| Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Editorial settings (sub-items: D-315, D-319) |
 | SEO intelligence (SEO agent module) | Keywords (▸ Rank tracking), Content opportunities (▸ Content gaps), Backlinks, Site audit (▸ Content audit, Page insights), Internal links (▸ Broken links, Keyword links, Link suggestions), AI visibility, Reports (▸ Search performance, Visitor analytics, Content analytics), Redirects (▸ Site folder rules) |
 | AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings; sub-items below (D-317) |
 | Administration | Appearance; Users & access (Profile, API keys, Privacy under it); Payments (Invoices); Backup & restore (Export & import); System health (Audit logs, Cache, Sync, Database); Python practice (Problems, Roles & topics); Settings (Integrations, Notifications, Security) |
 
-Pages that left the menu and where they are now: New post, New page and Generate media from their list pages; the
+Pages that left the menu and where they are now: New post and New page from their list pages (Generate media is a
+sub-item of Media again since D-319); the
 keyword views from the Keywords page's select; the Appearance sections (Menus, Homepage, Typography & colours, Hire me
 page) from the Appearance editor's select; the other Admin settings groups from the settings page's select; the
 Calendar views and Editorial settings areas as above. Messages and Bookings are in Editorial after Comments, Python
@@ -149,6 +151,40 @@ lists them for admins). Each sub-page marks itself current.
 - `/admin/keywords?view=gaps` redirects to `/admin/recommendations/gaps` with its other keys; Content gaps keeps the
   keyword filters, saved views and CSV export, and a saved view of another keyword view opened there goes to Keywords.
 - Links in the app point to the sub-pages (Ask the Blog settings → open gaps, Promotion → Link suggestions).
+
+### Editorial sub-items (D-319)
+
+The owner's request for sub-items in every group (2026-12-15), for the Editorial group. Sub-items are drawn indented
+under their entry and always shown (`parent` in `src/lib/admin-menu.ts`), like the Calendar's (D-315).
+
+| Entry | Sub-items (in order) |
+|---|---|
+| Calendar | Planner, Discovery, Review queue, Results, Promotion (D-315, unchanged) |
+| Posts | Bulk SEO (`/admin/posts/seo`; before, only a button on Posts) |
+| Media | Alt text review (`/admin/media/alt-text`), Generate (`/admin/media/generate`), Generation history (`/admin/media/generate/history`) |
+| Editorial settings | Discovery (`/admin/calendar/settings/discovery`), Writing (`…/writing`), Publishing (`…/publishing`), Content sources (`/admin/content/sources`), Topic categories (`/admin/content/topics`), Writing & image profiles (`/admin/content/profiles`) |
+
+- **Who sees them.** Bulk SEO, Alt text review, Generate and Generation history are open to authors as their pages
+  always were (`requireRole("admin", "author")`). Editorial settings and its sub-items are an admin's. Content sources,
+  Topic categories and Writing & image profiles belong to the SEO agent (their layout's `ModuleGate`): while it is not
+  set up they are not in the menu at all (before D-319 Content sources was a top-level entry that opened the set-up
+  notice). They are no longer `MENU_HOMES` of Editorial settings; someone who opens one without the entry still sees
+  Editorial settings marked (`libraryPageOf` in `currentOf`).
+- **Generate without tabs.** Generate's Create and History tabs (the last `role="tablist"` of Media) are two pages:
+  Generate holds the form and the job it made; Generation history lists every job and opens one on Generate
+  (`?job=`). `?tab=history` redirects to Generation history and `?tab=create` to Generate, other keys (job, reuse,
+  postId) kept (`src/lib/media-gen/legacy-generate-addresses.ts`).
+- **Editorial settings on four pages.** Editorial settings keeps General and Content Types; Discovery holds Content
+  Sources, Topic Discovery, Topic Validation and Ranking and Scheduling; Writing holds Content Writing, Research, Images
+  and Quality Controls; Publishing holds Publishing, Comments and Editorial Notifications
+  (`src/lib/editorial-settings-layout.ts`). The sub-pages draw their sections open, with the same components. Each
+  page's search box also finds the sections of the other three and lists them as links to their page. Every old
+  address lands on the page holding its section: `settingsHref()` (every form's saved message), `movedTo()` and the
+  category redirect name the sub-page, and an address of one page naming another page's section (`?section=`,
+  `?open=`, `?panel=`, D-211's `?group=` and the older `?tab=`) redirects there with its query. Links that used a
+  section's anchor (`#editorial-settings-<id>`, which a server cannot redirect) now name its page
+  (`editorialSettingsHref`).
+- Breadcrumbs: a sub-page of Editorial settings, and each record page, reads Editorial → Editorial Settings → the page.
 
 ## Before D-305: what a person saw (history)
 
@@ -293,7 +329,9 @@ show a set-up notice otherwise, and the agent is set up under Settings → Edito
 ## Editorial → Editorial settings (D-310, admin redesign phase 6; replacing D-211's ten areas)
 
 One full-width page at `/admin/calendar/settings` (the menu's **Editorial settings** link), with every content
-setting in the sections of the owner's redesign brief, vertically stacked and expandable, and one search box. No
+setting in the sections of the owner's redesign brief, vertically stacked and expandable, and one search box. (Since
+D-319 the sections are on that page and its three sub-pages Discovery, Writing and Publishing: see "Editorial
+sub-items" above.) No
 tabs, no select of areas, no second list (D-211's ten areas and D-305's Settings area select are gone).
 
 - **Sections** (`src/lib/editorial-settings.ts`, `EDITORIAL_SETTINGS_SECTIONS`, the one list): each holds entries,
@@ -301,7 +339,7 @@ tabs, no select of areas, no second list (D-211's ten areas and D-305's Settings
   `app/admin/settings/sections`) or a panel drawn by the page (time zone, the calendar in use with a link to
   Integrations → Connected calendars, the publishing form's
   two halves, links to the record pages). A test fails if a content setting has no place or two.
-- **Page** (`app/admin/(growth)/calendar/settings/page.tsx`, `components/editorial/EditorialSettingsSections.tsx`):
+- **Page** (`app/admin/(growth)/calendar/settings/EditorialSettingsView.tsx` for all four pages, `components/editorial/EditorialSettingsSections.tsx`):
   a header with "Last changed by X on date" (audit log), the service status, then the sections, all closed unless the
   address names one. Under each form its name, description and "Now:" summary; a form being edited shows "Unsaved
   changes" (and its section's header too) with **Cancel changes**; each form saves with its own button and its

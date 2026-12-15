@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
  */
 const BEFORE_THE_REDESIGN: Record<string, string> = {
   "src/app/admin/appearance/menus.tsx": "Appearance: the menus being edited",
-  "src/app/admin/media/generate/Workspace.tsx": "Media → Generate",
   "src/components/admin/editor/BlockEditor.tsx": "post and page editor: visual or source editing mode",
   "src/components/crewai/LogViewer.tsx": "a run's transcript parts",
   "src/components/news/JobEditor.tsx": "content flow settings",

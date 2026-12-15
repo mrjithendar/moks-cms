@@ -88,7 +88,7 @@ function Model({ title, caps }: { title: string; caps: KindCapabilities<object> 
   );
 }
 
-/** Editorial → Editorial Settings → Images → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
+/** Editorial → Editorial Settings → Writing → Images → Image & video generation (D-112): what LiteLLM offers, and the style presets. */
 export default async function MediaGenerationSection() {
   const [caps, all] = await Promise.all([mediaCapabilities(), presets()]);
   const offered = all.filter((p) => p.enabled).length;
@@ -179,7 +179,8 @@ export default async function MediaGenerationSection() {
         </details>
       </Card>
       {!caps.image.enabled && <Alert tone="info">Until the image alias exists in LiteLLM, the editors explain what is missing instead of generating.</Alert>}
-      <SeeAlso href="/admin/media/generate">Media → Generate: make images and video, and see every job</SeeAlso>
+      <SeeAlso href="/admin/media/generate">Media → Generate: make images and video</SeeAlso>
+      <SeeAlso href="/admin/media/generate/history">Media → Generation history: every job, with its stages and results</SeeAlso>
     </section>
   );
 }

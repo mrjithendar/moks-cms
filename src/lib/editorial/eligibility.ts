@@ -87,7 +87,7 @@ export function canApprove(actor: Pick<Actor, "id" | "role" | "label"> | null | 
 
 /**
  * The quality and visual-audit gates (D-180, lib/editorial/quality/gate.ts qualityGate / visualAuditGate). A gate that
- * is switched on (`required`, Editorial → Editorial Settings → Quality Controls → Quality review) must have passed on the post as it is now
+ * is switched on (`required`, Editorial → Editorial Settings → Writing → Quality Controls → Quality review) must have passed on the post as it is now
  * (a run of an earlier version is stale: wait for the new one). The image checks are requirement 4 (visual audit); the
  * other checks are requirement 3, so one failure is never reported twice. Tests replace these readers.
  */

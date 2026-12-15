@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { getCategories } from "@/lib/categories";
 import { activeTopicModel, getRankingSettings } from "@/lib/editorial/ranking";
 
-/** Editorial → Editorial Settings → Ranking and Scheduling → Topic ranking (D-151, D-178): the fixed weights, the owner's rules, and the valid topics as ranked. */
+/** Editorial → Editorial Settings → Discovery → Ranking and Scheduling → Topic ranking (D-151, D-178): the fixed weights, the owner's rules, and the valid topics as ranked. */
 export default async function TopicRankingSection() {
   const db = await getDb();
   const [settings, categories, model, rows] = await Promise.all([

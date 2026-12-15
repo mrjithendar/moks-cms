@@ -25,7 +25,7 @@ import { getResearchSettings } from "./research";
  * - Each search is a `seo_sync_jobs` row (job type `dataforseo_research`, correlation id = the flow run id) holding the
  *   query, the results and the cost: the run's audit trail, its fetchable hosts, its official sites and its spend.
  *
- * Off until the owner switches it on (Editorial → Editorial Settings → Research → Research checks → Search the web). The optional
+ * Off until the owner switches it on (Editorial → Editorial Settings → Writing → Research → Research checks → Search the web). The optional
  * searches-per-run cap is the owner's; empty means no cap beyond the DataForSEO monthly budget.
  */
 
@@ -219,7 +219,7 @@ export type WebResearchDeps = { db?: Db; env?: Record<string, string | undefined
 /** One live search for a run (Google, and Bing when needed), recorded as its job row; refused with the reason a person can fix. */
 async function search(runId: string, query: string, kind: "search" | "official", deps: WebResearchDeps): Promise<{ results: SearchResult[]; google: SearchResult[]; bing: SearchResult[]; costUsd: number; db: Db; record: (extra: Record<string, unknown>) => Promise<void> }> {
   const rules = await getResearchSettings();
-  if (!rules.webSearch) throw new CallbackError("Web search is off (Editorial → Editorial Settings → Research → Research checks → Search the web).", 409, "disabled");
+  if (!rules.webSearch) throw new CallbackError("Web search is off (Editorial → Editorial Settings → Writing → Research → Research checks → Search the web).", 409, "disabled");
   const s = (await getSeoSettings()).dataforseo;
   if (!s.enabled) throw new CallbackError("DataForSEO is switched off (Settings → Integrations → DataForSEO), so the web cannot be searched.", 409, "disabled");
   const creds = dfsCredentials(deps.env);

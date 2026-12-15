@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { isActive, mediaApi, STATUS_LABEL, duration, useCapabilities, useJob, type JobListItem, type JobView, type OutputView } from "@/components/admin/media-gen/client";
+import { useCallback, useState } from "react";
+import { isActive, mediaApi, useCapabilities, useJob, type JobView, type OutputView } from "@/components/admin/media-gen/client";
 import { canSubmit, GenerationForm, initialValues, requestBody, withPurpose, type FormValues } from "@/components/admin/media-gen/GenerationForm";
 import { JobProgress } from "@/components/admin/media-gen/JobProgress";
 import { JobResults } from "@/components/admin/media-gen/JobResults";
@@ -40,14 +40,12 @@ function valuesFrom(job: JobView): FormValues {
   });
 }
 
-const TABS = [
-  ["create", "Create"],
-  ["history", "History"],
-] as const;
-
-export function Workspace({ posts, initialJobId, initialPostId, reuse, initialTab }: { posts: Post[]; initialJobId: string | null; initialPostId: string | null; reuse: JobView | null; initialTab: "create" | "history" }) {
+/**
+ * Media → Generate (D-112): the request form and the job it made. Since D-319 the job history is a page of its own
+ * (Media → Generation history, ./history), whose jobs open here (`?job=`); there are no Create / History tabs.
+ */
+export function Workspace({ posts, initialJobId, initialPostId, reuse }: { posts: Post[]; initialJobId: string | null; initialPostId: string | null; reuse: JobView | null }) {
   const { caps, error: capsError, reload } = useCapabilities(true);
-  const [tab, setTab] = useState<"create" | "history">(initialTab);
   const [values, setValues] = useState<FormValues>(() => (reuse ? valuesFrom(reuse) : initialValues({ source: initialPostId ? "summary" : "prompt" })));
   const [postId, setPostId] = useState<string>(initialPostId ?? "");
   const [jobId, setJobId] = useState<string | null>(initialJobId);
@@ -60,7 +58,6 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse, initialTa
   const open = useCallback((id: string) => {
     setJobId(id);
     setSelected(null);
-    setTab("create");
     window.history.replaceState(null, "", `/admin/media/generate?job=${id}`);
   }, []);
 
@@ -84,88 +81,81 @@ export function Workspace({ posts, initialJobId, initialPostId, reuse, initialTa
   }
 
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="Generate media" className="flex gap-1 border-b border-line">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium ${tab === id ? "border-brand-500 text-fg" : "border-transparent text-fg-subtle hover:text-fg"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {tab === "create" ? (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <Card className="min-w-0">
-            <div className="space-y-4">
-              {(error || capsError) && <Alert>{error ?? capsError}</Alert>}
-              {!caps && !capsError && (
-                <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-                  <Spinner /> Asking LiteLLM what the models offer…
-                </p>
-              )}
-              {caps && (
-                <>
-                  <fieldset className="flex flex-wrap gap-2">
-                    <legend className="sr-only">Kind</legend>
-                    {(["image", "video"] as const).map((k) => (
-                      <label key={k} className={`flex min-h-11 cursor-pointer items-center rounded-lg border px-4 text-sm font-medium ${values.kind === k ? "border-brand-500 text-fg" : "border-line text-fg-subtle"}`}>
-                        <input type="radio" name="kind" className="sr-only" checked={values.kind === k} onChange={() => setKind(k)} />
-                        {k === "image" ? "Image" : "Video"}
-                      </label>
-                    ))}
-                  </fieldset>
-                  <Field label="Article (optional)" htmlFor="ws-post" hint="Generate from an article; its images can then be set as the featured image.">
-                    <Select id="ws-post" value={postId} onChange={(e) => { setPostId(e.target.value); setValues((v) => ({ ...v, source: e.target.value ? "summary" : "prompt" })); }}>
-                      <option value="">No article</option>
-                      {posts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title.slice(0, 90)}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  {!(values.kind === "image" ? caps.image.enabled : caps.video.enabled) ? (
-                    <Alert tone="info">
-                      {values.kind === "image" ? caps.image.reason : caps.video.reason}{" "}
-                      <button type="button" className="underline" onClick={reload}>
-                        Check again
-                      </button>
-                      {caps.litellmUi && (
-                        <>
-                          {" · "}
-                          <a className="underline" href={caps.litellmUi} target="_blank" rel="noopener">
-                            Open LiteLLM
-                          </a>
-                        </>
-                      )}
-                    </Alert>
-                  ) : (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Card className="min-w-0">
+        <div className="space-y-4">
+          {(error || capsError) && <Alert>{error ?? capsError}</Alert>}
+          {!caps && !capsError && (
+            <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
+              <Spinner /> Asking LiteLLM what the models offer…
+            </p>
+          )}
+          {caps && (
+            <>
+              <fieldset className="flex flex-wrap gap-2">
+                <legend className="sr-only">Kind</legend>
+                {(["image", "video"] as const).map((k) => (
+                  <label key={k} className={`flex min-h-11 cursor-pointer items-center rounded-lg border px-4 text-sm font-medium ${values.kind === k ? "border-brand-500 text-fg" : "border-line text-fg-subtle"}`}>
+                    <input type="radio" name="kind" className="sr-only" checked={values.kind === k} onChange={() => setKind(k)} />
+                    {k === "image" ? "Image" : "Video"}
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="Article (optional)" htmlFor="ws-post" hint="Generate from an article; its images can then be set as the featured image.">
+                <Select id="ws-post" value={postId} onChange={(e) => { setPostId(e.target.value); setValues((v) => ({ ...v, source: e.target.value ? "summary" : "prompt" })); }}>
+                  <option value="">No article</option>
+                  {posts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title.slice(0, 90)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {!(values.kind === "image" ? caps.image.enabled : caps.video.enabled) ? (
+                <Alert tone="info">
+                  {values.kind === "image" ? caps.image.reason : caps.video.reason}{" "}
+                  <button type="button" className="underline" onClick={reload}>
+                    Check again
+                  </button>
+                  {caps.litellmUi && (
                     <>
-                      <GenerationForm values={values} onChange={setValues} caps={caps} article={post} disabled={busy} idPrefix="ws" />
-                      <Button type="button" onClick={generate} disabled={busy || !canSubmit(values, caps, Boolean(post))} loading={busy}>
-                        Generate
-                      </Button>
+                      {" · "}
+                      <a className="underline" href={caps.litellmUi} target="_blank" rel="noopener">
+                        Open LiteLLM
+                      </a>
                     </>
                   )}
+                </Alert>
+              ) : (
+                <>
+                  <GenerationForm values={values} onChange={setValues} caps={caps} article={post} disabled={busy} idPrefix="ws" />
+                  <Button type="button" onClick={generate} disabled={busy || !canSubmit(values, caps, Boolean(post))} loading={busy}>
+                    Generate
+                  </Button>
                 </>
               )}
-            </div>
-          </Card>
-          <Card className="min-w-0">
-            {!jobId ? (
-              <p className="text-sm text-fg-subtle">The job appears here. Generation runs in the background: you can leave this page and find it in History.</p>
-            ) : !job ? (
-              <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-                <Spinner /> Loading the job…
-              </p>
-            ) : (
-              <JobPanel job={job} posts={posts} selected={selected} onSelect={setSelected} onChanged={refresh} onReuse={() => { setValues(valuesFrom(job)); setPostId(job.postId ?? ""); }} onRepeated={open} />
-            )}
-            {jobError && <Alert>{jobError}</Alert>}
-          </Card>
+            </>
+          )}
         </div>
-      ) : (
-        <History posts={posts} onOpen={open} />
-      )}
+      </Card>
+      <Card className="min-w-0">
+        {!jobId ? (
+          <p className="text-sm text-fg-subtle">
+            The job appears here. Generation runs in the background: you can leave this page and find it in{" "}
+            <Link href="/admin/media/generate/history" className="link">
+              Generation history
+            </Link>
+            .
+          </p>
+        ) : !job ? (
+          <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
+            <Spinner /> Loading the job…
+          </p>
+        ) : (
+          <JobPanel job={job} posts={posts} selected={selected} onSelect={setSelected} onChanged={refresh} onReuse={() => { setValues(valuesFrom(job)); setPostId(job.postId ?? ""); }} onRepeated={open} />
+        )}
+        {jobError && <Alert>{jobError}</Alert>}
+      </Card>
     </div>
   );
 }
@@ -289,97 +279,6 @@ function JobPanel({ job, posts, selected, onSelect, onChanged, onReuse, onRepeat
           </div>
         </dl>
       </details>
-    </div>
-  );
-}
-
-function History({ posts, onOpen }: { posts: Post[]; onOpen: (id: string) => void }) {
-  const [jobs, setJobs] = useState<JobListItem[] | null>(null);
-  const [status, setStatus] = useState("");
-  const [kind, setKind] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const load = async () => {
-      try {
-        const q = new URLSearchParams(Object.entries({ status, kind }).filter(([, v]) => v));
-        const r = await mediaApi<{ jobs: JobListItem[] }>(`/jobs?${q}`);
-        if (stop) return;
-        setJobs(r.jobs);
-        setError(null);
-        if (r.jobs.some((j) => isActive(j.status))) timer = setTimeout(load, 5_000);
-      } catch (e) {
-        if (!stop) setError((e as Error).message);
-      }
-    };
-    void load();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [status, kind]);
-
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:max-w-md">
-        <div className="min-w-0">
-          <label className="sr-only" htmlFor="h-kind">Kind</label>
-          <Select id="h-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">Images and videos</option>
-            <option value="image">Images</option>
-            <option value="video">Videos</option>
-          </Select>
-        </div>
-        <div className="min-w-0">
-          <label className="sr-only" htmlFor="h-status">State</label>
-          <Select id="h-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Every state</option>
-            <option value="active">Running now</option>
-            {["completed", "failed", "cancelled"].map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      {error && <Alert>{error}</Alert>}
-      {!jobs && !error && (
-        <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-          <Spinner /> Loading…
-        </p>
-      )}
-      {jobs?.length === 0 && <Card><p className="text-sm text-fg-subtle">No generations yet. Create one, or use ✨ Generate in the post editor.</p></Card>}
-      <ul className="space-y-2">
-        {jobs?.map((j) => (
-          <li key={j.id}>
-            <button type="button" onClick={() => onOpen(j.id)} className="flex w-full min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-left hover:border-brand-400 sm:flex-row sm:items-center">
-              <span className="flex shrink-0 gap-1">
-                {j.thumbnails.slice(0, 3).map((src) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- admin thumbnail
-                  <img key={src} src={src} alt="" loading="lazy" className="h-12 w-16 rounded object-cover" />
-                ))}
-                {j.thumbnails.length === 0 && <span className="flex h-12 w-16 items-center justify-center rounded bg-surface-sunken" aria-hidden="true">{j.kind === "video" ? "🎬" : "🖼️"}</span>}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-fg">{j.title}</span>
-                <span className="line-clamp-2 break-words text-xs text-fg-muted">{j.prompt}</span>
-                <span className="block break-words text-xs text-fg-subtle">
-                  <LocalTime iso={j.createdAt} /> · {j.flow ? `Visual crew · ${j.flow}` : "Prompt as written"}
-                  {posts.find((p) => p.id === j.postId) ? ` · ${posts.find((p) => p.id === j.postId)!.title.slice(0, 40)}` : ""}
-                </span>
-                {j.status === "failed" && <span className="block break-words text-xs text-red-600">{j.errorMessage}</span>}
-              </span>
-              <span className="shrink-0 text-xs text-fg-subtle sm:text-right">
-                <span className="block font-medium text-fg">{STATUS_LABEL[j.status]}</span>
-                {duration(j.durationMs)} · {j.outputCount}/{j.requestedCount} {j.kind === "video" ? "video" : "image(s)"}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

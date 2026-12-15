@@ -95,7 +95,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review queue", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Content sources", "Editorial settings"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review queue", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Editorial settings", "Content sources"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Python practice", "Settings", "Integrations"]);
@@ -253,7 +253,7 @@ describe("admin sidebar", () => {
     // Calendar, Planner, Discovery, Results and Editorial settings.
     expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(5);
     const subs = [...list("editorial").querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"));
-    expect(subs).toEqual(["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion"]);
+    expect(subs).toEqual(["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion", "/admin/content/sources"]);
     expect(container.querySelector('a[href="/admin/calendar"]')!.hasAttribute("data-nav-sub")).toBe(false);
     expect(container.querySelector('[role="tablist"]')).toBeNull();
   });

@@ -4,7 +4,7 @@ import { getDb, schema, type Db } from "@/db";
 import type { QualitySettings } from "./checks";
 
 /**
- * Quality review settings (D-180; Editorial → Editorial Settings → Quality Controls → Quality review): one JSON document in `setting`
+ * Quality review settings (D-180; Editorial → Editorial Settings → Writing → Quality Controls → Quality review): one JSON document in `setting`
  * (key "editorial_quality").
  *
  * - `enabled`: every calendar draft is checked once its images are in (the rules, the Visual Auditor and the Editorial

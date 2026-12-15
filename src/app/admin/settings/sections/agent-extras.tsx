@@ -27,7 +27,7 @@ export async function CrewaiRepositorySection() {
 }
 
 /**
- * Editorial → Editorial Settings → Content Sources → Content fetching (the last card of Editorial → Editorial Settings → Content Sources → Content sources until 2026-11-26): how the
+ * Editorial → Editorial Settings → Discovery → Content Sources → Content fetching (the last card of Editorial → Editorial Settings → Discovery → Content Sources → Content sources until 2026-11-26): how the
  * content flows fetch their sources (the `news` settings group "fetching").
  */
 export async function ContentFetchingSection() {
@@ -40,7 +40,7 @@ export async function ContentFetchingSection() {
         description="How the content flows fetch their feeds and APIs: through the site's SSRF-safe fetcher, robots.txt honoured, paywalled hosts refused."
       />
       <JobSettingsCard group="fetching" initial={JSON.parse(JSON.stringify(settings))} />
-      <SeeAlso href="/admin/content/sources">Editorial → Editorial Settings → Content Sources → Content sources: the feeds and APIs themselves</SeeAlso>
+      <SeeAlso href="/admin/content/sources">Editorial → Editorial Settings → Discovery → Content Sources → Content sources: the feeds and APIs themselves</SeeAlso>
     </section>
   );
 }
