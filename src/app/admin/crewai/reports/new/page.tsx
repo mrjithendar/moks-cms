@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { getDb } from "@/db";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { ReportForm, type ReportDefaults } from "@/components/crewai/reports/ReportForm";

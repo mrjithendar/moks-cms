@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Card, Table, td, th } from "@/components/admin/ui";
 import { RunLogs } from "@/components/news/RunLogs";
 import { ApiButton } from "@/components/seo/ApiButton";

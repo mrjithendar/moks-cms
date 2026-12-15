@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { notFound, redirect } from "next/navigation";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { ReportActions, ReportProgress, ReportStatus } from "@/components/crewai/reports/ReportClient";

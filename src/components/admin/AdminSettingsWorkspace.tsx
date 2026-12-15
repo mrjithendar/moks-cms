@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { OldTabLinks } from "@/components/admin/OldTabLinks";
 import { WorkspaceLayout, type SearchEntry, type WorkspaceSub } from "@/components/editorial/WorkspaceNav";

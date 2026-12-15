@@ -2,7 +2,7 @@
 
 import { LocalTime } from "@/components/LocalTime";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Dialog } from "@/components/admin/Dialog";

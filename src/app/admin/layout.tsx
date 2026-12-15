@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { AdminMenuProvider } from "@/components/admin/AdminMenuContext";
 import { AdminSidebar } from "@/components/admin/AdminNav";

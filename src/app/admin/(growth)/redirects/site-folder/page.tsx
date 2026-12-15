@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { Badge } from "@/components/seo/badges";
 import { Empty, Section } from "@/components/seo/ui";

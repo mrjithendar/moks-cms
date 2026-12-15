@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { getDb, schema } from "@/db";
 import { requireRole } from "@/lib/session";

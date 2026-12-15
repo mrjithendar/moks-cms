@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { buttonClass } from "@/components/ui/form";
 import { SettingsAreaFrame } from "@/components/editorial/SettingsAreaFrame";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { ReviewQueue } from "@/components/seo/ReviewQueue";
 import { RescanControl, UnreviewedList } from "@/components/seo/ReviewRescan";
 import { Empty } from "@/components/seo/ui";

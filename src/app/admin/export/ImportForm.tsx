@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useActionState, useState } from "react";
 import { Alert, Button, Field } from "@/components/ui/form";
 import type { ImportItem } from "@/lib/content-export/import";

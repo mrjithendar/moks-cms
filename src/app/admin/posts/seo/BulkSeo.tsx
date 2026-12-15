@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useState, useTransition, type MouseEvent } from "react";
 import { StatusPill, Table, td, th } from "@/components/admin/ui";
 import { Alert, Button, Input, Textarea } from "@/components/ui/form";

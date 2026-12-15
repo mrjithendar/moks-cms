@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { Alert, Button, Input, Select } from "@/components/ui/form";

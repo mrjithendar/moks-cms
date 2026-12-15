@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Card, PILL_TONES, Stat } from "@/components/admin/ui";
 import { Empty } from "@/components/seo/ui";
 import { discoveryActivity, type ActivityExecution } from "@/lib/editorial/discovery-activity";
@@ -17,7 +17,10 @@ import { ACTIVITY_PERIODS, parseActivityPeriod, sourceName, type ActivityPeriodK
  *   <DiscoveryActivityView data={activity} query={sp} basePath="/admin/calendar" timeZone={tz} />
  */
 
-export const ACTIVITY_QUERY = { period: "activity", from: "activityFrom", to: "activityTo" } as const;
+export const ACTIVITY_QUERY = { period: "activity", from: "activityFrom", to: "activityTo", all: "activityAll" } as const;
+
+/** Runs listed before "Show all": an hourly flow logs about 170 a week, and drawing each with its details made the page slow. */
+export const ACTIVITY_LIST_LIMIT = 24;
 
 const KIND_WORDS: Record<ExecutionKind, string> = { succeeded: "Succeeded", failed: "Failed", skipped: "Skipped", running: "Running", cancelled: "Cancelled" };
 const KIND_TONE: Record<ExecutionKind, keyof typeof PILL_TONES> = { succeeded: "success", failed: "danger", skipped: "neutral", running: "info", cancelled: "neutral" };
@@ -147,6 +150,7 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
   const { period, activity: a } = data;
   const t = a.totals;
   const keep = Object.entries(query).filter(([k, v]) => typeof v === "string" && !(Object.values(ACTIVITY_QUERY) as string[]).includes(k));
+  const shown = query[ACTIVITY_QUERY.all] === "1" ? a.executions : a.executions.slice(0, ACTIVITY_LIST_LIMIT);
 
   return (
     <section id="discovery-activity" aria-labelledby="discovery-activity-h" className="mb-6">
@@ -170,7 +174,7 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
         {(Object.keys(ACTIVITY_PERIODS) as ActivityPeriodKey[])
           .filter((k) => k !== "custom")
           .map((k) => (
-            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { [ACTIVITY_QUERY.period]: k, [ACTIVITY_QUERY.from]: null, [ACTIVITY_QUERY.to]: null })} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
+            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { [ACTIVITY_QUERY.period]: k, [ACTIVITY_QUERY.from]: null, [ACTIVITY_QUERY.to]: null, [ACTIVITY_QUERY.all]: null })} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
               {ACTIVITY_PERIODS[k]}
             </Link>
           ))}
@@ -204,10 +208,17 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
             <p className="mb-1 text-sm text-fg-muted">Every run, newest first. Open one for its sources, counts and errors.</p>
             {a.truncated && <p className="mb-1 text-sm text-fg-subtle">Only the newest 1,000 runs of this period are listed.</p>}
             <ul className="divide-y divide-line">
-              {a.executions.map((e) => (
+              {shown.map((e) => (
                 <Execution key={`${e.at}-${e.runId}`} e={e} tz={timeZone} />
               ))}
             </ul>
+            {shown.length < a.executions.length && (
+              <p className="mt-2 text-sm">
+                <Link prefetch={false} className="underline" href={hrefWith(basePath, query, { [ACTIVITY_QUERY.all]: "1" })}>
+                  Show all {n(a.executions.length)} runs
+                </Link>
+              </p>
+            )}
           </>
         ) : (
           <Empty>No discovery run in this period.</Empty>

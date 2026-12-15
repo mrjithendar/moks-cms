@@ -1,6 +1,6 @@
 import { asc, isNotNull, isNull } from "drizzle-orm";
 import { LocalTime } from "@/components/LocalTime";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { getDb, schema } from "@/db";
 import { requireRole } from "@/lib/session";

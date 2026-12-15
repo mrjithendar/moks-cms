@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { BLANK_CREW, CustomCrewEditor } from "@/components/crewai/CustomCrewEditor";
 import { listCategories } from "@/lib/crewai/catalog";

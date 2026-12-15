@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { ResultsScatter } from "@/components/editorial/ResultsScatter";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { EmailButton } from "@/components/crewai/reports/EmailButton";
 import { ReportStatus } from "@/components/crewai/reports/ReportClient";

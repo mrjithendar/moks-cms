@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { UnsavedChangesBoundary, UnsavedChangesScope } from "@/components/admin/SettingsSections";
 import { ChevronDown, CloseIcon, SearchIcon } from "@/components/icons";

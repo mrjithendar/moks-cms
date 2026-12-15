@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";

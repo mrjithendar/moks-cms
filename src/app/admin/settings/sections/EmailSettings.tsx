@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { StatusPill } from "@/components/admin/ui";
 import { PasswordInput } from "@/components/ui/PasswordInput";

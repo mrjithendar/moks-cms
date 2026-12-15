@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Card, PILL_TONES, Stat, Table, td, th } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
 import { Empty } from "@/components/seo/ui";
@@ -123,13 +123,18 @@ function Reasons({ reasons }: { reasons: ReasonGroup[] }) {
 
 
 /** A link to one period (and run) of the funnel, keeping the Calendar's other keys; the period is always set so the section stays open. */
-function runHref(keep: Record<string, string>, period: DiscoveryPeriod, runId: string | null) {
-  return calendarSectionHref(runId ? "run" : "discovery", keep, { [DISCOVERY_KEYS.days]: period, [DISCOVERY_KEYS.run]: runId });
+function runHref(keep: Record<string, string>, period: DiscoveryPeriod, runId: string | null, showAll = false) {
+  return calendarSectionHref(runId ? "run" : "discovery", keep, { [DISCOVERY_KEYS.days]: period, [DISCOVERY_KEYS.run]: runId, [DISCOVERY_KEYS.all]: showAll ? "1" : null });
 }
 
-function RunsTable({ runs, period, tz, keep }: { runs: FunnelRun[]; period: DiscoveryPeriod; tz: string; keep: Record<string, string> }) {
-  if (!runs.length) return <Empty>No discovery run in this period.</Empty>;
+/** Runs in the funnel table before "Show all": the hourly flow logs about 170 a week. */
+export const RUNS_TABLE_LIMIT = 24;
+
+function RunsTable({ runs: all, period, tz, keep, showAll }: { runs: FunnelRun[]; period: DiscoveryPeriod; tz: string; keep: Record<string, string>; showAll: boolean }) {
+  if (!all.length) return <Empty>No discovery run in this period.</Empty>;
+  const runs = showAll ? all : all.slice(0, RUNS_TABLE_LIMIT);
   return (
+    <>
     <Table
       head={
         <tr>
@@ -154,7 +159,7 @@ function RunsTable({ runs, period, tz, keep }: { runs: FunnelRun[]; period: Disc
         return (
           <tr key={`${r.at}-${r.runId}`}>
             <td className={td}>
-              <Link className="underline" href={runHref(keep, period, r.runId)}>
+              <Link className="underline" href={runHref(keep, period, r.runId, showAll)}>
                 {when(r.at, tz)}
               </Link>
               <span className="block text-xs text-fg-subtle">
@@ -177,6 +182,14 @@ function RunsTable({ runs, period, tz, keep }: { runs: FunnelRun[]; period: Disc
         );
       })}
     </Table>
+    {runs.length < all.length && (
+      <p className="mt-2 text-sm">
+        <Link className="underline" href={`${runHref(keep, period, null, true)}#runs-h`}>
+          Show all {n(all.length)} runs
+        </Link>
+      </p>
+    )}
+    </>
   );
 }
 
@@ -311,7 +324,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
             <h3 id="runs-h" className="mb-3 text-base font-semibold text-fg">
               Runs <span className="text-sm font-normal text-fg-muted">({periodLabel.toLowerCase()}; open one for its funnel and reasons)</span>
             </h3>
-            <RunsTable runs={d.runs} period={period} tz={tz} keep={keep} />
+            <RunsTable runs={d.runs} period={period} tz={tz} keep={keep} showAll={first(raw[DISCOVERY_KEYS.all]) === "1"} />
           </section>
 
           <Card>

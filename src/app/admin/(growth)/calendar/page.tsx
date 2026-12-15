@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import { sectionPageOf } from "@/lib/editorial/calendar-address-keys";
 import { Fragment } from "react";

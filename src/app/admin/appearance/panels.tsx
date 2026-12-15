@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { CheckIcon, AlertIcon } from "@/components/icons";
 import { Alert, Button } from "@/components/ui/form";
 import { checkCustomCss } from "@/lib/site-config/css";

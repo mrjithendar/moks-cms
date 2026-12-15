@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { LocalTime } from "@/components/LocalTime";
 import { MenuGlyph } from "@/components/admin/menu-icons";

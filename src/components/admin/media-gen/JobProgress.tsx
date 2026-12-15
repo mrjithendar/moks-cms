@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useState } from "react";
 import { Alert, Button, Spinner } from "@/components/ui/form";
 import { duration, isActive, mediaApi, STATUS_LABEL, type JobView } from "./client";

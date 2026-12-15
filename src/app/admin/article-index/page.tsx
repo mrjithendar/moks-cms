@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Flash } from "@/components/admin/Flash";
 import { AdminHeader, Card, Stat } from "@/components/admin/ui";
 import { ragStatus } from "@/lib/rag/sync";

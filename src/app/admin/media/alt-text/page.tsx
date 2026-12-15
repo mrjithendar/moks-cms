@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader } from "@/components/admin/ui";
 import { altQueue, altRunStatus, QUEUE_PAGE_SIZE, type AltSuggestion } from "@/lib/media-gen/alt-text";

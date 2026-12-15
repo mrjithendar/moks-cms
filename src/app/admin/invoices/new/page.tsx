@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { addDays, formatHundredths } from "@/lib/invoice-math";
 import { invoiceContext, invoiceReadiness } from "@/lib/invoices";

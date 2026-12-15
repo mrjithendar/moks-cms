@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { SectionHeading } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";

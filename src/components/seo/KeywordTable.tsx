@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { KwRow, View } from "@/lib/seo-intel/keywords";

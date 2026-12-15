@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { LabelTasks } from "@/components/seo/LabelTasks";
 import { listLabels, pendingLabelCounts } from "@/lib/seo-intel/ml-admin";

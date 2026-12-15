@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { AddPromptForm } from "@/components/seo/AddPromptForm";
 import { ApiButton } from "@/components/seo/ApiButton";

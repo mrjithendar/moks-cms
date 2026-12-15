@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Ago } from "@/components/crewai/Ago";
 import type { SyncRecord, SyncStatus } from "@/lib/crewai/bundle/sync";
 

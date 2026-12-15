@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useState } from "react";
 import type { IssueDetail, Metric } from "@/lib/seo-intel/issue-details";
 import { SeverityBadge } from "./badges";

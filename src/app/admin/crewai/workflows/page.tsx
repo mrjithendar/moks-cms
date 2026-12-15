@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
 import { WorkflowBoard } from "@/components/crewai/WorkflowBoard";
 import { workflowBoard } from "@/lib/editorial/workflows";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdminSettingsWorkspace } from "@/components/admin/AdminSettingsWorkspace";

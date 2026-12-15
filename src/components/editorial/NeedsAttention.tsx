@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import type { EditorialSettings } from "@/lib/editorial/policy";
 import type { BrokenPost, DriftPost } from "@/lib/editorial/reverify";

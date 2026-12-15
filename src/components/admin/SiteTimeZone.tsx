@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 
 /** Where the site's one time zone is changed (owner spec, 15 Dec: one site time zone, read everywhere else). */
 export const SITE_TIME_ZONE_HOME = { href: "/admin/appearance?section=general", where: "Appearance → General → Dates" } as const;

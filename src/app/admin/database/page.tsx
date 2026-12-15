@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";

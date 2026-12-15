@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { buttonClass, Input, Select } from "@/components/ui/form";
 import { listAdminProblems } from "@/lib/practice/admin";

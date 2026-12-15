@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { PILL_TONES } from "@/components/admin/ui";
 import { TopicEditor } from "@/components/editorial/TopicEditor";
 import { TopicDelete, TopicRegenerate, TopicSchedule } from "@/components/editorial/TopicRowActions";
