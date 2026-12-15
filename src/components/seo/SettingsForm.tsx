@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useUnsavedChanges } from "@/components/admin/SettingsSections";
 import { Card } from "@/components/admin/ui";
+import { AliasPicker } from "@/components/seo/AliasPicker";
 import { Alert, Button } from "@/components/ui/form";
 import type { PublicSeoSettings } from "@/lib/seo-intel/settings";
-import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, MOVED_FIELDS, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
+import { ALIAS_FIELDS, changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, MOVED_FIELDS, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
 
 /**
  * Settings editor generated from the settings document, grouped into tabs (settings-meta.ts): booleans → checkboxes,
@@ -88,6 +89,17 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
             {moved.where}
           </Link>
         </span>
+      </div>
+    );
+  // A LiteLLM alias: picked from what LiteLLM lists, never typed (ALIAS_FIELDS).
+  if (ALIAS_FIELDS.has(dotted) && typeof value === "string")
+    return (
+      <div className="grid gap-1 text-xs text-fg-subtle">
+        <label htmlFor={id}>
+          {human(key)} <ChangedDot on={changed} />
+        </label>
+        <AliasPicker id={id} value={value} onChange={(v) => ctx.onChange(path, v)} emptyLabel="None (not asked)" />
+        <Meta dotted={dotted} value={value} ctx={ctx} />
       </div>
     );
   if (typeof value === "boolean")

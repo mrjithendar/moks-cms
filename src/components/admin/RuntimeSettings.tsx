@@ -1,5 +1,6 @@
 import { saveRuntimeSettings } from "@/app/admin/_actions/runtime-settings";
 import { Card, StatusPill } from "@/components/admin/ui";
+import { AliasField } from "@/components/seo/AliasPicker";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { GROUPS, runtimeSummary, type Field as SettingField, type FieldState } from "@/lib/runtime-settings";
@@ -94,7 +95,9 @@ function Control({ f, s }: { f: SettingField; s: FieldState }) {
   return (
     <div className={f.type === "textarea" ? "sm:col-span-2" : ""}>
       <Field label={f.scale ? `${f.label} (${f.scale.unit})` : f.label} htmlFor={id} hint={hint}>
-        {f.type === "secret" ? (
+        {f.alias ? (
+          <AliasField id={id} name={f.env} defaultValue={s.value} emptyLabel={`Deployment default${s.fromDeployment ? ` (${s.fromDeployment})` : ""}`} />
+        ) : f.type === "secret" ? (
           <PasswordInput id={id} name={f.env} autoComplete="off" />
         ) : f.type === "select" ? (
           <Select id={id} name={f.env} defaultValue={s.value}>

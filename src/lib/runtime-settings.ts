@@ -45,6 +45,12 @@ export type Field = {
    * "true" shows unticked ("Use the media library", not "Turn OFF the media library").
    */
   invert?: boolean;
+  /**
+   * Text: a LiteLLM alias, picked from the aliases LiteLLM lists (owner spec, 15 Dec: pages only pick a named model
+   * from the central list; which provider and model answer is set in LiteLLM, D-110). A value saved earlier that
+   * LiteLLM no longer lists is kept and marked.
+   */
+  alias?: boolean;
 };
 
 /** Each group is one section of the Settings area with the same id (lib/settings-areas.ts; see settingHref). */
@@ -236,9 +242,10 @@ export const GROUPS: Group[] = [
         env: "MEDIA_ALT_TEXT_MODEL",
         label: "Vision model (LiteLLM alias)",
         type: "text",
+        alias: true,
         pattern: /^$|^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$/,
         placeholder: "the web app's default alias (LITELLM_MODEL)",
-        hint: "An alias added in LiteLLM by hand, for a chat model that reads images. Empty: LITELLM_MODEL. Used only when LiteLLM's model info for it says supports_vision.",
+        hint: "One of the aliases LiteLLM lists, for a chat model that reads images (add it in LiteLLM first). Default: LITELLM_MODEL. Used only when LiteLLM's model info for it says supports_vision.",
       },
     ],
   },
