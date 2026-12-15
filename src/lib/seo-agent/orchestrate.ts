@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import type { Actor } from "../posts";
-import { CalendarError, createDraftFromItem, getItem } from "../seo-intel/calendar";
+import { CalendarError, createDraftFromItem, getItem, isOutline } from "../seo-intel/calendar";
 import { holdScheduledPost } from "../seo-intel/calendar-schedule";
 import { DraftError, getDraft, loadBase, openDraft, queueDraft, rejectDraft, reserveDraft, type ExtraTask } from "../seo-intel/drafts";
 import { recordApproval } from "../seo-intel/publish";
@@ -120,8 +120,7 @@ export const FEEDBACK_MAX = 2000;
  * it alone would not fit) and as many earlier comments as fit, newest first. Earlier comments longer than the room left
  * are dropped whole rather than cut mid-sentence.
  */
-export function improveFeedback(asked: string | null, earlier: string[], max = FEEDBACK_MAX): string {
-  const head = IMPROVE_FEEDBACK;
+export function improveFeedback(asked: string | null, earlier: string[], max = FEEDBACK_MAX, head: string = IMPROVE_FEEDBACK): string {
   const askLine = asked ? `The editor also asks: ${asked}` : "";
   const fixed = [head, askLine].filter(Boolean).join("\n");
   if (fixed.length > max) return fixed.slice(0, max);
@@ -137,6 +136,14 @@ export function improveFeedback(asked: string | null, earlier: string[], max = F
   return kept.length ? [head, `${label}\n${kept.join("\n")}`, askLine].filter(Boolean).join("\n") : fixed;
 }
 
+/**
+ * KAN-141: Improve on an item with no written draft (research or drafting failed, or none was written) is a fresh run,
+ * not a revision: the request and earlier comments go to the researcher as `notes` (improveFeedback's layout under this
+ * head), and the writer writes a new article.
+ */
+export const NO_DRAFT_NOTES =
+  "There is no draft yet (an earlier attempt failed or none was written): research the topic from the brief and write a new article, taking the editor's comments below into account.";
+
 /** The editor's request to Improve, sent as feedback; the Content Writer gets the current draft next to it (`current_draft`). */
 export const IMPROVE_FEEDBACK =
   "Improve the current draft (current_draft) instead of starting over: keep its structure, the author's voice and everything that is correct; fix factual and technical errors against the research; complete every outline section it is missing or treats thinly; make code examples minimal, runnable and consistent; cut padding and repetition; keep its first-hand material. Return the complete revised article.";
@@ -145,7 +152,8 @@ export const IMPROVE_FEEDBACK =
  * Editorial calendar, "Improve": the item is researched again with the editor's request (content_research_agent_flow),
  * then draft_topic_flow revises the item's current draft (its CMS post, as the editor left it) from that research and
  * returns a revised version, which replaces the post body only if nobody edits the post meanwhile (handoff.ts). A
- * scheduled post goes back to draft first: the person reviews the improved text and schedules it again.
+ * scheduled post goes back to draft first: the person reviews the improved text and schedules it again. An item with no
+ * written draft (KAN-141) gets a fresh research run instead, its comments as the researcher's notes.
  */
 export async function improveCalendarDraft(calendarId: string, actor: Actor, instructions: string | null, deps: AgentDeps = {}) {
   await refuseGitItem(calendarId);
@@ -154,29 +162,40 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
   if (!item) throw new CalendarError("Calendar item not found.", 404);
   if (item.draft === "published") throw new CalendarError("This item is already published. Improve published articles from the review queue.", 409);
   if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
-  if (!item.postId || !["ready", "scheduled", "failed"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to regenerate yet.", 409);
+  const db = await getDb();
+  const [current] = item.postId ? rowsOf<{ body: string | null }>(await db.execute(sql`select body from post where id = ${item.postId} and deleted_at is null`)) : [];
+  const body = String(current?.body ?? "");
+  const asked = instructions?.trim().slice(0, 1500) || null;
+  const existingComments = Array.isArray((item.brief as { reviewComments?: unknown[] }).reviewComments)
+    ? ((item.brief as { reviewComments: { text?: string; at?: string; by?: string }[] }).reviewComments).filter((c) => c && typeof c.text === "string" && c.text.trim())
+    : [];
+  const saveComment = async () => {
+    if (!asked) return;
+    const updatedComments = [...existingComments, { text: asked, at: new Date().toISOString(), by: actor.label }].slice(-20);
+    await db.execute(sql`update seo_editorial_calendar set brief = brief || ${JSON.stringify({ reviewComments: updatedComments })}::jsonb, updated_at = now() where id = ${calendarId}`);
+  };
+  // KAN-141: no written draft (the same rule as calendarBrief's currentDraft): a fresh research run, with the comments
+  // as the researcher's notes. As a revision the researcher had nothing to revise and gave up (KWOK, 2026-12-14).
+  if (!current || body.trim() === "" || isOutline(body)) {
+    await saveComment();
+    const notes = improveFeedback(asked, existingComments.slice(-5).map((c) => String(c.text)), FEEDBACK_MAX, NO_DRAFT_NOTES);
+    const postId = current ? item.postId! : (await createDraftFromItem(calendarId, actor)).postId;
+    return { ...(await startDrafting(calendarId, postId, actor, { trigger: "improve", notes, fresh: true }, deps)), unscheduled: false };
+  }
+  if (!["ready", "scheduled", "failed"].includes(item.draft)) throw new CalendarError("Generate the draft first: there is nothing to regenerate yet.", 409);
   // The writer reads the first CURRENT_DRAFT_CHARS only and its revision replaces the whole body (handoff.ts): the rest
   // of a longer draft would be lost. Checked before the post is unscheduled.
-  const db = await getDb();
-  const [size] = rowsOf<{ n: number }>(await db.execute(sql`select length(body)::int as n from post where id = ${item.postId}`));
   const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
-  if (Number(size?.n ?? 0) > CURRENT_DRAFT_CHARS)
+  if (body.length > CURRENT_DRAFT_CHARS)
     throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the writer can read, so Improve would drop the rest. Edit it by hand.`, 409);
   const unscheduled = await holdScheduledPost(
     calendarId,
     actor,
     item.scheduleOrigin === "person" ? "Unscheduled while the draft is improved. Review it and press Schedule again." : "Unscheduled while the draft is improved. Once it passes its checks again, the publishing policy decides what happens next.",
   );
-  const asked = instructions?.trim().slice(0, 1500) || null;
-  const existingComments = Array.isArray((item.brief as { reviewComments?: unknown[] }).reviewComments)
-    ? ((item.brief as { reviewComments: { text?: string; at?: string; by?: string }[] }).reviewComments).filter((c) => c && typeof c.text === "string" && c.text.trim())
-    : [];
-  if (asked) {
-    const updatedComments = [...existingComments, { text: asked, at: new Date().toISOString(), by: actor.label }].slice(-20);
-    await db.execute(sql`update seo_editorial_calendar set brief = brief || ${JSON.stringify({ reviewComments: updatedComments })}::jsonb, updated_at = now() where id = ${calendarId}`);
-  }
+  await saveComment();
   const feedback = improveFeedback(asked, existingComments.slice(-5).map((c) => String(c.text)));
-  return { ...(await startDrafting(calendarId, item.postId, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
+  return { ...(await startDrafting(calendarId, item.postId!, actor, { trigger: "improve", feedback, fresh: true }, deps)), unscheduled };
 }
 
 /**
@@ -185,7 +204,7 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
  * current draft. `fresh`: an open draft row from an earlier run is closed first, so the new one snapshots the post as it
  * is now (the handoff only writes over exactly that text).
  */
-async function startDrafting(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; fresh?: boolean }, deps: AgentDeps) {
+async function startDrafting(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; notes?: string; fresh?: boolean }, deps: AgentDeps) {
   await refuseGitItem(calendarId);
   const db = await getDb();
   const open = await openDraft(db, postId);
@@ -199,6 +218,7 @@ async function startDrafting(calendarId: string, postId: string, actor: Actor, o
   await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${calendarId} and status not in ('published', 'dropped')`);
   const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: postId };
   if (opts.feedback) inputs.feedback = opts.feedback.slice(0, FEEDBACK_MAX);
+  else if (opts.notes) inputs.notes = opts.notes.slice(0, FEEDBACK_MAX); // KAN-141: a fresh run's comments (no draft to revise)
   const flow = DRAFTING_FLOW;
   const { moveTo } = await import("../editorial/pipeline");
   await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id, flow } });

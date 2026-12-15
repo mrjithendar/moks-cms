@@ -346,6 +346,10 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             s.article_id = b.get("postId") or s.article_id
             s.gathered["style_guide"] = str(b.get("styleGuide") or "")  # sent to seo_intel in gather, then dropped
             rec.detail.update({"title": _str(b.get("title"), 120), "sources": len(b.get("sources") or []), "outline": len(b.get("outline") or []), "feedback": bool(s.feedback)})
+            if s.notes and not s.feedback:
+                # KAN-141: no draft to revise; the person's comments lead the brief's notes (the researcher reads 2,000).
+                s.brief["notes"] = "\n\n".join(x for x in (s.notes.strip(), str(s.brief.get("notes") or "").strip()) if x)
+                log.info(f"A fresh run: there is no draft yet, so the person's comments ({len(s.notes):,} characters) go to the researcher as notes", extra={"event": "research_notes", RUN_ONLY: {"notes": s.notes[:2000]}})
             if s.feedback:
                 log.info(f"A revision: the person's feedback ({len(s.feedback):,} characters) is researched and passed on to draft_topic_flow, which revises the current draft", extra={"event": "research_feedback", RUN_ONLY: {"feedback": s.feedback[:2000]}})
             log.info(f"Researching “{_str(b.get('title'), 200)}”: {count(len(b.get('sources') or []), 'source')} from the topic, {count(len(b.get('outline') or []), 'planned heading')}", extra={"event": "research_brief_loaded", "calendar_id": s.calendar_id})

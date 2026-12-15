@@ -87,6 +87,9 @@ class ContentResearchInput(ResearchDraftInput):
     the item's current draft instead of writing a new one."""
 
     feedback: str | None = Field(default=None, max_length=2000)
+    # KAN-141: Improve on an item with no written draft (research or drafting failed, or never drafted) is a fresh run:
+    # the person's comments come as `notes` for the researcher, never as `feedback` (there is nothing to revise).
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class DraftTopicInput(ContentResearchInput):
@@ -220,6 +223,7 @@ class ContentResearchState(RunState):
     draft_id: str = ""
     article_id: str | None = None
     feedback: str | None = None  # D-197: a person's request (Improve, Regenerate); passed on to draft_topic_flow
+    notes: str | None = None  # KAN-141: a person's comments for a fresh run (Improve with no draft); the researcher's notes
     brief: dict[str, Any] = Field(default_factory=dict)
     gathered: dict[str, Any] = Field(default_factory=dict)  # moks-rag passages, stored search data, published paths
     research: dict[str, Any] = Field(default_factory=dict)  # the researcher's output

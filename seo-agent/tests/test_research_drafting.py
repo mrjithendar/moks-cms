@@ -834,3 +834,18 @@ def test_a_fixed_title_without_the_keyword_tells_the_writer_to_use_it_in_the_ope
     assert "“test multi-arch docker image locally” is not in the title" in notes and "first paragraph" in notes
     with_kw = {**brief, "title": "How to test multi-arch docker image locally"}
     assert "is not in the title" not in writer_input(with_kw, stored_brief(), []).notes
+
+
+async def test_notes_without_feedback_are_a_fresh_run_the_researcher_reads_them_as_notes() -> None:
+    """KAN-141: Improve on an item with no draft sends the person's comments as `notes`: the researcher gets them first in
+    its notes, nothing is a revision (no feedback, no current draft, no revise tag)."""
+    web = RevisionWeb()
+    agents = Agents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag())
+    await c.runner.kickoff("content_research_agent_flow", {**INPUTS, "notes": "Cover kwokctl on macOS."}, triggered_by="manual")
+    await settle_all(c, 3)
+    (_r, r_inp, r_tags), (_w, w_inp, _) = agents.calls
+    assert r_inp.notes.startswith("Cover kwokctl on macOS.") and r_inp.feedback == ""
+    assert w_inp.feedback == "" and w_inp.current_draft == "" and "revise" not in r_tags
+    with pytest.raises(ValueError):
+        SPECS["content_research_agent_flow"].input_model.model_validate({**INPUTS, "notes": "x" * 2001})
