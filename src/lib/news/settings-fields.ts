@@ -6,10 +6,10 @@
  *
  * - The switch (`enabled`): AI & automation → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
  * - limits:   Settings → AI & SEO → Agent limits.
- * - models:   Editorial → Editorial Settings → Content Writing → AI & drafts.
- * - quality:  Editorial → Editorial Settings → Content Writing → AI & drafts.
+ * - models:   Editorial → Editorial Settings → Writing → Content Writing → AI & drafts.
+ * - quality:  Editorial → Editorial Settings → Writing → Content Writing → AI & drafts.
  * - ranking:  Settings → AI & SEO → ML & retrieval.
- * - fetching: Editorial → Editorial Settings → Content Sources → Content sources.
+ * - fetching: Editorial → Editorial Settings → Discovery → Content Sources → Content sources.
  * - logs:     Settings → AI & SEO → Run history.
  *
  * The values themselves (and their defaults) are the row's, as before: nothing new is preset here.

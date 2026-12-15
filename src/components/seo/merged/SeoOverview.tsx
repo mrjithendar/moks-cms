@@ -21,7 +21,10 @@ function Delta({ k }: { k: Kpi }) {
   );
 }
 
-/** Search & traffic on the admin Dashboard (it used to be a separate "SEO overview" page). */
+/**
+ * Search & traffic (Overview → Dashboard → Search & traffic, app/admin/traffic/page.tsx, D-320): Search Console and GA4
+ * at a glance. It was the old "SEO overview" page, then the end of the admin Dashboard; the page draws the heading.
+ */
 export async function SeoOverview({ sp, controls }: { sp: Record<string, string | undefined>; controls?: ReactNode }) {
   const f = parseFilters(sp);
   const compare = sp.compare === "1";
@@ -40,8 +43,6 @@ export async function SeoOverview({ sp, controls }: { sp: Record<string, string 
   const kpis = data.kpis.filter((k) => !["pending"].includes(k.key));
   return (
     <>
-      <h2 className="mb-1 mt-10 text-xl font-semibold text-fg">Search &amp; traffic</h2>
-      <p className="mb-4 text-sm text-fg-muted">Search Console and GA4 for jithendar.com, AI drafts waiting for you, and what needs attention.</p>
       {controls}
       <SourceBanner status={data.status.gsc} />
       <SourceBanner status={data.status.ga4} />

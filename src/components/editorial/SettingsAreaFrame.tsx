@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AdminHeader } from "@/components/admin/ui";
-import { contentSettingsGroupHref, type ContentSettingsGroup } from "@/lib/content-settings";
+import { contentSettingsGroupHref, LIBRARY_PAGES, type ContentSettingsGroup } from "@/lib/content-settings";
 import { CALENDAR_SETTINGS_PATH } from "@/lib/settings-areas";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 
@@ -12,8 +12,9 @@ const when = (iso: string) =>
  * area's name and what it holds, when its settings were last changed and by whom (from the audit log, when its saves
  * are recorded there), then the area's content. Since D-310 (Editorial Settings is one page) only the record pages of the
  * Library area (Content sources, Topic categories, Writing & image profiles) use it, under Editorial Settings, with no
- * select of areas. `page`: a record page of the Library area (Content sources…), named under its area. `changed`: the area's
- * last recorded change (lib/editorial/settings-summaries.ts lastChangeOf), read by the page.
+ * select of areas. `page`: a record page of the Library area (Content sources…); since D-319 each is a sub-entry of
+ * Editorial settings in the menu, so its breadcrumbs are Editorial → Editorial Settings → the page itself. `changed`:
+ * the area's last recorded change (lib/editorial/settings-summaries.ts lastChangeOf), read by the page.
  */
 export function SettingsAreaFrame({ area, page, description, actions, changed, children }: { area: ContentSettingsGroup; page?: string; description?: ReactNode; actions?: ReactNode; changed?: { actor: string; at: string } | null; children: ReactNode }) {
   return (
@@ -21,7 +22,11 @@ export function SettingsAreaFrame({ area, page, description, actions, changed, c
       <AdminHeader
         title={page ?? area.label}
         description={description ?? area.description}
-        breadcrumbs={[{ href: "/admin/calendar", label: "Editorial" }, { href: CALENDAR_SETTINGS_PATH, label: "Editorial Settings" }, ...(page ? [{ href: contentSettingsGroupHref(area), label: area.label }] : [])]}
+        breadcrumbs={[
+          { href: "/admin/calendar", label: "Editorial" },
+          { href: CALENDAR_SETTINGS_PATH, label: "Editorial Settings" },
+          ...(page ? [{ href: LIBRARY_PAGES.find((p) => p.label === page)?.href ?? contentSettingsGroupHref(area), label: page }] : []),
+        ]}
         actions={actions}
       />
       {changed && (

@@ -112,9 +112,9 @@ function Card({ c }: { c: WorkflowCard }) {
 /**
  * The editorial workflows (D-183), grouped by stage, each with its latest run, next run, trigger, duration, error,
  * attempts and history; Run, Retry and Cancel go through the console's own API (admins only, audit-logged). Read from
- * the database, so it shows while the agent is off; definitions need the agent. Drawn at the top of AI & Automation →
- * Flows (D-312: one place for flows; /admin/crewai/workflows redirects there); the page reads the board (workflowBoard)
- * and passes it in. The page refreshes itself every ten seconds while a workflow runs.
+ * the database, so it shows while the agent is off; definitions need the agent. Drawn by AI & Automation → Flows →
+ * Editorial workflows (/admin/crewai/workflows, a page of its own again since D-317); the page reads the board
+ * (workflowBoard) and passes it in. The page refreshes itself every ten seconds while a workflow runs.
  */
 export function WorkflowBoard({ board }: { board: Awaited<ReturnType<typeof workflowBoard>> }) {
   const live = board.cards.some((c) => c.last && ACTIVE_STATUSES.includes(c.last.status));

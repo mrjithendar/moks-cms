@@ -108,7 +108,7 @@ export async function DataForSeoStatus() {
   );
 }
 
-/** Editorial → Editorial Settings → Topic Discovery → X topic spikes: the latest counts, the last run and Run now. */
+/** Editorial → Editorial Settings → Discovery → Topic Discovery → X topic spikes: the latest counts, the last run and Run now. */
 export async function XTopicSpikesStatus() {
   const settings = await getSeoSettings();
   const x = await xStatus(settings);

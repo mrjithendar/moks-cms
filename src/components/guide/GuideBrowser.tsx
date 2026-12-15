@@ -74,6 +74,7 @@ export function GuideBrowser({
   base,
   readUrlOnMount = false,
   linkToAdmin,
+  only,
 }: {
   entries: GuideEntry[];
   settings: SettingsGroup[];
@@ -84,12 +85,19 @@ export function GuideBrowser({
   readUrlOnMount?: boolean;
   /** In the admin, entries link to their pages; on the public guide the path is only named. */
   linkToAdmin: boolean;
+  /**
+   * One kind only, with no Guides / FAQ / Settings chips (D-320: the admin's User manual shows the guides, and FAQs and
+   * the Settings reference are its sub-pages). Search and the categories then cover that kind alone, and the address
+   * keeps no `kind`. Without it (the public manual) every kind is shown and the chips switch between them.
+   */
+  only?: Exclude<GuideKind, "all">;
 }) {
   const validArea = (a?: string | null) => ((GUIDE_SECTIONS as readonly string[]).includes(a ?? "") ? a! : "");
   const validKind = (k?: string | null): GuideKind => (KINDS.some((x) => x.id === k) ? (k as GuideKind) : "all");
   const [q, setQ] = useState(initial.q ?? "");
   const [area, setArea] = useState(validArea(initial.area));
-  const [kind, setKind] = useState<GuideKind>(validKind(initial.kind));
+  const [chosenKind, setKind] = useState<GuideKind>(validKind(initial.kind));
+  const kind: GuideKind = only ?? chosenKind;
   // The query string as the browser has it (null while rendering on the server and during hydration).
   const search = useSyncExternalStore<string | null>(noSubscribe, browserSearch, serverSearch);
   const [synced, setSynced] = useState(!readUrlOnMount);
@@ -106,14 +114,23 @@ export function GuideBrowser({
   useEffect(() => {
     if (!synced) return;
     const url = new URL(window.location.href);
-    for (const [k, v] of [["q", q.trim()], ["area", area], ["kind", kind === "all" ? "" : kind]] as const) {
+    for (const [k, v] of [["q", q.trim()], ["area", area], ["kind", kind === "all" || only ? "" : kind]] as const) {
       if (v) url.searchParams.set(k, v);
       else url.searchParams.delete(k);
     }
     window.history.replaceState(window.history.state, "", url);
-  }, [q, area, kind, synced]);
+  }, [q, area, kind, only, synced]);
 
-  const sections = useMemo(() => GUIDE_SECTIONS.filter((s) => entries.some((e) => e.section === s) || settings.some((g) => SETTINGS_SECTION[g.area] === s)), [entries, settings]);
+  // With one kind only, the categories are those that hold that kind.
+  const sections = useMemo(
+    () =>
+      GUIDE_SECTIONS.filter(
+        (s) =>
+          (only !== "settings" && entries.some((e) => e.section === s && (!only || e.kind === only))) ||
+          ((!only || only === "settings") && settings.some((g) => SETTINGS_SECTION[g.area] === s)),
+      ),
+    [entries, settings, only],
+  );
   const found = useMemo(() => (kind === "settings" ? [] : searchGuide(entries, q, area || undefined, kind === "all" ? undefined : kind)), [entries, q, area, kind]);
   const guides = found.filter((e) => e.kind === "guide");
   const faqs = found.filter((e) => e.kind === "faq");
@@ -141,10 +158,10 @@ export function GuideBrowser({
   const [open, setOpen] = useState(false);
   const suggestions = useMemo<Suggestion[]>(() => {
     if (!q.trim()) return [];
-    const items = searchGuide(entries, q).slice(0, 6).map((e) => ({ id: e.id, title: e.title, label: e.kind === "faq" ? "FAQ" : e.section, href: guideArticlePath(base, e.id) }));
-    const groups = filterSettings(settings, q, "").slice(0, 3).map((g) => ({ id: g.id, title: g.title, label: `Settings · ${g.area}` }));
+    const items = only === "settings" ? [] : searchGuide(entries, q, undefined, only).slice(0, 6).map((e) => ({ id: e.id, title: e.title, label: e.kind === "faq" ? "FAQ" : e.section, href: guideArticlePath(base, e.id) }));
+    const groups = (!only || only === "settings" ? filterSettings(settings, q, "") : []).slice(0, only === "settings" ? 8 : 3).map((g) => ({ id: g.id, title: g.title, label: `Settings · ${g.area}` }));
     return [...items, ...groups].slice(0, 8);
-  }, [entries, settings, q, base]);
+  }, [entries, settings, q, base, only]);
   const showSuggestions = open && suggestions.length > 0;
 
   /** Show everything that matches (so the target is rendered), then scroll to it and open it if it is collapsed. */
@@ -224,18 +241,18 @@ export function GuideBrowser({
             </ul>
           )}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Show">
-          {KINDS.map((k) => (
+        {(!only || searching || area) && <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Show">
+          {!only && KINDS.map((k) => (
             <button key={k.id} type="button" aria-pressed={kind === k.id} onClick={() => setKind(k.id)} className={chip(kind === k.id)}>
               {k.label}
             </button>
           ))}
-          {(searching || area || kind !== "all") && (
+          {(searching || area || (!only && kind !== "all")) && (
             <button type="button" onClick={() => { setQ(""); setArea(""); setKind("all"); }} className="min-h-9 px-2 text-sm text-fg-muted underline-offset-2 hover:text-fg hover:underline">
               Clear
             </button>
           )}
-        </div>
+        </div>}
         {/* Categories: one row, scrolls sideways on phones; each shows how many results it holds for the current search. */}
         <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Category">
           <button type="button" aria-pressed={area === ""} onClick={() => setArea("")} className={`${chip(area === "")} shrink-0`}>
@@ -248,7 +265,18 @@ export function GuideBrowser({
           ))}
         </div>
         <p className="mt-2 text-xs text-fg-subtle" aria-live="polite">
-          {total === 0 ? "Nothing matches. Try another word or clear the filters." : `${guides.length} guide${guides.length === 1 ? "" : "s"}, ${faqs.length} question${faqs.length === 1 ? "" : "s"}, ${settingRows} setting${settingRows === 1 ? "" : "s"}`}
+          {total === 0
+            ? "Nothing matches. Try another word or clear the filters."
+            : (
+                [
+                  { n: guides.length, word: "guide", kind: "guide" },
+                  { n: faqs.length, word: "question", kind: "faq" },
+                  { n: settingRows, word: "setting", kind: "settings" },
+                ] as const
+              )
+                .filter((c) => !only || only === c.kind)
+                .map((c) => `${c.n} ${c.word}${c.n === 1 ? "" : "s"}`)
+                .join(", ")}
         </p>
       </div>
 

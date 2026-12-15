@@ -147,7 +147,7 @@ export async function promotionPlan(now = new Date()): Promise<Strategy[]> {
     id: "internal",
     title: "Link new articles from your own site",
     summary: "Readers already on related articles are the easiest audience: suggested internal links to articles from the last 45 days.",
-    how: "Open Internal linking, accept the suggestions you agree with, and they go through the review queue like any change.",
+    how: "Open Internal links → Link suggestions, accept the suggestions you agree with, and they go through the review queue like any change.",
     items: links.map((l) => ({ articleId: l.id, title: l.title, path: l.path, why: `${l.n} suggested link(s) from related articles` })),
   };
 

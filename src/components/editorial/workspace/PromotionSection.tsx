@@ -88,7 +88,7 @@ function StrategyCard({ s, canRun, showHref }: { s: Strategy; canRun: boolean; s
       case "community":
         return i.url ? <a className="link text-sm" href={i.url} target="_blank" rel="noopener noreferrer">Open thread ↗</a> : null;
       case "internal":
-        return <Link className="link text-sm" href="/admin/links">Internal linking</Link>;
+        return <Link className="link text-sm" href="/admin/links/suggestions">Link suggestions</Link>;
       default:
         return null;
     }

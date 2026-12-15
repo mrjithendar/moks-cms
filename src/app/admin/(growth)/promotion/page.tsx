@@ -16,7 +16,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
  */
 export default async function PromotionPage({ searchParams }: { searchParams: Promise<Raw> }) {
   const raw = await searchParams;
-  // The Settings tab moved to Editorial → Editorial Settings → Publishing → Promotion (2026-11-26).
+  // The Settings tab moved to Editorial → Editorial Settings → Publishing → Publishing → Promotion (2026-11-26).
   if (first(raw.tab) === "settings") redirect(settingsHref("promotion"));
   if (first(raw.tab) || first(raw.status) || first(raw.show)) redirect(promotionAddress(raw));
   const data = await loadPromotion(raw);

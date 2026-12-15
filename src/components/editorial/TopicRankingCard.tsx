@@ -14,7 +14,7 @@ const SOURCE_LABEL: Record<string, string> = { x_trend: "X trend", x_search: "X 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /**
- * Editorial → Editorial Settings → Ranking and Scheduling → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
+ * Editorial → Editorial Settings → Discovery → Ranking and Scheduling → Topic ranking (D-151, D-178). schedule_topic_flow ranks valid topics with fixed
  * weights (shown, not editable); the owner sets which categories may be scheduled and their priority (the editorial
  * priority factor), a lower cap than five per run or all valid topics (D-189), spreading categories, and keyword
  * lookups. Schedule gives one valid

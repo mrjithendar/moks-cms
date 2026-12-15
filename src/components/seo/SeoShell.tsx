@@ -8,7 +8,7 @@ import { filterPalette, paletteItems, type PaletteItem } from "@/lib/admin-palet
 
 /**
  * SEO pages are ordinary CMS admin pages (navigation is the main admin sidebar). This keeps the ⌘K / Ctrl+K command
- * palette (sections, settings, articles, keywords) and the Dashboard's Search & traffic view controls (date range +
+ * palette (sections, settings, articles, keywords) and Search & traffic's view controls (date range +
  * comparison toggle as URL params, Search Console property, sync-status pill). On the Calendar's pages it draws the
  * Calendar view select (D-305: the menu has one Calendar item with no sub-items).
  */
@@ -124,7 +124,7 @@ export function SeoShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Period / compare / property / sync bar above Search & traffic on the admin Dashboard (URL params, shareable). */
+/** Period / compare / property / sync bar above Search & traffic (Dashboard → Search & traffic; URL params, shareable). */
 export function SeoViewControls({ property, sync }: { property: string | null; sync: SyncPill }) {
   const pathname = usePathname();
   const router = useRouter();

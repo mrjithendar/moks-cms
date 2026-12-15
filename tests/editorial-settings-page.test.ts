@@ -6,7 +6,9 @@ import {
   EDITORIAL_PANELS,
   EDITORIAL_SETTINGS_PATH,
   EDITORIAL_SETTINGS_SECTIONS,
+  editorialPageOfSection,
   editorialSettingsHref,
+  editorialSettingsPage,
   entryAnchor,
   FUTURE_EDITORIAL_SETTINGS,
   sectionOfQuery,
@@ -97,17 +99,24 @@ describe("the Editorial Settings page", () => {
     expect(q("tab=sources")).toBe("content-sources");
     expect(q("group=reports")).toBe("notifications");
     expect(q("group=nothing")).toBeUndefined();
-    // Every form's saved-message address (settingsHref) lands on a section of this page.
+    // Every form's saved-message address (settingsHref) lands on the page (D-319) and section that hold it.
     for (const s of contentRegistrySections()) {
       const href = settingsHref(s.id);
-      expect(href.startsWith(`${EDITORIAL_SETTINGS_PATH}?`), s.id).toBe(true);
-      expect(q(href.split("?")[1]!.split("#")[0]!), s.id).toBeTruthy();
+      const sec = EDITORIAL_SETTINGS_SECTIONS.find((x) => x.id === q(href.split("?")[1]!.split("#")[0]!));
+      expect(sec, s.id).toBeTruthy();
+      expect(href.split("?")[0], s.id).toBe(editorialSettingsPage(editorialPageOfSection(sec!.id)).path);
     }
+    // The publishing form's two halves are on two pages: its saved message goes to the half it was saved from.
+    expect(q("section=editorial-publishing&panel=publishing-schedule")).toBe("ranking-scheduling");
+    expect(q("section=editorial-publishing&panel=publishing-policy")).toBe("publishing");
+    expect(q("section=editorial-publishing")).toBe("publishing");
   });
 
   it("links and anchors stay where they were", () => {
     expect(entryAnchor({ kind: "section", id: "comments" })).toBe("section-comments");
-    expect(editorialSettingsHref("images")).toBe("/admin/calendar/settings?open=images#editorial-settings-images");
+    // Since D-319 a section's address is on the page that holds it (an anchor alone cannot be redirected).
+    expect(editorialSettingsHref("images")).toBe("/admin/calendar/settings/writing?open=images#editorial-settings-images");
+    expect(editorialSettingsHref("general")).toBe("/admin/calendar/settings?open=general#editorial-settings-general");
     expect(Object.values(EDITORIAL_LINKS)).toEqual(["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]);
     expect(FUTURE_EDITORIAL_SETTINGS.map((f) => f.section)).toContain("Diagrams");
   });

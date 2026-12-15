@@ -1,8 +1,11 @@
 /**
- * Editorial → Editorial Settings (D-310, admin redesign Phase 6): ONE full-width page of vertically stacked expandable
+ * Editorial → Editorial Settings (D-310, admin redesign Phase 6): full-width pages of vertically stacked expandable
  * sections, with one search box, replacing D-211's ten areas that the menu's Settings item opened to. No tabs, no
- * second list of areas, no nested menu: every editorial and content setting is on this page, under the sections the
- * owner's redesign brief (2026-12-15, section 8) names, in its order.
+ * second list of areas: every editorial and content setting is in one of the sections the owner's redesign brief
+ * (2026-12-15, section 8) names, in its order. Since D-319 the sections are on four pages, Editorial settings and its
+ * three sub-pages in the menu (Discovery, Writing, Publishing: lib/editorial-settings-layout.ts says which section is
+ * where); every old address of a section opens the page that holds it, and each page's search also finds the sections
+ * of the other three and links to them.
  *
  * A section holds entries. An entry is one form, or one read-only view, that already exists:
  *   - a section of the settings registry (lib/settings-areas.ts, categories "editorial" and "content"), drawn by its
@@ -16,52 +19,78 @@
  * to add placeholders. They, and the settings the brief lists that do not exist yet, are FUTURE_EDITORIAL_SETTINGS,
  * which the decision record lists as future work.
  *
- * Pure and dependency-free apart from lib/settings-areas.ts, so the page, the user guide and the tests share it.
+ * Pure and dependency-free apart from lib/settings-areas.ts and lib/editorial-settings-layout.ts, so the pages, the user
+ * guide and the tests share it.
  */
 
-import { CALENDAR_SETTINGS_PATH, SETTINGS_SECTIONS, settingsKeptInCalendar, settingsSection, settingsSectionAnchor, type SettingsSectionDef } from "./settings-areas";
+import {
+  EDITORIAL_SETTINGS_PAGE_SECTIONS,
+  EDITORIAL_SETTINGS_SECTIONS,
+  editorialPageOfSection,
+  SPLIT_SECTIONS,
+  type EditorialPanelId,
+  type EditorialSettingsEntry,
+  type EditorialSettingsPageId,
+  type EditorialSettingsSection,
+  type EditorialSettingsSectionId,
+} from "./editorial-settings-layout";
+import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, SETTINGS_SECTIONS, settingsKeptInCalendar, settingsSection, settingsSectionAnchor, type SettingsSectionDef } from "./settings-areas";
+
+export { EDITORIAL_SETTINGS_PAGE_SECTIONS, EDITORIAL_SETTINGS_SECTIONS, editorialPageOfSection, SPLIT_SECTIONS };
+export type { EditorialPanelId, EditorialSettingsEntry, EditorialSettingsPageId, EditorialSettingsSection, EditorialSettingsSectionId };
 
 /** The page. Kept at its address (D-211's Editorial → Settings) so every saved form, link and bookmark still opens it. */
 export const EDITORIAL_SETTINGS_PATH = CALENDAR_SETTINGS_PATH;
 
-export type EditorialSettingsSectionId =
-  | "general"
-  | "content-types"
-  | "content-sources"
-  | "topic-discovery"
-  | "topic-validation"
-  | "ranking-scheduling"
-  | "content-writing"
-  | "research"
-  | "images"
-  | "quality"
-  | "publishing"
-  | "comments"
-  | "notifications";
-
-/** Entries that are not registry sections (drawn by the page itself). */
-export type EditorialPanelId =
-  | "connected-calendar"
-  | "time-zone"
-  | "publishing-policy"
-  | "publishing-schedule"
-  | "links-sources"
-  | "links-topics"
-  | "links-profiles";
-
-export type EditorialSettingsEntry = { kind: "section"; id: string } | { kind: "panel"; id: EditorialPanelId };
-
-export type EditorialSettingsSection = {
-  id: EditorialSettingsSectionId;
-  label: string;
+export type EditorialSettingsPage = {
+  id: EditorialSettingsPageId;
+  path: string;
+  /** Its heading. */
+  title: string;
+  /** Its name in the menu, under Editorial settings, and in the search's links to it. */
+  short: string;
   description: string;
-  /** More words the search finds the whole section by. */
-  keywords: readonly string[];
-  entries: readonly EditorialSettingsEntry[];
+  sections: readonly EditorialSettingsSectionId[];
 };
 
-const s = (id: string): EditorialSettingsEntry => ({ kind: "section", id });
-const p = (id: EditorialPanelId): EditorialSettingsEntry => ({ kind: "panel", id });
+/** Editorial settings and its sub-pages (D-319), in menu order. */
+export const EDITORIAL_SETTINGS_PAGES: readonly EditorialSettingsPage[] = [
+  {
+    id: "main",
+    path: EDITORIAL_SETTINGS_PATH,
+    title: "Editorial Settings",
+    short: "Editorial settings",
+    description:
+      "The editorial time zone, the connected calendar, the content types and what a new post starts with. Discovery, Writing and Publishing hold the rest; the search finds every editorial setting. Credentials, notification channels and infrastructure stay in Administration.",
+    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.main,
+  },
+  {
+    id: "discovery",
+    path: editorialSettingsPagePath("discovery"),
+    title: "Discovery settings",
+    short: "Discovery",
+    description: "Where topics come from and how they become calendar entries: content sources, topic discovery, topic validation, and ranking and scheduling.",
+    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.discovery,
+  },
+  {
+    id: "writing",
+    path: editorialSettingsPagePath("writing"),
+    title: "Writing settings",
+    short: "Writing",
+    description: "How articles are researched, written and illustrated, and the quality gate every draft passes before review.",
+    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.writing,
+  },
+  {
+    id: "publishing",
+    path: editorialSettingsPagePath("publishing"),
+    title: "Publishing settings",
+    short: "Publishing",
+    description: "What the automation may publish and whether a person approves it, comments, and which editorial events notify.",
+    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.publishing,
+  },
+];
+
+export const editorialSettingsPage = (id: EditorialSettingsPageId): EditorialSettingsPage => EDITORIAL_SETTINGS_PAGES.find((x) => x.id === id)!;
 
 /** What a panel is called and found by (registry sections bring their own). */
 export const EDITORIAL_PANELS: Record<EditorialPanelId, { label: string; description: string; keywords: readonly string[] }> = {
@@ -110,101 +139,6 @@ export const EDITORIAL_LINKS: Record<"links-sources" | "links-topics" | "links-p
   "links-profiles": "/admin/content/profiles",
 };
 
-/** The sections, in the brief's order. */
-export const EDITORIAL_SETTINGS_SECTIONS: readonly EditorialSettingsSection[] = [
-  {
-    id: "general",
-    label: "General",
-    description: "The editorial time zone, the calendar your dates live in, and where the history of the workflow is kept.",
-    keywords: ["general", "editorial preferences", "language"],
-    entries: [p("time-zone"), p("connected-calendar"), s("editorial-history")],
-  },
-  {
-    id: "content-types",
-    label: "Content Types",
-    description: "The kinds of content the site publishes (articles, news, tutorials, analysis and the rest), what a new post starts with (author, category, type), and the topic categories content flows file under.",
-    keywords: ["content types", "articles", "news", "tutorials", "analysis", "default author", "default category", "default content type"],
-    entries: [s("content-structure"), p("links-topics")],
-  },
-  {
-    id: "content-sources",
-    label: "Content Sources",
-    description: "How sources are fetched for discovery and the content flows, and the Content sources page where each source is managed.",
-    keywords: ["content sources", "source quality", "source refresh", "fetching"],
-    entries: [p("links-sources"), s("content-fetching")],
-  },
-  {
-    id: "topic-discovery",
-    label: "Topic Discovery",
-    description: "What the hourly discovery flow reads and how often (X, DataForSEO keyword seeds, the content sources, Search Console gaps, content ideas), X topic spikes, your own topics and keyword opportunities.",
-    keywords: ["discovery frequency", "source intervals", "keyword seeds", "topic preferences", "discovery limits", "duplicate detection"],
-    entries: [s("topic-discovery"), s("x-topic-spikes"), s("topics")],
-  },
-  {
-    id: "topic-validation",
-    label: "Topic Validation",
-    description: "The rules on top of the Editorial Strategist's verdicts: demand minimums, and what happens to a topic one of your articles already covers.",
-    keywords: ["relevance thresholds", "topic quality", "duplicate thresholds", "existing content overlap", "validation retry"],
-    entries: [s("topic-validation")],
-  },
-  {
-    id: "ranking-scheduling",
-    label: "Ranking and Scheduling",
-    description: "How valid topics are ranked and how many are scheduled each run, and the publication slots and limits every scheduled item has to fit.",
-    keywords: ["ranking", "scheduling", "topic scoring", "maximum scheduled topics", "publication slots", "publishing frequency", "scheduling time zone", "seo weighting", "trending weighting", "relevance weighting"],
-    entries: [s("topic-ranking"), p("publishing-schedule")],
-  },
-  {
-    id: "content-writing",
-    label: "Content Writing",
-    description: "How articles are drafted (models, drafting and quality settings of the content flows) and the writing profiles they write with.",
-    keywords: ["content writing", "writing style", "target audience", "tone of voice", "article length", "article structure", "technical depth", "author guidelines", "content templates"],
-    entries: [s("ai"), p("links-profiles")],
-  },
-  {
-    id: "research",
-    label: "Research",
-    description: "What an article's research must have read before it is written: independent sources, web search, and the researcher's limits.",
-    keywords: ["research requirements", "reference requirements", "citation policy", "source quality", "content freshness", "rag grounding"],
-    entries: [s("research-checks")],
-  },
-  {
-    id: "images",
-    label: "Images",
-    description: "Featured and in-article images, infographics and video: the models behind Generate, how many images a draft gets, generation limits, AI labels and alt text.",
-    keywords: ["featured images", "article images", "infographics", "image generation preferences", "alt text", "captions", "image descriptions"],
-    entries: [s("media-generation"), s("draft-images"), s("media-limits"), s("media-ai-label"), s("media-alt-text")],
-  },
-  {
-    id: "quality",
-    label: "Quality Controls",
-    description: "The quality gate every draft passes before review: content, SEO, image and workflow checks, and your duplicate and image size limits.",
-    keywords: ["quality controls", "factual accuracy", "citation verification", "originality", "readability", "seo validation", "required content checks"],
-    entries: [s("quality-review")],
-  },
-  {
-    id: "publishing",
-    label: "Publishing",
-    description: "What the automation may publish and whether a person approves it, the emergency pause, members-only articles, how titles and descriptions are built, and promotion after publication.",
-    keywords: ["publishing", "automatic publishing", "manual approval", "publication restrictions", "scheduling policy", "publication validation"],
-    entries: [p("publishing-policy"), s("members"), s("title-templates"), s("promotion")],
-  },
-  {
-    id: "comments",
-    label: "Comments",
-    description: "Whether readers can comment, whether new comments wait for a moderator, and how long they can be edited.",
-    keywords: ["moderation preferences", "spam controls", "discussion settings"],
-    entries: [s("comments")],
-  },
-  {
-    id: "notifications",
-    label: "Editorial Notifications",
-    description: "Which editorial events notify: stuck or failed items, and the SEO-AI reports. Recipients and delivery are set in Administration (Email & notifications).",
-    keywords: ["notifications", "alerts", "discovery failures", "draft failures", "image generation failures", "approval requests", "publishing failures", "email"],
-    entries: [s("stuck-alerts"), s("reports")],
-  },
-];
-
 /**
  * The brief's sections and settings that have no setting in the code yet. Not drawn (no placeholders); listed in the
  * decision record as future work.
@@ -225,23 +159,18 @@ export const entryKey = (e: EditorialSettingsEntry) => `${e.kind}:${e.id}`;
 /** Where an entry is drawn on the page; registry sections keep their anchors (`#section-<id>`), as before. */
 export const entryAnchor = (e: EditorialSettingsEntry) => (e.kind === "section" ? settingsSectionAnchor(e.id) : `editorial-${e.id}`);
 
-/** Where a section is drawn on the page. */
+/** Where a section is drawn on its page. */
 export const editorialSectionAnchor = (id: EditorialSettingsSectionId) => `editorial-settings-${id}`;
 
-/** The address of a section of the page. */
-export const editorialSettingsHref = (id: EditorialSettingsSectionId) => `${EDITORIAL_SETTINGS_PATH}?open=${id}#${editorialSectionAnchor(id)}`;
+/** The page a section is on (D-319). */
+export const editorialSectionPath = (id: EditorialSettingsSectionId) => editorialSettingsPagePath(editorialPageOfSection(id));
+
+/** The address of a section, on the page that holds it (D-319: the anchor alone cannot be redirected, so links use this). */
+export const editorialSettingsHref = (id: EditorialSettingsSectionId) => `${editorialSectionPath(id)}?open=${id}#${editorialSectionAnchor(id)}`;
 
 const BY_ID = new Map(EDITORIAL_SETTINGS_SECTIONS.map((x) => [x.id as string, x]));
 
 export const editorialSettingsSection = (id: string | null | undefined) => (id ? BY_ID.get(id) : undefined);
-
-/**
- * Registry sections drawn as several panels, in different sections (one setting each, never twice): the publishing
- * form's policy and pause are Publishing's, its slots, limits and preparation lead are Ranking and Scheduling's.
- */
-export const SPLIT_SECTIONS: Record<string, readonly EditorialPanelId[]> = {
-  "editorial-publishing": ["publishing-policy", "publishing-schedule"],
-};
 
 /** The section holding a registry section (by its id or an old id); a split one opens the section of its first panel. */
 export function sectionOfSetting(sectionId: string): EditorialSettingsSection | undefined {
@@ -279,25 +208,34 @@ const OLD_AREAS: Record<string, EditorialSettingsSectionId> = {
 };
 
 /**
- * The section an address opens: `?open=<section>`, else the section of `?section=<registry id>`, else of `?panel=`,
- * else an old area (`?group=` / `?tab=`). None when the address names nothing (the page then opens no section).
+ * The section an address opens: `?open=<section>`, else the section of `?section=<registry id>` (for a split one, of the
+ * half `?panel=` names), else of `?panel=`, else an old area (`?group=` / `?tab=`). None when the address names nothing
+ * (the page then opens no section). Each page sends an address naming a section of another page there (D-319).
  */
 export function sectionOfQuery(get: (name: string) => string | null | undefined): EditorialSettingsSection | undefined {
   const open = editorialSettingsSection(get("open"));
   if (open) return open;
   const section = get("section");
+  const panel = get("panel");
+  const def = section ? settingsSection(section) : undefined;
+  if (def && panel && SPLIT_SECTIONS[def.id]?.includes(panel as EditorialPanelId)) return sectionOfPanel(panel);
   const bySection = section ? sectionOfSetting(section) : undefined;
   if (bySection) return bySection;
-  const panel = get("panel");
   const byPanel = panel ? sectionOfPanel(panel) : undefined;
   if (byPanel) return byPanel;
   const old = get("group") ?? get("tab");
   return old ? editorialSettingsSection(OLD_AREAS[old] ?? old) : undefined;
 }
 
-/** Every registry section this page holds, in page order. */
+/** The page an address of Editorial settings belongs on (sectionOfQuery), or undefined when it names no section. */
+export function pageOfQuery(get: (name: string) => string | null | undefined): EditorialSettingsPageId | undefined {
+  const sec = sectionOfQuery(get);
+  return sec ? editorialPageOfSection(sec.id) : undefined;
+}
+
+/** Every registry section these pages hold, in page order. */
 export const editorialRegistrySections = (): SettingsSectionDef[] =>
   EDITORIAL_SETTINGS_SECTIONS.flatMap((x) => x.entries.filter((e) => e.kind === "section").map((e) => settingsSection(e.id)!));
 
-/** The content sections of the registry (what this page must hold, each once). */
+/** The content sections of the registry (what these pages must hold, each once). */
 export const contentRegistrySections = () => SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category));

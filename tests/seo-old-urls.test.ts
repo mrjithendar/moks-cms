@@ -3,7 +3,7 @@ import { seoRedirectTarget } from "@/lib/seo-intel/old-urls";
 
 describe("old /admin/seo links land on the CMS pages", () => {
   it.each([
-    [[], "/admin"],
+    [[], "/admin/traffic"],
     [["calendar"], "/admin/calendar"],
     [["review", "abc"], "/admin/review/abc"],
     [["settings"], "/admin/settings/editorial"],

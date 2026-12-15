@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Admin redesign clean-up (Phases 8 and 9) after D-312: SEO intelligence and AI & automation pages that are views of
  * one menu entry (lib/page-views.ts) leave the menu, the entry lights up while one is open, the page keeps its module's
- * set-up notice, and the two merged pages (CrewAI reports, Workflows) redirect to their new homes with the query kept.
+ * set-up notice, and the merged CrewAI reports page redirects to its new home with the query kept. (AI settings' views
+ * and Workflows are sub-items of their own since D-317: tests/admin-submenus-ai.test.ts.)
  */
 vi.mock("server-only", () => ({}));
 const redirects: string[] = [];
@@ -20,26 +21,16 @@ const { MENU_PLACES, currentOf, arrangeMenu } = await import("@/lib/admin-menu")
 const { moduleOfPath } = await import("@/lib/modules");
 const { pageViews } = await import("@/lib/page-views");
 const { settingsCategoryHref } = await import("@/lib/settings-areas");
-const { crewaiReportsAddress, workflowsAddress, keepQuery } = await import("@/lib/legacy-ai-addresses");
+const { crewaiReportsAddress, keepQuery } = await import("@/lib/legacy-ai-addresses");
 
 const AI_SETTINGS = settingsCategoryHref("ai-seo");
 /** Each page that left the menu, with the entry that is its home now. */
+/** (Site audit's and Reports' other pages are their sub-entries since D-318: tests/admin-submenus-seo.test.tsx.) */
 const HOMES: [page: string, home: string][] = [
-  ["/admin/content-audit", "/admin/technical"],
-  ["/admin/page-insights", "/admin/technical"],
-  ["/admin/search", "/admin/reports"],
-  ["/admin/analytics", "/admin/reports"],
-  ["/admin/content/analytics", "/admin/reports"],
   ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/crewai/reports/new", "/admin/reports"],
-  ["/admin/crewai/workflows", "/admin/crewai/flows"],
-  ["/admin/crewai/categories", AI_SETTINGS],
-  ["/admin/crewai/config", AI_SETTINGS],
-  ["/admin/models", AI_SETTINGS],
-  ["/admin/models/labels", AI_SETTINGS],
-  ["/admin/article-index", AI_SETTINGS],
 ];
-const LEFT = [...new Set(HOMES.map(([p]) => p).filter((p) => !/\/(new|labels)$/.test(p)))];
+const LEFT = [...new Set(HOMES.map(([p]) => p).filter((p) => !/\/new$/.test(p)))];
 
 const layout = fs.readFileSync(path.resolve(import.meta.dirname, "../src/app/admin/layout.tsx"), "utf8");
 const layoutHrefs = [...layout.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]!);
@@ -56,9 +47,10 @@ describe("pages that are views of one entry leave the menu (D-312)", () => {
     for (const p of LEFT) expect(titles, p).not.toContain(p);
   });
 
-  it("are still one select away: every view stays in its entry's picker", () => {
-    const views = (["site-audit", "reports", "ai-settings"] as const).flatMap((g) => pageViews(g).map((v) => v.href));
-    for (const p of ["/admin/content-audit", "/admin/page-insights", "/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/categories", "/admin/crewai/config", "/admin/models", "/admin/article-index"]) expect(views, p).toContain(p);
+  it("are no longer views in a picker: Keywords keeps only its own views", () => {
+    // No view of Site audit, Reports or AI settings is left in a picker: they are sub-entries (D-317, D-318).
+    const views = pageViews("keywords").map((v) => v.href);
+    for (const p of ["/admin/content-audit", "/admin/page-insights", "/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/categories", "/admin/models", "/admin/article-index"]) expect(views, p).not.toContain(p);
   });
 
   it.each(HOMES)("%s marks %s as the current entry and keeps the SEO agent's set-up notice", (page, home) => {
@@ -83,17 +75,12 @@ describe("merged pages redirect, query kept (lib/legacy-ai-addresses.ts)", () =>
   it("builds the addresses", () => {
     expect(crewaiReportsAddress({ q: "cost", category: "llm-cost", status: "failed", type: "last_30_days", from: "2026-12-01", to: "2026-12-10", page: "2" })).toBe("/admin/reports?q=cost&category=llm-cost&status=failed&type=last_30_days&from=2026-12-01&to=2026-12-10&page=2");
     expect(crewaiReportsAddress()).toBe("/admin/reports");
-    expect(workflowsAddress()).toBe("/admin/crewai/flows#editorial-workflows");
-    expect(workflowsAddress({ flow: "draft_topic_flow" })).toBe("/admin/crewai/flows?flow=draft_topic_flow#editorial-workflows");
     expect(keepQuery("/x", { a: ["1", "2"], b: undefined })).toBe("/x?a=1&a=2");
   });
 
-  it("the old pages redirect there", async () => {
+  it("the old page redirects there", async () => {
     const reports = (await import("@/app/admin/crewai/reports/page")).default;
-    const workflows = (await import("@/app/admin/crewai/workflows/page")).default;
     await expect(reports({ searchParams: Promise.resolve({ status: "ready", q: "seo" }) })).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects.at(-1)).toBe("/admin/reports?status=ready&q=seo");
-    await expect(workflows({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects.at(-1)).toBe("/admin/crewai/flows#editorial-workflows");
   });
 });

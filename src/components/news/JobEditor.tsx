@@ -174,7 +174,7 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
           {tab === "Sources" && (
             <>
               <p className="text-sm text-fg-muted">No selection = every enabled source. Sources are fetched once per interval and shared by all content flows.</p>
-              {checks("source_ids", sources, "No content sources yet (Editorial → Editorial Settings → Content Sources → Content sources).")}
+              {checks("source_ids", sources, "No content sources yet (Editorial → Editorial Settings → Discovery → Content Sources → Content sources).")}
             </>
           )}
           {tab === "Selection & ML" && (

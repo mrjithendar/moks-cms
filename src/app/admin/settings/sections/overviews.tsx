@@ -100,7 +100,7 @@ export async function ContentStructureSection() {
   );
 }
 
-/** Editorial → Editorial Settings → Comments → Comments & moderation (Appearance → General holds them, published with the design). */
+/** Editorial → Editorial Settings → Publishing → Comments → Comments & moderation (Appearance → General holds them, published with the design). */
 export async function CommentsSection() {
   const g = (await getPublishedConfig()).config.general;
   return (
@@ -125,7 +125,7 @@ export async function CommentsSection() {
   );
 }
 
-/** Editorial → Editorial Settings → Publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
+/** Editorial → Editorial Settings → Publishing → Publishing → Titles & meta templates (Appearance → SEO & integrations holds them). */
 export async function TitleTemplatesSection() {
   const seo = (await getPublishedConfig()).config.seo;
   return (
@@ -171,7 +171,7 @@ const HISTORY: { href: string; label: string; description: string }[] = [
   { href: "/admin/crewai/runs", label: "Flow runs", description: "Every crew and flow run with its log: topic discovery, planning, drafting, image generation and publishing." },
   { href: "/admin/sync?jobType=editorial_discovery", label: "Topic discovery runs", description: "Each discovery run: what was read, how many topics it found, and errors." },
   { href: "/admin/review?vshow=articles", label: "Drafts for review", description: "Generated drafts waiting for a person, and those that failed to generate." },
-  { href: "/admin/media/generate?tab=history", label: "Image and video jobs", description: "Every generated featured image, in-article image, infographic and video, with its stages." },
+  { href: "/admin/media/generate/history", label: "Image and video jobs", description: "Every generated featured image, in-article image, infographic and video, with its stages." },
   { href: "/admin/crewai/schedules", label: "Flow schedules", description: "When each flow runs next and how its last runs went." },
   { href: "/admin/reports", label: "Reports", description: "The SEO-AI reports and the emails sent with them." },
   { href: "/admin/audit", label: "Audit log", description: "Who did what: publishing, scheduling, pausing and settings changes." },
@@ -297,10 +297,10 @@ export async function EmailSenderSection() {
           </Row>
           <Row label="To clients">Invoices and receipts, from Billing → Invoices.</Row>
           <Row label="SEO-AI reports">
-            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("reports")}>Editorial → Editorial Settings → Editorial Notifications → Reports</Link>
+            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("reports")}>Editorial → Editorial Settings → Publishing → Editorial Notifications → Reports</Link>
           </Row>
           <Row label="Draft digest">
-            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("ai")}>Editorial → Editorial Settings → Content Writing → AI &amp; drafts</Link>
+            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("ai")}>Editorial → Editorial Settings → Writing → Content Writing → AI &amp; drafts</Link>
           </Row>
         </Rows>
         <p className="mt-3 text-xs text-fg-subtle">Nothing is sent while delivery is off. The reports and the digest are sent only to the addresses below.</p>

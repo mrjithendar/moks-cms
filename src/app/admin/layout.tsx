@@ -32,15 +32,20 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const comments = badges.comments;
   const unread = { n: badges.unreadMessages };
   const review = isAdmin ? badges.review : 0;
+  const seoAgent = modules.some((m) => m.id === "seo-agent" && m.installed);
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
   // (its group, order and short name) is in lib/admin-menu.ts (D-305: five groups of direct links); `section` is only
   // the group of a page that file does not know yet. Pages that are views of another page (the
   // keyword views, the sections of Appearance, the other settings categories) are chosen on that page, not here.
   const items: NavItem[] = [
-    // Overview.
+    // Overview (D-320): Search & traffic (admins, as it was on the Dashboard) under the Dashboard; FAQs and the
+    // Settings reference (admins, as before) under the User manual.
     { href: "/admin", label: "Dashboard", section: "Overview" },
+    ...(isAdmin ? [{ href: "/admin/traffic", label: "Search & traffic", section: "Overview" }] : []),
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
+    { href: "/admin/user-manual/faq", label: "FAQs", section: "Overview" },
+    ...(isAdmin ? [{ href: "/admin/user-manual/settings-reference", label: "Settings reference", section: "Overview" }] : []),
     // Editorial: planning, writing and publishing content. The Calendar and its sub-pages (D-315); the review queue's
     // badge counts the drafts waiting in it.
     ...(isAdmin
@@ -53,9 +58,14 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
         ]
       : []),
+    // Posts and Media with their sub-pages (D-319): authors may open each of them too.
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
+    { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
     { href: "/admin/media", label: "Media", section: "Editorial" },
+    { href: "/admin/media/alt-text", label: "Alt text suggestions", section: "Editorial" },
+    { href: "/admin/media/generate", label: "Generate media", section: "Editorial" },
+    { href: "/admin/media/generate/history", label: "Media generation history", section: "Editorial" },
     { href: "/admin/categories", label: "Categories", section: "Editorial" },
     { href: "/admin/tags", label: "Tags", section: "Editorial" },
     { href: "/admin/comments", label: "Comments", badge: comments.pending + comments.reported, section: "Editorial" },
@@ -63,28 +73,62 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       ? [
           { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Editorial" },
           { href: "/admin/bookings", label: "Bookings", section: "Editorial" },
-          { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
+          // Editorial settings and its sub-pages (D-319); the Library's record pages are the SEO agent's (their layout's
+          // ModuleGate), so they are left out while it is not set up.
           { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/discovery", label: "Discovery settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/writing", label: "Writing settings", section: "Editorial" },
+          { href: "/admin/calendar/settings/publishing", label: "Publishing settings", section: "Editorial" },
+          ...(seoAgent
+            ? [
+                { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
+                { href: "/admin/content/topics", label: "Topic categories", section: "Editorial" },
+                { href: "/admin/content/profiles", label: "Writing & image profiles", section: "Editorial" },
+              ]
+            : []),
         ]
       : []),
     // SEO intelligence and AI & automation: the SEO agent module's pages (lib/modules.ts hides them when it is not set up).
     ...(isAdmin
       ? [
+          // SEO intelligence entries and their sub-pages (D-318).
           { href: "/admin/keywords", label: "Keywords", section: "SEO" },
-          { href: "/admin/recommendations", label: "Content opportunities", section: "SEO" },
           { href: "/admin/keywords/tracked", label: "Rank tracking", section: "SEO" },
+          { href: "/admin/recommendations", label: "Content opportunities", section: "SEO" },
+          { href: "/admin/recommendations/gaps", label: "Content gaps", section: "SEO" },
           { href: "/admin/backlinks", label: "Backlinks", section: "SEO" },
           { href: "/admin/technical", label: "Site audit", section: "SEO" },
+          { href: "/admin/content-audit", label: "Content audit", section: "SEO" },
+          { href: "/admin/page-insights", label: "Page insights", section: "SEO" },
           { href: "/admin/links", label: "Internal linking", section: "SEO" },
+          { href: "/admin/links/broken", label: "Broken links", section: "SEO" },
+          { href: "/admin/links/keywords", label: "Keyword links", section: "SEO" },
+          { href: "/admin/links/suggestions", label: "Link suggestions", section: "SEO" },
           { href: "/admin/ai-visibility", label: "AI visibility", section: "SEO" },
           { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
+          { href: "/admin/search", label: "Search performance", section: "SEO" },
+          { href: "/admin/analytics", label: "Visitor analytics", section: "SEO" },
+          { href: "/admin/content/analytics", label: "Content analytics", section: "SEO" },
           { href: "/admin/redirects", label: "Redirects", section: "SEO" },
+          { href: "/admin/redirects/site-folder", label: "Site folder rules", section: "SEO" },
+          // AI & automation and the sub-pages drawn under its entries (D-317); AI settings (Admin settings → AI & SEO)
+          // is listed with the settings below, its pages of their own and the AI records set once here.
           { href: "/admin/crewai", label: "CrewAI console", section: "AI & automation" },
+          { href: "/admin/crewai/config", label: "CrewAI configuration", section: "AI & automation" },
           { href: "/admin/crewai/flows", label: "Flows", section: "AI & automation" },
+          { href: "/admin/crewai/workflows", label: "Editorial workflows", section: "AI & automation" },
+          { href: "/admin/crewai/schedules", label: "Flow schedules", section: "AI & automation" },
           { href: "/admin/crewai/crews", label: "Crews", section: "AI & automation" },
+          { href: "/admin/crewai/categories", label: "Crew and flow categories", section: "AI & automation" },
           { href: "/admin/crewai/agents", label: "Agents", section: "AI & automation" },
           { href: "/admin/automation/skills", label: "Skills", section: "AI & automation" },
+          { href: "/admin/automation/skills/custom", label: "Your skills", section: "AI & automation" },
           { href: "/admin/crewai/runs", label: "Flow runs", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/seo-rules", label: "SEO rules settings", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/search-engines", label: "Search engine settings", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/ml-retrieval", label: "ML and retrieval settings", section: "AI & automation" },
+          { href: "/admin/models", label: "ML models", section: "AI & automation" },
+          { href: "/admin/article-index", label: "Article index", section: "AI & automation" },
         ]
       : []),
     // Administration: how the site and the admin are run.
@@ -110,14 +154,15 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/database", label: "Database", section: "Administration" },
           // The settings categories that are menu entries (lib/admin-menu.ts SETTINGS_IN_MENU); the others are one
           // choice away on the settings page. AI & SEO only while the SEO agent is set up.
-          ...settingsMenuItems({ seoAgent: modules.some((m) => m.id === "seo-agent" && m.installed) }).filter((i) => SETTINGS_IN_MENU.some((id) => i.href === settingsCategoryHref(id))),
+          ...settingsMenuItems({ seoAgent }).filter((i) => SETTINGS_IN_MENU.some((id) => i.href === settingsCategoryHref(id))),
         ]
       : []),
     { href: "/admin/practice", label: "Python practice", section: "Administration" },
+    { href: "/admin/practice/problems", label: "Practice problems", section: "Administration" },
+    { href: "/admin/practice/catalog", label: "Practice roles & topics", section: "Administration" },
   ];
 
   const menuItems = menuForModules(items, modules);
-  const seoAgent = modules.some((m) => m.id === "seo-agent" && m.installed);
 
   const account = (
     <>

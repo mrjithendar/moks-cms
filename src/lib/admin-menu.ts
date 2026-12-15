@@ -8,15 +8,17 @@
  *
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
- * The one exception is the Calendar (D-315, the owner's request): its sub-pages (Planner, Discovery, Review queue,
- * Results, Promotion) are entries of their own, drawn indented under it (`parent`), always shown and never folded. No
- * horizontal tabs. Other pages' own views (the keyword views, the settings categories and areas) are chosen on the page.
+ * An entry's own pages are entries too (`parent`), drawn indented right under it, one
+ * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). A sub-entry
+ * whose parent this person cannot see stands on its own. A button beside an entry opens and folds its sub-entries
+ * (D-321, `subsShown`). No horizontal tabs. Views that are not pages of their own
+ * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
  *
  * Pure and dependency-free: the layout (server), the menu (browser) and the tests all import it.
  */
 
 import { libraryPageOf } from "./content-settings";
-import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, type SettingsCategoryId } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -77,7 +79,7 @@ export const SETTINGS_IN_MENU: readonly SettingsCategoryId[] = ["general", "inte
 type Place = {
   group: string;
   /** Name inside the group, when the page's own label is longer or older. */ title?: string;
-  /** The entry this one is drawn under, indented (D-315: the Calendar's sub-pages). */ parent?: string;
+  /** The entry this one is drawn under, indented (D-315 for the Calendar, D-316 to D-320 for the other groups). */ parent?: string;
 };
 
 /** The manual is in Overview (D-305; it was drawn at the foot of the menu before). */
@@ -85,8 +87,13 @@ export const HELP_HREF = "/admin/user-manual";
 
 /** Every page in the menu: its group, and (by position here) its order within the group. */
 export const MENU_PLACES: [href: string, place: Place][] = [
+  // Overview (D-320): the Dashboard with Search & traffic under it, the User manual (its guides) with FAQs and the
+  // Settings reference under it.
   ["/admin", { group: "overview", title: "Dashboard" }],
+  ["/admin/traffic", { group: "overview", title: "Search & traffic", parent: "/admin" }],
   [HELP_HREF, { group: "overview", title: "User manual" }],
+  ["/admin/user-manual/faq", { group: "overview", title: "FAQs", parent: HELP_HREF }],
+  ["/admin/user-manual/settings-reference", { group: "overview", title: "Settings reference", parent: HELP_HREF }],
 
   // The Calendar (the content list) and its sub-pages, drawn under it (D-315).
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
@@ -95,57 +102,94 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/review", { group: "editorial", title: "Review queue", parent: "/admin/calendar" }],
   ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],
   ["/admin/promotion", { group: "editorial", title: "Promotion", parent: "/admin/calendar" }],
+  // Posts, Media and Editorial settings and their sub-pages, drawn under them (D-319).
   ["/admin/posts", { group: "editorial", title: "Posts" }],
+  ["/admin/posts/seo", { group: "editorial", title: "Bulk SEO", parent: "/admin/posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
+  ["/admin/media/alt-text", { group: "editorial", title: "Alt text review", parent: "/admin/media" }],
+  ["/admin/media/generate", { group: "editorial", title: "Generate", parent: "/admin/media" }],
+  ["/admin/media/generate/history", { group: "editorial", title: "Generation history", parent: "/admin/media" }],
   ["/admin/categories", { group: "editorial" }],
   ["/admin/tags", { group: "editorial" }],
   ["/admin/comments", { group: "editorial", title: "Comments" }],
   ["/admin/messages", { group: "editorial" }],
   ["/admin/bookings", { group: "editorial" }],
-  ["/admin/content/sources", { group: "editorial", title: "Content sources" }],
   [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
+  [editorialSettingsPagePath("discovery"), { group: "editorial", title: "Discovery", parent: CALENDAR_SETTINGS_PATH }],
+  [editorialSettingsPagePath("writing"), { group: "editorial", title: "Writing", parent: CALENDAR_SETTINGS_PATH }],
+  [editorialSettingsPagePath("publishing"), { group: "editorial", title: "Publishing", parent: CALENDAR_SETTINGS_PATH }],
+  // The Library's record pages (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
+  ["/admin/content/sources", { group: "editorial", title: "Content sources", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/topics", { group: "editorial", title: "Topic categories", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/profiles", { group: "editorial", title: "Writing & image profiles", parent: CALENDAR_SETTINGS_PATH }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
+  // Each entry's sub-pages are drawn under it (D-318).
   ["/admin/keywords", { group: "seo", title: "Keywords" }],
+  ["/admin/keywords/tracked", { group: "seo", title: "Rank tracking", parent: "/admin/keywords" }],
   ["/admin/recommendations", { group: "seo", title: "Content opportunities" }],
-  ["/admin/keywords/tracked", { group: "seo", title: "Rank tracking" }],
+  ["/admin/recommendations/gaps", { group: "seo", title: "Content gaps", parent: "/admin/recommendations" }],
   ["/admin/backlinks", { group: "seo" }],
   ["/admin/technical", { group: "seo", title: "Site audit" }],
+  ["/admin/content-audit", { group: "seo", title: "Content audit", parent: "/admin/technical" }],
+  ["/admin/page-insights", { group: "seo", title: "Page insights", parent: "/admin/technical" }],
   ["/admin/links", { group: "seo", title: "Internal links" }],
+  ["/admin/links/broken", { group: "seo", title: "Broken links", parent: "/admin/links" }],
+  ["/admin/links/keywords", { group: "seo", title: "Keyword links", parent: "/admin/links" }],
+  ["/admin/links/suggestions", { group: "seo", title: "Link suggestions", parent: "/admin/links" }],
   ["/admin/ai-visibility", { group: "seo", title: "AI visibility" }],
   ["/admin/reports", { group: "seo", title: "Reports" }],
+  ["/admin/search", { group: "seo", title: "Search performance", parent: "/admin/reports" }],
+  ["/admin/analytics", { group: "seo", title: "Visitor analytics", parent: "/admin/reports" }],
+  ["/admin/content/analytics", { group: "seo", title: "Content analytics", parent: "/admin/reports" }],
   ["/admin/redirects", { group: "seo" }],
+  ["/admin/redirects/site-folder", { group: "seo", title: "Site folder rules", parent: "/admin/redirects" }],
 
-  // The SEO agent's flows and crews, their runs, the models and data (also owned by the module).
+  // The SEO agent's flows and crews, their runs, the models and data (also owned by the module), each with its
+  // sub-pages drawn under it (D-317).
   ["/admin/crewai", { group: "ai", title: "Overview" }],
+  ["/admin/crewai/config", { group: "ai", title: "Configuration", parent: "/admin/crewai" }],
   ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
+  ["/admin/crewai/workflows", { group: "ai", title: "Editorial workflows", parent: "/admin/crewai/flows" }],
+  ["/admin/crewai/schedules", { group: "ai", title: "Schedules", parent: "/admin/crewai/flows" }],
   ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
+  ["/admin/crewai/categories", { group: "ai", title: "Categories", parent: "/admin/crewai/crews" }],
   ["/admin/crewai/agents", { group: "ai", title: "Agents" }],
   ["/admin/automation/skills", { group: "ai", title: "Skills" }],
+  ["/admin/automation/skills/custom", { group: "ai", title: "Your skills", parent: "/admin/automation/skills" }],
   ["/admin/crewai/runs", { group: "ai", title: "Executions" }],
   [settingsCategoryHref("ai-seo"), { group: "ai", title: "AI settings" }],
+  [settingsPartHref("ai-seo", "seo-rules"), { group: "ai", title: "SEO rules", parent: settingsCategoryHref("ai-seo") }],
+  [settingsPartHref("ai-seo", "search-engines"), { group: "ai", title: "Search engines", parent: settingsCategoryHref("ai-seo") }],
+  [settingsPartHref("ai-seo", "ml-retrieval"), { group: "ai", title: "ML & retrieval", parent: settingsCategoryHref("ai-seo") }],
+  ["/admin/models", { group: "ai", title: "ML models", parent: settingsCategoryHref("ai-seo") }],
+  ["/admin/article-index", { group: "ai", title: "Article index", parent: settingsCategoryHref("ai-seo") }],
 
+  // Administration, each entry with its own pages drawn under it (D-316).
   ["/admin/appearance", { group: "admin", title: "Appearance" }],
   ["/admin/users", { group: "admin", title: "Users & access" }],
-  ["/admin/profile", { group: "admin", title: "Profile" }],
-  ["/admin/api-keys", { group: "admin" }],
-  ["/admin/privacy", { group: "admin" }],
-  [settingsCategoryHref("integrations"), { group: "admin", title: "Integrations" }],
-  [settingsCategoryHref("email"), { group: "admin", title: "Notifications" }],
-  [settingsCategoryHref("security"), { group: "admin", title: "Security" }],
-  ["/admin/payments", { group: "admin" }],
-  ["/admin/invoices", { group: "admin" }],
+  ["/admin/profile", { group: "admin", title: "Profile", parent: "/admin/users" }],
+  ["/admin/api-keys", { group: "admin", title: "API keys", parent: "/admin/users" }],
+  ["/admin/privacy", { group: "admin", title: "Privacy", parent: "/admin/users" }],
+  ["/admin/payments", { group: "admin", title: "Payments" }],
+  ["/admin/invoices", { group: "admin", title: "Invoices", parent: "/admin/payments" }],
   ["/admin/backups", { group: "admin", title: "Backup & restore" }],
-  ["/admin/audit", { group: "admin", title: "Audit logs" }],
+  ["/admin/export", { group: "admin", title: "Export & import", parent: "/admin/backups" }],
   ["/admin/system", { group: "admin", title: "System health" }],
-  ["/admin/cache", { group: "admin" }],
-  ["/admin/sync", { group: "admin" }],
-  ["/admin/export", { group: "admin", title: "Export & import" }],
-  ["/admin/database", { group: "admin" }],
+  ["/admin/audit", { group: "admin", title: "Audit logs", parent: "/admin/system" }],
+  ["/admin/cache", { group: "admin", title: "Cache", parent: "/admin/system" }],
+  ["/admin/sync", { group: "admin", title: "Sync", parent: "/admin/system" }],
+  ["/admin/database", { group: "admin", title: "Database", parent: "/admin/system" }],
   ["/admin/practice", { group: "admin", title: "Python practice" }],
-  // /admin/settings opens General (D-169); every other category is one choice away on that page.
+  ["/admin/practice/problems", { group: "admin", title: "Problems", parent: "/admin/practice" }],
+  ["/admin/practice/catalog", { group: "admin", title: "Roles & topics", parent: "/admin/practice" }],
+  // /admin/settings opens General (D-169); the categories with entries of their own are drawn under it, every other
+  // category is one choice away on that page.
   [settingsCategoryHref("general"), { group: "admin", title: "Settings" }],
+  [settingsCategoryHref("integrations"), { group: "admin", title: "Integrations", parent: settingsCategoryHref("general") }],
+  [settingsCategoryHref("email"), { group: "admin", title: "Notifications", parent: settingsCategoryHref("general") }],
+  [settingsCategoryHref("security"), { group: "admin", title: "Security", parent: settingsCategoryHref("general") }],
 ];
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
@@ -211,18 +255,15 @@ function fit(item: NavItem, pathname: string, query: Query): number {
 }
 
 /**
- * Pages that belong to another menu entry: while one is open, the menu marks its home as current. The Library's record
- * pages (topic categories, writing and image profiles) are Editorial settings' (D-211). Every admin settings category
- * not in the menu (SETTINGS_IN_MENU) is Settings'. (The review queue and Promotion are Calendar sub-entries of their own
- * since D-315.)
+ * Pages that belong to another menu entry: while one is open, the menu marks its home as current. Every admin settings
+ * category not in the menu (SETTINGS_IN_MENU) is Settings'. (The review queue and Promotion are Calendar sub-entries of
+ * their own since D-315; Content sources, Topic categories and Writing & image profiles are Editorial settings'
+ * sub-entries since D-319.)
  */
 export const MENU_HOMES: [path: string, home: string][] = [
   // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
-  ...["/admin/content-audit", "/admin/page-insights"].map((p): [string, string] => [p, "/admin/technical"]),
-  ...["/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/reports"].map((p): [string, string] => [p, "/admin/reports"]),
-  ["/admin/crewai/workflows", "/admin/crewai/flows"],
-  ...["/admin/crewai/categories", "/admin/crewai/config", "/admin/models", "/admin/article-index"].map((p): [string, string] => [p, settingsCategoryHref("ai-seo")]),
-  ...["/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, CALENDAR_SETTINGS_PATH]),
+  // (Site audit's and Reports' other pages are its sub-entries since D-318.)
+  ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/settings", settingsCategoryHref("general")],
 ];
 
@@ -235,7 +276,8 @@ export function homeOf(pathname: string): { path: string; home: string } | undef
 
 /**
  * The one current page among `items`, or undefined when the address is none of them (nor a page that belongs to one:
- * MENU_HOMES).
+ * MENU_HOMES). A record page of the Library (Content sources, Topic categories, Writing & image profiles) whose entry
+ * this person does not have marks Editorial settings.
  */
 export function currentOf<T extends NavItem>(items: T[], pathname: string, query?: Query): T | undefined {
   let best: T | undefined;
@@ -286,9 +328,13 @@ export const NAV_PREFS_COOKIE = "admin_nav";
 export const MAX_PINS = 8;
 /**
  * `group`: the sidebar group a person left open, or null when they closed it; the group holding the current page
- * opens anyway. (Cookies written before D-305 may also hold `sections` and `open`: they are ignored.)
+ * opens anyway. `subs`: the entries with sub-entries a person opened (true) or folded (false) (D-321); an entry they
+ * never touched shows its sub-entries while it or one of them is the current page. (Cookies written before D-305 may
+ * also hold `sections` and `open`: they are ignored.)
  */
-export type NavPrefs = { rail: boolean; pins: string[]; group?: string | null };
+export type NavPrefs = { rail: boolean; pins: string[]; group?: string | null; subs?: Record<string, boolean> };
+/** At most this many remembered open or folded entries (the menu has fewer entries with sub-entries). */
+export const MAX_SUB_CHOICES = 40;
 
 const PIN = /^\/admin(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]+)?$/;
 const GROUP_ID = /^[a-z][a-z0-9-]{0,40}$/;
@@ -298,11 +344,15 @@ export function readNavPrefs(value: string | null | undefined): NavPrefs {
   const none: NavPrefs = { rail: false, pins: [] };
   if (!value || value.length > 2000) return none;
   try {
-    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; group?: unknown } | null;
+    const v = JSON.parse(decodeURIComponent(value)) as { rail?: unknown; pins?: unknown; group?: unknown; subs?: unknown } | null;
     if (typeof v !== "object" || v === null || Array.isArray(v)) return none;
     const pins = Array.isArray(v.pins) ? [...new Set(v.pins.filter((p): p is string => typeof p === "string" && p.length <= 100 && PIN.test(p)))].slice(0, MAX_PINS) : [];
     const group = v.group === null ? null : typeof v.group === "string" && GROUP_ID.test(v.group) ? v.group : undefined;
-    return { rail: v.rail === true, pins, ...(group !== undefined ? { group } : {}) };
+    const subs =
+      typeof v.subs === "object" && v.subs !== null && !Array.isArray(v.subs)
+        ? Object.fromEntries(Object.entries(v.subs).filter(([href, shown]) => typeof shown === "boolean" && href.length <= 100 && PIN.test(href) && !href.includes("?")).slice(0, MAX_SUB_CHOICES))
+        : {};
+    return { rail: v.rail === true, pins, ...(group !== undefined ? { group } : {}), ...(Object.keys(subs).length ? { subs: subs as Record<string, boolean> } : {}) };
   } catch {
     return none;
   }
@@ -310,4 +360,21 @@ export function readNavPrefs(value: string | null | undefined): NavPrefs {
 
 /** The cookie's value for `prefs`. */
 export const writeNavPrefs = (prefs: NavPrefs): string =>
-  encodeURIComponent(JSON.stringify({ rail: prefs.rail, pins: prefs.pins.slice(0, MAX_PINS), ...(prefs.group !== undefined ? { group: prefs.group } : {}) }));
+  encodeURIComponent(
+    JSON.stringify({
+      rail: prefs.rail,
+      pins: prefs.pins.slice(0, MAX_PINS),
+      ...(prefs.group !== undefined ? { group: prefs.group } : {}),
+      ...(prefs.subs && Object.keys(prefs.subs).length ? { subs: Object.fromEntries(Object.entries(prefs.subs).slice(-MAX_SUB_CHOICES)) } : {}),
+    }),
+  );
+
+/**
+ * Whether an entry's sub-entries are shown (D-321): always while one of them is the current page (the current page is
+ * never hidden); otherwise as the person last left that entry, and when they never touched it, while the entry itself
+ * is the current page.
+ */
+export function subsShown(parent: string, currentHref: string | undefined, currentParent: string | undefined, subs: Record<string, boolean> | undefined): boolean {
+  if (currentParent === parent) return true;
+  return subs?.[parent] ?? currentHref === parent;
+}

@@ -30,7 +30,7 @@ export type SourceState = { source: DiscoverySource; due: boolean; reason: strin
 const SOURCE_PILL: Record<string, string> = { succeeded: "ok", empty: "ok", failed: "down", skipped: "not configured" };
 
 /**
- * Editorial → Editorial Settings → Topic Discovery (D-150, D-178): the switch, the sources (X trends and searches,
+ * Editorial → Editorial Settings → Discovery → Topic Discovery (D-150, D-178): the switch, the sources (X trends and searches,
  * DataForSEO keyword ideas, the content sources, Search Console gaps and content ideas), each source's rate limit and
  * state, the spam filters that need a number (each applies only when set), which X endpoints this account may call
  * (Check X access), Run now and the last runs. Nothing is validated, ranked or put on the calendar from here.

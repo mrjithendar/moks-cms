@@ -153,7 +153,8 @@ describe("the workspace navigation with its search (components/editorial/Workspa
 
   it("starts with the search an address asks for (?q=)", () => {
     render("robots");
-    expect([...list().querySelectorAll<HTMLAnchorElement>("ul a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/settings/ai-seo?section=robots"]);
+    // Robots.txt is on AI & SEO's Search engines page (D-317).
+    expect([...list().querySelectorAll<HTMLAnchorElement>("ul a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/settings/ai-seo/search-engines?section=robots"]);
   });
 });
 

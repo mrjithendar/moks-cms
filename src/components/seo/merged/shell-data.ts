@@ -11,7 +11,7 @@ const ago = (iso: string | null) => {
   return h < 1 ? "just now" : h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 };
 
-/** Sync pill, Search Console property and review count for the Dashboard's Search & traffic controls. */
+/** Sync pill, Search Console property and review count for Search & traffic's view controls (Dashboard → Search & traffic). */
 export async function shellData(): Promise<{ reviewCount: number; property: string | null; sync: SyncPill }> {
   try {
     const db = await getDb();

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
-import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { EmailButton } from "@/components/crewai/reports/EmailButton";
 import { ReportStatus } from "@/components/crewai/reports/ReportClient";
 import { CATEGORY_SHORT, duration, kb } from "@/components/crewai/reports/labels";
@@ -57,12 +56,11 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
           <ApiButton url="/api/admin/seo/reports/generate" body={{ type: "monthly" }} label="Monthly briefing" />
         </>}
       />
-      <PageViewPicker group="reports" current="reports" />
       <Card className="mb-6">
         <p className="text-sm">
           Email: {mail ? "configured" : <>not configured (<Link className="link" href="/admin/settings/integrations?section=email">Settings → Integrations → Email delivery</Link>): nothing is sent until it is</>}.
           {" "}Briefings are sent automatically {s.reports.emailEnabled && s.reports.recipients.length ? `to ${s.reports.recipients.join(", ")}` : "to nobody (switch email on and add recipients)"}.
-          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Editorial Notifications → Reports</Link>.
+          {" "}Template, attachments, link lifetime and how long reports are kept: <Link className="link" href="/admin/settings/editorial?section=reports">Editorial → Editorial Settings → Publishing → Editorial Notifications → Reports</Link>.
         </p>
       </Card>
       <Card className="mb-6 !p-4">

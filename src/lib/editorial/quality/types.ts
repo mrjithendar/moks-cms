@@ -87,7 +87,7 @@ export type VisualAspect = (typeof VISUAL_ASPECTS)[number];
 /** The gate other code reads (Phase 8's publish eligibility, the calendar's quality column). */
 export type GateFailure = { checkId: string; label: string; status: "failed" | "unverified"; explanation: string };
 export type QualityGate = {
-  /** The quality gate is switched on (Editorial → Editorial Settings → Quality Controls → Quality review). */
+  /** The quality gate is switched on (Editorial → Editorial Settings → Writing → Quality Controls → Quality review). */
   required: boolean;
   passed: boolean;
   status: "passed" | "blocked" | "running" | "not_run" | "stale";

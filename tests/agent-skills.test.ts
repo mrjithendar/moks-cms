@@ -18,7 +18,8 @@ const { calendarBrief } = await import("@/lib/seo-agent/callbacks");
 const list = await import("@/app/api/admin/seo/skills/route");
 const one = await import("@/app/api/admin/seo/skills/[id]/route");
 const reset = await import("@/app/api/admin/seo/skills/[id]/reset/route");
-const { default: SkillsPage } = await import("@/app/admin/(growth)/automation/skills/page");
+// Your skills is a sub-page of Skills since D-317 (it was the second section of the Skills page).
+const { default: SkillsPage } = await import("@/app/admin/(growth)/automation/skills/custom/page");
 const { renderToStaticMarkup } = await import("react-dom/server");
 
 const ADMIN: SessionUser = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", emailVerified: true, image: null, sessionCreatedAt: new Date() };

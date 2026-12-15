@@ -19,7 +19,7 @@ import { siteOrigin } from "./urls";
  * - external links with the guarded public fetcher (private addresses refused on every hop), GET, small byte cap.
  * 404/410 and missing site paths are "broken"; 401/403/429 are "blocked" (sites refusing checkers, not broken);
  * timeouts/5xx/DNS are "error" and count as broken after two failed runs in a row.
- * Fixes are one click on SEO › Internal linking: "Replace URL" or "Unlink", as a link_fix draft change that the
+ * Fixes are one click on SEO intelligence › Internal links › Broken links: "Replace URL" or "Unlink", as a link_fix draft change that the
  * clicking admin approves at once (approveDraft: same verify-and-rollback path as any draft).
  */
 export type LinkStatus = "ok" | "redirect" | "broken" | "blocked" | "error" | "skipped";
@@ -199,7 +199,7 @@ export async function runLinkCheck(db: Db, s: SeoSettings, now = new Date(), fet
 
 export type LinkProblem = { url: string; internal: boolean; status: LinkStatus; httpStatus: number | null; finalUrl: string | null; error: string | null; failures: number; checkedAt: string; where: Occurrence[] };
 
-/** Broken links (and moved ones) with the content they appear in, for SEO › Internal linking. */
+/** Broken links (and moved ones) with the content they appear in, for SEO intelligence › Internal links › Broken links (D-318). */
 export async function linkProblems(db: Db): Promise<{ broken: LinkProblem[]; redirected: LinkProblem[]; lastRun: string | null; totals: Record<string, number> }> {
   const rows = rowsOf<{ url: string; internal: boolean; status: LinkStatus; http_status: number | null; final_url: string | null; error: string | null; failures: number; checked_at: string }>(
     await db.execute(sql`select * from seo_link_checks order by checked_at desc`),
