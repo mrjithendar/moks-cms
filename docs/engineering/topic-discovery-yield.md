@@ -81,6 +81,66 @@ Before: the table above. After: not measurable until this change is deployed and
 window; compare created topics, `unaccounted`, robots-refused feeds and Run now skips from the ledger. No after
 numbers are given here because none exist yet.
 
+## Production readiness review (2026-12-15, after #575)
+
+Read from production through the read-only MCP tools (`get_settings`, `list_flow_runs`, `get_flow_run`) between 19:45
+and 20:30 UTC, after #575 was deployed (16:09 UTC). The owner switched `find_content_topics_flow` off around 15:54 UTC;
+its last run was 14:00 UTC, so no run exists with #575's code. Nothing below was changed in production: every setting,
+provider credit and switching discovery back on is the owner's decision.
+
+### What the review found
+
+| Area | Live state | Kind |
+| --- | --- | --- |
+| X searches | Discovery has no searches (`x.queries` empty) and does not reuse the spike topics (`useSpikeTopics` off), so X is skipped on every run. | Evidence |
+| X spike job | Switched on with 14 curated topics, daily at 01:00 UTC; `x.monthlyRequestCap` 500. | Evidence |
+| X request budget | The cap covers the spike job, discovery and the capability probe together (`X_REQUEST_JOB_TYPES`, `x-topics.ts`). The spike job sends one count request per topic per run, so 14 topics a day use about 420 to 434 of the 500 a month. Discovery sends two requests per query (counts, then recent posts) each time X is due (every 360 minutes, 4 times a day). | Code: Evidence. Monthly use: Inferred (the month's request total was not read) |
+| X trend locations | None set (`x.woeids` empty). | Evidence |
+| DataForSEO | 7 seeds, one `keyword_ideas/live` request a day with all seeds, ordered by search volume, 15 ideas kept (`maxIdeas`); budget $50 a month, US English. The request's upper-bound estimate is about $0.0116 ($0.0101 + 15 × $0.0001, `EST` in `dataforseo.ts`), about $0.35 a month. Dec 15 03:00: 13 topics, 1 new. | Settings and code: Evidence. Monthly cost: Inferred |
+| Why the same ideas come back | Ordered by volume and cut to 15, the broad seeds "devops" and "aws updates" bring the highest-volume ideas every day, so the narrow seeds rarely reach the 15. No seed covers AI agents beyond "litellm kubernetes", nor security or MLOps, though the category priorities rank ai-agents 90, ai-engineering 85, cybersecurity 65 and mlops 60. | Inferred |
+| GitHub release sources | 11 sources on `api.github.com`; refused on days its robots.txt refuses them (see above). | Evidence |
+| Project feeds | Istio news (istio.io robots.txt disallows only `/v0.*` and `/v1.*`), Prometheus blog (no robots rules), Argo blog on Medium (`/feed` not disallowed), PyPI per-project release feeds (`/rss/` not disallowed) all answer with valid feeds. PyPI's crewai feed lists 40 uploads, 27 of them dev builds, and names each release by its bare version. | Evidence (fetched 2026-12-15) |
+| Content ideas | Every hourly run noted that the one waiting idea was already imported; the weekly idea generation added nothing new. | Evidence |
+| Scheduling cap | `ranking.selection.maxPerRun` 1; editorial publishing is paused by the owner since 16:28 UTC ("budget constraints"). | Evidence |
+| Search Console gaps | `gapMinImpressions` 50 over 28 days with position below 15. Dec 15 03:00: the largest cluster below 15 has 18 impressions; 4 clusters reach 50 but already rank in the top 15. | Evidence |
+
+### What this change does (code)
+
+- A `github_releases` source may now be any release feed. With RSS or Atom it skips titles that name a dev or
+  pre-release version (`1.15.52.dev20261212`, `2.0.0rc1`, `v1.36.0-alpha.1`, `0.4.0b2`), as the GitHub API path skips
+  flagged pre-releases, and a bare version is named after the project in its link (`crewai 1.15.51`), so clustering
+  and relevance see what was released (`seo-agent/app/news/feeds.py`). Measured on the live PyPI feeds on 2026-12-15:
+  crewai 40 items to 13 releases, mcp 40 items to 34.
+- The starter list replaces six GitHub API sources with the projects' own feeds: Istio news, Prometheus blog, Argo
+  project blog, and PyPI release feeds for langchain, crewai and mcp; it adds the PyPI feed for litellm. Kubernetes,
+  Terraform, Kong, Grafana and the MCP TypeScript SDK stay on the GitHub API (no verified alternative). Importing
+  starters only adds missing URLs, disabled; nothing already in `news_sources` changes.
+
+No threshold, duplicate rule, provider limit or live setting changed.
+
+### Owner decisions
+
+| # | Decision | Recommendation | Cost |
+| --- | --- | --- | --- |
+| 1 | Enable the new project feeds | Import starter sources (Content sources), enable Istio news, Prometheus blog, Argo blog and the four PyPI feeds, and disable the matching GitHub API sources (istio/istio, prometheus/prometheus, argoproj/argo-cd, langchain-ai/langchain, crewAIInc/crewAI, modelcontextprotocol/python-sdk). | None |
+| 2 | X searches for discovery | Leave `useSpikeTopics` off: 14 topics × 2 requests × 4 runs a day is 112 requests a day, which would use the 500 cap in under 5 days and starve the spike job. If X should feed discovery, set two searches (for example MCP & AI Agents and Kubernetes & EKS) with the X interval at 1440 minutes (120 requests a month) and cut the spike topics to 10 (about 300 a month), which stays under 500. Otherwise switch X discovery off so runs stop reporting it as idle. | X credits |
+| 3 | X trend locations | Leave empty. Location trends are general (sports, politics) and nearly all would be dropped as irrelevant, at one request per location per run. | X credits if set |
+| 4 | DataForSEO seeds | Replace "devops" and "aws updates" with specific seeds for the higher-priority categories, for example "mcp server", "ai agent framework", "kubernetes security" and "llm inference kubernetes" (9 seeds). It is still one request a day, so the cost stays about the same; changing the seeds makes the next run ask again. | DataForSEO credits (unchanged per day) |
+| 5 | Content ideas | Leave as is while editorial is paused for budget; idea generation uses the LLM budget. | LLM budget |
+| 6 | Scheduling cap | Keep 1 per run while editorial is paused; Phase 06 covers scheduling. | None |
+| 7 | Search Console gaps | Keep `gapMinImpressions` at 50. Lowering it to 15 or 20 would turn clusters of a handful of searches into topics; Phase 04 says not to weaken quality thresholds automatically. Revisit when the site's impressions grow. | None |
+| 8 | Switch discovery back on | Needed for any after-numbers (below). | Provider credits as above |
+
+### After-numbers: measurement plan
+
+Not measured: discovery has not run since 14:00 UTC on 2026-12-15, so no run carries #575's ledger. Once the owner
+switches discovery on, compare the first 49 hours with the window above (2026-12-13 13:00 to 2026-12-15 14:00 UTC:
+50 runs, 10 topics created). From each run's ledger and funnel: runs by outcome, topics created and updated, sources
+asked and skipped with reasons, feeds refused by robots.txt and failing, provider cost per source, `unaccounted`
+(expected 0), and Run now skips for restricted providers. Record which owner decisions above were applied before the
+window starts: with none applied the comparison shows the code change alone; with decisions 1 and 4 applied it shows
+the supply change too, and the report must say so.
+
 ## Rollback
 
 Revert the pull request. No migration: the ledger lives in existing JSON columns (`seo_flow_runs.outputs`,

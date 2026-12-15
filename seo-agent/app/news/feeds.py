@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from .text import clean_text
 
@@ -195,10 +196,45 @@ def parse_github_releases(body: str) -> list[RawItem]:
     return out[:MAX_ITEMS_PER_FETCH]
 
 
+# A version followed straight away by a pre-release marker: 1.15.52.dev20261212, 2.0.0rc1, v1.36.0-alpha.1, 0.4.0b2,
+# 3.1-preview. A marker after a space ("1.33 preview features") is ordinary prose and is not matched.
+_PRERELEASE = re.compile(
+    r"(?<![A-Za-z0-9])v?\d+(?:\.\d+)*(?:[.\-_+]?(?:dev|rc|alpha|beta|pre|preview|nightly)(?:[.\-_]?\d+)*\b|(?:a|b)\d+\b)",
+    re.I,
+)
+
+
+def is_prerelease_title(title: str) -> bool:
+    """True when a release title names a development or pre-release version. Release feeds that are not the GitHub
+    API (a package index's per-project feed such as pypi.org/rss/project/<name>/releases.xml) list every upload,
+    nightlies included, and carry no pre-release flag, so the title is the only signal."""
+    return bool(_PRERELEASE.search(title or ""))
+
+
+_BARE_VERSION = re.compile(r"^v?\d+(?:\.\d+)+$")
+
+
+def _named_release(item: RawItem) -> RawItem:
+    """A package index lists a release as its bare version ("1.7.0"), which says nothing about what was released. When
+    the item's link carries the version as a path segment (pypi.org/project/<name>/<version>/), the segment before it
+    is the project: "langchain 1.7.0". Any other title is kept as it is."""
+    title = item.title.strip()
+    if not _BARE_VERSION.match(title):
+        return item
+    segs = [x for x in urlsplit(item.url).path.split("/") if x]
+    for i in range(1, len(segs)):
+        if segs[i] == title and segs[i - 1]:
+            return replace(item, title=f"{segs[i - 1]} {title}"[:300])
+    return item
+
+
 def parse_feed(source_type: str, body: str, url: str) -> list[RawItem]:
     if source_type == "github_releases" and body.lstrip().startswith(("[", "{")):
         return parse_github_releases(body)
-    if source_type in ("rss", "atom", "github_releases"):
+    if source_type == "github_releases":
+        # A release feed in RSS/Atom: skip pre-releases the way the GitHub API path does, and name the project.
+        return [_named_release(i) for i in parse_rss_or_atom(body) if not is_prerelease_title(i.title)]
+    if source_type in ("rss", "atom"):
         return parse_rss_or_atom(body)
     if source_type == "json_api":
         return parse_json(body)

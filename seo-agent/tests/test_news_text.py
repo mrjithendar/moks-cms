@@ -11,7 +11,7 @@ from app.news import feeds, text
 from app.news.config import JobConfig, load_news_settings
 from app.news.cron import Cron, CronError
 from tests.moks_cms import www
-from tests.news_fixtures import FEEDS, K8S_TEXT
+from tests.news_fixtures import FEEDS, K8S_TEXT, rss
 
 
 @pytest.mark.parametrize(
@@ -177,3 +177,33 @@ def test_github_releases_api_skips_drafts_and_prereleases() -> None:
     assert [x.title for x in r] == ["Kubernetes v1.35.0", "hashicorp/terraform v1.14.2"]
     with pytest.raises(feeds.FeedError):
         feeds.parse_feed("github_releases", json.dumps({"message": "API rate limit exceeded"}), "u")
+
+
+def test_release_feed_in_rss_skips_dev_and_pre_releases() -> None:
+    # A package index's per-project release feed (PyPI style): every upload is an item, titles are bare versions and
+    # there is no pre-release flag, so the title decides.
+    body = rss([
+        ("1.15.52.dev20261212", "https://pypi.example.org/project/crewai/1.15.52.dev20261212/", "dev build"),
+        ("1.15.51", "https://pypi.example.org/project/crewai/1.15.51/", "release"),
+        ("1.16.0rc1", "https://pypi.example.org/project/crewai/1.16.0rc1/", "candidate"),
+        ("0.4.0b2", "https://pypi.example.org/project/mcp/0.4.0b2/", "beta"),
+        ("Kubernetes v1.36.0-alpha.1", "https://releases.example.net/kubernetes/v1.36.0-alpha.1", "alpha"),
+        ("Istio 1.32.1", "https://releases.example.net/istio/1.32.1", "patch"),
+    ])
+    r = feeds.parse_feed("github_releases", body, "u")
+    # A bare version is named after the project in its link: "1.15.51" alone would say nothing.
+    assert [x.title for x in r] == ["crewai 1.15.51", "Istio 1.32.1"]
+    # A plain RSS source keeps every item: the filter belongs to release feeds only.
+    assert len(feeds.parse_feed("rss", body, "u")) == 6
+
+
+def test_prerelease_title_check_leaves_prose_alone() -> None:
+    for title in ("1.15.52.dev20261212", "2.0.0rc1", "v1.36.0-alpha.1", "0.4.0b2", "3.1-preview", "v2.0.0-beta.3", "1.0.0-nightly"):
+        assert feeds.is_prerelease_title(title), title
+    for title in ("1.15.51", "Istio 1.32.1", "GKE 1.33 preview features", "Kubernetes 1.35: beta graduations", "Announcing Argo CD v3.2", "AWS re:Invent recap", ""):
+        assert not feeds.is_prerelease_title(title), title
+
+
+def test_bare_version_keeps_its_title_when_the_link_does_not_name_the_project() -> None:
+    body = rss([("2.3.0", "https://example.org/releases?id=7", "notes")])
+    assert [x.title for x in feeds.parse_feed("github_releases", body, "u")] == ["2.3.0"]
