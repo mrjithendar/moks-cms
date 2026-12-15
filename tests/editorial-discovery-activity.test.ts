@@ -1,0 +1,139 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDbForTests, type Db } from "@/db";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+
+const policy = await import("@/lib/editorial/discovery-activity-policy");
+const funnelPolicy = await import("@/lib/editorial/discovery-funnel-policy");
+const discovery = await import("@/lib/editorial/discovery");
+const { discoveryActivity } = await import("@/lib/editorial/discovery-activity");
+
+type Execution = import("@/lib/editorial/discovery-activity-policy").Execution;
+const NOW = new Date("2027-06-15T04:30:00Z");
+const outcomes = (over: Partial<Record<import("@/lib/editorial/discovery-funnel-policy").OutcomeBucket, number>> = {}) => ({ ...funnelPolicy.outcomeCounts([]), ...over });
+const exec = (over: Partial<Execution> = {}): Execution => ({
+  runId: "r",
+  at: NOW.toISOString(),
+  finishedAt: null,
+  runStatus: "succeeded",
+  outcome: "topics_found",
+  syncStatus: "succeeded",
+  trigger: "cron",
+  actor: null,
+  error: null,
+  sources: {},
+  notes: {},
+  funnel: null,
+  outcomes: outcomes(),
+  pendingValidation: 0,
+  validWaiting: 0,
+  ...over,
+});
+const funnel = (over: Record<string, number> = {}) => funnelPolicy.discoveryFunnelSchema.parse(over);
+
+describe("discovery activity (pure, Phase 5)", () => {
+  it("reads the period from the query: presets, a custom range of whole UTC days, and the last 7 days otherwise", () => {
+    expect(policy.parseActivityPeriod({ period: "24h" }, NOW)).toMatchObject({ key: "24h", to: NOW, from: new Date("2027-06-14T04:30:00Z") });
+    expect(policy.parseActivityPeriod({}, NOW)).toMatchObject({ key: "7d", from: new Date("2027-06-08T04:30:00Z") });
+    expect(policy.parseActivityPeriod({ period: "nonsense" }, NOW).key).toBe("7d");
+    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-01", to: "2027-06-03" }, NOW)).toMatchObject({ key: "custom", from: new Date("2027-06-01T00:00:00Z"), to: new Date("2027-06-04T00:00:00Z"), label: "2027-06-01 to 2027-06-03 (UTC)" });
+    // swapped days, an open end (today, up to now), a bad date and a range longer than the limit
+    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-03", to: "2027-06-01" }, NOW).from).toEqual(new Date("2027-06-01T00:00:00Z"));
+    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-15" }, NOW)).toMatchObject({ from: new Date("2027-06-15T00:00:00Z"), to: NOW });
+    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-13-45" }, NOW).key).toBe("7d");
+    const long = policy.parseActivityPeriod({ period: "custom", from: "2026-01-01", to: "2027-06-01" }, NOW);
+    expect(long.to.getTime() - long.from.getTime()).toBe(policy.MAX_CUSTOM_DAYS * 86_400_000);
+  });
+
+  it("counts a run as failed, skipped, running or successful from its own record", () => {
+    expect(policy.kindOf(exec())).toBe("succeeded");
+    expect(policy.kindOf(exec({ syncStatus: "partial" }))).toBe("succeeded");
+    expect(policy.kindOf(exec({ runStatus: "failed" }))).toBe("failed");
+    expect(policy.kindOf(exec({ syncStatus: "failed" }))).toBe("failed");
+    expect(policy.kindOf(exec({ outcome: "nothing_due", syncStatus: null }))).toBe("skipped");
+    expect(policy.kindOf(exec({ outcome: "disabled", syncStatus: null }))).toBe("skipped");
+    expect(policy.kindOf(exec({ runStatus: "running", outcome: null, syncStatus: null }))).toBe("running");
+    expect(policy.kindOf(exec({ runStatus: "cancelled" }))).toBe("cancelled");
+  });
+
+  it("explains every run that added nothing, and what became of the topics of one that added some", () => {
+    expect(policy.explainRun(exec({ outcome: "disabled", syncStatus: null }))).toMatch(/switched off/);
+    expect(policy.explainRun(exec({ outcome: "nothing_due", syncStatus: null, notes: { x: "Not due until 2027-06-15 06:00 UTC (its interval in Topic discovery).", dataforseo: "No interval set." } }))).toBe(
+      "No source was due, so none was asked. X: Not due until 2027-06-15 06:00 UTC (its interval in Topic discovery). DataForSEO: No interval set.",
+    );
+    expect(policy.explainRun(exec({ funnel: funnel(), sources: { x: { status: "empty", found: 0, note: "No searches are set." }, dataforseo: { status: "failed", found: 0, error: "no credits" } } }))).toBe(
+      "The sources asked returned no candidates: X returned nothing (No searches are set.); DataForSEO failed (no credits).",
+    );
+    expect(policy.explainRun(exec({ funnel: funnel({ raw: 7, seenBefore: 5, exactDuplicates: 2 }) }))).toBe("No new topic: all 7 candidates were dropped (5 seen before, 2 exact duplicates).");
+    expect(policy.explainRun(exec({ funnel: funnel({ raw: 10, created: 3, seenBefore: 7 }), outcomes: outcomes({ scheduled: 1, valid_backlog: 1, irrelevant: 1 }) }))).toBe("Added 3 new topics of 10 candidates. Now: 1 on the calendar, 1 valid and waiting for a date, 1 turned down.");
+    expect(policy.explainRun(exec({ runStatus: "failed", syncStatus: "failed", error: "PoolTimeout" }))).toBe("Failed: PoolTimeout");
+    expect(policy.explainRun(exec({ funnel: null, sources: { news: { status: "succeeded", found: 4 } } }))).toMatch(/before the funnel was recorded/);
+  });
+
+  it("gives per-run counts and the period's totals from recorded numbers only", () => {
+    const e = exec({ funnel: funnel({ raw: 10, unusable: 1, exactDuplicates: 1, semanticDuplicates: 1, seenBefore: 2, alreadyCovered: 2, created: 3 }), outcomes: outcomes({ scheduled: 1, irrelevant: 1, failed_validation: 1 }) });
+    expect(policy.runCounts(e)).toEqual({ received: 10, accepted: 3, merged: 4, rejected: 5, scheduled: 1 });
+    expect(policy.runCounts(exec())).toMatchObject({ received: null, accepted: null, merged: null });
+    const s = policy.summarize([e, exec({ outcome: "nothing_due", syncStatus: null }), exec({ runStatus: "failed" }), exec({ syncStatus: "partial" })], 4, 9);
+    expect(s).toMatchObject({ executions: 4, succeeded: 2, partial: 1, failed: 1, skipped: 1, raw: 10, created: 3, exactDuplicates: 1, semanticDuplicates: 1, alreadyCovered: 2, irrelevant: 1, invalid: 1, valid: 1, onCalendar: 1, scheduledInPeriod: 4, backlogNow: 9 });
+  });
+
+  it("says when a source is next due: now, the earliest time, or never when discovery is off", () => {
+    const st = (source: string, due: boolean, nextDueAt: string | null) => ({ source, due, nextDueAt, reason: null });
+    expect(policy.nextEligible(true, [st("x", false, "2027-06-15T06:00:00.000Z"), st("news", true, null)])).toEqual({ at: null, dueNow: true, sources: ["news"] });
+    expect(policy.nextEligible(true, [st("x", false, "2027-06-15T06:00:00.000Z"), st("news", false, "2027-06-15T05:00:00.000Z"), st("dataforseo", false, null)])).toEqual({ at: "2027-06-15T05:00:00.000Z", dueNow: false, sources: ["news"] });
+    expect(policy.nextEligible(true, [st("dataforseo", false, null)])).toEqual({ at: null, dueNow: false, sources: [] });
+    expect(policy.nextEligible(false, [st("news", true, null)]).dueNow).toBe(false);
+  });
+});
+
+describe("discovery activity (records)", () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await freshDb();
+  });
+  afterEach(() => setDbForTests(undefined));
+
+  const flowRun = async (at: string, status: string, outcome: string | null, result: Record<string, unknown>, error: string | null = null, flow = "find_content_topics_flow") => {
+    const id = randomUUID();
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, inputs, outputs, error, started_at, finished_at, triggered_by)
+      values (${id}::uuid, ${flow}, 'site', ${status}, '{}'::jsonb, ${JSON.stringify({ outcome, result })}::jsonb, ${error}, ${at}::timestamptz, ${at}::timestamptz, 'cron')`);
+    return id;
+  };
+
+  it("lists every run of the period with its reason, including runs with nothing due that leave no sync record", async () => {
+    const idle = await flowRun("2027-06-15T03:00:00Z", "succeeded", "nothing_due", { topics: 0, sources: {}, notes: { x: "Not due until 2027-06-15 06:00 UTC (its interval in Topic discovery)." }, valid_waiting: 2 });
+    const found = await flowRun("2027-06-15T02:00:00Z", "succeeded", "topics_found", { topics: 3, created: 2, pending_validation: 2 });
+    const broke = await flowRun("2027-06-15T01:00:00Z", "failed", null, {}, "PoolTimeout: couldn't get a connection after 30.00 sec");
+    await flowRun("2027-06-01T01:00:00Z", "succeeded", "nothing_due", {}); // outside the period
+    await flowRun("2027-06-15T03:05:00Z", "succeeded", "scheduled", { scheduled: 2 }, null, "schedule_topic_flow");
+    await discovery.discoveryFinish(
+      { runId: found, status: "succeeded", topics: 3, created: 2, updated: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, seenBefore: 1, created: 2 } },
+      new Date("2027-06-15T02:00:10Z"),
+    );
+    const saved = await discovery.saveCandidates({ runId: found, candidates: [{ title: "Kubernetes 1.36 deprecates in-tree volume plugins", sources: [{ kind: "news", ref: "c1" }], signals: {} }, { title: "Terraform state locking with DynamoDB", sources: [{ kind: "news", ref: "c2" }], signals: {} }] });
+    await db.execute(sql`update seo_topic_candidates set validation_status = 'valid' where id = ${saved.createdIds[0]!}`);
+
+    const a = await discoveryActivity({ from: new Date("2027-06-14T04:30:00Z"), to: NOW, now: NOW }, db);
+    expect(a.executions.map((e) => e.runId)).toEqual([idle, found, broke]);
+    const [i, f, b] = a.executions;
+    expect(i).toMatchObject({ kind: "skipped", validWaiting: 2, nextRunAt: null, notes: { x: expect.stringMatching(/Not due/) } });
+    expect(i!.explanation).toMatch(/^No source was due/);
+    expect(f).toMatchObject({ kind: "succeeded", pendingValidation: 2, nextRunAt: i!.at, counts: { received: 3, accepted: 2, merged: 1, scheduled: 0 }, sources: { news: { status: "succeeded", found: 3 } } });
+    expect(f!.explanation).toBe("Added 2 new topics of 3 candidates. Now: 1 valid and waiting for a date, 1 not validated yet.");
+    expect(b).toMatchObject({ kind: "failed", error: expect.stringMatching(/PoolTimeout/) });
+    expect(a.totals).toMatchObject({ executions: 3, succeeded: 1, failed: 1, skipped: 1, raw: 3, created: 2, valid: 1, scheduledInPeriod: 2, backlogNow: 1 });
+    expect(a.next).toMatchObject({ enabled: false, at: null, dueNow: false }); // discovery is off by default
+  });
+
+  it("lists a sync record whose run is not in the flow runs table from the record alone", async () => {
+    await db.execute(sql`insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, correlation_id, detail)
+      values ('editorial_discovery', 'schedule', 'partial', '2027-06-15T02:00:00Z', '2027-06-15T02:00:00Z', 0, 0, 'legacy-1', ${JSON.stringify({ sources: { x: { status: "failed", found: 0, error: "x_quota" } } })}::jsonb)`);
+    const a = await discoveryActivity({ from: new Date("2027-06-14T04:30:00Z"), to: NOW, now: NOW }, db);
+    expect(a.executions).toHaveLength(1);
+    expect(a.executions[0]).toMatchObject({ runId: "legacy-1", kind: "succeeded", syncStatus: "partial", sources: { x: { status: "failed", error: "x_quota" } } });
+  });
+});

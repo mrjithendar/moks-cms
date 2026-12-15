@@ -652,8 +652,11 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
       values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
         ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}) })}::jsonb)`);
   }
-  const { pendingValidation } = await import("./topic-flows");
-  return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: await pendingValidation(db, now) };
+  const { pendingValidation, scheduleWaiting } = await import("./topic-flows");
+  const pending = await pendingValidation(db, now);
+  // Phase 5: with nothing to validate, valid topics still waiting for a date start schedule_topic_flow after this run.
+  const validWaiting = pending > 0 ? 0 : await scheduleWaiting(db, now);
+  return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: pending, validWaiting };
 }
 
 const dfsBody = z.object({ runId: z.string().min(1).max(100) });

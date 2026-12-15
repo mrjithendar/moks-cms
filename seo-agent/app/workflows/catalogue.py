@@ -97,6 +97,16 @@ def schedule_after_validation(run: Mapping[str, Any]) -> dict[str, Any] | None:
     return {} if int(_result(run).get("valid_waiting") or 0) > 0 else None
 
 
+def schedule_after_discovery(run: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Scheduling also starts after a discovery run that left nothing to validate but valid topics waiting for a date
+    (Phase 5): the valid backlog is reconsidered every hour, not only after a validation run. The web app reports none
+    while a schedule run holds claims, and the engine keeps one run per flow, so runs never pile up."""
+    res = _result(run)
+    if int(res.get("pending_validation") or 0) > 0:
+        return None
+    return {} if int(res.get("valid_waiting") or 0) > 0 else None
+
+
 EDITORIAL_TOPIC_FLOWS: tuple[WorkflowDefinition, ...] = (
     WorkflowDefinition(
         "find_content_topics_flow",
@@ -113,7 +123,10 @@ EDITORIAL_TOPIC_FLOWS: tuple[WorkflowDefinition, ...] = (
         description="Deterministic ranking; at most five valid topics claimed and given calendar dates. No model, no moks-rag.",
         retry=RetryPolicy(retryable=True),
         credentials=frozenset(),
-        after=(EventTrigger(on="validate_calendar_topic_flow", when=frozenset({"succeeded"}), inputs=schedule_after_validation),),
+        after=(
+            EventTrigger(on="validate_calendar_topic_flow", when=frozenset({"succeeded"}), inputs=schedule_after_validation),
+            EventTrigger(on="find_content_topics_flow", when=frozenset({"succeeded"}), inputs=schedule_after_discovery),
+        ),
     ),
 )
 

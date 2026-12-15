@@ -76,7 +76,7 @@ export function topicOf(r: TopicRow): FunnelTopic {
 }
 
 /** The new topics these runs made (not the ones discovery itself kept as invalid: those are in alreadyCovered). */
-async function runTopics(db: Db, runIds: string[]): Promise<Map<string, FunnelTopic[]>> {
+export async function runTopics(db: Db, runIds: string[]): Promise<Map<string, FunnelTopic[]>> {
   const out = new Map<string, FunnelTopic[]>();
   if (!runIds.length) return out;
   const rows = rowsOf<TopicRow>(

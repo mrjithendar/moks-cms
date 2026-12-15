@@ -569,6 +569,23 @@ function schedulable(now: Date) {
   return sql`t.status = 'new' and t.validation_status = 'valid' and t.calendar_id is null and (t.schedule_claimed_by is null or t.schedule_claimed_at < ${lease}::timestamptz)`;
 }
 
+/**
+ * How many valid topics wait for a calendar date, for the event trigger after find_content_topics_flow (Phase 5): every
+ * hourly discovery run reconsiders the valid backlog, even when it found nothing new and nothing went to validation, so
+ * a waiting topic never sits until the next validation run. 0 while a schedule run holds live claims (that run takes
+ * them; no second run piles up behind it) and 0 when topics wait for validation (scheduling follows that run instead).
+ */
+export async function scheduleWaiting(db?: Db, now = new Date()): Promise<number> {
+  db ??= await getDb();
+  const lease = new Date(now.getTime() - SCHEDULE_LEASE_MINUTES * 60_000).toISOString();
+  const [r] = rowsOf<{ n: number; busy: boolean }>(
+    await db.execute(sql`
+      select (select count(*)::int from seo_topic_candidates t where ${schedulable(now)}) as n,
+        exists (select 1 from seo_topic_candidates where status = 'new' and calendar_id is null and schedule_claimed_by is not null and schedule_claimed_at >= ${lease}::timestamptz) as busy`),
+  );
+  return r?.busy ? 0 : Number(r?.n ?? 0);
+}
+
 const candidatesBody = z.object({ runId: z.string().min(1).max(100), candidateIds: z.array(z.string().uuid()).max(20).default([]) });
 
 /**
