@@ -64,7 +64,7 @@ function Execution({ e, tz }: { e: ActivityExecution; tz: string }) {
               {e.finishedAt ? ` to ${when(e.finishedAt, tz)}` : ""}
             </dd>
             <dt className="text-fg-subtle">Run ID</dt>
-            <dd className="text-fg [overflow-wrap:anywhere]">{e.runId ? <Link className="underline" href={`/admin/crewai/runs/${e.runId}`}>{e.runId}</Link> : "not recorded"}</dd>
+            <dd className="text-fg [overflow-wrap:anywhere]">{e.runId ? <Link prefetch={false} className="underline" href={`/admin/crewai/runs/${e.runId}`}>{e.runId}</Link> : "not recorded"}</dd>
             <dt className="text-fg-subtle">Source</dt>
             <dd className="text-fg">
               {TRIGGER_WORDS[e.trigger] ?? e.trigger}
@@ -170,7 +170,7 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
         {(Object.keys(ACTIVITY_PERIODS) as ActivityPeriodKey[])
           .filter((k) => k !== "custom")
           .map((k) => (
-            <Link key={k} href={hrefWith(basePath, query, { [ACTIVITY_QUERY.period]: k, [ACTIVITY_QUERY.from]: null, [ACTIVITY_QUERY.to]: null })} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
+            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { [ACTIVITY_QUERY.period]: k, [ACTIVITY_QUERY.from]: null, [ACTIVITY_QUERY.to]: null })} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
               {ACTIVITY_PERIODS[k]}
             </Link>
           ))}

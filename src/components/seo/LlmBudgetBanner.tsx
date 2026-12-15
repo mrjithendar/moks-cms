@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getLlmStatus, type AgentLlmStatus } from "@/lib/seo-agent/client";
+import type { AgentLlmStatus } from "@/lib/seo-agent/client";
+import { cachedLlmStatus } from "@/lib/seo-agent/llm-status-cache";
 
 type Spend = { spend_usd: number | null; max_budget_usd: number | null };
 const usedUp = (b: Spend | null | undefined) => Boolean(b && typeof b.max_budget_usd === "number" && b.max_budget_usd > 0 && typeof b.spend_usd === "number" && b.spend_usd >= b.max_budget_usd);
@@ -14,12 +15,14 @@ export function budgetStop(status: Pick<AgentLlmStatus, "team" | "keys"> | null)
 
 /**
  * Banner on every search/analytics admin page while a LiteLLM budget of the site is used up (D-110: budgets are
- * LiteLLM's). Read through the SEO agent's GET /llm-status; never slows or breaks the page.
+ * LiteLLM's). Read through the SEO agent's GET /llm-status; never slows or breaks the page: the answer is kept
+ * for a minute per process (lib/seo-agent/llm-status-cache.ts) and the layout streams the banner in its own Suspense
+ * boundary, so the page never waits for it.
  */
 export async function LlmBudgetBanner() {
   let stop: ReturnType<typeof budgetStop> = null;
   try {
-    stop = budgetStop(await Promise.race([getLlmStatus().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 1500))]));
+    stop = budgetStop(await cachedLlmStatus());
   } catch {
     stop = null;
   }

@@ -134,7 +134,7 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                   {trash ? (
                     <span className="font-medium text-fg">{r.title}</span>
                   ) : (
-                    <Link href={`/admin/posts/${r.id}`} className="flex items-start gap-3 font-medium leading-snug text-fg hover:underline">
+                    <Link prefetch={false} href={`/admin/posts/${r.id}`} className="flex items-start gap-3 font-medium leading-snug text-fg hover:underline">
                       {r.cover ? (
                         // eslint-disable-next-line @next/next/no-img-element -- admin thumbnail
                         <img src={r.cover} alt="" loading="lazy" className="h-10 w-16 shrink-0 rounded-md bg-slate-100 object-cover dark:bg-white/5" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
@@ -153,7 +153,7 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                       </>
                     ) : (
                       <>
-                        <Link href={`/admin/posts/${r.id}`} className="font-semibold underline">Edit</Link>
+                        <Link prefetch={false} href={`/admin/posts/${r.id}`} className="font-semibold underline">Edit</Link>
                         {r.status === "published" ? (
                           <a href={`/${r.collection}/${r.slug}`} target="_blank" rel="noopener" className="font-semibold underline">View ↗</a>
                         ) : (
