@@ -91,8 +91,8 @@ describe("Needs attention (D-212)", () => {
   });
 });
 
-describe("the top of Editorial → Calendar (D-212)", () => {
-  it("shows the automation overview, what needs attention, this week and the quick actions above the unchanged calendar", async () => {
+describe("the top of Editorial → Calendar (D-306)", () => {
+  it("draws the header actions, the counts as one line of filter links, Needs Attention, the planner and the list, in that order", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
@@ -105,44 +105,46 @@ describe("the top of Editorial → Calendar (D-212)", () => {
     const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
     const at = (s: string) => html.indexOf(s);
 
-    // Overview: every number opens the list it counts; the 7-day window is the default.
-    expect(html).toContain('id="overview-h"');
-    expect(html).toContain('href="/admin/calendar/topics?status=all"');
-    expect(html).toContain('href="/admin/calendar/topics?status=scheduled"');
-    expect(html).toContain('href="/admin/calendar?phase=published"');
-    expect(html).toMatch(/aria-current="true"[^>]*>last 7 days/);
-    expect(html).toContain("Publishing policy: not chosen");
+    expect(html).toContain("Editorial Calendar");
+    expect(html).toContain("Manage content from discovery to publication.");
+    expect(html).toContain(">Add Topic<");
+    expect(html).toContain("Run Automation");
+    expect(html).toContain(">Editorial Settings<");
 
-    // Needs attention: the old banners' facts, one row each.
+    // The counts: links that filter the list, one line, no cards.
+    const line = html.slice(at('aria-label="Filter by status"'), at('id="attention-h"'));
+    for (const label of ["New Topics", "Validated", "In Progress", "Awaiting Review", "Scheduled", "Published", "Failed"]) expect(line).toContain(label);
+    expect(line).toContain('href="/admin/calendar?status=failed"');
+    expect(line).toMatch(/data-count="failed"[^>]*>Failed <span[^>]*>1</);
+
+    // Needs attention: one row per kind, linking to the list's own filters.
     expect(html).toContain('data-attention="policy"');
     expect(html).toContain('data-attention="failed"');
     expect(html).toContain('data-attention="past"');
     expect(html).toContain("1 item is past its date and not scheduled");
 
-    // This week: the next dated item (not the late one), and where the dates live.
-    const week = html.slice(at('id="week-h"'), at('aria-label="Quick actions"'));
-    expect(week).toContain("A dated article about etcd backups");
-    expect(week).toContain(`#item-${soon}`);
-    expect(week).not.toContain("A late article about CSI drivers");
-    expect(week).toContain("1 overdue");
-    expect(week).toContain("No calendar is connected");
+    // The planner holds the dated item of this week; the late one is in an earlier week.
+    const planner = html.slice(at('id="planner"'), at('id="list-h"'));
+    expect(planner).toContain("A dated article about etcd backups");
+    expect(planner).toContain(`open=c%3A${soon}`);
+    expect(planner).toContain("No calendar is connected");
 
-    // Quick actions, then the calendar as before (filters, items, Add an item).
-    expect(html).toContain("Run discovery");
-    expect(html).toContain("Run scheduling");
-    expect(html).toContain('href="#add-item-h"');
-    expect(html).toContain('id="add-item-h"');
-    expect(at('id="overview-h"')).toBeLessThan(at('id="attention-h"'));
-    expect(at('id="attention-h"')).toBeLessThan(at('id="week-h"'));
-    expect(at('id="week-h"')).toBeLessThan(at('aria-label="Filter the calendar"'));
-    expect(html).toContain("A dated article about etcd backups");
+    expect(at('aria-label="Filter by status"')).toBeLessThan(at('id="attention-h"'));
+    expect(at('id="attention-h"')).toBeLessThan(at('id="planner"'));
+    expect(at('id="planner"')).toBeLessThan(at('aria-label="Filter the list"'));
+    expect(html).toContain('id="add-item"');
   });
 
-  it("keeps the chosen window across the filters", async () => {
+  it("opens a row's details from the address, with its workflow stages, and keeps the filters in every link", async () => {
+    const broken = (await cal.createItemWithMeta({ title: "An article whose cover failed" }, { source: "manual" }))!;
+    await pipeline.moveTo(broken, "article_drafted", { actor: "test" });
+    await pipeline.moveTo(broken, "image_generation_failed", { actor: "test", note: "the image model refused" });
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ days: "30" }) }));
-    expect(html).toMatch(/aria-current="true"[^>]*>last 30 days/);
-    expect(html).toContain('<input type="hidden" name="days" value="30"/>');
-    expect(html).toContain('href="?phase=all&amp;draft=ready&amp;days=30"');
+    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "failed", open: `c:${broken}` }) }));
+    expect(html).toContain("Workflow stages (");
+    expect(html).toContain("Article Writing");
+    expect(html).toContain("the image model refused");
+    // Closing keeps the filter.
+    expect(html).toContain(`href="/admin/calendar?status=failed#row-c-${broken}"`);
   });
 });

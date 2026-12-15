@@ -1,0 +1,322 @@
+import { sql } from "drizzle-orm";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { getDb } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { PILL_TONES } from "@/components/admin/ui";
+import { TopicItem } from "@/components/editorial/TopicItem";
+import { CalendarActions, type LinkablePostOption } from "@/components/seo/CalendarActions";
+import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
+import { fmtInt } from "@/components/seo/ui";
+import { getCategories } from "@/lib/categories";
+import { getItem, listLinkablePosts, type CalendarItem } from "@/lib/seo-intel/calendar";
+import { findSimilarTitles } from "@/lib/seo-intel/editorial";
+import { FAILED_STATES, type PipelineState } from "@/lib/editorial/pipeline";
+import { readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
+import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
+
+/**
+ * Calendar → a row's details (D-306), loaded only for the row a person opened (`?open=`): its workflow stages from the
+ * recorded flow runs and pipeline states (stages with no record are left out), then the sections that have something to
+ * show. Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval, quality
+ * and concurrency checks stay where they were.
+ */
+
+const fmt = (iso: string | null, tz: string) =>
+  iso ? new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+
+const duration = (ms: number | null) => {
+  if (ms === null) return "";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 120) return `${m} min`;
+  return `${Math.round(m / 60)} h`;
+};
+
+const STAGE_TONE: Record<StageSummary["status"], keyof typeof PILL_TONES> = {
+  running: "info",
+  queued: "neutral",
+  succeeded: "success",
+  done: "success",
+  failed: "danger",
+  cancelled: "neutral",
+};
+const STAGE_STATUS: Record<StageSummary["status"], string> = {
+  running: "Running",
+  queued: "Queued",
+  succeeded: "Succeeded",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+function Part({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details open={open} className="group rounded-lg border border-line bg-surface">
+      <summary className="cursor-pointer list-none px-3 py-2 text-sm font-semibold text-fg marker:hidden">
+        <span className="mr-1 inline-block transition-transform group-open:rotate-90" aria-hidden>
+          ›
+        </span>
+        {title}
+      </summary>
+      <div className="border-t border-line px-3 py-3 text-sm text-fg-muted">{children}</div>
+    </details>
+  );
+}
+
+function Stages({ stages, tz }: { stages: StageSummary[]; tz: string }) {
+  if (!stages.length) return <p>No workflow has run for this item yet.</p>;
+  return (
+    <ol className="space-y-2">
+      {stages.map((s) => {
+        const run = s.runs[0];
+        const failure = s.status === "failed" ? (run?.error ?? s.events.find((e) => /_failed$/.test(e.state))?.note ?? null) : null;
+        return (
+          <li key={s.id} className="rounded-md border border-line px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-fg">{s.label}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[STAGE_TONE[s.status]]}`}>{STAGE_STATUS[s.status]}</span>
+            </div>
+            <p className="mt-1 text-xs text-fg-subtle [overflow-wrap:anywhere]">
+              {[
+                s.startedAt && `started ${fmt(s.startedAt, tz)}`,
+                s.completedAt && `finished ${fmt(s.completedAt, tz)}`,
+                s.durationMs !== null && `took ${duration(s.durationMs)}`,
+                run && `flow ${run.flow}`,
+                run && run.maxAttempts > 1 && `attempt ${run.attempt} of ${run.maxAttempts}`,
+                run?.step && s.status === "running" && `now: ${run.step}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {failure && <p className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">{failure}</p>}
+            {run && (
+              <p className="mt-1 text-xs">
+                <Link className="link" href={`/admin/crewai/runs/${run.runId}`}>
+                  Run {run.runId.slice(0, 8)}: logs and steps
+                </Link>
+                {s.runs.length > 1 && <span className="text-fg-subtle"> · {s.runs.length - 1} earlier run(s)</span>}
+              </p>
+            )}
+            {!run && s.events[0]?.note && <p className="mt-1 text-xs text-fg-subtle [overflow-wrap:anywhere]">{s.events[0].note}</p>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** An entry planned from a ranked topic (D-151): why it was chosen, its keywords, opportunity and research sources. */
+function TopicBrief({ brief }: { brief: Record<string, unknown> }) {
+  const topic = brief.topic as { score?: number | null; method?: string | null; explanation?: string | null; planned?: string } | undefined;
+  const secondary = Array.isArray(brief.secondaryKeywords) ? (brief.secondaryKeywords as string[]) : [];
+  const sources = Array.isArray(brief.sources) ? (brief.sources as { title?: string; url: string }[]) : [];
+  if (!topic && !sources.length && typeof brief.seoOpportunity !== "string") return null;
+  return (
+    <div className="space-y-1">
+      {topic && (
+        <p className="font-medium text-fg">
+          From topic discovery{typeof topic.score === "number" ? `: score ${Math.round(topic.score * 100)}%` : ""}
+          {topic.method && topic.method !== "weights" ? ` (${topic.method})` : ""}
+          {topic.planned === "fallback" ? " · planned without the planning crew" : ""}
+        </p>
+      )}
+      {topic?.explanation && <p>{topic.explanation}</p>}
+      {secondary.length > 0 && <p>Secondary keywords: {secondary.join(", ")}</p>}
+      {typeof brief.seoOpportunity === "string" && brief.seoOpportunity && <p>Opportunity: {brief.seoOpportunity}</p>}
+      {sources.length > 0 && (
+        <p>
+          Sources:{" "}
+          {sources.slice(0, 8).map((src, i) => {
+            let host = src.url;
+            try {
+              host = new URL(src.url).hostname;
+            } catch {
+              /* keep the address */
+            }
+            return (
+              <span key={src.url}>
+                {i ? ", " : ""}
+                <a className="link" href={src.url} target="_blank" rel="noopener noreferrer">
+                  {src.title || host}
+                </a>
+              </span>
+            );
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Why a dated item's post is not scheduled yet (the stored note, or what its draft state means). */
+function pendingNote(i: CalendarItem): string | null {
+  if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
+  if (i.draft === "ready" && i.scheduleNote) return i.overdue ? `Its date (${i.targetDate}) has passed. ${i.scheduleNote}` : i.scheduleNote;
+  const why: Record<string, string> = {
+    none: "Planned for this date, but there is no draft yet. Generate it.",
+    outline: "Planned for this date, but the draft is only an outline. Generate it.",
+    writing: "Planned for this date. The SEO agent is writing the draft; its cover image follows.",
+    failed: "Planned for this date, but the draft failed. Generate it again or regenerate with comments.",
+    ready: i.pipelineNote ?? "Planned for this date. Review it, regenerate with comments if needed, or press Schedule to publish it then.",
+  };
+  const note = why[i.draft] ?? null;
+  return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date, or delete the item. ${note}` : note;
+}
+
+type Option = { slug: string; label: string };
+type CalendarData = { item: CalendarItem; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+
+function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; today: string }) {
+  const { item, categories, owners, linkablePosts, published } = data;
+  const brief = item.brief as CalendarBrief & { internalLinks?: { title: string; path: string }[]; reviewComments?: { text: string; at?: string; by?: string }[] };
+  const keyword = typeof brief.primaryKeyword === "string" ? brief.primaryKeyword.trim() : "";
+  const similar = item.phase === "published" ? [] : findSimilarTitles(item.title, published.filter((p) => p.id !== item.postId));
+  const blocking = item.flagDetails.filter((f) => f.severity === "error");
+  const failed = FAILED_STATES.has(item.pipelineState as PipelineState);
+  const note = pendingNote(item);
+  const research = <TopicBrief brief={item.brief} />;
+  return (
+    <>
+      {note && <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">{note}</p>}
+      {failed && (item.pipelineNote || item.agentFailure || item.lastPublishError) && (
+        <p className="text-sm text-danger [overflow-wrap:anywhere]">Last failure: {item.agentFailure ?? item.pipelineNote ?? item.lastPublishError}</p>
+      )}
+      <CalendarActions
+        item={{
+          id: item.id,
+          fromGit: item.source === "git",
+          draft: item.draft,
+          postId: item.postId,
+          postPath: item.postPath,
+          targetDate: item.targetDate,
+          targetTime: item.targetTime,
+          agentRunStep: item.agentRunStep,
+          agentStartedAt: item.agentStartedAt,
+          reviewComments: Array.isArray(brief.reviewComments) ? brief.reviewComments : [],
+        }}
+        linkablePosts={linkablePosts}
+        today={today}
+      />
+      <Part title="Brief and SEO">
+        <CalendarItemFields
+          id={item.id}
+          title={item.title}
+          cluster={item.cluster}
+          category={item.category}
+          ownerId={item.ownerId}
+          owners={owners}
+          categories={categories}
+          brief={brief}
+          published={item.phase === "published"}
+        />
+        {keyword && (
+          <p className="mt-3">
+            Target keyword: <Link className="link" href={`/admin/keywords?q=${encodeURIComponent(keyword)}`}>{keyword}</Link> (how it does in search, in Keywords)
+          </p>
+        )}
+        {brief.internalLinks?.length ? <p className="mt-2">Link to: {brief.internalLinks.map((l) => l.title).join("; ")}</p> : null}
+        {similar.length > 0 && (
+          <p className="mt-2 text-warning-strong">
+            Possible overlap with published article(s):{" "}
+            {similar.map((p, i) => (
+              <span key={p.id}>
+                {i > 0 && ", "}
+                {p.path ? (
+                  <Link className="underline" href={p.path} target="_blank" rel="noopener">
+                    {p.title}
+                  </Link>
+                ) : (
+                  p.title
+                )}
+              </span>
+            ))}
+            . Differentiate the angle or update the existing article instead.
+          </p>
+        )}
+      </Part>
+      {(item.brief.topic || Array.isArray(item.brief.sources)) && <Part title="Research">{research}</Part>}
+      {(item.flagErrors > 0 || item.flagWarnings > 0) && item.draft !== "published" && (
+        <Part title={`Quality: ${item.flagErrors} error(s), ${item.flagWarnings} warning(s)`} open={item.flagErrors > 0}>
+          <p>Fact-check notes from the SEO agent.</p>
+          {blocking.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-danger">
+              {blocking.slice(0, 5).map((f, i) => (
+                <li key={i}>{f.message}</li>
+              ))}
+              {blocking.length > 5 && <li>+{blocking.length - 5} more error(s) in the post editor</li>}
+            </ul>
+          )}
+        </Part>
+      )}
+      {item.postId && (
+        <Part title={item.phase === "published" ? "Publication and performance" : "Publication"}>
+          <p>
+            Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus})
+            {item.postScheduledFor && <> · publishes {fmt(item.postScheduledFor, tz)}</>}
+            {item.postPath && item.phase === "published" && (
+              <>
+                {" · "}
+                <Link className="link" href={item.postPath} target="_blank" rel="noopener">
+                  View
+                </Link>
+              </>
+            )}
+          </p>
+          {item.phase === "published" && (
+            <p className="mt-1">
+              Clicks since publish (Search Console): {fmtInt(item.clicksSincePublish)}
+              {item.ga4Engaged28d !== null && <> · engaged sessions (GA4 28d): {fmtInt(item.ga4Engaged28d)}</>}
+            </p>
+          )}
+        </Part>
+      )}
+    </>
+  );
+}
+
+export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[] };
+
+/** What one open row's details need: two queries for its runs and events, then its item or topic (only for that row). */
+export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetailsData> {
+  const db = await getDb();
+  const [records, item, topic, categories] = await Promise.all([
+    rowDetailRecords({ calendarId: row.calendarId, topicId: row.topicId }, db),
+    row.calendarId ? getItem(row.calendarId) : Promise.resolve(undefined),
+    row.topicId ? readTopics({ ids: [row.topicId] }, db).then((r) => r.rows[0] ?? null) : Promise.resolve(null),
+    getCategories().then((cs) => cs.map((c) => ({ slug: c.slug, label: c.label }))),
+  ]);
+  let calendar: CalendarData | null = null;
+  if (item) {
+    const [owners, linkablePosts, published] = await Promise.all([
+      db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
+      listLinkablePosts() as Promise<LinkablePostOption[]>,
+      item.phase === "published"
+        ? Promise.resolve([] as CalendarData["published"])
+        : db
+            .execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`)
+            .then((r) => rowsOf<CalendarData["published"][number]>(r)),
+    ]);
+    calendar = { item, categories, owners, linkablePosts, published };
+  }
+  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
+}
+
+export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz: string; today: string }) {
+  const { calendar, topic, categories, stages } = data;
+  return (
+    <div className="space-y-3">
+      {calendar ? <CalendarRecord data={calendar} tz={tz} today={today} /> : null}
+      {topic && (
+        <Part title={calendar ? "Topic and validation" : "Topic, validation and actions"} open={!calendar}>
+          <TopicItem t={topic} tz={tz} today={today} categories={categories} selectable={false} />
+        </Part>
+      )}
+      {!calendar && !topic && <p>This item is no longer there. Reload the page.</p>}
+      <Part title={`Workflow stages (${stages.length})`} open={stages.some((s) => s.status === "failed" || s.status === "running")}>
+        <Stages stages={stages} tz={tz} />
+      </Part>
+    </div>
+  );
+}

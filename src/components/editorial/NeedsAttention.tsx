@@ -29,6 +29,9 @@ export type AttentionInput = {
   reverifyDrift?: DriftPost[];
   policyHref: string;
   stuckHref: string;
+  /** Where the failed items and the drafts waiting for review are listed (the Calendar's own filters since D-306). */
+  failedHref?: string;
+  reviewHref?: string;
 };
 
 type Row = { id: string; tone: "danger" | "warning" | "info"; text: ReactNode; action: ReactNode; detail?: ReactNode };
@@ -62,7 +65,7 @@ export function attentionRows(a: AttentionInput): Row[] {
       id: "failed",
       tone: "danger",
       text: <>{a.failed} {s(a.failed, "item is", "items are")} at a failed step.</>,
-      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#attention">Show {s(a.failed, "it", "them")}</Link>,
+      action: <Link className="font-medium underline" href={a.failedHref ?? "/admin/calendar/pipeline#attention"}>Show {s(a.failed, "it", "them")}</Link>,
     });
   if (a.stuckAfterHours !== null && a.stuck.length > 0) {
     const shown = a.stuck.slice(0, 10);
@@ -185,7 +188,7 @@ export function attentionRows(a: AttentionInput): Row[] {
       id: "review",
       tone: "info",
       text: <>{a.readyToReview} {s(a.readyToReview, "draft is", "drafts are")} ready for your review.</>,
-      action: <Link className="font-medium underline" href="/admin/calendar/pipeline#review">Review {s(a.readyToReview, "it", "them")}</Link>,
+      action: <Link className="font-medium underline" href={a.reviewHref ?? "/admin/calendar/pipeline#review"}>Review {s(a.readyToReview, "it", "them")}</Link>,
     });
   return rows;
 }

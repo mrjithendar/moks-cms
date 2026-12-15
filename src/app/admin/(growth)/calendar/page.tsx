@@ -1,527 +1,539 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
-import { getDb } from "@/db";
-import { rowsOf } from "@/db/rows";
-import { AdminHeader, Card } from "@/components/admin/ui";
-import { CalendarActions, type LinkablePostOption } from "@/components/seo/CalendarActions";
-import { CalendarBulkBar } from "@/components/seo/CalendarBulkBar";
+import { Fragment } from "react";
+import { AdminHeader, PILL_TONES } from "@/components/admin/ui";
 import { ConnectedCalendarSummary } from "@/components/calendars/ConnectedCalendarSummary";
-import { CalendarItemCard, DRAFT_LABEL } from "@/components/seo/CalendarItemCard";
-import { CalendarItemFields, type CalendarBrief } from "@/components/seo/CalendarItemFields";
+import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
+import { NeedsAttention } from "@/components/editorial/NeedsAttention";
+import { loadRecordDetails, RecordDetails } from "@/components/editorial/workspace/RecordDetails";
+import { AddTopicButton, LegacyItemHash } from "@/components/editorial/workspace/PageHelpers";
+import { RunAutomationMenu } from "@/components/editorial/workspace/RunAutomationMenu";
+import { WeeklyPlanner, type PlannerDay, type PlannerItem } from "@/components/editorial/workspace/WeeklyPlanner";
+import { WorkspaceBulkBar } from "@/components/editorial/workspace/WorkspaceBulkBar";
 import { CalendarWritingPoller } from "@/components/seo/CalendarWritingPoller";
 import { NewCalendarItem } from "@/components/seo/NewCalendarItem";
-import { AutomationOverview } from "@/components/editorial/AutomationOverview";
-import { NeedsAttention } from "@/components/editorial/NeedsAttention";
-import { QuickActions, ThisWeek } from "@/components/editorial/ThisWeek";
-import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
-import { Empty, fmtInt, Section } from "@/components/seo/ui";
+import { Empty } from "@/components/seo/ui";
 import { buttonClass } from "@/components/ui/form";
 import { activeConnection } from "@/lib/calendars/store";
 import { getCategories } from "@/lib/categories";
-import { istToday, listCalendar, listLinkablePosts, PHASES, weekStartOf, type CalendarItem, type EvidenceItem } from "@/lib/seo-intel/calendar";
-import { findSimilarTitles } from "@/lib/seo-intel/editorial";
-import { addDays } from "@/lib/seo-intel/sqlutil";
-import { automationOverview } from "@/lib/editorial/overview";
 import { brokenLivePosts, driftLivePosts } from "@/lib/editorial/reverify";
-import { editorialTimeZone, FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { getEditorialSettings } from "@/lib/editorial/settings";
-import { CALENDAR_SOURCE_LABEL } from "@/lib/editorial/source-labels";
+import { sourceLabel } from "@/lib/editorial/source-labels";
 import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
+import {
+  BUCKETS,
+  CONTENT_TYPES,
+  COUNT_LINE,
+  CURRENT_WORKFLOW_STAGES,
+  filterOptions,
+  PAGE_SIZES,
+  parseKey,
+  parseWorkspaceQuery,
+  plannerItems,
+  queryWorkspace,
+  SORTS,
+  STAGE_LABEL,
+  todayInSiteZone,
+  VALIDATIONS,
+  WORKFLOW_STAGE_LABEL,
+  weekOf,
+  workspaceCounts,
+  workspaceRow,
+  legacyWorkspaceParams,
+  type StatusFilter,
+  type WorkspaceRow,
+} from "@/lib/editorial/workspace";
+import { addLocalDays } from "@/lib/editorial/zoned";
 
-export const metadata = { title: "Editorial calendar" };
+export const metadata = { title: "Editorial Calendar" };
 
-const SOURCE_LABEL = CALENDAR_SOURCE_LABEL;
-/** The overview's windows (D-155), as on Pipeline before D-212. */
-const OVERVIEW_WINDOWS = [7, 30];
-const SORTS = { date: "Date", priority: "Priority", title: "Title", newest: "Newest" } as const;
-type Sort = keyof typeof SORTS;
+type SP = Record<string, string | undefined>;
 
-/** The ?phase= value for a phase filter: Scheduled (the landing tab) needs none, every phase ("") is "all". */
-const phaseParam = (phase: string) => (phase === "scheduled" ? "" : phase || "all");
+/** The list's own query keys; the planner's (week, view) and the open row (open) are kept beside them. */
+const LIST_KEYS = ["status", "q", "validation", "category", "type", "source", "stage", "from", "to", "author", "sort", "size", "page"] as const;
 
-const EMPTY_TAB: Record<string, string> = {
-  scheduled: "No item has a date yet. Give an unscheduled item a date with Schedule, or add one below.",
-  unscheduled: "Every item has a date.",
-  published: "No calendar item is published yet.",
-};
+const DAY_FMT = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
 
-/** "past": dated items whose date has passed while their post is not scheduled (System status links here). */
-const DUE = { past: "Past their date" } as const;
-type Filters = { phase: string; source: string; category: string; cluster: string; draft: string; due: string; q: string; sort: Sort };
-
-function readFilters(sp: Record<string, string | undefined>): Filters {
-  const pick = (v: string | undefined, allowed: readonly string[]) => (v && allowed.includes(v) ? v : "");
-  return {
-    // Scheduled is the landing tab; "" (shown as ?phase=all) is every phase.
-    phase: sp.phase === "all" ? "" : pick(sp.phase, PHASES) || "scheduled",
-    source: pick(sp.source, Object.keys(SOURCE_LABEL)),
-    category: (sp.category ?? "").slice(0, 60),
-    cluster: (sp.cluster ?? "").slice(0, 200),
-    draft: pick(sp.draft, Object.keys(DRAFT_LABEL)),
-    due: pick(sp.due, Object.keys(DUE)),
-    q: (sp.q ?? "").trim().slice(0, 100),
-    sort: (pick(sp.sort, Object.keys(SORTS)) || "date") as Sort,
-  };
-}
-
-function applyFilters(items: CalendarItem[], f: Filters, withPhase = true) {
-  const q = f.q.toLowerCase();
-  return items.filter(
-    (i) =>
-      (!withPhase || !f.phase || i.phase === f.phase) &&
-      (!f.source || i.source === f.source) &&
-      (!f.category || i.category === f.category) &&
-      (!f.cluster || i.cluster === f.cluster) &&
-      (!f.draft || i.draft === f.draft) &&
-      (!f.due || i.overdue) &&
-      (!q || `${i.title} ${i.cluster ?? ""} ${i.category ?? ""}`.toLowerCase().includes(q)),
-  );
-}
-
-function sortItems(items: CalendarItem[], sort: Sort) {
-  const by: Record<Sort, (a: CalendarItem, b: CalendarItem) => number> = {
-    date: (a, b) => (a.calendarDate ?? "9999").localeCompare(b.calendarDate ?? "9999") || (a.calendarTime ?? "").localeCompare(b.calendarTime ?? "") || b.priorityScore - a.priorityScore,
-    priority: (a, b) => b.priorityScore - a.priorityScore,
-    title: (a, b) => a.title.localeCompare(b.title),
-    newest: (a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
-  };
-  return [...items].sort(by[sort]);
-}
-
-/** Compact proof badges built from stored evidence (impressions, GA4 sessions, X spikes, Ask counts, Promotion score). */
-function evidenceBadgesOf(evidence: EvidenceItem[]): string[] {
-  const out: string[] = [];
-  for (const e of evidence) {
-    const v = typeof e.value === "number" ? e.value : null;
-    if (e.metric === "impressions" && v !== null) out.push(`${fmtInt(v)} impr${e.period ? ` · ${e.period}` : ""}`);
-    else if (e.metric === "engaged_sessions" && v !== null) out.push(`${fmtInt(v)} engaged${e.period ? ` · ${e.period}` : ""}`);
-    else if (e.metric === "x_spike_ratio" && v !== null) out.push(`${v}× X spike`);
-    else if (e.metric === "x_posts" && v !== null && !evidence.some((x) => x.metric === "x_spike_ratio")) out.push(`${fmtInt(v)} X posts`);
-    else if (e.metric === "reader_questions" && v !== null) out.push(`${fmtInt(v)} reader ask${v === 1 ? "" : "s"}`);
-    else if (e.metric === "promotion_score" && v !== null) out.push(`Promo ${v}/100`);
-    else if (e.metric === "news_score" && v !== null) out.push(`News ${v}/100`);
-    else if (e.metric === "news_sources" && v !== null) out.push(`${fmtInt(v)} source${v === 1 ? "" : "s"}`);
-    if (out.length >= 2) break;
+function plannerRange(anchor: string, view: "week" | "month", today: string) {
+  const day = (d: string, outside = false): PlannerDay => ({ date: d, weekday: DAY_FMT(d, { weekday: "short" }), day: DAY_FMT(d, { day: "numeric", month: "short" }), today: d === today, outside });
+  if (view === "week") {
+    const w = weekOf(anchor);
+    const title = `${DAY_FMT(w.start, { day: "numeric", month: "short" })} to ${DAY_FMT(w.end, { day: "numeric", month: "short", year: "numeric" })}`;
+    return { from: w.start, to: w.end, days: w.days.map((d) => day(d)), title, prev: addLocalDays(w.start, -7), next: addLocalDays(w.start, 7) };
   }
-  return out;
+  const first = `${anchor.slice(0, 7)}-01`;
+  const nextMonth = `${addLocalDays(first, 32).slice(0, 7)}-01`;
+  const last = addLocalDays(nextMonth, -1);
+  const from = weekOf(first).start;
+  const to = weekOf(last).end;
+  const days: PlannerDay[] = [];
+  for (let d = from; d <= to; d = addLocalDays(d, 1)) days.push(day(d, d.slice(0, 7) !== first.slice(0, 7)));
+  return { from, to, days, title: DAY_FMT(first, { month: "long", year: "numeric" }), prev: `${addLocalDays(first, -1).slice(0, 7)}-01`, next: nextMonth };
 }
 
-/** Why a dated item's post is not scheduled yet (the stored note, or what its draft state means). */
-function pendingNote(i: CalendarItem): string | null {
-  if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
-  if (i.draft === "ready" && i.scheduleNote) return i.overdue ? `Its date (${i.targetDate}) has passed. ${i.scheduleNote}` : i.scheduleNote;
-  // What happens to a ready draft is the publishing policy's (D-148): the pipeline note says what it waits for.
-  const why: Record<string, string> = {
-    none: "Planned for this date, but there is no draft yet. Generate it.",
-    outline: "Planned for this date, but the draft is only an outline. Generate it.",
-    writing: "Planned for this date. The SEO agent is writing the draft; its cover image follows.",
-    failed: "Planned for this date, but the draft failed. Generate it again or regenerate with comments.",
-    ready: i.pipelineNote ?? "Planned for this date. Review it, regenerate with comments if needed, or press Schedule to publish it then.",
-  };
-  const note = why[i.draft] ?? null;
-  return note && i.overdue ? `Its date (${i.targetDate}) has passed: choose a new date below, or delete the item. ${note}` : note;
+function Pill({ r }: { r: Pick<WorkspaceRow, "stage"> }) {
+  const s = STAGE_LABEL[r.stage];
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[s.tone]}`}>{s.label}</span>;
 }
 
-/** An entry planned from a ranked topic (D-151): why it was chosen, its keywords, opportunity and research sources. */
-function TopicPanel({ brief }: { brief: Record<string, unknown> }) {
-  const topic = brief.topic as { score?: number | null; method?: string | null; explanation?: string | null; planned?: string } | undefined;
-  if (!topic) return null;
-  const secondary = Array.isArray(brief.secondaryKeywords) ? (brief.secondaryKeywords as string[]) : [];
-  const sources = Array.isArray(brief.sources) ? (brief.sources as { title?: string; url: string }[]) : [];
-  return (
-    <div className="mt-3 rounded-md border border-line bg-surface-muted px-3 py-2 text-sm text-fg-muted">
-      <p className="font-medium text-fg">
-        From topic discovery{typeof topic.score === "number" ? `: score ${Math.round(topic.score * 100)}%` : ""}
-        {topic.method && topic.method !== "weights" ? ` (${topic.method})` : ""}
-        {topic.planned === "fallback" ? " · planned without the planning crew" : ""}
-      </p>
-      {topic.explanation && <p className="mt-1">{topic.explanation}</p>}
-      {typeof brief.primaryKeyword === "string" && brief.primaryKeyword && (
-        <p className="mt-1">
-          Primary keyword: <span className="text-fg">{brief.primaryKeyword}</span>
-          {secondary.length > 0 && <> · secondary: {secondary.join(", ")}</>}
-        </p>
-      )}
-      {typeof brief.seoOpportunity === "string" && brief.seoOpportunity && <p className="mt-1">Opportunity: {brief.seoOpportunity}</p>}
-      {sources.length > 0 && (
-        <p className="mt-1">
-          Sources:{" "}
-          {sources.slice(0, 5).map((src, i) => (
-            <span key={src.url}>
-              {i ? ", " : ""}
-              <a className="link" href={src.url} target="_blank" rel="noopener noreferrer">
-                {src.title || new URL(src.url).hostname}
-              </a>
-            </span>
-          ))}
-        </p>
-      )}
-    </div>
-  );
-}
+const fmtDay = (r: WorkspaceRow) => (r.scheduledDate ? `${DAY_FMT(r.scheduledDate, { day: "numeric", month: "short", year: "numeric" })}${r.scheduledTime ? ` ${r.scheduledTime}` : ""}` : "");
+const fmtUpdated = (iso: string, tz: string) => new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const rowId = (key: string) => `row-${key.replace(":", "-")}`;
 
-/** The pipeline stage pill (D-148): failures stand out; published and planned items need no extra pill. */
-function stageOf(i: CalendarItem): { label: string; tone: "fail" | "info"; note: string | null } | null {
-  const state = i.pipelineState as PipelineState;
-  if (!(state in STATE_LABELS) || state === "published" || state === "calendar_created" || state === "cancelled") return null;
-  const failed = FAILED_STATES.has(state);
-  return { label: STATE_LABELS[state], tone: failed ? "fail" : "info", note: failed ? (i.pipelineNote ?? i.lastPublishError) : i.pipelineNote };
-}
+/**
+ * Calendar (D-306): the one editorial workspace. The header's actions, the status counts as one line of filter links,
+ * Needs Attention when something needs a person, the weekly planner, then every topic, calendar item, draft and post as
+ * one list (one record per topic) with server-side filters and pages, all kept in the address. A row's details are
+ * loaded only for the row that is open (?open=).
+ */
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const raw = await searchParams;
+  const tz = editorialTimeZone();
+  const today = todayInSiteZone();
+  const sp = legacyWorkspaceParams(raw, today);
+  const f = parseWorkspaceQuery(sp);
+  const view = sp.view === "month" ? "month" : "week";
+  const anchor = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? sp.week : today;
+  const range = plannerRange(anchor, view, today);
+  const openKey = parseKey(sp.open);
+  const open = openKey ? `${openKey.kind}:${openKey.id}` : null;
 
-const ist = (iso: string) =>
-  `${new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })} IST`;
-
-const when = (i: CalendarItem) => {
-  if (i.phase === "published" && i.publishedAt) return `published ${i.calendarDate ?? i.publishedAt.slice(0, 10)}`;
-  if (i.calendarDate) return `${i.calendarDate}${i.calendarTime ? ` ${i.calendarTime}` : ""} IST${i.overdue ? " · date passed" : ""}`;
-  return null;
-};
-
-type CategoryOption = { slug: string; label: string };
-type PublishedRef = { id: string; title: string; path: string | null };
-
-function ItemCard({
-  item,
-  owners,
-  categories,
-  linkablePosts,
-  similarPosts,
-  today,
-  open,
-}: {
-  item: CalendarItem;
-  owners: { id: string; name: string }[];
-  categories: CategoryOption[];
-  linkablePosts: LinkablePostOption[];
-  similarPosts: PublishedRef[];
-  today: string;
-  open: boolean;
-}) {
-  const brief = item.brief as CalendarBrief & {
-    internalLinks?: { title: string; path: string }[];
-    reviewComments?: { text: string; at?: string; by?: string }[];
-  };
-  const catLabel = categories.find((c) => c.slug === item.category)?.label ?? item.category;
-  const keyword = typeof brief.primaryKeyword === "string" ? brief.primaryKeyword.trim() : "";
-  const meta = [SOURCE_LABEL[item.source], `${item.priorityBand} priority`, catLabel, keyword && `keyword “${keyword}”`].filter(Boolean).join(" · ");
-  const blockingFlags = item.flagDetails.filter((f) => f.severity === "error");
-
-  return (
-    <CalendarItemCard
-      id={item.id}
-      title={item.title}
-      phase={item.phase}
-      draft={item.draft}
-      postId={item.postId}
-      postPath={item.postPath}
-      meta={meta}
-      when={when(item)}
-      overdue={item.overdue}
-      evidenceBadges={evidenceBadgesOf(item.evidence)}
-      similarPosts={similarPosts}
-      stage={stageOf(item)}
-      defaultOpen={open}
-    >
-      <CalendarItemFields
-        id={item.id}
-        title={item.title}
-        cluster={item.cluster}
-        category={item.category}
-        ownerId={item.ownerId}
-        owners={owners}
-        categories={categories}
-        brief={brief}
-        published={item.phase === "published"}
-      />
-      {keyword && (
-        <p className="mt-3 text-sm text-fg-muted">
-          Target keyword: <Link className="link" href={`/admin/keywords?q=${encodeURIComponent(keyword)}`}>{keyword}</Link> (how it does in search, in Keywords)
-        </p>
-      )}
-      {brief.internalLinks?.length ? <p className="mt-3 text-sm text-fg-muted">Link to: {brief.internalLinks.map((l) => l.title).join("; ")}</p> : null}
-      {item.phase !== "published" && similarPosts.length > 0 && (
-        <div className="mt-3 rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs text-warning-strong dark:border-amber-500/30 dark:bg-amber-500/10">
-          <span className="font-medium">Possible overlap with published article(s):</span>{" "}
-          {similarPosts.map((p, idx) => (
-            <span key={p.id}>
-              {idx > 0 && ", "}
-              {p.path ? (
-                <Link className="underline" href={p.path} target="_blank" rel="noopener">{p.title}</Link>
-              ) : (
-                p.title
-              )}
-            </span>
-          ))}
-          . Differentiate the angle or update the existing article instead.
-        </div>
-      )}
-      {item.postId && (
-        <p className="mt-3 text-sm text-fg-muted">
-          Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus})
-          {item.postScheduledFor && <> · publishes {ist(item.postScheduledFor)}</>}
-          {item.phase === "published" && (
-            <>
-              {" · "}clicks since publish (Search Console): {fmtInt(item.clicksSincePublish)}
-              {item.ga4Engaged28d !== null && <> · engaged sessions (GA4 28d): {fmtInt(item.ga4Engaged28d)}</>}
-            </>
-          )}
-        </p>
-      )}
-      <TopicPanel brief={item.brief} />
-      {pendingNote(item) && (
-        <p className="mt-3 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-strong">
-          {pendingNote(item)}
-        </p>
-      )}
-      {item.draft === "failed" && item.agentFailure && <p className="mt-2 text-sm text-danger">Last attempt failed: {item.agentFailure}</p>}
-      {(item.flagErrors > 0 || item.flagWarnings > 0) && item.draft !== "published" && (
-        <div className="mt-2 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
-          <p className="font-medium text-fg">
-            Fact-check notes from the SEO agent: {item.flagErrors} error(s), {item.flagWarnings} warning(s)
-          </p>
-          {blockingFlags.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-danger">
-              {blockingFlags.slice(0, 5).map((fl, idx) => (
-                <li key={idx}>{fl.message}</li>
-              ))}
-              {blockingFlags.length > 5 && <li>+{blockingFlags.length - 5} more error(s) in the post editor</li>}
-            </ul>
-          )}
-        </div>
-      )}
-      <CalendarActions
-        item={{
-          id: item.id,
-          fromGit: item.source === "git",
-          draft: item.draft,
-          postId: item.postId,
-          postPath: item.postPath,
-          targetDate: item.targetDate,
-          targetTime: item.targetTime,
-          agentRunStep: item.agentRunStep,
-          agentStartedAt: item.agentStartedAt,
-          reviewComments: Array.isArray(brief.reviewComments) ? brief.reviewComments : [],
-        }}
-        linkablePosts={linkablePosts}
-        today={today}
-      />
-    </CalendarItemCard>
-  );
-}
-
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const sp = await searchParams;
-  const f = readFilters(sp);
-  const today = istToday();
-  const currentWeek = weekStartOf(today);
-
-  const db = await getDb();
-  const stuckSettings = await getStuckSettings(db);
-  const days = OVERVIEW_WINDOWS.includes(Number(sp.days)) ? Number(sp.days) : 7;
-  const [cal, owners, cmsCategories, linkablePosts, publishedPosts, automation, stuck, connection, overview, reverifyBroken, reverifyDrift] = await Promise.all([
-    listCalendar(),
-    db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
-    getCategories(),
-    listLinkablePosts(),
-    db.execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`).then((r) => rowsOf<PublishedRef>(r)),
+  const stuckSettings = await getStuckSettings();
+  const [page, counts, planner, options, categories, settings, stuck, pastDue, gitUndated, reverifyBroken, reverifyDrift, openRow, connection] = await Promise.all([
+    queryWorkspace(f),
+    workspaceCounts(f),
+    plannerItems(range.from, range.to),
+    filterOptions(),
+    getCategories().then((cs) => cs.map((c) => ({ slug: c.slug, label: c.label }))),
     getEditorialSettings(),
-    stuckItems(stuckSettings, new Date(), db),
+    stuckItems(stuckSettings, new Date()),
+    queryWorkspace({ status: "scheduled", to: addLocalDays(today, -1), pageSize: 1 }).then((p) => p.total),
+    queryWorkspace({ status: "validated", source: "git", sort: "newest", pageSize: 20 }).then((p) => p.rows),
+    // D-291 / D-299: live posts whose lab-verified commands broke or drifted at the weekly re-verification.
+    brokenLivePosts().catch(() => []),
+    driftLivePosts().catch(() => []),
+    open ? workspaceRow(open) : Promise.resolve(null),
     activeConnection(),
-    automationOverview(days, new Date(), db),
-    // D-291: live posts whose lab-verified commands broke at the weekly re-verification (none before migration 0094).
-    brokenLivePosts(db).catch(() => []),
-    // D-299: live posts whose commands still pass but print something else than their golden output (none before 0096).
-    driftLivePosts(db).catch(() => []),
   ]);
 
-  const categoryOptions: CategoryOption[] = cmsCategories.map((c) => ({ slug: c.slug, label: c.label }));
-  const matching = applyFilters(cal.all, f, false);
-  const counts = { all: matching.length, ...Object.fromEntries(PHASES.map((p) => [p, matching.filter((i) => i.phase === p).length])) } as Record<string, number>;
-  const shown = sortItems(applyFilters(cal.all, f), f.sort);
-  const categories = [...new Set([...categoryOptions.map((c) => c.slug), ...cal.all.map((i) => i.category).filter((c): c is string => !!c)])].sort();
-  const clusters = [...new Set(cal.all.map((i) => i.cluster).filter((c): c is string => !!c))].sort();
+  // The open row's details: loaded only for that one row.
+  const openTarget = (open && page.rows.find((r) => r.key === open)) || openRow;
+  const details = openTarget ? await loadRecordDetails(openTarget) : null;
 
-  // Cadence summary across this week (IST).
-  const weekEnd = addDays(currentWeek, 6);
-  const scheduledThisWeek = cal.all.filter((i) => i.draft === "scheduled" && i.calendarDate && i.calendarDate >= currentWeek && i.calendarDate <= weekEnd).length;
-  const readyToSchedule = cal.all.filter((i) => i.draft === "ready").length;
-  const pastDue = cal.all.filter((i) => i.overdue).length;
-  const failed = cal.all.filter((i) => FAILED_STATES.has(i.pipelineState as PipelineState)).length;
-  const readyToReview = cal.all.filter((i) => i.pipelineState === "ready_for_review").length;
-  // D-219: Git articles are never dated automatically (D-199), so the Scheduled landing tab does not list them.
-  const gitUndated = cal.all
-    .filter((i) => i.source === "git" && i.phase === "unscheduled")
-    .map((i) => ({ id: i.id, title: i.title, href: `?phase=unscheduled&source=git#item-${i.id}` }));
-  // This week's next dates: dated items from today on that are not published yet, soonest first.
-  const nextDates = cal.all
-    .filter((i) => i.phase === "scheduled" && i.calendarDate && i.calendarDate >= today)
-    .sort((a, b) => a.calendarDate!.localeCompare(b.calendarDate!) || (a.calendarTime ?? "").localeCompare(b.calendarTime ?? ""))
-    .slice(0, 5)
-    .map((i) => ({ id: i.id, title: i.title, date: i.calendarDate!, time: i.calendarTime }));
-  const writingItems = cal.all
-    .filter((i) => i.draft === "writing")
-    .map((i) => ({ id: i.id, title: i.title, step: i.agentRunStep, startedAt: i.agentStartedAt }));
-
-  const keep = (over: Record<string, string>) => {
-    const q = new URLSearchParams();
-    for (const [k, raw] of Object.entries({ ...f, ...(days !== 7 ? { days: String(days) } : {}), ...over })) {
-      const v = k === "phase" ? phaseParam(raw) : raw;
-      if (v && !(k === "sort" && v === "date")) q.set(k, v);
-    }
-    return `?${q.toString()}`;
+  // Addresses: the list's filters, the planner's week and view, and the open row are kept apart so each control
+  // changes only its own part.
+  const listValue: Record<(typeof LIST_KEYS)[number], string | undefined> = {
+    status: f.status === "active" ? undefined : f.status,
+    q: f.q,
+    validation: f.validation,
+    category: f.category,
+    type: f.type,
+    source: f.source,
+    stage: f.stage,
+    from: f.from,
+    to: f.to,
+    author: f.author,
+    sort: f.sort === "updated" ? undefined : f.sort,
+    size: f.pageSize === 25 ? undefined : String(f.pageSize),
+    page: f.page > 1 ? String(f.page) : undefined,
   };
-  const filtered = !!(f.source || f.category || f.cluster || f.draft || f.due || f.q);
-  const select = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
+  const listQuery = new URLSearchParams();
+  for (const k of LIST_KEYS) if (listValue[k]) listQuery.set(k, listValue[k]!);
+  const plannerQuery = new URLSearchParams();
+  if (sp.week) plannerQuery.set("week", anchor);
+  if (view === "month") plannerQuery.set("view", "month");
+  const href = (list: Record<string, string | null>, extra: Record<string, string | null> = {}, hash = "") => {
+    const q = new URLSearchParams(listQuery);
+    for (const [k, v] of Object.entries(list)) {
+      if (v) q.set(k, v);
+      else q.delete(k);
+    }
+    for (const [k, v] of plannerQuery) q.set(k, v);
+    for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
+    const s = q.toString();
+    return `/admin/calendar${s ? `?${s}` : ""}${hash}`;
+  };
+  const statusHref = (s: StatusFilter) => href({ status: s === "active" ? null : s, page: null });
+  const rowHref = (key: string, close: boolean) => href({}, close ? {} : { open: key }, `#${rowId(key)}`);
+  const plannerBase = (() => {
+    const q = new URLSearchParams(listQuery);
+    if (open) q.set("open", open);
+    return q.toString();
+  })();
+
+  const rules = [
+    settings.limits.perDay !== null ? `At most ${settings.limits.perDay} a day` : null,
+    settings.limits.perWeek !== null ? `at most ${settings.limits.perWeek} a week` : null,
+    settings.limits.minGapMinutes !== null ? `at least ${settings.limits.minGapMinutes} minutes apart` : null,
+  ].filter(Boolean);
+  const rulesText = `${rules.length ? `${rules.join(", ")}.` : "No publication limits are set."}${settings.requireApproval ? " A person approves each post before it is scheduled." : ""}`;
+
+  const plannerList: PlannerItem[] = planner
+    .filter((r) => r.scheduledDate && r.calendarId)
+    .map((r) => ({
+      key: r.key,
+      calendarId: r.calendarId!,
+      title: r.title,
+      date: r.scheduledDate!,
+      time: r.scheduledTime,
+      label: STAGE_LABEL[r.stage].label,
+      tone: STAGE_LABEL[r.stage].tone,
+      movable: r.movable,
+      href: rowHref(r.key, false),
+    }));
+
+  const writing = page.rows.filter((r) => r.stage === "drafting" && r.calendarId).map((r) => ({ id: r.calendarId!, title: r.title, step: null, startedAt: null }));
+  const filtered = !!(f.q || f.validation || f.category || f.type || f.source || f.stage || f.from || f.to || f.author);
+  const statusLabel = f.status === "active" ? "Open items" : f.status === "all" ? "All items" : BUCKETS.find((b) => b.id === f.status)!.label;
+  const select = "min-h-9 w-full min-w-0 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
+  const field = "grid min-w-0 gap-1 text-xs font-medium text-fg-muted";
+  const openOnPage = !!open && page.rows.some((r) => r.key === open);
+  const catLabel = (slug: string | null) => (slug ? (categories.find((c) => c.slug === slug)?.label ?? slug) : "");
 
   return (
     <>
+      <LegacyItemHash />
       <AdminHeader
-        title="Editorial calendar"
-        description="Plan blog and news items. The SEO agent researches each draft (content_research_agent_flow), writes it from that research (draft_topic_flow) and adds its images (add_images_to_draft_flow); you can regenerate a draft with your comments. What is published, and when, follows your publishing policy."
-        actions={<Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>Settings</Link>}
+        title="Editorial Calendar"
+        description="Manage content from discovery to publication."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <AddTopicButton />
+            <RunAutomationMenu />
+            <Link href={calendarSettingsHref("editorial-publishing")} className={buttonClass("secondary")}>
+              Editorial Settings
+            </Link>
+          </div>
+        }
       />
-      {/* D-212: what the automation did, what needs a person, this week and the flow buttons; the calendar below is unchanged. */}
-      <AutomationOverview
-        o={overview}
-        timeZone={editorialTimeZone()}
-        windows={OVERVIEW_WINDOWS.map((d) => ({ days: d, href: keep({ days: d === 7 ? "" : String(d) }) }))}
-        settings={automation}
-        settingsHref={calendarSettingsHref("editorial-publishing")}
-      />
+
+      {/* The counts are filter links on one line (Decisions, Dec 15): no cards. */}
+      <nav aria-label="Filter by status" className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {COUNT_LINE.map((id) => {
+          const b = BUCKETS.find((x) => x.id === id)!;
+          const current = f.status === id;
+          return (
+            <Link
+              key={id}
+              href={statusHref(current ? "active" : id)}
+              aria-current={current ? "page" : undefined}
+              data-count={id}
+              className={current ? "font-semibold text-fg underline underline-offset-4" : "text-fg-muted hover:text-fg"}
+            >
+              {b.label} <span className="tabular-nums">{counts[id]}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
       <NeedsAttention
-        settings={automation}
-        failed={failed}
+        settings={settings}
+        failed={counts.failed}
+        failedHref={statusHref("failed")}
         stuck={stuck}
         stuckAfterHours={stuckSettings.afterHours}
-        pastDue={f.due ? 0 : pastDue}
-        pastDueHref={keep({ due: "past", phase: "" })}
-        readyToReview={readyToReview}
-        gitUndated={f.phase === "unscheduled" && (!f.source || f.source === "git") ? [] : gitUndated}
-        gitUndatedHref={keep({ phase: "unscheduled", source: "git" })}
+        pastDue={f.status === "scheduled" && f.to ? 0 : pastDue}
+        pastDueHref={href({ status: "scheduled", to: addLocalDays(today, -1), from: null, page: null })}
+        readyToReview={counts.awaiting_review}
+        reviewHref={statusHref("awaiting_review")}
+        gitUndated={
+          f.source === "git"
+            ? []
+            : gitUndated.filter((r) => r.calendarId).map((r) => ({ id: r.calendarId!, title: r.title, href: href({ status: "validated", source: "git", page: null }, { open: r.key }, `#${rowId(r.key)}`) }))
+        }
+        gitUndatedHref={href({ status: "validated", source: "git", page: null })}
         reverifyBroken={reverifyBroken}
         reverifyDrift={reverifyDrift}
         policyHref={calendarSettingsHref("editorial-publishing")}
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />
-      <ThisWeek
-        scheduledThisWeek={scheduledThisWeek}
-        readyToSchedule={readyToSchedule}
-        readyHref={keep({ draft: "ready", phase: "" })}
-        pastDue={pastDue}
-        pastDueHref={keep({ due: "past", phase: "" })}
-        next={nextDates}
-        connection={<ConnectedCalendarSummary connection={connection} />}
-      />
-      <QuickActions />
 
-      <CalendarWritingPoller items={writingItems} />
+      {/*
+        Discovery Activity (spec phase 5) mounts here, between Needs Attention and the planner:
+          <DiscoveryActivity query={raw} basePath="/admin/calendar" timeZone={tz} />
+        It reads only its own query keys (activity, activityFrom, activityTo); the planner's and the list's are kept.
+      */}
 
-      {cal.truncated && (
-        <p role="status" className="mb-4 rounded-md border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">
-          Showing the latest published history alongside all active items. Use filters or search to narrow down older entries.
-        </p>
-      )}
+      <WeeklyPlanner view={view} days={range.days} items={plannerList} title={range.title} query={plannerBase} prev={range.prev} next={range.next} today={today} timeZone={tz} rules={rulesText} connection={<ConnectedCalendarSummary connection={connection} />} />
 
-      <Card className="mb-6 !p-4">
-        <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter the calendar">
-          {days !== 7 && <input type="hidden" name="days" value={days} />}
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            Status
-            <select name="phase" defaultValue={phaseParam(f.phase) || "scheduled"} className={select}>
-              <option value="scheduled">Scheduled ({counts.scheduled})</option>
-              <option value="unscheduled">Unscheduled ({counts.unscheduled})</option>
-              <option value="published">Published ({counts.published})</option>
-              <option value="all">All ({counts.all})</option>
-            </select>
-          </label>
-          <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium text-fg-muted">
+      <section aria-labelledby="list-h" className="mb-8">
+        <h2 id="list-h" className="mb-3 text-lg font-semibold text-fg">
+          {statusLabel} <span className="text-sm font-normal text-fg-muted">({page.total})</span>
+        </h2>
+        <form method="get" action="/admin/calendar" aria-label="Filter the list" className="mb-3 grid grid-cols-2 gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[...plannerQuery].map(([k, v]) => (
+            <input key={k} type="hidden" name={k} value={v} />
+          ))}
+          <label className={`${field} col-span-2 sm:col-span-3 lg:col-span-2`}>
             Search
-            <input type="search" name="q" defaultValue={f.q} placeholder="Title, cluster or category" className={select} />
+            <input type="search" name="q" defaultValue={f.q ?? ""} placeholder="Title" className={select} />
           </label>
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            Source
-            <select name="source" defaultValue={f.source} className={select}>
-              <option value="">Any source</option>
-              {Object.entries(SOURCE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <label className={field}>
+            Status
+            <select name="status" defaultValue={f.status} className={select}>
+              <option value="active">Open items</option>
+              {BUCKETS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+              <option value="all">All but the trash</option>
             </select>
           </label>
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            Draft
-            <select name="draft" defaultValue={f.draft} className={select}>
-              <option value="">Any draft state</option>
-              {Object.entries(DRAFT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <label className={field}>
+            Validation
+            <select name="validation" defaultValue={f.validation ?? ""} className={select}>
+              <option value="">Any</option>
+              {Object.entries(VALIDATIONS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
             </select>
           </label>
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
-            Date
-            <select name="due" defaultValue={f.due} className={select}>
-              <option value="">Any date</option>
-              {Object.entries(DUE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </label>
-          <label className="grid max-w-full grid-cols-[minmax(0,1fr)] gap-1 text-xs font-medium text-fg-muted">
+          <label className={field}>
             Category
-            {/* A long category name must not widen the page on a phone. */}
-            <select name="category" defaultValue={f.category} className={`${select} max-w-full`}>
-              <option value="">Any category</option>
-              {categories.map((c) => {
-                const lbl = categoryOptions.find((o) => o.slug === c)?.label;
-                return <option key={c} value={c}>{lbl ? `${lbl} (${c})` : c}</option>;
-              })}
+            <select name="category" defaultValue={f.category ?? ""} className={select}>
+              <option value="">Any</option>
+              {options.categories.map((c) => (
+                <option key={c} value={c}>
+                  {catLabel(c)}
+                </option>
+              ))}
             </select>
           </label>
-          {clusters.length > 0 && (
-            <label className="grid gap-1 text-xs font-medium text-fg-muted">
-              Cluster
-              <select name="cluster" defaultValue={f.cluster} className={`${select} max-w-48`}>
-                <option value="">Any cluster</option>
-                {clusters.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-          )}
-          <label className="grid gap-1 text-xs font-medium text-fg-muted">
+          <label className={field}>
+            Type
+            <select name="type" defaultValue={f.type ?? ""} className={select}>
+              <option value="">Any</option>
+              {Object.entries(CONTENT_TYPES).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
+            Source
+            <select name="source" defaultValue={f.source ?? ""} className={select}>
+              <option value="">Any</option>
+              {options.sources.map((s) => (
+                <option key={s} value={s}>
+                  {sourceLabel(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
+            Workflow stage
+            <select name="stage" defaultValue={f.stage ?? ""} className={select}>
+              <option value="">Any</option>
+              {CURRENT_WORKFLOW_STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {WORKFLOW_STAGE_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
+            Scheduled from
+            <input type="date" name="from" defaultValue={f.from ?? ""} className={select} />
+          </label>
+          <label className={field}>
+            Scheduled to
+            <input type="date" name="to" defaultValue={f.to ?? ""} className={select} />
+          </label>
+          <label className={field}>
+            Author
+            <select name="author" defaultValue={f.author ?? ""} className={select}>
+              <option value="">Anyone</option>
+              {options.authors.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
             Sort
             <select name="sort" defaultValue={f.sort} className={select}>
-              {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {Object.entries(SORTS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
             </select>
           </label>
-          <button type="submit" className={buttonClass("primary", "sm")}>Apply</button>
-          {(filtered || f.sort !== "date") && <Link className={buttonClass("ghost", "sm")} href={keep({ source: "", category: "", cluster: "", draft: "", due: "", q: "", sort: "date" })}>Clear</Link>}
+          <label className={field}>
+            Per page
+            <select name="size" defaultValue={String(f.pageSize)} className={select}>
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="col-span-2 flex items-end gap-2 sm:col-span-3 lg:col-span-6">
+            <button type="submit" className={buttonClass("primary", "sm")}>
+              Apply
+            </button>
+            {(filtered || f.sort !== "updated" || f.pageSize !== 25) && (
+              <Link className={buttonClass("ghost", "sm")} href={href({ q: null, validation: null, category: null, type: null, source: null, stage: null, from: null, to: null, author: null, sort: null, size: null, page: null })}>
+                Clear filters
+              </Link>
+            )}
+          </div>
         </form>
-      </Card>
 
-      <Section title={`${f.phase ? f.phase[0]!.toUpperCase() + f.phase.slice(1) : "All"} items (${shown.length})`} description="Expand an item to edit its brief, generate or improve its draft, and schedule it.">
-        <CalendarBulkBar
-          visibleIds={shown.map((i) => i.id)}
-          categories={categoryOptions.map((c) => ({ value: c.slug, label: c.label }))}
-          owners={owners.map((o) => ({ value: o.id, label: o.name }))}
-        />
-        {shown.length ? (
-          <div className="space-y-3">
-            {shown.map((i) => (
-              <ItemCard
-                key={i.id}
-                item={i}
-                owners={owners}
-                categories={categoryOptions}
-                linkablePosts={linkablePosts}
-                similarPosts={i.phase === "published" ? [] : findSimilarTitles(i.title, publishedPosts.filter((p) => p.id !== i.postId))}
-                today={today}
-                open={shown.length === 1}
-              />
-            ))}
+        <WorkspaceBulkBar listId="calendar-list" categories={categories.map((c) => ({ value: c.slug, label: c.label }))} authors={options.authors.map((a) => ({ value: a.id, label: a.name }))} />
+        <CalendarWritingPoller items={writing} />
+
+        {page.rows.length ? (
+          // A fixed layout hides columns as the screen narrows, so the list fits; the region is only a fallback.
+          <div className="overflow-x-auto">
+          <table id="calendar-list" className="w-full table-fixed border-collapse text-sm">
+            <thead className="border-b border-line text-left text-xs font-medium text-fg-muted">
+              <tr>
+                <th scope="col" className="w-8 py-2">
+                  <span className="sr-only">Select</span>
+                </th>
+                <th scope="col" className="py-2 pr-2">
+                  Title
+                </th>
+                <th scope="col" className="hidden w-20 py-2 pr-2 xl:table-cell">
+                  Type
+                </th>
+                <th scope="col" className="hidden w-32 py-2 pr-2 lg:table-cell">
+                  Category
+                </th>
+                <th scope="col" className="hidden w-32 py-2 pr-2 2xl:table-cell">
+                  Source
+                </th>
+                <th scope="col" className="hidden w-36 py-2 pr-2 md:table-cell">
+                  Status
+                </th>
+                <th scope="col" className="hidden w-36 py-2 pr-2 lg:table-cell">
+                  Workflow stage
+                </th>
+                <th scope="col" className="hidden w-16 py-2 pr-2 2xl:table-cell">
+                  Score
+                </th>
+                <th scope="col" className="hidden w-32 py-2 pr-2 sm:table-cell">
+                  Scheduled
+                </th>
+                <th scope="col" className="hidden w-32 py-2 pr-2 xl:table-cell">
+                  Last updated
+                </th>
+                <th scope="col" className="w-20 py-2 text-right">
+                  <span className="sr-only">Details</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.rows.map((r) => {
+                const isOpen = open === r.key;
+                return (
+                  <Fragment key={r.key}>
+                    <tr id={rowId(r.key)} className={`border-b border-line align-top ${isOpen ? "bg-surface-muted" : ""}`}>
+                      <td className="py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select “${r.title}”`}
+                          data-key={r.key}
+                          data-title={r.title}
+                          data-calendar={r.calendarId ?? ""}
+                          data-topic={r.topicId ?? ""}
+                          data-stage={r.stage}
+                          data-pipeline={r.pipelineState ?? ""}
+                          data-post={r.postStatus ?? ""}
+                        />
+                      </td>
+                      <td className="min-w-0 py-2 pr-2">
+                        <Link href={rowHref(r.key, isOpen)} scroll={false} className="font-medium text-fg [overflow-wrap:anywhere] hover:underline">
+                          {r.title}
+                        </Link>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle md:hidden">
+                          <Pill r={r} />
+                          {r.scheduledDate && <span className="sm:hidden">{fmtDay(r)}</span>}
+                        </div>
+                        {r.pipelineNote && (r.bucket === "failed" || r.bucket === "in_progress") && <p className="mt-1 line-clamp-2 text-xs text-fg-subtle [overflow-wrap:anywhere]">{r.pipelineNote}</p>}
+                      </td>
+                      <td className="hidden py-2 pr-2 text-fg-muted xl:table-cell">{CONTENT_TYPES[r.contentType]}</td>
+                      <td className="hidden min-w-20 py-2 pr-2 text-fg-muted [overflow-wrap:anywhere] lg:table-cell">{catLabel(r.category)}</td>
+                      <td className="hidden min-w-20 py-2 pr-2 text-fg-muted [overflow-wrap:anywhere] 2xl:table-cell">{sourceLabel(r.source)}</td>
+                      <td className="hidden py-2 pr-2 md:table-cell">
+                        <Pill r={r} />
+                      </td>
+                      <td className="hidden py-2 pr-2 text-fg-muted lg:table-cell">{r.workflowStage ? WORKFLOW_STAGE_LABEL[r.workflowStage] : ""}</td>
+                      <td className="hidden py-2 pr-2 tabular-nums text-fg-muted 2xl:table-cell">{r.score !== null ? `${Math.round(r.score * 100)}%` : ""}</td>
+                      <td className="hidden py-2 pr-2 text-fg-muted sm:table-cell">{fmtDay(r)}</td>
+                      <td className="hidden py-2 pr-2 text-fg-muted xl:table-cell">{fmtUpdated(r.updatedAt, tz)}</td>
+                      <td className="py-2 text-right">
+                        <Link href={rowHref(r.key, isOpen)} scroll={false} className={buttonClass("ghost", "sm")} aria-label={`${isOpen ? "Close" : "Open"} the details of “${r.title}”`}>
+                          {isOpen ? "Close" : "Details"}
+                        </Link>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-b border-line bg-surface-muted">
+                        <td colSpan={11} className="px-1 pb-4 pt-1 sm:px-3">
+                          {details && <RecordDetails data={details} tz={tz} today={today} />}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
           </div>
         ) : (
-          <Empty>{filtered ? "No item matches these filters." : EMPTY_TAB[f.phase] ?? "The calendar is empty. Add an idea below."}</Empty>
+          <Empty>{filtered ? "No item matches these filters." : f.status === "active" ? "The calendar is empty. Add a topic, or run topic discovery." : "No item has this status."}</Empty>
         )}
-      </Section>
 
-      <Section title="Add an item" id="add-item">
-        <Card>
+        {page.pages > 1 && (
+          <nav aria-label="Pages" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            {page.page > 1 && (
+              <Link className={buttonClass("secondary", "sm")} href={href({ page: page.page === 2 ? null : String(page.page - 1) })}>
+                ‹ Previous
+              </Link>
+            )}
+            <span className="text-fg-muted">
+              Page {page.page} of {page.pages}
+            </span>
+            {page.page < page.pages && (
+              <Link className={buttonClass("secondary", "sm")} href={href({ page: String(page.page + 1) })}>
+                Next ›
+              </Link>
+            )}
+          </nav>
+        )}
+      </section>
+
+      {/* A row opened by its address (a planner item, an alert) that the list's filters leave out. */}
+      {openRow && !openOnPage && (
+        <section aria-labelledby="open-h" id={rowId(openRow.key)} className="mb-8 rounded-xl border border-accent bg-surface p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 id="open-h" className="mr-auto text-base font-semibold text-fg [overflow-wrap:anywhere]">
+              {openRow.title}
+            </h2>
+            <Pill r={openRow} />
+            <Link href={href({})} scroll={false} className={buttonClass("ghost", "sm")}>
+              Close
+            </Link>
+          </div>
+          {details && <RecordDetails data={details} tz={tz} today={today} />}
+        </section>
+      )}
+
+      <details id="add-item" open={!!raw.keyword} className="mb-8 rounded-xl border border-line bg-surface p-4 shadow-sm">
+        <summary className="cursor-pointer text-base font-semibold text-fg">Add Topic</summary>
+        <div className="mt-3">
           {/* ?keyword= comes from Keywords → Plan in calendar: the form starts with it as the target keyword. */}
-          <NewCalendarItem categories={categoryOptions} today={today} keyword={(sp.keyword ?? "").trim().slice(0, 120)} />
-        </Card>
-      </Section>
+          <NewCalendarItem categories={categories} today={today} keyword={(raw.keyword ?? "").trim().slice(0, 120)} />
+        </div>
+      </details>
     </>
   );
 }

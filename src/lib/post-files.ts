@@ -34,7 +34,7 @@ import { createPost, PostError, updatePost } from "./posts";
 export type PushAction = "created" | "updated" | "unchanged" | "exists" | "skipped";
 export type PushOutcome = { action: PushAction; id: string; status: string; url: string; admin: string; reason?: string; warnings?: string[]; calendar?: { id: string; state: string; admin: string } };
 
-const calendarOf = (id: string, state: string) => ({ id, state, admin: `/admin/calendar?phase=all#item-${id}` });
+const calendarOf = (id: string, state: string) => ({ id, state, admin: `/admin/calendar?open=c:${id}` });
 
 const EDITABLE = new Set(["draft", "review"]);
 

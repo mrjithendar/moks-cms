@@ -3,13 +3,13 @@ import type { Connection } from "@/lib/calendars/store";
 
 /**
  * The line at the top of the editorial calendar (D-186): where the dates live now, with a link to Connected calendar.
- * Without a connected calendar the items still keep their dates here; nothing is lost, there is just no calendar view.
+ * Without a connected calendar the items still keep their dates here and on the planner (D-306).
  */
 export function ConnectedCalendarSummary({ connection }: { connection: Connection | null }) {
   if (!connection) {
     return (
       <span>
-        No calendar is connected. The dates are kept with each item below; to see them in a calendar, <Link className="link" href="/admin/calendar/settings?group=calendar">connect Google Calendar, Microsoft 365 (Teams) or an iCal calendar</Link>.
+        No calendar is connected. The dates are kept with each item here; to see them in your own calendar too, <Link className="link" href="/admin/calendar/settings?group=calendar">connect Google Calendar, Microsoft 365 (Teams) or an iCal calendar</Link>.
       </span>
     );
   }

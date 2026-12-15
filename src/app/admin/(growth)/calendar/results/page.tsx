@@ -248,7 +248,7 @@ export default async function ResultsPage({ searchParams }: { searchParams?: Pro
                         )}
                         <span className="block text-xs text-fg-subtle">{[...(r.sourceKinds.length ? r.sourceKinds : [r.source ?? "unknown"]).map(sourceLabel), r.category, r.collection].filter(Boolean).join(" · ")}</span>
                         <span className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                          <Link className="link" href={`/admin/calendar?phase=all#item-${r.calendarId}`}>Calendar item</Link>
+                          <Link className="link" href={`/admin/calendar?open=c:${r.calendarId}`}>Calendar item</Link>
                           {r.candidateId && <Link className="link" href={`/admin/calendar/topics?status=all&q=${encodeURIComponent(r.title)}`}>Topic</Link>}
                           {r.postId && <Link className="link" href={`/admin/posts/${r.postId}`}>Edit</Link>}
                         </span>

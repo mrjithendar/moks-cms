@@ -96,7 +96,7 @@ export async function stuckItems(settings: StuckSettings, now = new Date(), db?:
       since: since.toISOString(),
       hours: Math.floor((now.getTime() - since.getTime()) / 3_600_000),
       reason: r.note,
-      href: `/admin/calendar?phase=all#item-${r.id}`,
+      href: `/admin/calendar?open=c:${r.id}`,
     };
   });
 }

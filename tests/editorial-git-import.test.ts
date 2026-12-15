@@ -79,7 +79,7 @@ async function pushed(slug = "cert-manager-rotation", source = mdx(slug)) {
 describe("a new article pushed from Git", () => {
   it("enters the calendar with source git at Drafted, images pending, and its images flow starts", async () => {
     const { out, calendarId, postId, draftId } = await pushed();
-    expect(out).toMatchObject({ status: "draft", calendar: { state: "article_drafted", admin: `/admin/calendar?phase=all#item-${calendarId}` } });
+    expect(out).toMatchObject({ status: "draft", calendar: { state: "article_drafted", admin: `/admin/calendar?open=c:${calendarId}` } });
     expect(await item(calendarId)).toMatchObject({
       fingerprint: "git:blog/cert-manager-rotation",
       status: "in_review",
