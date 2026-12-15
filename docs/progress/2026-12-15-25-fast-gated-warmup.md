@@ -1,4 +1,4 @@
-# 2026-12-15 25: warm flat out while the readiness probe keeps visitors away
+## Warm flat out at start while the readiness probe keeps visitors away (fix, 2026-12-15)
 
 Follows 24 (gentle warm-up, /api/ready). Once the site's readiness probe points at /api/ready (jithendar.com
 `kubernetes/30-jithendar-com.yaml`, with `PAGE_WARMUP_READY_GATE=true` on the web container), a starting pod gets no
