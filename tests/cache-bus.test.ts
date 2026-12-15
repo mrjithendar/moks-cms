@@ -138,7 +138,9 @@ describe("cache bus: two replicas over pub/sub", () => {
     const started = performance.now();
     a.bus.broadcast("content");
     expect(clearA).toHaveBeenCalledTimes(1); // local clear is synchronous
+    expect(clearA).toHaveBeenCalledWith(false); // where the change happened
     await until(() => clearB.mock.calls.length === 1);
+    expect(clearB).toHaveBeenCalledWith(true); // from the other replica
     const ms = performance.now() - started;
     expect(ms).toBeLessThan(1000);
 
@@ -207,14 +209,14 @@ describe("cache bus: page purges (admin bar → Cache)", () => {
     await until(() => a.bus.status().state === "connected" && b.bus.status().state === "connected");
 
     expect(a.bus.broadcastPage("/blog/my-post/")).toBe(true);
-    expect(purgedA).toHaveBeenCalledWith("/blog/my-post"); // local, synchronous, trailing slash dropped
+    expect(purgedA).toHaveBeenCalledWith("/blog/my-post", false); // local, synchronous, trailing slash dropped
     await until(() => purgedB.mock.calls.length === 1);
-    expect(purgedB).toHaveBeenCalledWith("/blog/my-post");
+    expect(purgedB).toHaveBeenCalledWith("/blog/my-post", true); // from the other replica
     expect(JSON.parse(server.published[0]!)).toEqual({ kind: "page", origin: "pod-a", path: "/blog/my-post" });
 
     a.bus.broadcastPage(null);
     await until(() => purgedB.mock.calls.length === 2);
-    expect(purgedB).toHaveBeenLastCalledWith(null);
+    expect(purgedB).toHaveBeenLastCalledWith(null, true);
     expect(JSON.parse(server.published[1]!)).toEqual({ kind: "page", origin: "pod-a" });
   });
 
@@ -235,7 +237,7 @@ describe("cache bus: page purges (admin bar → Cache)", () => {
     sub.emit("message", CHANNEL, JSON.stringify({ kind: "page", origin: "pod-b", path: 42 }));
     expect(purged).not.toHaveBeenCalled();
     sub.emit("message", CHANNEL, JSON.stringify({ kind: "page", origin: "pod-b", path: "/news" }));
-    expect(purged).toHaveBeenCalledWith("/news");
+    expect(purged).toHaveBeenCalledWith("/news", true);
     expect(renderCacheBus().join("\n")).toContain('kind="page"');
   });
 });

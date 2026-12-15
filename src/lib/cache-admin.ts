@@ -110,6 +110,7 @@ export async function cacheStatus() {
     lookups,
     clears: stats.generation,
     bus: cacheBusStatus(),
+    shared: stats.shared,
     cloudflare: { configured: Boolean(cfg), zoneId: cfg?.zoneId ?? null, policy: purgePolicy(env), last: lastAutoPurge() },
   };
 }

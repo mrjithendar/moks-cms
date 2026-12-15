@@ -41,8 +41,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: { "/**/*": [path.join("content", "**", "*"), path.join("site", "**", "*"), path.join("src", "db", "migrations", "**", "*")] },
   // ISR: public pages are rendered once and served from memory (cache-handler.mjs), re-rendered after their
   // `revalidate` and cleared at once on every replica when content or settings change (src/lib/page-cache.ts).
-  // The handler is the only cache layer (cacheMaxMemorySize: 0) and never writes to disk (read-only root filesystem);
-  // a restarted pod starts empty and src/lib/warm.ts renders the site again.
+  // The handler is the only cache layer (cacheMaxMemorySize: 0) and never writes to disk (read-only root filesystem).
+  // With PAGE_CACHE_REDIS_URL it also shares pages with the other pods through the site's own Valkey (D-329), so a
+  // restarted or added pod of the same build starts warm; without it a restarted pod starts empty and src/lib/warm.ts
+  // renders the site again.
   cacheHandler: path.join(siteRoot, "cache-handler.mjs"),
   cacheMaxMemorySize: 0,
   // How long a cached page may still be served while it re-renders: Next sends it as `stale-while-revalidate`
