@@ -181,7 +181,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     // The hrefs outside every `isAdmin ?` block are the pages an author sees, as before D-305.
     const open = layout.replace(/\.\.\.\(isAdmin\s*\?[\s\S]*?: \[\]\)/g, "");
     const forAuthors = [...open.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]);
-    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/pages", "/admin/media", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
+    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/posts/seo", "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
   });
 
   it("the current page is the longest matching link; views of a page mark that page", () => {

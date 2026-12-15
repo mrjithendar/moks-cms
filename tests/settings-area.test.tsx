@@ -200,10 +200,12 @@ describe("one home per form", () => {
 
   it("lists only the settings categories named in SETTINGS_IN_MENU, and Editorial settings once (D-305)", async () => {
     const { MENU_PLACES, SETTINGS_IN_MENU } = await import("@/lib/admin-menu");
-    const settingsPages = MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings") && !p.parent).map(([href]) => href);
-    expect(settingsPages.sort()).toEqual(SETTINGS_IN_MENU.map((id) => `/admin/settings/${id}`).sort());
+    const categoryPages = MENU_PLACES.filter(([href]) => /^\/admin\/settings\/[a-z-]+$/.test(href)).map(([href]) => href);
+    expect(categoryPages.sort()).toEqual(SETTINGS_IN_MENU.map((id) => `/admin/settings/${id}`).sort());
+    // Integrations, Notifications and Security are sub-entries of Settings (D-316).
+    expect(MENU_PLACES.filter(([, p]) => p.parent === "/admin/settings/general").map(([href]) => href)).toEqual(["/admin/settings/integrations", "/admin/settings/email", "/admin/settings/security"]);
     // AI & SEO's pages of their own are sub-entries of AI settings (D-317).
-    expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
+    expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings/ai-seo/") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
     for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
     // The content settings: one entry, in Editorial, and its sub-pages under it (D-319).
     expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([
