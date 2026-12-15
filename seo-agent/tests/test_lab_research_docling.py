@@ -116,3 +116,14 @@ async def test_the_client_posts_the_file_and_returns_markdown() -> None:
     with pytest.raises(DoclingError, match=r"answered 503"):
         await c.to_markdown(PDF, "a.pdf")
     await c.close()
+
+
+async def test_a_404_suggests_the_site_root_and_docs_index() -> None:
+    """KAN-142: a page that is not there points at https://<host>/ and https://<host>/docs/."""
+    url = "https://kwok.sigs.k8s.io/docs/user/kwokctl-platform-specific-binaries/"
+    ctx = ToolContext(_Web({url: {"status": 404, "error": "HTTP 404"}}), None, ("kwok.sigs.k8s.io",))
+    block = _block(await ctx.fetch_allowlisted_docs(url))
+    assert block["note"] == "not found: try https://kwok.sigs.k8s.io/ or https://kwok.sigs.k8s.io/docs/ and follow its links to the page"
+    other = "https://kwok.sigs.k8s.io/x"
+    ctx = ToolContext(_Web({other: {"status": 403, "error": "HTTP 403"}}), None, ("kwok.sigs.k8s.io",))
+    assert "note" not in _block(await ctx.fetch_allowlisted_docs(other))
