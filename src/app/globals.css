@@ -235,6 +235,69 @@ dd {
   }
 }
 
+/* --- Phones (UI plan phase 1, D-331) ------------------------------------------------------------
+   The owner reads the admin on an iPhone, so below 640px:
+   - A field's text is at least 16px everywhere (site and admin): Safari zooms the page into a smaller one when it is
+     tapped, and does not zoom back.
+   - A grid of figures (`Stat`, a dashboard card, a KPI card: `data-stat`) shows two side by side instead of one per row.
+   - A table marked `data-stack` (every admin `Table` unless it opts out) is drawn as one card per row, each value under
+     the name of its column (`data-label`, set from the table's own header by components/admin/TableLabels.tsx), so no
+     table scrolls sideways or cuts its columns off. The first column (the row's name) leads the card unlabelled. */
+@media (max-width: 639.98px) {
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):not(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl, .text-title, .text-heading, .text-display) {
+    font-size: 16px;
+  }
+  [data-admin-shell] .grid:has(> [data-stat] + [data-stat]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  [data-admin-shell] table[data-stack] {
+    display: block;
+    min-width: 0 !important;
+    width: 100%;
+  }
+  [data-admin-shell] table[data-stack] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-admin-shell] table[data-stack] > tbody {
+    display: block;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr {
+    display: block;
+    padding: 0.75rem 1rem;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > :is(td, th) {
+    display: block;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 0.3rem 0 !important;
+    white-space: normal !important;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > :is(td, th):empty {
+    display: none;
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > :is(td, th):not(:first-child)[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-fg-muted);
+  }
+  [data-admin-shell] table[data-stack] > tbody > tr > :is(td, th):first-child {
+    font-weight: 500;
+    color: var(--color-fg);
+  }
+}
+
 /* --- Shared component classes (used where a React component would be overkill) ------------- */
 
 @utility eyebrow {

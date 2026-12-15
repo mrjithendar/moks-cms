@@ -1,5 +1,5 @@
 import Link from "@/components/admin/AdminLink";
-import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { AdminHeader, Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { AutoRefresh } from "@/components/crewai/AutoRefresh";
 import { ConfigStatus } from "@/components/crewai/config/ConfigStatus";
@@ -192,15 +192,5 @@ export default async function CrewaiOverviewPage() {
         )}
       </section>
     </>
-  );
-}
-
-function Stat({ label, value, hint }: { label: string; value: string | number; hint: string }) {
-  return (
-    <Card className="!p-4">
-      <p className="text-xs font-medium text-fg-subtle">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight text-fg tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-fg-subtle">{hint}</p>
-    </Card>
   );
 }

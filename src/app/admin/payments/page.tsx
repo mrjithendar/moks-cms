@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { LocalTime } from "@/components/LocalTime";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
@@ -90,12 +91,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Fla
               {p.failureReason && <div className="sm:col-span-2"><dt className="inline font-semibold">Reason: </dt><dd className="inline">{p.failureReason}</dd></div>}
             </dl>
             {p.topic && <p className="mt-3 whitespace-pre-line break-words text-slate-800 dark:text-slate-200">{p.topic}</p>}
-            <form action={act} className="mt-4 flex flex-wrap gap-2">
+            <ConfirmForm action={act} className="mt-4 flex flex-wrap gap-2" confirm="Remove this payment from the list?">
               <input type="hidden" name="id" value={p.id} />
               <input type="hidden" name="back" value={filter} />
               <a href={`mailto:${p.email}?subject=${encodeURIComponent(`Your ${p.minutes}-minute call`)}`} className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">Email</a>
               <Button type="submit" variant="ghost">Remove from list</Button>
-            </form>
+            </ConfirmForm>
           </Card>
         ))}
       </div>

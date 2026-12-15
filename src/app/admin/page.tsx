@@ -16,11 +16,11 @@ const excerpt = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n).trimEnd
 /** A dashboard card: a headline number, a few supporting facts and where to act on it. */
 function Widget({ title, value, children, href, cta, tone }: { title: string; value: ReactNode; children?: ReactNode; href?: string; cta?: string; tone?: "attention" }) {
   return (
-    <Card className={tone === "attention" ? "border-warning-line" : ""}>
-      <p className="text-sm text-fg-subtle">{title}</p>
-      <p className="mt-1.5 text-3xl font-semibold tracking-tight text-fg tabular-nums">{value}</p>
+    <Card data-stat className={`!p-3.5 sm:!p-6 ${tone === "attention" ? "border-warning-line" : ""}`}>
+      <p className="text-sm text-fg-muted">{title}</p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight text-fg tabular-nums sm:mt-1.5 sm:text-3xl">{value}</p>
       {children && <div className="mt-3 space-y-1 text-sm text-fg-muted">{children}</div>}
-      {href && <Link href={href} className="mt-3 inline-block text-sm font-medium underline">{cta ?? "Open"}</Link>}
+      {href && <Link href={href} className="mt-3 inline-flex min-h-10 items-center text-sm font-medium underline">{cta ?? "Open"}</Link>}
     </Card>
   );
 }

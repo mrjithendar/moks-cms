@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { toneFor, toneNames } from "@/components/categoryStyle";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card } from "@/components/admin/ui";
@@ -77,10 +78,10 @@ export default async function CategoriesPage({ searchParams }: { searchParams: F
                 <CategoryFields c={c} />
                 <Button type="submit">Save</Button>
               </form>
-              <form action={remove} className="mt-3">
+              <ConfirmForm action={remove} className="mt-3" confirm={`Delete the category ${c.slug}?`}>
                 <input type="hidden" name="slug" value={c.slug} />
                 <Button type="submit" variant="ghost">Delete (only when no posts use it)</Button>
-              </form>
+              </ConfirmForm>
             </details>
           </Card>
         ))}
