@@ -1,4 +1,5 @@
 import Link from "@/components/admin/AdminLink";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { LocalTime } from "@/components/LocalTime";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
@@ -62,14 +63,14 @@ export default async function BookingsPage({ searchParams }: { searchParams: Fla
               {b.cancellationReason && <div className="sm:col-span-2"><dt className="inline font-semibold">Reason: </dt><dd className="inline">{b.cancellationReason}</dd></div>}
             </dl>
             {b.notes && <p className="mt-3 whitespace-pre-line break-words text-slate-800 dark:text-slate-200">{b.notes}</p>}
-            <form action={act} className="mt-4 flex flex-wrap gap-2">
+            <ConfirmForm action={act} className="mt-4 flex flex-wrap gap-2" confirm="Remove this booking from the list?">
               <input type="hidden" name="id" value={b.id} />
               <input type="hidden" name="back" value={filter} />
               {b.attendeeEmail && (
                 <a href={`mailto:${b.attendeeEmail}?subject=${encodeURIComponent("Re: " + (b.title || "our call"))}`} className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">Email</a>
               )}
               <Button type="submit" variant="ghost">Remove from list</Button>
-            </form>
+            </ConfirmForm>
           </Card>
         ))}
       </div>

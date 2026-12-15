@@ -1,4 +1,5 @@
 import { Flash, type FlashParams } from "@/components/admin/Flash";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { LocalTime } from "@/components/LocalTime";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";
@@ -34,9 +35,9 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Flas
             <td className={td}><p className="font-medium text-fg">{k.name}</p><p className="text-xs text-slate-500">{owner}</p></td>
             <td className={`${td} font-mono text-xs`}>{k.prefix}…</td>
             <td className={`${td} text-xs`}>{k.scopes.join(", ")}</td>
-            <td className={td}><StatusPill status={state === "active" ? "approved" : state === "expired" ? "archived" : "rejected"} /> <span className="text-xs text-slate-500">{k.revokedAt ? "revoked" : k.expiresAt ? <>expires <LocalTime iso={k.expiresAt.toISOString()} /></> : "no expiry"}</span></td>
+            <td className={td}><StatusPill status={state === "active" ? "approved" : state === "expired" ? "archived" : "rejected"} label={state === "active" ? "Active" : state === "expired" ? "Expired" : "Revoked"} /> {!k.revokedAt && <span className="text-xs text-fg-muted">{k.expiresAt ? <>expires <LocalTime iso={k.expiresAt.toISOString()} /></> : "no expiry"}</span>}</td>
             <td className={`${td} whitespace-nowrap text-xs`}>{k.lastUsedAt ? <LocalTime iso={k.lastUsedAt.toISOString()} /> : "never"}</td>
-            <td className={td}>{!k.revokedAt && <form action={revoke}><input type="hidden" name="id" value={k.id} /><Button type="submit" variant="ghost">Revoke</Button></form>}</td>
+            <td className={td}>{!k.revokedAt && <ConfirmForm action={revoke} confirm={`Revoke ${k.name}? Anything using it stops working.`}><input type="hidden" name="id" value={k.id} /><Button type="submit" variant="ghost">Revoke</Button></ConfirmForm>}</td>
           </tr>
         ))}
       </Table>

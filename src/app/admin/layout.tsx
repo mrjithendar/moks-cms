@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { AdminMenuProvider } from "@/components/admin/AdminMenuContext";
 import { AdminSidebar } from "@/components/admin/AdminNav";
 import { AdminScrollTop } from "@/components/admin/AdminScrollTop";
+import { TableLabels } from "@/components/admin/TableLabels";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Alert } from "@/components/ui/form";
 import { adminBadges } from "@/lib/admin-badges";
@@ -186,6 +187,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   return (
     <div data-admin-shell className="min-h-[calc(100dvh-var(--spacing-chrome))] bg-surface-muted md:grid md:grid-cols-[auto_minmax(0,1fr)]">
       {/* The sidebar is the first column and as wide as it draws itself: full, or icons only (components/admin/AdminNav.tsx). */}
+      <TableLabels />
       <AdminSidebar items={menuItems} role={user.demo ? "demo" : user.role} account={account} prefs={readNavPrefs(jar.get(NAV_PREFS_COOKIE)?.value)} />
       <div className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-screen-2xl">

@@ -1,4 +1,5 @@
 import { LocalTime } from "@/components/LocalTime";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";
@@ -51,15 +52,15 @@ export default async function MessagesPage({ searchParams }: { searchParams: Fla
                 </dl>
               )}
               <p className="mt-3 whitespace-pre-line break-words text-slate-800 dark:text-slate-200">{m.message}</p>
-              <form action={act} className="mt-4 flex flex-wrap gap-2">
+              <ConfirmForm action={act} className="mt-4 flex flex-wrap gap-2">
                 <input type="hidden" name="id" value={m.id} />
                 <input type="hidden" name="back" value={status} />
                 <a href={`mailto:${m.email}?subject=${encodeURIComponent("Re: " + m.subject)}`} className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">Reply by email</a>
                 {m.status === "new" && <Button type="submit" name="action" value="read" variant="secondary">Mark read</Button>}
                 {m.status !== "new" && <Button type="submit" name="action" value="new" variant="secondary">Mark unread</Button>}
                 {m.status !== "archived" && <Button type="submit" name="action" value="archived" variant="secondary">Archive</Button>}
-                <Button type="submit" name="action" value="delete" variant="ghost">Delete</Button>
-              </form>
+                <Button type="submit" name="action" value="delete" variant="ghost" data-confirm="Delete this message for good?">Delete</Button>
+              </ConfirmForm>
             </details>
           </Card>
         ))}
