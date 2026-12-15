@@ -34,3 +34,11 @@ export function oldWorkflowsAnchorTarget(hash: string, search: string): string |
   const q = new URLSearchParams(search).toString();
   return `${WORKFLOWS_PATH}${q ? `?${q}` : ""}`;
 }
+
+/**
+ * SEO intelligence → Reports → Search performance folded into Overview → Search & traffic (D-334): its device and
+ * country split and its gaining and losing pages are sections there, its query views are Keywords' views. The old
+ * address redirects permanently, the period (range, start, end, searchType…) kept.
+ */
+export const SEARCH_PERFORMANCE_PATH = "/admin/search";
+export const searchPerformanceAddress = (query: Query = {}) => keepQuery("/admin/traffic", query);

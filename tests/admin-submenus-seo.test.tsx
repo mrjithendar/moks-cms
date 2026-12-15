@@ -54,7 +54,6 @@ const SEO_MENU: [string, string][] = [
   ["Link suggestions", "Internal links"],
   ["AI visibility", ""],
   ["Reports", ""],
-  ["Search performance", "Reports"],
   ["Visitor analytics", "Reports"],
   ["Content analytics", "Reports"],
   ["Redirects", ""],
@@ -68,7 +67,6 @@ const SUB_PAGES = [
   "/admin/links/broken",
   "/admin/links/keywords",
   "/admin/links/suggestions",
-  "/admin/search",
   "/admin/analytics",
   "/admin/content/analytics",
   "/admin/redirects/site-folder",
@@ -121,7 +119,7 @@ describe("the SEO intelligence menu (D-318)", () => {
     expect(VIEW_GROUPS).not.toContain("opportunities");
     expect(VIEW_GROUPS).not.toContain("site-audit");
     expect(VIEW_GROUPS).not.toContain("reports");
-    for (const page of ["recommendations", "recommendations/gaps", "technical", "content-audit", "page-insights", "reports", "search", "analytics", "content/analytics"]) {
+    for (const page of ["recommendations", "recommendations/gaps", "technical", "content-audit", "page-insights", "reports", "analytics", "content/analytics"]) {
       expect(read(`src/app/admin/(growth)/${page}/page.tsx`), page).not.toContain("PageViewPicker");
     }
   });

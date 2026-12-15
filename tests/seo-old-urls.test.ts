@@ -9,6 +9,7 @@ describe("old /admin/seo links land on the CMS pages", () => {
     [["settings"], "/admin/settings/editorial"],
     [["settings", "mcp"], "/admin/settings/ai-seo?section=mcp"],
     [["pages"], "/admin/page-insights"],
+    [["search"], "/admin/traffic"],
     [["content"], "/admin/content-audit"],
     [["integrations"], "/admin/settings/integrations?section=search-console"],
     [["articles", "1f0e"], "/admin/posts/1f0e/insights"],

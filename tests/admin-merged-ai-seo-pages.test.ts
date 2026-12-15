@@ -15,13 +15,17 @@ vi.mock("next/navigation", () => ({
     redirects.push(to);
     throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${to};307;` });
   },
+  permanentRedirect: (to: string) => {
+    redirects.push(`308 ${to}`);
+    throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${to};308;` });
+  },
 }));
 
 const { MENU_PLACES, currentOf, arrangeMenu } = await import("@/lib/admin-menu");
 const { moduleOfPath } = await import("@/lib/modules");
 const { pageViews } = await import("@/lib/page-views");
 const { settingsCategoryHref } = await import("@/lib/settings-areas");
-const { crewaiReportsAddress, keepQuery } = await import("@/lib/legacy-ai-addresses");
+const { crewaiReportsAddress, keepQuery, searchPerformanceAddress, SEARCH_PERFORMANCE_PATH } = await import("@/lib/legacy-ai-addresses");
 
 const AI_SETTINGS = settingsCategoryHref("ai-seo");
 /** Each page that left the menu, with the entry that is its home now. */
@@ -82,5 +86,16 @@ describe("merged pages redirect, query kept (lib/legacy-ai-addresses.ts)", () =>
     const reports = (await import("@/app/admin/crewai/reports/page")).default;
     await expect(reports({ searchParams: Promise.resolve({ status: "ready", q: "seo" }) })).rejects.toThrow("NEXT_REDIRECT");
     expect(redirects.at(-1)).toBe("/admin/reports?status=ready&q=seo");
+  });
+
+  it("Search performance folded into Search & traffic (D-334): its address redirects there for good, period kept, and it left the menu", async () => {
+    expect(searchPerformanceAddress({ range: "custom", start: "2026-11-01", end: "2026-11-30", searchType: "news" })).toBe("/admin/traffic?range=custom&start=2026-11-01&end=2026-11-30&searchType=news");
+    expect(searchPerformanceAddress()).toBe("/admin/traffic");
+    const page = (await import("@/app/admin/search/page")).default;
+    await expect(page({ searchParams: Promise.resolve({ range: "90" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects.at(-1)).toBe("308 /admin/traffic?range=90");
+    expect(layoutHrefs).not.toContain(SEARCH_PERFORMANCE_PATH);
+    expect(MENU_PLACES.map(([h]) => h)).not.toContain(SEARCH_PERFORMANCE_PATH);
+    expect(fs.existsSync(path.resolve(import.meta.dirname, "../src/app/admin/(growth)/search"))).toBe(false);
   });
 });
