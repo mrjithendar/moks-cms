@@ -1,7 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
-import { rowsOf } from "@/db/rows";
 import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
 
 /**
@@ -97,10 +96,4 @@ export async function setPaused(paused: boolean, reason: string, actor: { id: st
   };
   await write(after, actor.id);
   return { before, after };
-}
-
-/** Whether the `setting` table holds a saved document (a never-saved one shows the "choose a policy" notice). */
-export async function editorialSettingsSaved(): Promise<boolean> {
-  const db = await getDb();
-  return rowsOf(await db.execute(sql`select 1 from setting where key = ${EDITORIAL_SETTINGS_KEY}`)).length > 0;
 }

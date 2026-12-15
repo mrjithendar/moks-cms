@@ -83,9 +83,6 @@ export async function sectionSummaries(ids: readonly string[]): Promise<Record<s
   return out;
 }
 
-/** The sections that have a summary line (the rest show their description). */
-export const SUMMARISED_SECTIONS = Object.keys(SUMMARIES);
-
 export type LastChange = { actor: string; at: string };
 
 /** The latest audit-logged save of an area's settings (ContentSettingsGroup.audit), or null when none is recorded. */

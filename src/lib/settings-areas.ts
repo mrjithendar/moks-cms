@@ -141,11 +141,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "practice", label: "Python practice", description: "Code execution, quotas, the AI tutor, the leaderboard and retention.", group: "platform", icon: "practice" },
 ];
 
-const GROUP_BY_ID = new Map(SETTINGS_GROUPS.map((g) => [g.id, g]));
-
-/** Display metadata for a category's heading (SETTINGS_GROUPS). */
-export const settingsGroupMeta = (id: SettingsGroupId) => GROUP_BY_ID.get(id)!;
-
 const AGENT = "seo-agent" as const;
 
 /** Every section, grouped by category in list order, and inside a category by heading. */
