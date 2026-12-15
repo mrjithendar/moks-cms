@@ -153,8 +153,10 @@ export type PipelineRow = {
 };
 
 /** Every open item (and the last published ones) with its state, images, latest run and recent history. */
-export async function pipelineRows(db?: Db): Promise<PipelineRow[]> {
+export async function pipelineRows(db?: Db, only?: { id: string }): Promise<PipelineRow[]> {
   db ??= await getDb();
+  // One item (its row details on the Calendar, D-313): whatever its state or age.
+  const where = only ? sql`c.id = ${only.id}` : sql`c.status <> 'dropped' and (c.pipeline_state <> 'published' or c.pipeline_at > now() - interval '14 days')`;
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       select c.id, c.title, c.pipeline_state, c.pipeline_note, c.pipeline_at, c.post_id, c.schedule_origin, c.brief, c.priority_score,
@@ -165,7 +167,7 @@ export async function pipelineRows(db?: Db): Promise<PipelineRow[]> {
       left join post p on p.id = c.post_id and p.deleted_at is null
       left join lateral (select id, status from seo_drafts where calendar_id = c.id and kind = 'new_article' order by created_at desc limit 1) d on true
       left join lateral (select run_id, status from seo_flow_runs where draft_id = d.id order by started_at desc nulls last limit 1) fr on true
-      where c.status <> 'dropped' and (c.pipeline_state <> 'published' or c.pipeline_at > now() - interval '14 days')
+      where ${where}
       order by c.pipeline_at desc limit 300`),
   );
   const ids = rows.map((r) => String(r.id));

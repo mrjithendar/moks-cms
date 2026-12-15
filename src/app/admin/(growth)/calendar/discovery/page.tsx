@@ -96,7 +96,7 @@ function Reasons({ reasons }: { reasons: ReasonGroup[] }) {
             <ul className="mt-2 space-y-2 text-sm">
               {g.examples.map((e) => (
                 <li key={e.id} className="rounded-lg bg-surface-muted p-3">
-                  <Link className="font-medium text-fg underline" href={`/admin/calendar/topics?q=${encodeURIComponent(e.title.slice(0, 80))}`}>
+                  <Link className="font-medium text-fg underline" href={`/admin/calendar?status=all&q=${encodeURIComponent(e.title.slice(0, 80))}`}>
                     {e.title}
                   </Link>
                   {e.explanation && <p className="mt-1 text-fg-muted [overflow-wrap:anywhere]">{e.explanation}</p>}
@@ -241,7 +241,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
         <h2 className="mb-1 text-base font-semibold text-fg">Why topics were turned down</h2>
         <p className="mb-2 text-sm text-fg-muted">
           {periodLabel}, from the validator&apos;s decisions, most frequent first. Open a reason for examples and their evidence. Topics dropped before validation as already covered are under{" "}
-          <Link className="underline" href="/admin/calendar/topics?status=invalid">Topics → Invalid</Link>.
+          <Link className="underline" href="/admin/calendar?status=closed&validation=invalid">Calendar → Closed, validation Invalid</Link>.
         </p>
         <Reasons reasons={d.reasons} />
       </Card>

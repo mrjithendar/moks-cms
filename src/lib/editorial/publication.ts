@@ -925,7 +925,7 @@ export async function verifyPublication(id: string, opts: VerifyDeps & { attempt
     const { sendSeoAlert } = await import("../seo-intel/notify");
     await sendSeoAlert(
       `Editorial: the live check failed for ${url}`,
-      `The calendar post was published, but its live page did not pass the check. It stays published; decide in the editor.\n\n${checks.map((c) => `${c.ok ? "✓" : "✗"} ${c.key}: ${c.detail}`).join("\n")}\n\nCheck it again or open it: ${origin.origin}/admin/calendar/pipeline`,
+      `The calendar post was published, but its live page did not pass the check. It stays published; decide in the editor.\n\n${checks.map((c) => `${c.ok ? "✓" : "✗"} ${c.key}: ${c.detail}`).join("\n")}\n\nCheck it again or open it: ${origin.origin}/admin/calendar?status=published`,
     ).catch(() => false);
   }
   return verification;

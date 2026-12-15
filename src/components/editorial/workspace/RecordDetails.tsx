@@ -11,7 +11,12 @@ import { fmtInt } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
 import { getItem, listLinkablePosts, type CalendarItem } from "@/lib/seo-intel/calendar";
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
-import { FAILED_STATES, type PipelineState } from "@/lib/editorial/pipeline";
+import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
+import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
+import { pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
+import { PublicationPanel } from "@/components/editorial/PublicationPanel";
+import { ApiButton } from "@/components/seo/ApiButton";
+import { buttonClass } from "@/components/ui/form";
 import { readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
@@ -150,6 +155,49 @@ function TopicBrief({ brief }: { brief: Record<string, unknown> }) {
   );
 }
 
+/** States with a quality report to read (D-180): checked, waiting for review, failed its checks, or approved. */
+const QUALITY_STATES: ReadonlySet<PipelineState> = new Set(["images_generated", "ready_for_review", "validation_failed", "content_validated", "scheduled"]);
+
+/**
+ * Where the item is in the pipeline (what Editorial → Pipeline showed per item before D-313): its state and since
+ * when, the five lifecycle fields, images and cover, the quality report or review, the writing run, and the
+ * publication panel (loaded when opened).
+ */
+function PipelinePart({ r, tz }: { r: PipelineRow; tz: string }) {
+  const running = r.runStatus === "running" || r.runStatus === "queued";
+  const imgs = r.images.inserted + r.images.failed + r.images.pending;
+  return (
+    <Part title={`Pipeline: ${STATE_LABELS[r.state]}`} open={r.state === "ready_for_review" || r.state === "image_generation_failed"}>
+      <p>
+        {STATE_LABELS[r.state]} since {fmt(r.stateAt, tz)}
+        {r.postId && ` · cover ${r.cover ? "added" : "missing"}`}
+        {imgs > 0 && ` · images: ${r.images.inserted} added${r.images.pending ? `, ${r.images.pending} running` : ""}${r.images.failed ? `, ${r.images.failed} failed` : ""}`}
+      </p>
+      <p className="mt-1">
+        {LIFECYCLE_FIELDS.map((f, i) => (
+          <span key={f}>
+            {i > 0 && " · "}
+            {FIELD_LABELS[f]}: {(LIFECYCLE_LABELS[f] as Record<string, string>)[r.lifecycle[f]] ?? r.lifecycle[f]}
+          </span>
+        ))}
+        {r.lifecycle.publication !== "published" && r.lifecycle.draft === "approved" && !r.approvalCurrent && " · approval out of date"}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {r.postId && QUALITY_STATES.has(r.state) && (
+          <Link className={buttonClass(r.state === "ready_for_review" ? "primary" : "secondary", "sm")} href={`/admin/calendar/pipeline/${r.id}`}>
+            {r.state === "ready_for_review" ? "Review" : "Quality report"}
+          </Link>
+        )}
+        {r.state === "image_generation_failed" && <ApiButton url={`/api/admin/editorial/items/${r.id}`} body={{ action: "retry_images" }} label="Retry images" />}
+        {running && r.runId && <ApiButton url={`/api/admin/crewai/runs/${r.runId}`} body={{ action: "cancel" }} label="Cancel writing run" variant="ghost" confirm="Stop this writing run? The draft is marked failed; you can generate it again." />}
+      </div>
+      <div className="mt-2">
+        <PublicationPanel id={r.id} timeZone={tz} />
+      </div>
+    </Part>
+  );
+}
+
 /** Why a dated item's post is not scheduled yet (the stored note, or what its draft state means). */
 function pendingNote(i: CalendarItem): string | null {
   if (i.phase !== "scheduled" || i.draft === "scheduled") return null;
@@ -166,7 +214,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; today: string }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -250,6 +298,7 @@ function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; t
           )}
         </Part>
       )}
+      {data.pipeline && <PipelinePart r={data.pipeline} tz={tz} />}
       {item.postId && (
         <Part title={item.phase === "published" ? "Publication and performance" : "Publication"}>
           <p>
@@ -289,7 +338,7 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
   ]);
   let calendar: CalendarData | null = null;
   if (item) {
-    const [owners, linkablePosts, published] = await Promise.all([
+    const [owners, linkablePosts, published, pipeline] = await Promise.all([
       db.execute(sql`select id, coalesce(nullif(name, ''), email) as name from "user" where role in ('admin', 'author') order by name`).then((r) => rowsOf<{ id: string; name: string }>(r)),
       listLinkablePosts() as Promise<LinkablePostOption[]>,
       item.phase === "published"
@@ -297,8 +346,9 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
         : db
             .execute(sql`select id, title, '/' || collection || '/' || slug as path from post where status = 'published' and deleted_at is null and collection = 'blog'`)
             .then((r) => rowsOf<CalendarData["published"][number]>(r)),
+      pipelineRows(db, { id: item.id }).then((r) => r[0] ?? null),
     ]);
-    calendar = { item, categories, owners, linkablePosts, published };
+    calendar = { item, pipeline, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }

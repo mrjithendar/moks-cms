@@ -150,10 +150,10 @@ export function TopicDelete({ id, onCalendar, published = false }: { id: string;
   const [msg, setMsg] = useState<Msg>(null);
   const run = async () => {
     const what = published
-      ? "Move this topic to the trash? Its published article goes to the trash too and leaves the site until you restore it (Topics → More → Trash, or Posts → Trash)."
+      ? "Move this topic to the trash? Its published article goes to the trash too and leaves the site until you restore it (Calendar → Status: Trash, or Posts → Trash)."
       : onCalendar
-        ? "Move this topic to the trash? Its calendar entry and its draft go to the trash too (its event leaves the connected calendar). Restore all of it from Topics → More → Trash, or Posts → Trash."
-        : "Move this topic to the trash? Restore it from Topics → More → Trash.";
+        ? "Move this topic to the trash? Its calendar entry and its draft go to the trash too (its event leaves the connected calendar). Restore all of it from Calendar → Status: Trash, or Posts → Trash."
+        : "Move this topic to the trash? Restore it from Calendar → Status: Trash.";
     if (!window.confirm(what)) return;
     setBusy(true);
     setMsg(null);
