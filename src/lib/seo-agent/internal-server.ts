@@ -194,6 +194,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/editorial\/link-check$/, (_m, b) => cb.draftLinkCheck(b)],
   ["POST", /^\/weekly\/candidates$/, (_m, b) => cb.weeklyCandidates(b)],
   ["GET", /^\/calendar\/([^/]+)\/brief$/, (m) => cb.calendarBrief(m[1]!)],
+  // D-346: draft_topic_flow's section rewrite, checked against the post as it is now, then spliced into it.
+  ["POST", /^\/calendar\/([^/]+)\/sections$/, (m, b) => cb.calendarSections(m[1]!, b)],
 ];
 
 const PREFIX = "/internal/seo-agent";

@@ -410,7 +410,7 @@ async def test_run_agent_takes_a_variant_and_resolves_its_tier() -> None:
 async def test_each_task_gets_the_skills_its_agent_is_assigned() -> None:
     """skill_assignments.yaml (D-177) binds the skills; the flows' task tags keep all of them."""
     for spec, inp, tags, answer, skills in [
-        (SEO_STRATEGY, SiteStrategyInput(), ("task:seo",), {"summary": "", "recommendations": []}, ["internal-linking@1.0.0", "seo-content-optimization@1.0.0", "seo-performance-analysis@1.0.0"]),
+        (SEO_STRATEGY, SiteStrategyInput(), ("task:seo",), {"summary": "", "recommendations": []}, ["internal-linking@1.0.0", "seo-content-optimization@1.1.0", "seo-performance-analysis@1.0.0"]),
         (CLASSIFY, ClassifyInput(window_days=7), ("task:performance-analysis",), {"articles": []}, ["content-performance-analysis@1.0.0", "seo-performance-analysis@1.0.0"]),
         (DEEP_AUDIT, audit_input(), ("task:performance-analysis",), {"health": "stable"}, ["content-performance-analysis@1.0.0", "seo-performance-analysis@1.0.0"]),
     ]:

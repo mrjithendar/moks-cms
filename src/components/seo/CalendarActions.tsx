@@ -61,6 +61,12 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
     setTime(propTime);
   }
   const [improving, setImproving] = useState(false);
+  // D-346: rewrite chosen sections only. The headings are read from the draft when the form opens.
+  const [rewriting, setRewriting] = useState(false);
+  const [headings, setHeadings] = useState<string[] | null>(null);
+  const [maxSections, setMaxSections] = useState(5);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [sectionAsks, setSectionAsks] = useState("");
   const [asks, setAsks] = useState("");
   const [postQuery, setPostQuery] = useState("");
   const [selectedPostId, setSelectedPostId] = useState("");
@@ -102,6 +108,29 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
         {!item.fromGit && (item.draft === "ready" || item.draft === "scheduled" || item.draft === "failed") && item.postId && (
           <Button type="button" size="sm" variant={improving ? "secondary" : "primary"} aria-expanded={improving} onClick={() => setImproving((v) => !v)}>
             Regenerate with comments
+          </Button>
+        )}
+        {!item.fromGit && item.draft === "ready" && item.postId && (
+          <Button
+            type="button"
+            size="sm"
+            variant={rewriting ? "secondary" : "ghost"}
+            aria-expanded={rewriting}
+            onClick={() => {
+              const open = !rewriting;
+              setRewriting(open);
+              setPicked([]);
+              if (open)
+                void fetch(`${base}/sections`)
+                  .then((r) => r.json() as Promise<{ headings?: string[]; max?: number }>)
+                  .then((d) => {
+                    setHeadings(d.headings ?? []);
+                    setMaxSections(d.max ?? 5);
+                  })
+                  .catch(() => setHeadings([]));
+            }}
+          >
+            Rewrite sections
           </Button>
         )}
         {item.postId && !published && <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${item.postId}`}>Open draft</Link>}
@@ -157,6 +186,52 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" loading={busy === "improve"}>Regenerate article</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setImproving(false)}>Cancel</Button>
+          </div>
+        </form>
+      )}
+
+      {rewriting && (
+        <form
+          className="grid gap-2 rounded-lg border border-line bg-surface-muted p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!picked.length) return;
+            void run("sections", async () => {
+              await send(`${base}/sections`, "POST", { headings: picked, ...(sectionAsks.trim() ? { instructions: sectionAsks.trim() } : {}) });
+              setRewriting(false);
+              setSectionAsks("");
+              return `Rewriting ${picked.length === 1 ? "1 section" : `${picked.length} sections`}. The rest of the draft stays as it is; a section you edit meanwhile is not replaced.`;
+            });
+          }}
+        >
+          <fieldset className="grid gap-1 text-sm">
+            <legend className="font-medium text-fg">
+              Sections to rewrite <span className="font-normal text-fg-subtle">(up to {maxSections})</span>
+            </legend>
+            {headings === null && <p className="text-xs text-fg-subtle">Reading the draft…</p>}
+            {headings?.length === 0 && <p className="text-xs text-fg-subtle">The draft has no sections (H2 headings) to rewrite.</p>}
+            {headings?.map((h) => (
+              <label key={h} className="flex min-h-9 items-center gap-2 text-fg">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(h)}
+                  disabled={!picked.includes(h) && picked.length >= maxSections}
+                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, h] : p.filter((x) => x !== h)))}
+                />
+                <span className="break-words">{h}</span>
+              </label>
+            ))}
+          </fieldset>
+          <label className="grid gap-1 text-sm font-medium text-fg">
+            What to change <span className="font-normal text-fg-subtle">(optional)</span>
+            <textarea className={`${input} min-h-16 py-2`} maxLength={1500} value={sectionAsks} onChange={(e) => setSectionAsks(e.target.value)} placeholder="e.g. add a runnable example, explain the failure mode, cite the release notes" />
+          </label>
+          <p className="text-xs text-fg-subtle">
+            The writer rewrites only these sections from the item&apos;s research (<code className="font-mono">draft_topic_flow</code>). Your title, search fields and every other section stay as you left them, and a section you edit while it is being written is not replaced.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" loading={busy === "sections"} disabled={!picked.length}>Rewrite {picked.length || ""} {picked.length === 1 ? "section" : "sections"}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setRewriting(false)}>Cancel</Button>
           </div>
         </form>
       )}

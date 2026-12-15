@@ -45,15 +45,18 @@ EXPECTED_SKILLS = {
     "seo-performance-analysis",
     "content-performance-analysis",
     "internal-linking",
+    # D-346 (Phase 08): the writer's evidence and format skills.
+    "technical-accuracy",
+    "technical-formats",
 }
 EXPECTED_ASSIGNMENTS = {
     "editorial_intelligence.researcher": ["content-research", "fact-checking"],
     "editorial_intelligence.strategist": ["content-research", "seo-content-optimization"],
-    "editorial_intelligence.writer": ["editorial-writing", "seo-content-optimization", "internal-linking", "image-seo"],
+    "editorial_intelligence.writer": ["editorial-writing", "technical-accuracy", "technical-formats", "seo-content-optimization", "internal-linking", "image-seo"],
     "editorial_intelligence.seo_strategist": ["seo-content-optimization", "seo-performance-analysis", "internal-linking"],
     "visual_quality.visual_auditor": ["image-seo", "technical-diagram-review"],
     "performance_intelligence.performance_analyst": ["content-performance-analysis", "seo-performance-analysis"],
-    "editorial_intelligence.quality_reviewer": ["fact-checking", "content-quality-review", "seo-content-optimization"],
+    "editorial_intelligence.quality_reviewer": ["fact-checking", "content-quality-review", "technical-accuracy", "seo-content-optimization"],
     # D-209: the Visual crew's diagram writer (draw.io files of a draft's technical diagrams).
     "visual.diagram_writer": ["image-seo", "technical-diagram-review"],
 }
@@ -125,7 +128,7 @@ def codes(issues: list[Any], skill: str | None = None) -> set[str]:
 # --- the shipped catalogue --------------------------------------------------------------------------------------------
 
 
-def test_the_shipped_skills_are_the_ten_the_brief_asked_for_and_all_valid() -> None:
+def test_the_shipped_skills_are_the_ones_the_briefs_asked_for_and_all_valid() -> None:
     reg = SkillRegistry()
     assert set(reg.found) == EXPECTED_SKILLS
     assert reg.valid, [i.as_dict() for i in reg.issues]
@@ -159,7 +162,7 @@ def test_the_older_crews_get_no_registry_skills() -> None:
 
 def test_the_cli_validates_lists_and_relocks_without_changes(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli(["validate"]) == 0
-    assert "10 of 10 skill(s) valid, 8 profile(s)" in capsys.readouterr().out
+    assert "12 of 12 skill(s) valid, 8 profile(s)" in capsys.readouterr().out
     assert cli(["list"]) == 0
     assert "fact-checking@1.1.0" in capsys.readouterr().out
     before = lock_mod.LOCK_PATH.read_text(encoding="utf-8")
@@ -554,7 +557,7 @@ async def test_a_crew_run_gets_its_registry_skills_and_records_the_exact_version
     assert out.skills["researcher"] == ["content-research@1.0.0", "fact-checking@1.1.0"]
     rows = await reg.executions(run_id="run-1")
     loaded = {(r["agent"], r["skill"]): r for r in rows if r["status"] == "loaded"}
-    assert set(loaded) == {("researcher", "content-research"), ("researcher", "fact-checking"), ("writer", "editorial-writing"), ("writer", "seo-content-optimization"), ("writer", "internal-linking"), ("writer", "image-seo")}
+    assert set(loaded) == {("researcher", "content-research"), ("researcher", "fact-checking"), ("writer", "editorial-writing"), ("writer", "seo-content-optimization"), ("writer", "internal-linking"), ("writer", "image-seo"), ("writer", "technical-accuracy"), ("writer", "technical-formats")}
     r = loaded[("writer", "image-seo")]
     assert r["version"] == "1.0.0" and r["sha256"] == reg.get("image-seo").sha256 and r["source"] == "registry"
     assert r["run_status"] == "completed" and r["crew"] == "editorial_intelligence"
@@ -564,7 +567,8 @@ async def test_task_tags_narrow_what_a_run_loads(llm: FakeLlm, web: FakeWebApp) 
     reg = registry_mod.install(MemorySkillStore())
     llm.queue("crew", FINAL, FINAL)
     out = await intel_run(llm, web, tags=("task:fact-check",))
-    assert out.skills == {"researcher": ["fact-checking@1.1.0"]}
+    # technical-accuracy is a fact-check skill too, so the writer gets it in this run.
+    assert out.skills == {"researcher": ["fact-checking@1.1.0"], "writer": ["technical-accuracy@1.0.0"]}
     rows = {(r["agent"], r["skill"]): r for r in await reg.executions(run_id="run-1")}
     assert rows[("writer", "editorial-writing")]["status"] == "skipped"
     assert rows[("writer", "editorial-writing")]["reason"] == "not relevant to this run's tasks (fact-check)"

@@ -14,8 +14,8 @@
       "sha256": "dd96a9cad986e20ca50dfe6352f30022a53108a5ca24fff440a0f5eaeb37a5b6"
     },
     "editorial-writing": {
-      "version": "1.1.0",
-      "sha256": "39cdc510fc0adaa9c677dc789829aa6af807c8b39a054be1698c60ad9fdf13b5"
+      "version": "2.0.0",
+      "sha256": "45187cf1b30b398534ffecd6f5e90cefb1eda68812b0515610b0d02efb20f90f"
     },
     "fact-checking": {
       "version": "1.1.0",
@@ -30,16 +30,24 @@
       "sha256": "874c19aaab50dc61cd53544ea1918f51c16d6b1e62e158bf577fddac56957236"
     },
     "seo-content-optimization": {
-      "version": "1.0.0",
-      "sha256": "3331769900a16860f914032dee41787cec1040134758f3a11f4abda43667ce49"
+      "version": "1.1.0",
+      "sha256": "6849f702255374c91b3567f2de5444068d8c1f2e602c6db3c6ba4cf229e25a91"
     },
     "seo-performance-analysis": {
       "version": "1.0.0",
       "sha256": "163e0f9f0101e8df89194485dcb516c86cb9dad66213ec4a26eed82b0d4ad277"
     },
+    "technical-accuracy": {
+      "version": "1.0.0",
+      "sha256": "83f30b19e32ed9a59083c8a502b9cc809a1543db4395ef021c2b3bd27832a8eb"
+    },
     "technical-diagram-review": {
       "version": "1.1.0",
       "sha256": "e5baa4ceaefc2e5b723879d9222e9a573b31b6d4cd266ac7a6199f62b27e5f6b"
+    },
+    "technical-formats": {
+      "version": "1.0.0",
+      "sha256": "a5361274db71439e5bfd8340d97f3b124fa856af00b982f4f7135f86ffab3dfb"
     }
   }
 }

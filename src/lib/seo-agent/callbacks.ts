@@ -257,6 +257,18 @@ export async function saveDraft(draftId: string, body: unknown) {
   return { ok: true, changes: changes.length };
 }
 
+/** POST /calendar/{id}/sections — D-346: a section rewrite checked (dryRun) or spliced into the item's post (editorial/sections.ts). */
+export async function calendarSections(calendarId: string, body: unknown) {
+  uuid(calendarId, "calendar id");
+  const { sectionsCallback, SectionsError } = await import("../editorial/sections");
+  try {
+    return await sectionsCallback(calendarId, body);
+  } catch (e) {
+    if (e instanceof SectionsError) throw new CallbackError(e.message, e.status, e.code);
+    throw e;
+  }
+}
+
 /** POST /drafts/{id}/media — store a redacted PNG/GIF terminal capture for a draft in R2. */
 export async function storeDraftMedia(draftId: string, body: unknown) {
   const d = await ownedDraft(draftId);
@@ -293,9 +305,10 @@ export async function setDraftStatus(draftId: string, body: unknown) {
   if (!WRITABLE.includes(d.status)) throw new CallbackError(`This draft is ${d.status.replace(/_/g, " ")}.`, 409, "conflict");
   const db = await getDb();
   await db.execute(sql`update seo_drafts set status = ${b.status}, failure_reason = ${b.reason ?? null}, updated_at = now() where id = ${draftId}`);
-  // The calendar item follows its draft (D-148): writing again, or failed with the agent's reason.
+  // The calendar item follows its draft (D-148): writing again, or failed with the agent's reason. Not a section
+  // rewrite (D-346): its post still holds the whole article, so the item stays where it is and the draft row keeps the reason.
   const calendarId = typeof d.calendar_id === "string" ? d.calendar_id : null;
-  if (calendarId && b.status !== "superseded") {
+  if (calendarId && b.status !== "superseded" && d.trigger !== "sections") {
     const { moveTo } = await import("../editorial/pipeline");
     const { RESEARCH_FAILED_PREFIX } = await import("../editorial/research");
     if (b.status === "generation_failed" && b.reason?.startsWith(RESEARCH_FAILED_PREFIX)) await moveTo(calendarId, "research_failed", { actor: "content_research_agent_flow", db, note: b.reason, detail: { draftId } });

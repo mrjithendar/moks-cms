@@ -52,6 +52,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.weekly_candidates(5)
     await web.plan_links(UUID, [])
     await web.calendar_brief(UUID)
+    await web.save_sections(UUID, {})  # D-346
     # D-179 research briefs and draft images
     await web.save_research({})
     await web.research_search({})
