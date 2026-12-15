@@ -107,7 +107,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // Calendar publication (D-181, lib/editorial/publication-callbacks.ts): publish_flow's calendar mode claims an
   // attempt, publishes it and checks the live page. Each step checks eligibility again; publishing is idempotent.
   ["POST", /^\/editorial\/publications\/([^/]+)\/claim$/, async (m, b) => (await import("../editorial/publication-callbacks")).publicationClaimCallback(m[1]!, b)],
-  ["POST", /^\/editorial\/publications\/([^/]+)\/publish$/, async (m) => (await import("../editorial/publication-callbacks")).publicationPublishCallback(m[1]!)],
+  ["POST", /^\/editorial\/publications\/([^/]+)\/publish$/, async (m, b) => (await import("../editorial/publication-callbacks")).publicationPublishCallback(m[1]!, b)],
   ["POST", /^\/editorial\/publications\/([^/]+)\/verify$/, async (m, b) => (await import("../editorial/publication-callbacks")).publicationVerifyCallback(m[1]!, b)],
   // SEO feedback loop (D-156, lib/editorial/feedback.ts): outcomes and training rows; store a trained topic model.
   ["POST", /^\/editorial\/feedback\/training$/, async (_m, b) => (await import("../editorial/feedback")).feedbackTrainingCallback(b)],

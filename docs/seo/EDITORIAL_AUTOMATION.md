@@ -165,6 +165,18 @@ attempts cancelled, the post back to draft, the calendar date kept; refused whil
 **Metrics** `moks_editorial_publications_total{outcome}`: published, waiting, held, ineligible, duplicate,
 failed, lost, cancelled, retrying, verified, verification_failed.
 
+**Reliability guarantees (D-340).**
+
+- The approval, the eligibility check and the publish happen in one transaction over the locked calendar row, in the
+  web app's save and in the flow's publish; a change or cancel that commits first makes the publish refuse
+  (`approval_stale`, `withdrawn`). An approval counts only while its approver is an admin who is not banned.
+- The flow sends its run id with claim and publish: a claim repeated by the same run inside its lease is answered
+  again; any other run is refused.
+- What follows a publication (item, caches, search engines, moks-rag, announcement) is recorded on the attempt
+  (`after_publish_at`, or `after_publish_error` with tries). A replayed publish or the tick's sweep finishes it when a
+  run died in between (five tries).
+- Automated pipeline moves never move a `published` or `cancelled` item (`OPEN_STATES`).
+
 ## Publish requests, readiness and stuck items (D-192)
 
 **A wait is not a failure.** A person's Publish, Publish now, Schedule or Approve & publish (single or bulk) whose only

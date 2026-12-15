@@ -681,3 +681,154 @@ describe("the publication panel", () => {
     expect(view.labels.states.publication.awaiting_approval).toBeTruthy();
   });
 });
+
+describe("workflow reliability (D-340)", () => {
+  /** An attempt publish_flow claimed (run-1), its post scheduled and due. */
+  async function claimedAttempt() {
+    agentTakes = true;
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    const t = await dueNow(postId);
+    await posts.publishDuePosts(t);
+    const [a] = await attempts(id);
+    expect(await callback(a!.id, "claim", { runId: "run-1" })).toMatchObject({ status: 200, body: { claimed: true } });
+    return { id, postId, pubId: a!.id };
+  }
+  /** Runs `change` once, during the eligibility check of the publish step (after its claim), as a concurrent writer would. */
+  function duringPublishCheck(change: () => Promise<unknown>) {
+    let done = false;
+    eligibility.gates.quality = async () => {
+      if (!done) {
+        done = true;
+        await change();
+      }
+      return null;
+    };
+  }
+  const hash = async (postId: string) => rowsOf<{ h: string }>(await db.execute(sql`select editorial_content_hash(${postId}) as h`))[0]!.h;
+  const approvedHash = async (id: string) => rowsOf<{ h: string | null }>(await db.execute(sql`select approved_content_hash as h from seo_editorial_calendar where id = ${id}`))[0]!.h;
+
+  it("an edit that lands after the publish step's eligibility check is not published (finding 1, 2)", async () => {
+    const { id, postId, pubId } = await claimedAttempt();
+    duringPublishCheck(() => db.execute(sql`update post set body = body || ${"\n\nAn unapproved paragraph."} where id = ${postId}`));
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 409, body: { code: "approval_stale" } });
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await attempts(id))[0]).toMatchObject({ status: "cancelled", error_type: "ineligible" });
+    expect(rowsOf(await db.execute(sql`select 1 from seo_publications where post_id = ${postId} and status = 'published'`))).toHaveLength(0);
+    // A person approves what is there now; the next attempt publishes it.
+    await publication.approvePublication(id, ADMIN);
+    expect(await posts.publishDuePosts(plus(new Date(), 60_000))).toEqual([]);
+    const next = (await attempts(id)).at(-1)!;
+    expect(await callback(next.id, "claim", { runId: "run-2" })).toMatchObject({ body: { claimed: true } });
+    expect(await callback(next.id, "publish", { runId: "run-2" })).toMatchObject({ status: 200, body: { status: "published" } });
+  });
+
+  it("a cancellation that lands during the publish step stops it inside the transaction", async () => {
+    const { id, postId, pubId } = await claimedAttempt();
+    duringPublishCheck(() => db.execute(sql`update seo_editorial_calendar set publication_cancelled_at = now(), publication_cancelled_by = 'admin' where id = ${id}`));
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 409, body: { code: "withdrawn" } });
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await attempts(id))[0]).toMatchObject({ status: "cancelled", error_type: "ineligible" });
+  });
+
+  it("an admin's save approves exactly what it stored, in the same transaction", async () => {
+    const { id, postId } = await readyItem();
+    await posts.publishPost(ADMIN, postId, { publishedAt: "2027-07-01T05:30:00.000Z" }, { approvalSource: "schedule" }, NOW);
+    expect(await approvedHash(id)).toBe(await hash(postId));
+    // A later edit (another person's save) is not covered by that approval.
+    await db.execute(sql`update post set body = body || ${"\n\nEdited after the approval."} where id = ${postId}`);
+    expect(await approvedHash(id)).not.toBe(await hash(postId));
+    expect((await lc.lifecycleSnapshot(id))!.derived.publication).toBe("awaiting_approval");
+  });
+
+  it("a banned approver's approval no longer counts, and their queued request is withdrawn (finding 3)", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql`update "user" set banned = true where id = 'admin'`);
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await stored(id)).publication).toBe("awaiting_approval");
+    // A request that waits for its checks: withdrawn once its approver is banned.
+    await db.execute(sql`update seo_editorial_calendar set publish_request_by = 'admin', publish_request_by_label = 'admin@example.com', publish_request_at = now(), publish_request_mode = 'publish_now', publish_request_source = 'editor' where id = ${id}`);
+    expect(await publication.publishRequestsTick(DUE)).toMatchObject({ withdrawn: 1, done: 0 });
+  });
+
+  it("a ban that lands during the publish step stops it", async () => {
+    const { id, postId, pubId } = await claimedAttempt();
+    duringPublishCheck(() => db.execute(sql`update "user" set banned = true where id = 'admin'`));
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 409, body: { code: "approval_stale" } });
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await attempts(id))[0]!.status).toBe("cancelled");
+  });
+
+  it("the run that holds a claim can ask again after a lost answer; no other run can take it (finding 4)", async () => {
+    const { postId, pubId } = await claimedAttempt();
+    const lease = async () => rowsOf<{ l: string }>(await db.execute(sql`select lease_until as l from seo_publications where id = ${pubId}`))[0]!.l;
+    const first = Date.parse(await lease());
+    const again = await publication.claimPublication(pubId, { runId: "run-1", now: new Date(first - 60_000) });
+    expect(again).toMatchObject({ claimed: true, replayed: true, status: "claimed" });
+    expect(Date.parse(await lease())).toBeGreaterThanOrEqual(first);
+    expect(await publication.claimPublication(pubId, { runId: "run-2" })).toMatchObject({ claimed: false, status: "claimed" });
+    expect(await callback(pubId, "publish", { runId: "run-2" })).toMatchObject({ status: 409, body: { code: "not_claimed" } });
+    expect((await post(postId)).status).toBe("scheduled");
+    // Its lease over, the same run is refused too (the sweep recovers the attempt).
+    expect(await publication.claimPublication(pubId, { runId: "run-1", now: new Date(Date.parse(await lease()) + 1_000) })).toMatchObject({ claimed: false });
+  });
+
+  it("two publish callbacks at once publish once; a duplicate callback replays the result", async () => {
+    const { id, postId, pubId } = await claimedAttempt();
+    const [a, b] = await Promise.all([callback(pubId, "publish", { runId: "run-1" }), callback(pubId, "publish", { runId: "run-1" })]);
+    expect([a, b].filter((r) => r.status === 200)).not.toHaveLength(0);
+    expect((await attempts(id)).filter((x) => x.status === "published")).toHaveLength(1);
+    expect(rowsOf(await db.execute(sql`select 1 from revision where entity = 'post' and entity_id = ${postId} and reason = 'scheduled-publish'`))).toHaveLength(1);
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 200, body: { replayed: true } });
+  });
+
+  it("after-publish work a run never finished is finished on a replay and by the sweep (finding 5)", async () => {
+    const { id, postId, pubId } = await claimedAttempt();
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 200 });
+    const done = async () => rowsOf<{ at: string | null; n: number }>(await db.execute(sql`select after_publish_at as at, after_publish_attempts as n from seo_publications where id = ${pubId}`))[0]!;
+    expect((await done()).at).not.toBeNull();
+    // As if the run died right after the commit: the calendar item never followed.
+    await db.execute(sql`update seo_publications set after_publish_at = null where id = ${pubId}`);
+    await db.execute(sql`update seo_editorial_calendar set status = 'scheduled', publication_url = null where id = ${id}`);
+    expect(await callback(pubId, "publish", { runId: "run-1" })).toMatchObject({ status: 200, body: { replayed: true } });
+    expect(await item(id)).toMatchObject({ status: "published", publication_url: expect.stringContaining("jithendar.com") });
+    expect((await done()).at).not.toBeNull();
+    // No retry at all: the sweep finishes it once the run's grace is over, and only once.
+    await db.execute(sql`update seo_publications set after_publish_at = null, published_at = now() - interval '10 minutes' where id = ${pubId}`);
+    await db.execute(sql`update seo_editorial_calendar set status = 'scheduled', publication_url = null where id = ${id}`);
+    expect((await publication.publicationSweep(new Date())).recovered).toBeGreaterThanOrEqual(1);
+    expect(await item(id)).toMatchObject({ status: "published" });
+    expect((await done()).at).not.toBeNull();
+    const before = (await done()).n;
+    await publication.publicationSweep(new Date());
+    expect((await done()).n).toBe(before);
+    expect((await post(postId)).status).toBe("published");
+  });
+
+  it("a database failure inside the publish transaction publishes nothing; the retry publishes once", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await db.execute(sql.raw(`create or replace function fail_revision() returns trigger language plpgsql as $$ begin if new.reason = 'scheduled-publish' then raise exception 'connection reset'; end if; return new; end $$`));
+    await db.execute(sql.raw(`create trigger fail_revision before insert on revision for each row execute function fail_revision()`));
+    expect(await posts.publishDuePosts(DUE)).toEqual([]);
+    expect((await post(postId)).status).toBe("scheduled");
+    expect((await attempts(id))[0]).toMatchObject({ status: "failed", error_type: "publish" });
+    await db.execute(sql.raw(`drop trigger fail_revision on revision`));
+    const next = new Date(Date.parse((await item(id)).next_publish_at!) + 1_000);
+    expect(await posts.publishDuePosts(next)).toEqual([postId]);
+    expect((await attempts(id)).filter((x) => x.status === "published")).toHaveLength(1);
+  });
+
+  it("a retry after a successful publication never publishes twice", async () => {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    expect(await posts.publishDuePosts(DUE)).toEqual([postId]);
+    const pub = (await attempts(id))[0]!;
+    expect(await publication.publishClaimed(pub.id)).toMatchObject({ replayed: true });
+    await expect(publication.retryPublication(id, ADMIN)).rejects.toThrow();
+    expect(await posts.publishDuePosts(plus(DUE, 3_600_000))).toEqual([]);
+    expect((await attempts(id)).filter((x) => x.status === "published")).toHaveLength(1);
+  });
+});

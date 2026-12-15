@@ -45,16 +45,23 @@ export async function publicationClaimCallback(raw: string, body: unknown) {
   if (!b.success) throw new CallbackError("invalid body", 400, "bad_request");
   try {
     const r = await claimPublication(idOf(raw), { runId: b.data.runId ?? null });
-    return { claimed: r.claimed, status: r.status, reasons: r.reasons ?? [], publication: summary(r.publication) };
+    return { claimed: r.claimed, status: r.status, reasons: r.reasons ?? [], replayed: Boolean(r.replayed), publication: summary(r.publication) };
   } catch (e) {
     rethrow(e);
   }
 }
 
-/** POST /editorial/publications/:id/publish: publishes a claimed attempt; replays the result of one that published. */
-export async function publicationPublishCallback(raw: string) {
+const publishBody = z.object({ runId: z.string().max(80).nullish() });
+
+/**
+ * POST /editorial/publications/:id/publish {runId?}: publishes a claimed attempt; replays the result of one that
+ * published. With runId (D-340), an attempt another run holds is refused; without it (an older agent), as before.
+ */
+export async function publicationPublishCallback(raw: string, body: unknown = {}) {
+  const b = publishBody.safeParse(body ?? {});
+  if (!b.success) throw new CallbackError("invalid body", 400, "bad_request");
   try {
-    return await publishClaimed(idOf(raw));
+    return await publishClaimed(idOf(raw), { runId: b.data.runId ?? null });
   } catch (e) {
     rethrow(e);
   }

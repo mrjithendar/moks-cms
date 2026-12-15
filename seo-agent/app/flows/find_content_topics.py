@@ -55,6 +55,8 @@ SITE_COVERED_SCORE = 0.86
 X_STOP_CODES = frozenset({"x_auth", "x_quota", "x_rate_limited", "x_budget", "x_off", "x_not_permitted", "discovery_off"})
 # Run-log labels of the sources a note can be about (the web app's discovery history uses the same keys).
 NOTE_LABELS = {"x": "X", "news": "News", "gaps": "Search Console gaps", "ideas": "Content ideas", "dataforseo": "DataForSEO"}
+# D-340: how far before its read a run's news cursor is set (clock skew, ingest transactions still committing).
+NEWS_READ_OVERLAP = timedelta(minutes=2)
 SOURCE_LABELS = {"x": "X", "dataforseo": "DataForSEO", "news": "Content sources", "gsc": "Search Console gaps", "ideas": "Content ideas"}
 
 
@@ -152,6 +154,16 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     # Where this run's candidates went (D-304, the discovery funnel): raw → unusable / no demand → exact and semantic
     # duplicates → stored (new, seen before, already covered). Sent to /finish; Editorial → Discovery shows it.
     _funnel: dict[str, int] = PrivateAttr(default_factory=dict)
+    # D-340: when the news step read the stories; sent to /finish as the news source's readAt (the next run's cursor).
+    _news_read_at: datetime | None = PrivateAttr(default=None)
+
+    def _sources_for_finish(self) -> dict[str, dict[str, Any]]:
+        out = {k: dict(v) for k, v in self._sources.items()}
+        news = out.get("news")
+        if news is not None and news.get("status") in ("succeeded", "empty") and self._news_read_at is not None:
+            at = self._news_read_at if self._news_read_at.tzinfo else self._news_read_at.replace(tzinfo=UTC)
+            news["readAt"] = at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        return out
 
     def _count(self, key: str, n: int = 1) -> None:
         self._funnel[key] = self._funnel.get(key, 0) + n
@@ -395,7 +407,8 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 touched_ids: list[str] = []
                 d = await self.desk()
                 enabled_sources = await d.store.sources(enabled_only=True)
-                due_news = nd.due_sources(enabled_sources, d.clock(), force=False)
+                # D-340: Run now (`force`) asks every content source that is on, whatever its interval, as it does the others.
+                due_news = nd.due_sources(enabled_sources, d.clock(), force=self.state.force)
                 has_backlog = await nd.has_pending_ingest_work(d, window_days=14)
                 # When enabled sources exist (or the plan reports 0 enabled sources) and none are due with no dedupe
                 # backlog waiting, skip opening a news_runs row and running empty dedupe/classify work.
@@ -408,7 +421,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     try:
                         async with self._ingest_turn(d):
                             ing_d = nd.with_news_llm(d, [news_rec.run_id], job=None, enabled=d.news.enabled)
-                            r = await nd.ingest(ing_d, news_rec, force=False, llm_ok=d.news.enabled)
+                            r = await nd.ingest(ing_d, news_rec, force=self.state.force, llm_ok=d.news.enabled)
                         await self.close_run(d, news_rec, "succeeded")
                         touched_ids = [str(cid) for cid in (r.get("clusters") or [])]
                         rec.detail["ingest"] = {"new": r.get("new"), "clusters": len(touched_ids)}
@@ -418,6 +431,10 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                         raise
                 since = datetime.fromisoformat(n["since"]) if n.get("since") else d.clock() - timedelta(days=1)
                 by_id: dict[str, dict[str, Any]] = {}
+                # D-340: the next run reads from when this one read (less an overlap for clock skew and transactions still
+                # committing), not from when it finished, so a story a concurrent ingest adds meanwhile is not skipped.
+                # A story read twice is harmless: candidates are idempotent per source item.
+                self._news_read_at = d.clock() - NEWS_READ_OVERLAP
                 for c in await d.store.recent_clusters(since, include_updated=True):
                     if c.get("status") in ("new", "update_candidate"):
                         by_id[str(c["id"])] = c
@@ -633,7 +650,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             fin = await self.retry(
                 lambda: self.deps.web.editorial_discovery_finish(
-                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": dict(self._sources), "funnel": funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)}
+                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": self._sources_for_finish(), "funnel": funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)}
                 )
             )
             s.result = {

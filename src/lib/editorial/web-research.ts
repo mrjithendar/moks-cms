@@ -4,7 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
-import { DataForSeoError, DfsClient, dfsCredentials, EST, monthSpend } from "../seo-intel/dataforseo";
+import { DataForSeoError, DfsBudgetLedger, DfsClient, dfsCredentials, EST } from "../seo-intel/dataforseo";
 import { getSeoSettings } from "../seo-intel/settings";
 import { getResearchSettings } from "./research";
 
@@ -230,7 +230,8 @@ async function search(runId: string, query: string, kind: "search" | "official",
     const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_sync_jobs where job_type = ${RESEARCH_JOB_TYPE} and correlation_id = ${runId}`));
     if (Number(n?.n ?? 0) >= rules.webSearchMaxPerRun) throw new CallbackError(`This research already made ${rules.webSearchMaxPerRun} web searches, your limit per run (Research checks → Web searches per research).`, 429, "limit");
   }
-  const c = new DfsClient(creds, s.monthlyBudgetUsd - (await monthSpend(db, now)), deps.fetchImpl);
+  const ledger = new DfsBudgetLedger(db, s.monthlyBudgetUsd, `${RESEARCH_JOB_TYPE}:${runId}`, now);
+  const c = new DfsClient(creds, await ledger.left(), deps.fetchImpl, ledger);
   let results: SearchResult[] = [];
   const write = async (status: string, error: string | null, extra: Record<string, unknown>) =>
     db
@@ -240,7 +241,8 @@ async function search(runId: string, query: string, kind: "search" | "official",
             ${JSON.stringify({ via: "content_research_agent_flow", kind, query, results: results.map((r) => ({ position: r.position, url: r.url, domain: r.domain, title: r.title })), costUsd: Math.round(c.spent * 1e5) / 1e5, requests: c.requests, ...extra })}::jsonb)`,
       )
       .then(() => undefined)
-      .catch((err) => log.warn("web research job row not written", { operation: RESEARCH_JOB_TYPE, err }));
+      .catch((err) => log.warn("web research job row not written", { operation: RESEARCH_JOB_TYPE, err }))
+      .then(() => ledger.release(c.spent)); // the spend is on the job row now (D-340)
   let engine = "google";
   let google: SearchResult[] = [];
   let bing: SearchResult[] = [];

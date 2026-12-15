@@ -149,7 +149,7 @@ class PublishFlow(SeoFlow[PublishState]):
         s = self.state
         log.info("Publishing the calendar post through the web app (it checks the post once more)", extra={"event": "publish_started"})
         try:
-            r = dict(await self.retry(lambda: self.deps.web.publish_publication(s.publication_id)))
+            r = dict(await self.retry(lambda: self.deps.web.publish_publication(s.publication_id, s.id)))
         except WebAppError as e:
             if e.transient:
                 raise
