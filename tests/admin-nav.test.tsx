@@ -22,7 +22,12 @@ const { arrangeMenu, currentOf, filterMenu, HELP_HREF, MENU_GROUPS, MENU_PLACES,
 const ITEMS: NavItem[] = [
   { href: "/admin", label: "Dashboard", section: "Overview" },
   { href: "/admin/user-manual", label: "User manual", section: "Overview" },
-  { href: "/admin/calendar", label: "Editorial calendar", badge: 3, section: "Editorial" },
+  { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
+  { href: "/admin/calendar/planner", label: "Calendar planner", section: "Editorial" },
+  { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
+  { href: "/admin/review", label: "Review queue", badge: 3, section: "Editorial" },
+  { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
+  { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
   { href: "/admin/media", label: "Media", section: "Editorial" },
   { href: "/admin/categories", label: "Categories", section: "Editorial" },
@@ -90,19 +95,28 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Content sources", "Editorial settings"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review queue", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Content sources", "Editorial settings"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Integrations", "Python practice", "Settings"]);
     expect([by.editorial!.badge, by.seo!.badge]).toEqual([9, 0]);
   });
 
-  it("has exactly one Calendar entry and nothing that opens to children or sits under a sub-heading", () => {
-    const calendar = MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar") && href !== "/admin/calendar/settings");
-    expect(calendar.map(([href]) => href)).toEqual(["/admin/calendar"]);
-    for (const href of ["/admin/review", "/admin/promotion", "/admin/calendar/topics", "/admin/calendar/discovery", "/admin/calendar/pipeline", "/admin/calendar/results"]) {
-      expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
-    }
+  it("has one Calendar entry with its sub-pages under it (D-315), and no other children or sub-headings", () => {
+    const children = MENU_PLACES.filter(([, place]) => place.parent);
+    expect(children.map(([href, place]) => [href, place.title, place.parent])).toEqual([
+      ["/admin/calendar/planner", "Planner", "/admin/calendar"],
+      ["/admin/calendar/discovery", "Discovery", "/admin/calendar"],
+      ["/admin/review", "Review queue", "/admin/calendar"],
+      ["/admin/calendar/results", "Results", "/admin/calendar"],
+      ["/admin/promotion", "Promotion", "/admin/calendar"],
+    ]);
+    // They follow the Calendar entry directly, in the editorial group.
+    const at = MENU_PLACES.findIndex(([href]) => href === "/admin/calendar");
+    expect(MENU_PLACES.slice(at + 1, at + 6).map(([href]) => href)).toEqual(children.map(([href]) => href));
+    expect(children.every(([, place]) => place.group === "editorial")).toBe(true);
+    // The old views that are now part of the list are not entries.
+    for (const href of ["/admin/calendar/topics", "/admin/calendar/pipeline"]) expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
     // No item with a query: a page's own views are chosen on the page.
     expect(MENU_PLACES.filter(([href]) => href.includes("?")).map(([href]) => href)).toEqual([]);
     expect(MENU_PLACES.every(([, place]) => !("heading" in place))).toBe(true);
@@ -172,10 +186,10 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=theme"))?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=gaps"))?.label).toBe("Keywords");
     expect(currentOf(ITEMS, "/admin/keywords/tracked")?.label).toBe("Rank tracking");
-    // The calendar's views mark Calendar (D-305).
-    for (const p of ["/admin/calendar/topics", "/admin/calendar/discovery", "/admin/calendar/pipeline", "/admin/calendar/results", "/admin/review", "/admin/review/abc", "/admin/promotion"]) {
-      expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
-    }
+    // The list's old views mark Calendar; each sub-page marks itself (D-315), a draft in review the Review queue.
+    for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
+    for (const p of ["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/review", "/admin/promotion"]) expect(currentOf(ITEMS, p)?.href, p).toBe(p);
+    expect(currentOf(ITEMS, "/admin/review/abc")?.href).toBe("/admin/review");
     expect(currentOf(ITEMS, "/admin/calendar/settings", new URLSearchParams("group=media"))?.label).toBe("Editorial settings");
     expect(currentOf(ITEMS, "/admin/content/sources/abc")?.href).toBe("/admin/content/sources");
     expect(currentOf(ITEMS, "/admin/content/topics")?.href).toBe("/admin/calendar/settings");
@@ -222,20 +236,29 @@ describe("admin sidebar", () => {
     expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
   });
 
-  it("draws only groups and direct links: no nested lists and no item that opens", () => {
+  it("draws groups and direct links, with the Calendar's sub-pages indented under it and nothing that opens", () => {
     render();
     expect(container.querySelectorAll("[data-group]").length).toBe(6);
     expect(container.querySelectorAll("[data-nav-item]").length).toBe(0);
     expect(container.querySelectorAll("[data-group] ul ul").length).toBe(0);
-    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(2); // Calendar and Editorial settings
+    // Calendar, Planner, Discovery, Results and Editorial settings.
+    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(5);
+    const subs = [...container.querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"));
+    expect(subs).toEqual(["/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion"]);
+    expect(container.querySelector('a[href="/admin/calendar"]')!.hasAttribute("data-nav-sub")).toBe(false);
     expect(container.querySelector('[role="tablist"]')).toBeNull();
   });
 
-  it("marks Calendar current on its views", () => {
+  it("marks a Calendar sub-page current and opens Editorial for it", () => {
     pathname = "/admin/review";
     render({ rail: false, pins: [], group: "seo" });
     expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
-    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/review");
+  });
+
+  it("draws a sub-page whose parent this person cannot see as an ordinary entry", () => {
+    const { groups } = arrangeMenu([{ href: "/admin/review", label: "Review queue", section: "Editorial" }]);
+    expect(groups[0]!.items[0]!.parent).toBeUndefined();
   });
 
   it("restores the open group from the cookie on a page outside them", () => {

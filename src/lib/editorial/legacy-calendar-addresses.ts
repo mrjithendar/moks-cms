@@ -58,16 +58,15 @@ export function topicsAddress(raw: Raw): string {
 /** /admin/calendar/pipeline → the Calendar (its old #group hash is kept by the browser and read by the page). */
 export const pipelineAddress = () => CALENDAR;
 
-/** /admin/calendar/results?… → the Calendar's Results section, open, with the same filters, metric and sort. */
+/** /admin/calendar/results?… with Results' old keys → the Results page's own keys (D-313, D-315), same filters, metric and sort. */
 export function resultsAddress(raw: Raw): string {
   const q = new URLSearchParams();
   for (const [k, key] of Object.entries(RESULTS_KEYS)) {
     const v = first(raw[k]);
     if (v) q.set(key, v.slice(0, 60));
   }
-  // Open the section even with no filter: `rperiod=all` is the default period, so it changes nothing else.
-  if (![...q.keys()].length) q.set(RESULTS_KEYS.period, "all");
-  return address(q, "#results");
+  const s = q.toString();
+  return `/admin/calendar/results${s ? `?${s}` : ""}`;
 }
 
 /**

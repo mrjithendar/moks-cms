@@ -21,7 +21,7 @@ export type PlannerItem = {
 export type PlannerDay = { date: string; weekday: string; day: string; today: boolean; outside?: boolean };
 
 const PREF = "moks.calendar.planner";
-type Pref = { collapsed?: boolean; view?: "week" | "month" };
+type Pref = { view?: "week" | "month" };
 const readPref = (): Pref => {
   try {
     return JSON.parse(window.localStorage.getItem(PREF) ?? "{}") as Pref;
@@ -41,7 +41,8 @@ const writePref = (p: Pref) => {
  * Calendar → the weekly planner (D-305): a week (or a month) of dated items, today marked, with their time and status.
  * Dragging an item to another day changes its date only (POST …/date), never schedules or drafts it; an item whose post
  * is scheduled or live does not move here (Reschedule, in its details). "+" on a day opens Add Topic with that date.
- * On a phone the days stack as an agenda. Collapsed or open, and week or month, are kept in this browser.
+ * On a phone the days stack as an agenda. Week or month is kept in this browser. Since D-315 it is a page of its own
+ * (Calendar → Planner), so it no longer collapses.
  */
 export function WeeklyPlanner({
   view,
@@ -71,7 +72,6 @@ export function WeeklyPlanner({
   connection?: ReactNode;
 }) {
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -87,19 +87,11 @@ export function WeeklyPlanner({
 
   useEffect(() => {
     const p = readPref();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the preference is only in this browser
-    if (p.collapsed) setCollapsed(true);
     if (p.view && p.view !== view && !new URLSearchParams(window.location.search).has("view")) router.replace(href({ view: p.view }), { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
 
-  const toggle = () => {
-    setCollapsed((c) => {
-      writePref({ collapsed: !c });
-      return !c;
-    });
-  };
 
   const move = async (item: PlannerItem, date: string) => {
     if (date === item.date) return;
@@ -140,11 +132,7 @@ export function WeeklyPlanner({
         <h2 id="planner-h" className="mr-auto text-lg font-semibold text-fg">
           {view === "week" ? "Week" : "Month"} of {title}
         </h2>
-        <button type="button" className={buttonClass("ghost", "sm")} aria-expanded={!collapsed} aria-controls="planner-body" onClick={toggle}>
-          {collapsed ? "Show planner" : "Hide planner"}
-        </button>
       </div>
-      {!collapsed && (
         <div id="planner-body" className="mt-3">
           <div className="flex flex-wrap items-center gap-2">
             <Link className={buttonClass("secondary", "sm")} href={href({ week: prev })} scroll={false} aria-label={view === "week" ? "Previous week" : "Previous month"}>
@@ -246,7 +234,6 @@ export function WeeklyPlanner({
             })}
           </ol>
         </div>
-      )}
     </section>
   );
 }

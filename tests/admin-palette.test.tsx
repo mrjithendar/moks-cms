@@ -39,7 +39,7 @@ describe("the ⌘K palette's own items (lib/admin-palette.ts)", () => {
 
   it("has no page list of its own: pages that are not in the menu (old views, a module not set up) are not offered", () => {
     const hrefs = paletteItems(ITEMS, { seoAgent: true }).map((i) => i.href);
-    for (const old of ["/admin/review", "/admin/promotion", "/admin/analytics"]) expect(hrefs).not.toContain(old);
+    for (const old of ["/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/analytics"]) expect(hrefs).not.toContain(old);
     const noSeo = paletteItems(ITEMS.filter((i) => i.section !== "SEO"), { seoAgent: false });
     expect(noSeo.map((i) => i.href)).not.toContain("/admin/keywords");
   });

@@ -105,7 +105,7 @@ export async function onboarding(db: Db, gsc: SourceStatus): Promise<Step[]> {
     { key: "litellm", label: "Connect LiteLLM (the LLM gateway)", done: llmConfig() !== null, href: "/admin/settings/integrations?section=llm", hint: "LITELLM_BASE_URL and LITELLM_API_KEY in the jithendar-com-env Secret (docs/LLM_GATEWAY.md). Without them nothing is drafted. Models and budgets are set in LiteLLM." },
     { key: "digest", label: "Choose who gets the review digest", done: s.drafts.digest.recipients.length > 0, href: MOVED_FIELDS["drafts.digest.recipients"]!.href, hint: "Settings → Email & notifications → Sender & notifications → Draft digest recipients." },
     { key: "submit", label: "Search-engine submission", done: submissionEnabled(), href: "/admin/settings/ai-seo?section=content", hint: "On in production by default; SEO_SUBMISSION_ENABLED=false turns it off." },
-    { key: "draft", label: "First draft generated", done: Number(dr?.n ?? 0) > 0, href: "/admin/calendar?vshow=articles#review-queue", hint: "Approve a recommendation for drafting, or wait for the weekly run." },
+    { key: "draft", label: "First draft generated", done: Number(dr?.n ?? 0) > 0, href: "/admin/review?vshow=articles", hint: "Approve a recommendation for drafting, or wait for the weekly run." },
   ];
 }
 

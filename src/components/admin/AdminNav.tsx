@@ -33,8 +33,8 @@ function rowsOf(nav: HTMLElement): HTMLElement[] {
 
 /**
  * The admin sidebar (D-305): the five groups of lib/admin-menu.ts as an accordion (one group open at a time), each a list
- * of direct links. Above them, a filter and the pages a person pinned. No item opens to children and there is no second
- * level: a page's own views are chosen on the page.
+ * of direct links. Above them, a filter and the pages a person pinned. The Calendar's sub-pages are drawn indented under
+ * it (D-315), always shown; no other item has children.
  */
 export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]; role?: string; account?: ReactNode; prefs?: NavPrefs }) {
   const pathname = usePathname();
@@ -118,9 +118,9 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
 
   const matches = search.trim() ? filterMenu(menu, search) : null;
   const pinned = pins.map((href) => all.find((item) => item.href === href)).filter((item): item is MenuEntry => Boolean(item));
-  const entry = (item: MenuEntry, { label = item.title, icon, pin = false }: { label?: string; icon?: MenuIconName; pin?: boolean } = {}) => (
+  const entry = (item: MenuEntry, { label = item.title, icon, pin = false, sub = false }: { label?: string; icon?: MenuIconName; pin?: boolean; sub?: boolean } = {}) => (
     <div className="group flex items-center gap-1">
-      <Link href={item.href} data-nav-row onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined} className={`${ROW} min-w-0 ${item === current ? ACTIVE : IDLE}`}>
+      <Link href={item.href} data-nav-row data-nav-sub={sub ? "" : undefined} onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined} className={`${ROW} min-w-0 ${sub ? "min-h-9 py-1.5 pl-7 text-[13px]" : ""} ${item === current ? ACTIVE : IDLE}`}>
         {icon && <MenuGlyph name={icon} className="h-5 w-5 shrink-0" />}
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
         <Badge value={item.badge} />
@@ -187,7 +187,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
                     <ChevronDown className={`h-4 w-4 shrink-0 ${shown ? "rotate-180" : ""}`} />
                   </button>
                   <ul id={id} hidden={!shown} className="ml-5 border-l border-line pl-2">
-                    {group.items.map((item) => <li key={item.href}>{entry(item, { pin: true })}</li>)}
+                    {group.items.map((item) => <li key={item.href}>{entry(item, { pin: true, sub: !!item.parent })}</li>)}
                   </ul>
                 </li>
               );

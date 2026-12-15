@@ -409,7 +409,7 @@ function PublishedPanel({ initial, submissions, onRollback }: { initial: ReviewP
       ) : <p className="mt-1 text-sm text-fg-subtle">Nothing submitted yet{v?.state === "passed" ? "" : " (waits for verification)"}.</p>}
       <p className="mt-2 text-xs text-fg-subtle">Submission is a crawl hint, not an indexing guarantee.</p>
       {initial.status === "published" && <Button className="mt-4" variant={v?.state === "failed" ? "danger" : "secondary"} size="sm" onClick={onRollback}>Roll back this change</Button>}
-      <Link href="/admin/calendar?vshow=articles#review-queue" className={`${buttonClass("ghost", "sm")} mt-4 ml-2`}>Back to queue</Link>
+      <Link href="/admin/review?vshow=articles" className={`${buttonClass("ghost", "sm")} mt-4 ml-2`}>Back to queue</Link>
     </section>
   );
 }

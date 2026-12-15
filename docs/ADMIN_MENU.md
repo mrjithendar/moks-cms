@@ -26,11 +26,12 @@ parts, the entries with submenus, the third level and every second sidebar with 
 sections further down describe the menu before D-305 and are kept as history.
 
 - **One level.** A group heading opens and closes its links (one group open at a time; the group holding the current
-  page opens itself). No link has sub-items, no page has a row of tabs, and no page has a second list beside it.
-- **Calendar is one link.** Its views (Topics, Topic discovery, Pipeline, Results, Review queue, Promotion) are one
-  **Calendar view** select above those pages (`src/lib/calendar-views.ts`, `components/editorial/CalendarViewPicker.tsx`,
-  drawn by `components/seo/SeoShell.tsx`). The review badge is on Calendar. Spec phases 3–4 bring them into one
-  Calendar workspace; until then every page keeps its address, so no redirect was needed in this phase.
+  page opens itself). Only Calendar has sub-items (D-315); no page has a row of tabs, and no page has a second list
+  beside it.
+- **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Planner, Discovery, Review queue,
+  Results and Promotion, drawn indented under it and always shown (`parent` in `src/lib/admin-menu.ts`). The review
+  badge is on Review queue. (Until D-315 Calendar was one link: first with a Calendar view select, D-305, then one long
+  page, D-313/D-314.)
 - **The ⌘K / Ctrl+K palette lists the menu.** Its pages are the menu this person sees, by the menu's names and groups,
   and its settings are every settings section at its one home (`src/lib/admin-palette.ts`, fed by the admin layout through
   `components/admin/AdminMenuContext.tsx`); it has no page list of its own (`SEO_GROUPS` removed in the Phase 8 clean-up).

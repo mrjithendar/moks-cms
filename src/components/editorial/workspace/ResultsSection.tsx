@@ -47,10 +47,10 @@ const DEFAULTS: ResultsQuery = { period: "all", source: "", category: "", collec
 function hrefOf(q: ResultsQuery, patch: Partial<ResultsQuery>, keep: Record<string, string>) {
   const next = { ...q, ...patch };
   const params = new URLSearchParams(keep);
-  // The period is always set, so a link inside the section keeps it open (its keys are what opens it).
+  // The period is always set, so a link says which period it shows.
   for (const [k, v] of Object.entries(next)) if (v && (k === "period" || v !== DEFAULTS[k as keyof ResultsQuery])) params.set(RESULTS_KEYS[k as keyof ResultsQuery], v);
   const s = params.toString();
-  return `/admin/calendar${s ? `?${s}` : ""}#results`;
+  return `/admin/calendar/results${s ? `?${s}` : ""}`;
 }
 /** The CSV export of the same rows (its route reads the plain keys). */
 function exportHref(q: ResultsQuery) {
@@ -142,10 +142,10 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
   const points = v.rows.filter((r) => r.predicted !== null && r.d28).map((r) => ({ id: r.calendarId, title: r.title, predicted: r.predicted!, clicks: r.d28!.clicks }));
 
   return (
-    <details id="results" open={resultsRequested(raw)} className="mb-6 scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-sm">
-      <summary className="cursor-pointer text-base font-semibold text-fg">
+    <section id="results" aria-labelledby="results-h" className="mb-6 scroll-mt-24">
+      <h2 id="results-h" className="text-base font-semibold text-fg">
         Results <span className="text-sm font-normal text-fg-muted">({v.total === 0 ? "no published calendar article yet" : `${n(v.total)} published, ${n(k.measured28)} measured at 28 days`})</span>
-      </summary>
+      </h2>
       <p className="mt-1 text-sm text-fg-muted">What each published calendar article achieved in Search Console and GA4 in its first 7 and 28 days and in days 29–56, against the score its topic had when it was selected. The topic model learns from these numbers.</p>
       <div className="mt-3 flex flex-wrap gap-2">
             <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("ghost")}>
@@ -167,7 +167,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
       ) : (
         <div className="space-y-6">
           <Card className="!p-4">
-            <form method="get" action="/admin/calendar#results" className="flex flex-wrap items-end gap-3" aria-label="Filter the results">
+            <form method="get" action="/admin/calendar/results" className="flex flex-wrap items-end gap-3" aria-label="Filter the results">
               {Object.entries(keep).map(([k2, val]) => <input key={k2} type="hidden" name={k2} value={val} />)}
               <input type="hidden" name={RESULTS_KEYS.metric} value={q.metric} />
               <input type="hidden" name={RESULTS_KEYS.sort} value={q.sort} />
@@ -319,6 +319,6 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
         </div>
       )}
       </div>
-    </details>
+    </section>
   );
 }

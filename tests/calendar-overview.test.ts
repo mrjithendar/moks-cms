@@ -93,7 +93,7 @@ describe("Needs attention (D-212)", () => {
 });
 
 describe("the top of Editorial → Calendar (D-306)", () => {
-  it("draws the header actions, the counts as one line of filter links, Needs Attention, Discovery activity, the planner and the list, in that order", async () => {
+  it("draws the header actions, the counts as one line of filter links, Needs Attention and the list, in that order; the planner is its own page (D-315)", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
@@ -124,16 +124,23 @@ describe("the top of Editorial → Calendar (D-306)", () => {
     expect(html).toContain('data-attention="past"');
     expect(html).toContain("1 item is past its date and not scheduled");
 
-    // The planner holds the dated item of this week; the late one is in an earlier week.
-    const planner = html.slice(at('id="planner"'), at('id="list-h"'));
+    // The list: type, category and source under each title; no column for a score no row has (D-315).
+    expect(html).toContain("A dated article about etcd backups");
+    expect(html).toMatch(/data-meta="">Article · [^<]*Added by hand</);
+    expect(html).not.toMatch(/>\s*Score\s*<\/th>/);
+    expect(html).toMatch(/>\s*Scheduled\s*<\/th>/);
+    expect(html).not.toContain('id="planner"');
+    expect(html).not.toContain('id="discovery-activity"');
+    expect(at('aria-label="Filter by status"')).toBeLessThan(at('id="attention-h"'));
+    expect(at('id="attention-h"')).toBeLessThan(at('aria-label="Filter the list"'));
+
+    // Calendar → Planner holds the dated item of this week; the late one is in an earlier week.
+    const Planner = (await import("@/app/admin/(growth)/calendar/planner/page")).default as unknown as Page;
+    const planner = renderToStaticMarkup(await Planner({ searchParams: Promise.resolve({}) }));
     expect(planner).toContain("A dated article about etcd backups");
+    expect(planner).not.toContain("A late article about CSI drivers");
     expect(planner).toContain(`open=c%3A${soon}`);
     expect(planner).toContain("No calendar is connected");
-
-    expect(at('aria-label="Filter by status"')).toBeLessThan(at('id="attention-h"'));
-    expect(at('id="attention-h"')).toBeLessThan(at('id="discovery-activity"'));
-    expect(at('id="discovery-activity"')).toBeLessThan(at('id="planner"'));
-    expect(at('id="planner"')).toBeLessThan(at('aria-label="Filter the list"'));
     expect(html).toContain('id="add-item"');
   });
 

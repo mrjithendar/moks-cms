@@ -209,13 +209,13 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
   const keep = keepOf(raw, OWN);
   const periodLabel = DISCOVERY_PERIODS[period];
   return (
-    <details id="discovery" open={discoveryRequested(raw)} className="mb-6 scroll-mt-24 rounded-xl border border-line bg-surface p-4 shadow-sm">
-      <summary className="cursor-pointer text-base font-semibold text-fg">
+    <section id="discovery" aria-labelledby="discovery-h" className="mb-6 scroll-mt-24">
+      <h2 id="discovery-h" className="text-base font-semibold text-fg">
         Discovery funnel{" "}
         <span className="text-sm font-normal text-fg-muted">
           ({periodLabel.toLowerCase()}: {n(d.runs.length)} {d.runs.length === 1 ? "run" : "runs"}, {n(d.total.created)} new {d.total.created === 1 ? "topic" : "topics"}, {n(d.backlogNow)} valid waiting)
         </span>
-      </summary>
+      </h2>
       <p className="mt-1 text-sm text-fg-muted">Where every topic each discovery run found went: duplicates, topics seen before or already covered, new topics, and what validation and scheduling did with them.</p>
       <div className="mb-6 mt-3 flex flex-wrap items-center gap-2 text-sm">
         {(Object.keys(DISCOVERY_PERIODS) as DiscoveryPeriod[]).map((p) => (
@@ -339,6 +339,6 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
               ))}
             </ul>
           </Card>
-    </details>
+    </section>
   );
 }

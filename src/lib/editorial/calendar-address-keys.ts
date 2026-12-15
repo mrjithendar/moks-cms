@@ -40,10 +40,45 @@ export function keepOf(raw: RawQuery, own: readonly string[]): Record<string, st
   return keep;
 }
 
-/** A Calendar address with `keep` and a section's own values (empty ones left out), ending at the section's anchor. */
+/**
+ * The Calendar's own pages (D-315: the menu's Calendar sub-items), by the anchor a section used when it was part of the
+ * one Calendar page (D-313, D-314). Each section is now a page of its own.
+ */
+export const CALENDAR_SECTION_PAGES: Record<string, string> = {
+  discovery: "/admin/calendar/discovery",
+  run: "/admin/calendar/discovery",
+  "review-queue": "/admin/review",
+  promotion: "/admin/promotion",
+  results: "/admin/calendar/results",
+};
+
+/** A section's page with `keep` and the section's own values (empty ones left out); `#run` stays as an anchor. */
 export function calendarSectionHref(hash: string, keep: Record<string, string>, own: Record<string, string | null | undefined>): string {
   const q = new URLSearchParams(keep);
   for (const [k, v] of Object.entries(own)) if (v) q.set(k, v);
   const s = q.toString();
-  return `/admin/calendar${s ? `?${s}` : ""}#${hash}`;
+  return `${CALENDAR_SECTION_PAGES[hash] ?? "/admin/calendar"}${s ? `?${s}` : ""}${hash === "run" || !CALENDAR_SECTION_PAGES[hash] ? `#${hash}` : ""}`;
+}
+
+/**
+ * Where a Calendar address with a section's own keys goes now (old links, D-313/D-314): that section's page (D-315) with
+ * only the section's keys, so the list's filters (status, source…) are not read as the section's. Null for a plain
+ * Calendar address.
+ */
+export function sectionPageOf(raw: RawQuery): string | null {
+  const pick = (keys: readonly string[]) => {
+    const q = new URLSearchParams();
+    for (const k of keys) {
+      const v = firstOf(raw[k]);
+      if (v) q.set(k, v.slice(0, 200));
+    }
+    return q;
+  };
+  const go = (page: string, q: URLSearchParams, hash = "") => (q.toString() ? `${page}?${q.toString()}${hash}` : null);
+  return (
+    go(CALENDAR_SECTION_PAGES.results!, pick(Object.values(RESULTS_KEYS))) ??
+    go(CALENDAR_SECTION_PAGES.discovery!, pick([...Object.values(DISCOVERY_KEYS), "activity", "activityFrom", "activityTo"]), firstOf(raw[DISCOVERY_KEYS.run]) ? "#run" : "") ??
+    go(CALENDAR_SECTION_PAGES["review-queue"]!, pick(Object.values(REVIEW_KEYS))) ??
+    go(CALENDAR_SECTION_PAGES.promotion!, pick(Object.values(PROMOTION_KEYS)))
+  );
 }

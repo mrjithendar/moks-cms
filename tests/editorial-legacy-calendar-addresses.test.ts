@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Admin redesign clean-up (Phases 8 and 9): Topics, Pipeline and Results are part of Editorial → Calendar (D-313, #535)
- * and their old pages are only redirects now. Their old addresses keep opening the same thing: every filter an old
- * link carried becomes a filter the Calendar page reads (not one it silently drops back to its default).
+ * Admin redesign clean-up (Phases 8 and 9): Topics and Pipeline are part of Editorial → Calendar's list (D-313, #535)
+ * and their old pages are only redirects now; Results is a Calendar sub-page again (D-315), where an old link's filters
+ * become the page's own keys. Old addresses keep opening the same thing: every filter an old link carried becomes a
+ * filter the page reads (not one it silently drops back to its default).
  */
 vi.mock("server-only", () => ({}));
 const redirects: string[] = [];
@@ -45,16 +46,16 @@ describe("old Calendar view addresses (lib/editorial/legacy-calendar-addresses.t
     expect(parseWorkspaceQuery(queryOf(topicsAddress({ status: "nonsense" })).params).status).toBe("all");
   });
 
-  it("Results' filters, metric and sort become the Results section's own keys, with the section open", () => {
+  it("Results' old filters, metric and sort become the Results page's own keys (D-315)", () => {
     const old = { period: "90", source: "news", category: "cloud", collection: "blog", metric: "impressions", sort: "d28", dir: "asc" };
     const { path, hash, params } = queryOf(resultsAddress(old));
-    expect(path).toBe("/admin/calendar");
-    expect(hash).toBe("#results");
+    expect(path).toBe("/admin/calendar/results");
+    expect(hash).toBe("");
     const read = parseResultsQuery(Object.fromEntries(Object.entries(RESULTS_KEYS).map(([k, key]) => [k, params[key] ?? ""])));
     expect(read).toEqual(parseResultsQuery(old));
     // The list's own filters are untouched by the section's keys.
     expect(params.source).toBeUndefined();
-    expect(queryOf(resultsAddress({})).params).toEqual({ [RESULTS_KEYS.period]: "all" });
+    expect(resultsAddress({})).toBe("/admin/calendar/results");
   });
 
   it("Pipeline opens the Calendar, and each of its old group anchors maps to a status the list understands", () => {
@@ -71,15 +72,15 @@ describe("the old pages redirect there (app/admin/(growth)/calendar/*)", () => {
     pipeline: () => import("@/app/admin/(growth)/calendar/pipeline/page"),
     results: () => import("@/app/admin/(growth)/calendar/results/page"),
   };
-  const visit = async (file: keyof typeof pages, searchParams: Raw = {}) => {
+  const visit = async (file: keyof typeof pages, searchParams: Raw = {}): Promise<string | undefined> => {
     const page = (await pages[file]()).default as Page;
     await expect(Promise.resolve().then(() => page({ searchParams: Promise.resolve(searchParams) }))).rejects.toThrow("NEXT_REDIRECT");
     return redirects.at(-1);
   };
 
-  it("Topics, Pipeline and Results", async () => {
+  it("Topics, Pipeline, and Results with an old filter", async () => {
     expect(await visit("topics", { status: "review", q: "eks" })).toBe(topicsAddress({ status: "review", q: "eks" }));
     expect(await visit("pipeline")).toBe("/admin/calendar");
-    expect(await visit("results", { metric: "position" })).toBe(resultsAddress({ metric: "position" }));
+    expect(await visit("results", { metric: "position" })).toBe("/admin/calendar/results?rmetric=position");
   });
 });

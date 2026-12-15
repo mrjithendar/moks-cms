@@ -37,15 +37,24 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   // One CMS (D-86): search, analytics, the editorial calendar and AI drafting are ordinary admin pages.
   // This list says which pages this person may open and what their badges count. Where each page sits in the menu
   // (its group, order and short name) is in lib/admin-menu.ts (D-305: five groups of direct links); `section` is only
-  // the group of a page that file does not know yet. Pages that are views of another page (the calendar's views, the
+  // the group of a page that file does not know yet. Pages that are views of another page (the
   // keyword views, the sections of Appearance, the other settings categories) are chosen on that page, not here.
   const items: NavItem[] = [
     // Overview.
     { href: "/admin", label: "Dashboard", section: "Overview" },
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
-    // Editorial: planning, writing and publishing content. One Calendar entry; its badge counts the drafts waiting in
-    // the review queue, one of its views.
-    ...(isAdmin ? [{ href: "/admin/calendar", label: "Editorial calendar", badge: review, section: "Editorial" }] : []),
+    // Editorial: planning, writing and publishing content. The Calendar and its sub-pages (D-315); the review queue's
+    // badge counts the drafts waiting in it.
+    ...(isAdmin
+      ? [
+          { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial" },
+          { href: "/admin/calendar/planner", label: "Calendar planner", section: "Editorial" },
+          { href: "/admin/calendar/discovery", label: "Topic discovery", section: "Editorial" },
+          { href: "/admin/review", label: "Review queue", badge: review, section: "Editorial" },
+          { href: "/admin/calendar/results", label: "Calendar results", section: "Editorial" },
+          { href: "/admin/promotion", label: "Promotion", section: "Editorial" },
+        ]
+      : []),
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
     { href: "/admin/media", label: "Media", section: "Editorial" },
@@ -125,7 +134,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       {/* The sidebar is the first column and as wide as it draws itself: full, or icons only (components/admin/AdminNav.tsx). */}
       <AdminSidebar items={menuItems} role={user.demo ? "demo" : user.role} account={account} prefs={readNavPrefs(jar.get(NAV_PREFS_COOKIE)?.value)} />
       <div className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
-        <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-screen-2xl">
           {user.demo && (
             <div data-demo-banner className="mb-6">
               <Alert tone="info">

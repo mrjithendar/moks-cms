@@ -447,13 +447,14 @@ inserted. Images wait their turn under Media's limit on generations at once. The
 flow while it runs (or 10 minutes after the draft if none started), then plans them itself; only the cover is needed
 to move on; Retry images asks again for failed ones. `GET /api/admin/editorial/calendar/{id}/images` lists them.
 
-## Calendar views (D-155, D-306, D-313, D-314)
+## Calendar views (D-155, D-306, D-313, D-314, D-315)
 
-Editorial → Calendar is one page. Topics are its list's status and validation filters, each item's pipeline (run,
+Editorial → Calendar is the content list. Topics are its status and validation filters, and each item's pipeline (run,
 images, score, five states, Review or Quality report, Retry images, Cancel, the Publication panel) and its quality checks
-and approval are in its row details, and the Discovery funnel, Review (the review queue), Results and Promotion are
-collapsed sections with dropdown filters. The old `/admin/calendar/topics`, `/pipeline`, `/results`, `/discovery`,
-`/pipeline/{id}`, `/admin/review` and `/admin/promotion` addresses redirect there with their filters (D-313, D-314).
+and approval are in its row details. Planner, Discovery (the funnel and discovery activity), Review queue, Results and
+Promotion are the Calendar's menu sub-items, each a page of its own with dropdown filters (D-315). The old
+`/admin/calendar/topics`, `/pipeline` and `/pipeline/{id}` addresses redirect to the list; old Calendar section links and
+the old `/admin/review`, `/admin/promotion`, `/discovery` and `/results` filters move to the sub-page's own keys.
 One draft's review page, `/admin/review/{draftId}`, stays its own page.
 
 Retry images: `POST /api/admin/editorial/items/{id}` with `{"action": "retry_images"}`. It asks for a new cover when
