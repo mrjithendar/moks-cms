@@ -11,19 +11,30 @@ import { syncFromAgent } from "./catalog";
 const FRESH_MS = 60_000;
 const DOWN_MS = 15_000;
 
-function remembered<T>(load: () => Promise<T>): () => Promise<T | null> {
-  let last: { at: number; value: T | null } | undefined;
-  let pending: Promise<T | null> | null = null;
-  const fetchNow = () =>
-    (pending ??= load()
+// Each admin page is its own server bundle with its own copy of this module, so the remembered answers live on
+// globalThis (D-323): one fetch per process, not one per page, and Flows syncs once per pod, not once per page.
+type Memo = { last?: { at: number; value: unknown }; pending: Promise<unknown> | null };
+const STATE_KEY = Symbol.for("jithendar.agentCatalogue");
+function shared(): { memos: Record<string, Memo>; syncedFlows: string } {
+  const g = globalThis as unknown as Record<symbol, { memos: Record<string, Memo>; syncedFlows: string } | undefined>;
+  return (g[STATE_KEY] ??= { memos: {}, syncedFlows: "" });
+}
+
+function remembered<T>(name: string, load: () => Promise<T>): () => Promise<T | null> {
+  const memo = (): Memo => (shared().memos[name] ??= { pending: null });
+  const fetchNow = (): Promise<T | null> => {
+    const m = memo();
+    return (m.pending ??= load()
       .catch(() => null)
       .then((value) => {
-        last = { at: Date.now(), value };
-        pending = null;
+        m.last = { at: Date.now(), value };
+        m.pending = null;
         return value;
-      }));
+      })) as Promise<T | null>;
+  };
   return async () => {
     if (process.env.NODE_ENV === "test") return load().catch(() => null);
+    const last = memo().last as { at: number; value: T | null } | undefined;
     const age = last ? Date.now() - last.at : Infinity;
     if (last && age < (last.value === null ? DOWN_MS : FRESH_MS)) return last.value;
     if (last && last.value !== null) {
@@ -34,8 +45,8 @@ function remembered<T>(load: () => Promise<T>): () => Promise<T | null> {
   };
 }
 
-const flowsOnce = remembered(async () => new Map((await flowCatalogue()).items.map((f) => [f.name, f])));
-const crewsOnce = remembered(async () => (await crewCatalogue()).items);
+const flowsOnce = remembered("flows", async () => new Map((await flowCatalogue()).items.map((f) => [f.name, f])));
+const crewsOnce = remembered("crews", async () => (await crewCatalogue()).items);
 
 /** The agent's flow catalogue by name, or null while the agent is off (pages still render from the database). */
 export async function agentFlows(): Promise<Map<string, AgentFlow> | null> {
@@ -47,8 +58,6 @@ export async function agentCrews(): Promise<AgentCrew[] | null> {
   return crewsOnce();
 }
 
-let syncedFlows = "";
-
 /**
  * Add the agent's code flows to the catalogue (syncFromAgent) when the list differs from the one this process last
  * synced; the same list again would only rewrite the same rows.
@@ -56,7 +65,7 @@ let syncedFlows = "";
 export async function syncAgentFlows(flows: AgentFlow[] | null): Promise<void> {
   if (!flows) return;
   const key = JSON.stringify(flows.map((f) => [f.name, f.label, f.description, f.categories, f.start, f.crews]));
-  if (process.env.NODE_ENV !== "test" && key === syncedFlows) return;
+  if (process.env.NODE_ENV !== "test" && key === shared().syncedFlows) return;
   await syncFromAgent(flows, null).catch(() => 0);
-  syncedFlows = key;
+  shared().syncedFlows = key;
 }
