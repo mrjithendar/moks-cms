@@ -91,6 +91,8 @@ export default async function CommentsPage({ searchParams }: { searchParams: Fla
       />
       <Flash ok={sp.ok} error={sp.error} />
 
+      {/* The discussion settings matter where discussions are changed, so they show on Discussions only (UI plan phase 5, D-336). */}
+      {tab === "discussions" && (
       <Card className="mb-6">
         <dl className="grid gap-4 text-sm sm:grid-cols-3">
           <div>
@@ -116,7 +118,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Fla
           </p>
         )}
       </Card>
-
+      )}
 
       {tab === "discussions" ? <Discussions actor={actor} q={sp.q ?? ""} /> : <Queue actor={actor} filter={tab} isAdmin={isAdmin} />}
     </>
@@ -127,11 +129,12 @@ async function Queue({ actor, filter, isAdmin }: { actor: Parameters<typeof mode
   const rows = await moderationQueue(actor, filter);
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-fg-subtle">Nothing here.</p>;
   return (
-    <div className="space-y-4">
+    // One box, a divided row per comment (UI plan phase 5, D-336).
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface shadow-sm">
       {rows.map((c) => {
         const actions = actionsFor(c, isAdmin);
         return (
-          <Card key={c.id}>
+          <li key={c.id} className="px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
               <p className="min-w-0 [overflow-wrap:anywhere]">
                 <span className="font-semibold text-fg">{c.author}</span>
@@ -153,7 +156,7 @@ async function Queue({ actor, filter, isAdmin }: { actor: Parameters<typeof mode
             )}
             {c.editedAt && <p className="mt-2 text-xs text-fg-subtle">Edited {<LocalTime iso={c.editedAt.toISOString()} />}</p>}
             {c.reports.length > 0 && (
-              <div className="mt-4 rounded-lg border border-danger-line bg-red-50/60 p-3 text-sm dark:bg-red-500/5">
+              <div className="mt-4 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm">
                 <p className="font-semibold text-fg">
                   {c.reports.length} open {c.reports.length === 1 ? "report" : "reports"}
                 </p>
@@ -173,7 +176,7 @@ async function Queue({ actor, filter, isAdmin }: { actor: Parameters<typeof mode
                 <input type="hidden" name="back" value={filter} />
                 <label className="block max-w-md">
                   <span className="sr-only">Moderation note</span>
-                  <Input name="note" maxLength={500} placeholder="Note for the audit log (optional)" className="min-h-9 text-sm" />
+                  <Input name="note" maxLength={500} placeholder="Note for the audit log (optional)" className="min-h-9 sm:text-sm" />
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {actions.map((a) => (
@@ -184,10 +187,10 @@ async function Queue({ actor, filter, isAdmin }: { actor: Parameters<typeof mode
                 </div>
               </form>
             )}
-          </Card>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -231,10 +234,10 @@ async function Discussions({ actor, q }: { actor: Parameters<typeof discussionsO
             </td>
             <td className={`${td} tabular-nums`}>{Number(p.comments)}</td>
             <td className={td}>
-              <form action={changeDiscussion} className="flex items-center gap-2">
+              <form action={changeDiscussion} className="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="postId" value={p.id} />
                 <StatusPill status={p.discussion} />
-                <Select name="mode" defaultValue={p.discussion} aria-label={`Discussion on ${p.title}`} className="min-h-9 w-auto text-sm">
+                <Select name="mode" defaultValue={p.discussion} aria-label={`Discussion on ${p.title}`} className="min-h-9 w-auto sm:text-sm">
                   {DISCUSSION_MODES.map((m) => (
                     <option key={m} value={m}>
                       {m[0]!.toUpperCase() + m.slice(1)}

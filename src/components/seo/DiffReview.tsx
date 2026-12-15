@@ -252,7 +252,7 @@ export function DiffReview({ draft: initial, article, base, evidence, submission
       {header}
 
       {/* Summary bar */}
-      <div className="sticky top-0 z-20 -mx-4 mb-4 border-y border-line bg-surface/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+      <div className="sticky top-chrome z-20 -mx-4 mb-4 border-y border-line bg-surface/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold text-fg tabular-nums">{changes.length} change{changes.length === 1 ? "" : "s"}</span>
           <span className="text-fg-muted">{sum.breakdownLabel}</span>

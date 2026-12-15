@@ -51,7 +51,7 @@ export type UploadDestination = { id: string; label: string };
  * `destinations`: for videos, where else the file should go (the streaming services an admin switched on; empty when
  * there are none). A video always lands in the media library first; the chosen service then gets it from there.
  */
-export function MediaUploader({ destinations = [] }: { destinations?: UploadDestination[] }) {
+export function MediaUploader({ destinations = [], initialFiles }: { destinations?: UploadDestination[]; initialFiles?: File[] }) {
   const router = useRouter();
   const [queue, setQueue] = useState<Queued[]>([]);
   const [over, setOver] = useState(false);
@@ -138,6 +138,13 @@ export function MediaUploader({ destinations = [] }: { destinations?: UploadDest
   useEffect(() => {
     addRef.current = add;
   });
+  // Files pasted or dropped while the uploader was folded (UploadFold) arrive here when it opens.
+  const taken = useRef<File[] | undefined>(undefined);
+  useEffect(() => {
+    if (!initialFiles?.length || taken.current === initialFiles) return;
+    taken.current = initialFiles;
+    addRef.current(initialFiles);
+  }, [initialFiles]);
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const files = e.clipboardData?.files;

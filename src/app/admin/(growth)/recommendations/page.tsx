@@ -17,6 +17,19 @@ const STATUSES = ["pending", "approved", "rejected", "all"] as const;
 /** D-182: what an evidence number is. Rules evidence before D-182 has no basis recorded. */
 const BASIS: Record<string, string> = { actual: "measured", estimate: "estimate", missing: "missing" };
 const CREW: Record<string, string> = { seo_strategy: "SEO Strategist", content_performance: "Content Performance Analyst" };
+/** A captured window's figures in words ("120 clicks · 4,300 impressions · CTR 2.8% · position 8.4"), not its JSON. */
+function windowFigures(w: unknown): string {
+  if (!w || typeof w !== "object") return "—";
+  const m = w as { clicks?: unknown; impressions?: unknown; ctr?: unknown; position?: unknown };
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const parts = [
+    n(m.clicks) !== null ? `${Intl.NumberFormat("en").format(n(m.clicks)!)} clicks` : null,
+    n(m.impressions) !== null ? `${Intl.NumberFormat("en").format(n(m.impressions)!)} impressions` : null,
+    n(m.ctr) !== null ? `CTR ${(n(m.ctr)! * 100).toFixed(1)}%` : null,
+    n(m.position) !== null ? `position ${n(m.position)!.toFixed(1)}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "not measured";
+}
 const fmtVal = (metric: string, v: number | null) => (v === null ? "—" : /ctr|change|overlap/.test(metric) && Math.abs(v) <= 1 ? `${(v * 100).toFixed(1)}%` : Number.isInteger(v) ? Intl.NumberFormat("en").format(v) : v.toFixed(2));
 
 export default async function RecommendationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -57,36 +70,56 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
                     {r.articleId ? <Link className="underline" href={`/admin/posts/${r.articleId}/insights`}>{r.articleTitle}</Link> : r.url ? new URL(r.url).pathname : "Site-wide"}
                     {r.query && <span className="font-normal text-fg-muted"> · &ldquo;{r.query}&rdquo;</span>}
                   </h2>
+                  {/* Problem and action up front; how it was decided and the figures behind it under Details (UI plan phase 5, D-336). */}
                   <p className="mt-1 text-sm text-fg">{r.problem}</p>
-                  {(() => {
-                    const method = r.evidence.find((e) => e.metric === "decay_method")?.valueText;
-                    const chart = r.evidence.find((e) => e.metric === "trend_vs_actual")?.detail as { dates?: string[]; actual?: number[]; trend?: number[] } | undefined;
-                    return (
-                      <>
-                        {method && <p className="mt-1 text-xs text-fg-subtle">Decided by: <strong className="text-fg-muted">{method}</strong></p>}
-                        {chart?.dates && chart.actual && chart.trend && <TrendChart dates={chart.dates} actual={chart.actual} trend={chart.trend} />}
-                      </>
-                    );
-                  })()}
                   <p className="mt-2 text-sm"><strong>Proposed action:</strong> {r.proposedAction}</p>
                   {/* SEO → Calendar (D-312): a query with no page of its own yet is a topic to plan, as Keywords → Plan in calendar. */}
                   {r.query && !r.articleId && <p className="mt-1 text-sm"><Link className="link" href={`/admin/calendar?keyword=${encodeURIComponent(r.query)}#add-calendar-item`}>Plan in calendar</Link></p>}
-                  <p className="mt-1 text-sm text-fg-muted"><strong>Expected impact (qualitative):</strong> {r.expectedImpact}</p>
-                  {r.aiExplanation && (
-                    <div className="mt-3 rounded-lg border border-line bg-surface-muted p-3 text-sm">
-                      <p className="text-xs font-semibold text-fg-subtle">AI explanation (generated, verify before acting; prompt {r.aiPromptVersion})</p>
-                      <p className="mt-1 whitespace-pre-line">{r.aiExplanation}</p>
+                  <details className="group mt-3 text-sm">
+                    <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1 font-medium text-accent-text [&::-webkit-details-marker]:hidden">
+                      Details <span aria-hidden="true" className="transition-transform group-open:rotate-180">⌄</span>
+                    </summary>
+                    <div className="mt-1 space-y-3">
+                      <p className="text-fg-muted"><strong>Expected impact (qualitative):</strong> {r.expectedImpact}</p>
+                      {(() => {
+                        const method = r.evidence.find((e) => e.metric === "decay_method")?.valueText;
+                        const chart = r.evidence.find((e) => e.metric === "trend_vs_actual")?.detail as { dates?: string[]; actual?: number[]; trend?: number[] } | undefined;
+                        return (
+                          <>
+                            {method && <p className="text-xs text-fg-muted">Decided by: <strong>{method}</strong></p>}
+                            {chart?.dates && chart.actual && chart.trend && <TrendChart dates={chart.dates} actual={chart.actual} trend={chart.trend} />}
+                          </>
+                        );
+                      })()}
+                      {r.aiExplanation && (
+                        <div className="rounded-lg border border-line bg-surface-muted p-3">
+                          <p className="text-xs font-semibold text-fg-muted">AI explanation (generated, verify before acting; prompt {r.aiPromptVersion})</p>
+                          <p className="mt-1 whitespace-pre-line">{r.aiExplanation}</p>
+                        </div>
+                      )}
+                      {r.evidence.length > 0 && (
+                        <div>
+                          <p className="text-xs font-semibold text-fg-muted">Evidence</p>
+                          <ul className="mt-1 divide-y divide-line rounded-lg border border-line text-xs">
+                            {r.evidence.map((e, i) => (
+                              <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-1.5">
+                                <span className="text-fg-muted">{e.metric.replace(/_/g, " ")} <span className="text-fg-subtle">{`(${e.period}, ${e.source}, ${e.basis ? (BASIS[e.basis] ?? e.basis) : "basis not recorded"})`}</span></span>
+                                <span className="font-medium text-fg tabular-nums [overflow-wrap:anywhere]">{e.valueText ?? fmtVal(e.metric, e.value)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      <p className="text-xs text-fg-muted">Score inputs used: {si.used?.join(", ") || "none"}{si.missing?.length ? `; missing (excluded, weights renormalised): ${si.missing.join(", ")}` : ""}.</p>
+                      {r.baseline != null && (
+                        <dl className="grid gap-x-3 gap-y-1 text-xs sm:grid-cols-[auto_minmax(0,1fr)]">
+                          <dt className="font-semibold text-fg-muted">28 days before</dt><dd className="text-fg tabular-nums">{windowFigures(r.baseline)}</dd>
+                          {r.after28 != null && <><dt className="font-semibold text-fg-muted">+28 days</dt><dd className="text-fg tabular-nums">{windowFigures(r.after28)}</dd></>}
+                          {r.after56 != null && <><dt className="font-semibold text-fg-muted">+56 days</dt><dd className="text-fg tabular-nums">{windowFigures(r.after56)}</dd></>}
+                        </dl>
+                      )}
                     </div>
-                  )}
-                  <details className="mt-3 text-sm">
-                    <summary className="cursor-pointer text-fg-muted">Evidence ({r.evidence.length}) and score inputs</summary>
-                    <div className="overflow-x-auto"><table className="mt-2 w-full text-left text-xs tabular-nums">
-                      <thead><tr className="text-fg-subtle"><th className="py-1 pr-3">Metric</th><th className="pr-3">Period</th><th className="pr-3">Value</th><th className="pr-3">Source</th><th>Basis</th></tr></thead>
-                      <tbody>{r.evidence.map((e, i) => <tr key={i}><td className="py-0.5 pr-3">{e.metric}</td><td className="pr-3">{e.period}</td><td className="pr-3 min-w-48 [overflow-wrap:anywhere]">{e.valueText ?? fmtVal(e.metric, e.value)}</td><td className="pr-3">{e.source}</td><td>{e.basis ? BASIS[e.basis] ?? e.basis : "—"}</td></tr>)}</tbody>
-                    </table></div>
-                    <p className="mt-2 text-xs text-fg-subtle">Inputs used: {si.used?.join(", ") || "none"}{si.missing?.length ? `; missing (excluded, weights renormalised): ${si.missing.join(", ")}` : ""}.</p>
                   </details>
-                  {r.baseline != null && <p className="mt-2 text-xs text-fg-subtle">Baseline (28 days before): {JSON.stringify(r.baseline)}{r.after28 != null ? ` · +28 days: ${JSON.stringify(r.after28)}` : ""}{r.after56 != null ? ` · +56 days: ${JSON.stringify(r.after56)}` : ""}</p>}
               </RecommendationItem>
             );
           })}

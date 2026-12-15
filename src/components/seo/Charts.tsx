@@ -14,7 +14,9 @@ export function TrendLine({ data, label, unit = "", invert = false, height = 160
   const pts = data.filter((d) => d.value !== null) as { date: string; value: number }[];
   if (pts.length < 2) return <p className="text-sm text-fg-subtle">Not enough data for a trend yet.</p>;
   const w = 640;
-  const pad = { l: 44, r: 8, t: 8, b: 22 };
+  // The axis labels are HTML beside and under the drawing (UI plan phase 5, D-336): SVG text shrinks with the chart, to
+  // about 6px on a phone; these stay 12px at every width. The drawing keeps only a margin for the line's ends.
+  const pad = { l: 4, r: 8, t: 8, b: 6 };
   const vals = pts.map((p) => p.value);
   let min = Math.min(...vals);
   let max = Math.max(...vals);
@@ -34,18 +36,21 @@ export function TrendLine({ data, label, unit = "", invert = false, height = 160
   const colW = (w - pad.l - pad.r) / Math.max(1, data.length - 1);
   return (
     <figure>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5">
+        <div aria-hidden="true" className="relative min-w-8 text-right text-xs leading-none text-fg-muted tabular-nums">
+          {ticks.map((t) => (
+            <span key={t} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${(y(t) / height) * 100}%` }}>
+              {fmtNum(t)}
+            </span>
+          ))}
+          {/* Holds the column's width: the widest label, unseen. */}
+          <span className="invisible block whitespace-nowrap">{ticks.map(fmtNum).reduce((a, b) => (b.length > a.length ? b : a), "")}</span>
+        </div>
       <svg viewBox={`0 0 ${w} ${height}`} className="h-auto w-full" role="img" aria-label={`${label}: ${pts.length} days from ${data[0]!.date} to ${data.at(-1)!.date}`}>
         {ticks.map((t) => (
-          <g key={t}>
-            <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" strokeWidth={1} />
-            <text x={pad.l - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--color-fg-subtle)">
-              {fmtNum(t)}
-            </text>
-          </g>
+          <line key={t} x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         ))}
-        <text x={pad.l} y={height - 4} fontSize={11} fill="var(--color-fg-subtle)">{data[0]!.date}</text>
-        <text x={w - pad.r} y={height - 4} fontSize={11} textAnchor="end" fill="var(--color-fg-subtle)">{data.at(-1)!.date}</text>
-        <path d={d} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        <path d={d} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         {data.map((p, i) => (
           <g key={p.date} className="group">
             {/* Hit target: the whole day column. */}
@@ -56,6 +61,12 @@ export function TrendLine({ data, label, unit = "", invert = false, height = 160
           </g>
         ))}
       </svg>
+        <span aria-hidden="true" />
+        <div aria-hidden="true" className="mt-1 flex justify-between gap-2 text-xs text-fg-muted tabular-nums">
+          <span>{data[0]!.date}</span>
+          <span>{data.at(-1)!.date}</span>
+        </div>
+      </div>
       <details className="mt-1 text-xs text-fg-subtle">
         <summary className="cursor-pointer">Table: {label}</summary>
         <div className="max-h-48 overflow-y-auto">

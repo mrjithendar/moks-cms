@@ -1,5 +1,8 @@
 import Link from "@/components/admin/AdminLink";
+import { StatStrip } from "@/components/admin/StatStrip";
 import { AdminHeader, Card } from "@/components/admin/ui";
+import { buttonClass } from "@/components/ui/form";
+import { settingsHref } from "@/lib/settings-areas";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { Empty, Section } from "@/components/seo/ui";
@@ -13,7 +16,7 @@ const fmt = (v: unknown) => (typeof v === "number" ? Intl.NumberFormat("en").for
 function Delta({ now, before }: { now: unknown; before: unknown }) {
   if (typeof now !== "number" || typeof before !== "number" || now === before) return null;
   const d = now - before;
-  return <span className={`ml-1 text-xs ${d > 0 ? "text-emerald-800 dark:text-emerald-300" : "text-red-800 dark:text-red-300"}`}>{d > 0 ? "+" : ""}{fmt(d)}</span>;
+  return <span className={`ml-1 text-xs ${d > 0 ? "text-success" : "text-danger"}`}>{d > 0 ? "+" : ""}{fmt(d)}</span>;
 }
 
 function DomainList({ rows, empty }: { rows: { domain: string; rank: number | null; backlinks: number | null }[]; empty: string }) {
@@ -47,31 +50,21 @@ export default async function BacklinksPage() {
         about={
           <>
             <p>It is DataForSEO&apos;s crawl, not Google&apos;s: counts differ from Search Console&apos;s Links report.</p>
-            <p>Backlinks need DataForSEO credentials (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), DataForSEO switched on and Backlinks enabled in Settings → Integrations → DataForSEO, and an active Backlinks API subscription at DataForSEO. Take a snapshot now buys one at once (about $0.07).</p>
+            <p>Backlinks need DataForSEO connected with Backlinks switched on (<Link className="link" href={settingsHref("dataforseo")}>Integrations → DataForSEO</Link>), and an active Backlinks API subscription at DataForSEO. Take a snapshot now buys one at once (about $0.07).</p>
           </>
         }
         actions={on ? <ApiButton url="/api/admin/seo/dataforseo/run" body={{ job: "backlinks" }} label="Take a snapshot now" confirm={`Buy a backlink snapshot (about $0.07)? Spend so far this month: $${dfs.spentUsd.toFixed(2)} of $${dfs.budgetUsd}.`} /> : undefined}
       />
+      {/* One link to the page where it is connected, not the names of its settings (UI plan phase 5, D-336). */}
       {!on && (
-        <Card className="mb-4 !p-4 text-sm text-fg-muted">
-          Backlinks are off: switch them on in <Link className="link" href="/admin/settings/integrations?section=dataforseo">Settings → Integrations → DataForSEO</Link> (How this works, above, lists what they need).
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 !p-4 text-sm text-fg-muted">
+          <p>{!dfs.credentials ? "DataForSEO is not connected yet." : !dfs.enabled ? "DataForSEO is switched off." : "Backlinks are switched off in DataForSEO's settings."}</p>
+          <Link className={buttonClass("primary", "sm")} href={settingsHref("dataforseo")}>{!dfs.credentials ? "Connect DataForSEO" : "Open DataForSEO settings"}</Link>
         </Card>
       )}
       {o ? (
         <>
-          <ul className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {CARDS.map(([label, k]) => (
-              <li key={k}>
-                <Card className="!p-4">
-                  <p className="text-xs text-fg-subtle">{label}</p>
-                  <p className="text-2xl font-semibold tabular-nums text-fg">
-                    {fmt(sum[k])}
-                    <Delta now={sum[k]} before={prev[k]} />
-                  </p>
-                </Card>
-              </li>
-            ))}
-          </ul>
+          <StatStrip label="Backlink figures" className="mb-3" items={CARDS.map(([label, k]) => ({ label, value: <>{fmt(sum[k])}<Delta now={sum[k]} before={prev[k]} /></> }))} />
           <p className="mb-4 text-xs text-fg-subtle">
             Snapshot {o.takenAt.slice(0, 16).replace("T", " ")} UTC{o.previousAt ? `, compared with ${o.previousAt.slice(0, 10)}` : " (the first one: gained and lost appear from the next snapshot)"}.
             {typeof spam === "number" && (

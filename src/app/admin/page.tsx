@@ -59,7 +59,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
           <>
             <Link href="/admin/posts/new" className={buttonClass()}>New post</Link>
             <Link href="/admin/pages/new" className={buttonClass("secondary")}>New page</Link>
-            <Link href="/admin/media" className={buttonClass("secondary")}>Upload media</Link>
+            <Link href="/admin/media?upload=1" className={buttonClass("secondary")}>Upload media</Link>
           </>
         }
       />
@@ -87,13 +87,14 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
               <p>{s.users.admins} admin(s) · {s.users.authors} author(s){s.users.banned ? ` · ${s.users.banned} banned` : ""}</p>
             </Widget>
             <Widget title="New messages" value={s.unreadMessages} href="/admin/messages" cta="Inbox" tone={s.unreadMessages ? "attention" : undefined} />
+            {/* Sign-ins and failed sign-ins were two cards; one card says both (UI plan phase 5, D-336). */}
             <Widget title="Failed sign-ins (24 h)" value={s.security.failedLogins} href="/admin/audit" cta="Audit log" tone={s.security.findings.length ? "attention" : undefined}>
+              <p>{s.security.successfulLogins} successful sign-in(s)</p>
               <p>{s.security.uniqueFailingIps} IP(s) · {s.security.rateLimited} rate-limited · {s.security.captchaFailed} blocked by Turnstile</p>
               <p className={s.security.findings.length ? "font-medium text-warning" : ""}>
                 {s.security.findings.length ? `${s.security.findings.length} pattern(s) worth a look` : "No suspicious patterns"}
               </p>
             </Widget>
-            <Widget title="Sign-ins (24 h)" value={s.security.successfulLogins} />
           </>
         )}
       </div>

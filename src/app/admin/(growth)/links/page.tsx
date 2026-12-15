@@ -1,6 +1,8 @@
 import Link from "@/components/admin/AdminLink";
 import { getDb } from "@/db";
-import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { StatStrip } from "@/components/admin/StatStrip";
+import { AdminHeader, Table, td, th } from "@/components/admin/ui";
+import { Button } from "@/components/ui/form";
 import { Badge } from "@/components/seo/badges";
 import { Empty, Section } from "@/components/seo/ui";
 import { linkSuggestions } from "@/lib/seo-intel/content";
@@ -34,14 +36,25 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
           </>
         }
       />
-      <div className="mb-6 grid gap-3 sm:grid-cols-4">
-        {[["Published articles", r.rows.length], ["Orphans (no inbound)", r.orphans.length], ["Over the density cap", r.overLinked.length], ["Pending link changes", r.pending.filter((p) => p.change.decision === "pending").length]].map(([label, n]) => (
-          <Card key={String(label)} className="!p-4"><p className="text-sm text-fg-subtle">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums text-fg">{n}</p></Card>
-        ))}
-      </div>
+      <StatStrip
+        label="Internal link figures"
+        items={[
+          { label: "Published articles", value: r.rows.length },
+          { label: "Orphans (no inbound)", value: r.orphans.length },
+          { label: "Over the density cap", value: r.overLinked.length },
+          { label: "Pending link changes", value: r.pending.filter((p) => p.change.decision === "pending").length },
+        ]}
+      />
 
       <Section title="Link graph" description={`Cornerstone articles first. Inbound = published articles linking here; outbound = internal links in the body; cap = 1 per configured words. Cornerstone priority bonus as a link target: ${L.cornerstoneBonus ? `+${L.cornerstoneBonus}` : "none (empty in Settings)"}.`}>
-        <nav aria-label="Sort" className="mb-2 flex gap-3 text-sm">{[["inbound", "Fewest inbound"], ["outbound", "Most outbound"], ["words", "Longest"]].map(([k, l]) => <Link key={k} href={`?sort=${k}`} aria-current={sort === k ? "true" : undefined} className={sort === k ? "font-semibold text-fg underline" : "text-fg-muted hover:underline"}>{l}</Link>)}</nav>
+        {/* Sort as one drop-down (UI plan phase 5, D-336); a GET form, so it works without script. */}
+        <form method="get" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="links-sort" className="font-medium text-fg-muted">Sort</label>
+          <select id="links-sort" name="sort" defaultValue={sort} className="min-h-10 rounded-lg border border-line-strong bg-surface px-3 text-fg">
+            {[["inbound", "Fewest inbound"], ["outbound", "Most outbound"], ["words", "Longest"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <Button type="submit" variant="secondary" size="sm">Sort</Button>
+        </form>
         {rows.length ? (
           <Table head={<tr><th className={th}>Article</th><th className={th}>Inbound</th><th className={th}>Outbound</th><th className={th}>Words</th><th className={th}>Cap</th></tr>}>
             {rows.map((row) => (

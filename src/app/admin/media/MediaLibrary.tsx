@@ -161,8 +161,8 @@ export function MediaLibrary({
                   <span className="sr-only">{m.title || m.alt || m.filename}</span>
                   {m.kind !== "images" && <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-2 py-1 text-xs text-white">{m.filename}</span>}
                   <span className="absolute left-1.5 top-1.5 flex flex-wrap gap-1">
-                    {missingAlt(m) && <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">No alt</span>}
-                    {m.visibility === "private" && <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">Private</span>}
+                    {missingAlt(m) && <span className="rounded bg-amber-500 px-1.5 py-0.5 text-xs font-semibold text-white">No alt</span>}
+                    {m.visibility === "private" && <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-xs font-semibold text-white">Private</span>}
                   </span>
                   {bulk && (
                     <span className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded border-2 text-xs font-bold ${on ? "border-accent bg-accent text-on-accent" : "border-white bg-black/30 text-transparent"}`} aria-hidden="true">✓</span>
@@ -173,8 +173,9 @@ export function MediaLibrary({
           })}
         </ul>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-          <table className="min-w-full divide-y divide-line text-sm">
+        // On a phone the list is one card per file (data-stack, globals.css; UI plan phase 5, D-336), not a table to scroll.
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-surface">
+          <table data-stack="" className="min-w-full divide-y divide-line text-sm">
             <thead className="bg-surface-muted text-left text-xs font-semibold text-fg-subtle">
               <tr>
                 {bulk && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}

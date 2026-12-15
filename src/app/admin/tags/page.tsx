@@ -42,10 +42,11 @@ export default async function TagsPage({ searchParams }: { searchParams: FlashPa
             <td className={`${td} font-medium`}>#{t.tag}</td>
             <td className={td}>{t.n}</td>
             <td className={td}>
-              <form action={rename} className="flex gap-2">
+              {/* Stacked on a phone, the field over its button (UI plan phase 5, D-336). */}
+              <form action={rename} className="flex flex-col gap-2 sm:flex-row">
                 <input type="hidden" name="from" value={t.tag} />
-                <Input name="to" defaultValue={t.tag} aria-label={`New name for ${t.tag}`} required className="max-w-xs" />
-                <Button type="submit" variant="secondary">Rename</Button>
+                <Input name="to" defaultValue={t.tag} aria-label={`New name for ${t.tag}`} required className="sm:max-w-xs" />
+                <Button type="submit" variant="secondary" className="self-start">Rename</Button>
               </form>
             </td>
             <td className={td}>

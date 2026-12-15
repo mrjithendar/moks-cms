@@ -7,7 +7,8 @@ export function TrendChart({ dates, actual, trend, width = 360, height = 96 }: {
   if (n < 2) return null;
   const max = Math.max(1, ...actual.slice(0, n), ...trend.slice(0, n));
   const x = (i: number) => (i / (n - 1)) * (width - 4) + 2;
-  const y = (v: number) => height - 14 - (v / max) * (height - 20);
+  // The dates are HTML under the drawing (UI plan phase 5, D-336): SVG text shrank with the chart to 7px on a phone.
+  const y = (v: number) => height - 4 - (v / max) * (height - 8);
   const path = (vs: number[]) => vs.slice(0, n).map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const first = trend[0]!;
   const last = trend[n - 1]!;
@@ -15,11 +16,13 @@ export function TrendChart({ dates, actual, trend, width = 360, height = 96 }: {
   return (
     <figure className="mt-2">
       <svg role="img" aria-label={summary} viewBox={`0 0 ${width} ${height}`} className="h-auto w-full max-w-md text-accent">
-        <path d={path(actual)} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeWidth={1} />
-        <path d={path(trend)} fill="none" stroke="currentColor" strokeWidth={2} />
-        <text x={2} y={height - 2} className="fill-current text-fg-subtle" fontSize={9}>{dates[0]}</text>
-        <text x={width - 2} y={height - 2} textAnchor="end" className="fill-current text-fg-subtle" fontSize={9}>{dates[n - 1]}</text>
+        <path d={path(actual)} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <path d={path(trend)} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
+      <div aria-hidden="true" className="flex max-w-md justify-between gap-2 text-xs text-fg-muted tabular-nums">
+        <span>{dates[0]}</span>
+        <span>{dates[n - 1]}</span>
+      </div>
       <figcaption className="text-xs text-fg-subtle">Daily clicks (light) and trend with weekly seasonality removed (solid). {summary}</figcaption>
     </figure>
   );

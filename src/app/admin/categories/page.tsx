@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { toneFor, toneNames } from "@/components/categoryStyle";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
-import { AdminHeader, Card } from "@/components/admin/ui";
+import { AdminHeader } from "@/components/admin/ui";
 import { CategoryIcon, iconNames } from "@/components/icons";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { staffActor } from "@/lib/admin";
@@ -64,35 +64,49 @@ export default async function CategoriesPage({ searchParams }: { searchParams: F
     <>
       <AdminHeader title="Categories" description="Topics that organise posts. Each has its own page and RSS feed." />
       <Flash ok={sp.ok} error={sp.error} />
-      <div className="space-y-4">
+      {/* One box, a divided row per category, each opening in place; "New category" folded the same way (UI plan
+          phase 5, D-336: a card per category filled a phone with frames). */}
+      <ul className="divide-y divide-line rounded-xl border border-line bg-surface shadow-sm">
         {cats.map((c, i) => (
-          <Card key={c.slug}>
-            <details>
-              <summary className="flex cursor-pointer items-center gap-3">
-                <span className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ring-1 ring-inset ${toneFor(c.tone)}`}><CategoryIcon name={c.icon} className="h-5 w-5" /></span>
-                <span className="font-semibold text-fg">{c.label}</span>
-                <span className="text-sm text-slate-500">/{c.slug} · {counts[i]} published</span>
+          <li key={c.slug}>
+            <details className="group">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2.5 hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+                <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${toneFor(c.tone)}`}><CategoryIcon name={c.icon} className="h-5 w-5" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-fg [overflow-wrap:anywhere]">{c.label}</span>
+                  <span className="block text-sm text-fg-muted [overflow-wrap:anywhere]">/{c.slug} · {counts[i]} published</span>
+                </span>
+                <span aria-hidden="true" className="shrink-0 text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
               </summary>
-              <form action={save} className="mt-5 space-y-4">
-                <input type="hidden" name="original" value={c.slug} />
-                <CategoryFields c={c} />
-                <Button type="submit">Save</Button>
-              </form>
-              <ConfirmForm action={remove} className="mt-3" confirm={`Delete the category ${c.slug}?`}>
-                <input type="hidden" name="slug" value={c.slug} />
-                <Button type="submit" variant="ghost">Delete (only when no posts use it)</Button>
-              </ConfirmForm>
+              <div className="border-t border-line bg-surface-muted px-4 py-4">
+                <form action={save} className="space-y-4">
+                  <input type="hidden" name="original" value={c.slug} />
+                  <CategoryFields c={c} />
+                  <Button type="submit">Save</Button>
+                </form>
+                <ConfirmForm action={remove} className="mt-3" confirm={`Delete the category ${c.slug}?`}>
+                  <input type="hidden" name="slug" value={c.slug} />
+                  <Button type="submit" variant="ghost">Delete (only when no posts use it)</Button>
+                </ConfirmForm>
+              </div>
             </details>
-          </Card>
+          </li>
         ))}
-        <Card>
-          <h2 className="mb-4 font-semibold text-fg">New category</h2>
-          <form action={save} className="space-y-4">
-            <CategoryFields />
-            <Button type="submit">Create category</Button>
-          </form>
-        </Card>
-      </div>
+        <li>
+          <details className="group">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-2.5 font-semibold text-accent-text hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+              <span aria-hidden="true">+</span> New category
+              <span aria-hidden="true" className="ml-auto text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
+            </summary>
+            <div className="border-t border-line bg-surface-muted px-4 py-4">
+              <form action={save} className="space-y-4">
+                <CategoryFields />
+                <Button type="submit">Create category</Button>
+              </form>
+            </div>
+          </details>
+        </li>
+      </ul>
     </>
   );
 }

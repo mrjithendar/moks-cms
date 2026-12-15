@@ -104,7 +104,7 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
         return r.intent ? (
           <span title={r.intentSource ? `Labelled by: ${r.intentSource}` : undefined}>
             <Badge>{r.intent}</Badge>
-            {r.intentSource && r.intentSource !== "llm" && <span className="ml-1 text-[10px] text-fg-subtle">({r.intentSource})</span>}
+            {r.intentSource && r.intentSource !== "llm" && <span className="ml-1 text-xs text-fg-muted">({r.intentSource})</span>}
           </span>
         ) : (
           <span className="text-fg-subtle">—</span>
@@ -113,7 +113,7 @@ export function KeywordTable({ rows, view, days }: { rows: KwViewRow[]; view: Vi
         return (
           <span className="text-xs text-fg-muted" title={r.parentTopicSource ? `Clustered by: ${r.parentTopicSource}` : undefined}>
             {r.parentTopic ?? "—"}
-            {r.parentTopic && r.parentTopicSource && <span className="ml-1 text-[10px] text-fg-subtle">({r.parentTopicSource === "rule" ? "rule" : r.parentTopicSource})</span>}
+            {r.parentTopic && r.parentTopicSource && <span className="ml-1 text-xs text-fg-muted">({r.parentTopicSource === "rule" ? "rule" : r.parentTopicSource})</span>}
           </span>
         );
     }

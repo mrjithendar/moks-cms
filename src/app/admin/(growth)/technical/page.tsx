@@ -1,7 +1,8 @@
 import Link from "@/components/admin/AdminLink";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
-import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
+import { AdminHeader, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
+import { FilterBar } from "@/components/seo/FilterBar";
 import { Empty, fmtWhen, Section } from "@/components/seo/ui";
 import { technicalSuggestions } from "@/lib/editorial/validation";
 import { latestScan } from "@/lib/seo-intel/technical";
@@ -9,9 +10,13 @@ import { settingsHref } from "@/lib/settings-areas";
 
 export const metadata = { title: "Technical health" };
 
+const SEVERITIES = ["error", "warning", "info"] as const;
+
 export default async function TechnicalPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const [d, fromTopics] = await Promise.all([latestScan({ severity: sp.severity, check: sp.check }), technicalSuggestions()]);
+  // One chip per check, its issues across severities added up.
+  const checks = d ? [...d.byCheck.reduce((m, b) => m.set(b.check, (m.get(b.check) ?? 0) + b.count), new Map<string, number>())].map(([check, count]) => ({ check, count })) : [];
   const link = (k: string, v?: string) => { const p = new URLSearchParams(Object.entries(sp).filter(([, x]) => x) as [string, string][]); if (v) p.set(k, v); else p.delete(k); return `?${p}`; };
   return (
     <>
@@ -22,16 +27,15 @@ export default async function TechnicalPage({ searchParams }: { searchParams: Pr
       />
       {!d ? <Empty>No scan yet. &ldquo;Scan now&rdquo; queues one; the weekly schedule runs it automatically.</Empty> : (
         <>
-          <Card>
-            <p className="text-sm">Latest scan: <StatusPill status={d.scan.status === "succeeded" ? "ok" : d.scan.status === "running" ? "degraded" : "down"} /> started {fmtWhen(d.scan.startedAt)}, {d.scan.pagesCrawled} pages crawled.</p>
-            <p className="mt-2 flex flex-wrap gap-3 text-sm">
-              <Link className="underline" href={link("severity")}>all</Link>
-              {["error", "warning", "info"].map((s) => <Link key={s} className={sp.severity === s ? "font-semibold" : "underline"} href={link("severity", s)}>{s}</Link>)}
-            </p>
-          </Card>
-          <Section title="By check">
-            <ul className="flex flex-wrap gap-2 text-sm">{d.byCheck.map((b) => <li key={`${b.check}-${b.severity}`}><Link className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1" href={link("check", b.check)}><StatusPill status={b.severity === "error" ? "critical" : b.severity === "warning" ? "warning" : "info"} />{b.check.replace(/_/g, " ")} · {b.count}</Link></li>)}</ul>
-          </Section>
+          <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-fg-muted">Latest scan: <StatusPill status={d.scan.status === "succeeded" ? "ok" : d.scan.status === "running" ? "degraded" : "down"} /> started {fmtWhen(d.scan.startedAt)}, {d.scan.pagesCrawled} pages crawled.</p>
+          {/* Severity and check as the standard filter bar (UI plan phase 5, D-336); the long check list is a drop-down on a phone. */}
+          <FilterBar
+            label="Filter the site audit"
+            groups={[
+              { label: "Severity", options: [{ label: "All", href: link("severity"), active: !sp.severity }, ...SEVERITIES.map((v) => ({ label: v[0]!.toUpperCase() + v.slice(1), href: link("severity", v), active: sp.severity === v }))] },
+              ...(d.byCheck.length ? [{ label: "Check", options: [{ label: "All checks", href: link("check"), active: !sp.check }, ...checks.map((c) => ({ label: c.check.replace(/_/g, " "), href: link("check", c.check), active: sp.check === c.check, count: c.count }))] }] : []),
+            ]}
+          />
           <Section title={`${d.total} issues`}>
             {d.issues.length ? (
               <Table head={<tr><th className={th}>Severity</th><th className={th}>Check</th><th className={th}>URL</th><th className={th}>Finding</th></tr>}>

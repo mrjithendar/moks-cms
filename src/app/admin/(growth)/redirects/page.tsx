@@ -1,6 +1,7 @@
 import Link from "@/components/admin/AdminLink";
 import { Flash } from "@/components/admin/Flash";
-import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { StatStrip } from "@/components/admin/StatStrip";
+import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { LocalTime } from "@/components/LocalTime";
 import { Badge } from "@/components/seo/badges";
 import { Empty, fmtWhen, Section } from "@/components/seo/ui";
@@ -112,18 +113,20 @@ export default async function RedirectsPage({ searchParams }: { searchParams: Pa
       />
       <Flash ok={sp.ok} error={sp.error ?? missing} />
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        {([["Redirects", totals.redirects], ["410 Gone", totals.gone], ["Hits (all rows)", totals.hits]] as const).map(([label, n]) => (
-          <Card key={label} className="!p-4">
-            <p className="text-sm text-fg-subtle">{label}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums text-fg">{n.toLocaleString("en")}</p>
-          </Card>
-        ))}
-      </div>
+      <StatStrip
+        label="Redirect figures"
+        cols={3}
+        items={([["Redirects", totals.redirects], ["410 Gone", totals.gone], ["Hits (all rows)", totals.hits]] as const).map(([label, n]) => ({ label, value: n.toLocaleString("en") }))}
+      />
 
-      <div id="add" className="mb-8 scroll-mt-24">
-        <Card>
-          <h2 className="mb-1 font-semibold text-fg [overflow-wrap:anywhere]">{original ? `Edit the redirect from ${original}` : "Add a redirect"}</h2>
+      {/* The form opens in place from one line, so the list starts higher (UI plan phase 5, D-336); open while editing
+          or after a refused save. */}
+      <details id="add" open={Boolean(original || retry || sp.add)} className="group mb-6 scroll-mt-24 rounded-xl border border-line bg-surface shadow-sm">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-2.5 font-semibold text-accent-text hover:bg-surface-muted sm:px-6 [&::-webkit-details-marker]:hidden">
+          {original ? <span className="text-fg [overflow-wrap:anywhere]">Edit the redirect from {original}</span> : <><span aria-hidden="true">+</span> Add a redirect</>}
+          <span aria-hidden="true" className="ml-auto text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
+        </summary>
+        <div className="border-t border-line px-4 py-4 sm:px-6 sm:py-5">
           <p className="mb-4 text-sm text-fg-muted">
             Saving checks it first: the old path must show nothing now (no redirect from a live page), the target is a path on this site unless External target is ticked, and there are no loops or chains (a target that already redirects is followed to its end, and redirects to the old path are pointed at the new target).
           </p>
@@ -146,8 +149,8 @@ export default async function RedirectsPage({ searchParams }: { searchParams: Pa
               {original && <Link href={REDIRECTS_PATH} className={buttonClass("ghost")}>Cancel</Link>}
             </div>
           </form>
-        </Card>
-      </div>
+        </div>
+      </details>
 
       <Section
         title={`Database (${list.total.toLocaleString("en")}${q ? " matching" : ""})`}

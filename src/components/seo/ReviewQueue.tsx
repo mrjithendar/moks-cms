@@ -106,7 +106,7 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
     <div>
       {msg && <div className="mb-3"><Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert></div>}
       {selectable.length > 0 && (
-        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
+        <div className="sticky top-chrome z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" aria-label="Select all drafts" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
             Select all

@@ -372,9 +372,9 @@ describe("storing a report (recommendation-only)", () => {
     const Recs = (await import("@/app/admin/(growth)/recommendations/page")).default as unknown as Page;
     const html = renderToStaticMarkup(await Recs({ searchParams: Promise.resolve({ status: "pending" }) }));
     expect(html).toContain("proposed by the Content Performance Analyst: nothing changes until you approve it");
-    expect(html).toContain("<th>Basis</th>");
-    expect(html).toMatch(/expected_ctr<\/td>[\s\S]*?<td>estimate<\/td>/);
-    expect(html).toMatch(/>ctr<\/td>[\s\S]*?<td>measured<\/td>/);
+    // D-336: the evidence is a list of plain figures under Details, each saying its period, source and basis.
+    expect(html).toMatch(/expected ctr[\s\S]{0,40}<span class="text-fg-subtle">\([^)]*, estimate\)<\/span>/);
+    expect(html).toMatch(/>ctr[\s\S]{0,40}<span class="text-fg-subtle">\([^)]*, measured\)<\/span>/);
   });
 
   it("rates confidence by the evidence: only measurements high, mixed medium, none low", () => {

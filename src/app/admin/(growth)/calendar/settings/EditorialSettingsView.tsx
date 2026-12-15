@@ -140,7 +140,7 @@ export async function EditorialSettingsView({ page, searchParams }: { page: Edit
                   description={sec.description}
                   keywords={sec.keywords}
                   entries={drawn.map((d) => d.meta)}
-                  defaultOpen={page !== "main" || sec.id === openSection?.id || holdsFlash}
+                  defaultOpen={sec.id === openSection?.id || holdsFlash ? true : page !== "main" ? "wide" : false}
                   flashFor={holdsFlash ? flashFor : null}
                   flash={holdsFlash ? flash : undefined}
                 >

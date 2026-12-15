@@ -2,8 +2,8 @@ import { and, count, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from
 import Link from "@/components/admin/AdminLink";
 import { FilterFold } from "@/components/admin/FilterFold";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
-import { AdminHeader, Card } from "@/components/admin/ui";
-import { Alert, Button, Input, Select } from "@/components/ui/form";
+import { AdminHeader } from "@/components/admin/ui";
+import { Button, Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { mediaSrc, mediaUsage, MEDIA_DETAIL_LIMITS } from "@/lib/media";
@@ -13,7 +13,7 @@ import { MEDIA_KINDS, storageReady } from "@/lib/storage";
 import { uploadDestinations } from "@/lib/video-publish";
 import { AltTextBulk } from "./AltTextBulk";
 import { MediaLibrary, type LibraryItem } from "./MediaLibrary";
-import { MediaUploader } from "./MediaUploader";
+import { UploadFold } from "./UploadFold";
 
 export const metadata = { title: "Media" };
 
@@ -141,38 +141,30 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
         }
       />
       <Flash ok={sp.ok} error={sp.error} />
+      {/* Before the first image (UI plan phase 5, D-336): one Upload button that opens in place, then the notices as
+          one line each in one box, then the filters (folded on a phone). */}
       {ready ? (
-        <Card className="mb-6">
-          <MediaUploader destinations={await uploadDestinations()} />
-        </Card>
+        <UploadFold destinations={await uploadDestinations()} defaultOpen={sp.upload === "1"} />
       ) : (
-        <div className="mb-6">
-          <Alert tone="info">
-            Uploads are disabled until media storage is configured. <Link href="/admin/settings/integrations?section=media-storage" className="font-semibold underline">Configure Cloudflare R2 or Amazon S3</Link>.
-          </Alert>
-        </div>
+        <p className="mb-4 rounded-xl border border-info-line bg-info-soft px-4 py-2.5 text-sm text-info-strong">
+          Uploads are off until media storage is set up. <Link href="/admin/settings/integrations?section=media-storage" className="font-semibold underline">Set up Cloudflare R2 or Amazon S3</Link>
+        </p>
       )}
 
-      {unused.length > 0 && usageFilter !== "unused" && (
-        <div className="mb-6">
-          <Alert tone="info">
-            {unused.length} file(s) ({size(unusedBytes)}) are not used by any post, page or site setting.{" "}
-            <Link href={params({ usage: "unused", alt: undefined })} className="font-semibold underline">Review them</Link>: select the ones you do not need and delete them together.
-          </Alert>
-        </div>
-      )}
-
-      {noAlt > 0 && !missingAlt && (
-        <div className="mb-6">
-          <Alert tone="info">
-            {noAlt} image(s) have no alt text, so screen readers and search engines cannot describe them.{" "}
-            <Link href={params({ alt: "missing", kind: undefined })} className="font-semibold underline">Review them</Link>.
-          </Alert>
-        </div>
-      )}
-
-      <div className="mb-6 empty:hidden">
-        <AltTextBulk initial={altStatus} isAdmin={viewer.role === "admin"} />
+      <div className="mb-4 divide-y divide-line rounded-xl border border-line bg-surface text-sm empty:hidden">
+        {unused.length > 0 && usageFilter !== "unused" && (
+          <p className="px-4 py-2.5 text-fg-muted">
+            {unused.length} file(s) ({size(unusedBytes)}) not used anywhere.{" "}
+            <Link href={params({ usage: "unused", alt: undefined })} className="font-semibold text-fg underline">Review unused</Link>
+          </p>
+        )}
+        {noAlt > 0 && !missingAlt && (
+          <p className="px-4 py-2.5 text-fg-muted">
+            {noAlt} image(s) have no alt text.{" "}
+            <Link href={params({ alt: "missing", kind: undefined })} className="font-semibold text-fg underline">Show them</Link>
+          </p>
+        )}
+        <AltTextBulk initial={altStatus} isAdmin={viewer.role === "admin"} compact />
       </div>
 
       <FilterFold
