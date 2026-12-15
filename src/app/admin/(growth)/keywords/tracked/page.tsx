@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { AdminHeader, Card } from "@/components/admin/ui";
-import { SeoWorkspace } from "@/components/editorial/SeoWorkspace";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { TrendLine } from "@/components/seo/Charts";
@@ -46,7 +45,6 @@ export default async function TrackedPage() {
           </span>
         }
       />
-      <SeoWorkspace current="tracked">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <TrackKeywordForm />
         {!live && <p className="text-xs text-fg-subtle">Live Google ranks are off: {!dfs.credentials ? "DataForSEO credentials are not set" : !dfs.enabled ? "DataForSEO is switched off in Settings → Data sources" : "rank tracking is switched off"}.</p>}
@@ -89,7 +87,6 @@ export default async function TrackedPage() {
           })}
         </ul>
       ) : <Empty>No tracked keywords yet. Track one above, or use “Track” on any row of Keyword opportunities.</Empty>}
-      </SeoWorkspace>
     </>
   );
 }

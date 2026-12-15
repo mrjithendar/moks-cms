@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Flash } from "@/components/admin/Flash";
 import { AdminHeader, Card, Stat } from "@/components/admin/ui";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { ragStatus } from "@/lib/rag/sync";
 import { AgentError, articleIndexOverview } from "@/lib/seo-agent/client";
 import { settingsHref } from "@/lib/settings-areas";
@@ -22,10 +23,13 @@ const when = (s: string | null | undefined) => (s ? `${new Date(s).toISOString()
 export default async function ArticleIndexPage() {
   await requireRole("admin");
   const header = (
-    <AdminHeader
-      title="Article index"
-      description="The published posts Ask the Blog and the SEO agents search: one collection in the shared Hybrid RAG service."
-    />
+    <>
+      <AdminHeader
+        title="Article index"
+        description="The published posts Ask the Blog and the SEO agents search: one collection in the shared Hybrid RAG service."
+      />
+      <PageViewPicker group="ai-settings" current="article-index" />
+    </>
   );
   const [overview, sync] = await Promise.all([
     articleIndexOverview().then(

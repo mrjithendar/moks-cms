@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdminSettingsWorkspace } from "@/components/admin/AdminSettingsWorkspace";
 import { Flash } from "@/components/admin/Flash";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { ScrollToSection, type SearchEntry, type WorkspaceSub } from "@/components/editorial/WorkspaceNav";
 import { Card } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/form";
@@ -122,6 +123,9 @@ export default async function SettingsCategoryPage({ params, searchParams }: { p
     const connections = await IntegrationReferences({ category: category.id });
     body = (
       <div className="space-y-8">
+        {/* AI & SEO settings is the first view of AI & Automation → AI settings (D-312): the select opens the AI records
+            that are set once (categories, import & export, ML models, the article index). */}
+        {category.id === "ai-seo" && <PageViewPicker group="ai-settings" current="settings" />}
         {/* The connections card opens the page, except where the section's own heading stands for the page's
             (sameTitle, e.g. Python practice): above that heading it would open the page with no title, so it follows
             the section there. */}

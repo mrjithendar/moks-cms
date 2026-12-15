@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { BarList, TrendLine } from "@/components/seo/Charts";
 import { Empty, FilterBar, fmtInt, fmtPct, fmtPos, Section, SourceBanner } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
@@ -53,6 +54,7 @@ export default async function SearchPerformancePage({ searchParams }: { searchPa
   return (
     <>
       <AdminHeader title="Search performance" description={`Google Search Console, ${f.searchType} search, ${d.period.start} – ${d.period.end} (compared with ${d.period.prevStart} – ${d.period.prevEnd}).`} />
+      <PageViewPicker group="reports" current="search" />
       <SourceBanner status={d.status} />
       <FilterBar f={f} show={["range", "page", "query", "category", "device", "country", "searchType"]} categories={categories} countries={opts.countries} />
       <div className="grid gap-6 lg:grid-cols-2">

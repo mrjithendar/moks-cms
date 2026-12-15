@@ -1,11 +1,9 @@
 /**
- * Editorial → SEO (D-168): one workspace for the keyword views and the content SEO tools, with a vertical
- * list beside them (components/editorial/SeoWorkspace.tsx) instead of the SEO tab's row of tabs and the Keywords page's
- * row of views under it. This file is that list, in order: the eight views of Keyword opportunities (`?view=`) and
- * Tracked keywords under "Keywords"; Recommendations, Content audit, Internal linking and Content analytics under
- * "Content". Every entry keeps its address.
+ * The views of the keyword report (/admin/keywords?view=): their names, what each shows, and their addresses. Which
+ * menu entry each belongs to (Keywords, or Content opportunities for content gaps) is in lib/page-views.ts (D-312),
+ * which replaced the SEO workspace's side list of D-168.
  *
- * Pure (the keyword view type is a type import), so pages, navigation and tests share it.
+ * Pure (the keyword view type is a type import), so pages and tests share it.
  */
 
 import type { View } from "./seo-intel/keywords";
@@ -22,14 +20,6 @@ export const KEYWORD_VIEWS: readonly { id: View; label: string; description: str
   { id: "gaps", label: "Content gaps", description: "Query clusters with demand but no page that ranks well (best position > 15)." },
 ];
 
-export type SeoWorkspaceItemId = `view-${View}` | "tracked" | "recommendations" | "audit" | "links" | "analytics";
-export type SeoWorkspaceItem = { id: SeoWorkspaceItemId; label: string; part: "keywords" | "content"; href: string };
-
-export const SEO_WORKSPACE_PARTS = [
-  { id: "keywords", label: "Keywords" },
-  { id: "content", label: "Content" },
-] as const;
-
 /**
  * A view of Keyword opportunities. `filters` (the page's query) keeps the person's filters when they switch views, as
  * the view tabs did; the page, the sort and the view itself start over.
@@ -40,16 +30,4 @@ export function keywordViewHref(view: View, filters?: string | URLSearchParams):
   if (view !== "all") q.set("view", view);
   const s = q.toString();
   return `/admin/keywords${s ? `?${s}` : ""}`;
-}
-
-/** The workspace's entries; `filters` as for keywordViewHref (only the Keywords page passes them). */
-export function seoWorkspaceItems(filters?: string | URLSearchParams): SeoWorkspaceItem[] {
-  return [
-    ...KEYWORD_VIEWS.map((v): SeoWorkspaceItem => ({ id: `view-${v.id}`, label: v.label, part: "keywords", href: keywordViewHref(v.id, filters) })),
-    { id: "tracked", label: "Tracked keywords", part: "keywords", href: "/admin/keywords/tracked" },
-    { id: "recommendations", label: "Recommendations", part: "content", href: "/admin/recommendations" },
-    { id: "audit", label: "Content audit", part: "content", href: "/admin/content-audit" },
-    { id: "links", label: "Internal linking", part: "content", href: "/admin/links" },
-    { id: "analytics", label: "Content analytics", part: "content", href: "/admin/content/analytics" },
-  ];
 }
