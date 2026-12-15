@@ -2,6 +2,8 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import Link from "@/components/admin/AdminLink";
 import { redirect } from "next/navigation";
 import { AdminHeader } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { MEDIA_PICKER } from "@/lib/admin-views";
 import { Alert } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { actorOf } from "@/lib/admin";
@@ -57,6 +59,7 @@ export default async function GenerateMediaPage({ searchParams }: { searchParams
           </>
         }
       />
+      <PagePicker label="Show" options={MEDIA_PICKER} current={"generate"} />
       {sp.job && !opened && <Alert>That job was not found.</Alert>}
       <Workspace posts={posts} initialJobId={opened?.id ?? null} initialPostId={postId} reuse={reused} />
     </>

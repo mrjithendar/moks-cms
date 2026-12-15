@@ -1,9 +1,13 @@
-import { EditorialSettingsView, type SearchParams } from "../EditorialSettingsView";
+import { redirect } from "next/navigation";
+import { legacyEditorialSettingsAddress } from "@/lib/editorial-settings";
+import type { SearchParams } from "../EditorialSettingsView";
 
-export const metadata = { title: "Publishing settings" };
 export const dynamic = "force-dynamic";
 
-/** Editorial → Editorial settings → Publishing (D-319): Publishing, Comments and Editorial Notifications, drawn open. */
+/**
+ * The old Editorial settings → Publishing page (D-319). Phase 03 (D-342): Editorial settings is one page again, so this
+ * address opens it with the same query, the section this page started with open unless the query names another.
+ */
 export default async function PublishingSettingsPage({ searchParams }: { searchParams: SearchParams }) {
-  return EditorialSettingsView({ page: "publishing", searchParams });
+  redirect(legacyEditorialSettingsAddress("publishing", await searchParams));
 }

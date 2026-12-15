@@ -255,7 +255,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Cloudflare Turnstile", "Status; without it email sign-in and forms are unavailable."),
       r("Email", "Status; without it password resets are not sent."),
       r("Social sign-in", "Which providers are enabled."),
-      r("Image generation (LiteLLM)", "Status; set up in Editorial → Editorial Settings → Writing → Images → Image & video generation."),
+      r("Image generation (LiteLLM)", "Status; set up in Editorial → Editorial Settings → Images → Image & video generation."),
     ],
   },
   {

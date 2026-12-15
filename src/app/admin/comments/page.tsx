@@ -2,6 +2,8 @@ import Link from "@/components/admin/AdminLink";
 import { LocalTime } from "@/components/LocalTime";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { COMMENTS_PICKER } from "@/lib/admin-views";
 import { Button, Input, Select } from "@/components/ui/form";
 import { staffActor } from "@/lib/admin";
 import {
@@ -87,8 +89,9 @@ export default async function CommentsPage({ searchParams }: { searchParams: Fla
     <>
       <AdminHeader
         title={tab === "pending" ? "Comments" : `Comments · ${tabLabels[tab]}`}
-        description={`Review new and reported comments, and open, lock or close the discussion on each post. ${counts.pending} pending and ${counts.reported} reported now; pick a filter under Comments in the menu. Every decision is recorded in the audit log. Comment text is shown here as plain text.`}
+        description={`Review new and reported comments, and open, lock or close the discussion on each post. ${counts.pending} pending and ${counts.reported} reported now. Every decision is recorded in the audit log. Comment text is shown here as plain text.`}
       />
+      <PagePicker label="Show" options={COMMENTS_PICKER} current={tab} />
       <Flash ok={sp.ok} error={sp.error} />
 
       {/* The discussion settings matter where discussions are changed, so they show on Discussions only (UI plan phase 5, D-336). */}

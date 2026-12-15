@@ -21,15 +21,16 @@ vi.mock("next/navigation", () => ({
 const read = (f: string) => readFileSync(path.resolve(import.meta.dirname, "..", f), "utf8");
 const env = { ...process.env };
 
-describe("Promotion's views are addresses, for the menu's sub-items (2026-12-15)", () => {
-  it("lists the views in menu order with their labels and addresses", async () => {
+describe("Promotion's views, chosen in the Calendar's Promotion panel (Phase 03, D-342)", () => {
+  const P = "panels=planner%2Cpromotion#promotion";
+  it("lists the views in order with their labels and addresses", async () => {
     const { PROMOTION_VIEWS, promotionViewHref, isPromotionView } = await import("@/lib/editorial/calendar-address-keys");
     expect(PROMOTION_VIEWS.map(([v, l]) => [v, l, promotionViewHref(v)])).toEqual([
-      ["strategies", "Strategies", "/admin/promotion?pshow=strategies"],
-      ["drafts", "Posts to review", "/admin/promotion?pshow=drafts"],
-      ["opportunities", "Opportunities", "/admin/promotion?pshow=opportunities"],
-      ["posted", "Posted", "/admin/promotion?pshow=posted"],
-      ["ideas", "Content ideas", "/admin/promotion?pshow=ideas"],
+      ["strategies", "Strategies", `/admin/calendar?pshow=strategies&${P}`],
+      ["drafts", "Posts to review", `/admin/calendar?pshow=drafts&${P}`],
+      ["opportunities", "Opportunities", `/admin/calendar?pshow=opportunities&${P}`],
+      ["posted", "Posted", `/admin/calendar?pshow=posted&${P}`],
+      ["ideas", "Content ideas", `/admin/calendar?pshow=ideas&${P}`],
     ]);
     expect(isPromotionView("drafts")).toBe(true);
     expect(isPromotionView("settings")).toBe(false);
@@ -38,17 +39,17 @@ describe("Promotion's views are addresses, for the menu's sub-items (2026-12-15)
 
   it("sends the old addresses to the right view", async () => {
     const { promotionAddress } = await import("@/lib/editorial/legacy-calendar-addresses");
-    expect(promotionAddress({ tab: "drafts" })).toBe("/admin/promotion?pshow=drafts");
-    expect(promotionAddress({ tab: "opportunities", status: "dismissed" })).toBe("/admin/promotion?pshow=opportunities&pstatus=dismissed");
-    expect(promotionAddress({ tab: "ideas", show: "sent" })).toBe("/admin/promotion?pshow=ideas&pideas=sent");
+    expect(promotionAddress({ tab: "drafts" })).toBe(`/admin/calendar?pshow=drafts&${P}`);
+    expect(promotionAddress({ tab: "opportunities", status: "dismissed" })).toBe(`/admin/calendar?pshow=opportunities&pstatus=dismissed&${P}`);
+    expect(promotionAddress({ tab: "ideas", show: "sent" })).toBe(`/admin/calendar?pshow=ideas&pideas=sent&${P}`);
     // `show` naming a view (the drop-down's word) opens it; one naming nothing known is Strategies.
-    expect(promotionAddress({ show: "posted" })).toBe("/admin/promotion?pshow=posted");
-    expect(promotionAddress({ show: "<script>" })).toBe("/admin/promotion?pshow=strategies");
-    expect(promotionAddress({ status: "dismissed", pshow: "opportunities" })).toBe("/admin/promotion?pshow=opportunities&pstatus=dismissed");
-    expect(promotionAddress({ tab: "nope" })).toBe("/admin/promotion?pshow=strategies");
+    expect(promotionAddress({ show: "posted" })).toBe(`/admin/calendar?pshow=posted&${P}`);
+    expect(promotionAddress({ show: "<script>" })).toBe(`/admin/calendar?pshow=strategies&${P}`);
+    expect(promotionAddress({ status: "dismissed", pshow: "opportunities" })).toBe(`/admin/calendar?pshow=opportunities&pstatus=dismissed&${P}`);
+    expect(promotionAddress({ tab: "nope" })).toBe(`/admin/calendar?pshow=strategies&${P}`);
   });
 
-  describe("the page", () => {
+  describe("the panel", () => {
     beforeEach(async () => {
       await freshDb();
       process.env.SEO_ORCHESTRATOR = "legacy";
@@ -58,27 +59,29 @@ describe("Promotion's views are addresses, for the menu's sub-items (2026-12-15)
       process.env = { ...env };
     });
     type Page = (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-    const page = async () => (await import("@/app/admin/(growth)/promotion/page")).default as unknown as Page;
+    const calendar = async () => (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
+    const promotion = async () => (await import("@/app/admin/(growth)/promotion/page")).default as unknown as Page;
 
-    it("names the view in its title, has no Show drop-down, and stacks the strategies in one column", async () => {
-      const Promotion = await page();
-      const plain = renderToStaticMarkup(await Promotion({ searchParams: Promise.resolve({}) }));
-      expect(plain).toMatch(/<h1[^>]*>Promotion · Strategies<\/h1>/);
-      expect(plain).not.toContain("<select");
+    it("chooses the view with a Show drop-down, and stacks the strategies in one column", async () => {
+      const Calendar = await calendar();
+      const panel = (html: string) => html.slice(html.indexOf('id="panel-promotion"'));
+      const plain = panel(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ panels: "promotion" }) })));
+      expect(plain).toContain('aria-label="Promotion view"');
+      expect(plain).toMatch(/<option value="strategies" data-href="[^"]*" selected="">Strategies<\/option>/);
       expect(plain).not.toContain("lg:grid-cols-2");
-      const drafts = renderToStaticMarkup(await Promotion({ searchParams: Promise.resolve({ pshow: "drafts" }) }));
-      expect(drafts).toMatch(/<h1[^>]*>Promotion · Posts to review<\/h1>/);
-      expect(drafts).toContain('href="/admin/promotion"'); // the breadcrumb back to Strategies
-      const ideas = renderToStaticMarkup(await Promotion({ searchParams: Promise.resolve({ pshow: "ideas", pideas: "dismissed" }) }));
-      expect(ideas).toMatch(/<h1[^>]*>Promotion · Content ideas<\/h1>/);
-      expect(ideas).toMatch(/<a class="underline font-semibold text-fg" aria-current="true" href="\/admin\/promotion\?pshow=ideas&amp;pideas=dismissed">dismissed<\/a>/);
-      const bogus = renderToStaticMarkup(await Promotion({ searchParams: Promise.resolve({ pshow: "bogus" }) }));
-      expect(bogus).toMatch(/<h1[^>]*>Promotion · Strategies<\/h1>/);
+      expect(plain).not.toContain('role="tab"');
+      const drafts = panel(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ pshow: "drafts" }) })));
+      expect(drafts).toMatch(/<option value="drafts" data-href="[^"]*" selected="">Posts to review<\/option>/);
+      const ideas = panel(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ pshow: "ideas", pideas: "dismissed" }) })));
+      expect(ideas).toMatch(/<a class="underline font-semibold text-fg" aria-current="true" href="\/admin\/calendar\?panels=planner%2Cpromotion&amp;pshow=ideas&amp;pideas=dismissed#promotion">dismissed<\/a>/);
+      const bogus = panel(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ pshow: "bogus" }) })));
+      expect(bogus).toMatch(/<option value="strategies" data-href="[^"]*" selected="">Strategies<\/option>/);
     });
 
-    it("moves an old address to its view", async () => {
-      const Promotion = await page();
-      await expect(Promotion({ searchParams: Promise.resolve({ show: "drafts" }) })).rejects.toMatchObject({ digest: "redirect:/admin/promotion?pshow=drafts" });
+    it("moves an old address to its view on the Calendar", async () => {
+      const Promotion = await promotion();
+      await expect(Promotion({ searchParams: Promise.resolve({ show: "drafts" }) })).rejects.toMatchObject({ digest: `redirect:/admin/calendar?pshow=drafts&${P}` });
+      await expect(Promotion({ searchParams: Promise.resolve({ pshow: "posted" }) })).rejects.toMatchObject({ digest: `redirect:/admin/calendar?pshow=posted&${P}` });
     });
   });
 

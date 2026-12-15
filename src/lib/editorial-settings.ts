@@ -2,10 +2,8 @@
  * Editorial → Editorial Settings (D-310, admin redesign Phase 6): full-width pages of vertically stacked expandable
  * sections, with one search box, replacing D-211's ten areas that the menu's Settings item opened to. No tabs, no
  * second list of areas: every editorial and content setting is in one of the sections the owner's redesign brief
- * (2026-12-15, section 8) names, in its order. Since D-319 the sections are on four pages, Editorial settings and its
- * three sub-pages in the menu (Discovery, Writing, Publishing: lib/editorial-settings-layout.ts says which section is
- * where); every old address of a section opens the page that holds it, and each page's search also finds the sections
- * of the other three and links to them.
+ * (2026-12-15, section 8) names, in its order. D-319 split them over four pages; since Phase 03 (D-342) they are on
+ * one page again, and the old sub-pages' addresses open it (lib/editorial-settings-layout.ts).
  *
  * A section holds entries. An entry is one form, or one read-only view, that already exists:
  *   - a section of the settings registry (lib/settings-areas.ts, categories "editorial" and "content"), drawn by its
@@ -27,6 +25,7 @@ import {
   EDITORIAL_SETTINGS_PAGE_SECTIONS,
   EDITORIAL_SETTINGS_SECTIONS,
   editorialPageOfSection,
+  LEGACY_EDITORIAL_SETTINGS_PAGES,
   SPLIT_SECTIONS,
   type EditorialPanelId,
   type EditorialSettingsEntry,
@@ -36,7 +35,7 @@ import {
 } from "./editorial-settings-layout";
 import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, SETTINGS_SECTIONS, settingsKeptInCalendar, settingsSection, settingsSectionAnchor, type SettingsSectionDef } from "./settings-areas";
 
-export { EDITORIAL_SETTINGS_PAGE_SECTIONS, EDITORIAL_SETTINGS_SECTIONS, editorialPageOfSection, SPLIT_SECTIONS };
+export { EDITORIAL_SETTINGS_PAGE_SECTIONS, EDITORIAL_SETTINGS_SECTIONS, editorialPageOfSection, LEGACY_EDITORIAL_SETTINGS_PAGES, SPLIT_SECTIONS };
 export type { EditorialPanelId, EditorialSettingsEntry, EditorialSettingsPageId, EditorialSettingsSection, EditorialSettingsSectionId };
 
 /** The page. Kept at its address (D-211's Editorial → Settings) so every saved form, link and bookmark still opens it. */
@@ -61,32 +60,8 @@ export const EDITORIAL_SETTINGS_PAGES: readonly EditorialSettingsPage[] = [
     title: "Editorial Settings",
     short: "Editorial settings",
     description:
-      "The editorial time zone, the connected calendar, the content types and what a new post starts with. Discovery, Writing and Publishing hold the rest; the search finds every editorial setting. Credentials, notification channels and infrastructure stay in Administration.",
+      "Every editorial setting on one page: the time zone and connected calendar, content types, sources, topic discovery, validation, ranking and scheduling, writing, research, images, quality controls, publishing, comments and notifications. Search, or open a section. Credentials, notification channels and infrastructure stay in Administration.",
     sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.main,
-  },
-  {
-    id: "discovery",
-    path: editorialSettingsPagePath("discovery"),
-    title: "Discovery settings",
-    short: "Discovery",
-    description: "Where topics come from and how they become calendar entries: content sources, topic discovery, topic validation, and ranking and scheduling.",
-    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.discovery,
-  },
-  {
-    id: "writing",
-    path: editorialSettingsPagePath("writing"),
-    title: "Writing settings",
-    short: "Writing",
-    description: "How articles are researched, written and illustrated, and the quality gate every draft passes before review.",
-    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.writing,
-  },
-  {
-    id: "publishing",
-    path: editorialSettingsPagePath("publishing"),
-    title: "Publishing settings",
-    short: "Publishing",
-    description: "What the automation may publish and whether a person approves it, comments, and which editorial events notify.",
-    sections: EDITORIAL_SETTINGS_PAGE_SECTIONS.publishing,
   },
 ];
 
@@ -239,3 +214,19 @@ export const editorialRegistrySections = (): SettingsSectionDef[] =>
 
 /** The content sections of the registry (what these pages must hold, each once). */
 export const contentRegistrySections = () => SETTINGS_SECTIONS.filter((x) => settingsKeptInCalendar(x.category));
+
+/**
+ * Where an old sub-page of Editorial settings goes (D-319's Discovery, Writing and Publishing; Phase 03, D-342): the one
+ * page with the same query. When the query names no section (`open`, `section`, `panel`, `group` or `tab`), the
+ * section the sub-page started with is opened, so the address still lands on the same settings.
+ */
+export function legacyEditorialSettingsAddress(page: keyof typeof LEGACY_EDITORIAL_SETTINGS_PAGES, raw: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(raw)) {
+    const one = Array.isArray(v) ? v[0] : v;
+    if (one !== undefined) q.set(k, one);
+  }
+  if (!sectionOfQuery((k) => q.get(k))) q.set("open", LEGACY_EDITORIAL_SETTINGS_PAGES[page]);
+  // The page opens that section and scrolls to it (ScrollToSection).
+  return `${EDITORIAL_SETTINGS_PATH}?${q.toString()}`;
+}

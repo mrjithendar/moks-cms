@@ -1,10 +1,9 @@
 /**
  * Which forms Editorial → Editorial settings draws, in which sections, and on which of its pages (D-310, D-319).
  *
- * Since D-319 (the owner's request for sub-items, 2026-12-15) the thirteen sections are on four pages instead of one:
- * Editorial settings itself keeps General and Content Types, and its three sub-pages hold the rest: Discovery (Content
- * Sources, Topic Discovery, Topic Validation, Ranking and Scheduling), Writing (Content Writing, Research, Images,
- * Quality Controls) and Publishing (Publishing, Comments, Editorial Notifications).
+ * D-319 put the thirteen sections on four pages (Editorial settings and its sub-pages Discovery, Writing and Publishing);
+ * Phase 03 (D-342, the owner's spec) puts them back on one full-width, searchable page with no sub-items, and the
+ * sub-pages' addresses open the first section each held.
  *
  * Kept apart from lib/editorial-settings.ts and dependency-free so lib/settings-areas.ts can ask which page holds a
  * registry section (settingsHref then opens that page) without importing the page's other helpers.
@@ -144,16 +143,25 @@ export const EDITORIAL_SETTINGS_SECTIONS: readonly EditorialSettingsSection[] = 
   },
 ];
 
-/** The pages of Editorial settings: `main` is Editorial settings itself, the others its sub-pages (D-319). */
-export type EditorialSettingsPageId = "main" | "discovery" | "writing" | "publishing";
+/**
+ * The pages of Editorial settings. Phase 03 (D-342, the owner's spec "one dedicated full-width Editorial Settings
+ * page"): one page again, `main`, with every section; D-319's sub-pages Discovery, Writing and Publishing are old
+ * addresses (LEGACY_EDITORIAL_SETTINGS_PAGES) that open it.
+ */
+export type EditorialSettingsPageId = "main";
 
-/** The sections each page draws, in page order (together: every section, once, in the brief's order). */
+/** The sections each page draws, in page order (every section, once, in the brief's order). */
 export const EDITORIAL_SETTINGS_PAGE_SECTIONS: Readonly<Record<EditorialSettingsPageId, readonly EditorialSettingsSectionId[]>> = {
-  main: ["general", "content-types"],
-  discovery: ["content-sources", "topic-discovery", "topic-validation", "ranking-scheduling"],
-  writing: ["content-writing", "research", "images", "quality"],
-  publishing: ["publishing", "comments", "notifications"],
+  main: ["general", "content-types", "content-sources", "topic-discovery", "topic-validation", "ranking-scheduling", "content-writing", "research", "images", "quality", "publishing", "comments", "notifications"],
 };
+
+/** D-319's sub-pages (D-319 to Phase 03) and the section each one's address opens on the one page. */
+export const LEGACY_EDITORIAL_SETTINGS_PAGES = {
+  discovery: "content-sources",
+  writing: "content-writing",
+  publishing: "publishing",
+} as const satisfies Record<string, EditorialSettingsSectionId>;
+export type LegacyEditorialSettingsPage = keyof typeof LEGACY_EDITORIAL_SETTINGS_PAGES;
 
 /** The page a section is drawn on. */
 export function editorialPageOfSection(id: EditorialSettingsSectionId): EditorialSettingsPageId {

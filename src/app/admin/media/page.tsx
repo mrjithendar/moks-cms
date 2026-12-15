@@ -3,6 +3,8 @@ import Link from "@/components/admin/AdminLink";
 import { FilterFold } from "@/components/admin/FilterFold";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { MEDIA_PICKER } from "@/lib/admin-views";
 import { Button, Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -140,6 +142,7 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
           </>
         }
       />
+      <PagePicker label="Show" options={MEDIA_PICKER} current="library" />
       <Flash ok={sp.ok} error={sp.error} />
       {/* Before the first image (UI plan phase 5, D-336): one Upload button that opens in place, then the notices as
           one line each in one box, then the filters (folded on a phone). */}

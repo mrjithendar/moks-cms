@@ -62,11 +62,10 @@ describe("the menu", () => {
     expect(MENU_GROUPS.map((g) => g.id)).not.toContain("newsroom");
     const place = new Map(MENU_PLACES);
     for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews"]) expect(place.get(href)?.group, href).toBe("ai");
-    // The Library's record pages are Editorial settings' (D-211): sub-entries of it in Editorial since D-319.
-    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles?kind=writing", "/admin/content/profiles?kind=image"]) {
-      expect(place.get(href)?.group, href).toBe("editorial");
-      expect(place.get(href)?.parent, href).toBe("/admin/calendar/settings");
-    }
+    // The Library's record pages (D-211): Content sources is a direct Editorial entry; Topic categories and the
+    // profiles are opened from Editorial settings, which the menu marks while they are open (Phase 03, D-342).
+    expect(place.get("/admin/content/sources")).toEqual({ group: "editorial", title: "Content sources" });
+    for (const href of ["/admin/content/topics", "/admin/content/profiles?kind=writing", "/admin/content/profiles?kind=image"]) expect(place.get(href), href).toBeUndefined();
     // Content analytics is in SEO intelligence (D-305), a sub-entry of Reports (D-318).
     expect(place.get("/admin/content/analytics")).toMatchObject({ group: "seo", parent: "/admin/reports" });
     expect(MENU_PLACES.some(([href]) => href.startsWith("/admin/news") || href.startsWith("/admin/crewai/jobs"))).toBe(false);

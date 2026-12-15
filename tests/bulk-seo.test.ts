@@ -15,6 +15,8 @@ import { freshDb } from "./db-helpers";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+// The page carries the Posts view picker (Phase 03, D-342), a client component that reads the router.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }) }));
 const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 vi.mock("@/lib/session", async (orig) => ({
   ...(await orig<typeof import("@/lib/session")>()),

@@ -178,7 +178,7 @@ export function DiscoveryPeriodFilter({ period, query, basePath }: { period: Dis
   const keep = Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string" && !own.includes(e[0]));
   const reset = { [DISCOVERY_KEYS.period]: null, [DISCOVERY_KEYS.from]: null, [DISCOVERY_KEYS.to]: null, [DISCOVERY_KEYS.all]: null, [DISCOVERY_KEYS.run]: null };
   return (
-    <section aria-labelledby="discovery-period-h" className="mb-6 rounded-xl border border-line bg-surface p-4">
+    <section id="discovery-period" aria-labelledby="discovery-period-h" className="mb-6 scroll-mt-24 rounded-xl border border-line bg-surface p-4">
       <h2 id="discovery-period-h" className="mb-2 text-sm font-semibold text-fg">
         Period <span className="font-normal text-fg-muted">(for Discovery activity, the Discovery funnel and Runs below)</span>
       </h2>
@@ -186,12 +186,12 @@ export function DiscoveryPeriodFilter({ period, query, basePath }: { period: Dis
         {(Object.keys(DISCOVERY_PERIOD_CHOICES) as DiscoveryPeriodKey[])
           .filter((k) => k !== "custom")
           .map((k) => (
-            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { ...reset, [DISCOVERY_KEYS.period]: k === "latest" ? null : k }, "")} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
+            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { ...reset, [DISCOVERY_KEYS.period]: k === "latest" ? null : k }, "#discovery-period")} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
               {DISCOVERY_PERIOD_CHOICES[k]}
             </Link>
           ))}
       </div>
-      <form method="get" action={basePath} className={`mt-3 flex flex-wrap items-end gap-3 rounded-lg border px-3 py-2 text-sm ${period.key === "custom" ? "border-accent" : "border-line"}`}>
+      <form method="get" action={`${basePath}#discovery-period`} className={`mt-3 flex flex-wrap items-end gap-3 rounded-lg border px-3 py-2 text-sm ${period.key === "custom" ? "border-accent" : "border-line"}`}>
         {keep.map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}

@@ -2,6 +2,8 @@ import { asc, isNotNull, isNull } from "drizzle-orm";
 import { LocalTime } from "@/components/LocalTime";
 import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { PAGES_PICKER } from "@/lib/admin-views";
 import { getDb, schema } from "@/db";
 import { requireRole } from "@/lib/session";
 import { bundledPages } from "@/lib/site-pages";
@@ -26,6 +28,7 @@ export default async function PagesPage({ searchParams }: { searchParams: Promis
         description="About, contact, policies and other standalone pages."
         actions={<Link href="/admin/pages/new" className="inline-flex items-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">New page</Link>}
       />
+      <PagePicker label="Show" options={PAGES_PICKER} current={trash ? "trash" : "pages"} />
       {missing.length > 0 && !trash && (
         <div className="mb-6 rounded-2xl border border-info-line bg-info-soft p-4 text-sm text-info-strong">
           Drafts shipped with the site, not yet added:{" "}

@@ -1,8 +1,9 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import Link from "@/components/admin/AdminLink";
 import { AdminHeader } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
 import { getDb, schema } from "@/db";
-import { MEDIA_HISTORY_VIEWS, mediaKindOf, viewTitle } from "@/lib/admin-views";
+import { MEDIA_HISTORY_VIEWS, MEDIA_PICKER, mediaKindOf, viewTitle } from "@/lib/admin-views";
 import { requireRole } from "@/lib/session";
 import { History } from "./History";
 
@@ -14,7 +15,7 @@ export const metadata = { title: "History" };
  * opens on Generate.
  */
 export default async function GenerationHistoryPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
-  // Images or videos only: the sub-entries under History in the menu (D-322); without `kind`, both.
+  // Images or videos only: chosen in the page's Show select (D-342; menu sub-entries D-322 to Phase 03); without `kind`, both.
   const kind = mediaKindOf((await searchParams).kind);
   const user = await requireRole("admin", "author");
   const db = await getDb();
@@ -36,6 +37,7 @@ export default async function GenerationHistoryPage({ searchParams }: { searchPa
           </>
         }
       />
+      <PagePicker label="Show" options={MEDIA_PICKER} current={kind ? `history-${kind}` : "history"} />
       <History key={kind} posts={posts} kind={kind} />
     </>
   );

@@ -14,7 +14,6 @@ import {
   EDITORIAL_LINKS,
   EDITORIAL_PANELS,
   EDITORIAL_SETTINGS_PAGES,
-  EDITORIAL_SETTINGS_PATH,
   EDITORIAL_SETTINGS_SECTIONS,
   editorialPageOfSection,
   editorialSectionAnchor,
@@ -51,10 +50,9 @@ const withQuery = (path: string, query: Query) => {
 
 /**
  * Editorial → Editorial Settings (D-310, admin redesign Phase 6): full-width, searchable pages of vertically stacked
- * expandable sections (lib/editorial-settings.ts), with no tabs and no list of areas. Since D-319 the sections are on
- * four pages: Editorial settings (`page` "main": General and Content Types, at D-211's address, so the calendar OAuth
- * callback still lands here) and its sub-pages Discovery, Writing and Publishing, whose sections are drawn open. Each
- * page's search also finds the sections of the other pages, and links to them.
+ * expandable sections (lib/editorial-settings.ts), with no tabs and no list of areas. Since Phase 03 (D-342) every
+ * section is on this one page again, at D-211's address (so the calendar OAuth callback still lands here); D-319's
+ * sub-pages Discovery, Writing and Publishing are old addresses that open it.
  *
  * Addresses: `?open=<section>` opens a section; `?section=<registry id>` opens the section holding that form, scrolls
  * to it and shows a saved form's message (`?ok=` / `?error=`) inside it; D-211's `?group=<area>` (and the older
@@ -118,8 +116,6 @@ export async function EditorialSettingsView({ page, searchParams }: { page: Edit
         description={here.description}
         breadcrumbs={[
           { href: "/admin/calendar", label: "Editorial" },
-          { href: EDITORIAL_SETTINGS_PATH, label: "Editorial Settings" },
-          ...(page === "main" ? [] : [{ href: here.path, label: here.short }]),
         ]}
       />
       {changed && <p className="-mt-4 mb-6 text-xs text-fg-subtle">Last changed by {changed.actor} on {when(changed.at, timeZone)}</p>}
@@ -140,7 +136,7 @@ export async function EditorialSettingsView({ page, searchParams }: { page: Edit
                   description={sec.description}
                   keywords={sec.keywords}
                   entries={drawn.map((d) => d.meta)}
-                  defaultOpen={sec.id === openSection?.id || holdsFlash ? true : page !== "main" ? "wide" : false}
+                  defaultOpen={sec.id === openSection?.id || holdsFlash}
                   flashFor={holdsFlash ? flashFor : null}
                   flash={holdsFlash ? flash : undefined}
                 >

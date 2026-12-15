@@ -1,6 +1,8 @@
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { FilterFold } from "@/components/admin/FilterFold";
 import { AdminHeader } from "@/components/admin/ui";
+import { PagePicker } from "@/components/admin/PagePicker";
+import { POSTS_PICKER } from "@/lib/admin-views";
 import { Button, Select } from "@/components/ui/form";
 import { collections } from "@/config/taxonomy";
 import { getDb, schema } from "@/db";
@@ -82,6 +84,7 @@ export default async function BulkSeoPage({ searchParams }: { searchParams: Prom
         breadcrumbs={[{ href: "/admin/posts", label: "Posts" }]}
         description="Edit the search title, meta description and noindex of many posts at once. Only changed rows are saved, each with the same checks as the editor and a new revision."
       />
+      <PagePicker label="Show" options={POSTS_PICKER} current={"seo"} />
       {/* On a phone the filters fold under one button (D-335), so the first post's card is on the first screen. */}
       <FilterFold count={[collection, category, missingTitle, missingDescription, noindex].filter(Boolean).length}>
       <form className="flex flex-wrap items-center gap-3" aria-label="Filter posts">
