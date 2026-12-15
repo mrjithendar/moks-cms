@@ -184,6 +184,51 @@ describe("editorial pipeline", () => {
     expect(pipeline.OPEN_STATES).toContain("scheduled");
   });
 
+  it("a state move and its history row commit together (Phase 02, G-RUN-4)", async () => {
+    const { id } = await draftedItem();
+    const before = (await state(id)).pipeline_state;
+    const history = (await pipeline.listEvents(id)).length;
+    // The history insert fails: the move must not stay without it.
+    await db.execute(sql`create function refuse_event() returns trigger language plpgsql as $$ begin raise exception 'history refused'; end $$`);
+    await db.execute(sql`create trigger refuse_event before insert on seo_calendar_events for each row execute function refuse_event()`);
+    await expect(pipeline.moveTo(id, "validation_failed", { actor: "test", note: "x" })).rejects.toThrow();
+    expect((await state(id)).pipeline_state).toBe(before);
+    await db.execute(sql`drop trigger refuse_event on seo_calendar_events`);
+    expect(await pipeline.moveTo(id, "validation_failed", { actor: "test", note: "x" })).toBe(true);
+    expect((await pipeline.listEvents(id)).length).toBe(history + 1);
+  });
+
+  it("a lifecycle field change and its event row commit together (Phase 02, G-RUN-4)", async () => {
+    const { id } = await draftedItem();
+    const lifecycle = await import("@/lib/editorial/lifecycle");
+    const fields = async () => rowsOf<{ draft_state: string }>(await db.execute(sql`select draft_state from seo_editorial_calendar where id = ${id}`))[0]!.draft_state;
+    // Put a field out of step with what happened, then refuse its event row: the field must keep its old value.
+    await db.execute(sql`update seo_editorial_calendar set draft_state = 'not_started' where id = ${id}`);
+    await db.execute(sql`create function refuse_lc() returns trigger language plpgsql as $$ begin raise exception 'event refused'; end $$`);
+    await db.execute(sql`create trigger refuse_lc before insert on seo_lifecycle_events for each row execute function refuse_lc()`);
+    expect(await lifecycle.syncLifecycle([id], { actor: "test", db })).toEqual([]);
+    expect(await fields()).toBe("not_started");
+    await db.execute(sql`drop trigger refuse_lc on seo_lifecycle_events`);
+    const changes = await lifecycle.syncLifecycle([id], { actor: "test", db });
+    expect(changes.some((c) => c.field === "draft")).toBe(true);
+    expect(await fields()).not.toBe("not_started");
+  });
+
+  it("takes the schedule back when the item is cancelled while the automation schedules it (Phase 02, G-RUN-4)", async () => {
+    await setPolicy({ policy: "auto", requireApproval: false });
+    const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00" });
+    // A person cancels the item at the moment the post is scheduled (between the post's save and the item's move).
+    await db.execute(sql`create function cancel_item() returns trigger language plpgsql as $$ begin
+      update seo_editorial_calendar set pipeline_state = 'cancelled' where post_id = new.id; return new; end $$`);
+    await db.execute(sql`create trigger cancel_item after update on post for each row when (new.status = 'scheduled' and old.status <> 'scheduled') execute function cancel_item()`);
+    await pipeline.editorialTick(NOW);
+    expect((await state(id)).pipeline_state).toBe("cancelled");
+    expect((await post(postId)).status).toBe("draft");
+    expect((await state(id)).schedule_origin).toBeNull();
+    const [undone] = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action = 'seo.calendar.auto_schedule_undone' and target = ${id}`));
+    expect(undone).toBeTruthy();
+  });
+
   it("waits for running image jobs, and reports a failed cover", async () => {
     const { id, postId } = await draftedItem({ date: "2027-07-01", time: "11:00", withCover: false });
     await db.execute(sql`insert into media_generation_job (kind, status, purpose, title, prompt, post_id, request, brief) values ('image', 'running', 'featured', 'Cover', 'x', ${postId}, '{}'::jsonb, '{}'::jsonb)`);

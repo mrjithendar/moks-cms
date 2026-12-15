@@ -332,17 +332,21 @@ async function writeChanges(db: Db, r: SnapshotRow, next: Lifecycle, opts: SyncO
     const to = next[field];
     if (from === to) continue;
     const col = sql.raw(`"${COLUMN[field]}"`);
-    // Compare-and-set: another replica that moved the field first wins, and this change is not recorded twice.
-    const moved = rowsOf<{ id: string }>(await db.execute(sql`update seo_editorial_calendar set ${col} = ${to}, lifecycle_at = now() where id = ${r.id} and ${col} = ${from} returning id`));
-    if (!moved.length) continue;
     const outOfOrder = !canTransition(field, from as never, to as never);
+    // Compare-and-set: another replica that moved the field first wins, and this change is not recorded twice. The
+    // change and its event row are one statement, so they commit together (Phase 02, G-RUN-4).
+    const moved = rowsOf<{ calendar_id: string }>(
+      await db.execute(sql`
+        with moved as (update seo_editorial_calendar set ${col} = ${to}, lifecycle_at = now() where id = ${r.id} and ${col} = ${from} returning id)
+        insert into seo_lifecycle_events (calendar_id, field, from_state, to_state, actor, reason, detail)
+        select id, ${field}, ${from}, ${to}, ${opts.actor.slice(0, 200)}, ${opts.reason ? opts.reason.slice(0, 1000) : null}, ${JSON.stringify({ ...(opts.detail ?? {}), ...(outOfOrder ? { outOfOrder: true } : {}) })}::jsonb from moved
+        returning calendar_id`),
+    );
+    if (!moved.length) continue;
     if (outOfOrder) {
       log.warn("editorial lifecycle change out of order", { operation: "editorial_lifecycle", outcome: `${field}:${from}->${to}` });
       recordLifecycleOutOfOrder(field);
     }
-    await db.execute(sql`
-      insert into seo_lifecycle_events (calendar_id, field, from_state, to_state, actor, reason, detail)
-      values (${r.id}, ${field}, ${from}, ${to}, ${opts.actor.slice(0, 200)}, ${opts.reason ? opts.reason.slice(0, 1000) : null}, ${JSON.stringify({ ...(opts.detail ?? {}), ...(outOfOrder ? { outOfOrder: true } : {}) })}::jsonb)`);
     out.push({ calendarId: r.id, field, from, to, outOfOrder });
   }
   return out;
